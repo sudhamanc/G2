@@ -231,6 +231,50 @@ It must report **no changes** (idempotent re-deployment).
   pool id in the Cognito console (or `aws cognito-idp list-user-pools`) since
   the stack outputs are gone.
 
+- **Foundation stack teardown** (`Galaxy-dev-Foundation`, added by
+  `add-identity-access`). The DSQL cluster (created with
+  `deletionProtectionEnabled: false`) and the `galaxy-idempotency` DynamoDB
+  table are CFN-managed, so `cdk destroy` removes them with the stack — no
+  manual cleanup. Destroy it **after** `Galaxy-dev-Identity` (the identity
+  stack consumes the Foundation outputs):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-Foundation --profile aws-toolkit
+  ```
+
+  ⚠️ Destroying Foundation deletes the shared DSQL cluster — **every
+  component's `identity_*` and future domain tables go with it**. Only do this
+  on an explicit human decision (AGENTS.md §4.4).
+
+- **Demo state after Act 3.** The Act-3 demo flips the PM's assignment from
+  customer-a to customer-b, and the seed is get-or-create — a re-deploy does
+  **not** restore it, so a second demo run fails at its first assertion (the
+  PM would see customer-b). Restore the seed state before re-demoing, with an
+  admin access token (sign in as `galaxy-admin` at the hosted UI and copy the
+  token) and the `IdentityApiUrl` output:
+
+  ```bash
+  API_URL=<IdentityApiUrl output>
+  ADMIN_TOKEN=<admin access token>
+  BASE="$API_URL/tmf-api/identityAccessManagement/v1"
+
+  # Find the PM's current assignment (user id = the PM token's `sub` claim).
+  curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$BASE/customerAssignment?user=<pm-sub>"
+  # Delete the PM→customer-b assignment, then re-create PM→customer-a:
+  curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$BASE/customerAssignment/<assignment-id>"
+  curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+    -d '{"user": {"id": "<pm-sub>"}, "customer": {"id": "customer-a"}}' \
+    "$BASE/customerAssignment"
+  ```
+
+  (Both commands are audited like any admin change; the flip takes effect for
+  the very next policy decision — no redeploy.)
+
 ## Record
 
 Write the results to `openspec/changes/<change-id>/factory/deploy-report.md`:

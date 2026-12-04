@@ -3,6 +3,49 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-identity-access (2026-12-04)
+
+### Added
+
+- **identity-access** (§2.1 capability): the platform's single identity and
+  authorization service — one HTTP API (`galaxy-dev-identity`), TMF630-
+  conformant, contract `contracts/openapi/identity-access.yaml`.
+  - User sign-in through the authorization-code + PKCE flow (Cognito hosted
+    UI, S256); machine-to-machine tokens via the client-credentials grant,
+    with the client secret living only in Secrets Manager.
+  - Platform-wide authentication, enforced handler-side so rejections keep
+    the TMF `Error` body (401 reasons `MissingToken`/`InvalidToken`/
+    `ExpiredToken`/`InvalidTokenType`/`InvalidAudience`); the health probe
+    stays an unauthenticated bounded liveness probe, now reporting an opaque
+    build identifier instead of a git SHA.
+  - Fail-closed authorization through Verified Permissions (Cedar): deny →
+    TMF 403, policy-service unavailable → TMF 503, both audited; even an
+    audit-write failure keeps the request denied.
+  - TMF672-shaped admin management (admin-only): `role`, `userRole`,
+    `user` (list/get/deactivate) and the Galaxy-extended
+    `customerAssignment` (PM-to-customer scoping, effective for the very next
+    policy decision — no redeploy); idempotent commands (`Idempotency-Key`).
+  - Customer-scoped demonstration collection (`demoCustomer`,
+    `demoCustomerRecord`) with PM row filtering by assignment before
+    serialization.
+  - Audit trail (`auditEntry`, admin-only, append-only by convention):
+    same-transaction entries for role/assignment/user changes plus
+    `denied`/`failed` entries from the decision helper.
+  - Infrastructure: `Galaxy-dev-Foundation` (shared DSQL cluster,
+    `galaxy-idempotency` table) and `Galaxy-dev-Identity` (user pool, PKCE +
+    M2M clients, Cedar policy store, HTTP API, migration and seed custom
+    resources — migrations apply before seed at deploy).
+  - `galaxy_common.auth` and `galaxy_common.policy` (additive py-common
+    surface); `tmf_handler` authentication is now required-by-default
+    (`auth=AuthConfig(...)` or `exempt=True`, else construction fails).
+  - Act-3 demo script `scripts/demo-identity-access.py` (PKCE sign-in,
+    scoped collection, 403, live assignment flip, M2M call).
+  - Docs: `services/identity-access/README.md`,
+    `packages/py-common/README.md` (auth/policy surface + auth contract),
+    `docs/demo/add-identity-access.md`, `docs/runbooks/deploy-dev.md`
+    (identity migrations-before-seed, identity/Foundation teardown, demo
+    state reset).
+
 ## add-py-common-library (2026-12-04)
 
 ### Added

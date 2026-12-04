@@ -1,10 +1,11 @@
 # galaxy_common — the shared Galaxy library
 
 `galaxy_common` is the single implementation of the platform's cross-cutting
-conventions (AGENTS.md §2.4, §8.1–§8.5) that every Galaxy component inherits:
+conventions (AGENTS.md §2.4, §8.1–§8.6) that every Galaxy component inherits:
 correlation-aware structured logging, TMF base resource and error models,
 optimistic-concurrency-safe data access, transactional outbox events in the
-CloudEvents/TMF688 envelope, idempotent command handling, and secret hygiene.
+CloudEvents/TMF688 envelope, idempotent command handling, handler-side JWT
+authentication, fail-closed policy-service authorization, and secret hygiene.
 One distribution, src layout, consumed by every Python service through the uv
 workspace — zero tooling configuration required.
 
@@ -23,12 +24,14 @@ public surface):
 | db | `transaction`, `DbConfig`, `DsqlConnectionProvider`, `Executor`, `OccExhaustedError`, `is_retryable`, `migrate` |
 | events | `OutboxWriter`, `EventSpec`, `OutboxRow`, `build_envelope`, `tmf_event_payload`, `Publisher`, `OUTBOX_DDL` |
 | idempotency | `IdempotencySpec`, `IdempotencyGateway`, `resolve_idempotency_key`, `build_effective_key`, `resolve_principal` |
+| auth | `AuthConfig`, `Caller`, `authenticate`, `current_caller`, `use_caller` |
+| policy | `authorize`, `PolicyClient`, `IsAuthorizedResult` |
 | secrets | `RedactionFilter`, `assert_no_secrets`, `SecretLeakError` |
 | handler | `tmf_handler`, `TmfRequest`, `TmfResponse` |
 
 `galaxy_common.testing` is a separate, **test-only** surface (see below).
 
-## The six areas
+## The areas
 
 ### observability — correlation-aware logging
 
@@ -161,10 +164,11 @@ missing + required → 400 `MissingIdempotencyKey`. The handler factory wraps th
 command in Powertools idempotency (DynamoDB store): duplicates return the
 original status + body without repeating side effects — including concurrent
 duplicates, settled by a bounded wait loop. Keys are principal-scoped
-(`{handler}#{principal}#{hash(key)}`, principal from verified JWT claims), so
-two callers presenting the same key value never see each other's stored
-response. A failed command does not consume its key (the IN_PROGRESS record is
-deleted).
+(`{handler}#{principal}#{hash(key)}`, principal from the **verified caller's
+claims** — `galaxy_common.auth.current_caller()` first, then a
+gateway-authorizer fallback, then `"anonymous"`), so two callers presenting
+the same key value never see each other's stored response. A failed command
+does not consume its key (the IN_PROGRESS record is deleted).
 
 ```python
 from galaxy_common import IdempotencySpec, TmfRequest, resolve_idempotency_key
@@ -181,6 +185,79 @@ spec = IdempotencySpec(natural_key=lambda r: (r.json or {}).get("externalId"))
 assert resolve_idempotency_key(request, spec) == "key-1"  # header wins
 no_header = TmfRequest("POST", "/sample-orders", {}, {}, {"externalId": "ext-1"}, None)
 assert resolve_idempotency_key(no_header, spec) == "ext-1"  # natural key fallback
+```
+
+### auth — handler-side JWT authentication (add-identity-access)
+
+`authenticate(event, config)` verifies the `Authorization: Bearer` token
+inside the handler — not at the gateway — so rejections keep the TMF `Error`
+body (HTTP API gateways cannot produce custom gateway responses). It pins the
+signature algorithm to `["RS256"]` (never a default admitting `none`/HS256),
+verifies against a cached JWKS (one cached client per `jwks_url`; an unknown
+`kid` triggers at most one refetch per URL per 60 s), checks
+`iss`/`exp`/`nbf`/`iat`, requires `token_use == "access"` (ID tokens are
+rejected), and checks the audience with API Gateway semantics (`aud` when
+present, else `client_id` — this admits M2M tokens, which carry no `aud`).
+Failures raise `TmfApiError` with the TMF 401 reasons `MissingToken`,
+`InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`.
+
+The verified `Caller` (`kind`, `subject`, `roles`, `email`) is stored in a
+contextvar (`current_caller()` / `use_caller()`) and reaches the idempotency
+gateway and the policy helper. The principal kind is **deterministic**:
+`kind = "client"` iff `sub == client_id` (Cognito sets this only for
+client-credentials tokens), else `"user"` — never keyed on the absence of
+`cognito:groups`, so a group-less user stays a `User` and can never pick up a
+machine grant.
+
+```python
+from galaxy_common import AuthConfig, authenticate
+
+issuer = "https://cognito-idp.us-east-2.amazonaws.com/<userPoolId>"
+config = AuthConfig(
+    issuer=issuer,
+    audience=("<pkce-client-id>", "<m2m-client-id>"),
+    jwks_url=f"{issuer}/.well-known/jwks.json",
+)
+caller = authenticate(event, config)  # raises TmfApiError(401) on any failure
+assert caller.kind in ("user", "client")
+```
+
+The only new dependency is `pyjwt[crypto]>=2.9,<3`.
+
+### policy — fail-closed authorization decisions (add-identity-access)
+
+`authorize(...)` is the **single decision path** — components never
+hand-assemble Cedar requests. It reads the verified caller (must be
+authenticated first), builds the Cedar principal (`User` or `Client`) plus an
+inline principal entity carrying the caller's roles (user only), fetches the
+caller's PM-to-customer assignments from DSQL (`identity_customer_assignment`,
+user principals only), and calls Verified Permissions `IsAuthorized` **once**
+(~3 s timeout, lazy boto3, **no retry** — a retry would only delay the
+fail-closed denial). Mapping:
+
+- **Allowed** → return (the handler proceeds).
+- **Deny** (explicit or implicit) → write a `denied` audit entry, then raise
+  `TmfApiError(AUTHORIZATION)` → TMF 403.
+- **VP error/timeout** → write a `failed` audit entry, then raise
+  `TmfApiError(DOWNSTREAM_UNAVAILABLE, reason="PolicyServiceUnavailable")` →
+  TMF 503. **Fail closed: never allow when no decision was produced.**
+- **Audit-write failure** → propagates as a contained 500; the request stays
+  denied (never a silent allow).
+
+`PolicyClient` is a protocol, so tests inject a fake; the production client is
+the lazy boto3 `verifiedpermissions` client. The policy store id comes from
+`GALAXY_VP_POLICY_STORE_ID`. The test-only toggle `GALAXY_POLICY_FORCE_FAIL`
+(forces the VP call to fail) is never set by the stack.
+
+```python
+from galaxy_common import authorize  # behind tmf_handler(auth=AuthConfig(...))
+
+authorize(
+    action="readDemoRecord",
+    resource="DemoRecord",
+    resource_id=record_id,
+    target_customer="customer-a",  # → context.assignedCustomers membership check
+)  # returns only on allow; raises TmfApiError (403/503) otherwise
 ```
 
 ### secrets — hygiene by construction
@@ -206,26 +283,40 @@ except SecretLeakError:
 
 ## Handler factory — `tmf_handler`
 
-`tmf_handler(fn, *, idempotency=None, handler_name=None)` wraps a thin business
-function (`TmfRequest → TmfResponse`) into an API Gateway (HTTP API v2) Lambda
-handler and guarantees, in this wiring order:
+`tmf_handler(fn, *, idempotency=None, handler_name=None, auth=None,
+exempt=False)` wraps a thin business function (`TmfRequest → TmfResponse`)
+into an API Gateway (HTTP API v2) Lambda handler and guarantees, in this
+wiring order:
 
-1. **Parse** the event into `TmfRequest` (failure → generic 400 `InvalidInput`).
-2. **Correlation**: resolve/generate the id, enter the logging context, log
-   method + path only (never body or headers).
-3. **Idempotency** (when a spec is given): resolve the key, stamp the
-   principal-scoped effective key, delegate to the Powertools-decorated core.
-4. **Business call**: `TmfApiError` → TMF error response; recognized downstream
+1. **Correlation**: resolve/generate the id first (defensively, so every
+   response — including a parse failure — carries it), enter the logging and
+   caller contexts.
+2. **Parse** the event into `TmfRequest` (failure → generic 400 `InvalidInput`).
+3. **Authentication (required-by-default, TM-02)**: supply exactly one
+   explicit auth decision — `auth=AuthConfig(...)` for a protected handler or
+   `exempt=True` for a deliberately public one (code-reviewed against §8.6;
+   the health probe never uses `tmf_handler` and needs no marker). Supplying
+   neither — or both — raises `ValueError` **at handler construction**, so a
+   handler can never silently become an anonymous endpoint. With `auth` set,
+   the bearer token is verified after parsing and before the core, so a 401
+   log carries the request's correlation id and the verified principal reaches
+   the idempotency gateway; the token value is never logged.
+4. **Idempotency** (when a spec is given): resolve the key, stamp the
+   principal-scoped effective key (principal from the verified caller),
+   delegate to the Powertools-decorated core. Error responses are **not**
+   persisted as idempotent results (ICA-03) — a failed command does not
+   consume its key. GET/HEAD/OPTIONS skip idempotency handling (ICA-13).
+5. **Business call**: `TmfApiError` → TMF error response; recognized downstream
    failures → mapped status; any other exception → logged with full detail and
    the correlation id, then a **contained 500** (`code="500"`,
    `reason="InternalServerError"`, generic message — no stack trace or internal
    detail; this closes RC-02 as a library guarantee).
-5. **Response shaping**: always overwrite `X-Correlation-Id` (replays carry the
+6. **Response shaping**: always overwrite `X-Correlation-Id` (replays carry the
    current request's id), `content-type: application/json`, `HandlerInvocation`
-   metric.
+   metric; every response header key is lower-cased (ICA-14).
 
 ```python
-from galaxy_common import TmfRequest, TmfResponse, tmf_handler
+from galaxy_common import AuthConfig, TmfRequest, TmfResponse, tmf_handler
 from galaxy_common.testing import make_api_event  # test-only helper
 
 
@@ -233,10 +324,22 @@ def business(request: TmfRequest) -> TmfResponse:
     return TmfResponse(201, {"ok": True})
 
 
-handler = tmf_handler(business, handler_name="demo")
+# Deliberately public handler — the runnable form (services/sample-handler
+# uses this; code-reviewed against §8.6):
+handler = tmf_handler(business, handler_name="demo", exempt=True)
+
+# Protected handler — the standard wiring (identity-access and every later
+# component):
+#   handler = tmf_handler(
+#       business,
+#       handler_name="demo",
+#       auth=AuthConfig(issuer=..., audience=(...), jwks_url=...),
+#   )
+# tmf_handler(business)  # ValueError at construction: no auth decision (TM-02)
+
 response = handler(make_api_event(method="POST", path="/demo", body={"a": 1}), None)
 assert response["statusCode"] == 201
-assert response["headers"]["X-Correlation-Id"]  # always echoed
+assert response["headers"]["x-correlation-id"]  # always echoed
 ```
 
 See `services/sample-handler/` for the full pattern in a working component.
@@ -276,6 +379,9 @@ secret values):
 | `GALAXY_OCC_MAX_ATTEMPTS` / `GALAXY_OCC_BASE_DELAY_MS` / `GALAXY_OCC_MAX_DELAY_MS` | db retry | `5` / `50` / `2000` |
 | `GALAXY_IDEMPOTENCY_WAIT_SECONDS` | idempotency concurrent wait | `30` |
 | `GALAXY_IDEMPOTENCY_MAX_RESPONSE_BYTES` | idempotency size guard | `262144` (256 KB) |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | auth | user-pool issuer, JWKS endpoint (derived from the issuer when unset), allowed `aud`/`client_id` values (comma-separated) |
+| `GALAXY_VP_POLICY_STORE_ID` | policy | Cedar policy store for `authorize()` |
+| `GALAXY_POLICY_FORCE_FAIL` | policy | **test-only** fail-closed toggle — never set by any stack |
 | `GALAXY_ALLOW_TESTING_IMPORT` | `galaxy_common.testing` import guard | unset; set to `1` only in demo contexts |
 
 Idempotency record retention is fixed at 24 h (`expires_after_seconds=86400`).
@@ -284,7 +390,7 @@ Idempotency record retention is fixed at 24 h (`expires_after_seconds=86400`).
 
 ```bash
 uv sync                                          # repo root — workspace install
-uv run --project packages/py-common pytest -q    # library tests (98 passing)
+cd packages/py-common && uv run pytest -q        # library tests (147 passing)
 ```
 
 Both workspaces are auto-discovered by the root tooling — no configuration:
@@ -310,3 +416,8 @@ direction) rather than leaking.
 - Design: `openspec/changes/add-py-common-library/design.md` (HLD + LLD)
 - Test report: `openspec/changes/add-py-common-library/factory/test-report.md`
 - Reference consumer: `services/sample-handler/` (executable documentation)
+- The `auth`/`policy` areas and the required-by-default `tmf_handler` auth
+  contract were added by `add-identity-access`
+  (`openspec/changes/add-identity-access/design.md` › Authentication and
+  authorization architecture); reference consumer:
+  `services/identity-access/`.
