@@ -66,7 +66,7 @@ def test_unmapped_exception_contained_500(
     def business(request: Any) -> TmfResponse:
         raise RuntimeError("db connection string leaked: postgres://user:pass@host")
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     event = make_api_event(
         method="POST", path="/test", headers={"X-Correlation-Id": "corr-123"}
     )
@@ -97,7 +97,7 @@ def test_500_matches_tmf_error_shape() -> None:
     def business(request: Any) -> TmfResponse:
         raise RuntimeError("boom")
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     response = handler(make_api_event(method="POST", path="/test"), FakeLambdaContext())
 
     assert response["statusCode"] == 500
@@ -123,7 +123,7 @@ def test_credential_absent_from_error_body() -> None:
     def business(request: Any) -> TmfResponse:
         raise RuntimeError(f"upstream rejected key {ACCESS_KEY_ID}")
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     response = handler(make_api_event(method="POST", path="/test"), FakeLambdaContext())
 
     assert response["statusCode"] == 500
@@ -138,7 +138,7 @@ def test_mapped_downstream_exception_uses_mapped_status() -> None:
     def business(request: Any) -> TmfResponse:
         raise OccExhaustedError(attempts=5)
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     response = handler(make_api_event(method="POST", path="/test"), FakeLambdaContext())
 
     assert response["statusCode"] == 503
@@ -154,7 +154,7 @@ def test_correlation_inherited_and_echoed(capsys: pytest.CaptureFixture[str]) ->
     def business(request: Any) -> TmfResponse:
         return TmfResponse(201, {"id": "1"})
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     event = make_api_event(
         method="POST", path="/test", headers={"X-Correlation-Id": "corr-echo"}
     )
@@ -174,7 +174,7 @@ def test_missing_correlation_generated(capsys: pytest.CaptureFixture[str]) -> No
     def business(request: Any) -> TmfResponse:
         return TmfResponse(200, {"ok": True})
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     response = handler(make_api_event(method="POST", path="/test"), FakeLambdaContext())
 
     echoed = response["headers"]["X-Correlation-Id"]
@@ -190,7 +190,7 @@ def test_invalid_body_maps_to_400() -> None:
     def business(request: Any) -> TmfResponse:  # pragma: no cover - never reached
         return TmfResponse(200, {})
 
-    handler = tmf_handler(business)
+    handler = tmf_handler(business, exempt=True)
     event = make_api_event(method="POST", path="/test", body="[1,2,3]")  # not an object
     response = handler(event, FakeLambdaContext())
 
@@ -213,6 +213,7 @@ def test_failed_command_does_not_consume_key(moto_table: str) -> None:
         idempotency=IdempotencySpec(
             natural_key=lambda r: (r.json or {}).get("externalId")
         ),
+        exempt=True,
     )
     event = make_api_event(
         method="POST",
@@ -248,6 +249,7 @@ def test_replay_carries_current_correlation_id(moto_table: str) -> None:
         idempotency=IdempotencySpec(
             natural_key=lambda r: (r.json or {}).get("externalId")
         ),
+        exempt=True,
     )
     event_first = make_api_event(
         method="POST",
@@ -287,6 +289,7 @@ def test_duplicate_returns_original_result(moto_table: str) -> None:
         idempotency=IdempotencySpec(
             natural_key=lambda r: (r.json or {}).get("externalId")
         ),
+        exempt=True,
     )
     event = make_api_event(
         method="POST",
@@ -362,3 +365,217 @@ def test_no_warning_inside_pytest(monkeypatch: pytest.MonkeyPatch) -> None:
         warnings.simplefilter("always")
         testing_module._check_test_context()
     assert not any("TEST-ONLY" in str(w.message) for w in caught)
+
+
+# --------------------------------------------------------------------------
+# TM-02 — auth required-by-default (task 3.3)
+# --------------------------------------------------------------------------
+
+from types import SimpleNamespace
+
+import jwt as pyjwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from galaxy_common.auth import (
+    AuthConfig,
+    Caller,
+    current_caller,
+    get_resolver,
+    reset_jwks_resolvers,
+)
+
+_AUTH_ISSUER = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_test"
+_AUTH_JWKS_URL = f"{_AUTH_ISSUER}/.well-known/jwks.json"
+_AUTH_AUDIENCE = ("client-web",)
+
+
+@pytest.fixture(scope="module")
+def _rsa_key() -> tuple[str, str]:
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_pem = private.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode()
+    public_pem = (
+        private.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+    return private_pem, public_pem
+
+
+@pytest.fixture
+def auth_config() -> AuthConfig:
+    return AuthConfig(
+        issuer=_AUTH_ISSUER, audience=_AUTH_AUDIENCE, jwks_url=_AUTH_JWKS_URL
+    )
+
+
+@pytest.fixture
+def fake_jwks(_rsa_key: tuple[str, str]) -> Any:
+    """Install a fake JWKS resolver serving the module's public key."""
+    _private_pem, public_pem = _rsa_key
+
+    class _Client:
+        def get_signing_key_from_jwt(self, token: str) -> Any:
+            return SimpleNamespace(key=public_pem)
+
+    reset_jwks_resolvers()
+    get_resolver(_AUTH_JWKS_URL, client_factory=lambda _url: _Client())
+    yield
+    reset_jwks_resolvers()
+
+
+def _bearer_event(token: str, **kwargs: Any) -> dict[str, Any]:
+    headers = dict(kwargs.pop("headers", None) or {})
+    headers["Authorization"] = f"Bearer {token}"
+    return make_api_event(headers=headers, **kwargs)
+
+
+def _access_token(private_pem: str, **overrides: Any) -> str:
+    import time as _time
+
+    now = int(_time.time())
+    claims: dict[str, Any] = {
+        "sub": "user-42",
+        "token_use": "access",
+        "iss": _AUTH_ISSUER,
+        "exp": now + 3600,
+        "iat": now,
+        "client_id": "client-web",
+        "aud": "client-web",
+    }
+    claims.update(overrides)
+    return pyjwt.encode(claims, private_pem, algorithm="RS256", headers={"kid": "k1"})
+
+
+def test_construction_without_auth_decision_raises() -> None:
+    """TM-02: tmf_handler(...) with no auth decision raises at construction."""
+
+    def business(request: Any) -> TmfResponse:
+        return TmfResponse(200, {"ok": True})
+
+    with pytest.raises(ValueError, match="auth decision"):
+        tmf_handler(business)
+
+
+def test_construction_with_both_auth_and_exempt_raises(
+    auth_config: AuthConfig,
+) -> None:
+    def business(request: Any) -> TmfResponse:
+        return TmfResponse(200, {"ok": True})
+
+    with pytest.raises(ValueError):
+        tmf_handler(business, auth=auth_config, exempt=True)
+
+
+def test_construction_with_explicit_exempt_succeeds() -> None:
+    def business(request: Any) -> TmfResponse:
+        return TmfResponse(200, {"ok": True})
+
+    assert callable(tmf_handler(business, exempt=True))
+
+
+def test_protected_handler_rejects_missing_token_with_tmf_401(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    auth_config: AuthConfig,
+) -> None:
+    """No token → TMF-shaped 401 (code/reason non-empty), the core never runs,
+    and the 401 log carries the request's correlation id."""
+    monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-tm02-401")
+    called = [0]
+
+    def business(request: Any) -> TmfResponse:
+        called[0] += 1
+        return TmfResponse(200, {"ok": True})
+
+    handler = tmf_handler(business, auth=auth_config, handler_name="tm02")
+    event = make_api_event(
+        method="GET", path="/role", headers={"X-Correlation-Id": "corr-401"}
+    )
+    result = handler(event, FakeLambdaContext())
+
+    assert result["statusCode"] == 401
+    body = json.loads(result["body"])
+    assert body["code"] != "" and body["reason"] != ""
+    assert body["reason"] == "MissingToken"
+    assert result["headers"]["X-Correlation-Id"] == "corr-401"
+    assert called[0] == 0  # the core never ran
+    # The 401 log record carries the request's correlation id.
+    logs = parse_log_lines(capsys.readouterr().out)
+    assert any(
+        record.get("correlation_id") == "corr-401"
+        and record.get("message") == "authentication failed"
+        for record in logs
+    )
+
+
+def test_verified_principal_reaches_the_core_and_is_reset(
+    monkeypatch: pytest.MonkeyPatch,
+    auth_config: AuthConfig,
+    fake_jwks: Any,
+    _rsa_key: tuple[str, str],
+) -> None:
+    """With a valid token the core runs with the verified caller in the
+    contextvar; after the request the contextvar is reset (no leak across
+    invocations in a warm environment)."""
+    monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-tm02-ok")
+    seen: dict[str, Any] = {}
+
+    def business(request: Any) -> TmfResponse:
+        caller = current_caller()
+        seen["caller"] = caller
+        return TmfResponse(200, {"ok": True})
+
+    handler = tmf_handler(business, auth=auth_config, handler_name="tm02")
+    token = _access_token(_rsa_key[0])
+    result = handler(_bearer_event(token), FakeLambdaContext())
+
+    assert result["statusCode"] == 200
+    assert seen["caller"] == Caller(kind="user", subject="user-42", roles=())
+    assert current_caller() is None  # reset after the request
+
+
+def test_verified_principal_reaches_the_idempotency_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+    moto_table: str,
+    auth_config: AuthConfig,
+    fake_jwks: Any,
+    _rsa_key: tuple[str, str],
+) -> None:
+    """TM-01 binding: the authenticated principal scopes the idempotency key —
+    the gateway sees the verified caller (resolve_principal reads it)."""
+    monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-tm02-idem")
+    from galaxy_common.idempotency import resolve_principal
+
+    seen: dict[str, Any] = {}
+
+    def business(request: Any) -> TmfResponse:
+        seen["principal"] = resolve_principal({})
+        return TmfResponse(201, {"id": "role-1"})
+
+    handler = tmf_handler(
+        business,
+        auth=auth_config,
+        idempotency=IdempotencySpec(required=True),
+        handler_name="tm02-idem",
+    )
+    token = _access_token(_rsa_key[0])
+    event = _bearer_event(
+        token,
+        method="POST",
+        path="/role",
+        headers={"Idempotency-Key": "key-shared"},
+        body={"name": "role-a"},
+    )
+    result = handler(event, FakeLambdaContext())
+
+    assert result["statusCode"] == 201
+    # The principal the gateway stamped is the verified subject.
+    assert seen["principal"] == "user-42"

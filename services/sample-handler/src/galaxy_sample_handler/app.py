@@ -122,6 +122,11 @@ def build_handler() -> Any:
 
     The natural key is ``externalId``; the ``Idempotency-Key`` header takes
     precedence when present.
+
+    ``exempt=True``: this is the convention demo (test-only, not a deployed
+    protected endpoint), so it carries the explicit public-handler marker
+    required by ``tmf_handler``'s required-by-default auth (TM-02). A real
+    component handler passes ``auth=AuthConfig(...)`` instead.
     """
     return tmf_handler(
         create_sample_order,
@@ -129,6 +134,7 @@ def build_handler() -> Any:
             natural_key=lambda r: (r.json or {}).get("externalId")
         ),
         handler_name="sample-orders",
+        exempt=True,
     )
 
 

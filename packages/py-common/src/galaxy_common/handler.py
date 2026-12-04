@@ -7,12 +7,20 @@ v2) Lambda handler and guarantees, as library-level invariants:
 2. a correlation id is resolved from ``X-Correlation-Id`` (validated, TM-02) or
    generated, active for the whole request, echoed on the response, and carried
    on every log record;
-3. when an :class:`~galaxy_common.idempotency.IdempotencySpec` is given, the
+3. **authentication is required-by-default (TM-02):** the factory raises at
+   *handler construction* when neither ``auth=AuthConfig(...)`` (protected
+   handler) nor ``exempt=True`` (deliberately public, code-reviewed against
+   §8.6) is supplied, so a handler can never silently become an anonymous
+   endpoint. With ``auth`` set, the bearer token is verified after parsing and
+   before the core (and before the idempotency gateway), so the 401 log
+   carries the request's correlation id and the verified principal reaches the
+   idempotency gateway and the policy helper;
+4. when an :class:`~galaxy_common.idempotency.IdempotencySpec` is given, the
    command is wrapped for idempotency (principal-scoped key, task 7.2);
-4. the business call maps ``TmfApiError`` to a TMF error response and **contains
+5. the business call maps ``TmfApiError`` to a TMF error response and **contains
    every other exception as a TMF-shaped 500** with no internal detail (RC-02),
    logging full detail with the correlation id;
-5. ``X-Correlation-Id`` is always overwritten on the response (so replays carry
+6. ``X-Correlation-Id`` is always overwritten on the response (so replays carry
    the *current* request's id) and ``content-type: application/json`` is set.
 
 Only method and path are ever logged — never the body or headers (I-8).
@@ -27,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs
 
+from galaxy_common.auth import AuthConfig, authenticate, use_caller
 from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
 from galaxy_common.observability import (
     new_correlation_id,
@@ -141,6 +150,8 @@ def tmf_handler(
     *,
     idempotency: IdempotencySpec | None = None,
     handler_name: str | None = None,
+    auth: AuthConfig | None = None,
+    exempt: bool = False,
 ) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
     """Wrap a thin business function into an API Gateway (HTTP API v2) handler.
 
@@ -148,7 +159,35 @@ def tmf_handler(
     raises ``TmfApiError``). The returned handler takes ``(event, context)`` and
     returns the API Gateway proxy dict. When ``idempotency`` is given, the
     command is wrapped for idempotent execution (task 7.2).
+
+    **Authentication is required-by-default (TM-02).** Supply exactly one
+    explicit auth decision:
+
+    - ``auth=AuthConfig(...)`` — the handler verifies the bearer token
+      (:func:`galaxy_common.auth.authenticate`) after parsing and before the
+      core, so a 401 carries the request's correlation id and the verified
+      principal reaches the idempotency gateway;
+    - ``exempt=True`` — a deliberately public handler, code-reviewed against
+      §8.6 ("every API is authenticated"). Reserved for convention demos and
+      future reviewed public endpoints; the health probe never uses
+      ``tmf_handler`` and needs no marker.
+
+    Supplying neither (or both) raises :class:`ValueError` **at handler
+    construction** — a handler can never silently become an anonymous
+    endpoint.
     """
+    if auth is not None and exempt:
+        raise ValueError(
+            "tmf_handler: supply either auth=AuthConfig(...) or exempt=True, "
+            "not both (TM-02)"
+        )
+    if auth is None and not exempt:
+        raise ValueError(
+            "tmf_handler: an explicit auth decision is required (TM-02) — pass "
+            "auth=AuthConfig(...) for a protected handler or exempt=True for a "
+            "deliberately public one (code-reviewed against §8.6)"
+        )
+
     name = handler_name or fn.__name__
     observability = setup_observability()
     logger = observability.logger
@@ -184,7 +223,9 @@ def tmf_handler(
         )
         correlation_id = resolve_correlation_id(lowered) or new_correlation_id()
 
-        with use_correlation(correlation_id):
+        # use_caller(None): the verified caller never leaks across invocations
+        # in a warm environment (authenticate() sets it inside this scope).
+        with use_correlation(correlation_id), use_caller(None):
             metrics.add_metric("HandlerInvocation", "Count", 1)
             try:
                 request = parse_request(event)
@@ -195,6 +236,20 @@ def tmf_handler(
                     _proxy(400, _tmf_error_body("400", "InvalidInput"), {}),
                     correlation_id,
                 )
+
+            # TM-02: authenticate after parsing and before the core (and
+            # before the idempotency gateway), so the 401 log carries the
+            # request's correlation id and the verified principal reaches the
+            # gateway. The token value is never logged.
+            if auth is not None:
+                try:
+                    authenticate(event, auth)
+                except TmfApiError as exc:
+                    logger.warning(
+                        "authentication failed", extra={"reason": exc.reason}
+                    )
+                    status, body = tmf_error_response(exc)
+                    return _shape(_proxy(status, body, {}), correlation_id)
 
             # I-8: log method + path only — never the body or headers.
             logger.info(
