@@ -1,6 +1,6 @@
 """galaxy_common — the shared Galaxy library.
 
-One distribution, six areas plus a handler factory:
+One distribution, seven areas plus a handler factory:
 
 - :mod:`galaxy_common.observability` — correlation-aware structured logging,
   tracing/metrics setup, correlation across asynchronous boundaries.
@@ -10,6 +10,8 @@ One distribution, six areas plus a handler factory:
   Publisher protocol.
 - :mod:`galaxy_common.idempotency` — idempotency key resolution and the
   idempotent command wrapper.
+- :mod:`galaxy_common.auth` — handler-side JWT authentication (RS256/JWKS,
+  TMF-shaped 401, verified-caller contextvar; add-identity-access).
 - :mod:`galaxy_common.secrets` — redaction filter and secret-pattern guard.
 - :mod:`galaxy_common.handler` — the ``tmf_handler`` factory wiring all areas.
 - :mod:`galaxy_common.testing` — TEST-ONLY fakes (TM-05).
@@ -22,6 +24,13 @@ The curated public re-export list lives in ``__all__`` below and grows with
 each area as it lands.
 """
 
+from galaxy_common.auth import (
+    AuthConfig,
+    Caller,
+    authenticate,
+    current_caller,
+    use_caller,
+)
 from galaxy_common.db import (
     DbConfig,
     DsqlConnectionProvider,
@@ -69,6 +78,8 @@ from galaxy_common.tmf import (
 __all__ = [
     "CORRELATION_HEADER",
     "OUTBOX_DDL",
+    "AuthConfig",
+    "Caller",
     "DbConfig",
     "DsqlConnectionProvider",
     "EventSpec",
@@ -88,8 +99,10 @@ __all__ = [
     "TmfResource",
     "TmfResponse",
     "assert_no_secrets",
+    "authenticate",
     "build_effective_key",
     "build_envelope",
+    "current_caller",
     "get_correlation",
     "invoke_async",
     "is_retryable",
@@ -103,5 +116,6 @@ __all__ = [
     "tmf_event_payload",
     "tmf_handler",
     "transaction",
+    "use_caller",
     "use_correlation",
 ]
