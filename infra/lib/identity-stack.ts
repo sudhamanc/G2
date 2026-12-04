@@ -125,7 +125,7 @@ export class IdentityStack extends cdk.Stack {
     // in aws-cdk-lib 2.278.0 — no alpha module).
     //
     // BUILD-STAGE CEDAR SYNTAX VERIFICATION (design › Verified Permissions):
-    //  - Action-reference form `GalaxyIdentity::Action::readDemoCollection`
+    //  - Action-reference form `GalaxyIdentity::Action::"readDemoCollection"`
     //    (namespace `GalaxyIdentity`, action entity type `Action`) matches the
     //    Cedar/VP convention `<namespace>::Action::<name>` and the schema below.
     //  - Set-membership `context.assignedCustomers.contains(context.targetCustomer)`
@@ -159,23 +159,26 @@ export class IdentityStack extends cdk.Stack {
       // PM: may read the demo collection (row filtering happens in the handler).
       // Same ICA-08 principal-type guard as adminFullAccess.
       pmReadDemoCollection:
-        'permit(principal, action == GalaxyIdentity::Action::readDemoCollection, resource) ' +
+        'permit(principal, action == GalaxyIdentity::Action::"readDemoCollection", resource) ' +
         'when { principal is User && principal.roles.contains("customerProjectManager") };',
       // PM: may read a demo record only when its customer is assigned (context-based,
       // Decision 4 — takes effect for the very next decision). Same ICA-08 guard.
       pmReadAssignedDemoRecord:
-        'permit(principal, action == GalaxyIdentity::Action::readDemoRecord, resource) ' +
+        'permit(principal, action == GalaxyIdentity::Action::"readDemoRecord", resource) ' +
         'when { principal is User && principal.roles.contains("customerProjectManager") ' +
         '&& context.assignedCustomers.contains(context.targetCustomer) };',
       // M2M client: may read the demo collection (demo-scope grant; row filtering
       // applies to PMs only — recorded for the security reviewer).
       m2mReadDemoCollection:
-        'permit(principal is Client, action == GalaxyIdentity::Action::readDemoCollection, resource);',
+        'permit(principal is Client, action == GalaxyIdentity::Action::"readDemoCollection", resource);',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
         policyStoreId: policyStore.ref,
-        name,
+        // ICA deploy fix: the Verified Permissions API requires the policy name
+        // to carry the `name/` prefix ("Name must start with 'name/' prefix").
+        // The CDK construct id stays the bare key; only the VP `name` is prefixed.
+        name: `name/${name}`,
         definition: { static: { statement } },
       });
     }

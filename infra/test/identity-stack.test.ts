@@ -110,6 +110,20 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
+    // DEPLOY FIX (add-identity-access group 9): the Verified Permissions API
+    // requires the policy `name` to carry the `name/` prefix, and the Cedar
+    // action reference must quote the action id as an entity uid. Regression
+    // guards for the two rollback causes seen at deploy.
+    for (const [id, policy] of Object.entries(policies)) {
+      const name = (policy.Properties as { Name?: string }).Name;
+      expect(name).toBe(`name/${id}`);
+    }
+    const actionStatements = statements.filter((s) => s.includes('action =='));
+    expect(actionStatements.length).toBe(3);
+    for (const statement of actionStatements) {
+      expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
+      expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
+    }
   });
 });
 
