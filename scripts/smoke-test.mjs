@@ -18,6 +18,12 @@
  *   2 — usage/config errors (missing outputs file or keys, invalid URL)
  *
  * Env: SMOKE_POLL_INTERVAL_S (default 5), SMOKE_TIMEOUT_S (default 120).
+ *
+ * TM-03 URL guard (threat model §3.4 T1): only https:// URLs whose host is an
+ * API Gateway endpoint in us-east-2 (*.execute-api.us-east-2.amazonaws.com)
+ * are accepted, so the smoke test can never be pointed at an arbitrary host
+ * by a corrupted outputs file or a typo. `--allow-url` overrides the guard
+ * for local testing only (e.g. a stub server on 127.0.0.1).
  */
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -37,9 +43,42 @@ function usageError(message) {
   process.exit(2);
 }
 
+const args = process.argv.slice(2);
+const ALLOW_URL_FLAG = '--allow-url';
+const allowUrl = args.includes(ALLOW_URL_FLAG);
+const urlArg = args.find((a) => !a.startsWith('--'));
+
+/** TM-03 URL guard (threat model §3.4 T1): only us-east-2 API Gateway endpoints. */
+const ALLOWED_HOST_PATTERN = /^([a-z0-9][a-z0-9-]*\.)*execute-api\.us-east-2\.amazonaws\.com$/i;
+
+function assertAllowedUrl(url) {
+  if (allowUrl) {
+    console.log(`smoke test: URL guard bypassed via ${ALLOW_URL_FLAG} (local testing only)`);
+    return;
+  }
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    usageError(`TM-03 URL guard: '${url}' is not a parseable URL`);
+  }
+  if (parsed.protocol !== 'https:') {
+    usageError(
+      `TM-03 URL guard: only https:// URLs are accepted, got '${url}'. ` +
+        `Pass ${ALLOW_URL_FLAG} to override (local testing only).`,
+    );
+  }
+  if (!ALLOWED_HOST_PATTERN.test(parsed.hostname)) {
+    usageError(
+      `TM-03 URL guard: host '${parsed.hostname}' is not an API Gateway endpoint in ` +
+        `us-east-2 (*.execute-api.us-east-2.amazonaws.com). Pass ${ALLOW_URL_FLAG} to ` +
+        `override (local testing only).`,
+    );
+  }
+}
+
 function resolveUrl() {
-  const arg = process.argv[2];
-  if (arg !== undefined && !arg.startsWith('--')) return arg;
+  if (urlArg !== undefined) return urlArg;
 
   if (!existsSync(OUTPUTS_FILE)) {
     usageError(
@@ -65,6 +104,7 @@ function resolveUrl() {
 }
 
 const url = resolveUrl();
+assertAllowedUrl(url);
 console.log(`smoke test: polling ${url} (interval ${POLL_INTERVAL_S}s, timeout ${TIMEOUT_S}s)`);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
