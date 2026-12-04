@@ -233,3 +233,9 @@ All eight TM mitigations verified implemented as designed (TM-01..TM-08); mechan
 
 ## 54. build · devops-engineer · dispatched · 2026-12-05T09:45Z
 Security-fix dispatch: review-security-1 (cognito-idp:DeleteGroup IAM grant) + review-security-3 (teardown runbook). Awaiting report; test-engineer (cycle 2) and code-reviewer still running.
+
+## 55. build · devops-engineer · PASS · 2026-12-05T10:05Z
+Both security fixes DONE: review-security-1 (commit 97c6205) adds cognito-idp:DeleteGroup to the identity Lambda role — infra tests 44/44, synth exit 0 nag-clean, action present in synthesized Galaxy-dev-Identity template; review-security-3 (commit d4748c8) extends docs/runbooks/deploy-dev.md §5 with the design-promised identity-stack teardown (M2M client + secret-path cleanup, seeded-user deletion before the pool, non-empty-pool caveat, post-destroy verification). No deploy run.
+- Artifacts: infra/lib/identity-stack.ts, docs/runbooks/deploy-dev.md
+- Issues: none
+- Decision: review-security-1/3 closed. Factory also fixed a pre-existing ruff-format failure on HEAD (secrets.py + tests, left by the test-1 fix commits; commit 3b57b82). Index hazard noted: two agents' commits nearly swept the test-engineer's staged test-report.md/tasks.md; factory repaired history and restored their staged state. Future factory commits use pathspec commits while agents run. review-security-2 (backend rename sequence) still held until test-engineer and code-reviewer report.
