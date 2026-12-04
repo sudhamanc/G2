@@ -420,6 +420,8 @@ paths:
           headers:
             X-Correlation-Id:
               $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -528,6 +530,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -705,6 +709,8 @@ paths:
           headers:
             X-Correlation-Id:
               $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1137,9 +1143,10 @@ components:
   responses:
     BadRequest:
       description: >
-        The request failed validation (for example a missing required `name`, or an
-        assignment referencing an unknown customer). TMF-shaped `400` with non-empty
-        `code` and `reason`.
+        The request failed validation (for example a missing required `name`, an
+        assignment referencing an unknown customer, or a command submitted without
+        its required `Idempotency-Key` header — reason `MissingIdempotencyKey`,
+        per AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`.
       content:
         application/json:
           schema:
@@ -1151,6 +1158,13 @@ components:
                 code: "400"
                 reason: InvalidInput
                 message: "name is required"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
                 status: "400"
     Unauthorized:
       description: >
@@ -1284,11 +1298,15 @@ components:
     Reference:
       type: object
       description: >
-        A TMF-style reference to another resource. At least one of `id` or `href`
-        is present.
+        A TMF-style reference to another resource. `id` is **required** — the
+        handlers resolve references by id and reject a reference without one
+        with a TMF-shaped `400`; `href` and `@type` are optional detail.
+      required:
+        - id
       properties:
         id:
           type: string
+          minLength: 1
           description: Identifier of the referenced resource.
         href:
           type: string
