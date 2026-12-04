@@ -1,0 +1,160 @@
+"""Unit tests for the ``auditEntry`` handler (task 4.5).
+
+Covers the task's verify criterion: admin read, non-admin 403 with no entries,
+and denied/failed entries from the decision helper appearing.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from fakedb import FakeDSQL, FakeDSQLProvider
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.policy import authorize
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import ADMIN, PM
+
+from identity_access.audit_entries import list_audit_entry
+
+
+def _request(method: str, path: str, *, query_string: str = "") -> TmfRequest:
+    return parse_request(
+        make_api_event(method=method, path=path, query_string=query_string)
+    )
+
+
+def _seed_audit(
+    dsql: FakeDSQL, *, actor: str, action: str, outcome: str, created_at: str
+) -> uuid.UUID:
+    entry_id = uuid.uuid4()
+    dsql.seed(
+        "identity_audit_entry",
+        [
+            {
+                "id": entry_id,
+                "actor": actor,
+                "actor_kind": "user",
+                "action": action,
+                "target": "t-1",
+                "outcome": outcome,
+                "correlation_id": "corr-1",
+                "created_at": created_at,
+            }
+        ],
+    )
+    return entry_id
+
+
+def test_list_audit_admin_newest_first(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
+    _seed_audit(
+        dsql,
+        actor="admin-sub",
+        action="role.create",
+        outcome="success",
+        created_at="2026-12-04T10:00:00+00:00",
+    )
+    _seed_audit(
+        dsql,
+        actor="pm-sub",
+        action="request.denied",
+        outcome="denied",
+        created_at="2026-12-04T12:00:00+00:00",
+    )
+    with use_caller(ADMIN):
+        resp = list_audit_entry(_request("GET", "/auditEntry"))
+    assert resp.status == 200
+    # Newest first (12:00 before 10:00).
+    assert [item["createdAt"] for item in resp.body] == [
+        "2026-12-04T12:00:00+00:00",
+        "2026-12-04T10:00:00+00:00",
+    ]
+
+
+def test_list_audit_denied_and_failed_entries_appear(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    # A denied request writes a `denied` entry via the decision helper.
+    vp.decision = "EXPLICIT_DENY"
+    with use_caller(PM), pytest.raises(TmfApiError):
+        authorize(
+            action="readDemoRecord",
+            resource="DemoRecord",
+            resource_id="record-1",
+            target_customer="customer-b",
+            vp_client=vp,
+            provider=FakeDSQLProvider(dsql),
+        )
+    # The admin can now read it.
+    vp.decision = "ALLOW"
+    with use_caller(ADMIN):
+        resp = list_audit_entry(
+            _request("GET", "/auditEntry", query_string="outcome=denied")
+        )
+    assert resp.status == 200
+    assert len(resp.body) == 1
+    assert resp.body[0]["outcome"] == "denied"
+    assert resp.body[0]["actor"] == "pm-sub"
+
+
+def test_list_audit_non_admin_403_no_entries(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    _seed_audit(
+        dsql,
+        actor="admin-sub",
+        action="role.create",
+        outcome="success",
+        created_at="2026-12-04T10:00:00+00:00",
+    )
+    vp.decision = "EXPLICIT_DENY"  # Cedar: no policy permits readAudit for a PM
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        list_audit_entry(_request("GET", "/auditEntry"))
+    assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
+    # No entries are returned (the decision is raised before any read).
+
+
+def test_list_audit_filters(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
+    _seed_audit(
+        dsql,
+        actor="admin-sub",
+        action="role.create",
+        outcome="success",
+        created_at="2026-12-04T10:00:00+00:00",
+    )
+    _seed_audit(
+        dsql,
+        actor="pm-sub",
+        action="request.denied",
+        outcome="denied",
+        created_at="2026-12-04T11:00:00+00:00",
+    )
+    _seed_audit(
+        dsql,
+        actor="pm-sub",
+        action="request.unavailable",
+        outcome="failed",
+        created_at="2026-12-04T12:00:00+00:00",
+    )
+    with use_caller(ADMIN):
+        by_actor = list_audit_entry(
+            _request("GET", "/auditEntry", query_string="actor=pm-sub")
+        )
+        by_outcome = list_audit_entry(
+            _request("GET", "/auditEntry", query_string="outcome=failed")
+        )
+        window = list_audit_entry(
+            _request(
+                "GET",
+                "/auditEntry",
+                query_string="createdFrom=2026-12-04T11:00:00%2B00:00&createdTo=2026-12-04T12:00:00%2B00:00",
+            )
+        )
+    assert len(by_actor.body) == 2
+    assert len(by_outcome.body) == 1
+    assert by_outcome.body[0]["outcome"] == "failed"
+    # Window [11:00, 12:00] inclusive → the 11:00 and 12:00 entries.
+    assert len(window.body) == 2
