@@ -296,3 +296,9 @@ Group 8 complete (commit 0dc019e): services/identity-access/README.md rewritten 
 - Artifacts: services/identity-access/README.md, packages/py-common/README.md, docs/runbooks/deploy-dev.md, docs/demo/add-identity-access.md, CHANGELOG.md, tasks.md
 - Issues: none
 - Decision: BLOCKED on deploy: the AWS session is expired (aws sts get-caller-identity → "session has expired"). Per AGENTS.md §7 the human must run `aws login --profile aws-toolkit`. Asking the user; group 9 dispatches once credentials are back.
+
+## 68. deploy · unblocked · 2026-12-05T14:20Z
+Human completed `aws login --profile aws-toolkit`; sts get-caller-identity returns account 203407759531. Dispatching devops for group 9 (9.1 preflight incl. ICA-12 DSQL-user check, 9.2 deploy Foundation→Identity with migrations-before-seed, 9.3 smoke + Act-3 demo). cdk deploy will trigger the human permission prompt per §4.4 — expected.
+
+## 69. deploy · devops-engineer · dispatched · 2026-12-05T14:25Z
+Group 9 dispatched. Awaiting deploy report.
