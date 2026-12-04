@@ -25,6 +25,8 @@ from typing import Any
 
 from aws_lambda_powertools import Logger, Metrics, Tracer
 
+from galaxy_common.secrets import RedactionFilter
+
 __all__ = [
     "CORRELATION_HEADER",
     "CORRELATION_ID_RE",
@@ -158,7 +160,11 @@ def setup_observability() -> Observability:
     reads them itself). Outside Lambda the tracer/metrics are safe no-ops.
     """
     logger = Logger()
+    # CorrelationFilter guarantees correlation_id on every record; RedactionFilter
+    # masks sensitive-keyed extras and secret-shaped tokens (design: secrets —
+    # "attached to the Powertools logger handler by setup_observability()").
     logger.logger_handler.addFilter(CorrelationFilter())
+    logger.logger_handler.addFilter(RedactionFilter())
     return Observability(logger=logger, tracer=Tracer(), metrics=Metrics())
 
 

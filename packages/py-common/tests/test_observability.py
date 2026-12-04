@@ -177,6 +177,22 @@ def test_restore_correlation_rejects_invalid_id(
     assert bad not in caplog.text
 
 
+def test_setup_observability_masks_sensitive_extras(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """setup_observability wires the RedactionFilter: secrets never hit the log."""
+    monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-redaction-test")
+    obs = setup_observability()
+    secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40-char secret access key
+
+    with use_correlation("corr-redact-1"):
+        obs.logger.info("downstream credential", extra={"client_secret": secret})
+
+    out = capsys.readouterr().out
+    assert secret not in out
+    assert "client_secret" not in out or "REDACTED" in out
+
+
 class _FakeLambdaClient:
     """Records invoke() calls; stands in for a boto3 Lambda client."""
 
