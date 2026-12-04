@@ -16,7 +16,7 @@ import psycopg
 import psycopg.errors
 import pydantic
 from botocore.exceptions import ClientError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "TmfApiError",
@@ -32,7 +32,7 @@ __all__ = [
 class _TmfModel(BaseModel):
     """Shared serialization behaviour for TMF models."""
 
-    model_config = {"populate_by_name": True}
+    model_config = ConfigDict(populate_by_name=True)
 
     def to_tmf_dict(self) -> dict[str, Any]:
         """Serialize to the TMF JSON shape (``@``-prefixed aliases, no nulls)."""
