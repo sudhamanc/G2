@@ -1,0 +1,229 @@
+"""Unit tests for the TMF630 helpers — defects D-1 and D-2.
+
+D-1: a ``fields=`` selection must still return every **required** property of
+the resource schema (TMF630), so it can never produce a schema-violating body.
+D-2: ``parse_paging`` rejects schema-violating paging parameters (``offset<0``,
+``limit<1``, ``limit>1000``) with a TMF 400 — no silent clamping.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from fakedb import FakeDSQL
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import ADMIN
+
+from identity_access.tmf_helpers import (
+    apply_fields,
+    apply_fields_one,
+    parse_paging,
+)
+from identity_access.user_roles import list_user_role
+from identity_access.users import list_user
+
+
+def _request(query_string: str = "") -> TmfRequest:
+    return parse_request(
+        make_api_event(method="GET", path="/x", query_string=query_string)
+    )
+
+
+# ---------------------------------------------------------------------------
+# D-1 — fields= selection keeps every required resource property
+# ---------------------------------------------------------------------------
+
+
+def test_apply_fields_userrole_keeps_required_user_and_role() -> None:
+    """The exact D-1 repro: GET /userRole?fields=0 must keep user/role."""
+    item = {
+        "id": "1",
+        "href": "/h",
+        "@type": "UserRole",
+        "user": {"id": "pm-sub"},
+        "role": {"id": "r-1"},
+        "assignedAt": "2026-12-04T10:00:00+00:00",
+    }
+    result = apply_fields([item], _request("fields=0"))
+    assert result[0]["user"] == {"id": "pm-sub"}  # required user kept
+    assert result[0]["role"] == {"id": "r-1"}  # required role kept
+    assert result[0]["id"] == "1"
+    assert "assignedAt" not in result[0]  # non-required, non-selected dropped
+
+
+def test_apply_fields_user_keeps_required_status() -> None:
+    """The exact D-1 repro: GET /user?fields=… must keep status."""
+    item = {
+        "id": "pm-sub",
+        "href": "/h",
+        "@type": "User",
+        "status": "active",
+        "email": "pm@example.com",
+        "createdAt": "2026-12-04T10:00:00+00:00",
+    }
+    result = apply_fields([item], _request("fields=email"))
+    assert result[0]["status"] == "active"  # required status kept
+    assert result[0]["email"] == "pm@example.com"  # selected kept
+    assert "createdAt" not in result[0]
+
+
+def test_apply_fields_role_keeps_required_name() -> None:
+    item = {
+        "id": "1",
+        "href": "/h",
+        "@type": "Role",
+        "name": "admin",
+        "description": "d",
+        "isSystem": True,
+    }
+    result = apply_fields([item], _request("fields=description"))
+    assert result[0]["name"] == "admin"  # required name kept
+    assert result[0]["description"] == "d"
+    assert "isSystem" not in result[0]
+
+
+def test_apply_fields_audit_entry_keeps_all_required() -> None:
+    item = {
+        "id": "1",
+        "href": "/h",
+        "@type": "AuditEntry",
+        "actor": "a",
+        "actorKind": "user",
+        "action": "role.create",
+        "target": "t",
+        "outcome": "success",
+        "correlationId": "c",
+        "createdAt": "2026-12-04T10:00:00+00:00",
+    }
+    result = apply_fields([item], _request("fields=actor"))
+    for required in (
+        "actor",
+        "actorKind",
+        "action",
+        "target",
+        "outcome",
+        "correlationId",
+        "createdAt",
+    ):
+        assert required in result[0]
+
+
+def test_apply_fields_without_fields_returns_items_unchanged() -> None:
+    item = {
+        "id": "1",
+        "href": "/h",
+        "@type": "Role",
+        "name": "admin",
+        "description": "d",
+    }
+    assert apply_fields([item], _request("")) == [item]
+
+
+def test_apply_fields_one_keeps_required() -> None:
+    item = {
+        "id": "u",
+        "href": "/h",
+        "@type": "User",
+        "status": "active",
+        "email": "e@x",
+    }
+    result = apply_fields_one(item, _request("fields=email"))
+    assert result["status"] == "active"
+    assert result["email"] == "e@x"
+
+
+def test_list_user_role_fields_selection_keeps_required(
+    dsql: FakeDSQL, vp: Any
+) -> None:
+    """Handler-level D-1 repro: GET /userRole?fields=0 keeps user/role."""
+    role_id = uuid.uuid4()
+    dsql.seed(
+        "identity_user_role",
+        [
+            {
+                "id": uuid.uuid4(),
+                "user_id": "pm-sub",
+                "role_id": role_id,
+                "assigned_at": "2026-12-04T10:00:00+00:00",
+            }
+        ],
+    )
+    with use_caller(ADMIN):
+        resp = list_user_role(_req("GET", "/userRole", query="fields=0"))
+    assert resp.status == 200
+    item = resp.body[0]
+    assert item["user"]["id"] == "pm-sub"
+    assert item["role"]["id"] == str(role_id)
+
+
+def test_list_user_fields_selection_keeps_status(dsql: FakeDSQL, vp: Any) -> None:
+    """Handler-level D-1 repro: GET /user?fields=… keeps status."""
+    dsql.seed(
+        "identity_user",
+        [
+            {
+                "id": uuid.uuid4(),
+                "user_id": "pm-sub",
+                "email": "pm@example.com",
+                "status": "active",
+                "created_at": "2026-12-04T10:00:00+00:00",
+                "updated_at": "2026-12-04T10:00:00+00:00",
+            }
+        ],
+    )
+    with use_caller(ADMIN):
+        resp = list_user(_req("GET", "/user", query="fields=email"))
+    assert resp.status == 200
+    assert resp.body[0]["status"] == "active"
+    assert resp.body[0]["email"] == "pm@example.com"
+
+
+def _req(method: str, path: str, *, query: str = "") -> TmfRequest:
+    return parse_request(make_api_event(method=method, path=path, query_string=query))
+
+
+# ---------------------------------------------------------------------------
+# D-2 — parse_paging rejects schema-violating parameters (no clamping)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_paging_valid_values() -> None:
+    assert parse_paging(_request("offset=5&limit=10")) == (5, 10)
+
+
+def test_parse_paging_defaults() -> None:
+    assert parse_paging(_request("")) == (0, 50)
+
+
+def test_parse_paging_boundary_values_accepted() -> None:
+    assert parse_paging(_request("offset=0&limit=1")) == (0, 1)
+    assert parse_paging(_request("limit=1000")) == (0, 1000)
+
+
+def test_parse_paging_rejects_negative_offset() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        parse_paging(_request("offset=-1"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_parse_paging_rejects_zero_limit() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        parse_paging(_request("limit=0"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_parse_paging_rejects_limit_above_maximum() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        parse_paging(_request("limit=1001"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_parse_paging_rejects_non_integer() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        parse_paging(_request("offset=abc"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION

@@ -29,6 +29,34 @@ __all__ = [
 #: Identity fields always present under ``fields=`` selection.
 _ALWAYS_KEPT = ("id", "href", "@type")
 
+#: Required (non-identity) properties per resource ``@type``. TMF630: a
+#: ``fields=`` selection must still return **every required property** of the
+#: resource schema, so the selection can never produce a schema-violating body
+#: (defect D-1). Keyed by the ``@type`` the ``resource()`` helper sets.
+_REQUIRED_BY_TYPE: dict[str, tuple[str, ...]] = {
+    "Role": ("name",),
+    "UserRole": ("user", "role"),
+    "User": ("status",),
+    "CustomerAssignment": ("user", "customer"),
+    "AuditEntry": (
+        "actor",
+        "actorKind",
+        "action",
+        "target",
+        "outcome",
+        "correlationId",
+        "createdAt",
+    ),
+    "DemoCustomer": ("customerKey", "name"),
+    "DemoCustomerRecord": ("customer", "title"),
+}
+
+#: Contract paging bounds (contracts/openapi/identity-access.yaml): offset
+#: minimum 0; limit minimum 1, maximum 1000.
+_PAGING_OFFSET_MIN = 0
+_PAGING_LIMIT_MIN = 1
+_PAGING_LIMIT_MAX = 1000
+
 #: HTTP methods that are commands (require an ``Idempotency-Key``).
 _COMMAND_METHODS = frozenset({"POST", "PATCH", "DELETE"})
 
@@ -67,7 +95,13 @@ def uuid_or_404(value: str | None) -> uuid.UUID:
 
 
 def parse_paging(request: TmfRequest) -> tuple[int, int]:
-    """``(offset, limit)`` from the query, clamped to the contract's bounds."""
+    """``(offset, limit)`` from the query, validated against the contract.
+
+    The contract bounds ``offset`` (minimum 0) and ``limit`` (minimum 1,
+    maximum 1000). A schema-violating value is **rejected** with a TMF 400 —
+    there is no silent clamping (defect D-2: ``offset=-1`` / ``limit=0`` must
+    not be accepted with a 200).
+    """
     try:
         offset = int(request.query.get("offset", "0") or 0)
     except ValueError:
@@ -76,7 +110,11 @@ def parse_paging(request: TmfRequest) -> tuple[int, int]:
         limit = int(request.query.get("limit", "50") or 50)
     except ValueError:
         raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
-    return max(0, offset), min(max(1, limit), 1000)
+    if offset < _PAGING_OFFSET_MIN:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    if limit < _PAGING_LIMIT_MIN or limit > _PAGING_LIMIT_MAX:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    return offset, limit
 
 
 def page_headers(total: int, returned: int) -> dict[str, str]:
@@ -100,15 +138,23 @@ def require_idempotency_key(request: TmfRequest) -> None:
 def apply_fields(
     items: list[dict[str, Any]], request: TmfRequest
 ) -> list[dict[str, Any]]:
-    """``fields=`` attribute selection over a collection (identity kept)."""
+    """``fields=`` attribute selection over a collection.
+
+    TMF630 (defect D-1): a ``fields=`` selection still returns **every required
+    property** of the resource schema (plus the ``id``/``href``/``@type``
+    identity), so the selection can never produce a schema-violating body. The
+    required set is resolved per item from its ``@type``.
+    """
     fields_raw = request.query.get("fields")
     if not fields_raw:
         return items
     selected = {field.strip() for field in fields_raw.split(",") if field.strip()}
-    keep = set(_ALWAYS_KEPT) | selected
-    return [
-        {key: value for key, value in item.items() if key in keep} for item in items
-    ]
+    result: list[dict[str, Any]] = []
+    for item in items:
+        required = _REQUIRED_BY_TYPE.get(str(item.get("@type")), ())
+        keep = set(_ALWAYS_KEPT) | selected | set(required)
+        result.append({key: value for key, value in item.items() if key in keep})
+    return result
 
 
 def apply_fields_one(item: dict[str, Any], request: TmfRequest) -> dict[str, Any]:

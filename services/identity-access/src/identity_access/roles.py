@@ -30,7 +30,7 @@ from galaxy_common import (
 )
 from galaxy_common.db import _rows_of
 from galaxy_common.policy import authorize
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from identity_access import deps
 from identity_access.audit import write_audit_entry
@@ -79,9 +79,14 @@ _UPDATE_ROLE_SQL: dict[tuple[str, ...], str] = {
 
 
 class RoleCreate(BaseModel):
-    """The ``RoleCreate`` request body (contract)."""
+    """The ``RoleCreate`` request body (contract).
 
-    name: str
+    ``name`` enforces the contract's ``minLength: 1`` (defect D-2): an empty
+    name is a schema violation and is rejected with a 400, not accepted with a
+    201.
+    """
+
+    name: str = Field(min_length=1)
     description: str | None = None
 
 

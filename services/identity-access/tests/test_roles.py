@@ -100,6 +100,15 @@ def test_create_role_invalid_payload_400(dsql: FakeDSQL, cognito: Any, vp: Any) 
     assert dsql.tables.get("identity_role", []) == []
 
 
+def test_create_role_empty_name_400(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
+    """D-2: the contract's RoleCreate.name minLength=1 — an empty name is a
+    schema violation, rejected with a 400 (not accepted with a 201)."""
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        create_role(_request("POST", "/role", body={"name": ""}))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+    assert dsql.tables.get("identity_role", []) == []
+
+
 def test_create_role_non_admin_403(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
     vp.decision = "EXPLICIT_DENY"
     with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
