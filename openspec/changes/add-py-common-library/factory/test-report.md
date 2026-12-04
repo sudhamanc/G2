@@ -1,7 +1,8 @@
 # Test report: add-py-common-library
 
 Verdict: **PASS**
-Run: 2026-12-04T13:09Z · git 0e9c7f4 (branch `change/add-py-common-library`) · Agent: test-engineer (tasks 10.1–10.5)
+Run: 2026-12-04T13:34Z · git b9945cf (branch `change/add-py-common-library`) · Agent: test-engineer
+Baseline run: 2026-12-04T13:09Z · git 0e9c7f4 (tasks 10.1–10.5). Regression pass after review-cycle-1 fixes (commits 9b4b31c, b9945cf) — see "Regression pass" below.
 
 Scope note: the handoff cited "12 requirements / 27 scenarios"; the spec delta
 actually contains **12 requirements / 28 scenarios** (verified with
@@ -120,6 +121,73 @@ passing) plus the grep check:
 Both scenarios of the "Library is consumed as a workspace with zero tooling
 configuration" requirement are therefore verified end to end.
 
+## Regression pass (review-cycle-1 fixes, 2026-12-04T13:34Z, git b9945cf)
+
+Re-ran the full suites independently after the two fix commits (9b4b31c
+idempotency/handler, b9945cf db/events/testing/observability). No test was
+renamed or removed (`git diff da81e13..b9945cf -- tests/` shows additions
+only), so the traceability matrix above is unchanged; the six new regression
+tests are recorded here.
+
+### Full-suite re-run
+
+| Suite | Passed | Failed | Coverage |
+|---|---|---|---|
+| `packages/py-common` pytest | 98 (92 baseline + 6 regression) | 0 | **92%** lines (778 stmts, 66 miss) |
+| `services/sample-handler` pytest | 6 | 0 | **100%** lines |
+| Root `npm run check` (4 workspaces) | all pass | 0 | — |
+
+`mypy --strict src` clean on both workspaces (via `npm run check`). Coverage
+remains ≥ 80% on both changed packages.
+
+### The six new regression tests and the defects they catch
+
+| Regression test | Catches | File |
+|---|---|---|
+| `test_idempotency.py::test_required_false_no_key_executes_core_without_idempotency` | **review-code-1 (major) / SEC-03** — `required=False` + no key raised `IdempotencyKeyError` (contained 500) instead of running the core | `tests/test_idempotency.py` |
+| `test_idempotency.py::test_missing_idempotency_table_name_raises_clear_runtime_error` | review-code-4 — opaque `KeyError` at import → clear `RuntimeError` naming the variable | `tests/test_idempotency.py` |
+| `test_idempotency.py::test_secret_in_response_headers_not_persisted` | SEC-02 — secret-shaped stored response *headers* persisted/replayed | `tests/test_idempotency.py` |
+| `test_idempotency.py::test_clean_headers_pass_the_guard` | control — the header guard is a backstop, not a blanket rejection | `tests/test_idempotency.py` |
+| `test_events.py::test_secret_in_orderid_extension_raises_and_writes_no_row` | SEC-01 — secret only in the caller-derived `orderid` extension bypassed the guard | `tests/test_events.py` |
+| `test_db.py::test_migrate_commits_each_statement_in_its_own_transaction` | review-code-2 — `migrate()` never committed against a real `autocommit=False` connection | `tests/test_db.py` |
+
+### Non-vacuity proof (mutation checks)
+
+Each defect-catching regression test was proven non-vacuous by temporarily
+reintroducing the exact defect in a scratch mutation, running the test (it
+**failed**, as required), then restoring the source with `git checkout` (the
+working tree was verified clean afterwards; the final suite re-run is green):
+
+| Mutation (defect reintroduced) | Test | Result |
+|---|---|---|
+| `required=False` path calls the stamped-key decorator again | `test_required_false_no_key_executes_core_without_idempotency` | **FAILED** with `IdempotencyKeyError` — exactly the reviewer's reproduction |
+| Guard reverted to `envelope["data"]` only | `test_secret_in_orderid_extension_raises_and_writes_no_row` | **FAILED** |
+| Header guard removed from `_apply_guards` | `test_secret_in_response_headers_not_persisted` | **FAILED** |
+| Lazy table resolution reverted to eager `os.environ[...]` | `test_missing_idempotency_table_name_raises_clear_runtime_error` | **FAILED** |
+| `migrate()` reverted to bare `conn.execute` (no per-statement transaction) | `test_migrate_commits_each_statement_in_its_own_transaction` | **FAILED** |
+
+The major fix (review-code-1/SEC-03) is proven non-vacuous by mutation: the
+mutated code fails with the same `IdempotencyKeyError` the code reviewer
+reproduced, and the restored code passes. `test_clean_headers_pass_the_guard`
+is a control (asserts the guard does *not* over-block) and needs no mutation.
+
+### Other review-cycle-1 fixes (no dedicated regression test; covered by existing suites)
+
+- **review-code-3** (parse once, `ContextVar` pass-through): exercised by every
+  updated gateway test — the core now receives the parsed request, so a broken
+  wiring fails the whole idempotency suite.
+- **review-code-7** (response header casing normalisation) and
+  **review-code-8** (query first-value limitation, doc-only): nit-level;
+  review-code-7 is exercised indirectly by the sample-handler response-header
+  assertions. No dedicated test added (nits do not require one).
+- **review-code-9** (`invoke_async` client typed via `LambdaClient` Protocol):
+  typing-only, enforced by `mypy --strict`.
+- **review-code-5** (`idempotency_table()` delegates to
+  `create_idempotency_table()`): refactor; existing table-fixture tests cover it.
+- **review-code-6** (`_rows_of` fallback shape): nit, currently unreachable;
+  the migration tests exercise the real path.
+- **review-code-10**: design-note only (no code change).
+
 ## Task 10.5 — full quality gate
 
 | Gate | Command | Result |
@@ -134,17 +202,18 @@ configuration" requirement are therefore verified end to end.
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `packages/py-common` pytest (incl. 6 hypothesis property + 6 carry-forward tests added by test-engineer) | 92 | 0 | 0 | ~2.8 s |
+| `packages/py-common` pytest (6 hypothesis property + 6 carry-forward + 6 review-cycle-1 regression tests) | 98 | 0 | 0 | ~3.1 s |
 | `services/sample-handler` pytest | 6 | 0 | 0 | ~0.8 s |
 | Root `npm run check` (4 workspaces: health, sample-handler, py-common, infra) | all pass | 0 | 0 | ~2 min |
 
-No flaky tests observed; no test needed a re-run.
+No flaky tests observed; no test needed a re-run. (Baseline run at 0e9c7f4:
+92 py-common tests; the +6 are the review-cycle-1 regression tests.)
 
 ## Coverage
 
 | Package | Lines % | Threshold | Notes |
 |---|---|---|---|
-| `galaxy_common` | **91%** (753 stmts, 70 miss) | ≥ 80% ✓ | per module: `__init__` 100, `db` 87, `events` 100, `handler` 89, `idempotency` 86, `observability` 100, `secrets` 92, `testing` 84, `tmf` 100 |
+| `galaxy_common` | **92%** (778 stmts, 66 miss) | ≥ 80% ✓ | per module: `__init__` 100, `db` 86, `events` 100, `handler` 89, `idempotency` 89, `observability` 100, `secrets` 92, `testing` 88, `tmf` 100 (baseline at 0e9c7f4: 91%) |
 | `galaxy_sample_handler` | **100%** (36 stmts, 0 miss) | ≥ 80% ✓ | |
 
 ## Defects
