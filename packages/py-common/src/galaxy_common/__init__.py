@@ -22,4 +22,23 @@ The curated public re-export list lives in ``__all__`` below and grows with
 each area as it lands.
 """
 
-__all__: list[str] = []
+from galaxy_common.observability import (
+    CORRELATION_HEADER,
+    get_correlation,
+    invoke_async,
+    new_correlation_id,
+    restore_correlation,
+    stamp_async_invocation,
+    use_correlation,
+)
+
+__all__ = [
+    # observability
+    "CORRELATION_HEADER",
+    "get_correlation",
+    "invoke_async",
+    "new_correlation_id",
+    "restore_correlation",
+    "stamp_async_invocation",
+    "use_correlation",
+]
