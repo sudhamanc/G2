@@ -245,3 +245,6 @@ Security-critical paths verified strong (TM-01 chain, required-by-default auth, 
 - Artifacts: factory/review-code.md (commit 767797e)
 - Issues: ICA-01 (blocker, devops), ICA-02 (blocker, devops), ICA-03/04/05 (major, backend), ICA-06 (closed), ICA-07/09/10/13/14 (minor/nit, backend), ICA-08/11/12/15 (minor/nit, devops)
 - Decision: Dispatch devops now for ICA-01, ICA-02, ICA-08, ICA-11, ICA-15 (infra/scripts scope, no overlap with running test-engineer). Hold backend fixes (ICA-03/04/05/07/09/13/14 + review-security-2, merged with ICA-10 rename-sequence) until test-engineer reports so the contract suite isn't run against a moving target. ICA-12 (DSQL user verification) folds into deploy-stage 9.1 preflight.
+
+## 57. build · devops-engineer · dispatched · 2026-12-05T10:35Z
+Code-review fix dispatch: ICA-01 (seed group membership + activation), ICA-02 (migrations custom resource before seed), ICA-08 (Cedar Client-principal guard), ICA-11 (IAM least privilege), ICA-15 (seed transaction). ICA-06 noted already closed (97c6205). Awaiting report; test-engineer (cycle 2) still running.
