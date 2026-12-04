@@ -10,6 +10,9 @@ dependencies = [
     "psycopg[binary,pool]>=3.3,<4",
     "cloudevents>=2.2,<3",
     "boto3>=1.35,<2",
+    # add-identity-access: RS256 JWT verification in galaxy_common.auth (the
+    # only new dependency in this change; design › Authentication — Dependency).
+    "pyjwt[crypto]>=2.9,<3",
 ]
 
 [project.optional-dependencies]
