@@ -1,1 +1,357 @@
-"""Placeholder — implemented by its task group."""
+"""DSQL data access: connection management, bounded OCC retry, migrations.
+
+Conventions fixed by the ``galaxy-dsql`` skill and AGENTS.md §8.4:
+
+- IAM-auth connections through ``aurora-dsql-python-connector`` (psycopg 3
+  flavour); the connector auto-generates and refreshes IAM tokens — this
+  module never handles passwords or tokens.
+- Whole-transaction retry on serialization conflicts (SQLSTATE ``40001`` /
+  DSQL OCC code ``OC000``) with jittered exponential backoff, bounded at 5
+  attempts (:func:`transaction`); exhaustion raises :class:`OccExhaustedError`
+  (mapped to a TMF 503 by :func:`galaxy_common.tmf.map_exception`).
+- Parameterized ``(sql, params)`` only — no string-building path (§8.4).
+- Connection cache keyed by ``(host, region, user)`` (TM-07: region is part of
+  the key, so two configs differing only by region never share a connection).
+
+boto3/connector imports are lazy: importing this module needs no AWS
+environment.
+"""
+
+from __future__ import annotations
+
+import os
+import random
+import re
+import time
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
+
+import psycopg
+
+__all__ = [
+    "DbConfig",
+    "DsqlConnectionProvider",
+    "Executor",
+    "OccExhaustedError",
+    "RetryPolicy",
+    "is_retryable",
+    "migrate",
+    "transaction",
+]
+
+#: TM-07: module-level connection cache keyed by (host, region, user).
+_CONNECTION_CACHE: dict[tuple[str, str, str], Executor] = {}
+
+#: SQLSTATE / DSQL OCC codes that mean "serialization conflict, retry".
+_RETRYABLE_SQLSTATES = frozenset({"40001", "OC000"})
+
+_MIGRATION_FILE_RE = re.compile(r"^\d{4}_.+\.sql$")
+
+#: Bookkeeping table for :func:`migrate` (one DDL statement, per DSQL rule 9).
+SCHEMA_MIGRATIONS_DDL = (
+    "CREATE TABLE IF NOT EXISTS schema_migrations ("
+    "version text PRIMARY KEY, "
+    "applied_at timestamptz NOT NULL DEFAULT now())"
+)
+
+
+@runtime_checkable
+class Executor(Protocol):
+    """Minimal psycopg-Connection surface the library uses.
+
+    Everything else is a fake's job — unit tests drive :func:`transaction`
+    with an in-memory fake, no cluster needed.
+    """
+
+    def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any: ...
+
+    def transaction(self) -> AbstractContextManager[Any]: ...
+
+
+@dataclass(frozen=True)
+class DbConfig:
+    """DSQL connection configuration (IAM auth; no credentials here)."""
+
+    host: str
+    region: str = "us-east-2"
+    user: str = "galaxy"  # DSQL IAM database user
+    application_name: str | None = None
+
+
+class ConnectionProvider(Protocol):
+    """Supplies connections to :func:`transaction` (injectable for tests)."""
+
+    def connect(self) -> Executor: ...
+
+
+class DsqlConnectionProvider:
+    """Connection provider backed by the aurora-dsql psycopg connector.
+
+    One cached psycopg connection per ``(host, region, user)`` per warm
+    environment, reused across invocations (galaxy-dsql rule 1). The cached
+    connection is discarded on :class:`psycopg.OperationalError` (via
+    :meth:`invalidate`) so the next :meth:`connect` makes a fresh one.
+    """
+
+    def __init__(self, config: DbConfig) -> None:
+        self._config = config
+
+    @property
+    def cache_key(self) -> tuple[str, str, str]:
+        cfg = self._config
+        return (cfg.host, cfg.region, cfg.user)
+
+    def connect(self) -> Executor:
+        key = self.cache_key
+        cached = _CONNECTION_CACHE.get(key)
+        if cached is not None:
+            return cached
+        conn = self._create()
+        _CONNECTION_CACHE[key] = conn
+        return conn
+
+    def invalidate(self, conn: Executor) -> None:
+        """Discard a cached connection (called on OperationalError)."""
+        key = self.cache_key
+        if _CONNECTION_CACHE.get(key) is conn:
+            del _CONNECTION_CACHE[key]
+
+    def _create(self) -> Executor:
+        # Lazy import: importing galaxy_common.db must not require the
+        # connector's runtime (and any AWS environment) at module load.
+        from aurora_dsql_psycopg import connect
+
+        cfg = self._config
+        kwargs: dict[str, Any] = {
+            "host": cfg.host,
+            "region": cfg.region,
+            "user": cfg.user,
+        }
+        if cfg.application_name is not None:
+            kwargs["application_name"] = cfg.application_name
+        conn: Executor = connect(**kwargs)
+        return conn
+
+
+class OccExhaustedError(Exception):
+    """OCC retries exhausted; mapped to a TMF 503 by ``tmf.map_exception``."""
+
+    def __init__(self, attempts: int) -> None:
+        self.attempts = attempts
+        super().__init__(f"serialization conflicts persisted after {attempts} attempts")
+
+
+def is_retryable(exc: BaseException) -> bool:
+    """True when the exception is a DSQL serialization conflict.
+
+    Detection is **attribute-based** (SQLSTATE ``40001`` or DSQL OCC code
+    ``OC000`` on the error's ``sqlstate``/``diag`` attributes) — never message
+    strings, so a message that merely mentions a conflict cannot amplify
+    retries (threat model D-2).
+    """
+    sqlstate = getattr(exc, "sqlstate", None)
+    if isinstance(sqlstate, str) and sqlstate in _RETRYABLE_SQLSTATES:
+        return True
+    diag = getattr(exc, "diag", None)
+    diag_sqlstate = getattr(diag, "sqlstate", None)
+    return isinstance(diag_sqlstate, str) and diag_sqlstate in _RETRYABLE_SQLSTATES
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """Bounded jittered backoff for whole-transaction OCC retry.
+
+    Defaults per the design (resolves HLD Open Question 1): 5 attempts, base
+    50 ms, cap 2 s, full jitter —
+    ``delay = uniform(0, min(cap, base * 2**(attempt - 1)))``.
+    """
+
+    max_attempts: int = 5
+    base_delay_s: float = 0.05
+    max_delay_s: float = 2.0
+
+
+def _retry_policy_from_env() -> RetryPolicy:
+    """Retry policy from GALAXY_OCC_* env vars (design Configuration table)."""
+
+    def _int(name: str, default: int) -> int:
+        raw = os.environ.get(name)
+        try:
+            return int(raw) if raw is not None else default
+        except ValueError:
+            return default
+
+    return RetryPolicy(
+        max_attempts=_int("GALAXY_OCC_MAX_ATTEMPTS", 5),
+        base_delay_s=_int("GALAXY_OCC_BASE_DELAY_MS", 50) / 1000.0,
+        max_delay_s=_int("GALAXY_OCC_MAX_DELAY_MS", 2000) / 1000.0,
+    )
+
+
+def _default_provider() -> DsqlConnectionProvider:
+    host = os.environ.get("GALAXY_DSQL_HOST")
+    if not host:
+        raise RuntimeError("GALAXY_DSQL_HOST is required for default DSQL access")
+    return DsqlConnectionProvider(
+        DbConfig(
+            host=host,
+            region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
+            user=os.environ.get("GALAXY_DSQL_USER", "galaxy"),
+        )
+    )
+
+
+def transaction[T](
+    work: Callable[[Executor], T],
+    *,
+    provider: ConnectionProvider | None = None,
+    retry: RetryPolicy | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> T:
+    """Run ``work(conn)`` inside ``conn.transaction()`` with whole-tx OCC retry.
+
+    - ``provider`` defaults to a lazily built :class:`DsqlConnectionProvider`
+      from ``GALAXY_DSQL_*`` env vars (injectable for tests — the fake never
+      needs a cluster).
+    - Retryable detection: :func:`is_retryable` (SQLSTATE 40001 / DSQL OC000
+      on error attributes, never message strings).
+    - ``sleep`` is injectable so tests assert the jittered backoff without
+      waiting.
+    - On exhaustion: raise :class:`OccExhaustedError` (mapped to TMF 503).
+    - Non-retryable exceptions propagate unchanged (rollback happens via the
+      transaction context manager).
+    - On :class:`psycopg.OperationalError` the cached connection is discarded
+      so the next attempt gets a fresh one.
+    """
+    if provider is None:
+        provider = _default_provider()
+    policy = retry if retry is not None else _retry_policy_from_env()
+
+    attempt = 0
+    while True:
+        attempt += 1
+        conn = provider.connect()
+        try:
+            with conn.transaction():
+                return work(conn)
+        except Exception as exc:
+            # OCC conflicts (SQLSTATE 40001 / DSQL OC000) are retryable even
+            # though psycopg models SerializationFailure as an OperationalError
+            # subclass — so retryability is checked FIRST.
+            if is_retryable(exc):
+                if attempt < policy.max_attempts:
+                    ceiling = min(
+                        policy.max_delay_s, policy.base_delay_s * 2 ** (attempt - 1)
+                    )
+                    sleep(random.uniform(0.0, ceiling))
+                    continue
+                raise OccExhaustedError(attempts=attempt) from exc
+            if isinstance(exc, psycopg.OperationalError):
+                # Connection loss / query timeout: discard the cached connection
+                # so the next attempt gets a fresh one, then propagate (503).
+                invalidate = getattr(provider, "invalidate", None)
+                if callable(invalidate):
+                    invalidate(conn)
+                raise
+            raise
+
+
+# --------------------------------------------------------------------------
+# Migration runner
+# --------------------------------------------------------------------------
+
+
+def _rows_of(result: Any) -> list[tuple[Any, ...]]:
+    """Normalize an execute() result to rows (psycopg cursor or fake)."""
+    fetchall = getattr(result, "fetchall", None)
+    if callable(fetchall):
+        rows = fetchall()
+        return [tuple(row) for row in rows]
+    if result is None:
+        return []
+    return [tuple(result)] if isinstance(result, (list, tuple)) else []
+
+
+def migrate(
+    conn: Executor,
+    migrations_dir: str | Path,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    poll_interval_s: float = 1.0,
+) -> list[str]:
+    """Apply versioned ``NNNN_<name>.sql`` migrations (one DDL per file).
+
+    Bookkeeping lives in ``schema_migrations(version, applied_at)``. Each
+    file is applied in its own statement (DSQL rule 9: one DDL per
+    transaction, no DDL+DML mixing), then recorded. ``CREATE INDEX ASYNC``
+    statements return a ``job_id`` which is waited on with the DSQL
+    ``sys.wait_for_job`` procedure before returning, so callers never see a
+    half-built index.
+
+    Already-applied versions are skipped (idempotent re-run). Returns the
+    list of versions applied by this call (empty when up to date).
+    """
+    conn.execute(SCHEMA_MIGRATIONS_DDL)
+    applied = {
+        str(row[0])
+        for row in _rows_of(conn.execute("SELECT version FROM schema_migrations"))
+    }
+
+    directory = Path(migrations_dir)
+    applied_now: list[str] = []
+    for path in sorted(directory.glob("*.sql")):
+        if not _MIGRATION_FILE_RE.match(path.name):
+            continue
+        version = path.stem
+        if version in applied:
+            continue
+        sql = path.read_text(encoding="utf-8")
+        result = conn.execute(sql)
+        if _is_async_index_ddl(sql):
+            _wait_for_index_jobs(conn, _rows_of(result), sleep, poll_interval_s)
+        conn.execute("INSERT INTO schema_migrations (version) VALUES (%s)", (version,))
+        applied_now.append(version)
+    return applied_now
+
+
+def _is_async_index_ddl(sql: str) -> bool:
+    stripped = sql.strip().lstrip("(").lower()
+    return stripped.startswith(("create index async", "create unique index async"))
+
+
+def _wait_for_index_jobs(
+    conn: Executor,
+    rows: list[tuple[Any, ...]],
+    sleep: Callable[[float], None],
+    poll_interval_s: float,
+    max_wait_s: float = 300.0,
+) -> None:
+    """Wait for CREATE INDEX ASYNC jobs to finish (DSQL ``sys.wait_for_job``).
+
+    ``CREATE INDEX ASYNC`` returns a ``job_id``; the documented way to block
+    until the index is active is ``sys.wait_for_job(job_id)``. When the
+    statement returned no job id (e.g. a fake), fall back to polling
+    ``sys.jobs`` for in-progress jobs, bounded by ``max_wait_s`` so a stuck
+    job can never hang the migration forever.
+    """
+    job_ids = [str(row[0]) for row in rows if row and row[0] is not None]
+    if job_ids:
+        for job_id in job_ids:
+            conn.execute("SELECT sys.wait_for_job(%s)", (job_id,))
+        return
+    # No job id available: poll sys.jobs until no job is in progress (bounded).
+    waited = 0.0
+    while waited < max_wait_s:
+        rows = _rows_of(
+            conn.execute(
+                "SELECT job_id FROM sys.jobs WHERE status IN ('submitted', 'processing')"
+            )
+        )
+        if not rows:
+            return
+        sleep(poll_interval_s)
+        waited += poll_interval_s
+    raise RuntimeError(f"async index jobs still in progress after {max_wait_s}s")

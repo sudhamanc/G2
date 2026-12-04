@@ -22,6 +22,15 @@ The curated public re-export list lives in ``__all__`` below and grows with
 each area as it lands.
 """
 
+from galaxy_common.db import (
+    DbConfig,
+    DsqlConnectionProvider,
+    Executor,
+    OccExhaustedError,
+    is_retryable,
+    migrate,
+    transaction,
+)
 from galaxy_common.observability import (
     CORRELATION_HEADER,
     get_correlation,
@@ -33,12 +42,18 @@ from galaxy_common.observability import (
 )
 
 __all__ = [
-    # observability
     "CORRELATION_HEADER",
+    "DbConfig",
+    "DsqlConnectionProvider",
+    "Executor",
+    "OccExhaustedError",
     "get_correlation",
     "invoke_async",
+    "is_retryable",
+    "migrate",
     "new_correlation_id",
     "restore_correlation",
     "stamp_async_invocation",
+    "transaction",
     "use_correlation",
 ]
