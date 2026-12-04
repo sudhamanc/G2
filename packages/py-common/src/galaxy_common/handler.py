@@ -20,8 +20,10 @@ v2) Lambda handler and guarantees, as library-level invariants:
 5. the business call maps ``TmfApiError`` to a TMF error response and **contains
    every other exception as a TMF-shaped 500** with no internal detail (RC-02),
    logging full detail with the correlation id;
-6. ``X-Correlation-Id`` is always overwritten on the response (so replays carry
-   the *current* request's id) and ``content-type: application/json`` is set.
+6. the correlation id is always overwritten on the response (so replays carry
+   the *current* request's id) under the lower-cased ``x-correlation-id`` key
+   (one casing convention for every response header key — ICA-14) and
+   ``content-type: application/json`` is set.
 
 Only method and path are ever logged — never the body or headers (I-8).
 """
@@ -200,17 +202,19 @@ def tmf_handler(
     logger = observability.logger
     metrics = observability.metrics
 
-    # The core the idempotency gateway wraps: business call + error mapping.
+    # The core the idempotency gateway wraps: business call + serialization.
     # It receives the already-parsed request (the handler parses the event once
-    # and passes it through — review-code-3). TmfApiError is mapped to a TMF
-    # error response; any other exception propagates (through the decorator,
-    # which clears the key).
+    # and passes it through — review-code-3). **Every exception propagates** —
+    # including ``TmfApiError`` (ICA-03): converting it into a normal return
+    # here would make ``@idempotent`` persist the 4xx/5xx response as a
+    # COMPLETE record for 24 h, so a transient fail-closed 503 (or a 400 the
+    # client fixes and resubmits) would poison the Idempotency-Key and the
+    # command could never execute with it. The outer handler catches
+    # ``TmfApiError`` from ``gateway.execute`` and maps it to the TMF error
+    # response, and Powertools deletes the IN_PROGRESS record on any
+    # exception, so the key is not consumed and the client can retry.
     def _execute(request: TmfRequest) -> dict[str, Any]:
-        try:
-            response = fn(request)
-        except TmfApiError as exc:
-            status, body = tmf_error_response(exc)
-            return _proxy(status, body, {})
+        response = fn(request)
         return _proxy(response.status, response.body, dict(response.headers))
 
     gateway = (
@@ -301,17 +305,21 @@ def tmf_handler(
 
 
 def _shape(proxy: dict[str, Any], correlation_id: str) -> dict[str, Any]:
-    """Step 5: always overwrite X-Correlation-Id and set content-type.
+    """Step 5: always overwrite the correlation header and set content-type.
 
-    Business-supplied header keys are normalised to lower-case and any
-    case-insensitive ``x-correlation-id`` duplicate is dropped, so the factory's
-    canonical ``X-Correlation-Id`` / ``content-type`` cannot produce two entries
-    for one logical header (review-code-7).
+    **One casing convention (ICA-14):** every response header key is
+    lower-cased — business-supplied keys *and* the factory's canonical
+    ``x-correlation-id`` / ``content-type``. HTTP header names are
+    case-insensitive (and API Gateway v2 normalises them), so this is
+    wire-equivalent; the dict simply stops mixing conventions. Any
+    case-insensitive ``x-correlation-id`` duplicate from the business code is
+    dropped, so the factory's canonical value cannot produce two entries for
+    one logical header (review-code-7).
     """
     headers = {
         str(key).lower(): value for key, value in (proxy.get("headers") or {}).items()
     }
     headers.pop("x-correlation-id", None)  # the factory's canonical value wins
     headers["content-type"] = "application/json"
-    headers["X-Correlation-Id"] = correlation_id
+    headers["x-correlation-id"] = correlation_id
     return {**proxy, "headers": headers}

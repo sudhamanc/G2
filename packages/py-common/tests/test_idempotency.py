@@ -183,6 +183,68 @@ def test_required_false_no_key_executes_core_without_idempotency(
     assert items == []
 
 
+def test_core_tmf_api_error_is_not_persisted(moto_table: str) -> None:
+    """ICA-03 (gateway level): when the core raises ``TmfApiError`` the error
+    propagates through the ``@idempotent`` decorator and **no record is
+    persisted** — a retry with the same key re-executes instead of replaying
+    the stale error response."""
+    counter = [0]
+
+    def core(request: Any) -> dict[str, Any]:
+        counter[0] += 1
+        raise TmfApiError(TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="TestOutage")
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(headers={"Idempotency-Key": "key-err"}, body={})
+    request = _request({"Idempotency-Key": "key-err"}, {})
+
+    with pytest.raises(TmfApiError) as exc_info:
+        gateway.execute(event, context, request)
+    assert exc_info.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+
+    # Nothing persisted — the key was not consumed.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert items == []
+
+    # A retry with the same key re-executes the core.
+    with pytest.raises(TmfApiError):
+        gateway.execute(event, context, request)
+    assert counter[0] == 2
+
+
+def test_read_only_method_skips_idempotency(moto_table: str) -> None:
+    """ICA-13: a GET carrying an ``Idempotency-Key`` header is never
+    idempotency-wrapped — the core runs directly and no record is persisted
+    (a read is never replayed as a stale response for 24 h)."""
+    counter = [0]
+
+    def core(request: Any) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 200, "body": json.dumps({"n": counter[0]}), "headers": {}}
+
+    gateway = _gateway(core, spec=IdempotencySpec(natural_key=None, required=False))
+    event = _api_event(headers={"Idempotency-Key": "key-read"}, body={})
+    request = SimpleNamespace(
+        headers={"idempotency-key": "key-read"}, json={}, method="GET"
+    )
+
+    first = gateway.execute(event, FakeLambdaContext(), request)
+    second = gateway.execute(event, FakeLambdaContext(), request)
+
+    # The core executed for every request (no replay of a stored response).
+    assert counter[0] == 2
+    assert json.loads(first["body"])["n"] == 1
+    assert json.loads(second["body"])["n"] == 2
+    # No idempotency record was written for the read.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert items == []
+
+
 def test_resolve_principal_reads_only_verified_claims() -> None:
     # sub wins; client_id is the M2M fallback.
     assert (

@@ -191,8 +191,10 @@ def test_correlation_inherited_and_echoed(capsys: pytest.CaptureFixture[str]) ->
     )
     response = handler(event, FakeLambdaContext())
 
-    assert response["headers"]["X-Correlation-Id"] == "corr-echo"
+    # ICA-14: one casing convention — every response header key is lower-cased.
+    assert response["headers"]["x-correlation-id"] == "corr-echo"
     assert response["headers"]["content-type"] == "application/json"
+    assert "X-Correlation-Id" not in response["headers"]
     logs = parse_log_lines(capsys.readouterr().out)
     assert logs
     assert all(record.get("correlation_id") == "corr-echo" for record in logs)
@@ -208,7 +210,7 @@ def test_missing_correlation_generated(capsys: pytest.CaptureFixture[str]) -> No
     handler = tmf_handler(business, exempt=True)
     response = handler(make_api_event(method="POST", path="/test"), FakeLambdaContext())
 
-    echoed = response["headers"]["X-Correlation-Id"]
+    echoed = response["headers"]["x-correlation-id"]
     assert echoed
     logs = parse_log_lines(capsys.readouterr().out)
     assert all(record.get("correlation_id") == echoed for record in logs)
@@ -268,6 +270,97 @@ def test_failed_command_does_not_consume_key(moto_table: str) -> None:
     assert counter[0] == 2
 
 
+def test_tmf_api_error_response_is_not_persisted(moto_table: str) -> None:
+    """ICA-03: a command whose core raises ``TmfApiError`` returns the mapped
+    error response **and persists no record** — the error propagates through
+    the ``@idempotent`` decorator (which deletes the IN_PROGRESS record), so a
+    transient fail-closed 503 (or a 400 the client fixes and resubmits) cannot
+    poison the Idempotency-Key for 24 h."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    counter = [0]
+
+    def business(request: Any) -> TmfResponse:
+        counter[0] += 1
+        # A transient downstream failure (e.g. the policy service outage the
+        # fail-closed path maps to 503).
+        raise TmfApiError(TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="TestOutage")
+
+    handler = tmf_handler(
+        business,
+        idempotency=IdempotencySpec(
+            natural_key=lambda r: (r.json or {}).get("externalId")
+        ),
+        exempt=True,
+    )
+    event = make_api_event(
+        method="POST",
+        path="/test",
+        headers={"Idempotency-Key": "key-transient"},
+        body={"externalId": "ext-1"},
+    )
+
+    first = handler(event, FakeLambdaContext())
+    assert first["statusCode"] == 503
+    body = json.loads(first["body"])
+    assert body["reason"] == "TestOutage"
+
+    # No COMPLETE (or IN_PROGRESS) record was persisted for the key.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert items == []
+
+    # A retry with the same key re-executes the command (the key was not
+    # consumed): once the downstream recovers, the command can succeed.
+    second = handler(event, FakeLambdaContext())
+    assert second["statusCode"] == 503
+    assert counter[0] == 2
+
+
+def test_tmf_validation_error_response_is_not_persisted(moto_table: str) -> None:
+    """ICA-03: a 400 from the core does not consume the key either — the
+    client fixes the payload and resubmits with the same key, and the command
+    executes (it is not replayed as the stale 400)."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    counter = [0]
+
+    def business(request: Any) -> TmfResponse:
+        counter[0] += 1
+        if counter[0] == 1:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+        return TmfResponse(201, {"id": "order-1"})
+
+    handler = tmf_handler(
+        business,
+        idempotency=IdempotencySpec(
+            natural_key=lambda r: (r.json or {}).get("externalId")
+        ),
+        exempt=True,
+    )
+    event = make_api_event(
+        method="POST",
+        path="/test",
+        headers={"Idempotency-Key": "key-fixed"},
+        body={"externalId": "ext-1"},
+    )
+
+    first = handler(event, FakeLambdaContext())
+    assert first["statusCode"] == 400
+
+    # The resubmission with the same key executes again (and succeeds) — it is
+    # not replayed as the stored 400.
+    second = handler(event, FakeLambdaContext())
+    assert second["statusCode"] == 201
+    assert counter[0] == 2
+    # The successful result is what gets persisted now.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert len(items) == 1
+
+
 def test_replay_carries_current_correlation_id(moto_table: str) -> None:
     """A duplicate replays the stored body but carries the current request's id."""
     os.environ["POWERTOOLS_SERVICE_NAME"] = "galaxy-replay-test"
@@ -301,9 +394,10 @@ def test_replay_carries_current_correlation_id(moto_table: str) -> None:
     assert first["statusCode"] == 201
     assert replay["statusCode"] == 201
     assert json.loads(first["body"]) == json.loads(replay["body"])  # same stored body
-    # R-3: the replay carries the *current* request's correlation id.
-    assert first["headers"]["X-Correlation-Id"] == "corr-first"
-    assert replay["headers"]["X-Correlation-Id"] == "corr-second"
+    # R-3: the replay carries the *current* request's correlation id
+    # (lower-cased key — ICA-14).
+    assert first["headers"]["x-correlation-id"] == "corr-first"
+    assert replay["headers"]["x-correlation-id"] == "corr-second"
 
 
 def test_duplicate_returns_original_result(moto_table: str) -> None:
@@ -536,7 +630,7 @@ def test_protected_handler_rejects_missing_token_with_tmf_401(
     body = json.loads(result["body"])
     assert body["code"] != "" and body["reason"] != ""
     assert body["reason"] == "MissingToken"
-    assert result["headers"]["X-Correlation-Id"] == "corr-401"
+    assert result["headers"]["x-correlation-id"] == "corr-401"
     assert called[0] == 0  # the core never ran
     # The 401 log record carries the request's correlation id.
     logs = parse_log_lines(capsys.readouterr().out)

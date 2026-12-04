@@ -75,6 +75,12 @@ GALAXY_IDEMPOTENCY_KEY_FIELD = "_galaxy_idempotency_key"
 #: Header name (case-insensitive) for the caller-supplied idempotency key.
 _IDEMPOTENCY_KEY_HEADER = "idempotency-key"
 
+#: Read-only HTTP methods (ICA-13): a request with one of these methods is
+#: never idempotency-wrapped, even when it carries an ``Idempotency-Key``
+#: header — persisting a GET's response would replay stale reads for 24 h.
+#: The contract documents the header on commands only.
+_READ_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 #: Default retention for idempotency records (24 h).
 _EXPIRES_AFTER_SECONDS = 86400
 
@@ -253,7 +259,16 @@ class IdempotencyGateway:
         With ``spec.required=False`` and no key, the command runs **without**
         idempotency: the undecorated core is invoked directly, so no record is
         written and no ``IdempotencyKeyError`` is raised (review-code-1).
+
+        Read-only methods (GET/HEAD/OPTIONS) are never idempotency-wrapped
+        (ICA-13): even a GET carrying an ``Idempotency-Key`` header runs the
+        undecorated core, so a read is never persisted and replayed for 24 h.
         """
+        method = str(getattr(request, "method", "")).upper()
+        if method in _READ_ONLY_METHODS:
+            # ICA-13: a read is executed directly — no key resolution, no
+            # stamped-key decorator, no persisted record (stale reads).
+            return self._core(request)
         resolved_key = resolve_idempotency_key(request, self.spec)
         if resolved_key is None:
             # required=False and no key: run the core without idempotency —

@@ -120,7 +120,8 @@ def test_correlation_in_logs_and_echoed(setup: Any) -> None:
         response = sample.handler(event, FakeLambdaContext())
 
         assert response["statusCode"] == 201
-        assert response["headers"]["X-Correlation-Id"] == "corr-sample-1"
+        # ICA-14: one casing convention — response header keys are lower-cased.
+        assert response["headers"]["x-correlation-id"] == "corr-sample-1"
         assert response["headers"]["content-type"] == "application/json"
 
         assert records, "expected log records"
