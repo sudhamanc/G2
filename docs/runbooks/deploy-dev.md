@@ -117,6 +117,73 @@ It must report **no changes** (idempotent re-deployment).
   Then confirm no retained resources remain (the baseline uses
   `RemovalPolicy.DESTROY` throughout, so nothing should be left).
 
+- **Identity-stack teardown** (`Galaxy-dev-Identity`, added by
+  `add-identity-access`; TM-06 / design › Teardown runbook). Two caveats make
+  this stack different from the baseline:
+
+  1. **Non-CFN resources survive `cdk destroy`.** The M2M client
+     `galaxy-dev-m2m` and every secret under `galaxy/dev/identity/`
+     (`m2m-client-secret`, `admin-user-password`, `pm-user-password`) are
+     created by the custom-resource Lambdas, not by CloudFormation. After
+     destroy they remain — the M2M secret is **valid credentials** (~$0.40/month
+     for the secret alone), so delete them explicitly.
+  2. **Non-empty user pool.** `cdk destroy` can fail to delete a user pool that
+     still contains users. Delete the seeded users (`galaxy-admin`,
+     `galaxy-pm`) before destroying the stack.
+
+  Run these steps **before** `cdk destroy Galaxy-dev-Identity`, in order.
+  Capture the user pool id first (the `M2MClientId` output is also only
+  available while the stack exists):
+
+  ```bash
+  USER_POOL_ID=$(aws cloudformation describe-stacks \
+    --stack-name Galaxy-dev-Identity --profile aws-toolkit --region us-east-2 \
+    --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+
+  # 1. Delete the seeded users (required before the user pool can be deleted).
+  aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+    --username galaxy-admin --profile aws-toolkit --region us-east-2
+  aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+    --username galaxy-pm --profile aws-toolkit --region us-east-2
+
+  # 2. Delete the orphaned M2M client (not CFN-managed).
+  M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+    --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+    --query "UserPoolClients[?ClientName=='galaxy-dev-m2m'].ClientId" --output text)
+  aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+    --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+
+  # 3. Delete the galaxy secret paths (M2M secret + seeded user passwords).
+  #    Irreversible in dev — no recovery window.
+  for SECRET in m2m-client-secret admin-user-password pm-user-password; do
+    aws secretsmanager delete-secret \
+      --secret-id "galaxy/dev/identity/$SECRET" \
+      --force-delete-without-recovery \
+      --profile aws-toolkit --region us-east-2
+  done
+  ```
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/identity \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-Identity \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  ```
+
+  If the stack was already destroyed before this cleanup ran, the same
+  `cognito-idp` and `secretsmanager` commands still apply — look up the user
+  pool id in the Cognito console (or `aws cognito-idp list-user-pools`) since
+  the stack outputs are gone.
+
 ## Record
 
 Write the results to `openspec/changes/<change-id>/factory/deploy-report.md`:
