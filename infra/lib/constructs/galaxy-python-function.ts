@@ -244,7 +244,16 @@ export class GalaxyPythonFunction extends lambda.Function {
       timeout: props.timeout ?? Duration.seconds(30),
       handler: props.handler,
       description: props.description,
-      environment: props.environment,
+      environment: {
+        // Powertools serializes the EMF metric set once it reaches
+        // MAX_METRICS = 100 and REQUIRES a namespace; without one,
+        // add_metric raises SchemaValidationError and the invocation 500s on
+        // roughly every 100th warm call (test-3, add-identity-access). The
+        // default namespace is the documented Galaxy value (py-common README);
+        // a caller-supplied value wins.
+        POWERTOOLS_METRICS_NAMESPACE: 'Galaxy',
+        ...props.environment,
+      },
       role: executionRole,
       logGroup,
       code: lambda.Code.fromAsset(props.entry, {

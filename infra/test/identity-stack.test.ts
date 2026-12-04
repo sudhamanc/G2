@@ -191,7 +191,32 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
       expect(vars.GALAXY_AUTH_JWKS_URL).toBeDefined();
       expect(vars.GALAXY_AUTH_AUDIENCE).toBeDefined();
       expect(vars.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+      // test-3: Powertools requires a metrics namespace; without it the EMF
+      // set serialization 500s on ~every 100th warm invocation.
+      expect(vars.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
     }
     expect(found).toBe(true);
+  });
+
+  test('every Galaxy Python Lambda sets POWERTOOLS_METRICS_NAMESPACE (test-3)', () => {
+    const template = synthIdentity();
+    const fns = template.findResources('AWS::Lambda::Function');
+    let pythonCount = 0;
+    for (const fn of Object.values(fns)) {
+      const props = fn.Properties as { Handler?: string; Runtime?: string };
+      // Only the Galaxy Python functions (not the Node Provider-framework
+      // internals, which do not use Powertools).
+      if (!/^galaxy_/.test(props.Handler ?? '') && !props.Handler?.startsWith('identity_access.')) {
+        continue;
+      }
+      pythonCount += 1;
+      const vars =
+        (fn.Properties as { Environment?: { Variables?: Record<string, string> } }).Environment
+          ?.Variables ?? {};
+      expect(vars.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
+    }
+    // The stack carries three Galaxy Python Lambdas: identity router,
+    // m2m-provisioner, seed.
+    expect(pythonCount).toBe(3);
   });
 });

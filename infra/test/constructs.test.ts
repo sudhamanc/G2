@@ -145,7 +145,14 @@ describe('GalaxyPythonFunction', () => {
       MemorySize: 256,
       Timeout: 30,
       Handler: 'fixture_pkg.handler.handler',
-      Environment: { Variables: { BUILD_VERSION: '1.2.3' } },
+      Environment: {
+        Variables: {
+          BUILD_VERSION: '1.2.3',
+          // test-3: the construct sets the Powertools metrics namespace by
+          // default so every Galaxy Lambda inherits it.
+          POWERTOOLS_METRICS_NAMESPACE: 'Galaxy',
+        },
+      },
     });
 
     // Dedicated log group with 14-day retention, wired to the function.
