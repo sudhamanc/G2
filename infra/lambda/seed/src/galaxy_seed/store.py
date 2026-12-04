@@ -1,0 +1,131 @@
+"""DSQL seed store (add-identity-access task 5.6).
+
+The seed writes demo rows into the shared DSQL cluster. The :class:`SeedStore`
+protocol is the seam the seed orchestration depends on; :class:`DsqlSeedStore`
+is the real implementation (aurora-dsql psycopg connector, IAM auth, no VPC),
+and the unit tests drive a fake.
+
+All SQL is **parameterized** (AGENTS.md §8.4 — never f-strings/concatenation).
+Every write is a get-or-create (SELECT by natural key, INSERT only when absent),
+so re-running the seed never duplicates a row. The tables are created by the
+``identity_*`` migrations (applied at deploy before the seed runs); the seed
+only inserts rows.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Sequence
+from typing import Any, Protocol
+
+__all__ = ["DsqlSeedStore", "SeedStore"]
+
+
+class SeedStore(Protocol):
+    """The idempotent seed writes the seed orchestration performs."""
+
+    def get_or_create_customer(self, customer_key: str, name: str) -> None: ...
+
+    def get_or_create_demo_record(
+        self, customer_key: str, title: str, payload: dict[str, Any]
+    ) -> None: ...
+
+    def get_or_create_assignment(self, user_id: str, customer_key: str) -> None: ...
+
+    def mirror_user_status(
+        self, user_id: str, email: str | None, status: str
+    ) -> None: ...
+
+
+class DsqlSeedStore:
+    """Real :class:`SeedStore` backed by the Aurora DSQL cluster.
+
+    Connection config comes from the environment (``GALAXY_DSQL_HOST``,
+    ``GALAXY_DSQL_REGION``, ``GALAXY_DSQL_USER``), set by the Identity stack on
+    the seed Lambda. One connection is cached per warm environment.
+    """
+
+    def __init__(self) -> None:
+        self._host = os.environ["GALAXY_DSQL_HOST"]
+        self._region = os.environ.get("GALAXY_DSQL_REGION", "us-east-2")
+        self._user = os.environ.get("GALAXY_DSQL_USER", "galaxy")
+        self._conn: Any = None
+
+    def _connect(self) -> Any:
+        # Lazy import: importing this module must not require the connector
+        # runtime (or an AWS environment) at module load.
+        from aurora_dsql_psycopg import connect
+
+        if self._conn is None:
+            self._conn = connect(host=self._host, region=self._region, user=self._user)
+        return self._conn
+
+    # -- internal helpers ---------------------------------------------------
+
+    def _fetchone(self, sql: str, params: Sequence[Any]) -> Any:
+        conn = self._connect()
+        with conn.cursor() as cursor:
+            cursor.execute(sql, params)
+            return cursor.fetchone()
+
+    def _execute(self, sql: str, params: Sequence[Any]) -> None:
+        conn = self._connect()
+        with conn.transaction(), conn.cursor() as cursor:
+            cursor.execute(sql, params)
+
+    # -- SeedStore ----------------------------------------------------------
+
+    def get_or_create_customer(self, customer_key: str, name: str) -> None:
+        row = self._fetchone(
+            "SELECT id FROM identity_demo_customer WHERE customer_key = %s",
+            (customer_key,),
+        )
+        if row is None:
+            self._execute(
+                "INSERT INTO identity_demo_customer (customer_key, name) VALUES (%s, %s)",
+                (customer_key, name),
+            )
+
+    def get_or_create_demo_record(
+        self, customer_key: str, title: str, payload: dict[str, Any]
+    ) -> None:
+        row = self._fetchone(
+            "SELECT id FROM identity_demo_customer_record WHERE customer_key = %s AND title = %s",
+            (customer_key, title),
+        )
+        if row is None:
+            self._execute(
+                "INSERT INTO identity_demo_customer_record (customer_key, title, payload) "
+                "VALUES (%s, %s, %s)",
+                (customer_key, title, json.dumps(payload)),
+            )
+
+    def get_or_create_assignment(self, user_id: str, customer_key: str) -> None:
+        row = self._fetchone(
+            "SELECT id FROM identity_customer_assignment WHERE user_id = %s AND customer_key = %s",
+            (user_id, customer_key),
+        )
+        if row is None:
+            self._execute(
+                "INSERT INTO identity_customer_assignment (user_id, customer_key) "
+                "VALUES (%s, %s)",
+                (user_id, customer_key),
+            )
+
+    def mirror_user_status(self, user_id: str, email: str | None, status: str) -> None:
+        row = self._fetchone(
+            "SELECT id FROM identity_user WHERE user_id = %s",
+            (user_id,),
+        )
+        if row is None:
+            self._execute(
+                "INSERT INTO identity_user (user_id, email, status) VALUES (%s, %s, %s)",
+                (user_id, email, status),
+            )
+        else:
+            self._execute(
+                "UPDATE identity_user SET email = %s, status = %s, updated_at = now() "
+                "WHERE user_id = %s",
+                (email, status, user_id),
+            )

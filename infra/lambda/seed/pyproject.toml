@@ -1,0 +1,35 @@
+[project]
+name = "galaxy-seed"
+version = "0.1.0"
+description = "CFN custom resource: idempotent seed of demo groups, users, customers, demo records and the PM assignment (add-identity-access task 5.6)"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.35,<2",
+    "aurora-dsql-python-connector>=0.2.7,<0.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_seed"]
+
+[tool.mypy]
+strict = true
+
+# boto3 and the DSQL connector ship no type stubs; the Lambda runtime provides
+# boto3 and the connector is a runtime dependency.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "aurora_dsql_psycopg.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+src = ["src"]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]

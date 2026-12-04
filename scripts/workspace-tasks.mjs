@@ -71,10 +71,14 @@ function isDir(p) {
   }
 }
 
-/** Python workspaces: services/, agents/, simulators/, packages/ dirs with pyproject.toml. */
+/**
+ * Python workspaces: services/, agents/, simulators/, packages/ and
+ * infra/lambda/ (the standalone custom-resource Lambdas) dirs with a
+ * pyproject.toml marker.
+ */
 function discoverPythonWorkspaces() {
   const found = [];
-  for (const parent of ['services', 'agents', 'simulators', 'packages']) {
+  for (const parent of ['services', 'agents', 'simulators', 'packages', 'infra/lambda']) {
     const parentDir = path.join(ROOT, parent);
     if (!isDir(parentDir)) continue; // parent absent -> nothing to scan
     for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
