@@ -330,8 +330,16 @@ def migrate(
     return applied_now
 
 
+def _strip_sql_comments(sql: str) -> str:
+    """Remove ``--`` comment lines (migration files document themselves)."""
+    lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
+    return "\n".join(lines).strip()
+
+
 def _is_async_index_ddl(sql: str) -> bool:
-    stripped = sql.strip().lstrip("(").lower()
+    # Comment-aware: migration files carry ``--`` documentation lines, and the
+    # statement detection must not be defeated by them (add-identity-access).
+    stripped = _strip_sql_comments(sql).lstrip("(").lower()
     return stripped.startswith(("create index async", "create unique index async"))
 
 

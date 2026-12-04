@@ -270,6 +270,33 @@ def test_migrate_records_versions_and_waits_for_index_jobs(tmp_path: Path) -> No
     assert not any("SELECT 1" in sql for sql, _ in conn.executed)
 
 
+def test_migrate_waits_for_index_jobs_when_file_carries_comments(
+    tmp_path: Path,
+) -> None:
+    """add-identity-access: migration files document themselves with ``--``
+    comment lines; the async-index statement detection must not be defeated
+    by them (the design's migration files all carry comments)."""
+    (tmp_path / "0001_create_sample_order.sql").write_text(
+        "-- 0001 — the sample order table.\n"
+        "-- One DDL statement per file (DSQL rule 9).\n"
+        "CREATE TABLE IF NOT EXISTS sample_order (id uuid PRIMARY KEY);",
+        encoding="utf-8",
+    )
+    (tmp_path / "0002_sample_order_external_id_idx.sql").write_text(
+        "-- 0002 — async index on the natural key.\n"
+        "CREATE UNIQUE INDEX ASYNC sample_order_external_id_idx "
+        "ON sample_order (external_id);",
+        encoding="utf-8",
+    )
+    conn = FakeExecutor(index_job_ids=["job-cmt"])
+
+    applied = migrate(conn, tmp_path, sleep=lambda _s: None)
+
+    assert applied == ["0001_create_sample_order", "0002_sample_order_external_id_idx"]
+    # The commented CREATE INDEX ASYNC was still recognised and waited on.
+    assert conn.waited_jobs == ["job-cmt"]
+
+
 def test_migrate_rerun_is_idempotent(tmp_path: Path) -> None:
     """Already-applied versions are skipped on re-run."""
     _write_migrations(tmp_path)

@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import os
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from types import TracebackType
 from typing import Any
@@ -69,16 +69,16 @@ class FakeExecutor:
         migrations: set[str] | None = None,
         index_job_ids: list[str] | None = None,
     ) -> None:
-        self.executed: list[tuple[str, tuple[Any, ...] | None]] = []
-        self.committed: list[tuple[str, tuple[Any, ...] | None]] = []
-        self.rolled_back: list[tuple[str, tuple[Any, ...] | None]] = []
+        self.executed: list[tuple[str, Sequence[Any] | None]] = []
+        self.committed: list[tuple[str, Sequence[Any] | None]] = []
+        self.rolled_back: list[tuple[str, Sequence[Any] | None]] = []
         self.migrations: set[str] = set(migrations or ())
         self.waited_jobs: list[str] = []
         self._index_job_ids = list(index_job_ids or [])
-        self._pending: list[tuple[str, tuple[Any, ...] | None]] = []
+        self._pending: list[tuple[str, Sequence[Any] | None]] = []
         self._in_transaction = False
 
-    def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> FakeResult:
+    def execute(self, sql: str, params: Sequence[Any] | None = None) -> FakeResult:
         self.executed.append((sql, params))
         # Record every statement made inside a transaction for commit/rollback
         # tracking (review-code-2) — including the migration bookkeeping and
@@ -92,7 +92,13 @@ class FakeExecutor:
             assert params is not None
             self.migrations.add(str(params[0]))
             return FakeResult([])
-        lowered = sql.strip().lower()
+        lowered = (
+            "\n".join(
+                line for line in sql.splitlines() if not line.strip().startswith("--")
+            )
+            .strip()
+            .lower()
+        )
         if lowered.startswith(("create index async", "create unique index async")):
             job_id = self._index_job_ids.pop(0) if self._index_job_ids else None
             return FakeResult([(job_id,)] if job_id is not None else [])
