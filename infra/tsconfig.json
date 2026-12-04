@@ -18,8 +18,7 @@
     "inlineSourceMap": true,
     "inlineSources": true,
     "experimentalDecorators": true,
-    "skipLibCheck": true,
-    "typeRoots": ["./node_modules/@types"]
+    "skipLibCheck": true
   },
   "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts"]
 }
