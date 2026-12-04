@@ -15,26 +15,37 @@ infra/
   bin/galaxy.ts                   # app entry: tags, aspects, cdk-nag, stack instantiation
   lib/
     baseline-stack.ts             # Galaxy-dev-Baseline (health workload)
+    foundation-stack.ts           # Galaxy-dev-Foundation (DSQL cluster + idempotency table)
+    identity-stack.ts             # Galaxy-dev-Identity (Cognito, VP, API, custom resources)
     aspects.ts                    # RegionConfinementCheck, RequiredTagsCheck
-    build-version.ts              # synth-time BUILD_VERSION (git describe)
+    build-version.ts              # synth-time BUILD_VERSION (opaque sha256 of git describe)
     constructs/
       galaxy-http-api.ts          # GalaxyHttpApi (shared HTTP API construct)
       galaxy-python-function.ts   # GalaxyPythonFunction (shared Lambda construct)
+  lambda/                         # standalone Python custom-resource Lambdas (uv projects)
+    m2m-provisioner/              # get-or-create the galaxy-dev-m2m client → Secrets Manager
+    seed/                         # idempotent demo seed (groups, users, customers, records)
   test/                           # jest tests (Template.fromStack assertions)
   cdk.json                        # app: "npx tsx bin/galaxy.ts"; context env=dev
 ```
 
 Later changes add sibling stack files into the same app without restructuring.
+The `lambda/` custom resources are standalone uv projects (not uv workspace
+members); run their checks from their own directory (`uv run pytest`,
+`uv run ruff check .`, `uv run mypy --strict src`).
 
 ## Stacks
 
 | Stack | Contents |
 |---|---|
 | `Galaxy-dev-Baseline` | The health workload only: `HealthFunction` (Python 3.13, arm64, 256 MB, 30 s) + `HealthApi` (HTTP API, throttle 50/100, access logs, 14-day retention) with a `GET /health` route. Output: `HealthEndpointUrl`. Nothing else — component-group isolation. |
+| `Galaxy-dev-Foundation` | The platform's first shared data infrastructure (add-identity-access Decision 7): the Aurora DSQL cluster (L1 `CfnCluster`, single-Region, deletion protection off in dev) + the shared `galaxy-idempotency` DynamoDB table (on-demand, PK `id`, TTL `expiration`). Outputs: `DsqlClusterEndpoint`, `IdempotencyTableName`. |
+| `Galaxy-dev-Identity` | Cognito (`galaxy-dev-users` pool, PKCE `galaxy-dev-web` client, `admin`/`customerProjectManager` groups, hosted-UI domain), the Verified Permissions policy store (4 Cedar policies), the `galaxy-dev-identity` HTTP API (authorizer seam **unset** — handler-side auth) with every contract route wired to the identity-access Lambda, and the M2M-provisioning + seed custom resources. Deploy order: Foundation → Identity. |
 
 Idle cost is ≈ $0: every resource is per-request/per-event billed
-(Lambda, API Gateway HTTP API, CloudWatch Logs). No always-on or
-hourly-charged service.
+(Lambda, API Gateway HTTP API, CloudWatch Logs) or usage-based (Aurora DSQL
+ACU-seconds, DynamoDB on-demand, Verified Permissions per-request, Cognito
+per-MAU). No always-on or hourly-charged service.
 
 ## Commands
 
@@ -79,14 +90,21 @@ construction.
 
 **Policy:** a suppression is allowed only with a written reason, acknowledged
 on the construct via `Validations.of(construct).acknowledge({ id, reason })`,
-and reviewed like any other code change. The current list is exactly three
-entries, all in `bin/galaxy.ts`:
+and reviewed like any other code change. The baseline's three suppressions are
+acknowledged in `bin/galaxy.ts`; the identity stack's are acknowledged on the
+constructs inside `lib/identity-stack.ts` (and the Foundation table's in
+`lib/foundation-stack.ts`).
 
-| Rule | Reason |
-|---|---|
-| `AwsSolutions-APIG4` | The health probe is intentionally unauthenticated for the `add-platform-baseline` change (recorded proposal assumption); no data, no side effects; exposure revisited in `add-identity-access`. |
-| `AwsSolutions-IAM4` | CDK's generated Lambda execution role uses the AWS-managed `AWSLambdaBasicExecutionRole` policy (CloudWatch Logs write only), the standard minimal Lambda role; a custom inline-policy role is out of scope for the baseline. |
-| `AwsSolutions-L1` | Galaxy standardizes on Python 3.13 (AGENTS.md §5); the rule compares against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy does not target. |
+| Rule | Where | Reason |
+|---|---|---|
+| `AwsSolutions-APIG4` | baseline health API | The health probe is intentionally unauthenticated for the `add-platform-baseline` change (recorded proposal assumption); no data, no side effects. |
+| `AwsSolutions-APIG4` | identity API | Handler-side JWT auth (`tmf_handler` `auth=AuthConfig`) is the decided mechanism (design › Authentication); the gateway authorizer seam is deliberately unset. Unauthenticated requests are stage-throttled and rejected with a TMF 401 in application code. |
+| `AwsSolutions-IAM4` | Lambda execution roles | The role uses the AWS-managed `AWSLambdaBasicExecutionRole` policy (CloudWatch Logs write only), the standard minimal Lambda role, plus scoped least-privilege inline statements (design › Security and IAM). |
+| `AwsSolutions-IAM5` | Lambda execution roles | Secrets Manager appends a random suffix to secret ARNs, so the secret-path grants use a trailing wildcard confined to the `galaxy/dev/identity` paths. |
+| `AwsSolutions-L1` | Python Lambdas | Galaxy standardizes on Python 3.13 (AGENTS.md §5); the rule compares against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy does not target. |
+| `AwsSolutions-L1` / `IAM4` / `IAM5` | CDK Provider framework | The custom-resources Provider framework Lambdas and their ServiceRoles are aws-cdk-lib internals Galaxy does not control. |
+| `AwsSolutions-DDB3` | idempotency table | Point-in-time Recovery is off in dev (design: DynamoDB PITR off in dev); the table holds ephemeral 24 h-TTL records. |
+| `AwsSolutions-COG2` / `COG8` | user pool | MFA off and no Advanced Security Mode (plus tier) for the showcase — the TM-07 acceptance recorded on the user pool. |
 
 ## DSQL cluster creation path (verified — task 1.5 of `add-identity-access`)
 
