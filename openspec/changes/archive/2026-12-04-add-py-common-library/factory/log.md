@@ -137,3 +137,6 @@ Archived add-py-common-library: all 4 artifacts done, 26/26 tasks, test-report/r
 - Artifacts: openspec/specs/py-common/spec.md, openspec/changes/archive/2026-12-04-add-py-common-library/
 - Issues: none
 - Decision: Change 2 DONE. No deploy cleanup decision needed (nothing deployed). Carried-forward follow-ups for add-identity-access: bind the idempotency principal claims to real Cognito authorizer context (TM-01 follow-up recorded in the LLD), revisit TM-01/SR-01 role scoping where relevant, RC-10 (technical-designer nit, no code change). Next: change 3, add-identity-access, Stage 2 (requirements).
+
+## 30. requirements · product-analyst · dispatched · 2026-12-04T18:40Z
+Change 3 started on stacked branch change/add-identity-access. Requirements dispatch sent.
