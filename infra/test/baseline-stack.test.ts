@@ -76,6 +76,22 @@ describe('BaselineStack', () => {
     template.hasOutput('HealthEndpointUrl', {});
   });
 
+  test('TM-02: HealthFunction env never sets HEALTH_FORCE_FAIL and always sets a non-empty BUILD_VERSION', () => {
+    const template = synthBaseline();
+    const fns = template.findResources('AWS::Lambda::Function');
+    const fn = Object.values(fns)[0];
+    const vars =
+      (fn.Properties as { Environment?: { Variables?: Record<string, string> } }).Environment
+        ?.Variables ?? {};
+    // TM-02 (threat model §3.3 L3): the test-only forced-failure toggle must be
+    // unreachable in the deployed configuration. Only the service's unit tests
+    // monkeypatch it; the stack must never wire it through.
+    expect(vars).not.toHaveProperty('HEALTH_FORCE_FAIL');
+    // TM-02: BUILD_VERSION must always be present and non-empty.
+    expect(vars.BUILD_VERSION).toBeDefined();
+    expect(vars.BUILD_VERSION).not.toBe('');
+  });
+
   test('contains only baseline resources (no shared foundation)', () => {
     const template = synthBaseline();
     const resources = (template.toJSON().Resources ?? {}) as Record<string, { Type: string }>;
