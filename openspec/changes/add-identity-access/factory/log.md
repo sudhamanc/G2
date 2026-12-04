@@ -275,3 +275,9 @@ All five devops-owned findings fixed (commits b855c6f, 4a4dd59): ICA-01 seed gra
 
 ## 63. lld + test · two-way dispatch · 2026-12-05T12:45Z
 technical-designer dispatched for build-1 (design.md Cedar policy sync, design.md only). test-engineer dispatched for the final confirmation run (full surface against the fixed code, update test-report.md). Awaiting both reports.
+
+## 64. lld · technical-designer · PASS · 2026-12-05T13:00Z
+build-1 closed (commit 1bab8d6): design.md Cedar policies synced to the guarded form deployed in the stack — all three role-keyed policies (adminFullAccess, pmReadDemoCollection, pmReadAssignedDemoRecord) carry `principal is User &&`; ICA-08 note added; context-roles fallback note kept consistent; m2mReadDemoCollection needed no change. openspec validate --strict passes.
+- Artifacts: openspec/changes/add-identity-access/design.md
+- Issues: none
+- Decision: Awaiting test-engineer final confirmation. Then docs stage.
