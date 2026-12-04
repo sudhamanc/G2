@@ -1,0 +1,101 @@
+import { RemovalPolicy, Tags } from 'aws-cdk-lib';
+import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+// AccessLogFormat lives in the REST API module and is reused for HTTP API
+// stage access-log formatting (IAccessLogSettings.format is typed against it).
+import { AccessLogFormat } from 'aws-cdk-lib/aws-apigateway';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import { Construct } from 'constructs';
+
+/**
+ * Optional JWT authorizer seam for {@link GalaxyHttpApi}.
+ *
+ * The baseline health API is intentionally unauthenticated (recorded proposal
+ * assumption); `add-identity-access` sets this property to attach a Cognito
+ * JWT authorizer without restructuring any stack (HLD Decision 5).
+ */
+export interface GalaxyHttpAuthorizerConfig {
+  /** Cognito user-pool issuer URL, e.g. `https://<domain>.auth.<region>.amazoncognito.com`. */
+  readonly jwtIssuer: string;
+  /** Intended JWT `aud` recipients; a token must match at least one. */
+  readonly jwtAudience: string[];
+}
+
+export interface GalaxyHttpApiProps {
+  /** Component-group tag value applied to this construct for clarity. */
+  readonly component: string;
+  /** Name of the HTTP API. */
+  readonly apiName: string;
+  readonly description?: string;
+  /**
+   * Optional authorizer seam. When set, a JWT authorizer becomes the API's
+   * default authorizer; when omitted the API is unauthenticated.
+   */
+  readonly authorizer?: GalaxyHttpAuthorizerConfig;
+  /** CORS preflight options; omitted means no CORS. */
+  readonly corsPreflight?: apigwv2.CorsPreflightOptions;
+  /**
+   * Stage throttle. Defaults to `rateLimit: 100`, `burstLimit: 50`.
+   */
+  readonly throttle?: { readonly rateLimit: number; readonly burstLimit: number };
+}
+
+/**
+ * Shared API Gateway HTTP API construct (galaxy-aws-deploy skill).
+ *
+ * - `createDefaultStage: false` plus an explicit {@link apigwv2.HttpStage} so
+ *   access logs and throttling are always configured (never the unlogged
+ *   default stage).
+ * - JSON access logs to a dedicated CloudWatch Logs log group with 14-day
+ *   retention (`AwsSolutions-APIG1` remediated, not suppressed).
+ * - Optional JWT authorizer seam for `add-identity-access`.
+ *
+ * Owning stacks add routes via `api.addRoutes(...)`.
+ */
+export class GalaxyHttpApi extends Construct {
+  /** The HTTP API; add routes with `api.addRoutes(...)`. */
+  public readonly api: apigwv2.HttpApi;
+  /** The explicit `$default` stage with access logs and throttling. */
+  public readonly stage: apigwv2.HttpStage;
+
+  constructor(scope: Construct, id: string, props: GalaxyHttpApiProps) {
+    super(scope, id);
+
+    Tags.of(this).add('component', props.component);
+
+    const defaultAuthorizer = props.authorizer
+      ? new HttpJwtAuthorizer('JwtAuthorizer', props.authorizer.jwtIssuer, {
+          jwtAudience: props.authorizer.jwtAudience,
+        })
+      : undefined;
+
+    this.api = new apigwv2.HttpApi(this, 'Api', {
+      apiName: props.apiName,
+      description: props.description,
+      createDefaultStage: false,
+      defaultAuthorizer,
+      corsPreflight: props.corsPreflight,
+    });
+
+    const accessLogGroup = new logs.LogGroup(this, 'AccessLogs', {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    const throttle: apigwv2.ThrottleSettings = props.throttle ?? {
+      rateLimit: 100,
+      burstLimit: 50,
+    };
+
+    this.stage = new apigwv2.HttpStage(this, 'Stage', {
+      httpApi: this.api,
+      stageName: '$default',
+      autoDeploy: true,
+      accessLogSettings: {
+        destination: new apigwv2.LogGroupLogDestination(accessLogGroup),
+        format: AccessLogFormat.jsonWithStandardFields(),
+      },
+      throttle,
+    });
+  }
+}
