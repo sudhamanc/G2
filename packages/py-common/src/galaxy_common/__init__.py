@@ -40,6 +40,7 @@ from galaxy_common.events import (
     build_envelope,
     tmf_event_payload,
 )
+from galaxy_common.handler import TmfRequest, TmfResponse, tmf_handler
 from galaxy_common.idempotency import (
     IdempotencyGateway,
     IdempotencySpec,
@@ -83,7 +84,9 @@ __all__ = [
     "TmfApiError",
     "TmfError",
     "TmfErrorKind",
+    "TmfRequest",
     "TmfResource",
+    "TmfResponse",
     "assert_no_secrets",
     "build_effective_key",
     "build_envelope",
@@ -98,6 +101,7 @@ __all__ = [
     "stamp_async_invocation",
     "tmf_error_response",
     "tmf_event_payload",
+    "tmf_handler",
     "transaction",
     "use_correlation",
 ]

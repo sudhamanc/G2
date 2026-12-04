@@ -31,5 +31,5 @@ strict = true
 
 # These ship no py.typed markers; the library wraps them behind small protocols.
 [[tool.mypy.overrides]]
-module = ["aurora_dsql_psycopg.*", "cloudevents.*", "botocore.*"]
+module = ["aurora_dsql_psycopg.*", "cloudevents.*", "botocore.*", "boto3.*"]
 ignore_missing_imports = true

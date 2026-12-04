@@ -1,1 +1,242 @@
-"""Placeholder — implemented by its task group."""
+"""Handler factory: wires the library's areas into a thin Lambda handler.
+
+``tmf_handler`` wraps a thin business function into an API Gateway (HTTP API
+v2) Lambda handler and guarantees, as library-level invariants:
+
+1. the event is parsed (failure → generic 400 ``InvalidInput``);
+2. a correlation id is resolved from ``X-Correlation-Id`` (validated, TM-02) or
+   generated, active for the whole request, echoed on the response, and carried
+   on every log record;
+3. when an :class:`~galaxy_common.idempotency.IdempotencySpec` is given, the
+   command is wrapped for idempotency (principal-scoped key, task 7.2);
+4. the business call maps ``TmfApiError`` to a TMF error response and **contains
+   every other exception as a TMF-shaped 500** with no internal detail (RC-02),
+   logging full detail with the correlation id;
+5. ``X-Correlation-Id`` is always overwritten on the response (so replays carry
+   the *current* request's id) and ``content-type: application/json`` is set.
+
+Only method and path are ever logged — never the body or headers (I-8).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qs
+
+from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
+from galaxy_common.observability import (
+    new_correlation_id,
+    resolve_correlation_id,
+    setup_observability,
+    use_correlation,
+)
+from galaxy_common.tmf import (
+    TmfApiError,
+    TmfError,
+    TmfResource,
+    map_exception,
+    tmf_error_response,
+)
+
+__all__ = ["TmfRequest", "TmfResponse", "parse_request", "tmf_handler"]
+
+
+@dataclass(frozen=True)
+class TmfRequest:
+    """The parsed HTTP API v2 request handed to the business function."""
+
+    method: str
+    path: str
+    headers: dict[str, str]  # lower-cased keys
+    query: dict[str, str]
+    json: dict[str, Any] | None  # parsed body; None when absent
+    raw_body: str | None
+
+
+@dataclass(frozen=True)
+class TmfResponse:
+    """The business function's response; serialized by the factory."""
+
+    status: int = 200
+    body: Any = None  # dict / TmfResource — serialized by the factory
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+class _ParseError(Exception):
+    """Raised when the inbound event cannot be parsed (→ generic 400)."""
+
+
+def parse_request(event: dict[str, Any]) -> TmfRequest:
+    """Parse an API Gateway HTTP API v2.0 event into a :class:`TmfRequest`.
+
+    Raises :class:`_ParseError` on a malformed event or a body that is not a
+    JSON object; the factory maps that to a generic 400 ``InvalidInput``.
+    """
+    if not isinstance(event, dict):
+        raise _ParseError("event must be an object")
+    request_context = event.get("requestContext")
+    http = (request_context or {}).get("http") or {}
+    method = str(http.get("method", ""))
+    path = str(http.get("path", ""))
+
+    raw_headers = event.get("headers") or {}
+    if not isinstance(raw_headers, dict):
+        raise _ParseError("headers must be an object")
+    headers = {str(key).lower(): str(value) for key, value in raw_headers.items()}
+
+    raw_body = event.get("body")
+    if event.get("isBase64Encoded") and isinstance(raw_body, str):
+        try:
+            raw_body = base64.b64decode(raw_body).decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise _ParseError("body is not valid base64") from exc
+
+    query = {
+        key: values[0]
+        for key, values in parse_qs(event.get("rawQueryString") or "").items()
+    }
+
+    json_body: dict[str, Any] | None = None
+    if raw_body:
+        try:
+            parsed = json.loads(raw_body)
+        except json.JSONDecodeError as exc:
+            raise _ParseError("body is not valid JSON") from exc
+        if not isinstance(parsed, dict):
+            raise _ParseError("body must be a JSON object")
+        json_body = parsed
+
+    return TmfRequest(
+        method=method,
+        path=path,
+        headers=headers,
+        query=query,
+        json=json_body,
+        raw_body=raw_body,
+    )
+
+
+def _proxy(status: int, body: Any, headers: dict[str, str]) -> dict[str, Any]:
+    """Build an API Gateway proxy-response dict (body serialized to JSON)."""
+    body_dict = body.to_tmf_dict() if isinstance(body, TmfResource) else body
+    body_str = json.dumps(body_dict) if body_dict is not None else ""
+    return {"statusCode": status, "body": body_str, "headers": dict(headers)}
+
+
+def _tmf_error_body(
+    code: str, reason: str, message: str | None = None
+) -> dict[str, Any]:
+    return TmfError(code=code, reason=reason, message=message).to_tmf_dict()
+
+
+def tmf_handler(
+    fn: Callable[[TmfRequest], TmfResponse],
+    *,
+    idempotency: IdempotencySpec | None = None,
+    handler_name: str | None = None,
+) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
+    """Wrap a thin business function into an API Gateway (HTTP API v2) handler.
+
+    ``fn`` takes a :class:`TmfRequest` and returns a :class:`TmfResponse` (or
+    raises ``TmfApiError``). The returned handler takes ``(event, context)`` and
+    returns the API Gateway proxy dict. When ``idempotency`` is given, the
+    command is wrapped for idempotent execution (task 7.2).
+    """
+    name = handler_name or fn.__name__
+    observability = setup_observability()
+    logger = observability.logger
+    metrics = observability.metrics
+
+    # The core the idempotency gateway wraps: parse + business call + error
+    # mapping. TmfApiError is mapped to a TMF error response; any other
+    # exception propagates (through the decorator, which clears the key).
+    def _execute(request: TmfRequest) -> dict[str, Any]:
+        try:
+            response = fn(request)
+        except TmfApiError as exc:
+            status, body = tmf_error_response(exc)
+            return _proxy(status, body, {})
+        return _proxy(response.status, response.body, dict(response.headers))
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        return _execute(parse_request(event))
+
+    gateway = (
+        IdempotencyGateway(name, idempotency, core) if idempotency is not None else None
+    )
+
+    def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+        # Correlation is resolved first (defensively) so every response — including
+        # a parse-failure 400 — carries the current request's X-Correlation-Id.
+        raw_headers = event.get("headers") if isinstance(event, dict) else None
+        lowered = (
+            {str(k).lower(): str(v) for k, v in raw_headers.items()}
+            if isinstance(raw_headers, dict)
+            else {}
+        )
+        correlation_id = resolve_correlation_id(lowered) or new_correlation_id()
+
+        with use_correlation(correlation_id):
+            metrics.add_metric("HandlerInvocation", "Count", 1)
+            try:
+                request = parse_request(event)
+            except _ParseError:
+                # S-4: parse failures are answered generically — no detail.
+                logger.error("request parse failed")
+                return _shape(
+                    _proxy(400, _tmf_error_body("400", "InvalidInput"), {}),
+                    correlation_id,
+                )
+
+            # I-8: log method + path only — never the body or headers.
+            logger.info(
+                "request received",
+                extra={"method": request.method, "path": request.path},
+            )
+
+            try:
+                if gateway is not None:
+                    proxy = gateway.execute(event, context, request)
+                else:
+                    proxy = _execute(request)
+            except TmfApiError as exc:
+                status, body = tmf_error_response(exc)
+                proxy = _proxy(status, body, {})
+            except Exception as exc:
+                # Downstream failures the library recognises (OCC exhaustion,
+                # unique-violation backstop, validation, downstream timeout) are
+                # mapped to their TMF status via tmf.map_exception; anything
+                # else is an *unexpected* failure contained as a TMF-shaped 500
+                # with no internal detail (RC-02), logged with the correlation id.
+                mapped = map_exception(exc)
+                if mapped is not None:
+                    logger.warning(
+                        "downstream failure mapped to a TMF error",
+                        extra={"error_type": type(exc).__name__},
+                    )
+                    status, body = tmf_error_response(mapped)
+                    proxy = _proxy(status, body, {})
+                else:
+                    logger.error("unhandled exception", exc_info=exc)
+                    proxy = _proxy(
+                        500,
+                        _tmf_error_body(
+                            "500", "InternalServerError", "Internal service error"
+                        ),
+                        {},
+                    )
+            return _shape(proxy, correlation_id)
+
+    return handler
+
+
+def _shape(proxy: dict[str, Any], correlation_id: str) -> dict[str, Any]:
+    """Step 5: always overwrite X-Correlation-Id and set content-type."""
+    headers = dict(proxy.get("headers") or {})
+    headers["content-type"] = "application/json"
+    headers["X-Correlation-Id"] = correlation_id
+    return {**proxy, "headers": headers}
