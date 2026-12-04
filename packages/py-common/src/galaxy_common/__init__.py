@@ -40,6 +40,13 @@ from galaxy_common.observability import (
     stamp_async_invocation,
     use_correlation,
 )
+from galaxy_common.tmf import (
+    TmfApiError,
+    TmfError,
+    TmfErrorKind,
+    TmfResource,
+    tmf_error_response,
+)
 
 __all__ = [
     "CORRELATION_HEADER",
@@ -47,6 +54,10 @@ __all__ = [
     "DsqlConnectionProvider",
     "Executor",
     "OccExhaustedError",
+    "TmfApiError",
+    "TmfError",
+    "TmfErrorKind",
+    "TmfResource",
     "get_correlation",
     "invoke_async",
     "is_retryable",
@@ -54,6 +65,7 @@ __all__ = [
     "new_correlation_id",
     "restore_correlation",
     "stamp_async_invocation",
+    "tmf_error_response",
     "transaction",
     "use_correlation",
 ]
