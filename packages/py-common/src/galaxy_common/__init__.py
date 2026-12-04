@@ -40,6 +40,13 @@ from galaxy_common.events import (
     build_envelope,
     tmf_event_payload,
 )
+from galaxy_common.idempotency import (
+    IdempotencyGateway,
+    IdempotencySpec,
+    build_effective_key,
+    resolve_idempotency_key,
+    resolve_principal,
+)
 from galaxy_common.observability import (
     CORRELATION_HEADER,
     get_correlation,
@@ -65,6 +72,8 @@ __all__ = [
     "DsqlConnectionProvider",
     "EventSpec",
     "Executor",
+    "IdempotencyGateway",
+    "IdempotencySpec",
     "OccExhaustedError",
     "OutboxRow",
     "OutboxWriter",
@@ -76,12 +85,15 @@ __all__ = [
     "TmfErrorKind",
     "TmfResource",
     "assert_no_secrets",
+    "build_effective_key",
     "build_envelope",
     "get_correlation",
     "invoke_async",
     "is_retryable",
     "migrate",
     "new_correlation_id",
+    "resolve_idempotency_key",
+    "resolve_principal",
     "restore_correlation",
     "stamp_async_invocation",
     "tmf_error_response",

@@ -1,1 +1,298 @@
-"""Placeholder — implemented by its task group."""
+"""Idempotency: key resolution and the idempotent command wrapper.
+
+Two entry points feed one mechanism (AGENTS.md §8.2): an ``Idempotency-Key``
+header or a caller-declared natural key (e.g. CPQ ``externalId``). The resolved
+key is scoped to the authenticated principal and hashed by Powertools'
+``@idempotent`` (DynamoDB persistence), so a duplicate submission returns the
+original result and side effects execute at most once per key.
+
+**Principal scoping (TM-01).** The stamped effective key is
+``{handler}#{principal}#{hash(resolved_key)}`` — *not* the raw caller-supplied
+value. The principal is read from the **verified** API Gateway authorizer JWT
+claims (``sub`` / ``client_id``), never a caller-writable header, so caller B
+presenting the same ``Idempotency-Key`` value as caller A gets an independent
+record (no cross-tenant replay). Until ``add-identity-access`` (change 3) lands
+there is no deployed authorizer, so the principal is the literal ``"anonymous"``;
+in that window ``Idempotency-Key`` values MUST be unguessable per-caller UUIDs.
+
+**Secret guard (TM-04).** ``assert_no_secrets`` runs on the serialized response
+body **inside** the decorated function, before Powertools persists it. A
+``SecretLeakError`` propagates through the decorator (which deletes the
+IN_PROGRESS record, so the key is not consumed) and is mapped to a contained 500.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import random
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from aws_lambda_powertools import Metrics
+from aws_lambda_powertools.utilities.idempotency import (
+    DynamoDBPersistenceLayer,
+    IdempotencyConfig,
+    idempotent,
+)
+from aws_lambda_powertools.utilities.idempotency.exceptions import (
+    IdempotencyAlreadyInProgressError,
+    IdempotencyItemNotFoundError,
+)
+from aws_lambda_powertools.utilities.idempotency.persistence.base import (
+    BasePersistenceLayer,
+)
+from aws_lambda_powertools.utilities.idempotency.persistence.datarecord import (
+    STATUS_CONSTANTS,
+)
+
+from galaxy_common.secrets import assert_no_secrets
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+__all__ = [
+    "GALAXY_IDEMPOTENCY_KEY_FIELD",
+    "IdempotencyGateway",
+    "IdempotencySpec",
+    "build_effective_key",
+    "resolve_idempotency_key",
+    "resolve_principal",
+]
+
+_logger = logging.getLogger(__name__)
+
+#: The event field carrying the stamped effective idempotency key.
+GALAXY_IDEMPOTENCY_KEY_FIELD = "_galaxy_idempotency_key"
+
+#: Header name (case-insensitive) for the caller-supplied idempotency key.
+_IDEMPOTENCY_KEY_HEADER = "idempotency-key"
+
+#: Default retention for idempotency records (24 h).
+_EXPIRES_AFTER_SECONDS = 86400
+
+
+@dataclass(frozen=True)
+class IdempotencySpec:
+    """Declares how a command's idempotency key is resolved.
+
+    ``natural_key`` extracts a caller-declared natural key (e.g. CPQ
+    ``externalId``) from the request; it receives the parsed request object.
+    ``required`` — §8.2: commands require an ``Idempotency-Key`` or a natural
+    key; when required and neither is present, resolution raises a 400.
+    """
+
+    natural_key: Callable[[Any], str | None] | None = None
+    required: bool = True
+
+
+def resolve_idempotency_key(request: Any, spec: IdempotencySpec) -> str | None:
+    """Resolve the idempotency key: header first, then the natural key.
+
+    The ``Idempotency-Key`` header is matched case-insensitively and wins. When
+    absent, ``spec.natural_key`` is consulted. When neither yields a key and
+    ``spec.required`` is True, raises ``TmfApiError(VALIDATION,
+    reason="MissingIdempotencyKey")`` (→ 400). With ``required=False`` and no
+    key, returns None (the command runs without idempotency protection).
+    """
+    headers: dict[str, str] = getattr(request, "headers", {}) or {}
+    lowered = {key.lower(): value for key, value in headers.items()}
+    header_key = lowered.get(_IDEMPOTENCY_KEY_HEADER)
+    if header_key:
+        return header_key
+
+    if spec.natural_key is not None:
+        natural = spec.natural_key(request)
+        if natural:
+            return str(natural)
+
+    if spec.required:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="MissingIdempotencyKey")
+    return None
+
+
+def build_effective_key(handler: str, principal: str, resolved_key: str) -> str:
+    """Build the principal-scoped effective key (TM-01).
+
+    ``{handler}#{principal}#{hash(resolved_key)}`` — the handler scopes keys to
+    a component, the principal scopes them to an authenticated caller, and the
+    hash of the resolved key keeps the stored value bounded. Two callers
+    presenting the same ``resolved_key`` get different effective keys, so their
+    records never collide.
+    """
+    digest = hashlib.sha256(resolved_key.encode("utf-8")).hexdigest()
+    return f"{handler}#{principal}#{digest}"
+
+
+def resolve_principal(event: dict[str, Any]) -> str:
+    """Resolve the authenticated principal from the **verified** authorizer claims.
+
+    Reads only the API Gateway v2 request context's JWT claims
+    (``requestContext.authorizer.jwt.claims``) — ``sub`` for user-pool tokens,
+    ``client_id`` for M2M client-credentials tokens. Never a caller-writable
+    header, so the ``"anonymous"`` fallback (pre-change-3 window, no deployed
+    authorizer) cannot be spoofed.
+    """
+    request_context = event.get("requestContext") or {}
+    authorizer = request_context.get("authorizer") or {}
+    jwt = authorizer.get("jwt") or {}
+    claims: Any = jwt.get("claims") or {}
+    if isinstance(claims, str):
+        try:
+            claims = json.loads(claims)
+        except json.JSONDecodeError:
+            claims = {}
+    if not isinstance(claims, dict):
+        return "anonymous"
+    for claim in ("sub", "client_id"):
+        value = claims.get(claim)
+        if value:
+            return str(value)
+    return "anonymous"
+
+
+class IdempotencyGateway:
+    """The idempotent command wrapper for one handler (task 7.2).
+
+    Wraps a *core* callable — ``core(event) -> proxy-response dict`` — with
+    Powertools' ``@idempotent`` (DynamoDB persistence), the principal-scoped key
+    stamping, the bounded concurrent-duplicate wait loop, the secret guard and
+    the response size guard.
+
+    The core returns the final API Gateway proxy dict (``statusCode`` + JSON
+    ``body`` + ``headers``), so the **stored** result is status + body + headers
+    and duplicates replay exactly that.
+    """
+
+    def __init__(
+        self,
+        handler_name: str,
+        spec: IdempotencySpec,
+        core: Callable[[dict[str, Any]], dict[str, Any]],
+        *,
+        persistence: BasePersistenceLayer | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.handler_name = handler_name
+        self.spec = spec
+        self._persistence = persistence or DynamoDBPersistenceLayer(
+            table_name=os.environ["IDEMPOTENCY_TABLE_NAME"]
+        )
+        self._sleep = sleep
+        self._metrics = Metrics()
+        self._config = IdempotencyConfig(
+            event_key_jmespath=GALAXY_IDEMPOTENCY_KEY_FIELD,
+            raise_on_no_idempotency_key=True,
+            expires_after_seconds=_EXPIRES_AFTER_SECONDS,
+        )
+
+        @idempotent(persistence_store=self._persistence, config=self._config)
+        def _decorated(event: dict[str, Any], context: Any) -> dict[str, Any]:
+            proxy = core(event)
+            self._apply_guards(proxy)
+            return proxy
+
+        self._decorated = _decorated
+
+    def execute(
+        self, event: dict[str, Any], context: Any, request: Any
+    ) -> dict[str, Any]:
+        """Resolve the key + principal, stamp the event, invoke idempotently.
+
+        Raises ``TmfApiError(VALIDATION)`` when the key is missing and required,
+        and ``TmfApiError(DOWNSTREAM_UNAVAILABLE, reason="CommandInProgress")``
+        (→ 503) when a concurrent duplicate never completes within the wait
+        budget.
+        """
+        resolved_key = resolve_idempotency_key(request, self.spec)
+        if resolved_key is None:
+            # required=False and no key: run the core without idempotency.
+            return self._invoke(event, context)
+        principal = resolve_principal(event)
+        effective = build_effective_key(self.handler_name, principal, resolved_key)
+        stamped = {**event, GALAXY_IDEMPOTENCY_KEY_FIELD: effective}
+        try:
+            return self._invoke(stamped, context)
+        except IdempotencyAlreadyInProgressError:
+            return self._wait_for_duplicate(stamped, context)
+
+    def _invoke(self, event: dict[str, Any], context: Any) -> dict[str, Any]:
+        # The @idempotent decorator is loosely typed; bridge the return once.
+        result: dict[str, Any] = self._decorated(event, context)
+        return result
+
+    def _wait_for_duplicate(
+        self, stamped: dict[str, Any], context: Any
+    ) -> dict[str, Any]:
+        """Bounded wait for a concurrent duplicate to complete (design: idempotency).
+
+        Polls ``get_record`` every ~0.5 s (jittered) until: record COMPLETE →
+        return the stored original response; record gone (the first execution
+        failed and cleared its lock) → re-invoke once; budget
+        ``GALAXY_IDEMPOTENCY_WAIT_SECONDS`` (default 30 s) exceeded → 503
+        ``CommandInProgress``.
+        """
+        budget = float(os.environ.get("GALAXY_IDEMPOTENCY_WAIT_SECONDS", "30"))
+        deadline = time.monotonic() + budget
+        while time.monotonic() < deadline:
+            self._sleep(random.uniform(0.25, 0.75))
+            try:
+                record = self._persistence.get_record(stamped)
+            except IdempotencyItemNotFoundError:
+                # The first execution failed and cleared its lock: re-invoke once.
+                try:
+                    return self._invoke(stamped, context)
+                except IdempotencyAlreadyInProgressError:
+                    continue  # a new execution started; keep waiting
+            if record is None:
+                return self._invoke(stamped, context)
+            if record.status == STATUS_CONSTANTS["COMPLETED"]:
+                stored: dict[str, Any] | None = record.response_json_as_dict()
+                if stored is not None:
+                    return stored
+            # Still IN_PROGRESS (or no response yet): keep polling.
+        raise TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="CommandInProgress"
+        )
+
+    def _apply_guards(self, proxy: dict[str, Any]) -> None:
+        """Run the secret guard (TM-04) and the response size guard.
+
+        The secret guard runs **before** Powertools persists the body; a
+        ``SecretLeakError`` propagates (the decorator deletes the IN_PROGRESS
+        record, so the key is not consumed). The size guard logs + records the
+        ``IdempotencyResponseTooLarge`` metric and lets Powertools' failure path
+        run (a documented known limit, not solved here).
+        """
+        body = proxy.get("body")
+        if body is not None:
+            parsed: Any = body
+            if isinstance(body, str):
+                try:
+                    parsed = json.loads(body)
+                except json.JSONDecodeError:
+                    parsed = body
+            if isinstance(parsed, dict):
+                assert_no_secrets(parsed, context="idempotency response body")
+            elif isinstance(parsed, list):
+                assert_no_secrets(
+                    {"items": parsed}, context="idempotency response body"
+                )
+            elif isinstance(parsed, str):
+                assert_no_secrets(
+                    {"value": parsed}, context="idempotency response body"
+                )
+
+        max_bytes = int(
+            os.environ.get("GALAXY_IDEMPOTENCY_MAX_RESPONSE_BYTES", "262144")
+        )
+        serialized_len = len(json.dumps(proxy).encode("utf-8"))
+        if serialized_len > max_bytes:
+            self._metrics.add_metric("IdempotencyResponseTooLarge", "Count", 1)
+            _logger.error(
+                "idempotency response exceeds the size guard; the stored record may fail "
+                "to persist and duplicates will re-execute after the in-progress expiry",
+                extra={"serialized_bytes": serialized_len, "max_bytes": max_bytes},
+            )

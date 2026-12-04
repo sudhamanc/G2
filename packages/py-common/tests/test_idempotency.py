@@ -1,0 +1,400 @@
+"""Unit tests for galaxy_common.idempotency (tasks 7.1, 7.2).
+
+DynamoDB is mocked with moto; the Lambda context is a stub. No AWS needed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from types import SimpleNamespace
+from typing import Any
+
+import boto3
+import pytest
+from aws_lambda_powertools.utilities.idempotency import DynamoDBPersistenceLayer
+from moto import mock_aws
+
+from galaxy_common.idempotency import (
+    IdempotencyGateway,
+    IdempotencySpec,
+    build_effective_key,
+    resolve_idempotency_key,
+    resolve_principal,
+)
+from galaxy_common.secrets import SecretLeakError
+from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
+
+TABLE = "galaxy-idempotency-test"
+SECRET_40 = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40-char base64 (TM-03)
+
+
+def _api_event(
+    *,
+    headers: dict[str, str] | None = None,
+    body: Any = None,
+    request_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Minimal API Gateway HTTP API v2 event (local to these tests)."""
+    context: dict[str, Any] = {"http": {"method": "POST", "path": "/test"}}
+    if request_context:
+        context.update(request_context)
+    event: dict[str, Any] = {
+        "version": "2.0",
+        "headers": {k.lower(): v for k, v in (headers or {}).items()},
+        "requestContext": context,
+        "isBase64Encoded": False,
+    }
+    if body is not None:
+        event["body"] = body if isinstance(body, str) else json.dumps(body)
+    return event
+
+
+class FakeLambdaContext:
+    function_name = "test-func"
+
+    def get_remaining_time_in_millis(self) -> int:
+        return 300000
+
+
+@pytest.fixture
+def moto_table(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A moto-backed idempotency table; yields its name."""
+    monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", TABLE)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
+    monkeypatch.setenv("GALAXY_IDEMPOTENCY_WAIT_SECONDS", "5")
+    with mock_aws():
+        boto3.client("dynamodb", region_name="us-east-2").create_table(
+            TableName=TABLE,
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        yield TABLE
+
+
+def _gateway(
+    core: Any, handler_name: str = "test-handler", spec: IdempotencySpec | None = None
+) -> IdempotencyGateway:
+    return IdempotencyGateway(
+        handler_name,
+        spec or IdempotencySpec(natural_key=lambda r: (r.json or {}).get("externalId")),
+        core,
+        persistence=DynamoDBPersistenceLayer(
+            table_name=os.environ["IDEMPOTENCY_TABLE_NAME"]
+        ),
+        sleep=lambda _s: time.sleep(0.01),
+    )
+
+
+def _request(
+    headers: dict[str, str], body: dict[str, Any] | None = None
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        headers={k.lower(): v for k, v in headers.items()}, json=body or {}
+    )
+
+
+# --------------------------------------------------------------------------
+# 7.1 — key resolution
+# --------------------------------------------------------------------------
+
+
+def test_header_wins_over_natural_key() -> None:
+    spec = IdempotencySpec(natural_key=lambda r: (r.json or {}).get("externalId"))
+    request = _request({"Idempotency-Key": "header-key"}, {"externalId": "nat-key"})
+    assert resolve_idempotency_key(request, spec) == "header-key"
+
+
+def test_natural_key_used_when_no_header() -> None:
+    spec = IdempotencySpec(natural_key=lambda r: (r.json or {}).get("externalId"))
+    request = _request({}, {"externalId": "nat-key"})
+    assert resolve_idempotency_key(request, spec) == "nat-key"
+
+
+def test_missing_key_raises_400_missing_idempotency_key() -> None:
+    spec = IdempotencySpec(natural_key=lambda r: (r.json or {}).get("externalId"))
+    request = _request({}, {})
+    with pytest.raises(TmfApiError) as exc_info:
+        resolve_idempotency_key(request, spec)
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+    assert exc_info.value.reason == "MissingIdempotencyKey"
+    status, body = tmf_error_response(exc_info.value)
+    assert status == 400
+    assert body["code"] and body["reason"]
+
+
+def test_required_false_returns_none() -> None:
+    spec = IdempotencySpec(natural_key=None, required=False)
+    assert resolve_idempotency_key(_request({}, {}), spec) is None
+
+
+def test_resolve_principal_reads_only_verified_claims() -> None:
+    # sub wins; client_id is the M2M fallback.
+    assert (
+        resolve_principal(
+            {"requestContext": {"authorizer": {"jwt": {"claims": {"sub": "u-1"}}}}}
+        )
+        == "u-1"
+    )
+    assert (
+        resolve_principal(
+            {
+                "requestContext": {
+                    "authorizer": {"jwt": {"claims": {"client_id": "c-1"}}}
+                }
+            }
+        )
+        == "c-1"
+    )
+    # No authorizer context (pre-change-3) -> anonymous; a spoofing header cannot
+    # change it (the principal is never read from headers).
+    spoofing = _api_event(
+        headers={"X-Principal": "attacker", "Authorization": "Bearer x"}
+    )
+    assert resolve_principal(spoofing) == "anonymous"
+    # claims as a JSON string are also handled.
+    assert (
+        resolve_principal(
+            {
+                "requestContext": {
+                    "authorizer": {"jwt": {"claims": json.dumps({"sub": "u-2"})}}
+                }
+            }
+        )
+        == "u-2"
+    )
+
+
+# --------------------------------------------------------------------------
+# 7.2 — the idempotent command wrapper
+# --------------------------------------------------------------------------
+
+
+def test_sequential_duplicate_returns_original(moto_table: str) -> None:
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 201, "body": json.dumps({"id": "order-1"}), "headers": {}}
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(
+        headers={"Idempotency-Key": "key-1"}, body={"externalId": "ext-1"}
+    )
+    request = _request({"Idempotency-Key": "key-1"}, {"externalId": "ext-1"})
+
+    first = gateway.execute(event, context, request)
+    second = gateway.execute(event, context, request)
+
+    assert counter[0] == 1  # side effect exactly once
+    assert first == second  # same status + body
+    assert first["statusCode"] == 201
+    assert json.loads(first["body"]) == {"id": "order-1"}
+
+
+def test_natural_key_dedupe(moto_table: str) -> None:
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 201, "body": json.dumps({"id": "order-1"}), "headers": {}}
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    # No Idempotency-Key header — the natural key (externalId) dedupes.
+    event = _api_event(body={"externalId": "ext-dup"})
+    request = _request({}, {"externalId": "ext-dup"})
+
+    first = gateway.execute(event, context, request)
+    second = gateway.execute(event, context, request)
+
+    assert counter[0] == 1
+    assert first == second
+
+
+def test_different_keys_independent(moto_table: str) -> None:
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 201, "body": json.dumps({"n": counter[0]}), "headers": {}}
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+
+    r1 = gateway.execute(
+        _api_event(headers={"Idempotency-Key": "key-A"}, body={}),
+        context,
+        _request({"Idempotency-Key": "key-A"}, {}),
+    )
+    r2 = gateway.execute(
+        _api_event(headers={"Idempotency-Key": "key-B"}, body={}),
+        context,
+        _request({"Idempotency-Key": "key-B"}, {}),
+    )
+
+    assert counter[0] == 2  # each key executes once
+    assert json.loads(r1["body"])["n"] == 1
+    assert json.loads(r2["body"])["n"] == 2
+
+
+def test_concurrent_duplicates_execute_once(moto_table: str) -> None:
+    counter = [0]
+    lock = threading.Lock()
+    barrier = threading.Barrier(2)
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        with lock:
+            counter[0] += 1
+        time.sleep(0.15)  # hold the IN_PROGRESS window open
+        return {"statusCode": 201, "body": json.dumps({"id": "order-1"}), "headers": {}}
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(headers={"Idempotency-Key": "key-conc"}, body={})
+    request = _request({"Idempotency-Key": "key-conc"}, {})
+
+    results: list[dict[str, Any] | None] = [None, None]
+
+    def invoke(idx: int) -> None:
+        barrier.wait()
+        results[idx] = gateway.execute(event, context, request)
+
+    threads = [threading.Thread(target=invoke, args=(i,)) for i in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert counter[0] == 1  # exactly one execution
+    assert results[0] == results[1]  # both received the original result
+    assert results[0] is not None
+    assert results[0]["statusCode"] == 201
+
+
+def test_same_key_different_principals_independent(moto_table: str) -> None:
+    """TM-01: two principals presenting the same key value get independent results."""
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {
+            "statusCode": 201,
+            "body": json.dumps({"owner": resolve_principal(event)}),
+            "headers": {},
+        }
+
+    gateway = _gateway(core, handler_name="h", spec=IdempotencySpec(natural_key=None))
+    context = FakeLambdaContext()
+    same_key = {"Idempotency-Key": "shared-key"}
+    event_a = _api_event(
+        headers=same_key,
+        body={},
+        request_context={"authorizer": {"jwt": {"claims": {"sub": "user-A"}}}},
+    )
+    event_b = _api_event(
+        headers=same_key,
+        body={},
+        request_context={"authorizer": {"jwt": {"claims": {"client_id": "client-B"}}}},
+    )
+    request = _request(same_key, {})
+
+    res_a = gateway.execute(event_a, context, request)
+    res_b = gateway.execute(event_b, context, request)
+
+    # Each receives only its own stored body — no cross-caller replay.
+    assert json.loads(res_a["body"])["owner"] == "user-A"
+    assert json.loads(res_b["body"])["owner"] == "client-B"
+    assert counter[0] == 2  # each principal executed independently
+
+    # Store keys differ by principal prefix.
+    eff_a = build_effective_key("h", "user-A", "shared-key")
+    eff_b = build_effective_key("h", "client-B", "shared-key")
+    assert eff_a != eff_b
+    assert eff_a.startswith("h#user-A#")
+    assert eff_b.startswith("h#client-B#")
+
+    # Two distinct records exist in the store.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert len(items) == 2
+
+
+def test_secret_in_response_body_not_persisted(moto_table: str) -> None:
+    """TM-04: a secret-shaped body raises before persistence; the key is not consumed."""
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps({"credential": SECRET_40}),
+            "headers": {},
+        }
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(headers={"Idempotency-Key": "key-secret"}, body={})
+    request = _request({"Idempotency-Key": "key-secret"}, {})
+
+    with pytest.raises(SecretLeakError):
+        gateway.execute(event, context, request)
+
+    # The IN_PROGRESS record was deleted — nothing persisted, key not consumed.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert items == []
+
+    # A retry with the same key re-executes (the key was not burned).
+    with pytest.raises(SecretLeakError):
+        gateway.execute(event, context, request)
+    assert counter[0] == 2
+
+
+def test_wait_budget_exceeded_returns_503(
+    moto_table: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An in-progress record that never completes yields 503 CommandInProgress in budget."""
+    monkeypatch.setenv("GALAXY_IDEMPOTENCY_WAIT_SECONDS", "0.2")
+    started = threading.Event()
+    release = threading.Event()
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        started.set()
+        release.wait(timeout=5)  # hold the IN_PROGRESS window open
+        return {"statusCode": 200, "body": "{}", "headers": {}}
+
+    gateway = _gateway(core)
+    event = _api_event(headers={"Idempotency-Key": "key-stuck"}, body={})
+    request = _request({"Idempotency-Key": "key-stuck"}, {})
+
+    # A first execution blocks in the core, holding the record IN_PROGRESS.
+    holder = threading.Thread(
+        target=lambda: gateway.execute(event, FakeLambdaContext(), request)
+    )
+    holder.start()
+    assert started.wait(timeout=5), "first execution did not start"
+
+    # A concurrent submission hits AlreadyInProgress -> the wait loop -> budget.
+    start = time.monotonic()
+    with pytest.raises(TmfApiError) as exc_info:
+        gateway.execute(event, FakeLambdaContext(), request)
+    elapsed = time.monotonic() - start
+
+    release.set()
+    holder.join(timeout=5)
+
+    assert exc_info.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert exc_info.value.reason == "CommandInProgress"
+    status, body = tmf_error_response(exc_info.value)
+    assert status == 503
+    assert body["code"] and body["reason"]
+    assert elapsed < 5.0  # bounded by the wait budget, not the default 30 s
