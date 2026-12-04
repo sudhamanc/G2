@@ -230,3 +230,6 @@ All eight TM mitigations verified implemented as designed (TM-01..TM-08); mechan
 - Artifacts: factory/review-security.md (commit f208415)
 - Issues: review-security-1 (major, devops — IAM DeleteGroup), review-security-2 (minor, backend — rename sequence), review-security-3 (minor, devops — runbook teardown)
 - Decision: Dispatch devops for review-security-1 + review-security-3 now (infra/ + docs/runbooks/, no overlap with running agents). Hold review-security-2 (backend, services/ + tests/) until test-engineer and code-reviewer report, so verification/review don't run against a moving target.
+
+## 54. build · devops-engineer · dispatched · 2026-12-05T09:45Z
+Security-fix dispatch: review-security-1 (cognito-idp:DeleteGroup IAM grant) + review-security-3 (teardown runbook). Awaiting report; test-engineer (cycle 2) and code-reviewer still running.
