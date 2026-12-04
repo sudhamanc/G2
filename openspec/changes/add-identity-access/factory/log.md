@@ -266,3 +266,9 @@ All eight backend-owned findings fixed (commits ca5dbe2 py-common, 9906d35 ident
 - Artifacts: packages/py-common/**, services/identity-access/** (per handoff artifact list)
 - Issues: none
 - Decision: Awaiting devops code-review fix report (retried run). Then final test confirmation before docs.
+
+## 62. build · devops-engineer · PASS · 2026-12-05T12:40Z
+All five devops-owned findings fixed (commits b855c6f, 4a4dd59): ICA-01 seed grants group membership (AdminAddUserToGroup, idempotent) + activates both users for sign-in (AdminSetUserPassword Permanent=true → CONFIRMED), protocol + IAM extended, 5 new tests (10/10 seed tests); ICA-02 new Custom::GalaxyMigrations custom resource (infra/lambda/migrations, self-contained runner mirroring galaxy_common.db.migrate, bundled SQL parity-tested byte-identical) runs before the seed via explicit CFN DependsOn (verified in synthed template), mechanism recorded in deploy runbook §3b, 12/12 migration tests; ICA-08 all three role-keyed Cedar policies guarded `principal is User &&` (pmReadDemoCollection had the same defect); ICA-11 unused AdminCreateUser/ListUsers/AdminGetUser dropped; ICA-15 seed read in explicit transaction. cdk synth nag-clean; npm run check 8/8; infra tests 46/46 (pythonCount assertion updated).
+- Artifacts: infra/lambda/migrations/**, infra/lambda/seed/**, infra/lib/identity-stack.ts, infra/test/identity-stack.test.ts, docs/runbooks/deploy-dev.md
+- Issues: build-1 (minor, technical-designer) — design.md still quotes the unguarded Cedar policy text; sync to the guarded form now deployed.
+- Decision: All code-review and security-review fixes are now committed. Dispatch in parallel: technical-designer (design.md Cedar sync) and test-engineer (final confirmation run: units + contract ×3 + infra + smoke against the fixed shapes). Then docs.
