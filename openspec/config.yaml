@@ -1,0 +1,55 @@
+schema: spec-driven
+
+# Project context: constraints that shape every artifact. Full detail lives in AGENTS.md.
+context: |
+  Galaxy 2.0 is a TMF-standards order management system for complex managed enterprise orders at a Cable/Telco
+  (OTT security, connectivity, third-party products). It is an art-of-the-possible showcase: near-complete, but every
+  external system (CPQ, Cosmos, OSO, NRM, inventories) is simulated, and a live system must be onboardable at demo time
+  through configuration alone.
+  Every component exposes a TMF-conformant REST API (OpenAPI 3.1), events (CloudEvents envelope carrying TMF event payloads),
+  MCP tools (via AgentCore Gateway) and an ADK agent. Every edge supports sync and async interaction.
+  Orchestration is catalog-driven: product spec -> decomposition -> service specs -> fulfillment patterns -> orchestration
+  plan stored in Aurora DSQL. Each plan item runs as one AWS Lambda Durable Functions execution, and an event-driven
+  coordinator advances the plan. Orders can stay open longer than 12 months, so a whole order never runs as one execution.
+  Stack: Python 3.13 (services, agents), TypeScript (React UIs, AWS CDK), fully serverless on AWS us-east-2 only,
+  Free-plan friendly, no VPC/NAT, no MSK/Kinesis/MQ/ElastiCache.
+  AI agents use bring-your-own-model profiles (provider, base URL, secret ARN), never hard-coded models. Keys live only in Secrets Manager.
+  Capability names (spec folders): product-catalog, service-catalog, fulfillment-patterns, product-ordering,
+  service-ordering, orchestration, integration-hub, inventory-sync, party-account, billing-bridge, project-management,
+  event-hub, model-registry, identity-access, project-portal, studio, ai-agents, simulators.
+  Run the CLI as `npx openspec` (pinned 2.3.0), never bare `openspec`.
+
+rules:
+  proposal:
+    - Name the TMF Open APIs (e.g. TMF622, TMF641) and components from AGENTS.md section 2.1 that the change touches.
+    - In Impact, list affected contracts (OpenAPI/AsyncAPI files), events, data tables, UIs, agents/MCP tools and simulators.
+    - Include a short "Out of scope" list and an "Assumptions" list. Unresolved questions that would change the specs must be resolved before writing specs.
+    - Include a "Demo story" of 2-4 sentences describing how this change will be shown in the showcase.
+  specs:
+    - Use SHALL/MUST and give every requirement at least one WHEN/THEN scenario that can be automated as a test.
+    - For every command-style behavior, cover the sync path, the async path, idempotent re-submission, validation failure and unauthorized access.
+    - For behavior that depends on an external system, cover success, late callback/timeout (jeopardy), downstream failure (fallout) and cancellation before and after point of no return where applicable.
+    - State which events are emitted (TMF event type names) as observable behavior.
+    - No class, library, framework or AWS service names in specs.
+  design:
+    - Always create design.md. Split it into "## High-level design" (owned by solution-architect) and "## Detailed design" (owned by technical-designer), after the template's standard sections.
+    - High-level design includes a Mermaid component diagram and Mermaid sequence diagrams for the sync and async flows, a TMF API mapping, and a list of events produced and consumed, plus an NFR and cost note (idle cost must stay near zero).
+    - Detailed design references the contract files in contracts/, gives DSQL DDL (respecting DSQL limits), durable-execution step design (steps, callbacks, timeouts, retries, compensation, PONR), MCP tool exposure, agent design (model profile name, tools, eval cases), UI screens/routes/states, IAM permissions per function and the error model.
+    - Record significant decisions as ADRs in docs/adr/ and link them from Decisions.
+  tasks:
+    - Prefix every task with its owner agent in brackets, for example "- [ ] 2.1 [backend-developer] ...". Owners are backend-developer, frontend-developer, agent-developer, devops-engineer, test-engineer and tech-writer.
+    - Each task is completable in one focused session and states its verification ("verify:" a test, command or observable behavior). Reference the spec requirement it satisfies.
+    - 'Order groups by dependency: contracts and scaffolding, data, domain logic, APIs, events, workflows, integration and simulators, agents and MCP, UI, infrastructure, test hardening, docs and demo, deploy.'
+    - Mark groups that can be built in parallel with "(parallel)" in the group heading only when they touch disjoint folders.
+    - End with a test-engineer group (traceability and e2e) and a devops-engineer deploy group (synth, cdk-nag, deploy to dev, smoke test).
+
+operations:
+  apply:
+    guidance:
+      - Implement only the tasks assigned to your agent role and tick each checkbox as soon as it is verified.
+      - Write or update unit tests with every task, and run lint, type checks and tests for the touched packages before ticking.
+      - If the design is wrong or incomplete, stop and report CHANGES_REQUESTED for technical-designer rather than improvising.
+  archive:
+    guidance:
+      - Archive only after factory/test-report.md, factory/review-code.md and factory/review-security.md all report PASS.
+      - Summarize the archived capabilities and any deploy cleanup decision in factory/log.md before finishing.

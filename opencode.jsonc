@@ -1,0 +1,48 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // The software factory orchestrator is the default agent. Press Tab to switch to `build` for ad-hoc work.
+  // Agents do not pin models: every factory agent uses the model you select in opencode.
+  "default_agent": "factory",
+
+  "experimental": {
+    // Gives agents the todowrite tool so the factory can track pipeline stages.
+    "todo": true
+  },
+
+  // Project-wide rules. Last matching rule wins; agent rules (in .opencode/agents/*.md) are appended after these.
+  "permissions": [
+    // Ask before touching anything outside the repository.
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+
+    // OpenSpec is pinned in package.json (2.3.0). The global `openspec` on this machine is older, so force `npx openspec`.
+    { "action": "shell", "resource": "openspec *", "effect": "deny" },
+
+    // Never escalate privileges.
+    { "action": "shell", "resource": "sudo *", "effect": "deny" },
+
+    // Destructive or outward-facing git operations need a human.
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "ask" },
+    { "action": "shell", "resource": "git clean *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
+
+    // AWS: ask for everything, then allow a short list of read-only calls.
+    { "action": "shell", "resource": "aws *", "effect": "ask" },
+    { "action": "shell", "resource": "aws sts get-caller-identity *", "effect": "allow" },
+    { "action": "shell", "resource": "aws freetier get-account-plan-state *", "effect": "allow" },
+    { "action": "shell", "resource": "aws cloudformation describe-*", "effect": "allow" },
+    { "action": "shell", "resource": "aws cloudformation list-*", "effect": "allow" },
+    { "action": "shell", "resource": "aws lambda get-*", "effect": "allow" },
+    { "action": "shell", "resource": "aws lambda list-*", "effect": "allow" },
+    { "action": "shell", "resource": "aws logs tail *", "effect": "allow" },
+    { "action": "shell", "resource": "aws logs filter-log-events *", "effect": "allow" },
+
+    // Deploying, destroying or bootstrapping AWS infrastructure always needs a human.
+    { "action": "shell", "resource": "*cdk* deploy*", "effect": "ask" },
+    { "action": "shell", "resource": "*cdk* destroy*", "effect": "ask" },
+    { "action": "shell", "resource": "*cdk* bootstrap*", "effect": "ask" },
+    { "action": "shell", "resource": "npm run *deploy*", "effect": "ask" },
+    { "action": "shell", "resource": "npm run *destroy*", "effect": "ask" }
+  ]
+}

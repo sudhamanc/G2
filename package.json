@@ -1,0 +1,17 @@
+{
+  "name": "galaxy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Galaxy 2.0: TMF-based enterprise order management showcase",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "openspec": "openspec",
+    "spec:list": "openspec list",
+    "spec:validate": "openspec validate --all --strict"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.3.0"
+  }
+}
