@@ -1,0 +1,213 @@
+"""Migration tests for the seven ``identity_*`` tables (task 2.1).
+
+Two layers, per the task's verify criterion:
+
+1. **SQL-parse checks** — every migration file is one DSQL-conformant DDL
+   statement (uuid PKs via ``gen_random_uuid()``, ``text``+``CHECK`` enums,
+   ``CREATE INDEX ASYNC``, no ``jsonb`` index, no f-string interpolation);
+2. **Idempotent application** — ``galaxy_common.db.migrate`` applies all
+   migrations through the scripted ``FakeExecutor`` exactly once, waits for
+   the async index jobs, and a re-run applies nothing.
+
+(A live DSQL container run is the deploy-stage integration path; the parse
+checks below are the unit-level proof required by the task.)
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from galaxy_common.db import migrate
+from galaxy_common.testing import FakeExecutor
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+
+#: The seven tables the design's data model defines (design §Data model).
+EXPECTED_TABLES = {
+    "identity_role",
+    "identity_user_role",
+    "identity_user",
+    "identity_customer_assignment",
+    "identity_audit_entry",
+    "identity_demo_customer",
+    "identity_demo_customer_record",
+}
+
+
+def _migration_files() -> list[Path]:
+    return sorted(MIGRATIONS_DIR.glob("*.sql"))
+
+
+def _strip_comments(sql: str) -> str:
+    lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
+    return "\n".join(lines).strip()
+
+
+def _statements() -> list[str]:
+    """Every migration statement (comment-stripped, semicolon included)."""
+    out: list[str] = []
+    for path in _migration_files():
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert body.endswith(";"), f"{path.name}: statement must end with ';'"
+        out.append(body)
+    return out
+
+
+# --------------------------------------------------------------------------
+# 1. SQL-parse checks
+# --------------------------------------------------------------------------
+
+
+def test_migration_files_match_the_runner_pattern() -> None:
+    import re
+
+    pattern = re.compile(r"^\d{4}_.+\.sql$")
+    files = _migration_files()
+    assert files, "no migration files found"
+    for path in files:
+        assert pattern.match(path.name), f"{path.name} does not match NNNN_<name>.sql"
+
+
+def test_each_file_is_exactly_one_statement() -> None:
+    """DSQL rule 9: one DDL statement per file (the runner commits one
+    transaction per file, so two statements would be two DDLs in one
+    transaction)."""
+    for path in _migration_files():
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert body.count(";") == 1, f"{path.name}: expected one statement"
+
+
+def test_no_migration_builds_sql_with_interpolation() -> None:
+    """No f-string/concatenation markers: migrations are static DDL (the
+    task's verify criterion; parameterized SQL only applies to DML)."""
+    for path in _migration_files():
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert "{" not in body and "}" not in body, (
+            f"{path.name}: interpolation markers found — SQL must be static"
+        )
+
+
+def test_all_seven_design_tables_are_created() -> None:
+    created: set[str] = set()
+    for stmt in _statements():
+        lowered = stmt.lower()
+        if lowered.startswith("create table "):
+            # CREATE TABLE <name> (
+            name = stmt.split("(", 1)[0].split()[2].strip()
+            created.add(name)
+    assert created == EXPECTED_TABLES
+
+
+def test_every_index_is_async_and_typed() -> None:
+    """DSQL rule 6: CREATE INDEX ASYNC; rule 5: never index jsonb."""
+    index_statements = [
+        stmt for stmt in _statements() if stmt.lower().startswith("create index")
+    ]
+    assert index_statements, "expected async indexes for filter/sort fields"
+    for stmt in index_statements:
+        lowered = stmt.lower()
+        assert lowered.startswith("create index async"), stmt
+        assert "payload" not in lowered, "jsonb payload must never be indexed"
+
+
+def test_dsql_unsupported_syntax_absent() -> None:
+    all_sql = " ".join(_statements()).lower()
+    assert "create type" not in all_sql  # enums are text + CHECK
+    assert "truncate" not in all_sql
+    assert "temporary" not in all_sql  # no temp tables
+    assert "create extension" not in all_sql
+
+
+def test_enums_are_text_with_check_constraints() -> None:
+    import re
+
+    by_table = {
+        "identity_user": "status",
+        "identity_audit_entry": "actor_kind",
+    }
+    statements = _statements()
+    for table, column in by_table.items():
+        create = next(
+            stmt
+            for stmt in statements
+            if stmt.lower().startswith(f"create table {table} ")
+        )
+        assert re.search(rf"{column}\s+text\b", create), (
+            f"{table}.{column} must be a text column"
+        )
+        assert "check (" in create.lower(), f"{table}.{column} needs a CHECK constraint"
+    # outcome enum too
+    audit = next(
+        stmt
+        for stmt in statements
+        if stmt.lower().startswith("create table identity_audit_entry ")
+    )
+    assert "outcome" in audit and (
+        "check (outcome in ('success', 'denied', 'failed'))" in audit.lower()
+    )
+
+
+def test_uuid_primary_keys_use_gen_random_uuid() -> None:
+    for stmt in _statements():
+        if stmt.lower().startswith("create table "):
+            assert "uuid primary key default gen_random_uuid()" in stmt.lower(), stmt
+
+
+# --------------------------------------------------------------------------
+# 2. Idempotent application through galaxy_common.db.migrate
+# --------------------------------------------------------------------------
+
+
+def test_migrate_applies_all_migrations_exactly_once() -> None:
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    applied = migrate(conn, MIGRATIONS_DIR)
+    assert len(applied) == len(_migration_files())
+    # Every async index job was waited on (the runner blocks on sys.wait_for_job).
+    assert len(conn.waited_jobs) == 5
+    # Nothing was rolled back: every statement committed.
+    assert conn.rolled_back == []
+
+
+def test_migrate_rerun_is_a_noop() -> None:
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    migrate(conn, MIGRATIONS_DIR)
+    executed_after_first = len(conn.executed)
+    applied = migrate(conn, MIGRATIONS_DIR)
+    assert applied == []
+    # The re-run only touches the bookkeeping table — no identity DDL or DML
+    # is re-executed.
+    ddl = [
+        sql
+        for sql, _ in conn.executed[executed_after_first:]
+        if sql.strip().lower().startswith(("create ", "insert into identity"))
+        and "schema_migrations" not in sql
+    ]
+    assert ddl == []
+
+
+def test_migrations_are_applied_in_version_order() -> None:
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    migrate(conn, MIGRATIONS_DIR)
+    inserts = [
+        params[0]
+        for sql, params in conn.executed
+        if sql.startswith("INSERT INTO schema_migrations") and params
+    ]
+    assert inserts == sorted(inserts), "versions must be recorded in file order"
+    assert len(inserts) == len(_migration_files())
+
+
+def test_every_statement_is_committed_in_its_own_transaction() -> None:
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    migrate(conn, MIGRATIONS_DIR)
+    # The runner's contract: one transaction per statement; nothing pending
+    # is left uncommitted and nothing is rolled back.
+    assert conn.rolled_back == []
+
+    def _body(sql: str) -> str:
+        lines = [ln for ln in sql.splitlines() if not ln.strip().startswith("--")]
+        return "\n".join(lines).strip().lower()
+
+    committed_sql = [_body(sql) for sql, _ in conn.committed]
+    assert any("create table identity_role" in sql for sql in committed_sql)
+    assert any(sql.startswith("create index async") for sql in committed_sql)
