@@ -1,43 +1,55 @@
 # Test Report — add-identity-access
 
-**Stage:** test · **Agent:** test-engineer · **Cycle:** 2 of max 3 build⇄test
-**Run:** 2026-12-04T20:36Z · **git:** `32d952f` (branch `change/add-identity-access`)
+**Stage:** test · **Agent:** test-engineer · **Cycle:** final confirmation (after review fixes)
+**Run:** 2026-12-04T21:05Z · **git:** `c3c223d` (branch `change/add-identity-access`; includes all review fixes `ca5dbe2`, `9906d35`, `b855c6f`, `4a4dd59`)
 **Oracle:** `openspec/changes/add-identity-access/specs/identity-access/spec.md` (8 requirements, 30 scenarios)
 
-## Verdict: PASS — test cycle 2
+## Verdict: PASS — final confirmation
 
-All **four cycle-1 defects (test-1…test-4) are verified closed** (§0), every test
-suite is **green** (§2), coverage is **above threshold** (§3), the audits are as
-expected (§5), and the root gate `npm run check` (lint + typecheck + test) is
-**green across all 7 workspaces**.
-
-The one issue raised this cycle — **test-5**, a `ruff format` regression in
-`src/galaxy_common/secrets.py` + `tests/test_secrets.py` introduced by the test-1
-fix commits (`3d37c8e`, `e3ec91c`) that briefly broke the lint gate — was
-**fixed during the cycle** by `0f32ad0` ("style(py-common): ruff format secrets
-module and tests"), a cosmetic reformat with no behavior change. It is recorded as
-**closed** in §4. The suites were re-run after the reformat and remain green
-(py-common **143**, contract **22**). `secrets.py` is production code and was
-outside the test-engineer write scope, so the fix was made by its owner, not here.
+The full test surface was re-run against the now-fixed code after the code-review
+and security-review fixes landed. Every suite is **green** (§2), coverage is
+**above threshold** (§3), the 30-scenario traceability matrix is complete (§1),
+the review fixes are each verified by their regression tests (§0), and the root
+gate `npm run check` (lint + typecheck + test) is **green across all 8
+workspaces** (the workspace count grew from 7 to 8 with the new
+`infra/lambda/migrations` package).
 
 Cloud-dependent suites (integration, deployed secret inventory, Playwright e2e)
 are **written and skip cleanly by design**; they run after deploy task 9.2. They
 do not block this verdict.
 
+**No defects are open.** Cycle-1 defects D-1…D-4, test-1…test-5, and all
+code-review / security-review findings (ICA-01…ICA-15, review-security-2) are
+fixed and verified (§0, §4).
+
 ---
 
-## 0. Cycle-1 defect closure evidence (test-1…test-4)
+## 0. Review-fix verification (code review + security review)
 
-| Id | Defect (cycle 1) | Fix commit(s) | Closure evidence | Status |
-|---|---|---|---|---|
-| **test-1** | Secret scanner's bare-40-char pattern rejected response `href` URLs (40-char base64 path run) → failed closed into a 500 (`POST /user/{id}/deactivate` ST101). | `3d37c8e` + `e3ec91c` (`packages/py-common/src/galaxy_common/secrets.py`) | The bare-40 pattern is skipped for URL strings; every other pattern (access-key id, bearer, key=value) still fires on URLs. Regression test `test_secrets.py::test_url_paths_do_not_trip_the_bare_secret_pattern` covers **both directions** (href URL passes; non-URL 40-char secret and access-key-id-in-URL still rejected) and **passes**. | ✅ **CLOSED** |
-| **test-2** | `GET /demoCustomer` returned 400 for invalid paging but the contract documented no 400 (ST103). | `c939e42` (`contracts/openapi/identity-access.yaml`) | `listDemoCustomer` now documents `400 BadRequest` (line 879); the other six list operations were audited and already document 400. Contract suite green. | ✅ **CLOSED** |
-| **test-3** | Deployed Lambdas lacked `POWERTOOLS_METRICS_NAMESPACE` → the same 500-every-100th-warm-invocation (ST101) would occur in dev. | `59920e8` (`infra/lib/constructs/galaxy-python-function.ts`) | The `GalaxyPythonFunction` construct sets `POWERTOOLS_METRICS_NAMESPACE: 'Galaxy'` by default (line 254). Infra tests assert it on the construct and on **every** Galaxy Python Lambda (`identity-stack.test.ts` "every Galaxy Python Lambda sets POWERTOOLS_METRICS_NAMESPACE (test-3)"). `npm run test -w infra` → **44 passed**. | ✅ **CLOSED** |
-| **test-4** | Contract suite flaky: shared harness state + cross-operation idempotency replay made the failing set change between runs. | `cd85120` (`tests/contract/`) | Per-case idempotency isolation: a `before_call` hook clears the moto idempotency table before every generated Hypothesis case, gated on `_moto_idempotency_active` (no-op for the health test, which has no moto mock); plus a function-scoped fixture resets DSQL/Cognito + the idempotency store per operation. Documented ST202 (`positive_data_acceptance`) exclusion for `POST /userRole` and `POST /customerAssignment` (referential-integrity creates; test artifact, not a handler defect). Suite **22 passed across 3 consecutive full runs** (§2). | ✅ **CLOSED** |
+Each fix below landed after the cycle-2 PASS (`be3649c`) and was re-verified
+here by its own regression tests plus the full suites. The Schemathesis contract
+suite passes **unchanged (22/22 ×3)** — the href/id shape changes (ICA-04,
+ICA-05) remained schema-valid against `contracts/openapi/identity-access.yaml`.
 
-**Intentional contract exclusions (not defects):** `unsupported_method`,
-`ignored_auth`, `positive_data_acceptance` (ST202) for `POST /userRole` and
-`POST /customerAssignment`, and the per-case idempotency clear.
+| Fix | Change | Regression test(s) | Result |
+|---|---|---|---|
+| **ICA-03** | `TmfApiError` propagates through `@idempotent` (error responses are not persisted as idempotent results) | pc `test_handler.py::test_tmf_api_error_response_is_not_persisted`, `::test_tmf_validation_error_response_is_not_persisted`, `::test_core_tmf_api_error_is_not_persisted` | ✅ |
+| **ICA-13** | GET/HEAD/OPTIONS skip idempotency handling | pc `test_idempotency.py::test_read_only_method_skips_idempotency` | ✅ |
+| **ICA-14** | One header-casing convention: every response header key lower-cased | pc `test_handler.py::test_correlation_inherited_and_echoed` (asserts `x-correlation-id`/`content-type` lower-case, no mixed-case keys) | ✅ |
+| **ICA-04** | `href`/`Location` built from a `@type`→route-segment map, not the resource type name | ia `test_read_operations.py` (href assertions on collection + item), `test_router.py` route-family tests; contract conformance | ✅ |
+| **ICA-05** | `DemoCustomer.id` = `customer_key`; lookup by key | ia `test_demo.py` (key-based rows/lookups), `test_read_operations.py::test_get_demo_customer_unknown_key_404` | ✅ |
+| **ICA-07** | PM `customer=` filter applied to the collection query | ia `test_demo.py::test_pm_assigned_to_two_customers_filter_narrows` | ✅ |
+| **ICA-09** | Audit-entry and demo-customer list queries pushed into SQL (filters + paging) | ia `test_audit_entries.py::test_list_audit_pushes_filters_and_paging_into_sql`, `test_demo.py::test_list_demo_customer_record_pushes_filter_and_paging_into_sql`, `::test_list_demo_customer_record_paging_headers` | ✅ |
+| **ICA-10 / review-security-2** | Failure-safe role rename (member migration + old-group cleanup; no stale grant on delete failure) | ia `test_roles.py::test_patch_role_rename_migrates_members_and_removes_old_group`, `::test_patch_role_rename_delete_failure_leaves_no_stale_grant`, `::test_patch_role_rename_same_name_is_a_noop_for_the_directory` | ✅ |
+| **ICA-01** | Seed adds users to role groups and activates users for direct sign-in | seed `test_seed.py::test_seed_adds_users_to_role_groups`, `::test_seed_activates_users_for_direct_signin`, `::test_rerun_no_duplicate_memberships_or_reactivation`, `::test_rerun_activates_user_left_unconfirmed`, `::test_rerun_unconfirmed_without_secret_warns_and_continues` | ✅ |
+| **ICA-02** | `Custom::GalaxyMigrations` runs before the seed (`infra/lambda/migrations`) | migrations `test_migrations.py` (12 tests: ordered apply, idempotent rerun, resume, async-index waits, bundled-SQL parity, custom-resource handler); infra `identity-stack.test.ts` "the seed custom resource depends on the migrations custom resource (ICA-02)", "the migrations Lambda connects to the DSQL cluster (ICA-02)" | ✅ |
+| **ICA-08** | Cedar policies guarded on principal type (role-keyed policies cannot apply to non-role principals) | infra `identity-stack.test.ts` (guarded-policy assertions, line 104 ff.) | ✅ |
+| **ICA-11** | Least-privilege IAM for the identity deploy path | infra `identity-stack.test.ts` (per-function policy assertions) | ✅ |
+| **ICA-15** | Seed read helper wrapped in an explicit transaction | no new test (production-only change); covered by the existing seed suite — **10 passed** | ✅ |
+
+Suite deltas from the fixes: py-common **143 → 147**, identity-access
+**107 → 114**, infra jest **44 → 46**, plus two new test suites that did not
+exist at cycle-2 (seed **10**, migrations **12**).
 
 ---
 
@@ -48,8 +60,8 @@ Unit tests: `services/identity-access/tests/` (ia) and
 until 9.2). E2E: `tests/e2e/` (skipped until 9.2 + password export). Security:
 `tests/security/` (sec). Result key: ✅ pass · ⏳ written, runs after deploy 9.2.
 The Schemathesis contract suite (§2) is a cross-cutting conformance check over
-every operation; it is now **green (22/22 ×3)**, so contract conformance is ✅ for
-all operations (cycle-1 defects D-1…D-4 that touched scenarios 15/18/21/23 are fixed).
+every operation; it is **green (22/22 ×3)** against the fixed code, so contract
+conformance is ✅ for all operations.
 
 | # | Scenario (spec.md) | Test(s) | Result |
 |---|---|---|---|
@@ -89,30 +101,36 @@ all operations (cycle-1 defects D-1…D-4 that touched scenarios 15/18/21/23 are
 
 ---
 
-## 2. Suite results
+## 2. Suite results (final run, `c3c223d`)
 
 | Suite | Command | Result |
 |---|---|---|
-| py-common unit | `uv run pytest packages/py-common/tests -q --cov=galaxy_common` | **143 passed** |
-| identity-access unit | `uv run pytest services/identity-access/tests -q --cov=identity_access` | **107 passed** |
+| py-common unit | `uv run pytest packages/py-common/tests -q --cov=galaxy_common` | **147 passed** (1 warning: Powertools `register_lambda_context` notice) |
+| identity-access unit | `uv run pytest services/identity-access/tests -q --cov=identity_access` | **114 passed** |
 | contract (7.1) — run 1 | `uv run --with schemathesis pytest tests/contract -q` | **22 passed** |
 | contract (7.1) — run 2 | (same) | **22 passed** |
 | contract (7.1) — run 3 | (same) | **22 passed** |
-| infra (test-3) | `npm run test -w infra` | **44 passed / 7 suites** |
+| infra jest | `npm run test -w infra` | **46 passed / 7 suites** |
+| seed lambda tests | `cd infra/lambda/seed && uv run pytest tests -q` | **10 passed** |
+| migrations lambda tests | `cd infra/lambda/migrations && uv run pytest tests -q` | **12 passed** |
 | smoke-script tests (6.2) | `node --test tests/scripts/` | **11 passed / 0 failed** |
-| integration (7.2) | `uv run pytest tests/integration -q` | **8 skipped** (cloud, post-9.2) |
-| security (7.4) | `uv run pytest tests/security -q` | **2 passed, 2 skipped** (cloud) |
-| e2e (7.3) | `npx playwright test` | **1 skipped** (post-9.2 + password) |
-| typecheck | `npm run typecheck` | **all 7 workspaces passed** |
-| lint | `npm run lint` | **PASS — all 7 workspaces** (test-5 `ruff format` regression fixed in `0f32ad0`; re-verified green) |
+| integration (7.2) | `uv run pytest tests/integration -q` | **8 skipped** (cloud, post-9.2) — skips cleanly |
+| security (7.4) | `uv run pytest tests/security -q` | **2 passed, 2 skipped** (cloud) — skips cleanly |
+| e2e (7.3) | `npx playwright test` | **1 skipped** (post-9.2 + password) — skips cleanly |
+| root gate | `npm run check` | **lint + typecheck + test: all 8 workspaces PASS** |
 | spec validation | `npx openspec validate add-identity-access --strict` | **valid** |
 
 Contract stability: the Schemathesis suite was run **3 consecutive times** (full
 `tests/contract` directory, 21 identity + 1 health operation) with an identical
-**22 passed** result each time — the cycle-1 flakiness (test-4) is resolved. The
-only warnings are Powertools `register_lambda_context` notices from the idempotency
-persistence store under the WSGI harness (harmless; no metric-namespace 500s, since
-the harness sets `POWERTOOLS_METRICS_NAMESPACE`).
+**22 passed** result each time — confirming the ICA-04/ICA-05 href/id shape
+changes remained schema-valid and the cycle-1 flakiness (test-4) stays resolved.
+The only warnings are Powertools `register_lambda_context` notices from the
+idempotency persistence store under the WSGI harness (harmless; the harness sets
+`POWERTOOLS_METRICS_NAMESPACE`).
+
+Root-gate note: the workspace count is now **8** (was 7 at cycle-2) because the
+devops fix added `infra/lambda/migrations` as its own uv workspace; it passes
+lint, typecheck and tests like the rest.
 
 ---
 
@@ -120,32 +138,29 @@ the harness sets `POWERTOOLS_METRICS_NAMESPACE`).
 
 | Package | Statements | Miss | Coverage | Threshold |
 |---|---|---|---|---|
-| `identity_access` (services/identity-access) | 863 | 95 | **89%** | ✅ ≥80% |
-| `galaxy_common` (packages/py-common) | 1022 | 84 | **92%** | ✅ ≥80% |
+| `identity_access` (services/identity-access) | 886 | 92 | **90%** | ✅ ≥80% |
+| `galaxy_common` (packages/py-common) | 1022 | 80 | **92%** | ✅ ≥80% |
 
 Lowest per-file: `identity_access/cognito.py` 52% (thin boto3 wrapper exercised
-mainly by the cloud/integration path) and `galaxy_common/db.py` 87%. Both packages
-clear the 80% line threshold with error paths covered.
+mainly by the cloud/integration path) and `galaxy_common/db.py` 87%. Both
+packages clear the 80% line threshold with error paths covered. (Cycle-2 was 89%
+/ 92%; identity-access rose 1 point on the ICA-04/05/07/09/10 regression tests.)
 
 ---
 
 ## 4. Defects
 
-| Id | Severity | Status | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|---|
-| **test-5** | major | **CLOSED** (`0f32ad0`) | none directly — §8.7 DoD item 3 (lint must pass); introduced by the test-1 fix | `npm run check` (or `cd packages/py-common && uv run ruff format --check .`) | `ruff format --check` clean; `npm run check` green | `ruff format --check` failed on `src/galaxy_common/secrets.py:68` (the `_BARE_SECRET_TOKEN_RE = re.compile(…)` line added by `3d37c8e` was a single >88-char line) and `tests/test_secrets.py:159` (the `assert_no_secrets({…})` line in the test-1 regression test), breaking the root gate. Pre-fix `secrets.py` was formatted, so this was a **regression** from the test-1 fix commits. | `packages/py-common/src/galaxy_common/secrets.py`, `packages/py-common/tests/test_secrets.py` | **backend-developer** |
+**None open.**
 
-**Resolution:** `0f32ad0` ("style(py-common): ruff format secrets module and
-tests") reformatted the two files — a cosmetic line-wrap with no behavior change.
-`secrets.py` is production code and outside the test-engineer write scope, so the
-fix was made by its owner. Re-verified after the reformat: `ruff format --check`
-clean, `npm run check` green (lint + typecheck + test, 7/7 workspaces), py-common
-**143 passed**, contract **22 passed**.
+| Id | Severity | Status | Notes |
+|---|---|---|---|
+| D-1…D-4 (cycle 1) | — | CLOSED | Contract defects fixed pre-cycle-2; contract suite green ×3 since |
+| test-1…test-4 (cycle 1) | — | CLOSED | See cycle-2 report §0; all still green at `c3c223d` |
+| test-5 (cycle 2) | major | CLOSED (`0f32ad0`) | `ruff format` regression; lint gate green again in this final run |
+| ICA-01…ICA-15, review-security-2 (review) | — | FIXED + VERIFIED | §0 — each fix carries regression tests; all suites green |
 
-> No defects are open. Cycle-1 defects D-1…D-4 (§4 of the cycle-1 report) and
-> test-1…test-4 (§0) are all resolved, and test-5 is closed. The npm-audit
-> findings (§5) are pre-existing dev-tooling, recorded with justification, not
-> defects of this change.
+The npm-audit findings (§5) are pre-existing dev-tooling, recorded with
+justification, not defects of this change.
 
 ---
 
@@ -201,6 +216,9 @@ run. **n/a.**
 - `services/identity-access/tests/test_read_operations.py` (coverage, 21 tests)
 - `tests/scripts/smoke-test.test.mjs` (6.2)
 
-No new test files were required in cycle 2 — all four cycle-1 fixes shipped with
-their own regression coverage (test-1 in `test_secrets.py`, test-3 in the infra
-stack tests, test-4 in the contract harness), which this cycle verified.
+Review fixes shipped with their own regression coverage (ICA-03/13/14 in
+`packages/py-common/tests/`, ICA-04/05/07/09/10 in
+`services/identity-access/tests/`, ICA-01/02/08/11 in
+`infra/lambda/seed/tests/`, `infra/lambda/migrations/tests/` and
+`infra/test/identity-stack.test.ts`), which this final run verified. No new test
+files were required by the test-engineer in this cycle.
