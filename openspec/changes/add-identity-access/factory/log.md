@@ -248,3 +248,12 @@ Security-critical paths verified strong (TM-01 chain, required-by-default auth, 
 
 ## 57. build · devops-engineer · dispatched · 2026-12-05T10:35Z
 Code-review fix dispatch: ICA-01 (seed group membership + activation), ICA-02 (migrations custom resource before seed), ICA-08 (Cedar Client-principal guard), ICA-11 (IAM least privilege), ICA-15 (seed transaction). ICA-06 noted already closed (97c6205). Awaiting report; test-engineer (cycle 2) still running.
+
+## 58. test · test-engineer · PASS · 2026-12-05T11:00Z
+Test cycle 2 (commit be3649c): all four cycle-1 defects (test-1..test-4) verified closed with regression evidence; test-5 (ruff format regression from the test-1 fix commits, broke lint gate) fixed and re-verified green. Full surface green: py-common 143, identity-access 107, contract 22 (×3 consecutive runs), infra 44, smoke 11/11; cloud suites skip cleanly. Coverage identity_access 89%, galaxy_common 92% (≥80%). npm run check green 7/7; pip-audit clean; npm audit 21 pre-existing dev-tooling findings justified. openspec validate --strict valid. Task 7.1 ticked; 7.2/7.3/7.4 left for deploy. factory/test-report.md written with the 30-scenario traceability matrix.
+- Artifacts: factory/test-report.md, tasks.md
+- Issues: none
+- Decision: Test stage PASS. Dispatch the held backend fixes now (ICA-03/04/05/07/09/13/14 + review-security-2/ICA-10 rename-sequence, merged). After backend + devops fix reports land, run a final test confirmation (contract suite + units) before docs.
+
+## 59. build · backend-developer · dispatched · 2026-12-05T11:05Z
+Backend fix dispatch: ICA-03 (idempotency error persistence), ICA-04 (href/Location route segments), ICA-05 (DemoCustomer id vs contract), ICA-07 (customer= filter), ICA-09 (bounded scans for audit/demoCustomer), ICA-13 (GET idempotency), ICA-14 (header casing), review-security-2 + ICA-10 (rename-sequence failure safety). Awaiting report; devops code-review fixes still running.
