@@ -137,3 +137,32 @@ tested by the root gate (they were previously invisible to it).
 - The PKCE callback URL is a build-stage placeholder
   (`https://galaxy-dev.example.com/oauth2/idpresponse`); align it with the demo
   script's redirect (task 6.1).
+
+## Task 6.1 — Act 3 demo script (devops-engineer, reassigned from backend-developer)
+
+**Result: `scripts/demo-identity-access.py` written; `python -m py_compile` and
+`--help` dry run succeed (the task's verify criteria); full run happens in the
+deploy group.**
+
+- Stdlib-only (urllib/json/base64/hashlib/secrets/argparse); `boto3` is imported
+  lazily **only** for the M2M secret read, so run with
+  `uv run --with boto3 python scripts/demo-identity-access.py`.
+- Flow per the task text: semi-interactive PKCE sign-in (S256 verifier, hosted-UI
+  authorize URL, human pastes the redirect URL, code exchange) with
+  `GALAXY_DEMO_PM_TOKEN`/`GALAXY_DEMO_ADMIN_TOKEN` fallbacks; PM collection
+  query (asserts customer-a only); 403 on a customer-B record id (discovered via
+  the admin's full view); admin assignment flip (DELETE PM→A, POST PM→B, both
+  with `Idempotency-Key`); PM re-query (asserts customer-b only); M2M
+  client-credentials token (secret from `galaxy/dev/identity/m2m-client-secret`
+  read at run time) calling the protected collection (asserts both customers).
+- Config resolution: CLI flags → `infra/cdk-outputs.dev.json`
+  (`Galaxy-dev-Identity`: `IdentityApiUrl`, `UserPoolDomain`, `UserPoolClientId`,
+  `M2MClientId`). The API URL carries the same TM-03 guard as the smoke test
+  (https + `*.execute-api.us-east-2.amazonaws.com`, `--allow-url` override).
+  `--no-prompt` fails instead of prompting (CI/non-interactive).
+- Exit codes: 0 demo complete, 1 a step failed, 2 usage/config.
+- The callback URL constant in the script matches the stack's
+  `DEMO_CALLBACK_URL`; if task 6.1's deploy-stage alignment changes the stack
+  value, update `CALLBACK_URL` in the script to match.
+- tasks.md: checkbox 6.1 ticked; owner tag updated to devops-engineer per the
+  factory's reassignment (scripts/ is devops' write scope).
