@@ -13,12 +13,16 @@ info:
 
     This is **not** a TMF resource and carries no TMF630 conventions: no `id`/`href`
     identity, no pagination, no `Idempotency-Key` (it is a safe `GET`), no events.
-    It is intentionally unauthenticated for the `add-platform-baseline` change
-    (recorded proposal assumption); `add-identity-access` revisits its exposure.
-    The endpoint has no data access and no side effects.
-# Intentionally unauthenticated for this change (recorded proposal assumption);
-# add-identity-access revisits exposure. The empty requirement declares that
-# explicitly rather than leaving security undefined.
+    It is intentionally unauthenticated as a bounded liveness probe — a liveness
+    probe must answer even when identity infrastructure is unhealthy, and the deploy
+    smoke test must verify the environment before any token exists (recorded
+    `add-identity-access` decision). The endpoint has no data access and no side
+    effects, is GET-only and throttled. Its `version` value is an opaque build
+    identifier that reveals no source-control detail.
+# Intentionally unauthenticated as a bounded liveness probe (recorded
+# add-identity-access decision): no data, no side effects, GET-only, throttled.
+# The empty requirement declares that explicitly rather than leaving security
+# undefined.
 security: []
 servers:
   - url: /
@@ -48,7 +52,7 @@ paths:
                   summary: Healthy response
                   value:
                     status: ok
-                    version: a1b2c3d
+                    version: 9f2c7a41b8e3d056
         "429":
           description: >
             Throttled by the stage rate limit (the only 4XX the endpoint can
@@ -85,8 +89,11 @@ components:
           type: string
           minLength: 1
           description: >
-            Non-empty identifier of the deployed build, injected at synth time
-            as the `BUILD_VERSION` environment variable (git describe output).
+            Non-empty identifier of the deployed build, injected at synth time as
+            the `BUILD_VERSION` environment variable. An **opaque build
+            identifier** — a deterministic truncated SHA-256 of the git describe
+            output — that is stable across re-deploys and reveals no
+            source-control detail (closes the baseline TM-01 fingerprint finding).
     HealthError:
       type: object
       description: >

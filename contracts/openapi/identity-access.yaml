@@ -1,0 +1,1682 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Identity & Access Management API
+  summary: TMF672-shaped administration of users, roles and PM-to-customer assignments, plus the customer-scoped demonstration collection
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `identity-access` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-Identity` stack. It is the platform's single
+    identity and authorization service:
+
+    - **TMF672-shaped admin resources** (`role`, `userRole`) for platform admins
+      to manage named roles and role assignments, following TMF630 conventions.
+      TM Forum's published TMF672 v5 resource set is `permissionSet` /
+      `permissionSpecification`; Galaxy's named-role model (`admin`,
+      `customerProjectManager`) is shaped after TMF672 (User Roles & Permissions
+      Management) but uses Galaxy fields, because no published TMF672 version
+      defines a standalone `role` / `userRole` pair. The TMF672 relationship is
+      recorded here rather than inventing fields that do not exist upstream.
+    - **Galaxy-extended resources** (`user`, `customerAssignment`,
+      `auditEntry`, `demoCustomer`, `demoCustomerRecord`) in TMF630 style.
+    - The **security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a Cognito-issued
+      JWT access token (RS256), from the authorization-code + PKCE flow for users
+      or the client-credentials grant for machine clients.
+
+    All resources follow the TMF630 conventions: `id` / `href` / `@type` identity
+    fields, `offset` / `limit` paging with `X-Total-Count` and `X-Result-Count`
+    response headers, `fields=` attribute selection, `PATCH` with
+    `application/merge-patch+json`, the TMF `Error` schema for failures, an
+    `Idempotency-Key` header on every command, and an `X-Correlation-Id` header
+    on every request and response.
+
+    Authentication is enforced platform-wide: every operation here requires a
+    valid access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. Authorization is decided by the
+    policy service (Amazon Verified Permissions / Cedar) and **fails closed** —
+    an unavailable policy service yields a TMF-shaped `503`, never access.
+
+    This capability emits **no events** (no AsyncAPI contract): security-relevant
+    outcomes are recorded as `auditEntry` records instead.
+servers:
+  - url: /tmf-api/identityAccessManagement/v1
+    description: >
+      Base path of the deployed identity-access HTTP API. The concrete host is
+      the `galaxy-dev-identity` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: role
+    description: TMF672-shaped named roles (admin, customerProjectManager, …).
+  - name: userRole
+    description: TMF672-shaped assignment of a role to a user.
+  - name: user
+    description: Galaxy-extended user directory status mirror and deactivation.
+  - name: customerAssignment
+    description: Galaxy-extended PM-to-customer assignments (the Cedar scoping source of truth).
+  - name: auditEntry
+    description: Galaxy-extended, admin-readable audit trail of security-relevant operations.
+  - name: demoCustomer
+    description: Galaxy-extended seeded customer registry (validates assignment targets).
+  - name: demoCustomerRecord
+    description: Galaxy-extended customer-scoped demonstration collection.
+paths:
+  /role:
+    get:
+      operationId: listRole
+      summary: List roles
+      description: >
+        Returns a paginated list of roles. Supports `offset` / `limit` paging and
+        `fields=` attribute selection. Admin-readable; a non-admin caller is
+        rejected with a TMF-shaped `403`.
+      tags: [role]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: A page of roles.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleCollection"
+              examples:
+                list:
+                  summary: Seeded roles
+                  value:
+                    - id: "2f1a7c1e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/identityAccessManagement/v1/role/2f1a7c1e-0000-4000-8000-000000000001"
+                      "@type": "Role"
+                      name: "admin"
+                      description: "Platform administrator — sees all customers and all admin APIs."
+                      isSystem: true
+                      createdAt: "2026-12-04T10:00:00Z"
+                      updatedAt: "2026-12-04T10:00:00Z"
+                    - id: "2f1a7c1e-0000-4000-8000-000000000002"
+                      href: "/tmf-api/identityAccessManagement/v1/role/2f1a7c1e-0000-4000-8000-000000000002"
+                      "@type": "Role"
+                      name: "customerProjectManager"
+                      description: "Customer project manager — sees only assigned customers' data."
+                      isSystem: true
+                      createdAt: "2026-12-04T10:00:00Z"
+                      updatedAt: "2026-12-04T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createRole
+      summary: Create a role
+      description: >
+        Creates a role and its backing user-pool group. Requires an
+        `Idempotency-Key`; a duplicate submission with the same key returns the
+        original result and creates exactly one role. An invalid payload (for
+        example a missing `name`) is rejected with a TMF-shaped `400`. Only an
+        admin caller may create a role; a non-admin is rejected with a TMF-shaped
+        `403` and no role is created.
+      tags: [role]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleCreate"
+            examples:
+              create:
+                summary: A new role
+                value:
+                  name: "billingClerk"
+                  description: "Can read billing-bridge records."
+      responses:
+        "201":
+          description: The created role.
+          headers:
+            Location:
+              description: URI of the created role.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+              examples:
+                created:
+                  summary: Created role
+                  value:
+                    id: "2f1a7c1e-0000-4000-8000-000000000003"
+                    href: "/tmf-api/identityAccessManagement/v1/role/2f1a7c1e-0000-4000-8000-000000000003"
+                    "@type": "Role"
+                    name: "billingClerk"
+                    description: "Can read billing-bridge records."
+                    isSystem: false
+                    createdAt: "2026-12-04T10:05:00Z"
+                    updatedAt: "2026-12-04T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /role/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RoleId"
+    get:
+      operationId: getRole
+      summary: Read a role
+      description: Returns the role with the given id. Admin-readable.
+      tags: [role]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchRole
+      summary: Update a role
+      description: >
+        Applies a merge patch to a role's mutable attributes (`name`,
+        `description`). Requires an `Idempotency-Key`. System roles' `name` is
+        immutable. Admin-only.
+      tags: [role]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/RoleUpdate"
+            examples:
+              patch:
+                summary: Rename description
+                value:
+                  description: "Can read billing-bridge and inventory records."
+      responses:
+        "200":
+          description: The updated role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Role"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userRole:
+    get:
+      operationId: listUserRole
+      summary: List role assignments
+      description: >
+        Returns a paginated list of role-to-user assignments. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by `user` or
+        `role`. Admin-readable.
+      tags: [userRole]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: user
+          in: query
+          required: false
+          description: Filter by the assigned user's identifier (Cognito `sub`).
+          schema:
+            type: string
+        - name: role
+          in: query
+          required: false
+          description: Filter by the role id.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of role assignments.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserRoleCollection"
+              examples:
+                list:
+                  summary: The seeded PM assignment
+                  value:
+                    - id: "7b3f9d2a-0000-4000-8000-000000000001"
+                      href: "/tmf-api/identityAccessManagement/v1/userRole/7b3f9d2a-0000-4000-8000-000000000001"
+                      "@type": "UserRole"
+                      user:
+                        id: "pm-demo-sub"
+                        href: "/tmf-api/identityAccessManagement/v1/user/pm-demo-sub"
+                        "@type": "User"
+                      role:
+                        id: "2f1a7c1e-0000-4000-8000-000000000002"
+                        href: "/tmf-api/identityAccessManagement/v1/role/2f1a7c1e-0000-8000-000000000002"
+                        "@type": "Role"
+                      assignedAt: "2026-12-04T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createUserRole
+      summary: Assign a role to a user
+      description: >
+        Assigns a role to a user: writes the TMF672-shaped record and adds the
+        user to the role's backing user-pool group, so the change is reflected in
+        the user's **next** access token's `cognito:groups` claim and therefore
+        in subsequent policy decisions without any redeployment. Requires an
+        `Idempotency-Key`; a duplicate submission returns the original result and
+        creates exactly one assignment. Admin-only.
+      tags: [userRole]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRoleCreate"
+            examples:
+              create:
+                summary: Assign admin to a user
+                value:
+                  user:
+                    id: "pm-demo-sub"
+                  role:
+                    id: "2f1a7c1e-0000-4000-8000-000000000001"
+      responses:
+        "201":
+          description: The created role assignment.
+          headers:
+            Location:
+              description: URI of the created role assignment.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserRole"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /userRole/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserRoleId"
+    get:
+      operationId: getUserRole
+      summary: Read a role assignment
+      description: Returns the role assignment with the given id. Admin-readable.
+      tags: [userRole]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The role assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserRole"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteUserRole
+      summary: Unassign a role from a user
+      description: >
+        Removes a role assignment: deletes the TMF672-shaped record and removes
+        the user from the role's backing user-pool group. Requires an
+        `Idempotency-Key`. Admin-only.
+      tags: [userRole]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The role assignment was removed.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /user:
+    get:
+      operationId: listUser
+      summary: List users
+      description: >
+        Returns a paginated list of users mirrored from the user directory, with
+        their status (`active` / `disabled`). Supports `offset` / `limit` paging
+        and `fields=` attribute selection. Admin-readable.
+      tags: [user]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: status
+          in: query
+          required: false
+          description: Filter by user status.
+          schema:
+            type: string
+            enum: [active, disabled]
+      responses:
+        "200":
+          description: A page of users.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /user/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getUser
+      summary: Read a user
+      description: Returns the mirrored user with the given id. Admin-readable.
+      tags: [user]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /user/{id}/deactivate:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      operationId: deactivateUser
+      summary: Deactivate a user
+      description: >
+        Deactivates a user: calls the directory's admin-disable operation (which
+        blocks sign-in and invalidates refresh-token sessions) and mirrors the
+        `disabled` status in the domain store, recorded as an audit entry.
+        Requires an `Idempotency-Key`. Admin-only. Existing access tokens stay
+        valid until expiry (bounded by the short access-token lifetime) — recorded
+        for the security reviewer.
+      tags: [user]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The user's updated mirror (status `disabled`).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /customerAssignment:
+    get:
+      operationId: listCustomerAssignment
+      summary: List PM-to-customer assignments
+      description: >
+        Returns a paginated list of PM-to-customer assignments — the source of
+        truth the policy helper reads at decision time. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by `user` or
+        `customer`. Admin-readable.
+      tags: [customerAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: user
+          in: query
+          required: false
+          description: Filter by the assigned user's identifier (Cognito `sub`).
+          schema:
+            type: string
+        - name: customer
+          in: query
+          required: false
+          description: Filter by the customer key.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of assignments.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerAssignmentCollection"
+              examples:
+                list:
+                  summary: The seeded PM→customer-A assignment
+                  value:
+                    - id: "9c4e8a1b-0000-4000-8000-000000000001"
+                      href: "/tmf-api/identityAccessManagement/v1/customerAssignment/9c4e8a1b-0000-4000-8000-000000000001"
+                      "@type": "CustomerAssignment"
+                      user:
+                        id: "pm-demo-sub"
+                        "@type": "User"
+                      customer:
+                        id: "customer-a"
+                        href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-a"
+                        "@type": "DemoCustomer"
+                      assignedAt: "2026-12-04T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createCustomerAssignment
+      summary: Assign a PM to a customer
+      description: >
+        Assigns a customer-project-manager user to a customer. The assignment is
+        the single source of truth for Cedar scoping: it takes effect for the
+        **very next** policy decision, with no redeployment and no sync step.
+        Requires an `Idempotency-Key`; a duplicate submission returns the original
+        result and creates exactly one assignment record. The customer must exist
+        (an unknown customer is rejected with a TMF-shaped `400`). Admin-only.
+      tags: [customerAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerAssignmentCreate"
+            examples:
+              create:
+                summary: Assign the PM to customer B (the demo's live flip)
+                value:
+                  user:
+                    id: "pm-demo-sub"
+                  customer:
+                    id: "customer-b"
+      responses:
+        "201":
+          description: The created assignment.
+          headers:
+            Location:
+              description: URI of the created assignment.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerAssignment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /customerAssignment/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CustomerAssignmentId"
+    get:
+      operationId: getCustomerAssignment
+      summary: Read an assignment
+      description: Returns the assignment with the given id. Admin-readable.
+      tags: [customerAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerAssignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteCustomerAssignment
+      summary: Unassign a PM from a customer
+      description: >
+        Removes a PM-to-customer assignment, revoking the PM's access to that
+        customer for subsequent policy decisions. Requires an `Idempotency-Key`.
+        Admin-only.
+      tags: [customerAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The assignment was removed.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /auditEntry:
+    get:
+      operationId: listAuditEntry
+      summary: List audit entries
+      description: >
+        Returns a paginated list of audit entries for security-relevant
+        operations (role and role-assignment changes, user deactivation,
+        assignment changes, and every request denied by the policy service).
+        **Admin-readable only** — a non-admin caller is rejected with a TMF-shaped
+        `403` and no audit entries are returned. Supports `offset` / `limit`
+        paging, `fields=` attribute selection and filtering by `actor`, `action`,
+        `outcome` and a `createdFrom` / `createdTo` time window.
+      tags: [auditEntry]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: actor
+          in: query
+          required: false
+          description: Filter by the acting principal's identifier.
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          description: Filter by the action (for example `assignment.create`).
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          required: false
+          description: Filter by the outcome.
+          schema:
+            type: string
+            enum: [success, denied, failed]
+        - name: createdFrom
+          in: query
+          required: false
+          description: Lower bound (inclusive) of the creation time window (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+        - name: createdTo
+          in: query
+          required: false
+          description: Upper bound (inclusive) of the creation time window (ISO 8601).
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: A page of audit entries, newest first.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEntryCollection"
+              examples:
+                list:
+                  summary: An assignment-change audit entry
+                  value:
+                    - id: "d5a1b2c3-0000-4000-8000-000000000001"
+                      href: "/tmf-api/identityAccessManagement/v1/auditEntry/d5a1b2c3-0000-4000-8000-000000000001"
+                      "@type": "AuditEntry"
+                      actor: "admin-demo-sub"
+                      actorKind: "user"
+                      action: "assignment.create"
+                      target: "9c4e8a1b-0000-4000-8000-000000000002"
+                      outcome: "success"
+                      correlationId: "corr-abc-123"
+                      createdAt: "2026-12-04T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /auditEntry/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AuditEntryId"
+    get:
+      operationId: getAuditEntry
+      summary: Read an audit entry
+      description: Returns the audit entry with the given id. Admin-readable only.
+      tags: [auditEntry]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The audit entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /demoCustomer:
+    get:
+      operationId: listDemoCustomer
+      summary: List demo customers
+      description: >
+        Returns the seeded customer registry (customers A and B) that validates
+        assignment targets. Read-only. Supports `offset` / `limit` paging and
+        `fields=` attribute selection.
+      tags: [demoCustomer]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: A page of demo customers.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoCustomerCollection"
+              examples:
+                list:
+                  summary: The two seeded customers
+                  value:
+                    - id: "customer-a"
+                      href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-a"
+                      "@type": "DemoCustomer"
+                      customerKey: "customer-a"
+                      name: "Acme Cable (customer A)"
+                    - id: "customer-b"
+                      href: "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-b"
+                      "@type": "DemoCustomer"
+                      customerKey: "customer-b"
+                      name: "Globex Networks (customer B)"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /demoCustomer/{id}:
+    parameters:
+      - $ref: "#/components/parameters/DemoCustomerId"
+    get:
+      operationId: getDemoCustomer
+      summary: Read a demo customer
+      description: Returns the demo customer with the given key. Read-only.
+      tags: [demoCustomer]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The demo customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoCustomer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /demoCustomerRecord:
+    get:
+      operationId: listDemoCustomerRecord
+      summary: List the customer-scoped demonstration collection
+      description: >
+        Returns the customer-scoped demonstration collection. **Row filtering is
+        applied by the handler according to the caller's assignments:** a
+        customer-project-manager receives only the items of their assigned
+        customers; an admin receives items of all customers; a machine client
+        receives all items (the demo-scope grant, recorded for the security
+        reviewer). The collection-level authorization decision ("may read the
+        collection") is made once by the policy service; the per-row filtering is
+        applied in the handler from the caller's assignments. Supports `offset` /
+        `limit` paging and `fields=` attribute selection.
+      tags: [demoCustomerRecord]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: customer
+          in: query
+          required: false
+          description: >
+            Filter by customer key. A PM filtering by an unassigned customer is
+            rejected with a TMF-shaped `403`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of demo records (filtered to the caller's assignments).
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoCustomerRecordCollection"
+              examples:
+                pmView:
+                  summary: A PM assigned only to customer A sees only customer A's items
+                  value:
+                    - id: "e6f2a3b4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/identityAccessManagement/v1/demoCustomerRecord/e6f2a3b4-0000-4000-8000-000000000001"
+                      "@type": "DemoCustomerRecord"
+                      customer:
+                        id: "customer-a"
+                        "@type": "DemoCustomer"
+                      title: "Acme — OTT security bundle, site 1"
+                      createdAt: "2026-12-04T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /demoCustomerRecord/{id}:
+    parameters:
+      - $ref: "#/components/parameters/DemoCustomerRecordId"
+    get:
+      operationId: getDemoCustomerRecord
+      summary: Read one demonstration record
+      description: >
+        Returns the demonstration record with the given id. The request is decided
+        **per item** by the policy service with the item's customer id in the
+        request context: a PM requesting an item of an unassigned customer is
+        rejected with a TMF-shaped `403` and the item's data is not present in the
+        response; an admin and an assigned PM receive the item.
+      tags: [demoCustomerRecord]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The demo record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoCustomerRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant. The token's `aud`
+        claim — or, when absent (as for client-credentials tokens, which cannot
+        carry `aud`), its `client_id` claim — must be one of the registered
+        platform clients. User tokens carry the user's roles in the
+        `cognito:groups` claim; machine tokens have no `cognito:groups`.
+
+        This is the **standard security scheme** every Galaxy component contract
+        references (for example via
+        `$ref: 'identity-access.yaml#/components/securitySchemes/cognitoBearer'`).
+        Requests with a missing, expired, malformed or tampered token are rejected
+        with a TMF-shaped `401` whose `code` and `reason` are non-empty.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated principal,
+        so two callers presenting the same key value get independent records.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent the handler generates one; the
+        same value is returned in the `X-Correlation-Id` response header and
+        carried through logs, audit entries and policy decisions.
+      schema:
+        type: string
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `name,description`.
+      schema:
+        type: string
+    RoleId:
+      name: id
+      in: path
+      required: true
+      description: The role id.
+      schema:
+        type: string
+    UserRoleId:
+      name: id
+      in: path
+      required: true
+      description: The role-assignment id.
+      schema:
+        type: string
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: The user identifier (Cognito `sub`).
+      schema:
+        type: string
+    CustomerAssignmentId:
+      name: id
+      in: path
+      required: true
+      description: The assignment id.
+      schema:
+        type: string
+    AuditEntryId:
+      name: id
+      in: path
+      required: true
+      description: The audit-entry id.
+      schema:
+        type: string
+    DemoCustomerId:
+      name: id
+      in: path
+      required: true
+      description: The demo-customer key (for example `customer-a`).
+      schema:
+        type: string
+    DemoCustomerRecordId:
+      name: id
+      in: path
+      required: true
+      description: The demo-record id.
+      schema:
+        type: string
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (for example a missing required `name`, or an
+        assignment referencing an unknown customer). TMF-shaped `400` with non-empty
+        `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "name is required"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason`; no protected data is returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for example a
+        non-admin managing roles, or a PM requesting an unassigned customer's
+        item). TMF-shaped `403` with non-empty `code` and `reason`; no protected
+        data is returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: The referenced resource does not exist. TMF-shaped `404`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state (for example a duplicate
+        role name, or deactivating an already-disabled user). TMF-shaped `409`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            conflict:
+              summary: State conflict
+              value:
+                code: "409"
+                reason: Conflict
+                message: "Resource already exists"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        The policy service (or another downstream) is unavailable or timed out.
+        Decisions **fail closed** — access is never granted without an explicit
+        allow — so the request is denied with a TMF-shaped `503` and the failure is
+        recorded with the request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    Reference:
+      type: object
+      description: >
+        A TMF-style reference to another resource. At least one of `id` or `href`
+        is present.
+      properties:
+        id:
+          type: string
+          description: Identifier of the referenced resource.
+        href:
+          type: string
+          description: URI of the referenced resource.
+        "@type":
+          type: string
+          description: The referenced resource's type.
+    Role:
+      type: object
+      description: A named role (TMF672-shaped), backed 1:1 by a user-pool group.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the role.
+        href:
+          type: string
+          description: Unique URI used to access the role resource.
+        "@type":
+          type: string
+          description: The resource type, `Role`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        name:
+          type: string
+          minLength: 1
+          description: The unique role name (for example `admin`).
+        description:
+          type: string
+          description: Human-readable description of the role.
+        isSystem:
+          type: boolean
+          description: >
+            True for seeded system roles (whose `name` is immutable and which cannot
+            be deleted); false for admin-created roles.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    RoleCreate:
+      type: object
+      description: Payload to create a role.
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The unique role name.
+        description:
+          type: string
+          description: Human-readable description of the role.
+    RoleUpdate:
+      type: object
+      description: Merge-patch payload for a role's mutable attributes.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The role name (immutable for system roles).
+        description:
+          type: string
+          description: Human-readable description of the role.
+    RoleCollection:
+      type: array
+      description: A page of roles.
+      items:
+        $ref: "#/components/schemas/Role"
+    UserRole:
+      type: object
+      description: >
+        An assignment of a role to a user (TMF672-shaped), backed by user-pool
+        group membership.
+      required:
+        - id
+        - href
+        - "@type"
+        - user
+        - role
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the role assignment.
+        href:
+          type: string
+          description: Unique URI used to access the role-assignment resource.
+        "@type":
+          type: string
+          description: The resource type, `UserRole`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        user:
+          $ref: "#/components/schemas/Reference"
+        role:
+          $ref: "#/components/schemas/Reference"
+        assignedAt:
+          type: string
+          format: date-time
+          description: Timestamp the role was assigned.
+    UserRoleCreate:
+      type: object
+      description: Payload to assign a role to a user.
+      required:
+        - user
+        - role
+      properties:
+        user:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The user to assign the role to (by Cognito `sub`).
+        role:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The role to assign (by role id).
+    UserRoleCollection:
+      type: array
+      description: A page of role assignments.
+      items:
+        $ref: "#/components/schemas/UserRole"
+    User:
+      type: object
+      description: >
+        A user mirrored from the managed user directory, with status. Galaxy does
+        not own credentials; it mirrors status for the admin surface.
+      required:
+        - id
+        - href
+        - "@type"
+        - status
+      properties:
+        id:
+          type: string
+          description: The user identifier (Cognito `sub`).
+        href:
+          type: string
+          description: Unique URI used to access the user resource.
+        "@type":
+          type: string
+          description: The resource type, `User`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        email:
+          type: string
+          format: email
+          description: The user's email address (directory data).
+        status:
+          type: string
+          enum: [active, disabled]
+          description: The mirrored user status.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    UserCollection:
+      type: array
+      description: A page of users.
+      items:
+        $ref: "#/components/schemas/User"
+    CustomerAssignment:
+      type: object
+      description: >
+        A PM-to-customer assignment (Galaxy extension). The single source of truth
+        the policy helper reads at decision time; changes take effect for the very
+        next policy decision.
+      required:
+        - id
+        - href
+        - "@type"
+        - user
+        - customer
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the assignment.
+        href:
+          type: string
+          description: Unique URI used to access the assignment resource.
+        "@type":
+          type: string
+          description: The resource type, `CustomerAssignment`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        user:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The assigned user (by Cognito `sub`).
+        customer:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The assigned customer (by demo-customer key).
+        assignedAt:
+          type: string
+          format: date-time
+          description: Timestamp the assignment was made.
+    CustomerAssignmentCreate:
+      type: object
+      description: Payload to assign a PM to a customer.
+      required:
+        - user
+        - customer
+      properties:
+        user:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The user to assign (by Cognito `sub`).
+        customer:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The customer to assign (by demo-customer key; must exist).
+    CustomerAssignmentCollection:
+      type: array
+      description: A page of assignments.
+      items:
+        $ref: "#/components/schemas/CustomerAssignment"
+    AuditEntry:
+      type: object
+      description: >
+        An append-only audit record of a security-relevant operation. Written in
+        the same transaction as the change it records; policy denials and
+        fail-closed `503`s are written by the decision helper. Admin-readable only.
+      required:
+        - id
+        - href
+        - "@type"
+        - actor
+        - actorKind
+        - action
+        - target
+        - outcome
+        - correlationId
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the audit entry.
+        href:
+          type: string
+          description: Unique URI used to access the audit-entry resource.
+        "@type":
+          type: string
+          description: The resource type, `AuditEntry`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        actor:
+          type: string
+          description: The acting principal's identifier (user `sub` or M2M `client_id`).
+        actorKind:
+          type: string
+          enum: [user, client]
+          description: Whether the actor was a user or a machine client.
+        action:
+          type: string
+          description: >
+            The action (for example `role.create`, `userRole.create`,
+            `user.deactivate`, `assignment.create`, `assignment.delete`,
+            `request.denied`, `request.unavailable`).
+        target:
+          type: string
+          description: The target of the action (resource id or description).
+        outcome:
+          type: string
+          enum: [success, denied, failed]
+          description: The outcome of the operation.
+        correlationId:
+          type: string
+          minLength: 1
+          description: The request's correlation id.
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp the entry was recorded.
+    AuditEntryCollection:
+      type: array
+      description: A page of audit entries, newest first.
+      items:
+        $ref: "#/components/schemas/AuditEntry"
+    DemoCustomer:
+      type: object
+      description: A seeded customer in the demonstration registry.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerKey
+        - name
+      properties:
+        id:
+          type: string
+          description: The customer key (for example `customer-a`).
+        href:
+          type: string
+          description: Unique URI used to access the demo-customer resource.
+        "@type":
+          type: string
+          description: The resource type, `DemoCustomer`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerKey:
+          type: string
+          description: The unique customer key used in assignments and Cedar context.
+        name:
+          type: string
+          description: Human-readable customer name.
+    DemoCustomerCollection:
+      type: array
+      description: A page of demo customers.
+      items:
+        $ref: "#/components/schemas/DemoCustomer"
+    DemoCustomerRecord:
+      type: object
+      description: >
+        One item of the customer-scoped demonstration collection. The `customer`
+        reference drives the PM row filtering.
+      required:
+        - id
+        - href
+        - "@type"
+        - customer
+        - title
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the demo record.
+        href:
+          type: string
+          description: Unique URI used to access the demo-record resource.
+        "@type":
+          type: string
+          description: The resource type, `DemoCustomerRecord`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customer:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The customer this record belongs to.
+        title:
+          type: string
+          description: Human-readable title of the demo record.
+        payload:
+          type: object
+          description: Opaque sample payload (synthetic data).
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+    DemoCustomerRecordCollection:
+      type: array
+      description: A page of demo records (filtered to the caller's assignments).
+      items:
+        $ref: "#/components/schemas/DemoCustomerRecord"
