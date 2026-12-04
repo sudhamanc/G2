@@ -324,6 +324,12 @@ export class IdentityStack extends cdk.Stack {
             'cognito-idp:ListUsers',
             'cognito-idp:AdminGetUser',
             'cognito-idp:AdminCreateUser',
+            // patch_role's rename sequence deletes the old Cognito group after
+            // migrating members (roles.py). Without this grant the rename fails
+            // with AccessDenied AFTER the DSQL rename + new-group creation,
+            // leaving the old group alive with all its members (stale privilege
+            // grant) — security review SR-04.
+            'cognito-idp:DeleteGroup',
           ],
           resources: [userPool.userPoolArn],
         }),
