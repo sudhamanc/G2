@@ -84,9 +84,19 @@ SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
-def _is_url(text: str) -> bool:
-    """True when the string carries a URL scheme separator (``://``)."""
-    return "://" in text
+def _is_url_or_path(text: str) -> bool:
+    """True when the string is a URL or an absolute path.
+
+    Response ``href`` values are TMF resource links — full ``https://`` URLs or
+    absolute paths like ``/tmf-api/identityAccessManagement/v1/user/{id}``. Their
+    path segments are base64-alphabet runs that the bare-40-char secret pattern
+    cannot tell from a real secret (e.g. ``api/identityAccessManagement/v1/user/new``
+    is exactly 40 chars), so ``assert_no_secrets`` skips that one pattern for
+    these structural strings. Every other pattern still applies, and a real
+    secret access key stored as a field value does not start with ``/`` or carry
+    ``://``, so it is still caught.
+    """
+    return "://" in text or text.startswith("/")
 
 
 class SecretLeakError(Exception):
@@ -170,10 +180,11 @@ def assert_no_secrets(payload: dict[str, Any], *, context: str = "payload") -> N
     (fail-closed; threat model T-6). ``context`` names the surface in the error.
     """
     for text in _iter_strings(payload):
-        # A URL path is a base64-alphabet run that the bare-40-char secret
-        # pattern cannot tell from a real secret (test-1); skip that one pattern
-        # for URL strings. All other patterns still apply to URLs.
-        skip_bare_token = _is_url(text)
+        # A URL or absolute path (response hrefs) is a base64-alphabet run that
+        # the bare-40-char secret pattern cannot tell from a real secret
+        # (test-1); skip that one pattern for those strings. All other patterns
+        # still apply.
+        skip_bare_token = _is_url_or_path(text)
         for pattern in SECRET_VALUE_PATTERNS:
             if skip_bare_token and pattern is _BARE_SECRET_TOKEN_RE:
                 continue

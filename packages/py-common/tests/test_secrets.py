@@ -142,13 +142,21 @@ def test_url_paths_do_not_trip_the_bare_secret_pattern() -> None:
     href = "https://8f2fqw6wx6.execute-api.us-east-2.amazonaws.com/" + SECRET_ACCESS_KEY
     assert_no_secrets({"href": href})
 
+    # A relative TMF href path is also skipped: its path segments are 40-char
+    # base64-alphabet runs (e.g. "api/identityAccessManagement/v1/user/new").
+    assert_no_secrets(
+        {"href": "/tmf-api/identityAccessManagement/v1/user/new_correlation_id"}
+    )
+
     # A non-URL 40-char secret is still rejected (unchanged).
     with pytest.raises(SecretLeakError):
         assert_no_secrets({"value": SECRET_ACCESS_KEY})
 
-    # Other patterns still fire inside a URL: an access-key id is caught.
+    # Other patterns still fire inside a URL/path: an access-key id is caught.
     with pytest.raises(SecretLeakError):
         assert_no_secrets({"href": "https://example.com/?k=" + ACCESS_KEY_ID})
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"href": "/tmf-api/identityAccessManagement/v1/x?k=" + ACCESS_KEY_ID})
 
 
 def test_access_key_id_pattern() -> None:
