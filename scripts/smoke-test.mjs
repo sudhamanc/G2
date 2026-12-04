@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+/**
+ * Galaxy post-deploy smoke test (add-platform-baseline tasks 4.2 and 4.3).
+ *
+ * Plain Node ESM + fetch, no dependencies. Resolves the health endpoint URL
+ * from the first CLI argument or from infra/cdk-outputs.dev.json
+ * (["Galaxy-dev-Baseline"]["HealthEndpointUrl"]), then polls GET until the
+ * contract is satisfied or the timeout elapses.
+ *
+ * Success = HTTP 200 AND body.status === "ok" AND non-empty body.version
+ * (validates the contract in contracts/openapi/health.yaml, not just
+ * reachability).
+ *
+ * Exit codes:
+ *   0 — endpoint healthy per the contract
+ *   1 — timeout: "health endpoint did not become healthy within <timeout>s"
+ *       plus the last status seen
+ *   2 — usage/config errors (missing outputs file or keys, invalid URL)
+ *
+ * Env: SMOKE_POLL_INTERVAL_S (default 5), SMOKE_TIMEOUT_S (default 120).
+ */
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUTPUTS_FILE = path.join(ROOT, 'infra', 'cdk-outputs.dev.json');
+const STACK = 'Galaxy-dev-Baseline';
+const OUTPUT_KEY = 'HealthEndpointUrl';
+const REQUEST_TIMEOUT_MS = 10_000;
+
+const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 5);
+const TIMEOUT_S = Number(process.env.SMOKE_TIMEOUT_S ?? 120);
+
+function usageError(message) {
+  console.error(`smoke test: ${message}`);
+  process.exit(2);
+}
+
+function resolveUrl() {
+  const arg = process.argv[2];
+  if (arg !== undefined && !arg.startsWith('--')) return arg;
+
+  if (!existsSync(OUTPUTS_FILE)) {
+    usageError(
+      `outputs file not found: ${OUTPUTS_FILE}\n` +
+        `Deploy first (npx cdk deploy Galaxy-dev-Baseline --outputs-file infra/cdk-outputs.dev.json) ` +
+        `or pass the health URL as the first argument.`,
+    );
+  }
+  let outputs;
+  try {
+    outputs = JSON.parse(readFileSync(OUTPUTS_FILE, 'utf8'));
+  } catch (err) {
+    usageError(`could not parse ${OUTPUTS_FILE}: ${err.message}`);
+  }
+  const url = outputs?.[STACK]?.[OUTPUT_KEY];
+  if (typeof url !== 'string' || url === '') {
+    usageError(
+      `'${OUTPUT_KEY}' not found for stack '${STACK}' in ${OUTPUTS_FILE} — ` +
+        `the stack may not have been deployed.`,
+    );
+  }
+  return url;
+}
+
+const url = resolveUrl();
+console.log(`smoke test: polling ${url} (interval ${POLL_INTERVAL_S}s, timeout ${TIMEOUT_S}s)`);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Walk the fetch error chain for the most specific detail (e.g. ECONNREFUSED). */
+function describeError(err) {
+  let detail = null;
+  for (let e = err; e; e = e.cause) {
+    if (typeof e.code === 'string' && e.code !== '') return e.code;
+    if (typeof e.message === 'string' && e.message !== '' && e.message !== 'fetch failed') {
+      detail = e.message;
+    }
+  }
+  return detail ?? err?.message ?? 'unknown error';
+}
+
+const deadline = Date.now() + TIMEOUT_S * 1000;
+let lastStatus = 'no request completed yet';
+
+while (Date.now() < deadline) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(url, { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (response.status === 200) {
+      let body = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+      if (
+        body !== null &&
+        typeof body === 'object' &&
+        body.status === 'ok' &&
+        typeof body.version === 'string' &&
+        body.version.length > 0
+      ) {
+        console.log(
+          `smoke test passed: HTTP 200, status "ok", version "${body.version}"`,
+        );
+        process.exit(0);
+      }
+      lastStatus = `HTTP 200 but body failed contract validation: ${JSON.stringify(body)?.slice(0, 200) ?? '<unparseable>'}`;
+    } else {
+      lastStatus = `HTTP ${response.status}`;
+    }
+  } catch (err) {
+    lastStatus = `request failed: ${describeError(err)}`;
+  }
+
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) break;
+  await sleep(Math.min(POLL_INTERVAL_S * 1000, remaining));
+}
+
+console.error(`health endpoint did not become healthy within ${TIMEOUT_S}s`);
+console.error(`last status seen: ${lastStatus}`);
+process.exit(1);
