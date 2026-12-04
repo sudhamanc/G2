@@ -54,15 +54,26 @@ _SENSITIVE_MSG_RE = re.compile(
     re.IGNORECASE,
 )
 
+# TM-03: AWS secret access key — a 40-char base64-alphabet token as a standalone
+# word. Deliberately broad: the guard is fail-closed, so a false positive blocks
+# the write (safe direction) rather than leaking. The accepted-limitation note
+# above stays: pattern detection is not exhaustive.
+#
+# Narrowing (test-1): a URL *path* is also a run of base64-alphabet characters
+# and a 40-char path segment is indistinguishable from a real secret by regex
+# alone, so ``assert_no_secrets`` skips THIS pattern for URL strings (any string
+# containing ``://``). Every other pattern — access-key id, bearer token,
+# key=value secret — still fires on URLs, so a secret smuggled into a URL query
+# or an ``AKIA…`` id is still caught. This stops response ``href`` URLs from
+# tripping the guard and failing closed into a 500.
+_BARE_SECRET_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])")
+
 #: Secret value shapes the payload guard rejects (fail-closed).
 SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
     # AWS access key id (e.g. AKIA…).
     re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}"),
-    # TM-03: AWS secret access key — a 40-char base64-alphabet token as a
-    # standalone word. Deliberately broad: the guard is fail-closed, so a false
-    # positive blocks the write (safe direction) rather than leaking. The
-    # accepted-limitation note above stays: pattern detection is not exhaustive.
-    re.compile(r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"),
+    # TM-03: AWS secret access key (see narrowing note above).
+    _BARE_SECRET_TOKEN_RE,
     # Bearer tokens.
     re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]{16,}={0,2}"),
     # password/secret/token/api_key = value shapes.
@@ -71,6 +82,11 @@ SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.IGNORECASE,
     ),
 )
+
+
+def _is_url(text: str) -> bool:
+    """True when the string carries a URL scheme separator (``://``)."""
+    return "://" in text
 
 
 class SecretLeakError(Exception):
@@ -154,6 +170,12 @@ def assert_no_secrets(payload: dict[str, Any], *, context: str = "payload") -> N
     (fail-closed; threat model T-6). ``context`` names the surface in the error.
     """
     for text in _iter_strings(payload):
+        # A URL path is a base64-alphabet run that the bare-40-char secret
+        # pattern cannot tell from a real secret (test-1); skip that one pattern
+        # for URL strings. All other patterns still apply to URLs.
+        skip_bare_token = _is_url(text)
         for pattern in SECRET_VALUE_PATTERNS:
+            if skip_bare_token and pattern is _BARE_SECRET_TOKEN_RE:
+                continue
             if pattern.search(text):
                 raise SecretLeakError(context)

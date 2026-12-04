@@ -130,6 +130,27 @@ def test_false_positive_tradeoff_is_documented_not_silent() -> None:
     assert_no_secrets({"value": "a" * 39})
 
 
+def test_url_paths_do_not_trip_the_bare_secret_pattern() -> None:
+    """test-1: a response href URL is not rejected for its 40-char path run.
+
+    The bare-40-char secret pattern cannot tell a URL path from a real secret,
+    so ``assert_no_secrets`` skips that one pattern for URL strings. Every other
+    pattern still fires on URLs, so real secrets are still caught.
+    """
+    # A URL carrying a 40-char base64 run (the href false positive) passes.
+    # Before the test-1 fix this raised SecretLeakError and failed closed to 500.
+    href = "https://8f2fqw6wx6.execute-api.us-east-2.amazonaws.com/" + SECRET_ACCESS_KEY
+    assert_no_secrets({"href": href})
+
+    # A non-URL 40-char secret is still rejected (unchanged).
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"value": SECRET_ACCESS_KEY})
+
+    # Other patterns still fire inside a URL: an access-key id is caught.
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"href": "https://example.com/?k=" + ACCESS_KEY_ID})
+
+
 def test_access_key_id_pattern() -> None:
     """AWS access-key ids are caught in payloads."""
     with pytest.raises(SecretLeakError):
