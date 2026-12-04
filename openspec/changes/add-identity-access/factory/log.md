@@ -260,3 +260,9 @@ Backend fix dispatch: ICA-03 (idempotency error persistence), ICA-04 (href/Locat
 
 ## 60. build · devops-engineer · ERROR→retried · 2026-12-05T11:30Z
 The code-review fix run (ICA-01/02/08/11/15) completed without a text response and produced no commits or working-tree changes (verified: infra/, scripts/, docs/runbooks/ clean; only the backend agent's in-flight files modified). Same failure pattern as entry 18. Dispatch retried.
+
+## 61. build · backend-developer · PASS · 2026-12-05T12:10Z
+All eight backend-owned findings fixed (commits ca5dbe2 py-common, 9906d35 identity-access): ICA-03 TmfApiError propagates through @idempotent (errored responses never persisted; 3 regression tests incl. gateway-level); ICA-04 href/Location from a @type→route-segment map (unknown types raise, never a dead link); ICA-05 DemoCustomer aligned with contract (id = customer_key, lookup by key; contract confirmed correct, no contract change); ICA-07 PM customer= filter narrows within assignments (two-customer PM test); ICA-09 auditEntry + demoCustomerRecord lists push filters/paging into parameterized SQL with COUNT (deferral recorded for the four small-table lists); ICA-13 GET/HEAD/OPTIONS skip idempotency; ICA-14 one lower-cased response-header convention (one-line sample-handler test update flagged for the record); ICA-10/review-security-2 role create directory-first, rename sequence failure-safe (explicit member removal before old-group delete, same-name no-op guard, delete-failure test). Gates: py-common 147, identity-access 114, sample-handler 6 pytest; ruff/mypy --strict clean; contract suite 22/22 unchanged. One infra TS test fails on devops' in-progress ICA-02 work (pythonCount assertion) — devops to update.
+- Artifacts: packages/py-common/**, services/identity-access/** (per handoff artifact list)
+- Issues: none
+- Decision: Awaiting devops code-review fix report (retried run). Then final test confirmation before docs.
