@@ -3,21 +3,102 @@
 **Stage:** test · **Agent:** test-engineer · **Date:** 2026-12-04
 **Oracle:** `openspec/changes/add-identity-access/specs/identity-access/spec.md` (8 requirements, 30 scenarios)
 
-## Verdict: FAIL
+## Verdict: FAIL — test cycle 1 (see §0)
 
-Every one of the 30 spec scenarios has at least one passing automated test, unit
-suites are green (81 + 139), coverage is above threshold (identity_access 88%,
-py-common 92%), and the smoke-script suite is green (11/11). **However, the
-Schemathesis contract suite is red (14 failed / 7 passed)** because it found
-four real defect categories in the implementation/contract (D-1…D-4 below).
-Per the verdict rules ("all suites are green, no open blocker or major
-defects") this is a **FAIL** with defects assigned to `backend-developer`
-(D-1, D-2, D-3) and `technical-designer` (D-3, D-4). The contract suite is
-deliberately left red — it is the defect oracle, not a flaky test to weaken.
+**Test cycle 1** (this dispatch): the contract harness was fixed (build-2
+metrics namespace + body decoding) and the Schemathesis suite re-run. The four
+original defect categories **D-1…D-4 are fixed** by the backend (commits
+`257930f`, `24ef566`, `6b652cc`). The suite went **14 failed → ~6 failed**, but
+it is **not green and is now demonstrably flaky** (the failing set changes
+between runs), and the residual failures include two real defects plus harness
+artifacts. Unit suites are green (identity-access **107**, py-common **142**),
+coverage is above threshold, smoke-script suite is green (11/11), `npm run
+check` is green. Per the verdict rules ("all suites are green, no open blocker
+or major defects") this remains a **FAIL**. Full detail in **§0**.
 
 Cloud-dependent suites (integration, deployed secret inventory, Playwright e2e)
 are **written and skipped by design**; they run after deploy task 9.2. They do
 not block this verdict.
+
+---
+
+## 0. Test cycle 1 — harness fixes + contract re-run
+
+**Dispatch goal:** fix the contract harness (build-2, build-3) and re-run the
+full Schemathesis suite (cycle 1 of max 3).
+
+### 0.1 Harness fixes applied (test-engineer, `tests/contract/identity_wsgi.py`)
+
+1. **build-2 — `POWERTOOLS_METRICS_NAMESPACE` (ST101 metric-namespace 500s).**
+   Powertools serializes the metric set once it reaches `MAX_METRICS = 100` and
+   **requires a namespace**; without one, `add_metric("HandlerInvocation", …)`
+   raised `SchemaValidationError: Must contain a metric namespace` → a **500**
+   on roughly every 100th request (ST101). The harness now sets the namespace,
+   so the metric ST101 is **resolved** (`GET /role` passes; the EMF set
+   serializes cleanly). **Deploy-stage flag:** the deployed Lambdas also lack
+   `POWERTOOLS_METRICS_NAMESPACE` (not set in `infra/lib/identity-stack.ts` or
+   the `GalaxyPythonFunction` construct) — the same 500-every-100th-warm-invocation
+   would occur in dev. Routed to **devops-engineer** for 9.3.
+2. **Body decoding (malformed-body 500s).** The harness `_proxy_event` did a
+   strict `body.read(length).decode("utf-8")`, which raised `UnicodeDecodeError`
+   (→ 500, ST101) on Schemathesis-generated non-UTF-8 bodies. It now mirrors
+   API Gateway HTTP API: a non-UTF-8 body is delivered base64-encoded with
+   `isBase64Encoded=true`; the handler's already-robust base64 path
+   (`except (ValueError, UnicodeDecodeError)` → `_ParseError`) answers a TMF
+   **400**. A malformed body is now a client error, never a 500.
+
+### 0.2 Re-run result
+
+`uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q`
+→ **~6 failed / 15 passed** (was 14 failed / 7 passed). D-1…D-4 (§4) are fixed.
+
+### 0.3 CRITICAL finding — the contract suite is FLAKY / state-dependent
+
+The **failing set changes between runs**: e.g. one run fails `POST /role` +
+`POST /userRole`; the next run those pass but `DELETE /userRole/{id}` +
+`DELETE /customerAssignment/{id}` fail instead. Two causes:
+
+1. **Schemathesis/hypothesis randomizes case generation** per run (different
+   generated bodies/params each time).
+2. **Shared harness state:** one `FakeDSQL` (seeded once) + a module-scoped
+   moto idempotency table are shared across all operations; state accumulates
+   and operations interfere (e.g. an idempotency-key replay of one operation's
+   response surfacing on another).
+
+A flaky contract suite is **not a reliable gate**. The harness needs isolation
+work (deterministic/`derandomize` generation and/or per-operation state reset,
+and idempotency-key scoping so a key cannot replay across operations). Tracked
+as an issue for **test-engineer** (§0.6).
+
+### 0.4 Residual failures — consistent across runs (classification)
+
+| Operation | Check | Classification |
+|---|---|---|
+| `PATCH /role/{id}` | ST103 (received **201**, documented 200/400/401/403/404/409/500/503) | **Harness artifact.** `patch_role` returns **200** (`roles.py:232`). The 201 is an **idempotency replay** of a prior `POST /role`'s stored response — Schemathesis reused the `Idempotency-Key` across operations. Not an API defect. |
+| `POST /user/{id}/deactivate` | ST101 (`SecretLeakError` → 500) | **Latent defect (backend).** The secret scanner's 40-char base64 pattern (`secrets.py:65`) matches the response `href` URL path: `api/identityAccessManagement/v1/User/xDZ` is **exactly 40 chars** (`/` is in the char class). Triggered by a short generated id; unlikely with production UUID subs (hyphens break the run), but the pattern is too broad and fails closed into a 500. |
+| `POST /customerAssignment` | ST202 (schema-valid ref rejected, 400) | **Harness artifact + design choice.** The handler returns **400** for an unknown customer (`assignments.py:161`, intentional "unknown → 400"); Schemathesis generates random customer refs not in the seeded inventory. |
+| `GET /demoCustomer` | ST103 (received **400**, documented 200/401/403/500/503) | **Contract gap (technical-designer).** The handler returns 400 for `limit=0` (invalid paging, `parse_paging`), but the contract documents no 400 for `GET /demoCustomer`. |
+
+### 0.5 Residual failures — flaky (vary by run)
+
+`POST /role`, `POST /userRole`, `DELETE /userRole/{id}`,
+`DELETE /customerAssignment/{id}` pass or fail depending on the run. Direct
+reproduction of the "rejected" cases returns success/404 (e.g.
+`POST /userRole {"role":{"id":"%s"},"user":{"id":"%s"}}` → **404**, which
+Schemathesis accepts), confirming these are **Schemathesis generation/state
+artifacts**, not deterministic API defects.
+
+### 0.6 Exit-criteria status
+
+- **build-2** (metrics namespace, ST101): **done** — the metric ST101 is
+  resolved. (The `deactivate` ST101 is a *separate* secret-scanner defect, §0.4.)
+- **build-3** (references resolve): **documented as a harness artifact** —
+  Schemathesis cannot know the seeded inventory; the handlers correctly reject
+  unknown refs (404/400). D-3/D-4 contract fixes are confirmed landed.
+- **Full suite 21/21:** **not met** — ~6 failures, flaky; the residual real
+  defects (§0.4 deactivate, §0.4 demoCustomer) need production/contract fixes
+  outside test scope, and the flakiness needs harness isolation work.
+- **Unit suites green (107 + 142), `npm run check` green, smoke 11/11:** done.
 
 ---
 
@@ -71,10 +152,10 @@ deploy 9.2 · ❌ contract defect (see §4).
 
 | Suite | Command | Result |
 |---|---|---|
-| identity-access unit | `uv run pytest services/identity-access/tests -q` | **81 passed** |
-| py-common unit | `uv run pytest packages/py-common/tests -q` | **139 passed** |
+| identity-access unit | `uv run pytest services/identity-access/tests -q` | **107 passed** |
+| py-common unit | `uv run pytest packages/py-common/tests -q` | **142 passed** |
 | smoke-script tests (6.2) | `node --test tests/scripts/` | **11 passed / 0 failed** |
-| contract (7.1) | `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | **14 failed / 7 passed** (defects D-1…D-4) |
+| contract (7.1) | `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q` | **~6 failed / 15 passed** — flaky; D-1…D-4 fixed, residual in §0.4/§0.5 |
 | integration (7.2) | `uv run pytest tests/integration -q` | **8 skipped** (cloud, post-9.2) |
 | security (7.4) | `uv run pytest tests/security -q` | **2 passed, 2 skipped** (cloud) |
 | e2e (7.3) | `npx playwright test` | **1 skipped** (post-9.2 + password) |
@@ -103,9 +184,19 @@ lifted `identity_access` from 76% to 88%.
 
 ---
 
-## 4. Defects (contract suite — red by design)
+## 4. Defects D-1…D-4 — ALL FIXED (test cycle 0; retained for the record)
 
-Reproduce all with:
+> **Status (test cycle 1): RESOLVED.** D-1 + D-2 fixed in `257930f`
+> (`apply_fields` keeps required props under `fields=`; `parse_paging` rejects
+> `offset<0`/`limit<1`/`limit>1000`; `RoleCreate.name min_length=1`), D-3 + D-4
+> fixed in `24ef566` (`Reference.id` required `minLength:1`; the 400
+> `MissingIdempotencyKey` documented on the three idempotent commands), and the
+> residual ST201 (empty-enum / invalid date-time query params) fixed in
+> `6b652cc` (`parse_request keep_blank_values=True` + `validate_enum_param` /
+> `validate_datetime_param`). The contract suite no longer reports ST108/ST201
+> for these. Residual test-cycle-1 failures are in **§0.4/§0.5**, not here.
+
+Original repro (historical):
 `uv run --with schemathesis pytest tests/contract/test_identity_access_contract.py -q`
 (full capture: `/tmp/contract-out.txt`). Manual curl repros below assume the
 WSGI harness base URL; each is also reproducible against a deployed env.

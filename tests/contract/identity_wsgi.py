@@ -28,6 +28,7 @@ The harness always runs a *healthy admin* configuration:
 
 from __future__ import annotations
 
+import base64
 import http
 import os
 import sys
@@ -56,6 +57,13 @@ os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
 os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-identity-contract")
+# Powertools serializes the metric set once it reaches MAX_METRICS (100) and
+# REQUIRES a namespace (SchemaValidationError otherwise -> a 500). The harness
+# runs many requests per operation, so without this the handler's
+# add_metric("HandlerInvocation", ...) 500s mid-suite. NOTE: the deployed
+# Lambdas must set POWERTOOLS_METRICS_NAMESPACE too (CDK gap, flagged to
+# devops) — see factory/test-report.md.
+os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-identity-contract")
 # The fail-closed toggle must never be set in a healthy configuration (TM-20).
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
@@ -336,14 +344,26 @@ def _proxy_event(environ: WSGIEnvironment) -> dict[str, Any]:
         headers["content-type"] = environ["CONTENT_TYPE"]
     body = environ.get("wsgi.input")
     body_str: str | None = None
+    is_base64 = False
     if body is not None:
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             length = 0
         if length > 0:
-            body_str = body.read(length).decode("utf-8")
-    return {
+            raw = body.read(length)
+            try:
+                body_str = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                # Mirror API Gateway HTTP API: a request body that is not valid
+                # UTF-8 is delivered base64-encoded with isBase64Encoded=true.
+                # The handler's parse_request decodes it and answers a TMF 400
+                # for a body that is not valid JSON — a malformed body is a
+                # client error, never a 500 (a strict .decode("utf-8") here
+                # would raise UnicodeDecodeError and surface as ST101).
+                body_str = base64.b64encode(raw).decode("ascii")
+                is_base64 = True
+    event: dict[str, Any] = {
         "requestContext": {
             "http": {
                 "method": environ.get("REQUEST_METHOD", "GET"),
@@ -354,6 +374,9 @@ def _proxy_event(environ: WSGIEnvironment) -> dict[str, Any]:
         "rawQueryString": environ.get("QUERY_STRING", ""),
         "body": body_str,
     }
+    if is_base64:
+        event["isBase64Encoded"] = True
+    return event
 
 
 def app(environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[bytes]:
