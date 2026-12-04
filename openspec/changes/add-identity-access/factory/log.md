@@ -272,3 +272,6 @@ All five devops-owned findings fixed (commits b855c6f, 4a4dd59): ICA-01 seed gra
 - Artifacts: infra/lambda/migrations/**, infra/lambda/seed/**, infra/lib/identity-stack.ts, infra/test/identity-stack.test.ts, docs/runbooks/deploy-dev.md
 - Issues: build-1 (minor, technical-designer) — design.md still quotes the unguarded Cedar policy text; sync to the guarded form now deployed.
 - Decision: All code-review and security-review fixes are now committed. Dispatch in parallel: technical-designer (design.md Cedar sync) and test-engineer (final confirmation run: units + contract ×3 + infra + smoke against the fixed shapes). Then docs.
+
+## 63. lld + test · two-way dispatch · 2026-12-05T12:45Z
+technical-designer dispatched for build-1 (design.md Cedar policy sync, design.md only). test-engineer dispatched for the final confirmation run (full surface against the fixed code, update test-report.md). Awaiting both reports.
