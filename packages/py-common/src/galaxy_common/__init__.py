@@ -1,0 +1,25 @@
+"""galaxy_common — the shared Galaxy library.
+
+One distribution, six areas plus a handler factory:
+
+- :mod:`galaxy_common.observability` — correlation-aware structured logging,
+  tracing/metrics setup, correlation across asynchronous boundaries.
+- :mod:`galaxy_common.tmf` — TMF base resource and error models, status mapping.
+- :mod:`galaxy_common.db` — DSQL access, bounded jittered OCC retry, migrations.
+- :mod:`galaxy_common.events` — transactional outbox, CloudEvents envelope,
+  Publisher protocol.
+- :mod:`galaxy_common.idempotency` — idempotency key resolution and the
+  idempotent command wrapper.
+- :mod:`galaxy_common.secrets` — redaction filter and secret-pattern guard.
+- :mod:`galaxy_common.handler` — the ``tmf_handler`` factory wiring all areas.
+- :mod:`galaxy_common.testing` — TEST-ONLY fakes (TM-05).
+
+Design rule: nothing imports boto3/psycopg in a way that requires an AWS
+environment at import time (imports are lazy where AWS is needed), so unit
+tests can import :mod:`galaxy_common` anywhere.
+
+The curated public re-export list lives in ``__all__`` below and grows with
+each area as it lands.
+"""
+
+__all__: list[str] = []

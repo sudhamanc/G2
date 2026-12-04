@@ -1,0 +1,19 @@
+[project]
+name = "galaxy-sample-handler"
+version = "0.1.0"
+description = "Executable documentation of the galaxy_common conventions (test-only, not deployed)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_sample_handler"]
+
+[tool.mypy]
+strict = true
