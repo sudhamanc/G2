@@ -287,3 +287,6 @@ Final confirmation (commit cef249b): full surface green against c3c223d with all
 - Artifacts: factory/test-report.md
 - Issues: none
 - Decision: Test stage closed PASS. Dispatch docs stage (tech-writer, group 8). Deploy (group 9) follows docs.
+
+## 66. docs · tech-writer · dispatched · 2026-12-05T13:25Z
+Group 8 dispatched: component README, demo notes, runbook gaps, group-8 checkboxes. Awaiting report; deploy (group 9) follows.
