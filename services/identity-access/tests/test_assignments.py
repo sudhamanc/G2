@@ -7,6 +7,7 @@ assignment, non-admin 403.
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -21,6 +22,13 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from principals import ADMIN, PM
 
 from identity_access.assignments import create_assignment, delete_assignment
+
+
+class FakeLambdaContext:
+    function_name = "identity-assignment-test"
+
+    def get_remaining_time_in_millis(self) -> int:
+        return 300000
 
 
 def _request(method: str, path: str, *, body: Any = None) -> TmfRequest:
@@ -166,3 +174,30 @@ def test_delete_assignment_204_revoke_effect_on_decision(
         for item in capturing.calls[0]["context"]["assignedCustomers"]["set"]
     }
     assert "customer-a" not in assigned
+
+
+def test_create_assignment_duplicate_idempotency_key(
+    moto_table: str,
+    dsql: FakeDSQL,
+    cognito: Any,
+    vp: Any,
+    as_caller: Any,
+) -> None:
+    """Duplicate submission with the same Idempotency-Key → same result and
+    exactly one assignment record (the side effect runs once)."""
+    _seed_customer(dsql, "customer-b")
+    as_caller(ADMIN)
+    from identity_access.assignments import handler
+
+    event = make_api_event(
+        method="POST",
+        path="/customerAssignment",
+        body={"user": {"id": "pm-sub"}, "customer": {"id": "customer-b"}},
+        headers={"Idempotency-Key": "key-assign-1"},
+    )
+    first = handler(event, FakeLambdaContext())
+    assert first["statusCode"] == 201
+    second = handler(event, FakeLambdaContext())
+    assert second["statusCode"] == 201
+    assert json.loads(first["body"]) == json.loads(second["body"])
+    assert len(dsql.tables.get("identity_customer_assignment", [])) == 1
