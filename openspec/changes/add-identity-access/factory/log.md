@@ -221,3 +221,6 @@ test-4 fixed (commit cd85120): contract suite flakiness resolved — per-case id
 - Artifacts: tests/contract/identity_wsgi.py, tests/contract/test_identity_access_contract.py
 - Issues: none
 - Decision: All four cycle-1 defects (test-1..test-4) closed. Dispatch test-engineer for cycle-2 verification: confirm fixes, run full test surface, write factory/test-report.md with the 30-scenario traceability matrix.
+
+## 52. test + review · three-way dispatch · 2026-12-05T09:15Z
+Cycle-2 test verification (test-engineer) dispatched. In parallel, review stage dispatched ahead of the test report since the implementation is stable and scopes are disjoint: code-reviewer (factory/review-code.md) and security-reviewer (factory/review-security.md, verifying TM-01..TM-08 mitigations). Awaiting all three reports.
