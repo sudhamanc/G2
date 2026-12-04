@@ -475,26 +475,29 @@ action readAudit appliesTo {
 };
 ```
 
-**Cedar policies** (demo scope — Decision 5):
+**Cedar policies** (demo scope — Decision 5). The three role-keyed policies carry a `principal is User` guard (**ICA-08**, code review): `Client` (M2M) principals have no `roles` attribute, and an unguarded `principal.roles.contains(...)` would raise a Cedar evaluation error that maps to fail-closed 503 for every M2M decision instead of the demo's allow. The guard short-circuits the roles lookup for non-`User` principals:
 
 ```cedar
 // Admin: permit everything (this is also what makes the admin APIs and the
-// audit trail admin-only).
+// audit trail admin-only). ICA-08: the `principal is User` guard short-circuits
+// the roles lookup for Client (M2M) principals.
 @id("adminFullAccess")
 permit(principal, action, resource)
-when { principal.roles.contains("admin") };
+when { principal is User && principal.roles.contains("admin") };
 
 // PM: may read the demo collection (row filtering happens in the handler).
+// Same ICA-08 principal-type guard as adminFullAccess.
 @id("pmReadDemoCollection")
 permit(principal, action == GalaxyIdentity::Action::readDemoCollection, resource)
-when { principal.roles.contains("customerProjectManager") };
+when { principal is User && principal.roles.contains("customerProjectManager") };
 
 // PM: may read a demo record only when its customer is assigned (context-based,
-// Decision 4 — takes effect for the very next decision).
+// Decision 4 — takes effect for the very next decision). Same ICA-08 guard.
 @id("pmReadAssignedDemoRecord")
 permit(principal, action == GalaxyIdentity::Action::readDemoRecord, resource)
 when {
-  principal.roles.contains("customerProjectManager")
+  principal is User
+    && principal.roles.contains("customerProjectManager")
     && context.assignedCustomers.contains(context.targetCustomer)
 };
 
@@ -505,7 +508,7 @@ when {
 permit(principal is Client, action == GalaxyIdentity::Action::readDemoCollection, resource);
 ```
 
-> **Build-stage verification (Cedar syntax):** the exact action-reference form (`GalaxyIdentity::Action::readDemoCollection` — the action entity type/namespace) and the `context.assignedCustomers.contains(...)` set-membership form are verified against the current Verified Permissions / Cedar docs at build time, and a build-stage smoke test proves each decision (admin allow, PM allow on an assigned customer, PM deny on an unassigned customer, M2M allow). The **semantics are fixed by the spec**; only the syntax may need adjustment. If inline principal attributes do not resolve (see Risk), the fallback is to carry `roles` in the request context instead (`context.roles.contains("admin")`) — a one-line change in the helper plus the policy texts.
+> **Build-stage verification (Cedar syntax):** the exact action-reference form (`GalaxyIdentity::Action::readDemoCollection` — the action entity type/namespace) and the `context.assignedCustomers.contains(...)` set-membership form are verified against the current Verified Permissions / Cedar docs at build time, and a build-stage smoke test proves each decision (admin allow, PM allow on an assigned customer, PM deny on an unassigned customer, M2M allow). The **semantics are fixed by the spec**; only the syntax may need adjustment. If inline principal attributes do not resolve (see Risk), the fallback is to carry `roles` in the request context instead (`context.roles.contains("admin")`, keeping the `principal is User` guard) — a one-line change in the helper plus the policy texts.
 
 **Collection vs item decisions:** a collection query is decided once (`readDemoCollection`) and then **filtered by the caller's assignments in the handler**; a direct item request is decided per item (`readDemoRecord`) with the item's customer id as `targetCustomer` in context. Cedar is default-deny, so any unlisted caller/action is a 403.
 
