@@ -101,6 +101,15 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     expect(statements.some((s) => s.includes('principal.roles.contains("admin")'))).toBe(true);
     expect(statements.some((s) => s.includes('context.assignedCustomers.contains'))).toBe(true);
     expect(statements.some((s) => s.includes('principal is Client'))).toBe(true);
+    // ICA-08: the role-keyed policies are guarded on the principal type, so a
+    // Client (M2M) principal never triggers a Cedar evaluation error on
+    // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
+    // instead of failing closed with a 503.
+    const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
+    expect(roleKeyed.length).toBe(3);
+    for (const statement of roleKeyed) {
+      expect(statement).toContain('principal is User');
+    }
   });
 });
 
@@ -215,8 +224,44 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
           ?.Variables ?? {};
       expect(vars.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
     }
-    // The stack carries three Galaxy Python Lambdas: identity router,
-    // m2m-provisioner, seed.
-    expect(pythonCount).toBe(3);
+    // The stack carries four Galaxy Python Lambdas: identity router,
+    // m2m-provisioner, migrations (ICA-02), seed.
+    expect(pythonCount).toBe(4);
+  });
+
+  test('the seed custom resource depends on the migrations custom resource (ICA-02)', () => {
+    const template = synthIdentity();
+    // The migrations custom resource applies the identity_* DSQL migrations;
+    // the seed inserts identity_* rows but creates no tables, so CFN must
+    // complete the migrations before the seed starts (explicit DependsOn).
+    const migrations = template.findResources('Custom::GalaxyMigrations');
+    const seed = template.findResources('Custom::GalaxySeed');
+    expect(Object.keys(migrations)).toHaveLength(1);
+    expect(Object.keys(seed)).toHaveLength(1);
+
+    const migrationsIds = new Set(Object.keys(migrations));
+    const [seedId, seedResource] = Object.entries(seed)[0];
+    const dependsOn = (seedResource.DependsOn ?? []) as string[];
+    expect(dependsOn.some((id) => migrationsIds.has(id))).toBe(true);
+    // The dependency is on the migrations resource, not on itself.
+    expect(dependsOn).not.toContain(seedId);
+  });
+
+  test('the migrations Lambda connects to the DSQL cluster (ICA-02)', () => {
+    const template = synthIdentity();
+    const fns = template.findResources('AWS::Lambda::Function');
+    let found = false;
+    for (const fn of Object.values(fns)) {
+      const handler = (fn.Properties as { Handler?: string }).Handler ?? '';
+      if (handler !== 'galaxy_migrations.handler.lambda_handler') continue;
+      found = true;
+      const vars =
+        (fn.Properties as { Environment?: { Variables?: Record<string, string> } }).Environment
+          ?.Variables ?? {};
+      expect(vars.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+      expect(vars.GALAXY_DSQL_REGION).toBe('us-east-2');
+      expect(vars.GALAXY_DSQL_USER).toBe('galaxy');
+    }
+    expect(found).toBe(true);
   });
 });

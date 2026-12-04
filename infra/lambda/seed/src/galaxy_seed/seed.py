@@ -2,12 +2,26 @@
 
 Idempotent (get-or-create everywhere — re-runs never duplicate): provisions the
 ``admin`` and ``customerProjectManager`` groups, an admin user and a PM user
-(generated passwords → Secrets Manager, status mirrored in DSQL), customers A and
-B, demo records for both, and the PM→customer-A assignment.
+(generated passwords → Secrets Manager, **group membership** so tokens carry
+the ``cognito:groups`` claim, **activated for direct sign-in**, status mirrored
+in DSQL), customers A and B, demo records for both, and the PM→customer-A
+assignment.
+
+Review fix ICA-01: without group membership the access tokens carry no
+``cognito:groups`` claim and every role-keyed Cedar policy denies; without
+activation (AdminCreateUser with a temporary password leaves the user
+FORCE_CHANGE_PASSWORD) the hosted-UI/SRP sign-in hits the forced-password-change
+challenge. The seed therefore adds each user to its group
+(``AdminAddUserToGroup`` — idempotent) and completes activation
+(``AdminSetUserPassword(Permanent=true)`` → CONFIRMED, immediate sign-in; the
+exact sequence is verified against the AdminSetUserPassword API docs at build
+time).
 
 Secret hygiene (TM-06): generated passwords are written straight to Secrets
 Manager and **never** logged, returned to CloudFormation, or echoed; the log path
-runs redaction and the CFN response path runs ``assert_no_secrets``.
+runs redaction and the CFN response path runs ``assert_no_secrets``. On a re-run
+the password is read back from Secrets Manager only to complete activation of a
+user that is not yet CONFIRMED.
 
 The Cognito, Secrets Manager and DSQL-store clients are injected (protocols) so
 the logic is unit-testable with fakes — no AWS, no cluster required.
@@ -18,6 +32,7 @@ from __future__ import annotations
 import logging
 import secrets as pysecrets
 import string
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .secrets_guard import assert_no_secrets
@@ -35,6 +50,20 @@ ADMIN_USERNAME = "galaxy-admin"
 PM_USERNAME = "galaxy-pm"
 ADMIN_SECRET_NAME = "galaxy/dev/identity/admin-user-password"
 PM_SECRET_NAME = "galaxy/dev/identity/pm-user-password"
+
+#: Seeded user → Cognito group (ICA-01). Group membership is what populates the
+#: ``cognito:groups`` claim on the access token; without it every role-keyed
+#: Cedar policy denies.
+USER_GROUPS: dict[str, str] = {
+    ADMIN_USERNAME: "admin",
+    PM_USERNAME: "customerProjectManager",
+}
+
+#: The Cognito ``UserStatus`` of a user who can sign in directly.
+#: AdminCreateUser with a temporary password leaves the user
+#: FORCE_CHANGE_PASSWORD; AdminSetUserPassword(Permanent=true) moves the user to
+#: CONFIRMED (verified against the AdminSetUserPassword API docs at build time).
+CONFIRMED_STATUS = "CONFIRMED"
 
 #: The two seeded demo customers (customer_key, name).
 CUSTOMERS = (("customer-a", "Customer A"), ("customer-b", "Customer B"))
@@ -58,6 +87,10 @@ class CognitoClient(Protocol):
 
     def admin_create_user(self, **kwargs: Any) -> dict[str, Any]: ...
 
+    def admin_add_user_to_group(self, **kwargs: Any) -> dict[str, Any]: ...
+
+    def admin_set_user_password(self, **kwargs: Any) -> dict[str, Any]: ...
+
 
 class SecretsManagerClient(Protocol):
     """The ``secretsmanager`` surface the seed uses (boto3-compatible)."""
@@ -65,6 +98,19 @@ class SecretsManagerClient(Protocol):
     def describe_secret(self, **kwargs: Any) -> dict[str, Any]: ...
 
     def create_secret(self, **kwargs: Any) -> dict[str, Any]: ...
+
+    def get_secret_value(self, **kwargs: Any) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class SeededUser:
+    """A seeded directory user: ``sub``, Cognito status, and (on create) password."""
+
+    sub: str
+    #: The Cognito ``UserStatus`` observed at seed time.
+    status: str
+    #: The generated password — present only when this run created the user.
+    password: str | None = None
 
 
 def run_seed(
@@ -80,7 +126,7 @@ def run_seed(
     for group in GROUPS:
         _get_or_create_group(cognito, user_pool_id=user_pool_id, group_name=group)
 
-    admin_sub = _get_or_create_user(
+    admin = _get_or_create_user(
         cognito,
         secretsmanager,
         user_pool_id=user_pool_id,
@@ -88,7 +134,7 @@ def run_seed(
         email=admin_email,
         secret_name=ADMIN_SECRET_NAME,
     )
-    pm_sub = _get_or_create_user(
+    pm = _get_or_create_user(
         cognito,
         secretsmanager,
         user_pool_id=user_pool_id,
@@ -97,10 +143,40 @@ def run_seed(
         secret_name=PM_SECRET_NAME,
     )
 
+    # ICA-01 (group membership): AdminAddUserToGroup is idempotent — re-adding
+    # an existing member is a no-op success — so re-runs never duplicate. The
+    # membership is what populates the `cognito:groups` claim the role-keyed
+    # Cedar policies read.
+    for username, group in USER_GROUPS.items():
+        cognito.admin_add_user_to_group(
+            UserPoolId=user_pool_id, Username=username, GroupName=group
+        )
+
+    # ICA-01 (activation): complete the password flow so both users can sign in
+    # directly (status CONFIRMED). A freshly created user carries its password;
+    # a re-run reads it back from Secrets Manager (warn + skip when the secret
+    # is gone — the password is unrecoverable from Cognito).
+    _ensure_signin_ready(
+        cognito,
+        secretsmanager,
+        user_pool_id=user_pool_id,
+        username=ADMIN_USERNAME,
+        secret_name=ADMIN_SECRET_NAME,
+        user=admin,
+    )
+    _ensure_signin_ready(
+        cognito,
+        secretsmanager,
+        user_pool_id=user_pool_id,
+        username=PM_USERNAME,
+        secret_name=PM_SECRET_NAME,
+        user=pm,
+    )
+
     # Directory status mirrors in DSQL (the TMF672-shaped `user` resource reads
     # these; Cognito remains the directory of record).
-    store.mirror_user_status(admin_sub, admin_email, "active")
-    store.mirror_user_status(pm_sub, pm_email, "active")
+    store.mirror_user_status(admin.sub, admin_email, "active")
+    store.mirror_user_status(pm.sub, pm_email, "active")
 
     for customer_key, name in CUSTOMERS:
         store.get_or_create_customer(customer_key, name)
@@ -110,7 +186,7 @@ def run_seed(
             {"customer": customer_key, "sample": True},
         )
 
-    store.get_or_create_assignment(pm_sub, ASSIGNED_CUSTOMER_KEY)
+    store.get_or_create_assignment(pm.sub, ASSIGNED_CUSTOMER_KEY)
 
     logger.info(
         "seed complete: groups=%s users=%s customers=%s", GROUPS, 2, len(CUSTOMERS)
@@ -146,13 +222,15 @@ def _get_or_create_user(
     username: str,
     email: str,
     secret_name: str,
-) -> str:
-    """Get-or-create a seeded user; return the Cognito ``sub``.
+) -> SeededUser:
+    """Get-or-create a seeded user; return the directory user record.
 
     On create, a strong password is generated and written straight to Secrets
-    Manager (never logged, never returned). On a re-run the user is found and
-    nothing is created; if the secret were missing the password is unrecoverable
-    (Cognito does not return it) and a warning is logged.
+    Manager (never logged, never returned). AdminCreateUser with a temporary
+    password leaves the user FORCE_CHANGE_PASSWORD; :func:`_ensure_signin_ready`
+    completes the activation right after (ICA-01). On a re-run the user is found
+    with its current status; if the secret were missing the password is
+    unrecoverable (Cognito does not return it) and a warning is logged.
     """
     try:
         response = cognito.admin_get_user(UserPoolId=user_pool_id, Username=username)
@@ -163,6 +241,7 @@ def _get_or_create_user(
         # User exists (re-run): nothing is created. The password is unrecoverable
         # from Cognito, so if the secret were missing we can only warn.
         sub = _extract_sub(response)
+        status = str(response.get("UserStatus", ""))
         if not _secret_exists(secretsmanager, secret_name):
             logger.warning(
                 "user %s exists but secret %s is missing; password is unrecoverable "
@@ -170,7 +249,7 @@ def _get_or_create_user(
                 username,
                 secret_name,
             )
-        return sub
+        return SeededUser(sub=sub, status=status)
 
     password = _generate_password()
     created = cognito.admin_create_user(
@@ -186,7 +265,61 @@ def _get_or_create_user(
     sub = _extract_sub(created)
     _create_secret(secretsmanager, secret_name=secret_name, password=password)
     logger.info("created user: %s (password stored in Secrets Manager)", username)
-    return sub
+    # AdminCreateUser with a temporary password leaves the user
+    # FORCE_CHANGE_PASSWORD; _ensure_signin_ready sets the same password
+    # permanently (CONFIRMED, direct sign-in) right after (ICA-01).
+    return SeededUser(sub=sub, status="FORCE_CHANGE_PASSWORD", password=password)
+
+
+def _ensure_signin_ready(
+    cognito: CognitoClient,
+    secretsmanager: SecretsManagerClient,
+    *,
+    user_pool_id: str,
+    username: str,
+    secret_name: str,
+    user: SeededUser,
+) -> None:
+    """Ensure the user can sign in directly (Cognito status CONFIRMED).
+
+    AdminCreateUser with a temporary password leaves the user
+    FORCE_CHANGE_PASSWORD — the hosted-UI/SRP sign-in would hit the
+    forced-password-change challenge and no token (with its ``cognito:groups``
+    claim) would ever be issued. ``AdminSetUserPassword(Permanent=true)`` sets
+    the same password permanently and moves the user to CONFIRMED — immediate
+    sign-in (sequence verified against the AdminSetUserPassword API docs at
+    build time; ICA-01).
+
+    A freshly created user carries its generated password. On a re-run the
+    password is read back from Secrets Manager; when the secret is gone the
+    password is unrecoverable and the user is left as-is with a warning (reset
+    it via the console for the demo). A failure of the activation call on a
+    freshly created user propagates — the custom resource fails, CloudFormation
+    rolls back, and the re-deploy retries activation (the secret exists by
+    then), so the failure is never silent.
+    """
+    if user.status == CONFIRMED_STATUS:
+        return
+
+    password = user.password
+    if password is None:
+        password = _read_secret_password(secretsmanager, secret_name)
+        if password is None:
+            logger.warning(
+                "user %s is not confirmed and secret %s is missing; cannot "
+                "activate (reset the password via the console for the demo)",
+                username,
+                secret_name,
+            )
+            return
+
+    cognito.admin_set_user_password(
+        UserPoolId=user_pool_id,
+        Username=username,
+        Password=password,
+        Permanent=True,
+    )
+    logger.info("activated user for direct sign-in: %s", username)
 
 
 def _extract_sub(response: dict[str, Any]) -> str:
@@ -226,6 +359,23 @@ def _secret_exists(secretsmanager: SecretsManagerClient, secret_name: str) -> bo
         return True
     except Exception:  # noqa: BLE001 - any describe failure ⇒ treat as absent
         return False
+
+
+def _read_secret_password(
+    secretsmanager: SecretsManagerClient, secret_name: str
+) -> str | None:
+    """Read a seeded user's password back from Secrets Manager (re-run activation).
+
+    Returns ``None`` when the secret is absent or carries no string value. The
+    password is used only for the ``AdminSetUserPassword`` call — never logged,
+    never returned (TM-06).
+    """
+    try:
+        response = secretsmanager.get_secret_value(SecretId=secret_name)
+    except Exception:  # noqa: BLE001 - any get failure ⇒ treat as absent
+        return None
+    secret_string = response.get("SecretString")
+    return str(secret_string) if secret_string else None
 
 
 def _create_secret(

@@ -71,6 +71,53 @@ npx cdk deploy Galaxy-dev-Baseline --profile aws-toolkit \
 On success the stack prints its outputs, including `HealthEndpointUrl`, and
 writes `infra/cdk-outputs.dev.json` (git-ignored; contains no secrets).
 
+## 3b. Identity stack — migrations before seed (add-identity-access, ICA-02)
+
+`Galaxy-dev-Identity` consumes the Foundation outputs (DSQL cluster endpoint,
+cluster ARN, idempotency table), so deploy it **after** `Galaxy-dev-Foundation`:
+
+```bash
+npx cdk deploy Galaxy-dev-Foundation Galaxy-dev-Identity --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**There is no manual migration step.** The stack applies the `identity_*` DSQL
+migrations itself, in order, during the deploy:
+
+1. The `Custom::GalaxyMigrations` custom resource (`infra/lambda/migrations/`)
+   runs the bundled migrations — byte-identical copies of
+   `services/identity-access/migrations/`, with the parity enforced by a unit
+   test — against the shared DSQL cluster. Each migration is applied once and
+   recorded in the `schema_migrations` ledger table; re-runs are no-ops. The
+   runner mirrors `galaxy_common.db.migrate`'s semantics (one DDL per
+   transaction, `CREATE INDEX ASYNC` jobs waited on via `sys.wait_for_job`)
+   without importing py-common.
+2. The `Custom::GalaxySeed` custom resource carries an explicit CloudFormation
+   dependency on the migration resource: CFN does not start seeding until the
+   tables exist (the seed inserts `identity_*` rows but creates no tables).
+
+**Proving the ordering (task 9.2).** On a fresh cluster — or after dropping the
+`identity_*` tables and the `schema_migrations` ledger:
+
+1. `npx cdk deploy Galaxy-dev-Identity --profile aws-toolkit` — must succeed;
+2. the migration Lambda's log group (`MigrationFunction`) shows
+   `migrations applied: 12` (or fewer on a re-run, 0 when up to date);
+3. the seed completes and the stack outputs include `IdentityApiUrl`;
+4. re-run the same deploy — it must report **no changes** (the migration
+   resource is not re-invoked without property changes; the seed is idempotent).
+
+If the migration resource fails, CloudFormation rolls back the stack
+automatically. Diagnose with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-Identity \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped. Never drop tables to "fix" a failed migration without
+human approval.
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from

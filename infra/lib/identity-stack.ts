@@ -15,8 +15,11 @@ import type { Construct } from 'constructs';
  * The identity stack (design › CDK construct design — `Galaxy-dev-Identity`):
  * Cognito user pool + PKCE client + groups + domain, the Verified Permissions
  * policy store, the identity HTTP API (authorizer seam **unset** — handler-side
- * auth), the identity-access Lambdas, and the M2M-provisioning + seed custom
- * resources. Deploy order: Foundation → Identity.
+ * auth), the identity-access Lambdas, and the DSQL-migration + M2M-provisioning
+ * + seed custom resources. Deploy order: Foundation → Identity. Within this
+ * stack the migration custom resource completes **before** the seed (explicit
+ * CFN dependency — review fix ICA-02): the seed inserts `identity_*` rows but
+ * creates no tables.
  */
 export interface IdentityStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -146,17 +149,23 @@ export class IdentityStack extends cdk.Stack {
 
     const cedarPolicies: Record<string, string> = {
       // Admin: permit everything (also makes the admin APIs + audit admin-only).
+      // ICA-08: the `principal is User` guard short-circuits the roles lookup
+      // for Client (M2M) principals, which have no `roles` attribute — without
+      // it a Cedar evaluation error would fail every M2M decision closed (503)
+      // instead of the demo's allow.
       adminFullAccess:
-        'permit(principal, action, resource) when { principal.roles.contains("admin") };',
+        'permit(principal, action, resource) when { principal is User && ' +
+        'principal.roles.contains("admin") };',
       // PM: may read the demo collection (row filtering happens in the handler).
+      // Same ICA-08 principal-type guard as adminFullAccess.
       pmReadDemoCollection:
         'permit(principal, action == GalaxyIdentity::Action::readDemoCollection, resource) ' +
-        'when { principal.roles.contains("customerProjectManager") };',
+        'when { principal is User && principal.roles.contains("customerProjectManager") };',
       // PM: may read a demo record only when its customer is assigned (context-based,
-      // Decision 4 — takes effect for the very next decision).
+      // Decision 4 — takes effect for the very next decision). Same ICA-08 guard.
       pmReadAssignedDemoRecord:
         'permit(principal, action == GalaxyIdentity::Action::readDemoRecord, resource) ' +
-        'when { principal.roles.contains("customerProjectManager") ' +
+        'when { principal is User && principal.roles.contains("customerProjectManager") ' +
         '&& context.assignedCustomers.contains(context.targetCustomer) };',
       // M2M client: may read the demo collection (demo-scope grant; row filtering
       // applies to PMs only — recorded for the security reviewer).
@@ -214,10 +223,52 @@ export class IdentityStack extends cdk.Stack {
       },
     });
 
+    // ------------------------------------------------------------------ 5.6a
+    // DSQL migration custom resource (review fix ICA-02): applies the bundled
+    // `identity_*` migrations (byte-identical copies of
+    // `services/identity-access/migrations/`, proven by a unit test) to the
+    // shared DSQL cluster. The seed below inserts `identity_*` rows but creates
+    // no tables, so the seed custom resource carries an explicit CFN dependency
+    // on this one: a fresh cluster always gets its tables before the seed runs.
+    // Idempotent — already-applied versions are skipped (`schema_migrations`
+    // ledger), so re-deploys are no-ops. The runner mirrors
+    // `galaxy_common.db.migrate`'s semantics without importing py-common, so
+    // the deploy path never rides on a concurrently edited library.
+    const migrationFunction = new GalaxyPythonFunction(this, 'MigrationFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'migrations'),
+      handler: 'galaxy_migrations.handler.lambda_handler',
+      description: 'Galaxy DSQL migration custom resource (add-identity-access)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'galaxy',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const migrationProvider = new cr.Provider(this, 'MigrationProvider', {
+      onEventHandler: migrationFunction,
+    });
+    const migrationResource = new cdk.CustomResource(this, 'Migrations', {
+      serviceToken: migrationProvider.serviceToken,
+      resourceType: 'Custom::GalaxyMigrations',
+      // No properties: the migration set is bundled in the asset, so CFN never
+      // re-invokes this resource on a no-change re-deploy (idempotent).
+      properties: {},
+    });
+
     // ------------------------------------------------------------------ 5.6
     // Seed custom resource: idempotent get-or-create of the groups, admin + PM
-    // users (generated passwords → Secrets Manager, status mirrored in DSQL),
-    // customers A and B, demo records for both, and the PM→customer-A assignment.
+    // users (generated passwords → Secrets Manager, group membership for the
+    // `cognito:groups` claim, activated for direct sign-in, status mirrored in
+    // DSQL), customers A and B, demo records for both, and the PM→customer-A
+    // assignment.
     const seedFunction = new GalaxyPythonFunction(this, 'SeedFunction', {
       component: 'identity',
       entry: path.join(__dirname, '..', 'lambda', 'seed'),
@@ -236,6 +287,15 @@ export class IdentityStack extends cdk.Stack {
             'cognito-idp:CreateGroup',
             'cognito-idp:AdminGetUser',
             'cognito-idp:AdminCreateUser',
+            // ICA-01: group membership — without `cognito:groups` in the token
+            // every role-keyed Cedar policy denies (AdminAddUserToGroup is
+            // idempotent: re-adding an existing member is a no-op success).
+            'cognito-idp:AdminAddUserToGroup',
+            // ICA-01: activation — AdminCreateUser with a temporary password
+            // leaves the user FORCE_CHANGE_PASSWORD; AdminSetUserPassword with
+            // Permanent=true moves the user to CONFIRMED for direct sign-in
+            // (sequence verified against the AdminSetUserPassword API docs).
+            'cognito-idp:AdminSetUserPassword',
           ],
           resources: [userPool.userPoolArn],
         }),
@@ -244,6 +304,10 @@ export class IdentityStack extends cdk.Stack {
             'secretsmanager:CreateSecret',
             'secretsmanager:PutSecretValue',
             'secretsmanager:DescribeSecret',
+            // ICA-01: on a re-run the seed reads a seeded user's password back
+            // from Secrets Manager to complete activation when the user is not
+            // yet CONFIRMED (the password is never logged or returned).
+            'secretsmanager:GetSecretValue',
           ],
           resources: [`arn:aws:secretsmanager:${region}:${account}:secret:${SEED_SECRET_PATH}*`],
         }),
@@ -256,7 +320,7 @@ export class IdentityStack extends cdk.Stack {
     const seedProvider = new cr.Provider(this, 'SeedProvider', {
       onEventHandler: seedFunction,
     });
-    new cdk.CustomResource(this, 'Seed', {
+    const seedResource = new cdk.CustomResource(this, 'Seed', {
       serviceToken: seedProvider.serviceToken,
       resourceType: 'Custom::GalaxySeed',
       properties: {
@@ -265,6 +329,10 @@ export class IdentityStack extends cdk.Stack {
         PmEmail: PM_EMAIL,
       },
     });
+    // ICA-02: the seed inserts `identity_*` rows; the tables are created by the
+    // migration custom resource. The CFN dependency orders them: migrations
+    // complete before the seed starts (fresh cluster → migrations → seed).
+    seedResource.node.addDependency(migrationResource);
 
     // ------------------------------------------------------------------ 5.5
     // Identity HTTP API — the authorizer seam is deliberately UNSET (design ›
@@ -321,14 +389,15 @@ export class IdentityStack extends cdk.Stack {
             'cognito-idp:CreateGroup',
             'cognito-idp:AdminAddUserToGroup',
             'cognito-idp:AdminRemoveUserFromGroup',
-            'cognito-idp:ListUsers',
-            'cognito-idp:AdminGetUser',
-            'cognito-idp:AdminCreateUser',
+            // ICA-11 (least privilege, AGENTS.md §8.6): AdminCreateUser,
+            // ListUsers and AdminGetUser were dropped — no handler uses them
+            // (user creation is the seed custom resource's job; the handlers
+            // only call AdminDisableUser and the group operations above).
             // patch_role's rename sequence deletes the old Cognito group after
             // migrating members (roles.py). Without this grant the rename fails
             // with AccessDenied AFTER the DSQL rename + new-group creation,
             // leaving the old group alive with all its members (stale privilege
-            // grant) — security review SR-04.
+            // grant) — security review SR-04 / ICA-06.
             'cognito-idp:DeleteGroup',
           ],
           resources: [userPool.userPoolArn],
@@ -437,7 +506,7 @@ export class IdentityStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/identity secret ' +
       'paths (design › Security and IAM).';
 
-    for (const fn of [m2mFunction, seedFunction, identityFunction]) {
+    for (const fn of [migrationFunction, m2mFunction, seedFunction, identityFunction]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
@@ -453,7 +522,7 @@ export class IdentityStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [m2mProvider, seedProvider]) {
+    for (const provider of [m2mProvider, migrationProvider, seedProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });

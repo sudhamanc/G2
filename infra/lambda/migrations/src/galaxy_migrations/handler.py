@@ -1,0 +1,73 @@
+"""CloudFormation custom-resource handler for the DSQL migrations (ICA-02).
+
+This is the ``onEvent`` handler of a CDK ``custom-resources.Provider``: it
+receives the CloudFormation lifecycle event and returns ``{ PhysicalResourceId,
+Data? }`` (the Provider framework sends the CFN response). On **Create/Update**
+it applies the bundled ``identity_*`` migrations to the shared DSQL cluster —
+idempotently (already-applied versions are skipped) — and returns the number of
+versions applied by this call. On **Delete** it is a no-op: the tables are
+removed with the DSQL cluster on teardown.
+
+The Identity stack gives the seed custom resource an explicit CloudFormation
+dependency on this one, so a fresh cluster always gets its tables before the
+seed inserts ``identity_*`` rows (the seed creates no tables itself).
+
+No secret hygiene module is needed here: this Lambda never handles a secret —
+it runs DDL and bookkeeping only, and its CFN ``Data`` is a count. Failures are
+still re-raised with a generic message (the Provider framework puts the
+exception text in the CFN ``Reason``, so no internal detail is echoed).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+from typing import Any
+
+from .migrate import run_migrations
+
+logger = logging.getLogger()
+
+__all__ = ["lambda_handler"]
+
+#: The bundled migration files (byte-identical copies of
+#: ``services/identity-access/migrations/``; a unit test proves the parity).
+_MIGRATIONS_DIR = Path(__file__).resolve().parent / "sql"
+
+
+def _connect() -> Any:
+    """Build the DSQL connection (lazy import; tests never need the runtime)."""
+    from aurora_dsql_psycopg import connect
+
+    return connect(
+        host=os.environ["GALAXY_DSQL_HOST"],
+        region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
+        user=os.environ.get("GALAXY_DSQL_USER", "galaxy"),
+    )
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Provider ``onEvent`` handler. Returns ``{ PhysicalResourceId, Data? }``."""
+    request_type = event.get("RequestType", "")
+    physical_id = event.get("PhysicalResourceId") or ""
+
+    if request_type == "Delete":
+        # No-op: the identity_* tables live in the DSQL cluster (removed on
+        # teardown); there is nothing to undo per-resource.
+        return {"PhysicalResourceId": physical_id or "migrations"}
+
+    try:
+        conn = _connect()
+        applied = run_migrations(conn, _MIGRATIONS_DIR)
+    except Exception as exc:  # noqa: BLE001 - re-raise generically; never echo text
+        # Log the exception *type* only; the Provider framework would otherwise
+        # put the exception text in the CFN Reason.
+        logger.error("migrations failed: %s", type(exc).__name__)
+        raise RuntimeError("Migrations failed (see CloudWatch Logs)") from None
+
+    logger.info("migrations applied: %d", len(applied))
+    return {
+        "PhysicalResourceId": physical_id or "migrations",
+        "Data": {"status": "migrated", "applied": len(applied)},
+    }
