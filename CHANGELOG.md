@@ -3,6 +3,33 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-py-common-library (2026-12-04)
+
+### Added
+
+- **py-common** (shared platform library, not a §2.1 capability):
+  - `galaxy_common` (`packages/py-common`): correlation-aware structured
+    logging (correlation inherited/generated/validated, propagated across
+    asynchronous boundaries), TMF630 base resource and error models with the
+    standard status mapping and a contained TMF-shaped 500, Aurora DSQL access
+    with bounded jittered OCC retry and a migration runner, transactional
+    outbox with the CloudEvents 1.0 / TMF688 envelope
+    (`galaxy.<component>.<TmfEventType>`, `correlationid`/`orderid`
+    extensions), idempotent command handling (`Idempotency-Key` or natural
+    key, principal-scoped, at-most-once side effects including concurrent
+    duplicates), and secret hygiene (redaction filter + fail-closed payload
+    guard).
+  - `tmf_handler` factory: one decorator wires correlation, idempotency, TMF
+    error mapping and contained 500 into every component handler.
+  - `galaxy_common.testing`: test-only fakes (TM-05) — `FakeExecutor`,
+    `InMemoryPublisher`, `make_api_event`, log-capture helpers and
+    idempotency-table fixtures.
+  - Sample handler (`services/sample-handler`): executable documentation of
+    the conventions end to end (test-only scaffolding, not deployed).
+  - Docs: `packages/py-common/README.md`,
+    `services/sample-handler/README.md`,
+    `docs/demo/add-py-common-library.md`.
+
 ## add-platform-baseline (2026-12-04)
 
 ### Added
