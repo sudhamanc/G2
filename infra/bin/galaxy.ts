@@ -3,6 +3,8 @@ import * as cdk from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
+import { FoundationStack } from '../lib/foundation-stack';
+import { IdentityStack } from '../lib/identity-stack';
 
 /**
  * Galaxy CDK app entry point (task 3.4 of add-platform-baseline).
@@ -38,6 +40,24 @@ cdk.Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
 // CLI profile at deploy time (CDK_DEFAULT_ACCOUNT is unset during synth).
 const baseline = new BaselineStack(app, 'Galaxy-dev-Baseline', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+});
+
+// 4b. The platform's first shared data infrastructure (add-identity-access
+// Decision 7): the DSQL cluster + shared idempotency table. Deploy order is
+// Foundation → Identity (the Identity stack consumes the Foundation outputs).
+const foundation = new FoundationStack(app, 'Galaxy-dev-Foundation', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+});
+
+// 4c. The identity stack (add-identity-access): Cognito, Verified Permissions,
+// the identity HTTP API (authorizer seam unset — handler-side auth), and the
+// M2M-provisioning + seed custom resources. Its cdk-nag acknowledgments live on
+// the constructs inside the stack, so no handle is kept here.
+new IdentityStack(app, 'Galaxy-dev-Identity', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

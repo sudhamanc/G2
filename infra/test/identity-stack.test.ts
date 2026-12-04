@@ -1,0 +1,197 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { IdentityStack } from '../lib/identity-stack';
+
+/**
+ * Identity stack tests (add-identity-access tasks 5.2–5.5). The stack is
+ * instantiated with the Foundation outputs it consumes, then asserted via
+ * Template.fromStack. Synth stages the Lambda assets (uv local bundling).
+ */
+
+const BASE = '/tmf-api/identityAccessManagement/v1';
+
+// Synth once and reuse: the stack bundles three Python Lambdas (uv), so
+// re-synthesizing per test would be needlessly slow. The template is read-only.
+let cachedTemplate: Template | undefined;
+
+function synthIdentity(): Template {
+  if (cachedTemplate) {
+    return cachedTemplate;
+  }
+  const app = new cdk.App({
+    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-identity-test-')),
+  });
+  cdk.Tags.of(app).add('project', 'galaxy');
+  cdk.Tags.of(app).add('env', 'dev');
+  const stack = new IdentityStack(app, 'Galaxy-dev-Identity', {
+    env: { account: '123456789012', region: 'us-east-2' },
+    dsqlClusterEndpoint: 'cluster-endpoint.example',
+    dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
+    idempotencyTableName: 'galaxy-idempotency',
+  });
+  cachedTemplate = Template.fromStack(stack);
+  return cachedTemplate;
+}
+
+describe('IdentityStack — Cognito (5.2)', () => {
+  test('user pool galaxy-dev-users with email auto-verify and MFA off', () => {
+    const template = synthIdentity();
+    template.hasResourceProperties('AWS::Cognito::UserPool', {
+      UserPoolName: 'galaxy-dev-users',
+      AutoVerifiedAttributes: ['email'],
+      MfaConfiguration: 'OFF',
+    });
+  });
+
+  test('PKCE client is public, authorization-code grant, correct scopes and token lifetimes', () => {
+    const template = synthIdentity();
+    template.hasResourceProperties('AWS::Cognito::UserPoolClient', {
+      ClientName: 'galaxy-dev-web',
+      GenerateSecret: false,
+      AllowedOAuthFlows: ['code'],
+      PreventUserExistenceErrors: 'ENABLED',
+      // Token lifetimes bound the deactivation / role-removal windows (TM-03).
+      AccessTokenValidity: 60,
+      IdTokenValidity: 60,
+      RefreshTokenValidity: 30 * 24 * 60, // 30 days, in minutes
+      TokenValidityUnits: {
+        AccessToken: 'minutes',
+        IdToken: 'minutes',
+        RefreshToken: 'minutes',
+      },
+    });
+    // Scopes: openid + email + profile (order-independent).
+    const clients = template.findResources('AWS::Cognito::UserPoolClient');
+    const client = Object.values(clients)[0];
+    const scopes = (client.Properties as { AllowedOAuthScopes?: string[] }).AllowedOAuthScopes ?? [];
+    expect(new Set(scopes)).toEqual(new Set(['openid', 'email', 'profile']));
+  });
+
+  test('seeded groups admin and customerProjectManager exist', () => {
+    const template = synthIdentity();
+    const groups = template.findResources('AWS::Cognito::UserPoolGroup');
+    const names = Object.values(groups).map(
+      (g) => (g.Properties as { GroupName: string }).GroupName,
+    );
+    expect(names).toContain('admin');
+    expect(names).toContain('customerProjectManager');
+  });
+});
+
+describe('IdentityStack — Verified Permissions (5.4)', () => {
+  test('policy store with validation OFF and a Cedar schema', () => {
+    const template = synthIdentity();
+    template.hasResourceProperties('AWS::VerifiedPermissions::PolicyStore', {
+      ValidationSettings: { Mode: 'OFF' },
+    });
+  });
+
+  test('the four Cedar policies are created', () => {
+    const template = synthIdentity();
+    const policies = template.findResources('AWS::VerifiedPermissions::Policy');
+    expect(Object.keys(policies)).toHaveLength(4);
+    const statements = Object.values(policies).map(
+      (p) =>
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    );
+    expect(statements.some((s) => s.includes('principal.roles.contains("admin")'))).toBe(true);
+    expect(statements.some((s) => s.includes('context.assignedCustomers.contains'))).toBe(true);
+    expect(statements.some((s) => s.includes('principal is Client'))).toBe(true);
+  });
+});
+
+describe('IdentityStack — HTTP API routes (5.5)', () => {
+  test('every contract route is wired to the identity Lambda', () => {
+    const template = synthIdentity();
+    const routes = template.findResources('AWS::ApiGatewayV2::Route');
+    const routeKeys = new Set(
+      Object.values(routes).map((r) => (r.Properties as { RouteKey: string }).RouteKey),
+    );
+    const expected = [
+      `GET ${BASE}/role`,
+      `POST ${BASE}/role`,
+      `GET ${BASE}/role/{id}`,
+      `PATCH ${BASE}/role/{id}`,
+      `GET ${BASE}/userRole`,
+      `POST ${BASE}/userRole`,
+      `GET ${BASE}/userRole/{id}`,
+      `DELETE ${BASE}/userRole/{id}`,
+      `GET ${BASE}/user`,
+      `GET ${BASE}/user/{id}`,
+      `POST ${BASE}/user/{id}/deactivate`,
+      `GET ${BASE}/customerAssignment`,
+      `POST ${BASE}/customerAssignment`,
+      `GET ${BASE}/customerAssignment/{id}`,
+      `DELETE ${BASE}/customerAssignment/{id}`,
+      `GET ${BASE}/auditEntry`,
+      `GET ${BASE}/auditEntry/{id}`,
+      `GET ${BASE}/demoCustomer`,
+      `GET ${BASE}/demoCustomer/{id}`,
+      `GET ${BASE}/demoCustomerRecord`,
+      `GET ${BASE}/demoCustomerRecord/{id}`,
+    ];
+    for (const key of expected) {
+      expect(routeKeys.has(key)).toBe(true);
+    }
+    expect(routeKeys.size).toBe(expected.length);
+  });
+
+  test('the identity API has no gateway authorizer (handler-side auth)', () => {
+    const template = synthIdentity();
+    // No JWT authorizer is configured on the API (the seam is deliberately unset).
+    const authorizers = template.findResources('AWS::ApiGatewayV2::Authorizer');
+    expect(Object.keys(authorizers)).toHaveLength(0);
+  });
+});
+
+describe('IdentityStack — custom resources (5.3, 5.6)', () => {
+  test('M2M-provisioning and seed custom resources are created', () => {
+    const template = synthIdentity();
+    // The custom resources declare explicit CFN resource types.
+    const m2m = template.findResources('Custom::GalaxyM2MClient');
+    const seed = template.findResources('Custom::GalaxySeed');
+    expect(Object.keys(m2m)).toHaveLength(1);
+    expect(Object.keys(seed)).toHaveLength(1);
+    // The M2M custom resource is wired to the user pool and the M2M client name.
+    const m2mProps = Object.values(m2m)[0].Properties as Record<string, unknown>;
+    expect(m2mProps.ClientName).toBe('galaxy-dev-m2m');
+    expect(m2mProps.SecretName).toBe('galaxy/dev/identity/m2m-client-secret');
+  });
+
+  test('the identity Lambda never sets GALAXY_POLICY_FORCE_FAIL (TM-20)', () => {
+    const template = synthIdentity();
+    const fns = template.findResources('AWS::Lambda::Function');
+    for (const fn of Object.values(fns)) {
+      const vars =
+        (fn.Properties as { Environment?: { Variables?: Record<string, string> } }).Environment
+          ?.Variables ?? {};
+      expect(vars).not.toHaveProperty('GALAXY_POLICY_FORCE_FAIL');
+    }
+  });
+
+  test('the identity Lambda receives the documented configuration env vars', () => {
+    const template = synthIdentity();
+    const fns = template.findResources('AWS::Lambda::Function');
+    // Find the identity-access handler Lambda (handler module identity_access.router).
+    let found = false;
+    for (const fn of Object.values(fns)) {
+      const handler = (fn.Properties as { Handler?: string }).Handler ?? '';
+      if (!handler.startsWith('identity_access.router')) continue;
+      found = true;
+      const vars =
+        (fn.Properties as { Environment?: { Variables?: Record<string, string> } }).Environment
+          ?.Variables ?? {};
+      expect(vars.GALAXY_DSQL_HOST).toBeDefined();
+      expect(vars.GALAXY_VP_POLICY_STORE_ID).toBeDefined();
+      expect(vars.GALAXY_AUTH_ISSUER).toBeDefined();
+      expect(vars.GALAXY_AUTH_JWKS_URL).toBeDefined();
+      expect(vars.GALAXY_AUTH_AUDIENCE).toBeDefined();
+      expect(vars.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+    }
+    expect(found).toBe(true);
+  });
+});
