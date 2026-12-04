@@ -876,6 +876,8 @@ paths:
                       "@type": "DemoCustomer"
                       customerKey: "customer-b"
                       name: "Globex Networks (customer B)"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
