@@ -17,3 +17,9 @@ packages = ["src/identity_access"]
 
 [tool.mypy]
 strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true

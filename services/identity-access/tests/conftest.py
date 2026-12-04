@@ -1,10 +1,151 @@
-"""Test configuration for the identity-access test suite.
+"""Test configuration for the identity-access suite.
 
-Sets ``GALAXY_ALLOW_TESTING_IMPORT`` so test modules may import
-``galaxy_common.testing`` (the TM-05 guard accepts it inside pytest runs
-too, but the explicit marker keeps collection-time imports warning-free).
+Sets the environment the handlers read at import (``GALAXY_AUTH_*``) and the
+TM-05 testing-import marker, and provides the fakes every handler test needs:
+a verified-caller injector (the JWT wiring itself is proven in py-common), a
+fake policy client, a fake Cognito client and the in-memory DSQL.
 """
 
+from __future__ import annotations
+
 import os
+from typing import Any
+
+import pytest
 
 os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
+os.environ.setdefault(
+    "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-test"
+)
+os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-m2m")
+os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
+
+from fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
+from galaxy_common import auth as auth_module  # noqa: E402
+from galaxy_common.auth import Caller  # noqa: E402
+from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
+from identity_access import deps  # noqa: E402
+from principals import ADMIN, M2M, PM  # noqa: E402,F401  (re-exported for tests)
+
+
+class FakePolicyClient:
+    """Records decisions; returns a scripted decision or raises."""
+
+    def __init__(self, decision: str = "ALLOW", raises: Exception | None = None) -> None:
+        self.decision = decision
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        self.calls.append(
+            {
+                "policy_store_id": policy_store_id,
+                "principal": principal,
+                "action": action,
+                "resource": resource,
+                "context": context,
+                "entities": entities,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        return IsAuthorizedResult(decision=self.decision)
+
+
+class FakeCognito:
+    """In-memory Cognito admin client (groups, memberships, disabled users)."""
+
+    def __init__(self) -> None:
+        self.groups: set[str] = set()
+        self.memberships: dict[str, set[str]] = {}
+        self.disabled: set[str] = set()
+
+    def create_group(self, name: str) -> None:
+        self.groups.add(name)
+
+    def delete_group(self, name: str) -> None:
+        self.groups.discard(name)
+
+    def add_user_to_group(self, group_name: str, username: str) -> None:
+        self.memberships.setdefault(group_name, set()).add(username)
+
+    def remove_user_from_group(self, group_name: str, username: str) -> None:
+        self.memberships.get(group_name, set()).discard(username)
+
+    def admin_disable_user(self, username: str) -> dict[str, Any]:
+        self.disabled.add(username)
+        return {"Attributes": [{"Name": "sub", "Value": username}]}
+
+
+@pytest.fixture(autouse=True)
+def _reset_deps() -> Any:
+    deps.reset()
+    yield
+    deps.reset()
+
+
+@pytest.fixture
+def as_caller(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Inject a verified caller, bypassing JWT (the auth wiring is proven in
+    py-common's test_auth/test_handler; here we test handler logic)."""
+
+    def _set(caller: Caller | None) -> None:
+        def fake_authenticate(event: Any, config: Any) -> Caller | None:
+            if caller is not None:
+                auth_module._current_caller.set(caller)
+            return caller
+
+        monkeypatch.setattr("galaxy_common.handler.authenticate", fake_authenticate)
+
+    return _set
+
+
+@pytest.fixture
+def vp() -> FakePolicyClient:
+    client = FakePolicyClient()
+    deps.set_vp_client(client)
+    return client
+
+
+@pytest.fixture
+def cognito() -> FakeCognito:
+    client = FakeCognito()
+    deps.set_cognito(client)
+    return client
+
+
+@pytest.fixture
+def dsql() -> FakeDSQL:
+    conn = FakeDSQL()
+    deps.set_provider(FakeDSQLProvider(conn))
+    return conn
+
+
+@pytest.fixture
+def moto_table(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A moto-backed idempotency table for full-handler command tests."""
+    import boto3
+    from moto import mock_aws
+
+    monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-test")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
+    monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-identity-test")
+    with mock_aws():
+        boto3.client("dynamodb", region_name="us-east-2").create_table(
+            TableName="galaxy-idempotency-test",
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        yield "galaxy-idempotency-test"
