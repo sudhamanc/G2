@@ -66,7 +66,9 @@ _SENSITIVE_MSG_RE = re.compile(
 # key=value secret — still fires on URLs, so a secret smuggled into a URL query
 # or an ``AKIA…`` id is still caught. This stops response ``href`` URLs from
 # tripping the guard and failing closed into a 500.
-_BARE_SECRET_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])")
+_BARE_SECRET_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"
+)
 
 #: Secret value shapes the payload guard rejects (fail-closed).
 SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (

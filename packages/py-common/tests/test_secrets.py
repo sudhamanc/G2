@@ -156,7 +156,9 @@ def test_url_paths_do_not_trip_the_bare_secret_pattern() -> None:
     with pytest.raises(SecretLeakError):
         assert_no_secrets({"href": "https://example.com/?k=" + ACCESS_KEY_ID})
     with pytest.raises(SecretLeakError):
-        assert_no_secrets({"href": "/tmf-api/identityAccessManagement/v1/x?k=" + ACCESS_KEY_ID})
+        assert_no_secrets(
+            {"href": "/tmf-api/identityAccessManagement/v1/x?k=" + ACCESS_KEY_ID}
+        )
 
 
 def test_access_key_id_pattern() -> None:
