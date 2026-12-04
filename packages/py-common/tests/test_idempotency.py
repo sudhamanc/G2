@@ -510,3 +510,45 @@ def test_wait_budget_exceeded_returns_503(
     assert status == 503
     assert body["code"] and body["reason"]
     assert elapsed < 5.0  # bounded by the wait budget, not the default 30 s
+
+
+# --------------------------------------------------------------------------
+# TM-01 binding (task 3.5): the verified-caller contextvar wins
+# --------------------------------------------------------------------------
+
+
+def test_resolve_principal_prefers_the_verified_caller() -> None:
+    from galaxy_common.auth import Caller, use_caller
+
+    with use_caller(Caller(kind="user", subject="user-a", roles=())):
+        assert resolve_principal({}) == "user-a"
+    with use_caller(Caller(kind="client", subject="client-m2m", roles=())):
+        # M2M: sub == client_id, used as-is.
+        assert resolve_principal({}) == "client-m2m"
+    # No verified caller: the gateway-authorizer claims fallback still works,
+    # then "anonymous".
+    assert (
+        resolve_principal(
+            {"requestContext": {"authorizer": {"jwt": {"claims": {"sub": "u-9"}}}}}
+        )
+        == "u-9"
+    )
+    assert resolve_principal({}) == "anonymous"
+
+
+def test_two_callers_same_idempotency_key_get_different_effective_keys() -> None:
+    """TM-01/T-22: caller B presenting the same Idempotency-Key as caller A
+    gets an independent record (different effective key)."""
+    from galaxy_common.auth import Caller, use_caller
+
+    event: dict[str, Any] = {}
+    with use_caller(Caller(kind="user", subject="user-a", roles=())):
+        principal_a = resolve_principal(event)
+    with use_caller(Caller(kind="user", subject="user-b", roles=())):
+        principal_b = resolve_principal(event)
+
+    key_a = build_effective_key("role", principal_a, "shared-key")
+    key_b = build_effective_key("role", principal_b, "shared-key")
+    assert key_a != key_b
+    assert key_a.startswith("role#user-a#")
+    assert key_b.startswith("role#user-b#")

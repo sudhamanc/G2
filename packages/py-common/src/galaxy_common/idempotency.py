@@ -8,12 +8,15 @@ original result and side effects execute at most once per key.
 
 **Principal scoping (TM-01).** The stamped effective key is
 ``{handler}#{principal}#{hash(resolved_key)}`` — *not* the raw caller-supplied
-value. The principal is read from the **verified** API Gateway authorizer JWT
-claims (``sub`` / ``client_id``), never a caller-writable header, so caller B
-presenting the same ``Idempotency-Key`` value as caller A gets an independent
-record (no cross-tenant replay). Until ``add-identity-access`` (change 3) lands
-there is no deployed authorizer, so the principal is the literal ``"anonymous"``;
-in that window ``Idempotency-Key`` values MUST be unguessable per-caller UUIDs.
+value. The principal is the **verified** caller: ``galaxy_common.auth``
+stores the authenticated principal in a contextvar inside ``tmf_handler``
+(handler-side JWT authentication, add-identity-access), and
+:func:`resolve_principal` reads it first — the ``sub`` for users, the
+``client_id`` (which equals ``sub``) for M2M clients. It never reads a
+caller-writable header, so caller B presenting the same ``Idempotency-Key``
+value as caller A gets an independent record (no cross-tenant replay). For a
+future gateway-authorizer API the principal falls back to the verified
+authorizer JWT claims, then ``"anonymous"``.
 
 **Secret guard (TM-04).** ``assert_no_secrets`` runs on the serialized response
 body **inside** the decorated function, before Powertools persists it. A
@@ -51,6 +54,7 @@ from aws_lambda_powertools.utilities.idempotency.persistence.datarecord import (
     STATUS_CONSTANTS,
 )
 
+from galaxy_common.auth import current_caller
 from galaxy_common.secrets import assert_no_secrets
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -134,14 +138,22 @@ def build_effective_key(handler: str, principal: str, resolved_key: str) -> str:
 
 
 def resolve_principal(event: dict[str, Any]) -> str:
-    """Resolve the authenticated principal from the **verified** authorizer claims.
+    """Resolve the authenticated principal (TM-01 binding).
 
-    Reads only the API Gateway v2 request context's JWT claims
-    (``requestContext.authorizer.jwt.claims``) — ``sub`` for user-pool tokens,
-    ``client_id`` for M2M client-credentials tokens. Never a caller-writable
-    header, so the ``"anonymous"`` fallback (pre-change-3 window, no deployed
-    authorizer) cannot be spoofed.
+    Reads the **verified-caller contextvar first**: when
+    :func:`galaxy_common.auth.current_caller` is set (``tmf_handler``
+    authenticated the request), the principal is that caller's ``subject`` —
+    the ``sub`` for users, the ``client_id`` (``sub == client_id``) for M2M
+    clients, used as-is. Otherwise it falls back to the API Gateway v2
+    request context's JWT claims (``requestContext.authorizer.jwt.claims`` —
+    ``sub`` / ``client_id``) for a future gateway-authorizer API, then
+    ``"anonymous"``. Never a caller-writable header, so the fallback cannot be
+    spoofed.
     """
+    caller = current_caller()
+    if caller is not None:
+        return caller.subject
+
     request_context = event.get("requestContext") or {}
     authorizer = request_context.get("authorizer") or {}
     jwt = authorizer.get("jwt") or {}
