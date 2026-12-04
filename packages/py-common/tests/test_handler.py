@@ -19,7 +19,7 @@ import pytest
 from moto import mock_aws
 
 from galaxy_common.db import OccExhaustedError
-from galaxy_common.handler import TmfResponse, tmf_handler
+from galaxy_common.handler import TmfResponse, parse_request, tmf_handler
 from galaxy_common.idempotency import IdempotencySpec
 from galaxy_common.testing import make_api_event, parse_log_lines
 
@@ -49,6 +49,37 @@ def moto_table(monkeypatch: pytest.MonkeyPatch) -> Any:
             BillingMode="PAY_PER_REQUEST",
         )
         yield TABLE
+
+
+# --------------------------------------------------------------------------
+# parse_request — query parsing (build-1: blank values are kept)
+# --------------------------------------------------------------------------
+
+
+def test_parse_request_keeps_blank_query_values() -> None:
+    """A present-but-empty query parameter (``?status=``) is kept as "" so
+    handlers can validate it (an empty enum value is a schema violation),
+    rather than being dropped and mistaken for an absent parameter
+    (build-1 / D-2)."""
+    event = make_api_event(method="GET", path="/user", query_string="status=&limit=2")
+    request = parse_request(event)
+    assert request.query["status"] == ""  # blank kept, not dropped
+    assert request.query["limit"] == "2"
+
+
+def test_parse_request_absent_param_is_not_present() -> None:
+    """An absent parameter is not in the query dict (``.get`` returns None)."""
+    event = make_api_event(method="GET", path="/user", query_string="limit=2")
+    request = parse_request(event)
+    assert "status" not in request.query
+    assert request.query.get("status") is None
+
+
+def test_parse_request_repeated_params_collapse_to_first() -> None:
+    """Repeated query parameters collapse to the first value (review-code-8)."""
+    event = make_api_event(method="GET", path="/x", query_string="a=1&a=2")
+    request = parse_request(event)
+    assert request.query["a"] == "1"
 
 
 # --------------------------------------------------------------------------

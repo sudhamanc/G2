@@ -107,9 +107,16 @@ def parse_request(event: dict[str, Any]) -> TmfRequest:
         except (ValueError, UnicodeDecodeError) as exc:
             raise _ParseError("body is not valid base64") from exc
 
+    # keep_blank_values=True so a present-but-empty parameter (``?status=``)
+    # is kept as "" rather than dropped — handlers validate enum / date-time
+    # params and must see an empty value (a schema violation) instead of
+    # mistaking it for an absent parameter (build-1 / D-2). Repeated query
+    # parameters still collapse to the first value (review-code-8).
     query = {
         key: values[0]
-        for key, values in parse_qs(event.get("rawQueryString") or "").items()
+        for key, values in parse_qs(
+            event.get("rawQueryString") or "", keep_blank_values=True
+        ).items()
     }
 
     json_body: dict[str, Any] | None = None

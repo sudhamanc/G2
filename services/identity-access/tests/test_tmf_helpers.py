@@ -1,9 +1,13 @@
-"""Unit tests for the TMF630 helpers — defects D-1 and D-2.
+"""Unit tests for the TMF630 helpers — defects D-1, D-2 and build-1.
 
 D-1: a ``fields=`` selection must still return every **required** property of
 the resource schema (TMF630), so it can never produce a schema-violating body.
 D-2: ``parse_paging`` rejects schema-violating paging parameters (``offset<0``,
 ``limit<1``, ``limit>1000``) with a TMF 400 — no silent clamping.
+build-1: enum query params (``status``, ``outcome``) and date-time query params
+(``createdFrom``/``createdTo``) are validated — an invalid, empty or malformed
+value is rejected with a TMF 400 (``parse_request`` keeps blank values so an
+empty enum reaches this validation).
 """
 
 from __future__ import annotations
@@ -19,10 +23,13 @@ from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from principals import ADMIN
 
+from identity_access.audit_entries import list_audit_entry
 from identity_access.tmf_helpers import (
     apply_fields,
     apply_fields_one,
     parse_paging,
+    validate_datetime_param,
+    validate_enum_param,
 )
 from identity_access.user_roles import list_user_role
 from identity_access.users import list_user
@@ -227,3 +234,116 @@ def test_parse_paging_rejects_non_integer() -> None:
     with pytest.raises(TmfApiError) as exc_info:
         parse_paging(_request("offset=abc"))
     assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+# ---------------------------------------------------------------------------
+# build-1 — enum + date-time query params are validated (reject → 400)
+# ---------------------------------------------------------------------------
+
+
+def test_validate_enum_param_accepts_allowed_and_absent() -> None:
+    validate_enum_param({"status": "active"}, "status", ("active", "disabled"))
+    validate_enum_param({}, "status", ("active", "disabled"))  # absent → ok
+
+
+def test_validate_enum_param_rejects_invalid_and_empty() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        validate_enum_param({"status": "bogus"}, "status", ("active", "disabled"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+    # An empty value (status=) is present-but-invalid → 400.
+    with pytest.raises(TmfApiError) as exc_info:
+        validate_enum_param({"status": ""}, "status", ("active", "disabled"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_validate_datetime_param_accepts_valid_and_absent() -> None:
+    validate_datetime_param({"createdFrom": "2026-12-04T10:00:00Z"}, "createdFrom")
+    validate_datetime_param({}, "createdFrom")  # absent → ok
+
+
+def test_validate_datetime_param_rejects_malformed_and_empty() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        validate_datetime_param({"createdFrom": "2024-01-01T12:99:00Z"}, "createdFrom")
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+    with pytest.raises(TmfApiError) as exc_info:
+        validate_datetime_param({"createdFrom": ""}, "createdFrom")
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_list_user_rejects_empty_status_400(dsql: FakeDSQL, vp: Any) -> None:
+    """build-1 repro: GET /user?status= (empty enum) → 400, not 200."""
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        list_user(_req("GET", "/user", query="status="))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_list_user_rejects_invalid_status_400(dsql: FakeDSQL, vp: Any) -> None:
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        list_user(_req("GET", "/user", query="status=bogus"))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_list_user_accepts_valid_status_200(dsql: FakeDSQL, vp: Any) -> None:
+    dsql.seed(
+        "identity_user",
+        [
+            {
+                "id": uuid.uuid4(),
+                "user_id": "pm-sub",
+                "email": "pm@example.com",
+                "status": "active",
+                "created_at": "2026-12-04T10:00:00+00:00",
+                "updated_at": "2026-12-04T10:00:00+00:00",
+            }
+        ],
+    )
+    with use_caller(ADMIN):
+        resp = list_user(_req("GET", "/user", query="status=active"))
+    assert resp.status == 200
+    assert [item["id"] for item in resp.body] == ["pm-sub"]
+
+
+def test_list_audit_entry_rejects_empty_outcome_400(dsql: FakeDSQL, vp: Any) -> None:
+    """build-1 repro: GET /auditEntry?outcome= (empty enum) → 400."""
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        list_audit_entry(_req("GET", "/auditEntry", query="outcome="))
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_list_audit_entry_rejects_malformed_created_from_400(
+    dsql: FakeDSQL, vp: Any
+) -> None:
+    """build-1 repro: GET /auditEntry?createdFrom=2024-01-01T12:99:00Z → 400."""
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        list_audit_entry(
+            _req("GET", "/auditEntry", query="createdFrom=2024-01-01T12:99:00Z")
+        )
+    assert exc_info.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_list_audit_entry_accepts_valid_filters_200(dsql: FakeDSQL, vp: Any) -> None:
+    dsql.seed(
+        "identity_audit_entry",
+        [
+            {
+                "id": uuid.uuid4(),
+                "actor": "admin-sub",
+                "actor_kind": "user",
+                "action": "role.create",
+                "target": "t",
+                "outcome": "success",
+                "correlation_id": "c",
+                "created_at": "2026-12-04T10:00:00+00:00",
+            }
+        ],
+    )
+    with use_caller(ADMIN):
+        resp = list_audit_entry(
+            _req(
+                "GET",
+                "/auditEntry",
+                query="outcome=success&createdFrom=2026-12-04T00:00:00Z",
+            )
+        )
+    assert resp.status == 200
+    assert len(resp.body) == 1

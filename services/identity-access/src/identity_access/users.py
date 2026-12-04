@@ -40,6 +40,7 @@ from identity_access.tmf_helpers import (
     path_id,
     require_idempotency_key,
     resource,
+    validate_enum_param,
 )
 
 __all__ = ["handler", "user_business"]
@@ -102,6 +103,9 @@ def _email_from_cognito_response(response: dict[str, Any]) -> str | None:
 def list_user(request: TmfRequest) -> TmfResponse:
     _authorize()
     offset, limit = parse_paging(request)
+    # The contract declares `status` as an enum (active/disabled); an invalid
+    # or empty value is a schema violation → 400 (build-1 / D-2).
+    validate_enum_param(request.query, "status", ("active", "disabled"))
     status_filter = request.query.get("status")
 
     def work(conn: Any) -> list[tuple[Any, ...]]:

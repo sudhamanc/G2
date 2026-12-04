@@ -8,6 +8,7 @@ Shared by every identity-access handler so the conventions (``id``/``href``/
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from galaxy_common.handler import TmfRequest
@@ -24,6 +25,8 @@ __all__ = [
     "require_idempotency_key",
     "resource",
     "uuid_or_404",
+    "validate_datetime_param",
+    "validate_enum_param",
 ]
 
 #: Identity fields always present under ``fields=`` selection.
@@ -133,6 +136,36 @@ def require_idempotency_key(request: TmfRequest) -> None:
         "idempotency-key"
     ):
         raise TmfApiError(TmfErrorKind.VALIDATION, reason="MissingIdempotencyKey")
+
+
+def validate_enum_param(
+    query: dict[str, str], name: str, allowed: tuple[str, ...]
+) -> None:
+    """Reject a present enum query parameter whose value is not allowed (400).
+
+    The contract declares ``name`` as an ``enum``; a value outside ``allowed``
+    — **including an empty value** (``?status=``, kept by ``parse_request``'s
+    ``keep_blank_values``) — is a schema violation and is rejected with a TMF
+    400 (defect build-1 / D-2). An **absent** parameter is not validated (it
+    means "no filter").
+    """
+    if name in query and query[name] not in allowed:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+
+
+def validate_datetime_param(query: dict[str, str], name: str) -> None:
+    """Reject a present date-time query parameter that is not ISO 8601 (400).
+
+    The contract declares ``name`` as ``format: date-time``; a malformed value
+    (``2024-01-01T12:99:00Z``) or an empty value (``?createdFrom=``) is a
+    schema violation and is rejected with a TMF 400 (defect build-1 / D-2). An
+    **absent** parameter is not validated.
+    """
+    if name in query:
+        try:
+            datetime.fromisoformat(query[name])
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
 
 
 def apply_fields(

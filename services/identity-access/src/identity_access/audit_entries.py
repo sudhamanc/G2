@@ -40,6 +40,8 @@ from identity_access.tmf_helpers import (
     path_id,
     resource,
     uuid_or_404,
+    validate_datetime_param,
+    validate_enum_param,
 )
 
 __all__ = ["audit_entry_business", "handler"]
@@ -101,6 +103,12 @@ def _authorize() -> None:
 def list_audit_entry(request: TmfRequest) -> TmfResponse:
     _authorize()
     offset, limit = parse_paging(request)
+    # Contract validation (build-1 / D-2): `outcome` is an enum and
+    # `createdFrom`/`createdTo` are date-time; an invalid, empty or malformed
+    # value is a schema violation → 400.
+    validate_enum_param(request.query, "outcome", ("success", "denied", "failed"))
+    validate_datetime_param(request.query, "createdFrom")
+    validate_datetime_param(request.query, "createdTo")
     actor = request.query.get("actor")
     action = request.query.get("action")
     outcome = request.query.get("outcome")
