@@ -302,3 +302,6 @@ Human completed `aws login --profile aws-toolkit`; sts get-caller-identity retur
 
 ## 69. deploy · devops-engineer · dispatched · 2026-12-05T14:25Z
 Group 9 dispatched. Awaiting deploy report.
+
+## 70. deploy · devops-engineer · ERROR→resumed · 2026-12-05T15:10Z
+The deploy run hit the output limit and stopped after committing dd2070b (ICA-12: GALAXY_DSQL_USER switched to admin + DbConnectAdmin — a fresh DSQL cluster only has the predefined admin role; correct fix, kept). Ground state verified by factory: Galaxy-dev-Foundation CREATE_COMPLETE; Galaxy-dev-Identity ROLLBACK_COMPLETE from two Cedar defects — VP policy names require a `name/` prefix, and the action reference `GalaxyIdentity::Action::readDemoCollection` is rejected as an invalid entity uid in the policy definition. Session resumed with the diagnosis: fix both in identity-stack.ts, re-deploy, run 9.3, write deploy-report.md.
