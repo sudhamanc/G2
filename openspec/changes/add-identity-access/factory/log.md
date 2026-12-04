@@ -290,3 +290,9 @@ Final confirmation (commit cef249b): full surface green against c3c223d with all
 
 ## 66. docs · tech-writer · dispatched · 2026-12-05T13:25Z
 Group 8 dispatched: component README, demo notes, runbook gaps, group-8 checkboxes. Awaiting report; deploy (group 9) follows.
+
+## 67. docs · tech-writer · PASS · 2026-12-05T13:50Z
+Group 8 complete (commit 0dc019e): services/identity-access/README.md rewritten (resources, auth model, migration/seed ordering, config, verified commands); packages/py-common/README.md updated (auth/policy surface, required-by-default tmf_handler contract, test command fixed, 147 verified); deploy-dev.md extended (Foundation teardown order, demo-state reset); docs/demo/add-identity-access.md written (live dry-run deferred to 9.3); CHANGELOG entry added; 8.1–8.3 ticked. All claims verified against code/design/test-report.
+- Artifacts: services/identity-access/README.md, packages/py-common/README.md, docs/runbooks/deploy-dev.md, docs/demo/add-identity-access.md, CHANGELOG.md, tasks.md
+- Issues: none
+- Decision: BLOCKED on deploy: the AWS session is expired (aws sts get-caller-identity → "session has expired"). Per AGENTS.md §7 the human must run `aws login --profile aws-toolkit`. Asking the user; group 9 dispatches once credentials are back.
