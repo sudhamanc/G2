@@ -532,7 +532,9 @@ All in the `Galaxy-dev-Identity` stack, us-east-2, built on the restructured `aw
 
 ### Data model (HLD question 6)
 
-DSQL DSQL rules applied throughout: uuid PKs (`gen_random_uuid()`), `text`+`CHECK` for enums (no `CREATE TYPE`), typed columns for every filter/sort field, `CREATE INDEX ASYNC`, one DDL statement per migration file, parameterized SQL only. Tables are prefixed `identity_` (the py-common ownership convention; this reconciles the HLD's shorthand `customer_assignment`/`audit_entry` names with the required component prefix). Migrations live in `services/identity-access/migrations/NNNN_<name>.sql`, applied by `galaxy_common.db.migrate` at deploy (the first real use) and in local test setup.
+DSQL rules applied throughout: uuid PKs (`gen_random_uuid()`), `text`+`CHECK` for enums (no `CREATE TYPE`), typed columns for every filter/sort field, `CREATE INDEX ASYNC`, **one DDL statement per migration file** (DSQL rule 9 — one DDL per transaction, so a file that both creates a table and creates an index would violate it), parameterized SQL only. Tables are prefixed `identity_` (the py-common ownership convention; this reconciles the HLD's shorthand `customer_assignment`/`audit_entry` names with the required component prefix). Migrations live in `services/identity-access/migrations/NNNN_<name>.sql`, applied by `galaxy_common.db.migrate` at deploy (the first real use) and in local test setup.
+
+**Shipped layout (12 files):** seven table files `0001`–`0007` (one `CREATE TABLE` each) and five async-index files `0008`–`0012` (one `CREATE INDEX ASYNC` each). The indexes are separate files — not inline in the table files — because each `CREATE INDEX ASYNC` is its own DDL statement/transaction; `galaxy_common.db.migrate` waits for each async index job before recording the version.
 
 ```sql
 -- 0001_identity_role.sql
@@ -553,7 +555,6 @@ CREATE TABLE identity_user_role (
   assigned_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_identity_user_role UNIQUE (user_id, role_id)
 );
-CREATE INDEX ASYNC idx_identity_user_role_role ON identity_user_role (role_id);
 
 -- 0003_identity_user.sql  (directory status mirror)
 CREATE TABLE identity_user (
@@ -573,7 +574,6 @@ CREATE TABLE identity_customer_assignment (
   assigned_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_identity_assignment UNIQUE (user_id, customer_key)
 );
-CREATE INDEX ASYNC idx_identity_assignment_user ON identity_customer_assignment (user_id);
 
 -- 0005_identity_audit_entry.sql  (append-only)
 CREATE TABLE identity_audit_entry (
@@ -586,8 +586,6 @@ CREATE TABLE identity_audit_entry (
   correlation_id text NOT NULL,
   created_at     timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ASYNC idx_identity_audit_created ON identity_audit_entry (created_at DESC);
-CREATE INDEX ASYNC idx_identity_audit_actor ON identity_audit_entry (actor);
 
 -- 0006_identity_demo_customer.sql
 CREATE TABLE identity_demo_customer (
@@ -604,6 +602,20 @@ CREATE TABLE identity_demo_customer_record (
   payload      jsonb,                      -- opaque synthetic data (not filtered on)
   created_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- 0008_idx_identity_user_role_role.sql
+CREATE INDEX ASYNC idx_identity_user_role_role ON identity_user_role (role_id);
+
+-- 0009_idx_identity_assignment_user.sql
+CREATE INDEX ASYNC idx_identity_assignment_user ON identity_customer_assignment (user_id);
+
+-- 0010_idx_identity_audit_created.sql
+CREATE INDEX ASYNC idx_identity_audit_created ON identity_audit_entry (created_at DESC);
+
+-- 0011_idx_identity_audit_actor.sql
+CREATE INDEX ASYNC idx_identity_audit_actor ON identity_audit_entry (actor);
+
+-- 0012_idx_identity_demo_record_customer.sql
 CREATE INDEX ASYNC idx_identity_demo_record_customer ON identity_demo_customer_record (customer_key);
 ```
 
