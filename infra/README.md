@@ -88,6 +88,32 @@ entries, all in `bin/galaxy.ts`:
 | `AwsSolutions-IAM4` | CDK's generated Lambda execution role uses the AWS-managed `AWSLambdaBasicExecutionRole` policy (CloudWatch Logs write only), the standard minimal Lambda role; a custom inline-policy role is out of scope for the baseline. |
 | `AwsSolutions-L1` | Galaxy standardizes on Python 3.13 (AGENTS.md §5); the rule compares against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy does not target. |
 
+## DSQL cluster creation path (verified — task 1.5 of `add-identity-access`)
+
+The Foundation stack's Aurora DSQL cluster is a plain L1 `CfnCluster` from
+`aws-cdk-lib/aws-dsql` (stable in the pinned aws-cdk-lib 2.278.0). Verified at
+synth level by `test/dsql-synth.test.ts`: `AWS::DSQL::Cluster` synths, passes
+cdk-nag `AwsSolutionsChecks` with **zero findings** (no suppression needed),
+and passes both synth-time guard aspects. CloudFormation creates the cluster
+and waits for it to reach `ACTIVE`; the cluster `Endpoint` (`Fn::GetAtt
+Endpoint`) becomes `GALAXY_DSQL_HOST` on every data-accessing Lambda.
+**No CLI bootstrap is needed.**
+
+**Contingency (documented, not planned):** if CFN cluster creation ever proves
+unreliable at deploy time, the fallback is a one-time AWS CLI bootstrap that
+creates the cluster outside CloudFormation, followed by a CDK import:
+
+```bash
+# one-time, human-approved (mutating aws command):
+aws dsql create-cluster --profile aws-toolkit --region us-east-2 \
+  --deletion-protection-enabled=false --tags Key=project,Value=galaxy Key=env,Value=dev
+# then in CDK, replace the CfnCluster with an L1 import of the existing cluster
+# (CfnCluster.fromClusterName-style) and drop the create path.
+```
+
+The Foundation stack's `GalaxyDsqlCluster` construct is the single place to
+swap; nothing else references the cluster's creation path.
+
 ## Bundling
 
 `GalaxyPythonFunction` bundles the service with **uv local bundling**
