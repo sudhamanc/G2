@@ -40,6 +40,7 @@ from galaxy_common.observability import (
     stamp_async_invocation,
     use_correlation,
 )
+from galaxy_common.secrets import RedactionFilter, SecretLeakError, assert_no_secrets
 from galaxy_common.tmf import (
     TmfApiError,
     TmfError,
@@ -54,10 +55,13 @@ __all__ = [
     "DsqlConnectionProvider",
     "Executor",
     "OccExhaustedError",
+    "RedactionFilter",
+    "SecretLeakError",
     "TmfApiError",
     "TmfError",
     "TmfErrorKind",
     "TmfResource",
+    "assert_no_secrets",
     "get_correlation",
     "invoke_async",
     "is_retryable",

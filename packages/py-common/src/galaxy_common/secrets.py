@@ -1,1 +1,159 @@
-"""Placeholder — implemented by its task group."""
+"""Secret hygiene: redaction filter and fail-closed payload guard.
+
+Layering (design: secrets, HLD decision 6):
+
+- the handler factory never logs raw events/headers (only method/path);
+- :class:`RedactionFilter` masks known sensitive keys on every log record;
+- the error model has no field that carries exception text;
+- :func:`assert_no_secrets` **rejects** (raises) payloads matching secret
+  patterns rather than publishing them.
+
+The library never reads or stores secret values — only Secrets Manager ARNs
+are referenced (AGENTS.md §8.5).
+
+**Accepted limitation (HLD Risks, TM-03):** pattern-based redaction is not
+exhaustive. The pattern set is deliberately broad and fail-closed — a false
+positive blocks the write (the safe direction) rather than leaking. The
+stronger guarantee (secrets never enter code paths that log) is enforced by
+the §8.5 rules and the security review.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+__all__ = [
+    "REDACTED",
+    "SECRET_VALUE_PATTERNS",
+    "SENSITIVE_KEY_RE",
+    "RedactionFilter",
+    "SecretLeakError",
+    "assert_no_secrets",
+]
+
+#: Replacement written in place of a masked secret value.
+REDACTED = "***REDACTED***"
+
+#: Keys whose values are sensitive (headers, token/secret/key/password fields).
+SENSITIVE_KEY_RE = re.compile(
+    r"(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[-_]?key|"
+    r"token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|password|"
+    r"private[-_]?key|credential)",
+    re.IGNORECASE,
+)
+
+# Masks `key=value` / `"key": "value"` shapes inside a message string where the
+# key is sensitive. Group 1 is the key+separator (kept), group 2 the value (masked).
+_SENSITIVE_MSG_RE = re.compile(
+    r"((?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[-_]?key|"
+    r"token|access[-_]?token|refresh[-_]?token|secret|client[-_]?secret|password|"
+    r'private[-_]?key|credential)["\']?\s*[:=]\s*["\']?)'
+    r"([^\s\"',;}]+)",
+    re.IGNORECASE,
+)
+
+#: Secret value shapes the payload guard rejects (fail-closed).
+SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # AWS access key id (e.g. AKIA…).
+    re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}"),
+    # TM-03: AWS secret access key — a 40-char base64-alphabet token as a
+    # standalone word. Deliberately broad: the guard is fail-closed, so a false
+    # positive blocks the write (safe direction) rather than leaking. The
+    # accepted-limitation note above stays: pattern detection is not exhaustive.
+    re.compile(r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"),
+    # Bearer tokens.
+    re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]{16,}={0,2}"),
+    # password/secret/token/api_key = value shapes.
+    re.compile(
+        r'"?(?:password|secret|token|api[_-]?key)"?\s*[:=]\s*"?[^\s",}]{6,}',
+        re.IGNORECASE,
+    ),
+)
+
+
+class SecretLeakError(Exception):
+    """Raised when a payload that looks like it carries a secret is rejected.
+
+    The message never includes the offending value — only that a secret-shaped
+    value was detected (fail-closed, no echo).
+    """
+
+    def __init__(self, context: str) -> None:
+        self.context = context
+        super().__init__(
+            f"secret-shaped value detected in {context}; refusing to store or publish "
+            "the payload (fail-closed)"
+        )
+
+
+class RedactionFilter(logging.Filter):
+    """Masks sensitive values on every log record. Never raises.
+
+    Masks (a) record attributes whose key matches :data:`SENSITIVE_KEY_RE` and
+    (b) sensitive ``key=value`` / ``"key": "value"`` shapes inside
+    ``record.msg``. Attached to the Powertools logger handler by
+    ``setup_observability()``.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            self._mask_attributes(record)
+            self._mask_message(record)
+        except Exception:  # noqa: S110, BLE001 - a logging filter must never
+            pass  # break logging; masking is best-effort (design: secrets).
+        return True
+
+    @staticmethod
+    def _mask_attributes(record: logging.LogRecord) -> None:
+        for key, value in list(record.__dict__.items()):
+            if isinstance(value, str) and SENSITIVE_KEY_RE.search(key):
+                record.__dict__[key] = REDACTED
+
+    @staticmethod
+    def _mask_message(record: logging.LogRecord) -> None:
+        # Masking the format string while %-args are present would desync the
+        # placeholders and break formatting, so the message is only rewritten
+        # when there are no args. Secrets must never be passed as log args in
+        # the first place (factory rule: log method/path only); structured
+        # extras are masked unconditionally by _mask_attributes.
+        if record.args:
+            return
+        if not isinstance(record.msg, str):
+            return
+        # (b) sensitive key=value / "key": "value" shapes.
+        masked = _SENSITIVE_MSG_RE.sub(lambda m: m.group(1) + REDACTED, record.msg)
+        # Also mask bare secret-shaped tokens (e.g. a 40-char AWS secret access
+        # key not written as key=value) — fail-closed, safe direction.
+        for pattern in SECRET_VALUE_PATTERNS:
+            masked = pattern.sub(REDACTED, masked)
+        record.msg = masked
+
+
+def _iter_strings(value: Any) -> Any:
+    """Yield every string nested in a payload (dict keys, dict values, list items)."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str):
+                yield key
+            yield from _iter_strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _iter_strings(item)
+
+
+def assert_no_secrets(payload: dict[str, Any], *, context: str = "payload") -> None:
+    """Raise :class:`SecretLeakError` if any string in the payload looks secret.
+
+    Called by ``OutboxWriter.write`` **before** any row is written and by the
+    idempotency store **before** the response body is persisted — a payload
+    that looks like it carries a secret is never published, never stored
+    (fail-closed; threat model T-6). ``context`` names the surface in the error.
+    """
+    for text in _iter_strings(payload):
+        for pattern in SECRET_VALUE_PATTERNS:
+            if pattern.search(text):
+                raise SecretLeakError(context)

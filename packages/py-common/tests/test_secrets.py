@@ -1,0 +1,151 @@
+"""Unit tests for galaxy_common.secrets (task 6.1).
+
+Fixtures include an AWS access-key **id** and a 40-char base64 **secret access
+key** (TM-03). The false-positive trade-off of the broad 40-char pattern is
+asserted explicitly (documented, not silent).
+"""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from galaxy_common.secrets import (
+    REDACTED,
+    SECRET_VALUE_PATTERNS,
+    RedactionFilter,
+    SecretLeakError,
+    assert_no_secrets,
+)
+
+# AWS access-key id (20 chars: AKIA + 16 uppercase alnum) — matches the id pattern.
+ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
+# AWS secret access key — exactly 40 chars of the base64 alphabet (TM-03).
+SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+# A bearer credential — matches the Bearer pattern (prefix included).
+BEARER_VALUE = "Bearer eyJhbGciOiJIUzI1NiJ9.somepayloadsig"
+
+# Every fixture matches at least one SECRET_VALUE_PATTERNS entry, so the
+# payload guard rejects each of them.
+CREDENTIALS = [ACCESS_KEY_ID, SECRET_ACCESS_KEY, BEARER_VALUE]
+
+
+def _captured_logger() -> tuple[logging.Logger, list[logging.LogRecord]]:
+    """A logger whose handler records every emitted LogRecord (redaction on)."""
+    logger = logging.getLogger("galaxy-secrets-test")
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    records: list[logging.LogRecord] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _Capture()
+    handler.addFilter(RedactionFilter())
+    logger.addHandler(handler)
+    return logger, records
+
+
+def _render(record: logging.LogRecord) -> str:
+    parts = [str(record.msg), " ".join(str(a) for a in (record.args or ()))]
+    for attribute, value in record.__dict__.items():
+        if attribute not in {"msg", "args"}:
+            parts.append(f"{attribute}={value}")
+    return " ".join(parts)
+
+
+# --------------------------------------------------------------------------
+# credential absent everywhere
+# --------------------------------------------------------------------------
+
+
+def test_credential_absent_everywhere() -> None:
+    """No credential appears in captured log records, error bodies or events."""
+    # (1) Logs: credentials carried as sensitive-keyed extras (the realistic
+    # leak vector — an auth credential arrives as a sensitive header/field) are
+    # masked; the raw values never reach a record.
+    logger, records = _captured_logger()
+    for credential in CREDENTIALS:
+        logger.info("processing request", extra={"authorization": credential})
+    assert records
+    for record in records:
+        rendered = _render(record)
+        for credential in CREDENTIALS:
+            assert credential not in rendered
+
+    # (2) Error bodies: the TMF error model carries no exception/credential text.
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
+
+    _, body = tmf_error_response(TmfApiError(TmfErrorKind.VALIDATION, message=None))
+    body_text = str(body)
+    for credential in CREDENTIALS:
+        assert credential not in body_text
+
+    # (3) Event payloads: a payload carrying a credential is rejected (never
+    # published), so it can never appear in an event.
+    for credential in CREDENTIALS:
+        with pytest.raises(SecretLeakError):
+            assert_no_secrets({"data": {"value": credential}})
+
+
+# --------------------------------------------------------------------------
+# TM-03: 40-char base64 secret access key, both directions
+# --------------------------------------------------------------------------
+
+
+def test_secret_access_key_pattern() -> None:
+    """A realistic 40-char secret raises in a payload and is masked in a log."""
+    assert len(SECRET_ACCESS_KEY) == 40
+
+    # Direction 1: in an event payload -> SecretLeakError (fail-closed).
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"event": {"credential": SECRET_ACCESS_KEY}})
+
+    # The pattern set explicitly covers it.
+    assert any(p.search(SECRET_ACCESS_KEY) for p in SECRET_VALUE_PATTERNS)
+
+    # Direction 2: in a log record -> masked, raw value never emitted.
+    logger, records = _captured_logger()
+    logger.info("downstream credential", extra={"client_secret": SECRET_ACCESS_KEY})
+    assert records
+    for record in records:
+        assert SECRET_ACCESS_KEY not in _render(record)
+    # The masked placeholder is present (documented, not silent).
+    assert any(REDACTED in _render(r) for r in records)
+
+
+def test_false_positive_tradeoff_is_documented_not_silent() -> None:
+    """The broad 40-char pattern blocks legitimate 40-char tokens too.
+
+    This is the accepted fail-closed trade-off (HLD Risks / TM-03): a false
+    positive blocks the write rather than leaking. Asserted here so the
+    behaviour is explicit, not accidental.
+    """
+    # A non-secret but 40-char base64-alphabet token is also rejected.
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"value": "a" * 40})
+    # Shorter tokens are not caught by the 40-char pattern.
+    assert_no_secrets({"value": "a" * 39})
+
+
+def test_access_key_id_pattern() -> None:
+    """AWS access-key ids are caught in payloads."""
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"aws": {"access_key_id": ACCESS_KEY_ID}})
+
+
+def test_assert_no_secrets_passes_clean_payload() -> None:
+    """A payload with no secret-shaped strings passes."""
+    assert_no_secrets(
+        {"eventId": "123e4567-e89b-12d3-a456-426614174000", "state": "accepted", "n": 1}
+    )
+
+
+def test_redaction_filter_never_raises() -> None:
+    """The filter returns True and never raises, even on odd records."""
+    filt = RedactionFilter()
+    record = logging.LogRecord("x", logging.INFO, "p", 1, "msg", None, None)
+    record.custom_field = "value"
+    assert filt.filter(record) is True
