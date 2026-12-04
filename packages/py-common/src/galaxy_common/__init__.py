@@ -31,6 +31,15 @@ from galaxy_common.db import (
     migrate,
     transaction,
 )
+from galaxy_common.events import (
+    OUTBOX_DDL,
+    EventSpec,
+    OutboxRow,
+    OutboxWriter,
+    Publisher,
+    build_envelope,
+    tmf_event_payload,
+)
 from galaxy_common.observability import (
     CORRELATION_HEADER,
     get_correlation,
@@ -51,10 +60,15 @@ from galaxy_common.tmf import (
 
 __all__ = [
     "CORRELATION_HEADER",
+    "OUTBOX_DDL",
     "DbConfig",
     "DsqlConnectionProvider",
+    "EventSpec",
     "Executor",
     "OccExhaustedError",
+    "OutboxRow",
+    "OutboxWriter",
+    "Publisher",
     "RedactionFilter",
     "SecretLeakError",
     "TmfApiError",
@@ -62,6 +76,7 @@ __all__ = [
     "TmfErrorKind",
     "TmfResource",
     "assert_no_secrets",
+    "build_envelope",
     "get_correlation",
     "invoke_async",
     "is_retryable",
@@ -70,6 +85,7 @@ __all__ = [
     "restore_correlation",
     "stamp_async_invocation",
     "tmf_error_response",
+    "tmf_event_payload",
     "transaction",
     "use_correlation",
 ]
