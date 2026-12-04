@@ -43,7 +43,9 @@ def _connect() -> Any:
     return connect(
         host=os.environ["GALAXY_DSQL_HOST"],
         region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
-        user=os.environ.get("GALAXY_DSQL_USER", "galaxy"),
+        # ICA-12: the Identity stack sets GALAXY_DSQL_USER=admin (fresh DSQL
+        # clusters only have the `admin` role); this fallback matches.
+        user=os.environ.get("GALAXY_DSQL_USER", "admin"),
     )
 
 

@@ -24,7 +24,7 @@ import type { Construct } from 'constructs';
 export interface IdentityStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
   readonly dsqlClusterEndpoint: string;
-  /** DSQL cluster ARN (Foundation) — for the `dsql:DbConnect` IAM grants. */
+  /** DSQL cluster ARN (Foundation) — for the `dsql:DbConnect`/`DbConnectAdmin` IAM grants. */
   readonly dsqlClusterArn: string;
   /** Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME`. */
   readonly idempotencyTableName: string;
@@ -243,11 +243,18 @@ export class IdentityStack extends cdk.Stack {
       environment: {
         GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
         GALAXY_DSQL_REGION: region,
-        GALAXY_DSQL_USER: 'galaxy',
+        // ICA-12 (deploy preflight): a fresh DSQL cluster only has the `admin`
+        // database role; a custom `galaxy` role would need a CREATE ROLE +
+        // `AWS IAM GRANT` bootstrap that no stack performs. Switched to `admin`
+        // (granted `dsql:DbConnectAdmin` below) so the data path works on first
+        // deploy. Full rationale in factory/deploy-report.md.
+        GALAXY_DSQL_USER: 'admin',
       },
       policyStatements: [
         new iam.PolicyStatement({
-          actions: ['dsql:DbConnect'],
+          // ICA-12: `admin` role requires DbConnectAdmin; DbConnect kept as the
+          // baseline connect grant (both scoped to this cluster).
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
           resources: [props.dsqlClusterArn],
         }),
       ],
@@ -278,7 +285,9 @@ export class IdentityStack extends cdk.Stack {
       environment: {
         GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
         GALAXY_DSQL_REGION: region,
-        GALAXY_DSQL_USER: 'galaxy',
+        // ICA-12: connects as the `admin` DSQL role (full rationale at
+        // MigrationFunction above).
+        GALAXY_DSQL_USER: 'admin',
       },
       policyStatements: [
         new iam.PolicyStatement({
@@ -312,7 +321,7 @@ export class IdentityStack extends cdk.Stack {
           resources: [`arn:aws:secretsmanager:${region}:${account}:secret:${SEED_SECRET_PATH}*`],
         }),
         new iam.PolicyStatement({
-          actions: ['dsql:DbConnect'],
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
           resources: [props.dsqlClusterArn],
         }),
       ],
@@ -359,7 +368,9 @@ export class IdentityStack extends cdk.Stack {
       environment: {
         GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
         GALAXY_DSQL_REGION: region,
-        GALAXY_DSQL_USER: 'galaxy',
+        // ICA-12: connects as the `admin` DSQL role (full rationale at
+        // MigrationFunction above).
+        GALAXY_DSQL_USER: 'admin',
         GALAXY_VP_POLICY_STORE_ID: policyStore.ref,
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}/.well-known/jwks.json`,
@@ -375,7 +386,7 @@ export class IdentityStack extends cdk.Stack {
           resources: [policyStore.attrArn],
         }),
         new iam.PolicyStatement({
-          actions: ['dsql:DbConnect'],
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
           resources: [props.dsqlClusterArn],
         }),
         new iam.PolicyStatement({

@@ -260,7 +260,7 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
           ?.Variables ?? {};
       expect(vars.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
       expect(vars.GALAXY_DSQL_REGION).toBe('us-east-2');
-      expect(vars.GALAXY_DSQL_USER).toBe('galaxy');
+      expect(vars.GALAXY_DSQL_USER).toBe('admin');
     }
     expect(found).toBe(true);
   });

@@ -49,7 +49,9 @@ class DsqlSeedStore:
     def __init__(self) -> None:
         self._host = os.environ["GALAXY_DSQL_HOST"]
         self._region = os.environ.get("GALAXY_DSQL_REGION", "us-east-2")
-        self._user = os.environ.get("GALAXY_DSQL_USER", "galaxy")
+        # ICA-12: the Identity stack sets GALAXY_DSQL_USER=admin (fresh DSQL
+        # clusters only have the `admin` role); this fallback matches.
+        self._user = os.environ.get("GALAXY_DSQL_USER", "admin")
         self._conn: Any = None
 
     def _connect(self) -> Any:
