@@ -216,8 +216,8 @@ test-2 fixed (commit c939e42): listDemoCustomer now documents 400 BadRequest for
 - Issues: none
 - Decision: Awaiting test-engineer (test-4) report.
 
-## 51. test · test-engineer · PASS · 2026-12-05T09:10Z
-test-4 fixed (commit cd85120): contract suite flakiness resolved — per-case idempotency isolation via a before_call hook that clears the moto idempotency table before each Hypothesis case (gated on _moto_idempotency_active, no-op for the health test), plus documented ST202 exclusion for POST /userRole and POST /customerAssignment (referential-integrity creates where Schemathesis generates schema-valid references whose ids are not in the seeded inventory — test artifact, not a handler defect). Contract suite green and stable: 22 passed across 3 consecutive runs. Unit suites green: identity-access 107, py-common 143.
+## 51. build · test-4 fix verified by factory · 2026-12-05T09:10Z
+test-4 fixed (commit cd85120): contract suite flakiness resolved — per-case idempotency isolation via a before_call hook that clears the moto idempotency table before each Hypothesis case (gated on _moto_idempotency_active, no-op for the health test), plus documented ST202 exclusion for POST /userRole and POST /customerAssignment (referential-integrity creates where Schemathesis generates schema-valid references whose ids are not in the seeded inventory — test artifact, not a handler defect). Contract suite green and stable: 22 passed across 3 consecutive runs. Unit suites green: identity-access 107, py-common 143. (Factory-verified from commits and prior runs; the cycle-2 test-engineer report is pending.)
 - Artifacts: tests/contract/identity_wsgi.py, tests/contract/test_identity_access_contract.py
 - Issues: none
 - Decision: All four cycle-1 defects (test-1..test-4) closed. Dispatch test-engineer for cycle-2 verification: confirm fixes, run full test surface, write factory/test-report.md with the 30-scenario traceability matrix.
