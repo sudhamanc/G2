@@ -1,0 +1,6 @@
+{
+  "app": "npx tsx bin/galaxy.ts",
+  "context": {
+    "env": "dev"
+  }
+}

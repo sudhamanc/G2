@@ -6,6 +6,12 @@
   "engines": {
     "node": ">=22.20.0"
   },
+  "workspaces": [
+    "infra",
+    "apps/*",
+    "packages/ui-kit",
+    "packages/api-clients"
+  ],
   "scripts": {
     "openspec": "openspec",
     "spec:list": "openspec list",
