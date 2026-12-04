@@ -1,0 +1,19 @@
+[project]
+name = "galaxy-identity-access"
+version = "0.1.0"
+description = "Identity and access component: Cognito-backed authentication, Verified Permissions authorization, TMF672-shaped admin APIs (add-identity-access)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/identity_access"]
+
+[tool.mypy]
+strict = true
