@@ -7,9 +7,15 @@
  * (["Galaxy-dev-Baseline"]["HealthEndpointUrl"]), then polls GET until the
  * contract is satisfied or the timeout elapses.
  *
- * Success = HTTP 200 AND body.status === "ok" AND non-empty body.version
- * (validates the contract in contracts/openapi/health.yaml, not just
- * reachability).
+ * Success = HTTP 200 AND body.status === "ok" AND body.version is the opaque
+ * build identifier (add-identity-access task 6.2): a 16-hex-char sha256
+ * truncation of `git describe`, or the literal `0.0.0-dev` fallback — and
+ * never a git SHA or `git describe` string (the TM-01 fingerprint finding the
+ * opaque version closes). The request is made **without any token**: the
+ * health probe must stay reachable unauthenticated (identity-access spec:
+ * "Every platform API requires a valid access token — health-probe scenario").
+ * This validates the contract in contracts/openapi/health.yaml, not just
+ * reachability.
  *
  * Exit codes:
  *   0 — endpoint healthy per the contract
@@ -37,6 +43,16 @@ const REQUEST_TIMEOUT_MS = 10_000;
 
 const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 5);
 const TIMEOUT_S = Number(process.env.SMOKE_TIMEOUT_S ?? 120);
+
+/**
+ * The opaque build identifier (add-identity-access task 6.2, closes the
+ * baseline TM-01 fingerprint finding): either the 16-hex-char sha256
+ * truncation of `git describe` (infra/lib/build-version.ts) or the literal
+ * `0.0.0-dev` fallback. A git SHA (40 hex chars) or a `git describe` string
+ * (e.g. `v1.0.0-5-g1a2b3c4`) is a fingerprint leak and fails the smoke test.
+ */
+const OPAQUE_VERSION_PATTERN = /^(?:[0-9a-f]{16}|0\.0\.0-dev)$/;
+const GIT_FINGERPRINT_PATTERN = /(?:\bg[0-9a-f]{7,}\b|\b[0-9a-f]{40}\b|^v\d+\.\d+\.\d+)/i;
 
 function usageError(message) {
   console.error(`smoke test: ${message}`);
@@ -149,12 +165,24 @@ while (Date.now() < deadline) {
         typeof body.version === 'string' &&
         body.version.length > 0
       ) {
-        console.log(
-          `smoke test passed: HTTP 200, status "ok", version "${body.version}"`,
-        );
-        process.exit(0);
+        // Task 6.2: the version must be the opaque build identifier, never a
+        // git SHA or `git describe` string (TM-01 fingerprint guard).
+        if (!OPAQUE_VERSION_PATTERN.test(body.version)) {
+          const leak = GIT_FINGERPRINT_PATTERN.test(body.version)
+            ? ' (looks like a git SHA / git describe — fingerprint leak)'
+            : '';
+          lastStatus =
+            `HTTP 200 but version "${body.version}" is not an opaque build ` +
+            `identifier (expected 16 hex chars or "0.0.0-dev")${leak}`;
+        } else {
+          console.log(
+            `smoke test passed: HTTP 200, status "ok", opaque version "${body.version}"`,
+          );
+          process.exit(0);
+        }
+      } else {
+        lastStatus = `HTTP 200 but body failed contract validation: ${JSON.stringify(body)?.slice(0, 200) ?? '<unparseable>'}`;
       }
-      lastStatus = `HTTP 200 but body failed contract validation: ${JSON.stringify(body)?.slice(0, 200) ?? '<unparseable>'}`;
     } else {
       lastStatus = `HTTP ${response.status}`;
     }

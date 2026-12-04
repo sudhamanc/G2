@@ -166,3 +166,43 @@ deploy group.**
   value, update `CALLBACK_URL` in the script to match.
 - tasks.md: checkbox 6.1 ticked; owner tag updated to devops-engineer per the
   factory's reassignment (scripts/ is devops' write scope).
+
+## Task 6.2 — smoke test opaque-version assertions (devops-engineer) — BLOCKED on test scope
+
+**Script change: done and verified. Test-suite update: blocked — `tests/**` is
+outside devops-engineer's enforced edit scope** (`.opencode/agents/devops-engineer.md`
+allows edits only in `infra/*`, `scripts/*`, `.github/*`, `package.json`,
+`package-lock.json`, `docs/runbooks/*`, `openspec/changes/*/tasks.md`,
+`openspec/changes/*/factory/*`; everything else is denied).
+
+### What changed in `scripts/smoke-test.mjs` (committed)
+
+- Success now additionally requires `body.version` to be the **opaque build
+  identifier**: `^[0-9a-f]{16}$` (sha256 truncation, infra/lib/build-version.ts)
+  or the literal `0.0.0-dev` fallback. A git SHA (40 hex) or `git describe`
+  string (e.g. `v1.0.0-5-g1a2b3c4`) fails with a "fingerprint leak" message
+  (closes the baseline TM-01 finding at the deploy gate).
+- The request is made **without any token** (unchanged behaviour, now asserted
+  by the suite below and documented in the script header): the health probe
+  stays reachable unauthenticated (identity-access health-probe scenario).
+- Verified manually against local stubs: 16-hex → exit 0; `0.0.0-dev` → exit 0;
+  40-hex SHA → exit 1 + "fingerprint leak"; `v1.0.0-5-g1a2b3c4` → exit 1 +
+  "fingerprint leak"; arbitrary `abc1234` → exit 1; a stub that 500s on any
+  `Authorization` header never triggered.
+
+### What the test suite needs (blocked — needs scope grant or test-engineer)
+
+`tests/scripts/smoke-test.test.mjs` (node:test, run via `node --test
+tests/scripts/`; not part of the root `npm run check` gate):
+
+1. The existing happy-path stub uses `version: 'abc1234'`, which the new
+   assertion correctly rejects — the suite is **red** until this stub becomes an
+   opaque value (e.g. `'a1b2c3d4e5f60718'`), and its assertion can also match
+   `/opaque version/` (the success message now says "opaque version").
+2. New tests to add: `0.0.0-dev` fallback → exit 0; 40-hex git SHA → exit 1 +
+   `/not an opaque build identifier/` + `/fingerprint leak/`; `v1.0.0-5-g1a2b3c4`
+   → exit 1 likewise; and a header-capturing stub asserting the smoke script
+   sends **no** `authorization` header (health-probe reachable without a token).
+
+Checkbox 6.2 is **not** ticked: the exit criteria require the suite updated and
+passing, which devops cannot do under the current permission config.
