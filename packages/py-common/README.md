@@ -64,7 +64,11 @@ throttling → 503, SQLSTATE 23505 → 409 `AlreadyProcessed`).
 from galaxy_common import TmfApiError, TmfErrorKind, TmfResource, tmf_error_response
 
 resource = TmfResource.model_validate(
-    {"id": "po-1", "href": "/productOrdering/productOrder/po-1", "@type": "ProductOrder"}
+    {
+        "id": "po-1",
+        "href": "/productOrdering/productOrder/po-1",
+        "@type": "ProductOrder",
+    }
 )
 assert resource.to_tmf_dict()["@type"] == "ProductOrder"
 status, body = tmf_error_response(TmfApiError(TmfErrorKind.VALIDATION))
@@ -88,24 +92,34 @@ path. `DsqlConnectionProvider` caches one IAM-auth connection per
 from contextlib import contextmanager
 from galaxy_common import transaction
 
+
 class DemoConn:
     def __init__(self):
         self.statements = []
+
     def execute(self, sql, params=None):
         self.statements.append((sql, params))
+
     @contextmanager
     def transaction(self):
         yield
 
+
 class DemoProvider:
     def __init__(self):
         self.conn = DemoConn()
+
     def connect(self):
         return self.conn
 
+
 provider = DemoProvider()
+
+
 def work(conn):
     conn.execute("INSERT INTO demo (id) VALUES (%s)", ("1",))
+
+
 transaction(work, provider=provider)  # injectable provider — no cluster needed
 ```
 
@@ -214,8 +228,10 @@ handler and guarantees, in this wiring order:
 from galaxy_common import TmfRequest, TmfResponse, tmf_handler
 from galaxy_common.testing import make_api_event  # test-only helper
 
+
 def business(request: TmfRequest) -> TmfResponse:
     return TmfResponse(201, {"ok": True})
+
 
 handler = tmf_handler(business, handler_name="demo")
 response = handler(make_api_event(method="POST", path="/demo", body={"a": 1}), None)
