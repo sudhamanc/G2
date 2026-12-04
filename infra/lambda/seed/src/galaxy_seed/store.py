@@ -64,8 +64,12 @@ class DsqlSeedStore:
     # -- internal helpers ---------------------------------------------------
 
     def _fetchone(self, sql: str, params: Sequence[Any]) -> Any:
+        # ICA-15: the read runs in an explicit transaction like the write path —
+        # the connector defaults to autocommit=False (psycopg3 autobegin), which
+        # would otherwise leave the SELECT's read transaction open on the cached
+        # connection until the next _execute commits.
         conn = self._connect()
-        with conn.cursor() as cursor:
+        with conn.transaction(), conn.cursor() as cursor:
             cursor.execute(sql, params)
             return cursor.fetchone()
 
