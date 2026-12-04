@@ -1,0 +1,153 @@
+"""Integration-test fixtures for the deployed dev environment (task 7.2).
+
+These tests run **against the deployed dev environment** (Cognito, the
+identity HTTP API, Verified Permissions and Secrets Manager) and therefore
+execute only after the deploy stage (task 9.2). They are marked
+``@pytest.mark.cloud`` and are **skipped by default** — set
+``GALAXY_RUN_CLOUD_TESTS=1`` to run them.
+
+Configuration is resolved from ``infra/cdk-outputs.dev.json`` (the
+``Galaxy-dev-Identity`` stack outputs), exactly like
+``scripts/demo-identity-access.py``. Demo secrets (the M2M client secret and
+the seeded users' passwords) are read from **Secrets Manager at run time** and
+never hard-coded (task 7.2 verify criterion; threat model TM-06).
+
+User access tokens come from ``GALAXY_DEMO_PM_TOKEN`` /
+``GALAXY_DEMO_ADMIN_TOKEN`` (as the demo script does) or from a programmatic
+SRP sign-in (``cognito_srp.sign_in``) using the seeded users' passwords read
+from Secrets Manager.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
+STACK = "Galaxy-dev-Identity"
+
+#: Secrets Manager secret names (infra/lib/identity-stack.ts).
+M2M_SECRET_NAME = "galaxy/dev/identity/m2m-client-secret"
+PM_PASSWORD_SECRET_NAME = "galaxy/dev/identity/pm-user-password"
+ADMIN_PASSWORD_SECRET_NAME = "galaxy/dev/identity/admin-user-password"
+
+#: Seeded demo user emails (infra/lib/identity-stack.ts).
+ADMIN_EMAIL = "admin@galaxy-dev.example"
+PM_EMAIL = "pm@galaxy-dev.example"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "cloud: runs against the deployed dev environment after task 9.2 "
+        "(skipped unless GALAXY_RUN_CLOUD_TESTS=1)",
+    )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Skip ``cloud``-marked tests unless GALAXY_RUN_CLOUD_TESTS is set."""
+    if os.environ.get("GALAXY_RUN_CLOUD_TESTS", "").lower() in ("1", "true", "yes"):
+        return
+    skip = pytest.mark.skip(
+        reason="cloud test: runs against the deployed dev environment after "
+        "task 9.2; set GALAXY_RUN_CLOUD_TESTS=1 to run"
+    )
+    for item in items:
+        if "cloud" in item.keywords:
+            item.add_marker(skip)
+
+
+@pytest.fixture(scope="session")
+def identity_config() -> dict[str, str]:
+    """The deployed identity stack's endpoints and ids (skip if not deployed)."""
+    if not OUTPUTS_FILE.exists():
+        pytest.skip(f"{OUTPUTS_FILE} not found — deploy Galaxy-dev-Identity first")
+    data = json.loads(OUTPUTS_FILE.read_text())
+    stack = data.get(STACK)
+    if not stack:
+        pytest.skip(
+            f"{OUTPUTS_FILE} has no '{STACK}' stack — the identity stack is not "
+            "deployed yet (task 9.2)"
+        )
+    required = ("IdentityApiUrl", "UserPoolDomain", "UserPoolClientId", "M2MClientId")
+    missing = [key for key in required if not stack.get(key)]
+    if missing:
+        pytest.skip(f"{STACK} outputs missing {missing} — not fully deployed")
+    return {
+        "api_url": str(stack["IdentityApiUrl"]).rstrip("/"),
+        "domain": str(stack["UserPoolDomain"]),
+        "client_id": str(stack["UserPoolClientId"]),
+        "m2m_client_id": str(stack["M2MClientId"]),
+        "region": os.environ.get("AWS_DEFAULT_REGION", "us-east-2"),
+    }
+
+
+@pytest.fixture(scope="session")
+def secrets_manager(identity_config: dict[str, str]) -> Any:
+    """A boto3 Secrets Manager client (lazy import; skip if boto3 absent)."""
+    try:
+        import boto3
+    except ImportError:
+        pytest.skip("boto3 is required for the cloud integration tests")
+    return boto3.client("secretsmanager", region_name=identity_config["region"])
+
+
+@pytest.fixture(scope="session")
+def m2m_secret(identity_config: dict[str, str], secrets_manager: Any) -> str:
+    """The M2M client secret, read from Secrets Manager at run time (TM-06)."""
+    response = secrets_manager.get_secret_value(SecretId=M2M_SECRET_NAME)
+    return str(response["SecretString"])
+
+
+def _user_password(secrets_manager: Any, secret_name: str) -> str:
+    response = secrets_manager.get_secret_value(SecretId=secret_name)
+    return str(response["SecretString"])
+
+
+@pytest.fixture(scope="session")
+def pm_token(identity_config: dict[str, str], secrets_manager: Any) -> str:
+    """A PM access token: env var first, else a programmatic SRP sign-in."""
+    token = os.environ.get("GALAXY_DEMO_PM_TOKEN")
+    if token:
+        return token
+    from cognito_srp import SrpAuthError, sign_in
+
+    password = _user_password(secrets_manager, PM_PASSWORD_SECRET_NAME)
+    try:
+        result = sign_in(
+            PM_EMAIL,
+            password,
+            identity_config["client_id"],
+            identity_config["region"],
+        )
+    except SrpAuthError as exc:
+        pytest.skip(f"could not sign in as the PM programmatically: {exc}")
+    return str(result["AccessToken"])
+
+
+@pytest.fixture(scope="session")
+def admin_token(identity_config: dict[str, str], secrets_manager: Any) -> str:
+    """An admin access token: env var first, else a programmatic SRP sign-in."""
+    token = os.environ.get("GALAXY_DEMO_ADMIN_TOKEN")
+    if token:
+        return token
+    from cognito_srp import SrpAuthError, sign_in
+
+    password = _user_password(secrets_manager, ADMIN_PASSWORD_SECRET_NAME)
+    try:
+        result = sign_in(
+            ADMIN_EMAIL,
+            password,
+            identity_config["client_id"],
+            identity_config["region"],
+        )
+    except SrpAuthError as exc:
+        pytest.skip(f"could not sign in as the admin programmatically: {exc}")
+    return str(result["AccessToken"])

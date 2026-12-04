@@ -24,6 +24,7 @@
     "smoke": "node scripts/smoke-test.mjs"
   },
   "devDependencies": {
-    "@fission-ai/openspec": "2.3.0"
+    "@fission-ai/openspec": "2.3.0",
+    "@playwright/test": "^1.65.2"
   }
 }

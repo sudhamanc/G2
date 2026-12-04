@@ -1,0 +1,380 @@
+"""WSGI adapter that serves the identity-access Lambda router over HTTP.
+
+Translates a WSGI request into an API Gateway (HTTP API v2) proxy event,
+invokes ``identity_access.router.handler`` and translates the proxy result
+back into a WSGI response. This lets Schemathesis exercise the real handler
+code against ``contracts/openapi/identity-access.yaml`` without AWS or a
+running server (the ``health_wsgi.py`` pattern).
+
+The harness always runs a *healthy admin* configuration:
+
+- a verified **admin** caller is injected in place of JWT verification (the
+  JWT wiring itself is proven in ``packages/py-common/tests/test_auth.py``
+  and ``test_handler.py``). The fake still answers a **missing** bearer token
+  with the TMF 401 ``MissingToken`` (the deployed behaviour), so the contract's
+  401 path is exercised for the missing-token case; tampered/expired/wrong-
+  audience tokens are unreachable here by design (the token content is not
+  verified) — they are covered by the unit suites (see README.md);
+- the policy client is a fake that always returns ``ALLOW`` (the deny/503
+  paths are covered by ``packages/py-common/tests/test_policy.py`` and the
+  handler unit tests);
+- DSQL is an in-memory fake seeded with the demo inventory (two roles, two
+  customers, records, users, one assignment, audit entries), with the
+  migrations' ``DEFAULT now()`` columns applied on insert (the fake has no
+  SQL defaults, so the harness adds them);
+- the idempotency table is a moto-backed DynamoDB created by the contract
+  test module's session fixture.
+"""
+
+from __future__ import annotations
+
+import http
+import os
+import sys
+import uuid
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Make the service source and its test-only fakes importable without `uv sync`
+# in the service (same convention as conftest.py for galaxy_health).
+sys.path.insert(0, str(ROOT / "services" / "identity-access" / "src"))
+sys.path.insert(0, str(ROOT / "services" / "identity-access" / "tests"))
+
+# Environment the handlers read at import — set BEFORE importing identity_access.
+os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
+os.environ.setdefault(
+    "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-contract"
+)
+os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-m2m")
+os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-contract")
+os.environ.setdefault("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-contract")
+os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
+os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
+os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
+os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-identity-contract")
+# The fail-closed toggle must never be set in a healthy configuration (TM-20).
+os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
+
+from fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
+from galaxy_common import auth as auth_module  # noqa: E402
+from galaxy_common.auth import Caller  # noqa: E402
+from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
+
+from identity_access import deps, router  # noqa: E402
+
+WSGIEnvironment = dict[str, Any]
+StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
+
+#: The verified admin caller every contract request runs as (JWT is injected,
+#: not verified — see module docstring).
+ADMIN_CALLER = Caller(
+    kind="user", subject="admin-contract-sub", roles=("admin",), email="admin@example.com"
+)
+
+# Fixed seed ids (stable across runs; the contract never asserts specific ids).
+ROLE_ADMIN_ID = uuid.UUID("2f1a7c1e-0000-4000-8000-000000000001")
+ROLE_PM_ID = uuid.UUID("2f1a7c1e-0000-4000-8000-000000000002")
+CUSTOMER_A_ID = uuid.UUID("3a2b1c0d-0000-4000-8000-000000000001")
+CUSTOMER_B_ID = uuid.UUID("3a2b1c0d-0000-4000-8000-000000000002")
+RECORD_A_ID = uuid.UUID("e6f2a3b4-0000-4000-8000-000000000001")
+RECORD_B_ID = uuid.UUID("e6f2a3b4-0000-4000-8000-000000000002")
+USER_ROLE_ID = uuid.UUID("7b3f9d2a-0000-4000-8000-000000000001")
+ASSIGNMENT_ID = uuid.UUID("9c4e8a1b-0000-4000-8000-000000000001")
+AUDIT_ID = uuid.UUID("d5a1b2c3-0000-4000-8000-000000000001")
+SEED_TS = datetime(2026, 12, 4, 10, 0, 0, tzinfo=UTC)
+
+
+class _AllowPolicyClient:
+    """Policy client that always returns an explicit ALLOW (healthy harness).
+
+    The deny (403) and unavailable (503) decision paths are covered by
+    ``packages/py-common/tests/test_policy.py`` and the handler unit tests,
+    not here (see module docstring).
+    """
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        return IsAuthorizedResult(decision="ALLOW")
+
+
+class _FakeCognito:
+    """In-memory Cognito admin client (groups, memberships, disabled users)."""
+
+    def __init__(self) -> None:
+        self.groups: set[str] = set()
+        self.memberships: dict[str, set[str]] = {}
+        self.disabled: set[str] = set()
+
+    def create_group(self, name: str) -> None:
+        self.groups.add(name)
+
+    def delete_group(self, name: str) -> None:
+        self.groups.discard(name)
+
+    def add_user_to_group(self, group_name: str, username: str) -> None:
+        self.memberships.setdefault(group_name, set()).add(username)
+
+    def remove_user_from_group(self, group_name: str, username: str) -> None:
+        self.memberships.get(group_name, set()).discard(username)
+
+    def admin_disable_user(self, username: str) -> dict[str, Any]:
+        self.disabled.add(username)
+        return {"Attributes": [{"Name": "sub", "Value": username}]}
+
+
+class ContractDSQL(FakeDSQL):
+    """FakeDSQL with the migrations' ``DEFAULT now()`` columns applied.
+
+    The in-memory fake has no SQL column defaults; real DSQL fills
+    ``created_at``/``updated_at``/``assigned_at`` (``DEFAULT now()``). The
+    harness applies them on insert so serialized resources carry the
+    contract-required timestamps.
+    """
+
+    _DEFAULT_NOW: dict[str, tuple[str, ...]] = {
+        "identity_role": ("created_at", "updated_at"),
+        "identity_user_role": ("assigned_at",),
+        "identity_user": ("created_at", "updated_at"),
+        "identity_customer_assignment": ("assigned_at",),
+        "identity_demo_customer": (),
+        "identity_demo_customer_record": ("created_at",),
+        "identity_audit_entry": ("created_at",),
+    }
+
+    def _insert(self, match: Any, params: tuple[Any, ...]) -> Any:
+        result = super()._insert(match, params)
+        table = match.group("table")
+        defaults = self._DEFAULT_NOW.get(table)
+        if defaults and self.tables.get(table):
+            row = self.tables[table][-1]
+            now = datetime.now(UTC)
+            for column in defaults:
+                row.setdefault(column, now)
+        return result
+
+
+def _seed(conn: FakeDSQL) -> None:
+    """Seed the demo inventory the handlers (and the contract examples) use."""
+    conn.seed(
+        "identity_role",
+        [
+            {
+                "id": ROLE_ADMIN_ID,
+                "name": "admin",
+                "description": "Platform administrator.",
+                "is_system": True,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": ROLE_PM_ID,
+                "name": "customerProjectManager",
+                "description": "Customer project manager.",
+                "is_system": True,
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+        ],
+    )
+    conn.seed(
+        "identity_demo_customer",
+        [
+            {"id": CUSTOMER_A_ID, "customer_key": "customer-a", "name": "Customer A"},
+            {"id": CUSTOMER_B_ID, "customer_key": "customer-b", "name": "Customer B"},
+        ],
+    )
+    conn.seed(
+        "identity_demo_customer_record",
+        [
+            {
+                "id": RECORD_A_ID,
+                "customer_key": "customer-a",
+                "title": "Acme — OTT security bundle, site 1",
+                "payload": {"customer": "customer-a", "sample": True},
+                "created_at": SEED_TS,
+            },
+            {
+                "id": RECORD_B_ID,
+                "customer_key": "customer-b",
+                "title": "Globex — connectivity, site 1",
+                "payload": {"customer": "customer-b", "sample": True},
+                "created_at": SEED_TS,
+            },
+        ],
+    )
+    conn.seed(
+        "identity_user",
+        [
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000001"),
+                "user_id": "admin-contract-sub",
+                "email": "admin@example.com",
+                "status": "active",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+            {
+                "id": uuid.UUID("11111111-0000-4000-8000-000000000002"),
+                "user_id": "pm-contract-sub",
+                "email": "pm@example.com",
+                "status": "active",
+                "created_at": SEED_TS,
+                "updated_at": SEED_TS,
+            },
+        ],
+    )
+    conn.seed(
+        "identity_user_role",
+        [
+            {
+                "id": USER_ROLE_ID,
+                "user_id": "pm-contract-sub",
+                "role_id": ROLE_PM_ID,
+                "assigned_at": SEED_TS,
+            },
+        ],
+    )
+    conn.seed(
+        "identity_customer_assignment",
+        [
+            {
+                "id": ASSIGNMENT_ID,
+                "user_id": "pm-contract-sub",
+                "customer_key": "customer-a",
+                "assigned_at": SEED_TS,
+            },
+        ],
+    )
+    conn.seed(
+        "identity_audit_entry",
+        [
+            {
+                "id": AUDIT_ID,
+                "actor": "admin-contract-sub",
+                "actor_kind": "user",
+                "action": "assignment.create",
+                "target": str(ASSIGNMENT_ID),
+                "outcome": "success",
+                "correlation_id": "corr-contract-seed",
+                "created_at": SEED_TS,
+            },
+        ],
+    )
+
+
+def _install_fakes() -> None:
+    """Wire the in-memory DSQL, policy client and Cognito into the seams."""
+    conn = ContractDSQL()
+    _seed(conn)
+    deps.set_provider(FakeDSQLProvider(conn))
+    deps.set_vp_client(_AllowPolicyClient())
+    deps.set_cognito(_FakeCognito())
+
+
+def _inject_admin_caller() -> None:
+    """Replace JWT verification with a fixed verified admin caller.
+
+    ``tmf_handler`` calls ``galaxy_common.handler.authenticate`` after parsing;
+    the fake stages the caller in the verified-caller contextvar exactly like
+    the real one (the wiring is proven in py-common's test_auth/test_handler).
+
+    It still mirrors the deployed behaviour for a **missing** bearer token:
+    no ``Authorization: Bearer …`` header raises the TMF 401 ``MissingToken``
+    (so the contract's 401 path and Schemathesis's negative-auth checks see
+    the deployed behaviour). The token's *content* is not verified here —
+    signature/expiry/audience validation is proven in py-common's unit suites.
+    """
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    def fake_authenticate(event: Any, config: Any) -> Caller:
+        raw = event.get("headers") if isinstance(event, dict) else None
+        lowered = (
+            {str(k).lower(): str(v) for k, v in raw.items()}
+            if isinstance(raw, dict)
+            else {}
+        )
+        authorization = lowered.get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise TmfApiError(TmfErrorKind.AUTHENTICATION, reason="MissingToken")
+        auth_module._current_caller.set(ADMIN_CALLER)
+        return ADMIN_CALLER
+
+    auth_module_handler = sys.modules["galaxy_common.handler"]
+    auth_module_handler.authenticate = fake_authenticate  # type: ignore[attr-defined]
+
+
+_install_fakes()
+_inject_admin_caller()
+
+# The contract document, served by the harness at /openapi.json so
+# Schemathesis can load the spec through the same app (from_wsgi).
+_SPEC_PATH = ROOT / "contracts" / "openapi" / "identity-access.yaml"
+_SPEC_BODY = _SPEC_PATH.read_bytes()
+
+
+def _proxy_event(environ: WSGIEnvironment) -> dict[str, Any]:
+    """Build an API Gateway HTTP API v2 proxy event from the WSGI environment."""
+    headers = {
+        key[len("HTTP_") :].replace("_", "-").lower(): value
+        for key, value in environ.items()
+        if key.startswith("HTTP_")
+    }
+    if "CONTENT_TYPE" in environ:
+        headers["content-type"] = environ["CONTENT_TYPE"]
+    body = environ.get("wsgi.input")
+    body_str: str | None = None
+    if body is not None:
+        try:
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            body_str = body.read(length).decode("utf-8")
+    return {
+        "requestContext": {
+            "http": {
+                "method": environ.get("REQUEST_METHOD", "GET"),
+                "path": environ.get("PATH_INFO", "/"),
+            }
+        },
+        "headers": headers,
+        "rawQueryString": environ.get("QUERY_STRING", ""),
+        "body": body_str,
+    }
+
+
+def app(environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[bytes]:
+    """WSGI entrypoint: invoke the Lambda router and return its proxy result.
+
+    Also serves the contract document itself at ``/openapi.json`` so
+    Schemathesis can load the spec through this app.
+    """
+    path = environ.get("PATH_INFO", "/")
+    if path == "/openapi.json":
+        start_response("200 OK", [("content-type", "application/yaml")])
+        return [_SPEC_BODY]
+    result = router.handler(_proxy_event(environ), None)
+    status_code = int(result["statusCode"])
+    try:
+        status_line = f"{status_code} {http.HTTPStatus(status_code).phrase}"
+    except ValueError:
+        status_line = f"{status_code} Status"
+    headers = [
+        (str(key), str(value)) for key, value in (result.get("headers") or {}).items()
+    ]
+    start_response(status_line, headers)
+    body = result.get("body") or ""
+    return [body.encode("utf-8")]
