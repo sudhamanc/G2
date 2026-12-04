@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Health Endpoint
+  summary: Internal liveness probe for the Galaxy dev-environment baseline
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    Minimal internal probe served by the `Galaxy-dev-Baseline` stack (API Gateway
+    HTTP API → Lambda). It is the smoke-test target and the first end-to-end proof
+    that the deploy pipeline works.
+
+    This is **not** a TMF resource and carries no TMF630 conventions: no `id`/`href`
+    identity, no pagination, no `Idempotency-Key` (it is a safe `GET`), no events.
+    It is intentionally unauthenticated for the `add-platform-baseline` change
+    (recorded proposal assumption); `add-identity-access` revisits its exposure.
+    The endpoint has no data access and no side effects.
+# Intentionally unauthenticated for this change (recorded proposal assumption);
+# add-identity-access revisits exposure. The empty requirement declares that
+# explicitly rather than leaving security undefined.
+security: []
+servers:
+  - url: /
+    description: >
+      The execute-api endpoint of the deployed HTTP API
+      (stack output `HealthEndpointUrl` minus the `/health` path).
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Report platform liveness
+      description: >
+        Returns `200` with the deployed build version when the handler's internal
+        self-test passes. Returns `500` with a TMF-`Error`-shaped body when the
+        self-test fails. The failure path is reachable only through the
+        test-only `HEALTH_FORCE_FAIL` toggle or a missing `BUILD_VERSION`
+        environment variable; neither is set in a healthy deployment.
+      responses:
+        "200":
+          description: Platform is alive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              examples:
+                healthy:
+                  summary: Healthy response
+                  value:
+                    status: ok
+                    version: a1b2c3d
+        "429":
+          description: >
+            Throttled by the stage rate limit (the only 4XX the endpoint can
+            produce; no request body is read, so no 400 is possible).
+        "500":
+          description: Internal self-test failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthError"
+              examples:
+                failure:
+                  summary: Self-test failure (TMF Error shape)
+                  value:
+                    code: "500"
+                    reason: InternalServerError
+                    message: forced self-test failure (HEALTH_FORCE_FAIL=true)
+                    status: "500"
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      description: Liveness payload. Public-class information only.
+      required:
+        - status
+        - version
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          const: ok
+          description: Always `"ok"` on success.
+        version:
+          type: string
+          minLength: 1
+          description: >
+            Non-empty identifier of the deployed build, injected at synth time
+            as the `BUILD_VERSION` environment variable (git describe output).
+    HealthError:
+      type: object
+      description: >
+        TMF `Error` schema subset (TMF630): `code` and `reason` are always
+        present and non-empty; `message` and `status` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
