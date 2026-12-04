@@ -21,6 +21,23 @@ import type { Construct } from 'constructs';
  * acknowledged on the API construct in the app entry (bin/galaxy.ts).
  */
 export class BaselineStack extends cdk.Stack {
+  /**
+   * The health HTTP API construct. Exposed so the app entry can acknowledge
+   * the `AwsSolutions-APIG4` suppression on it (design.md §Nag): the health
+   * probe is intentionally unauthenticated for this change.
+   */
+  public readonly healthApi: GalaxyHttpApi;
+
+  /**
+   * The health Lambda construct. Exposed so the app entry can acknowledge the
+   * `AwsSolutions-IAM4` and `AwsSolutions-L1` suppressions on it (see
+   * bin/galaxy.ts): CDK's generated role uses the standard
+   * AWSLambdaBasicExecutionRole managed policy, and Galaxy standardizes on
+   * Python 3.13 while cdk-nag L1 compares against the latest runtime known to
+   * aws-cdk-lib.
+   */
+  public readonly healthFunction: GalaxyPythonFunction;
+
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
@@ -31,18 +48,19 @@ export class BaselineStack extends cdk.Stack {
     // at synth time (git describe --always --dirty, fallback 0.0.0-dev).
     // HEALTH_FORCE_FAIL is never set here (threat model TM-02); it is a
     // test-only toggle exercised solely by the service's unit tests.
-    const fn = new GalaxyPythonFunction(this, 'HealthFunction', {
+    this.healthFunction = new GalaxyPythonFunction(this, 'HealthFunction', {
       component: 'baseline',
       entry: path.join(__dirname, '..', '..', 'services', 'health'),
       handler: 'galaxy_health.handler.handler',
       description: 'Galaxy dev baseline health probe',
       environment: { BUILD_VERSION: buildVersion() },
     });
+    const fn = this.healthFunction;
 
     // Health HTTP API from the shared API construct: explicit $default stage
     // with JSON access logs, tighter throttle (50/100) to bound abuse while the
     // endpoint is unauthenticated, and no authorizer (the change-3 seam).
-    const api = new GalaxyHttpApi(this, 'HealthApi', {
+    this.healthApi = new GalaxyHttpApi(this, 'HealthApi', {
       component: 'baseline',
       apiName: 'galaxy-dev-baseline',
       throttle: { rateLimit: 50, burstLimit: 100 },
@@ -50,14 +68,14 @@ export class BaselineStack extends cdk.Stack {
 
     // GET /health wired to the Lambda; HttpLambdaIntegration grants
     // lambda:InvokeFunction to API Gateway automatically.
-    api.api.addRoutes({
+    this.healthApi.api.addRoutes({
       path: '/health',
       methods: [HttpMethod.GET],
       integration: new HttpLambdaIntegration('HealthIntegration', fn),
     });
 
     new cdk.CfnOutput(this, 'HealthEndpointUrl', {
-      value: `${api.api.apiEndpoint}/health`,
+      value: `${this.healthApi.api.apiEndpoint}/health`,
       description: 'Smoke-test target URL',
     });
   }
