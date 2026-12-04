@@ -32,7 +32,9 @@ _SELECT_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _COUNT_RE = re.compile(
-    r"SELECT\s+COUNT\(\*\)\s+FROM\s+(?P<table>\w+)\s*$", re.IGNORECASE
+    r"SELECT\s+COUNT\(\*\)\s+FROM\s+(?P<table>\w+)"
+    r"(?:\s+WHERE\s+(?P<where>.+?))?\s*$",
+    re.IGNORECASE | re.DOTALL,
 )
 _UPDATE_RE = re.compile(
     r"UPDATE\s+(?P<table>\w+)\s+SET\s+(?P<sets>.+?)\s+WHERE\s+(?P<wcol>\w+)\s*=\s*%s\s*$",
@@ -42,7 +44,78 @@ _DELETE_RE = re.compile(
     r"DELETE\s+FROM\s+(?P<table>\w+)\s+WHERE\s+(?P<wcol>\w+)\s*=\s*%s\s*$",
     re.IGNORECASE | re.DOTALL,
 )
-_WHERE_EQ_RE = re.compile(r"(?P<col>\w+)\s*=\s*%s")
+#: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``) or
+#: ``col = ANY(%s)`` (the parameter is a list). Conditions are joined with
+#: AND by the callers; the fake applies them in order.
+_WHERE_COND_RE = re.compile(
+    r"(?P<col>\w+)\s*(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s)",
+    re.IGNORECASE,
+)
+
+
+def _as_datetime(value: Any) -> Any:
+    """Normalise an ISO-8601 string to a datetime for temporal comparison."""
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _compare(row_value: Any, op: str, param: Any) -> bool:
+    """Compare a stored value against a parameter under ``op``.
+
+    Equality is ``str()``-normalised (a uuid path id matches a stored uuid,
+    a text sub matches a text column). Temporal comparisons normalise an
+    ISO-8601 string to a datetime so a seeded string timestamp compares
+    against a datetime parameter (and vice versa).
+    """
+    if op == "=":
+        return str(row_value) == str(param)
+    left = _as_datetime(row_value)
+    right = _as_datetime(param)
+    if not isinstance(left, datetime) or not isinstance(right, datetime):
+        return False
+    if op == ">=":
+        return left >= right
+    if op == "<=":
+        return left <= right
+    if op == ">":
+        return left > right
+    if op == "<":
+        return left < right
+    return bool(left != right)  # "<>"
+
+
+def _sort_key(value: Any) -> tuple[int, object]:
+    """Sort key: ISO-8601 strings sort chronologically with datetime values
+    (the audit trail's ``created_at DESC``); everything else sorts as text."""
+    parsed = _as_datetime(value)
+    if isinstance(parsed, datetime):
+        return (1, parsed.timestamp())
+    return (0, str(value))
+
+
+def _apply_where(
+    rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
+) -> tuple[list[dict[str, Any]], int]:
+    """Apply an AND-joined WHERE clause; returns the rows and the param cursor."""
+    idx = 0
+    for condition in re.split(r"\s+AND\s+", where, flags=re.IGNORECASE):
+        match = _WHERE_COND_RE.search(condition)
+        assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
+        col = match.group("col")
+        op = match.group("op")
+        rhs = match.group(0)
+        value = params[idx]
+        idx += 1
+        if re.search(r"ANY", rhs, re.IGNORECASE):
+            allowed = {str(item) for item in value}
+            rows = [row for row in rows if str(row.get(col)) in allowed]
+        else:
+            rows = [row for row in rows if _compare(row.get(col), op, value)]
+    return rows, idx
 
 
 def _split_cols(raw: str) -> list[str]:
@@ -94,7 +167,11 @@ class FakeDSQL:
         count = _COUNT_RE.match(body)
         if count:
             table = count.group("table")
-            return _Result([(len(self.tables.get(table, [])),)])
+            rows = [dict(row) for row in self.tables.get(table, [])]
+            where = count.group("where")
+            if where:
+                rows, _ = _apply_where(rows, where, params)
+            return _Result([(len(rows),)])
 
         insert = _INSERT_RE.match(body)
         if insert:
@@ -137,17 +214,12 @@ class FakeDSQL:
 
         where = match.group("where")
         if where:
-            where_match = _WHERE_EQ_RE.search(where)
-            assert where_match, f"FakeDSQL: unsupported WHERE {where!r}"
-            col = where_match.group("col")
-            value = params[idx]
-            idx += 1
-            rows = [row for row in rows if str(row.get(col)) == str(value)]
+            rows, idx = _apply_where(rows, where, params)
 
         order = match.group("order")
         if order:
             reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: str(row.get(order, "")), reverse=reverse)
+            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)

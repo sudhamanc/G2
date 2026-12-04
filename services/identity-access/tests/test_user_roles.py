@@ -59,6 +59,11 @@ def test_create_user_role_201_membership_and_audit(
     assert resp.body["user"]["id"] == "pm-sub"
     assert resp.body["role"]["id"] == str(role_id)
     assert resp.headers["Location"] == resp.body["href"]
+    # ICA-04: the href/Location use the real route segment (userRole), not
+    # the PascalCase @type.
+    assert resp.body["href"].startswith(
+        "/tmf-api/identityAccessManagement/v1/userRole/"
+    )
     # The Cognito group membership a fresh token would carry is granted.
     assert "pm-sub" in cognito.memberships.get("field-ops", set())
     audits = dsql.tables.get("identity_audit_entry", [])

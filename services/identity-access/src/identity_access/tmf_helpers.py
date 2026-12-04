@@ -63,15 +63,39 @@ _PAGING_LIMIT_MAX = 1000
 #: HTTP methods that are commands (require an ``Idempotency-Key``).
 _COMMAND_METHODS = frozenset({"POST", "PATCH", "DELETE"})
 
+#: ``@type`` → deployed route segment (ICA-04). The contract's examples and the
+#: deployed routes use the lower-camel-case resource segment
+#: (``/role/{id}``, ``/demoCustomer/{id}``, …), **not** the PascalCase
+#: ``@type`` — building the href from ``@type`` produced dead links. Every
+#: ``resource()`` call site goes through this map, so the href always matches
+#: the real route shape.
+_ROUTE_SEGMENT_BY_TYPE: dict[str, str] = {
+    "Role": "role",
+    "UserRole": "userRole",
+    "User": "user",
+    "CustomerAssignment": "customerAssignment",
+    "AuditEntry": "auditEntry",
+    "DemoCustomer": "demoCustomer",
+    "DemoCustomerRecord": "demoCustomerRecord",
+}
+
 
 def resource(type_name: str, resource_id: str, **attributes: Any) -> dict[str, Any]:
     """Build a TMF resource body (``id``/``href``/``@type`` + attributes).
 
-    ``None`` attribute values are dropped (the TMF serialization convention).
+    The ``href`` uses the resource's **route segment** (ICA-04), resolved from
+    ``@type`` via :data:`_ROUTE_SEGMENT_BY_TYPE` — never the PascalCase
+    ``@type`` itself, which is not a route. ``None`` attribute values are
+    dropped (the TMF serialization convention).
     """
+    segment = _ROUTE_SEGMENT_BY_TYPE.get(type_name)
+    if segment is None:
+        # A resource type without a route segment is a programming error —
+        # contained by the handler factory as a 500, never a dead href.
+        raise ValueError(f"no route segment registered for @type {type_name!r}")
     body: dict[str, Any] = {
         "id": resource_id,
-        "href": f"{API_BASE_PATH}/{type_name}/{resource_id}",
+        "href": f"{API_BASE_PATH}/{segment}/{resource_id}",
         "@type": type_name,
     }
     body.update({key: value for key, value in attributes.items() if value is not None})

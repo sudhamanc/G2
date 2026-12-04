@@ -56,6 +56,66 @@ _SELECT_AUDIT = (
 _SELECT_ALL_AUDIT = _SELECT_AUDIT
 _SELECT_AUDIT_BY_ID = _SELECT_AUDIT + " WHERE id = %s"
 
+# ICA-09: the audit trail is keep-all and grows with every denied request, so
+# its list query must not be an unbounded full-table scan. Filters and paging
+# are pushed into parameterized SQL (typed actor/action/outcome columns and
+# the created_at window use the async indexes of migrations 0010/0011; the
+# trail is read newest first). The WHERE clause is assembled **only** from
+# these fixed condition literals — values are always parameters, never
+# interpolated into the statement (§8.4 parameterized SQL only).
+_AUDIT_COUNT_BASE = "SELECT COUNT(*) FROM identity_audit_entry"
+_AUDIT_CONDITIONS: dict[str, str] = {
+    "actor": "actor = %s",
+    "action": "action = %s",
+    "outcome": "outcome = %s",
+    "createdFrom": "created_at >= %s",
+    "createdTo": "created_at <= %s",
+}
+# Fixed evaluation order (independent of the request) so the SQL shape is
+# deterministic for a given set of present filters.
+_AUDIT_CONDITION_ORDER: tuple[str, ...] = (
+    "actor",
+    "action",
+    "outcome",
+    "createdFrom",
+    "createdTo",
+)
+_AUDIT_ORDER_BY = " ORDER BY created_at DESC"
+_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+
+
+def _audit_filter(request: TmfRequest) -> tuple[str, tuple[Any, ...]]:
+    """The ``(where_clause, params)`` pair for the present query filters.
+
+    The where clause is built from the fixed :data:`_AUDIT_CONDITIONS`
+    literals joined with ``AND`` (empty string when no filter is present);
+    every value is a parameter.
+    """
+    query = request.query
+    values: dict[str, Any] = {}
+    actor = query.get("actor")
+    if actor:
+        values["actor"] = actor
+    action = query.get("action")
+    if action:
+        values["action"] = action
+    outcome = query.get("outcome")
+    if outcome:
+        values["outcome"] = outcome
+    created_from = _parse_ts(query.get("createdFrom"))
+    if created_from is not None:
+        values["createdFrom"] = created_from
+    created_to = _parse_ts(query.get("createdTo"))
+    if created_to is not None:
+        values["createdTo"] = created_to
+
+    conditions = [
+        _AUDIT_CONDITIONS[name] for name in _AUDIT_CONDITION_ORDER if name in values
+    ]
+    params = tuple(values[name] for name in _AUDIT_CONDITION_ORDER if name in values)
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    return where, params
+
 
 def _iso(value: Any) -> str | None:
     if value is None:
@@ -109,46 +169,27 @@ def list_audit_entry(request: TmfRequest) -> TmfResponse:
     validate_enum_param(request.query, "outcome", ("success", "denied", "failed"))
     validate_datetime_param(request.query, "createdFrom")
     validate_datetime_param(request.query, "createdTo")
-    actor = request.query.get("actor")
-    action = request.query.get("action")
-    outcome = request.query.get("outcome")
-    created_from = _parse_ts(request.query.get("createdFrom"))
-    created_to = _parse_ts(request.query.get("createdTo"))
 
-    def work(conn: Any) -> list[tuple[Any, ...]]:
-        return _rows_of(conn.execute(_SELECT_ALL_AUDIT))
+    # ICA-09: filtering, newest-first ordering and paging run in parameterized
+    # SQL (fixed condition literals; values are parameters) — the keep-all
+    # audit trail is never scanned in full.
+    where, filter_params = _audit_filter(request)
 
-    rows = db.transaction(work, provider=deps.get_provider())
+    def work(conn: Any) -> tuple[int, list[tuple[Any, ...]]]:
+        count_rows = _rows_of(conn.execute(_AUDIT_COUNT_BASE + where, filter_params))
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(
+            conn.execute(
+                _SELECT_ALL_AUDIT + where + _AUDIT_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+                filter_params + (limit, offset),
+            )
+        )
+        return total, rows
+
+    total, rows = db.transaction(work, provider=deps.get_provider())
     items = [_row_to_audit(row) for row in rows]
-
-    if actor:
-        items = [item for item in items if item["actor"] == actor]
-    if action:
-        items = [item for item in items if item["action"] == action]
-    if outcome:
-        items = [item for item in items if item["outcome"] == outcome]
-    if created_from is not None or created_to is not None:
-        filtered: list[dict[str, Any]] = []
-        for item in items:
-            ts = _parse_ts(item.get("createdAt"))
-            if ts is None:
-                continue
-            if created_from is not None and ts < created_from:
-                continue
-            if created_to is not None and ts > created_to:
-                continue
-            filtered.append(item)
-        items = filtered
-
-    # Newest first.
-    items.sort(
-        key=lambda item: _parse_ts(item.get("createdAt")) or datetime.min, reverse=True
-    )
-
-    total = len(items)
-    page = items[offset : offset + limit]
     return TmfResponse(
-        200, apply_fields(page, request), headers=page_headers(total, len(page))
+        200, apply_fields(items, request), headers=page_headers(total, len(items))
     )
 
 

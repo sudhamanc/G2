@@ -84,6 +84,10 @@ def test_create_role_201_with_location_and_tmf_body(
     assert resp.body["name"] == "field-ops"
     assert resp.body["description"] == "Fo"
     assert resp.headers["Location"] == resp.body["href"]
+    # ICA-04: the href/Location use the real route segment (role), not the
+    # PascalCase @type — the link resolves against the deployed routes.
+    assert resp.body["href"].startswith("/tmf-api/identityAccessManagement/v1/role/")
+    assert "/v1/Role/" not in resp.body["href"]
     # The backing Cognito group was created.
     assert "field-ops" in cognito.groups
     # The audit entry was written in the same transaction as the change.
@@ -188,6 +192,98 @@ def test_patch_role_allowlist_applies_name_and_description(
     assert resp.body["description"] == "new"
     # The Cognito group was renamed (1:1 mapping).
     assert "renamed" in cognito.groups
+
+
+def _seed_role_member(dsql: FakeDSQL, role_id: uuid.UUID, user_sub: str) -> None:
+    dsql.seed(
+        "identity_user_role",
+        [
+            {
+                "id": uuid.uuid4(),
+                "user_id": user_sub,
+                "role_id": role_id,
+                "assigned_at": "2026-12-04T10:00:00+00:00",
+            }
+        ],
+    )
+
+
+def test_patch_role_rename_migrates_members_and_removes_old_group(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """The rename sequence migrates every member to the new group, removes
+    them from the old group and deletes the old group (1:1 mapping)."""
+    role_id = _seed_role(dsql, name="field-ops", is_system=False)
+    _seed_role_member(dsql, role_id, "pm-sub")
+    _seed_role_member(dsql, role_id, "other-sub")
+    # The directory starts with the old group holding both members.
+    cognito.create_group("field-ops")
+    cognito.add_user_to_group("field-ops", "pm-sub")
+    cognito.add_user_to_group("field-ops", "other-sub")
+
+    with use_caller(ADMIN):
+        resp = patch_role(
+            _request("PATCH", f"/role/{role_id}", body={"name": "renamed"})
+        )
+    assert resp.status == 200
+    assert resp.body["name"] == "renamed"
+    # Members migrated to the new group…
+    assert cognito.memberships.get("renamed") == {"pm-sub", "other-sub"}
+    # …removed from the old group…
+    assert not cognito.memberships.get("field-ops")
+    # …and the old group is gone (no stale privilege grant).
+    assert "field-ops" not in cognito.groups
+
+
+def test_patch_role_rename_delete_failure_leaves_no_stale_grant(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """ICA-10 / SR-05 (delete-failure path): if the old-group delete fails,
+    the sequence has already migrated every member to the new group **and
+    removed them from the old group** — the old group may survive, but empty,
+    so no stale privilege grant remains. The failure propagates (contained 500
+    at the handler) and a retry of the rename converges."""
+    role_id = _seed_role(dsql, name="field-ops", is_system=False)
+    _seed_role_member(dsql, role_id, "pm-sub")
+    cognito.create_group("field-ops")
+    cognito.add_user_to_group("field-ops", "pm-sub")
+
+    def failing_delete(name: str) -> None:
+        raise RuntimeError("cognito delete_group unavailable")
+
+    cognito.delete_group = failing_delete  # type: ignore[method-assign]
+
+    with use_caller(ADMIN), pytest.raises(RuntimeError):
+        patch_role(_request("PATCH", f"/role/{role_id}", body={"name": "renamed"}))
+
+    # The DSQL row is renamed (the failure is in the directory step)…
+    assert dsql.tables["identity_role"][0]["name"] == "renamed"
+    # …every member is in the new group…
+    assert cognito.memberships.get("renamed") == {"pm-sub"}
+    # …and the old group holds **no members** — the delete failure cannot
+    # leave a stale privilege grant.
+    assert not cognito.memberships.get("field-ops")
+    assert "field-ops" in cognito.groups  # the group itself survived (empty)
+
+
+def test_patch_role_rename_same_name_is_a_noop_for_the_directory(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """A PATCH whose name equals the current name must not touch the Cognito
+    group (the old group *is* the new group — the rename sequence would
+    delete it)."""
+    role_id = _seed_role(dsql, name="field-ops", is_system=False)
+    _seed_role_member(dsql, role_id, "pm-sub")
+    cognito.create_group("field-ops")
+    cognito.add_user_to_group("field-ops", "pm-sub")
+
+    with use_caller(ADMIN):
+        resp = patch_role(
+            _request("PATCH", f"/role/{role_id}", body={"name": "field-ops"})
+        )
+    assert resp.status == 200
+    assert "field-ops" in cognito.groups
+    assert cognito.memberships.get("field-ops") == {"pm-sub"}
 
 
 def test_patch_role_tm04_ignores_isSystem_and_id(

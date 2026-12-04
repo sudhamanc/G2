@@ -89,8 +89,10 @@ def _not_found(event: Any) -> dict[str, Any]:
         "statusCode": status,
         "body": json.dumps(body),
         "headers": {
+            # One casing convention (ICA-14): every response header key is
+            # lower-cased, matching galaxy_common.handler._shape.
             "content-type": "application/json",
-            "X-Correlation-Id": correlation_id,
+            "x-correlation-id": correlation_id,
         },
     }
 

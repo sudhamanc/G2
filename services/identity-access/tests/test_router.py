@@ -110,7 +110,8 @@ def test_unknown_route_carries_the_request_correlation_id() -> None:
         None,
     )
     assert result["statusCode"] == 404
-    assert result["headers"]["X-Correlation-Id"] == "corr-xyz"
+    # ICA-14: one casing convention — response header keys are lower-cased.
+    assert result["headers"]["x-correlation-id"] == "corr-xyz"
 
 
 def test_malformed_event_is_a_404() -> None:

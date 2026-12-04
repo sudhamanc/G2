@@ -156,14 +156,19 @@ def create_role(request: TmfRequest) -> TmfResponse:
 
     new_id = uuid.uuid4()
 
+    # ICA-10: directory-first. The backing Cognito group (get-or-create) is
+    # created **before** the DSQL row commits: if the group call fails, no row
+    # exists and the client can retry cleanly; if the DSQL write fails, the
+    # (now orphaned) group is harmless — a re-create reuses it via
+    # get-or-create. No divergence window where the row exists without its
+    # group.
+    deps.get_cognito().create_group(body.name)
+
     def work(conn: Any) -> None:
         conn.execute(_INSERT_ROLE, (new_id, body.name, body.description))
         write_audit_entry(conn, action="role.create", target=str(new_id))
 
     db.transaction(work, provider=deps.get_provider())
-    # The backing Cognito group (get-or-create). A failure here is a downstream
-    # error; the DSQL row is the source of truth and is already committed.
-    deps.get_cognito().create_group(body.name)
 
     def reload(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_ROLE_BY_ID, (new_id,)))
@@ -214,16 +219,35 @@ def patch_role(request: TmfRequest) -> TmfResponse:
 
         db.transaction(work, provider=deps.get_provider())
 
-        # Rename the backing Cognito group for non-system roles (1:1 mapping):
-        # create the new group, re-add the assigned members, delete the old.
+        # Rename the backing Cognito group for non-system roles (1:1 mapping).
+        # ICA-10 / SR-05: the sequence is failure-safe — no step can leave a
+        # stale privilege grant or lose a member:
+        #
+        # 1. create the new group (get-or-create);
+        # 2. add every member to the new group (members are never removed
+        #    from the old group before this succeeds — no member can lose
+        #    its grant);
+        # 3. explicitly remove every member from the old group (compensation:
+        #    after this step the old group holds no members, so a failure at
+        #    the delete below cannot leave a stale grant — the old group may
+        #    survive, but empty);
+        # 4. delete the old group.
+        #
+        # Every step is idempotent, so a client retry of the rename (the
+        # idempotency record was cleared on the failure) converges to the
+        # final state from any intermediate point.
         if "name" in patch:
             old_name = str(current["name"])
             new_name = str(patch["name"])
-            cognito = deps.get_cognito()
-            cognito.create_group(new_name)
-            for member in _role_members(role_id):
-                cognito.add_user_to_group(new_name, member)
-            cognito.delete_group(old_name)
+            if old_name != new_name:
+                cognito = deps.get_cognito()
+                members = _role_members(role_id)
+                cognito.create_group(new_name)
+                for member in members:
+                    cognito.add_user_to_group(new_name, member)
+                for member in members:
+                    cognito.remove_user_from_group(old_name, member)
+                cognito.delete_group(old_name)
 
     def reload(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_ROLE_BY_ID, (role_id,)))

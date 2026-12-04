@@ -59,6 +59,11 @@ def test_create_assignment_201_and_grant_effect_on_decision(
     assert resp.body["user"]["id"] == "pm-sub"
     assert resp.body["customer"]["id"] == "customer-b"
     assert resp.headers["Location"] == resp.body["href"]
+    # ICA-04: the href/Location use the real route segment
+    # (customerAssignment), not the PascalCase @type.
+    assert resp.body["href"].startswith(
+        "/tmf-api/identityAccessManagement/v1/customerAssignment/"
+    )
     audits = dsql.tables.get("identity_audit_entry", [])
     assert any(a["action"] == "assignment.create" for a in audits)
 

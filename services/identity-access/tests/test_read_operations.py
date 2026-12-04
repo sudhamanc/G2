@@ -251,19 +251,34 @@ def test_list_demo_customer_returns_paged_customers(dsql: FakeDSQL, vp: Any) -> 
     assert len(resp.body) == 2
     assert resp.headers["X-Total-Count"] == "2"
     assert {item["customerKey"] for item in resp.body} == {"customer-a", "customer-b"}
+    # ICA-05: the contract defines DemoCustomer.id as the customer key.
+    assert {item["id"] for item in resp.body} == {"customer-a", "customer-b"}
+    # ICA-04: the href uses the real route segment (demoCustomer), not the
+    # PascalCase @type.
+    assert {item["href"] for item in resp.body} == {
+        "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-a",
+        "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-b",
+    }
 
 
 def test_get_demo_customer_returns_the_customer(dsql: FakeDSQL, vp: Any) -> None:
-    customer_id = _seed_customer(dsql, "customer-a", "Customer A")
+    # ICA-05: the contract documents GET /demoCustomer/{key} — the lookup is
+    # by customer key, and the resource id is the key.
+    _seed_customer(dsql, "customer-a", "Customer A")
     with use_caller(ADMIN):
-        resp = get_demo_customer(_request("GET", f"/demoCustomer/{customer_id}"))
+        resp = get_demo_customer(_request("GET", "/demoCustomer/customer-a"))
     assert resp.status == 200
+    assert resp.body["id"] == "customer-a"
     assert resp.body["customerKey"] == "customer-a"
+    assert resp.body["href"] == (
+        "/tmf-api/identityAccessManagement/v1/demoCustomer/customer-a"
+    )
 
 
-def test_get_demo_customer_unknown_404(dsql: FakeDSQL, vp: Any) -> None:
+def test_get_demo_customer_unknown_key_404(dsql: FakeDSQL, vp: Any) -> None:
+    _seed_customer(dsql, "customer-a", "Customer A")
     with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
-        get_demo_customer(_request("GET", f"/demoCustomer/{uuid.uuid4()}"))
+        get_demo_customer(_request("GET", "/demoCustomer/customer-z"))
     assert exc_info.value.kind is TmfErrorKind.NOT_FOUND
 
 

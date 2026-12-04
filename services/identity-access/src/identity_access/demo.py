@@ -56,11 +56,25 @@ _DEMO_RECORD = "DemoRecord"
 
 _SELECT_CUSTOMER = "SELECT id, customer_key, name FROM identity_demo_customer"
 _SELECT_ALL_CUSTOMERS = _SELECT_CUSTOMER
-_SELECT_CUSTOMER_BY_ID = _SELECT_CUSTOMER + " WHERE id = %s"
+# ICA-05: the contract defines DemoCustomer.id as the customer key and
+# GET /demoCustomer/{key} as the lookup — the resource is addressed by key.
+_SELECT_CUSTOMER_BY_KEY = _SELECT_CUSTOMER + " WHERE customer_key = %s"
 
 _SELECT_RECORD = "SELECT id, customer_key, title, payload, created_at FROM identity_demo_customer_record"
-_SELECT_ALL_RECORDS = _SELECT_RECORD
 _SELECT_RECORD_BY_ID = _SELECT_RECORD + " WHERE id = %s"
+# ICA-09: filters and paging are pushed into parameterized SQL — the typed
+# customer_key column with its async index (migration 0012) is the filter key
+# (WHERE customer_key = ANY(%s)); no unbounded full-table scan with
+# in-memory filtering/paging. Fixed SQL literals only (§8.4): the customer
+# keys are parameters, never interpolated into the statement.
+_SELECT_RECORDS_BY_CUSTOMERS = (
+    _SELECT_RECORD + " WHERE customer_key = ANY(%s) LIMIT %s OFFSET %s"
+)
+_COUNT_RECORDS_BY_CUSTOMERS = (
+    "SELECT COUNT(*) FROM identity_demo_customer_record WHERE customer_key = ANY(%s)"
+)
+_SELECT_RECORDS_PAGE = _SELECT_RECORD + " LIMIT %s OFFSET %s"
+_COUNT_RECORDS = "SELECT COUNT(*) FROM identity_demo_customer_record"
 _SELECT_ASSIGNMENTS = (
     "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s"
 )
@@ -75,7 +89,10 @@ def _iso(value: Any) -> str | None:
 
 
 def _row_to_customer(row: tuple[Any, ...]) -> dict[str, Any]:
-    return resource("DemoCustomer", str(row[0]), customerKey=row[1], name=row[2])
+    # ICA-05: the contract defines DemoCustomer.id as the customer key (the
+    # natural identifier used in assignments and Cedar context) — not the
+    # internal uuid PK. The href is built from the key by resource().
+    return resource("DemoCustomer", str(row[1]), customerKey=row[1], name=row[2])
 
 
 def _row_to_record(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -140,10 +157,14 @@ def get_demo_customer(request: TmfRequest) -> TmfResponse:
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )
-    customer_id = uuid_or_404(path_id(request, "demoCustomer"))
+    # ICA-05: the contract documents GET /demoCustomer/{key} — the path id is
+    # the customer key (not a uuid), so an unknown key is a 404 by lookup.
+    customer_key = path_id(request, "demoCustomer")
+    if customer_key is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
 
     def work(conn: Any) -> list[tuple[Any, ...]]:
-        return _rows_of(conn.execute(_SELECT_CUSTOMER_BY_ID, (customer_id,)))
+        return _rows_of(conn.execute(_SELECT_CUSTOMER_BY_KEY, (customer_key,)))
 
     rows = db.transaction(work, provider=deps.get_provider())
     if not rows:
@@ -166,26 +187,44 @@ def list_demo_customer_record(request: TmfRequest) -> TmfResponse:
     offset, limit = parse_paging(request)
     customer_filter = request.query.get("customer")
 
-    def work(conn: Any) -> list[tuple[Any, ...]]:
-        return _rows_of(conn.execute(_SELECT_ALL_RECORDS))
-
-    rows = db.transaction(work, provider=deps.get_provider())
-    items = [_row_to_record(row) for row in rows]
-
-    caller = current_caller()
+    # The set of customer keys the query is narrowed to (None = no narrowing,
+    # the caller may see every customer's records).
+    keys: list[str] | None
     if _row_filter_applies():
+        # A PM (a non-admin user): row filtering to the assigned customers
+        # (T-10). ICA-07: the ``customer`` query parameter narrows *within*
+        # the assignments — a PM assigned to several customers who filters by
+        # one of them gets only that customer's records (the contract's
+        # "Filter by customer key"). An unassigned filter is still a 403.
+        caller = current_caller()
         assigned = _assigned_customers(caller.subject if caller else "")
-        if customer_filter is not None and customer_filter not in assigned:
-            # A PM filtering by an unassigned customer is rejected (T-10).
-            raise TmfApiError(TmfErrorKind.AUTHORIZATION)
-        items = [item for item in items if item["customer"]["id"] in assigned]
-    if customer_filter is not None and not _row_filter_applies():
-        items = [item for item in items if item["customer"]["id"] == customer_filter]
+        if customer_filter is not None:
+            if customer_filter not in assigned:
+                raise TmfApiError(TmfErrorKind.AUTHORIZATION)
+            keys = [customer_filter]
+        else:
+            keys = assigned
+    else:
+        keys = [customer_filter] if customer_filter is not None else None
 
-    total = len(items)
-    page = items[offset : offset + limit]
+    # ICA-09: filtering and paging run in parameterized SQL (typed
+    # customer_key column, async index 0012) — no full-table scan.
+    def work(conn: Any) -> tuple[int, list[tuple[Any, ...]]]:
+        if keys is None:
+            count_rows = _rows_of(conn.execute(_COUNT_RECORDS))
+            rows = _rows_of(conn.execute(_SELECT_RECORDS_PAGE, (limit, offset)))
+        else:
+            count_rows = _rows_of(conn.execute(_COUNT_RECORDS_BY_CUSTOMERS, (keys,)))
+            rows = _rows_of(
+                conn.execute(_SELECT_RECORDS_BY_CUSTOMERS, (keys, limit, offset))
+            )
+        total = int(count_rows[0][0]) if count_rows else 0
+        return total, rows
+
+    total, rows = db.transaction(work, provider=deps.get_provider())
+    items = [_row_to_record(row) for row in rows]
     return TmfResponse(
-        200, apply_fields(page, request), headers=page_headers(total, len(page))
+        200, apply_fields(items, request), headers=page_headers(total, len(items))
     )
 
 

@@ -158,3 +158,47 @@ def test_list_audit_filters(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
     assert by_outcome.body[0]["outcome"] == "failed"
     # Window [11:00, 12:00] inclusive → the 11:00 and 12:00 entries.
     assert len(window.body) == 2
+
+
+def test_list_audit_pushes_filters_and_paging_into_sql(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """ICA-09: the keep-all audit trail is never scanned in full — filters run
+    as parameterized WHERE conditions on the typed columns (indexes
+    0010/0011), ordering is ``created_at DESC`` in SQL, and paging is
+    LIMIT/OFFSET. The total comes from a COUNT with the same filters."""
+    _seed_audit(
+        dsql,
+        actor="admin-sub",
+        action="role.create",
+        outcome="success",
+        created_at="2026-12-04T10:00:00+00:00",
+    )
+    with use_caller(ADMIN):
+        resp = list_audit_entry(
+            _request(
+                "GET",
+                "/auditEntry",
+                query_string="actor=pm-sub&outcome=denied&limit=10&offset=0",
+            )
+        )
+    assert resp.status == 200
+    assert resp.body == []
+    assert resp.headers["X-Total-Count"] == "0"
+
+    # The WHERE conditions are fixed literals; the values are parameters.
+    filtered = dsql.sql_for("actor = %s AND outcome = %s")
+    assert filtered, "expected the actor/outcome filter conditions in SQL"
+    assert all(
+        params == ("pm-sub", "denied") or params[:2] == ("pm-sub", "denied")
+        for _sql, params in filtered
+    )
+    # Newest-first ordering and bounded paging are in the SQL.
+    assert dsql.sql_for("ORDER BY created_at DESC LIMIT %s OFFSET %s")
+    # No unfiltered full-table SELECT of the audit table ran.
+    full_scan = [
+        (sql, params)
+        for sql, params in dsql.executed
+        if "identity_audit_entry" in sql and "WHERE" not in sql and "COUNT" not in sql
+    ]
+    assert full_scan == []
