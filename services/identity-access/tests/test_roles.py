@@ -13,14 +13,14 @@ import uuid
 from typing import Any
 
 import pytest
-
 from fakedb import FakeDSQL
 from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access.roles import create_role, get_role, list_role, patch_role
 from principals import ADMIN, PM
+
+from identity_access.roles import create_role, get_role, list_role, patch_role
 
 
 class FakeLambdaContext:
@@ -40,7 +40,10 @@ def _request(
 ) -> TmfRequest:
     return parse_request(
         make_api_event(
-            method=method, path=path, body=body, headers=headers or {},
+            method=method,
+            path=path,
+            body=body,
+            headers=headers or {},
             query_string=query_string,
         )
     )
@@ -85,22 +88,22 @@ def test_create_role_201_with_location_and_tmf_body(
     assert "field-ops" in cognito.groups
     # The audit entry was written in the same transaction as the change.
     audits = dsql.tables.get("identity_audit_entry", [])
-    assert any(a["action"] == "role.create" and a["actor"] == "admin-sub" for a in audits)
+    assert any(
+        a["action"] == "role.create" and a["actor"] == "admin-sub" for a in audits
+    )
 
 
 def test_create_role_invalid_payload_400(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
-    with use_caller(ADMIN):
-        with pytest.raises(TmfApiError) as exc_info:
-            create_role(_request("POST", "/role", body={"description": "no name"}))
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        create_role(_request("POST", "/role", body={"description": "no name"}))
     assert exc_info.value.kind is TmfErrorKind.VALIDATION
     assert dsql.tables.get("identity_role", []) == []
 
 
 def test_create_role_non_admin_403(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
     vp.decision = "EXPLICIT_DENY"
-    with use_caller(PM):
-        with pytest.raises(TmfApiError) as exc_info:
-            create_role(_request("POST", "/role", body={"name": "x"}))
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        create_role(_request("POST", "/role", body={"name": "x"}))
     assert exc_info.value.kind is TmfErrorKind.AUTHORIZATION
     assert dsql.tables.get("identity_role", []) == []
     # The denial is audited by the decision helper.
@@ -139,9 +142,8 @@ def test_create_role_duplicate_idempotency_key(
 
 
 def test_get_role_404(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
-    with use_caller(ADMIN):
-        with pytest.raises(TmfApiError) as exc_info:
-            get_role(_request("GET", f"/role/{uuid.uuid4()}"))
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        get_role(_request("GET", f"/role/{uuid.uuid4()}"))
     assert exc_info.value.kind is TmfErrorKind.NOT_FOUND
 
 

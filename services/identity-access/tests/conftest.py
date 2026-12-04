@@ -20,18 +20,21 @@ os.environ.setdefault(
 os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-m2m")
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
 
-from fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
-from galaxy_common import auth as auth_module  # noqa: E402
-from galaxy_common.auth import Caller  # noqa: E402
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
-from identity_access import deps  # noqa: E402
-from principals import ADMIN, M2M, PM  # noqa: E402,F401  (re-exported for tests)
+from fakedb import FakeDSQL, FakeDSQLProvider
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
+from principals import ADMIN, M2M, PM  # noqa: F401  (re-exported for tests)
+
+from identity_access import deps
 
 
 class FakePolicyClient:
     """Records decisions; returns a scripted decision or raises."""
 
-    def __init__(self, decision: str = "ALLOW", raises: Exception | None = None) -> None:
+    def __init__(
+        self, decision: str = "ALLOW", raises: Exception | None = None
+    ) -> None:
         self.decision = decision
         self.raises = raises
         self.calls: list[dict[str, Any]] = []

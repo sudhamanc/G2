@@ -14,6 +14,7 @@ matches a text column.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
 
@@ -46,6 +47,17 @@ _WHERE_EQ_RE = re.compile(r"(?P<col>\w+)\s*=\s*%s")
 
 def _split_cols(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _parse_literal(expr: str) -> Any:
+    """Parse a SQL value expression: ``%s`` is a param (handled by callers);
+    here we parse the literal forms the handlers use (``'text'``, ``now()``)."""
+    expr = expr.strip()
+    if expr.startswith("'") and expr.endswith("'") and len(expr) >= 2:
+        return expr[1:-1]
+    if expr.lower() == "now()":
+        return datetime.now(UTC)
+    return expr
 
 
 class _Result:
@@ -106,7 +118,15 @@ class FakeDSQL:
     def _insert(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")
         cols = _split_cols(match.group("cols"))
-        row = dict(zip(cols, params))
+        value_exprs = [v.strip() for v in match.group("ph").split(",")]
+        row: dict[str, Any] = {}
+        param_idx = 0
+        for col, expr in zip(cols, value_exprs):
+            if expr == "%s":
+                row[col] = params[param_idx]
+                param_idx += 1
+            else:
+                row[col] = _parse_literal(expr)
         self.tables.setdefault(table, []).append(row)
         return _Result([])
 
@@ -149,15 +169,27 @@ class FakeDSQL:
         wcol = match.group("wcol")
         wvalue = params[-1]
         set_clause = match.group("sets")
-        # Parse "col = %s" pairs (ignoring `updated_at = now()` literals).
-        set_pairs = re.findall(r"(\w+)\s*=\s*%s", set_clause)
-        set_values = params[:-1]
-        assert len(set_pairs) == len(set_values), (
-            f"FakeDSQL: SET/param mismatch in {set_clause!r}"
-        )
+        # Parse assignments: `col = %s` (param) or `col = <literal>` ('text',
+        # now()). Params are consumed in order of appearance; the WHERE value
+        # is the final param.
+        assignments: list[tuple[str, Any]] = []
+        param_idx = 0
+        for part in set_clause.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            m = re.match(r"(\w+)\s*=\s*(.+)", part)
+            if not m:
+                continue
+            col, expr = m.group(1), m.group(2).strip()
+            if expr == "%s":
+                assignments.append((col, params[param_idx]))
+                param_idx += 1
+            else:
+                assignments.append((col, _parse_literal(expr)))
         for row in self.tables.get(table, []):
             if str(row.get(wcol)) == str(wvalue):
-                for col, value in zip(set_pairs, set_values):
+                for col, value in assignments:
                     row[col] = value
         return _Result([])
 
