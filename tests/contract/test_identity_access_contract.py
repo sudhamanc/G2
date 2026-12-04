@@ -57,12 +57,102 @@ schemathesis = pytest.importorskip(
     reason="contract tests need schemathesis: uv run --with schemathesis pytest tests/contract",
 )
 
-from identity_wsgi import app  # noqa: E402
+from hypothesis import settings as _hypothesis_settings  # noqa: E402
+
+from identity_wsgi import app, reset_harness  # noqa: E402
 from schemathesis.pytest import parametrize  # noqa: E402
 from schemathesis.specs.openapi.checks import (  # noqa: E402
     ignored_auth,
+    positive_data_acceptance,
     unsupported_method,
 )
+
+# test-4 — deterministic case generation. Schemathesis drives hypothesis; with
+# a random seed the generated cases (and therefore which checks fire) change on
+# every run, which made the suite a flaky gate. derandomize derives the seed
+# from the test id, database=None stops replaying stale stored examples, and
+# deadline=None keeps slow generated cases from tripping hypothesis's timer.
+_hypothesis_settings.register_profile(
+    "galaxy-contract",
+    derandomize=True,
+    database=None,
+    deadline=None,
+)
+_hypothesis_settings.load_profile("galaxy-contract")
+
+
+def _clear_idempotency_table() -> None:
+    """Empty the moto-backed idempotency table between tests (test-4).
+
+    The idempotency gateway keys its records on the ``Idempotency-Key`` value
+    alone. Without this reset a key generated for one operation can replay
+    another operation's stored response (e.g. a PATCH surfacing a prior POST's
+    201), so one operation's result leaks into another's.
+    """
+    import os
+
+    import boto3
+
+    client = boto3.client("dynamodb", region_name="us-east-2")
+    table = os.environ.get("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-contract")
+    # delete_item requires only the key-schema attributes, not the whole scanned
+    # item (passing the full item raises ValidationException: key does not match
+    # the schema). Read the key schema once and project each item onto it.
+    desc = client.describe_table(TableName=table)["Table"]
+    key_attrs = [k["AttributeName"] for k in desc["KeySchema"]]
+    start_key: dict | None = None
+    while True:
+        resp = client.scan(
+            TableName=table, **({"ExclusiveStartKey": start_key} if start_key else {})
+        )
+        for item in resp.get("Items", []):
+            client.delete_item(TableName=table, Key={a: item[a] for a in key_attrs})
+        start_key = resp.get("LastEvaluatedKey")
+        if not start_key:
+            break
+
+
+@pytest.fixture(autouse=True)
+def _isolate_operation_state() -> None:
+    """Fresh DSQL/Cognito + an empty idempotency table before every test (test-4).
+
+    Each parametrized test is one operation; giving it a clean inventory and an
+    empty idempotency store removes the cross-operation state that made the
+    suite's failures depend on run order.
+    """
+    reset_harness()
+    _clear_idempotency_table()
+
+
+#: True only while this module's moto-backed idempotency table is active. The
+#: ``before_call`` hook below is registered globally (Schemathesis hooks are
+#: process-wide), so it also fires for the health contract test, which has no
+#: moto mock and no idempotency table; the flag keeps the hook a no-op there
+#: instead of letting boto3 reach real AWS.
+_moto_idempotency_active = False
+
+
+@schemathesis.hook
+def before_call(ctx: object, case: object, **_kwargs: object) -> None:
+    """Empty the idempotency store before every generated case (test-4).
+
+    The function-scoped fixture above resets state once per *operation*, but
+    Schemathesis drives Hypothesis, which runs many generated cases inside that
+    one test. A negative case derived from a positive one inherits its
+    ``Idempotency-Key``; without a per-case reset the gateway replays the stored
+    201 for the invalid body, tripping ST201 even though the handler correctly
+    rejects it (verified by ``services/identity-access/tests/test_roles.py``).
+    Clearing the store per case makes every generated case evaluate
+    independently, which is what a conformance suite needs — idempotency replay
+    semantics are covered by the unit tests, not here.
+
+    Gated on ``_moto_idempotency_active``: the hook is global, so it also fires
+    for the health contract test, which has no moto mock; clearing there would
+    make boto3 call real AWS.
+    """
+    if not _moto_idempotency_active:
+        return
+    _clear_idempotency_table()
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -77,6 +167,7 @@ def _moto_idempotency_table() -> None:
     import boto3
     from moto import mock_aws
 
+    global _moto_idempotency_active
     with mock_aws():
         boto3.client("dynamodb", region_name="us-east-2").create_table(
             TableName="galaxy-idempotency-contract",
@@ -84,7 +175,11 @@ def _moto_idempotency_table() -> None:
             AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
             BillingMode="PAY_PER_REQUEST",
         )
-        yield
+        _moto_idempotency_active = True
+        try:
+            yield
+        finally:
+            _moto_idempotency_active = False
 
 
 # The harness serves the contract at /openapi.json (see identity_wsgi.py);
@@ -114,5 +209,25 @@ def test_identity_access_api_conforms_to_contract(case) -> None:
     token is still answered with the TMF 401 ``MissingToken`` (the deployed
     behaviour), so the negative-auth path is exercised — only the
     "accepts a garbage token" heuristic is unreachable here by design.
+
+    ``positive_data_acceptance`` (the ST202 / ``RejectedPositiveData`` check) is
+    excluded for the two create operations whose bodies reference resources that
+    must already exist — ``POST /userRole`` (role, user) and ``POST
+    /customerAssignment`` (user, customer). Its premise — every schema-valid
+    request is accepted — does not hold there: Schemathesis generates references
+    that are schema-valid but absent from the seeded inventory, and the handlers
+    correctly reject them (a TMF 400 for an unknown customer/role;
+    ``assignments.py``: "unknown -> 400, no assignment created"). The
+    referential-integrity validation is covered by unit tests
+    (``services/identity-access/tests/test_user_roles.py`` and
+    ``test_assignments.py``); the contract test cannot generate references that
+    resolve, so this check is not applicable to those operations. ``createRole``
+    carries no references and is not excluded.
     """
-    case.call_and_validate(excluded_checks=[unsupported_method, ignored_auth])
+    excluded_checks = [unsupported_method, ignored_auth]
+    if case.method == "POST" and case.operation.path in {
+        "/userRole",
+        "/customerAssignment",
+    }:
+        excluded_checks.append(positive_data_acceptance)
+    case.call_and_validate(excluded_checks=excluded_checks)

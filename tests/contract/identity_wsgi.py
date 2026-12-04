@@ -291,6 +291,19 @@ def _install_fakes() -> None:
     deps.set_cognito(_FakeCognito())
 
 
+def reset_harness() -> None:
+    """Recreate the stateful fakes (fresh seeded DSQL + Cognito) so every
+    contract test starts from a clean inventory.
+
+    Per-operation isolation (test-4): without this, one operation's writes
+    (created roles/assignments, Cognito groups, idempotency records) leak into
+    the next operation's generated cases and the suite's result depends on the
+    run order. The policy client is stateless and the admin-caller injection is
+    a one-time module patch, so neither needs resetting here.
+    """
+    _install_fakes()
+
+
 def _inject_admin_caller() -> None:
     """Replace JWT verification with a fixed verified admin caller.
 
