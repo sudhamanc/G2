@@ -224,3 +224,9 @@ test-4 fixed (commit cd85120): contract suite flakiness resolved — per-case id
 
 ## 52. test + review · three-way dispatch · 2026-12-05T09:15Z
 Cycle-2 test verification (test-engineer) dispatched. In parallel, review stage dispatched ahead of the test report since the implementation is stable and scopes are disjoint: code-reviewer (factory/review-code.md) and security-reviewer (factory/review-security.md, verifying TM-01..TM-08 mitigations). Awaiting all three reports.
+
+## 53. review-security · security-reviewer · CHANGES_REQUESTED · 2026-12-05T09:40Z
+All eight TM mitigations verified implemented as designed (TM-01..TM-08); mechanical checks clean (npm audit 0, pip-audit clean, no secrets/eval/f-string SQL, synth passes). One major: SR-04 — identity Lambda IAM role lacks cognito-idp:DeleteGroup, so patch_role's rename fails after DSQL rename + new-group creation + member migration, leaving the old Cognito group alive with all members (stale privilege grant; unit fakes don't enforce IAM). Two minors: rename sequence not failure-safe (backend), teardown runbook missing TM-06 cleanup steps (devops).
+- Artifacts: factory/review-security.md (commit f208415)
+- Issues: review-security-1 (major, devops — IAM DeleteGroup), review-security-2 (minor, backend — rename sequence), review-security-3 (minor, devops — runbook teardown)
+- Decision: Dispatch devops for review-security-1 + review-security-3 now (infra/ + docs/runbooks/, no overlap with running agents). Hold review-security-2 (backend, services/ + tests/) until test-engineer and code-reviewer report, so verification/review don't run against a moving target.
