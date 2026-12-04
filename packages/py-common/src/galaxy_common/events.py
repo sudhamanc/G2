@@ -146,9 +146,12 @@ class OutboxWriter:
         id, so the future sweeper and consumers dedupe on the same value).
         """
         envelope = build_envelope(spec, correlation_id=correlation_id)
-        payload = envelope["data"]
-        # Fail-closed: reject before any row is written (T-4 / I-4).
-        assert_no_secrets(payload, context="event payload")
+        # Fail-closed: guard the FULL envelope — not just the ``data`` payload —
+        # before any row is written (T-4 / I-4 / SEC-01). The caller-derived
+        # ``orderid`` extension and every other envelope field are stored and
+        # published verbatim, so a secret-shaped value placed only in an
+        # extension must also be rejected.
+        assert_no_secrets(envelope, context="event envelope")
         row_id = str(envelope["id"])
         # Identifiers cannot be parameterized; the table name is validated in
         # __init__ and is never user input (T-3). Values are parameterized.

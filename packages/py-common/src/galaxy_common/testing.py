@@ -80,6 +80,12 @@ class FakeExecutor:
 
     def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> FakeResult:
         self.executed.append((sql, params))
+        # Record every statement made inside a transaction for commit/rollback
+        # tracking (review-code-2) — including the migration bookkeeping and
+        # async-index statements handled below, which are real committed
+        # statements against a live connection.
+        if self._in_transaction:
+            self._pending.append((sql, params))
         if sql.startswith("SELECT version FROM schema_migrations"):
             return FakeResult([(version,) for version in sorted(self.migrations)])
         if sql.startswith("INSERT INTO schema_migrations"):
@@ -94,8 +100,6 @@ class FakeExecutor:
             assert params is not None
             self.waited_jobs.append(str(params[0]))
             return FakeResult([(True,)])
-        if self._in_transaction:
-            self._pending.append((sql, params))
         return FakeResult([])
 
     def transaction(self) -> _FakeTransaction:
@@ -197,17 +201,13 @@ def parse_log_lines(output: str) -> list[dict[str, Any]]:
     return records
 
 
-@contextmanager
-def idempotency_table(
+def create_idempotency_table(
     table_name: str = "galaxy-idempotency", region: str = "us-east-2"
-) -> Iterator[str]:
-    """Create a moto-backed DynamoDB idempotency table (PK ``id``, TTL ``expiration``).
+) -> str:
+    """Create the idempotency DynamoDB table (works under moto); return its name.
 
-    Usage::
-
-        with idempotency_table() as table:
-            os.environ["IDEMPOTENCY_TABLE_NAME"] = table
-            ...
+    The single source of the table-creation convention (PK ``id``, TTL
+    ``expiration``); :func:`idempotency_table` delegates to it (review-code-5).
     """
     import boto3
 
@@ -218,23 +218,22 @@ def idempotency_table(
         AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
         BillingMode="PAY_PER_REQUEST",
     )
-    try:
-        yield table_name
-    finally:
-        dynamodb.delete_table(TableName=table_name)
-
-
-def create_idempotency_table(
-    table_name: str = "galaxy-idempotency", region: str = "us-east-2"
-) -> str:
-    """Create the idempotency DynamoDB table (works under moto); return its name."""
-    import boto3
-
-    dynamodb = boto3.client("dynamodb", region_name=region)
-    dynamodb.create_table(
-        TableName=table_name,
-        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
-        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
-        BillingMode="PAY_PER_REQUEST",
-    )
     return table_name
+
+
+@contextmanager
+def idempotency_table(
+    table_name: str = "galaxy-idempotency", region: str = "us-east-2"
+) -> Iterator[str]:
+    """Context-manager form of :func:`create_idempotency_table`.
+
+    Usage::
+
+        with idempotency_table() as table:
+            os.environ["IDEMPOTENCY_TABLE_NAME"] = table
+            ...
+
+    No ``delete_table`` on exit: under moto the table state is per-``mock_aws``
+    context and is discarded automatically (review-code-5).
+    """
+    yield create_idempotency_table(table_name, region)

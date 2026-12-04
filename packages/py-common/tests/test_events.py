@@ -154,6 +154,23 @@ def test_secret_shaped_payload_raises_and_writes_no_row() -> None:
     assert not any(sql.startswith("INSERT INTO outbox") for sql, _ in conn.executed)
 
 
+def test_secret_in_orderid_extension_raises_and_writes_no_row() -> None:
+    """SEC-01: the guard covers the full envelope — a secret-shaped value placed
+    *only* in the caller-derived ``orderid`` extension is rejected too."""
+    conn = FakeExecutor()
+    writer = OutboxWriter()
+    secret_spec = _spec(
+        event={"productOrder": {"id": "po-1"}},
+        order_id="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # 40-char secret
+    )
+
+    with pytest.raises(SecretLeakError):
+        writer.write(conn, secret_spec, correlation_id=CORRELATION_ID)
+
+    # No outbox row was written (fail-closed, before any INSERT).
+    assert not any(sql.startswith("INSERT INTO outbox") for sql, _ in conn.executed)
+
+
 def test_invalid_table_name_rejected() -> None:
     """Table names are validated; anything but ^[a-z_][a-z0-9_]*$ is rejected."""
     for bad in [

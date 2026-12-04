@@ -21,7 +21,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from aws_lambda_powertools import Logger, Metrics, Tracer
 
@@ -194,8 +194,18 @@ def stamp_async_invocation(payload: dict[str, Any]) -> dict[str, Any]:
     return stamped
 
 
+class LambdaClient(Protocol):
+    """The injectable seam for :func:`invoke_async` (review-code-9).
+
+    A structural match for a boto3 Lambda client's ``invoke``; typing the seam
+    lets mypy catch signature drift instead of accepting ``Any``.
+    """
+
+    def invoke(self, **kwargs: Any) -> dict[str, Any]: ...
+
+
 def invoke_async(
-    client: Any,
+    client: LambdaClient,
     function_name: str,
     payload: dict[str, Any],
     *,

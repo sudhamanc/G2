@@ -296,3 +296,36 @@ def test_migrate_rerun_is_idempotent(tmp_path: Path) -> None:
         "0001_create_sample_order",
         "0002_sample_order_external_id_idx",
     }
+
+
+def test_migrate_commits_each_statement_in_its_own_transaction(
+    tmp_path: Path,
+) -> None:
+    """review-code-2: every migration statement (and its bookkeeping insert) is
+    committed via ``conn.transaction()`` — against a real autocommit=False
+    DSQL connection the DDL would otherwise never commit."""
+    _write_migrations(tmp_path)
+    conn = FakeExecutor(index_job_ids=["job-abc"])
+
+    migrate(conn, tmp_path, sleep=lambda _s: None)
+
+    # The schema_migrations DDL, each migration DDL, and each bookkeeping
+    # insert were all committed (FakeExecutor records committed statements).
+    committed_sql = [sql for sql, _ in conn.committed]
+    assert any(
+        "CREATE TABLE IF NOT EXISTS schema_migrations" in sql for sql in committed_sql
+    )
+    assert any(
+        "CREATE TABLE IF NOT EXISTS sample_order" in sql for sql in committed_sql
+    )
+    assert any("CREATE UNIQUE INDEX ASYNC" in sql for sql in committed_sql)
+    assert (
+        sum(
+            1
+            for sql in committed_sql
+            if sql.startswith("INSERT INTO schema_migrations")
+        )
+        == 2
+    )
+    # Nothing was left uncommitted/rolled back.
+    assert conn.rolled_back == []

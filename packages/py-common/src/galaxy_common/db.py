@@ -272,7 +272,11 @@ def _rows_of(result: Any) -> list[tuple[Any, ...]]:
         return [tuple(row) for row in rows]
     if result is None:
         return []
-    return [tuple(result)] if isinstance(result, (list, tuple)) else []
+    # A bare list/tuple of rows (no cursor): normalise each row, never wrap the
+    # whole list as a single row (review-code-6).
+    if isinstance(result, (list, tuple)):
+        return [tuple(row) for row in result]
+    return []
 
 
 def migrate(
@@ -285,16 +289,20 @@ def migrate(
     """Apply versioned ``NNNN_<name>.sql`` migrations (one DDL per file).
 
     Bookkeeping lives in ``schema_migrations(version, applied_at)``. Each
-    file is applied in its own statement (DSQL rule 9: one DDL per
-    transaction, no DDL+DML mixing), then recorded. ``CREATE INDEX ASYNC``
-    statements return a ``job_id`` which is waited on with the DSQL
-    ``sys.wait_for_job`` procedure before returning, so callers never see a
-    half-built index.
+    statement is committed in its **own** transaction via ``conn.transaction()``
+    — the connector defaults to ``autocommit=False`` (psycopg3 autobegins), so
+    without an explicit transaction the DDL would never commit against a real
+    DSQL connection (review-code-2). This also honours DSQL rule 9: one DDL per
+    transaction, never mixing DDL and DML (the ``schema_migrations`` insert is
+    DML and runs in its own transaction). ``CREATE INDEX ASYNC`` statements
+    return a ``job_id`` which is waited on with the DSQL ``sys.wait_for_job``
+    procedure before returning, so callers never see a half-built index.
 
-    Already-applied versions are skipped (idempotent re-run). Returns the
-    list of versions applied by this call (empty when up to date).
+    Already-applied versions are skipped (idempotent re-run). Returns the list
+    of versions applied by this call (empty when up to date).
     """
-    conn.execute(SCHEMA_MIGRATIONS_DDL)
+    with conn.transaction():
+        conn.execute(SCHEMA_MIGRATIONS_DDL)
     applied = {
         str(row[0])
         for row in _rows_of(conn.execute("SELECT version FROM schema_migrations"))
@@ -309,10 +317,15 @@ def migrate(
         if version in applied:
             continue
         sql = path.read_text(encoding="utf-8")
-        result = conn.execute(sql)
+        with conn.transaction():
+            result = conn.execute(sql)
+            rows = _rows_of(result)
         if _is_async_index_ddl(sql):
-            _wait_for_index_jobs(conn, _rows_of(result), sleep, poll_interval_s)
-        conn.execute("INSERT INTO schema_migrations (version) VALUES (%s)", (version,))
+            _wait_for_index_jobs(conn, rows, sleep, poll_interval_s)
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO schema_migrations (version) VALUES (%s)", (version,)
+            )
         applied_now.append(version)
     return applied_now
 
