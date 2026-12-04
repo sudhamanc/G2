@@ -52,6 +52,9 @@ class TmfRequest:
     method: str
     path: str
     headers: dict[str, str]  # lower-cased keys
+    # First value per key (review-code-8): repeated query parameters collapse to
+    # the first. TMF ``fields=`` selection / multi-value params will need a
+    # ``dict[str, list[str]]`` here when a consumer requires it.
     query: dict[str, str]
     json: dict[str, Any] | None  # parsed body; None when absent
     raw_body: str | None
@@ -151,9 +154,11 @@ def tmf_handler(
     logger = observability.logger
     metrics = observability.metrics
 
-    # The core the idempotency gateway wraps: parse + business call + error
-    # mapping. TmfApiError is mapped to a TMF error response; any other
-    # exception propagates (through the decorator, which clears the key).
+    # The core the idempotency gateway wraps: business call + error mapping.
+    # It receives the already-parsed request (the handler parses the event once
+    # and passes it through — review-code-3). TmfApiError is mapped to a TMF
+    # error response; any other exception propagates (through the decorator,
+    # which clears the key).
     def _execute(request: TmfRequest) -> dict[str, Any]:
         try:
             response = fn(request)
@@ -162,11 +167,10 @@ def tmf_handler(
             return _proxy(status, body, {})
         return _proxy(response.status, response.body, dict(response.headers))
 
-    def core(event: dict[str, Any]) -> dict[str, Any]:
-        return _execute(parse_request(event))
-
     gateway = (
-        IdempotencyGateway(name, idempotency, core) if idempotency is not None else None
+        IdempotencyGateway(name, idempotency, _execute)
+        if idempotency is not None
+        else None
     )
 
     def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -235,8 +239,17 @@ def tmf_handler(
 
 
 def _shape(proxy: dict[str, Any], correlation_id: str) -> dict[str, Any]:
-    """Step 5: always overwrite X-Correlation-Id and set content-type."""
-    headers = dict(proxy.get("headers") or {})
+    """Step 5: always overwrite X-Correlation-Id and set content-type.
+
+    Business-supplied header keys are normalised to lower-case and any
+    case-insensitive ``x-correlation-id`` duplicate is dropped, so the factory's
+    canonical ``X-Correlation-Id`` / ``content-type`` cannot produce two entries
+    for one logical header (review-code-7).
+    """
+    headers = {
+        str(key).lower(): value for key, value in (proxy.get("headers") or {}).items()
+    }
+    headers.pop("x-correlation-id", None)  # the factory's canonical value wins
     headers["content-type"] = "application/json"
     headers["X-Correlation-Id"] = correlation_id
     return {**proxy, "headers": headers}

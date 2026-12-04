@@ -30,6 +30,7 @@ import os
 import random
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,6 +73,12 @@ _IDEMPOTENCY_KEY_HEADER = "idempotency-key"
 
 #: Default retention for idempotency records (24 h).
 _EXPIRES_AFTER_SECONDS = 86400
+
+#: Carries the already-parsed request from ``execute`` into the decorated core
+#: so the event is parsed once per invocation (review-code-3). Set by
+#: ``execute`` for the duration of one invocation; read inside the decorated
+#: function. A ContextVar keeps this safe across threads/async tasks.
+_current_request: ContextVar[Any] = ContextVar("galaxy_idempotency_request")
 
 
 @dataclass(frozen=True)
@@ -156,45 +163,70 @@ def resolve_principal(event: dict[str, Any]) -> str:
 class IdempotencyGateway:
     """The idempotent command wrapper for one handler (task 7.2).
 
-    Wraps a *core* callable — ``core(event) -> proxy-response dict`` — with
+    Wraps a *core* callable — ``core(request) -> proxy-response dict`` — with
     Powertools' ``@idempotent`` (DynamoDB persistence), the principal-scoped key
     stamping, the bounded concurrent-duplicate wait loop, the secret guard and
     the response size guard.
 
-    The core returns the final API Gateway proxy dict (``statusCode`` + JSON
-    ``body`` + ``headers``), so the **stored** result is status + body + headers
-    and duplicates replay exactly that.
+    The core receives the **already-parsed request** (the event is parsed once
+    per invocation, review-code-3) and returns the final API Gateway proxy dict
+    (``statusCode`` + JSON ``body`` + ``headers``), so the **stored** result is
+    status + body + headers and duplicates replay exactly that.
     """
 
     def __init__(
         self,
         handler_name: str,
         spec: IdempotencySpec,
-        core: Callable[[dict[str, Any]], dict[str, Any]],
+        core: Callable[[Any], dict[str, Any]],
         *,
         persistence: BasePersistenceLayer | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.handler_name = handler_name
         self.spec = spec
-        self._persistence = persistence or DynamoDBPersistenceLayer(
-            table_name=os.environ["IDEMPOTENCY_TABLE_NAME"]
-        )
+        self._core = core
+        self._persistence = persistence
         self._sleep = sleep
         self._metrics = Metrics()
-        self._config = IdempotencyConfig(
+        # The decorated function (and, if not injected, the persistence layer)
+        # are resolved lazily on the first keyed invocation so a missing
+        # IDEMPOTENCY_TABLE_NAME fails with a clear RuntimeError at first use
+        # rather than an opaque KeyError at import (review-code-4).
+        self._decorated: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None
+
+    def _ensure_decorated(self) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
+        """Build the ``@idempotent``-decorated core on first use (review-code-4)."""
+        if self._decorated is not None:
+            return self._decorated
+        persistence = self._persistence
+        if persistence is None:
+            table_name = os.environ.get("IDEMPOTENCY_TABLE_NAME")
+            if not table_name:
+                raise RuntimeError(
+                    "IDEMPOTENCY_TABLE_NAME is required when a handler uses "
+                    "idempotency; set it to the DynamoDB idempotency table name"
+                )
+            persistence = DynamoDBPersistenceLayer(table_name=table_name)
+        config = IdempotencyConfig(
             event_key_jmespath=GALAXY_IDEMPOTENCY_KEY_FIELD,
             raise_on_no_idempotency_key=True,
             expires_after_seconds=_EXPIRES_AFTER_SECONDS,
         )
 
-        @idempotent(persistence_store=self._persistence, config=self._config)
+        @idempotent(persistence_store=persistence, config=config)
         def _decorated(event: dict[str, Any], context: Any) -> dict[str, Any]:
-            proxy = core(event)
+            # The request was parsed once by the handler and carried here via
+            # the ContextVar (review-code-3) — the event is not re-parsed.
+            request = _current_request.get()
+            proxy = self._core(request)
             self._apply_guards(proxy)
             return proxy
 
-        self._decorated = _decorated
+        decorated: Callable[[dict[str, Any], Any], dict[str, Any]] = _decorated
+        self._persistence = persistence
+        self._decorated = decorated
+        return decorated
 
     def execute(
         self, event: dict[str, Any], context: Any, request: Any
@@ -205,22 +237,31 @@ class IdempotencyGateway:
         and ``TmfApiError(DOWNSTREAM_UNAVAILABLE, reason="CommandInProgress")``
         (→ 503) when a concurrent duplicate never completes within the wait
         budget.
+
+        With ``spec.required=False`` and no key, the command runs **without**
+        idempotency: the undecorated core is invoked directly, so no record is
+        written and no ``IdempotencyKeyError`` is raised (review-code-1).
         """
         resolved_key = resolve_idempotency_key(request, self.spec)
         if resolved_key is None:
-            # required=False and no key: run the core without idempotency.
-            return self._invoke(event, context)
+            # required=False and no key: run the core without idempotency —
+            # bypass the stamped-key decorator entirely (review-code-1).
+            return self._core(request)
         principal = resolve_principal(event)
         effective = build_effective_key(self.handler_name, principal, resolved_key)
         stamped = {**event, GALAXY_IDEMPOTENCY_KEY_FIELD: effective}
+        token = _current_request.set(request)
         try:
             return self._invoke(stamped, context)
         except IdempotencyAlreadyInProgressError:
             return self._wait_for_duplicate(stamped, context)
+        finally:
+            _current_request.reset(token)
 
     def _invoke(self, event: dict[str, Any], context: Any) -> dict[str, Any]:
+        decorated = self._ensure_decorated()
         # The @idempotent decorator is loosely typed; bridge the return once.
-        result: dict[str, Any] = self._decorated(event, context)
+        result: dict[str, Any] = decorated(event, context)
         return result
 
     def _wait_for_duplicate(
@@ -235,11 +276,17 @@ class IdempotencyGateway:
         ``CommandInProgress``.
         """
         budget = float(os.environ.get("GALAXY_IDEMPOTENCY_WAIT_SECONDS", "30"))
+        # _wait_for_duplicate is only reached after _invoke -> _ensure_decorated,
+        # which guarantees the persistence layer; re-assert for the type-checker.
+        self._ensure_decorated()
+        persistence = self._persistence
+        if persistence is None:  # pragma: no cover - unreachable by construction
+            raise RuntimeError("idempotency persistence layer is not initialised")
         deadline = time.monotonic() + budget
         while time.monotonic() < deadline:
             self._sleep(random.uniform(0.25, 0.75))
             try:
-                record = self._persistence.get_record(stamped)
+                record = persistence.get_record(stamped)
             except IdempotencyItemNotFoundError:
                 # The first execution failed and cleared its lock: re-invoke once.
                 try:
@@ -258,13 +305,15 @@ class IdempotencyGateway:
         )
 
     def _apply_guards(self, proxy: dict[str, Any]) -> None:
-        """Run the secret guard (TM-04) and the response size guard.
+        """Run the secret guard (TM-04 / SEC-02) and the response size guard.
 
-        The secret guard runs **before** Powertools persists the body; a
+        The secret guard runs **before** Powertools persists the response; a
         ``SecretLeakError`` propagates (the decorator deletes the IN_PROGRESS
-        record, so the key is not consumed). The size guard logs + records the
-        ``IdempotencyResponseTooLarge`` metric and lets Powertools' failure path
-        run (a documented known limit, not solved here).
+        record, so the key is not consumed). It covers the serialized body
+        **and** the stored response headers — a handler that set a sensitive
+        header (e.g. a cookie/token) must not persist or replay it (SEC-02).
+        The size guard logs + records the ``IdempotencyResponseTooLarge`` metric
+        and lets Powertools' failure path run (a documented known limit).
         """
         body = proxy.get("body")
         if body is not None:
@@ -284,6 +333,10 @@ class IdempotencyGateway:
                 assert_no_secrets(
                     {"value": parsed}, context="idempotency response body"
                 )
+
+        headers = proxy.get("headers")
+        if isinstance(headers, dict) and headers:
+            assert_no_secrets(headers, context="idempotency response headers")
 
         max_bytes = int(
             os.environ.get("GALAXY_IDEMPOTENCY_MAX_RESPONSE_BYTES", "262144")

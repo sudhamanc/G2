@@ -133,6 +133,56 @@ def test_required_false_returns_none() -> None:
     assert resolve_idempotency_key(_request({}, {}), spec) is None
 
 
+def test_missing_idempotency_table_name_raises_clear_runtime_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """review-code-4: a missing IDEMPOTENCY_TABLE_NAME fails with a clear
+    RuntimeError naming the variable — not an opaque KeyError at import."""
+    monkeypatch.delenv("IDEMPOTENCY_TABLE_NAME", raising=False)
+
+    def core(request: Any) -> dict[str, Any]:
+        return {"statusCode": 200, "body": "{}", "headers": {}}
+
+    # No persistence injected and no env var -> the gateway resolves lazily and
+    # raises a clear RuntimeError on the first keyed invocation.
+    gateway = IdempotencyGateway(
+        "h", IdempotencySpec(natural_key=None), core, sleep=lambda _s: None
+    )
+    event = _api_event(headers={"Idempotency-Key": "key-1"}, body={})
+    request = _request({"Idempotency-Key": "key-1"}, {})
+
+    with pytest.raises(RuntimeError, match="IDEMPOTENCY_TABLE_NAME"):
+        gateway.execute(event, FakeLambdaContext(), request)
+
+
+def test_required_false_no_key_executes_core_without_idempotency(
+    moto_table: str,
+) -> None:
+    """review-code-1 regression: with ``required=False`` and no key, the gateway
+    runs the core directly (no stamped-key decorator) — the command executes and
+    no DynamoDB record is written (previously this raised IdempotencyKeyError)."""
+    counter = [0]
+
+    def core(request: Any) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 200, "body": json.dumps({"ok": True}), "headers": {}}
+
+    gateway = _gateway(core, spec=IdempotencySpec(natural_key=None, required=False))
+    event = _api_event(body={})  # no Idempotency-Key header, no natural key
+    request = _request({}, {})
+
+    result = gateway.execute(event, FakeLambdaContext(), request)
+
+    assert counter[0] == 1  # the core executed exactly once
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"ok": True}
+    # No idempotency record was written (the command ran without idempotency).
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert items == []
+
+
 def test_resolve_principal_reads_only_verified_claims() -> None:
     # sub wins; client_id is the M2M fallback.
     assert (
@@ -282,11 +332,14 @@ def test_same_key_different_principals_independent(moto_table: str) -> None:
     """TM-01: two principals presenting the same key value get independent results."""
     counter = [0]
 
-    def core(event: dict[str, Any]) -> dict[str, Any]:
+    def core(request: Any) -> dict[str, Any]:
+        # The core receives the already-parsed request (review-code-3); it does
+        # not need the event. Each execution stamps a distinct body so a
+        # cross-caller replay would be visible.
         counter[0] += 1
         return {
             "statusCode": 201,
-            "body": json.dumps({"owner": resolve_principal(event)}),
+            "body": json.dumps({"n": counter[0]}),
             "headers": {},
         }
 
@@ -308,9 +361,11 @@ def test_same_key_different_principals_independent(moto_table: str) -> None:
     res_a = gateway.execute(event_a, context, request)
     res_b = gateway.execute(event_b, context, request)
 
-    # Each receives only its own stored body — no cross-caller replay.
-    assert json.loads(res_a["body"])["owner"] == "user-A"
-    assert json.loads(res_b["body"])["owner"] == "client-B"
+    # Each principal executed independently (no cross-caller replay): A stored
+    # body {"n": 1}, B stored its own {"n": 2}. If B had reused A's key it would
+    # have received A's stored body {"n": 1} without executing.
+    assert json.loads(res_a["body"])["n"] == 1
+    assert json.loads(res_b["body"])["n"] == 2
     assert counter[0] == 2  # each principal executed independently
 
     # Store keys differ by principal prefix.
@@ -357,6 +412,63 @@ def test_secret_in_response_body_not_persisted(moto_table: str) -> None:
     with pytest.raises(SecretLeakError):
         gateway.execute(event, context, request)
     assert counter[0] == 2
+
+
+def test_secret_in_response_headers_not_persisted(moto_table: str) -> None:
+    """SEC-02: a secret-shaped value in the stored response *headers* is also
+    rejected before persistence (the guard covers headers, not just the body)."""
+    counter = [0]
+
+    def core(request: Any) -> dict[str, Any]:
+        counter[0] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps({"ok": True}),
+            # A bare 40-char secret access key as the header value (the
+            # word-boundary-anchored pattern catches standalone tokens).
+            "headers": {"x-api-key": SECRET_40},
+        }
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(headers={"Idempotency-Key": "key-hdr-secret"}, body={})
+    request = _request({"Idempotency-Key": "key-hdr-secret"}, {})
+
+    with pytest.raises(SecretLeakError):
+        gateway.execute(event, context, request)
+
+    # Nothing persisted (the guard ran before the store write); key not consumed.
+    items = boto3.client("dynamodb", region_name="us-east-2").scan(
+        TableName=moto_table
+    )["Items"]
+    assert items == []
+    with pytest.raises(SecretLeakError):
+        gateway.execute(event, context, request)
+    assert counter[0] == 2
+
+
+def test_clean_headers_pass_the_guard(moto_table: str) -> None:
+    """The headers guard is a backstop, not a blanket rejection: ordinary
+    response headers (content-type, correlation id) persist and replay."""
+    counter = [0]
+
+    def core(request: Any) -> dict[str, Any]:
+        counter[0] += 1
+        return {
+            "statusCode": 201,
+            "body": json.dumps({"id": "order-1"}),
+            "headers": {"content-type": "application/json"},
+        }
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(headers={"Idempotency-Key": "key-clean-hdr"}, body={})
+    request = _request({"Idempotency-Key": "key-clean-hdr"}, {})
+
+    first = gateway.execute(event, context, request)
+    second = gateway.execute(event, context, request)
+    assert counter[0] == 1
+    assert first == second
 
 
 def test_wait_budget_exceeded_returns_503(
