@@ -66,6 +66,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -339,6 +340,41 @@ def delete_fault_flag(cfg: dict[str, str]) -> None:
     )
 
 
+def _resolve_consumer_log_group(logs: Any, function_name: str) -> str:
+    """Resolve the consumer's CloudWatch log group.
+
+    GalaxyPythonFunction gives each function a *custom* log group, so the
+    default ``/aws/lambda/<fn>`` usually does not exist. Try the default
+    first; otherwise find the custom group via the function's CDK base name
+    (strip the trailing hash, e.g. ``…Function1A2B3C4D-2AbCdEfGhIjKl``).
+    """
+    default = f"/aws/lambda/{function_name}"
+    # Try the default /aws/lambda/<fn> group — but only if it actually exists:
+    # describe_log_groups returns an EMPTY list (not an error) for a missing
+    # prefix, so the result must be inspected, not just the call.
+    try:
+        resp = logs.describe_log_groups(logGroupNamePrefix=default)
+        for lg in resp.get("logGroups", []):
+            if lg.get("logGroupName") == default:
+                return default
+    except Exception:  # noqa: S112 — fall through to the custom-group search
+        pass
+    # GalaxyPythonFunction gives each function a *custom* log group; find it via
+    # the function's CDK base name (strip the trailing hash like
+    # 1A2B3C4D-2AbCdEfGhIjKl) and take the non-/aws/lambda match.
+    base = re.sub(r"[A-F0-9]{8}-[A-Za-z0-9]+$", "", function_name)
+    if base:
+        try:
+            resp = logs.describe_log_groups(logGroupNamePrefix=base)
+            for lg in resp.get("logGroups", []):
+                name = lg.get("logGroupName", "")
+                if not name.startswith("/aws/lambda/"):
+                    return name
+        except Exception:  # noqa: S112
+            pass
+    return default
+
+
 def wait_for_consumer_log(
     cfg: dict[str, str],
     event_id: str,
@@ -354,7 +390,7 @@ def wait_for_consumer_log(
     observability surface (the spec's correlation scenarios).
     """
     logs = _boto("logs", cfg)
-    log_group = f"/aws/lambda/{cfg['consumer_function']}"
+    log_group = _resolve_consumer_log_group(logs, cfg["consumer_function"])
     if start_ms is None:
         start_ms = int((time.time() - 120) * 1000)
     deadline = time.monotonic() + timeout_s
@@ -362,7 +398,9 @@ def wait_for_consumer_log(
         try:
             resp = logs.filter_log_events(
                 logGroupName=log_group,
-                filterPattern=event_id,
+                # Quote the id: CloudWatch tokenizes a bare hyphenated UUID and
+                # matches nothing; the quoted form is an exact-phrase match.
+                filterPattern=f'"{event_id}"',
                 startTime=start_ms,
                 limit=100,
             )
