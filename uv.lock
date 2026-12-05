@@ -13,6 +13,7 @@ members = [
     "galaxy-event-hub",
     "galaxy-health",
     "galaxy-identity-access",
+    "galaxy-product-catalog",
     "galaxy-sample-handler",
     "galaxy-workspace",
 ]
@@ -645,6 +646,17 @@ source = { editable = "services/health" }
 name = "galaxy-identity-access"
 version = "0.1.0"
 source = { editable = "services/identity-access" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[[package]]
+name = "galaxy-product-catalog"
+version = "0.1.0"
+source = { editable = "services/product-catalog" }
 dependencies = [
     { name = "galaxy-common" },
 ]

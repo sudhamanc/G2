@@ -1,0 +1,25 @@
+[project]
+name = "galaxy-product-catalog"
+version = "0.1.0"
+description = "Product catalog component: TMF620 v5 versioned product specifications, enforced lifecycle, typed characteristics, service-specification links and transactional-outbox state-change events (add-product-catalog)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/product_catalog"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
