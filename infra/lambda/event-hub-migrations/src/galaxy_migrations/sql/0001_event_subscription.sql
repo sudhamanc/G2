@@ -4,6 +4,12 @@
 -- sorted field (state, consumer_id, created_at) is a typed column; query_json
 -- is opaque and NEVER filtered or indexed (the raw query text drives rule
 -- provisioning; the parsed form is for Studio introspection only).
+-- active_consumer_guard (rc-3 / board m-0040): consumer_id while the row is
+-- active, NULL once retired — the UNIQUE index (0008) enforces
+-- one-active-per-consumer at the DB level (Postgres/DSQL NULL-distinct:
+-- multiple NULLs allowed, so retired rows never collide). The check-then-
+-- insert SELECT alone is NOT race-safe (DSQL OCC serializes same-record
+-- writes only); the unique index is the race-safe guarantee.
 CREATE TABLE event_subscription (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   callback        text NOT NULL,
@@ -12,6 +18,7 @@ CREATE TABLE event_subscription (
   query_json      jsonb NOT NULL DEFAULT '{}'::jsonb,
   state           text NOT NULL DEFAULT 'active'
                   CHECK (state IN ('active', 'retired')),
+  active_consumer_guard text,
   queue_name      text,
   dlq_name        text,
   rule_name       text,
