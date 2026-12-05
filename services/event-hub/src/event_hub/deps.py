@@ -172,7 +172,10 @@ class Boto3SqsClient:
         if attributes:
             kwargs["Attributes"] = attributes
         if tags:
-            kwargs["Tags"] = tags
+            # SQS CreateQueue takes `tags` (lowercase) — unlike EventBridge's
+            # CreateRule which takes `Tags`. A capital `Tags` is rejected by
+            # botocore parameter validation (ParamValidationError → 500).
+            kwargs["tags"] = tags
         return _as_dict(self._client.create_queue(**kwargs))
 
     def get_queue_url(self, *, queue_name: str) -> dict[str, Any]:
