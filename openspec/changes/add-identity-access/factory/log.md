@@ -308,3 +308,6 @@ The deploy run hit the output limit and stopped after committing dd2070b (ICA-12
 
 ## 71. deploy · second rollback + human pre-approval · 2026-12-05T19:30Z
 Second deploy attempt (after Cedar fixes f710d3a) failed at the Migrations custom resource — DSQL compatibility of the migration/seed Lambdas; fixed in 4568a7a. The human pre-approved the next cdk deploy and all further deploys for this change ("no need for any more approvals"); the deploy agent was told to proceed through to a green deploy without pausing, retrying on failure within its scope.
+
+## 72. deploy · devops-engineer · ERROR→resumed (output discipline) · 2026-12-05T20:00Z
+Second truncation death (output-token limit) after 4568a7a; no deploy attempt had been made since the 18:09 rollback. Resumed with strict output discipline (redirect verbose output to files, quote only tails, short handoffs) and the full group-9 execution order. If this run also dies, the factory executes the deploy itself.
