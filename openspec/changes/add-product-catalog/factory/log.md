@@ -14,7 +14,9 @@ Initiative: order-walking-skeleton (change 1 of 9). Roadmap: docs/roadmap/order-
 | 2026-12-05 | build | backend-developer | dispatched (groups 1–5) | PASS — service built, 181 unit tests @ 96% coverage, ruff/mypy/pytest/validate green; no py-common/event-hub changes |
 | 2026-12-05 | build | devops-engineer | dispatched (group 6: infra) | CHANGES_REQUESTED — stack built nag-clean (86/86 jest, additive cdk diff); follow-ups build-1 (minor, test-engineer: smoke-probe unit tests) + build-2 (major, backend-developer: pre-existing event-hub ruff I001 blocks infra:check) |
 | 2026-12-05 | build-fix | backend-developer | dispatched (build-2: event-hub lint) | in progress |
-| 2026-12-05 | build | test-engineer | dispatched (group 7 pre-deploy: contract/traceability/audits) | in progress |
+| 2026-12-05 | build | test-engineer | dispatched (group 7 pre-deploy: contract/traceability/audits) | CHANGES_REQUESTED — 40 contract tests, 36 green; 3 minor defects (test-1 contract 400-on-GET/DELETE, test-2 empty name filter, test-3 service-link types); traceability 27/28 (13 pending-by-design), coverage 96%, audits clean |
+| 2026-12-05 | build-fix | backend-developer | dispatched (test-2 + test-3: service code) | in progress |
+| 2026-12-05 | build-fix | technical-designer | dispatched (test-1: contract 400 responses) | in progress |
 | 2026-12-05 | build | tech-writer | dispatched (group 8: docs + demo) | PASS — README, architecture page, runbook §3e/§5, Act-1 demo notes; red-flag m-0064 (stale architecture-brief) |
 
 Board: m-0050 (status, dispatch).
