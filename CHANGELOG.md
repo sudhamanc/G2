@@ -3,6 +3,55 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-product-catalog (2026-12-05)
+
+### Added
+
+- **product-catalog** (§2.1 capability): the TMF620 product-catalog anchor —
+  one HTTP API (`galaxy-dev-product-catalog`, TMF620 v5 base path
+  `/tmf-api/productCatalogManagement/v5`), contract
+  `contracts/openapi/product-catalog.yaml` + event contract
+  `contracts/asyncapi/product-catalog.yaml`.
+  - Versioned `productSpecification` resources (version-as-row,
+    `UNIQUE(family_key, version_number)`, server-derived family slug):
+    create/read/merge-patch/delete with TMF630 conventions (paging + totals
+    headers, `fields=` selection, `lifecycleStatus`/`name` filters, TMF
+    `Error` bodies); creating a version never mutates prior versions.
+  - Enforced lifecycle `draft → test → active → retired` (the only allowed
+    transitions; anything else → 409 `StateConflict`, state unchanged, no
+    event); active versions immutable in place (content edit → 409 "create a
+    new draft version"); closed merge-patch allowlist
+    `{name, description, characteristics, serviceLinks, lifecycleStatus}` —
+    any other key → 400 naming the key in every state (TM-01).
+  - Typed characteristic definitions (`valueType`, `required`, cardinality,
+    allowed values, numeric ranges) validated at authoring time (every 400
+    names the offending characteristic); TMF633 service-spec links with a
+    `CFS`/`RFS` role (shape validation; existence checking arrives with the
+    service catalog, change 2).
+  - Delete guard: 204 only for an unreferenced, non-active version
+    (`product_spec_usage` — the change-4 seam — and `active` are the two 409
+    guards, checked in the same transaction as the delete).
+  - One `ProductSpecificationStateChangeEvent` per successful transition via
+    the transactional outbox (`product_catalog_outbox`, written in the same
+    DSQL transaction; published after commit through the hub boundary with a
+    **dedicated M2M client** bound to `sourceComponent == "product-catalog"`,
+    ADR-0003); at-least-once — the hub sweeper recovers via the additive
+    `GALAXY_OUTBOX_TABLES` registry entry.
+  - Auth from day one: handler-side Cognito JWT on every route; fail-closed
+    Cedar per mutation (`manageProductSpecification`, new `catalogManager`
+    system role + group seeded additively); reads auth-only (no scoping
+    dimension). Idempotent creation (`Idempotency-Key` required on create and
+    serviceLink; a duplicate returns the original result).
+  - Infrastructure: `Galaxy-dev-ProductCatalog` stack (Lambda + HTTP API with
+    stage throttle, DSQL migrations + seed custom resources, M2M provisioner,
+    two additive Cedar policies); additive event-hub sweeper-registry entry.
+  - Docs: `services/product-catalog/README.md`,
+    `docs/architecture/product-catalog.md`,
+    `docs/demo/add-product-catalog.md` (Act 1),
+    `docs/runbooks/deploy-dev.md` (§3e deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal — the provisioner delete is a no-op by
+    design, TM-06/T-21).
+
 ## add-event-hub (2026-12-05)
 
 ### Added
