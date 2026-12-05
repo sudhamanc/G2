@@ -2,6 +2,8 @@
 
 This file is the single source of truth for any AI agent working in this repository, whether opencode factory agents, OpenSpec skills or ad-hoc assistants. Read it fully before doing anything. If something here conflicts with a request, stop and ask the human.
 
+Companion docs: the detailed system brief (C4 diagrams, data model, flows) is `docs/architecture/architecture-brief.md`; delivery status and sequencing live in `docs/roadmap/`; delivered behavior is specified in `openspec/specs/` (components not yet built carry planned-baseline specs there).
+
 ---
 
 ## 1. What we are building
@@ -420,6 +422,11 @@ Folders are created by the changes that need them. Do not scaffold empty folders
 ### 8.8 Git
 - **If the workspace is a git repository:** one branch per change, `change/<change-id>`. Commit locally per task group with Conventional Commits (`feat(product-catalog): …`).
 - **Never push or rewrite history** without human approval.
+
+### 8.9 Current library knowledge (Context7)
+- Before writing code against any third-party library or framework (AWS CDK, boto3/botocore, Lambda Durable Functions SDK, Google ADK, Powertools, React, TanStack, shadcn/ui, …), resolve its current documentation with the **Context7** MCP tool (`resolve-library-id` → `get-library-docs`) and code against the resolved version — never from memory.
+- API signatures, constructor parameters and SDK behaviour drift between versions; a signature written from memory is a defect even when it compiles. This extends §8.3's "read the SDK docs before writing SDK calls" to every dependency.
+- When a task names a specific library version (lockfile, `pyproject.toml`, `package.json`), resolve docs for that version where Context7 offers it.
 
 ---
 
