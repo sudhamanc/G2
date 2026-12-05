@@ -311,3 +311,6 @@ Second deploy attempt (after Cedar fixes f710d3a) failed at the Migrations custo
 
 ## 72. deploy · devops-engineer · ERROR→resumed (output discipline) · 2026-12-05T20:00Z
 Second truncation death (output-token limit) after 4568a7a; no deploy attempt had been made since the 18:09 rollback. Resumed with strict output discipline (redirect verbose output to files, quote only tails, short handoffs) and the full group-9 execution order. If this run also dies, the factory executes the deploy itself.
+
+## 73. deploy · factory takeover · 2026-12-05T20:10Z
+Third truncation death, but the agent's final work was productive: 1db53e4 (full exception logging in migration/seed handlers), 86fb7b4 (the real fix — [psycopg] extra added to the DSQL connector in migration+seed Lambdas; the connector needs it to connect), 79e6089 (redacted exception logging in M2M provisioner). The failed deploy2 ran before 86fb7b4, so HEAD now carries all fixes undeployed. The factory took the deploy over directly: cdk deploy Galaxy-dev-Identity with --no-rollback (the rollback deletes the Lambda log groups, destroying the failure evidence), logging to /tmp/deploy3.log.
