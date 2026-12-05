@@ -61,6 +61,14 @@ class DsqlSeedStore:
 
         if self._conn is None:
             self._conn = connect(host=self._host, region=self._region, user=self._user)
+            # DSQL does not support SAVEPOINT. The connector defaults to
+            # ``autocommit=False`` (psycopg3 autobegin), which makes
+            # ``conn.transaction()`` issue a SAVEPOINT when nested — DSQL
+            # rejects it with ``FeatureNotSupported: unsupported transaction
+            # statement: SAVEPOINT``. With ``autocommit=True`` each
+            # ``transaction()`` block becomes a real BEGIN/COMMIT, which DSQL
+            # supports. Verified against the live cluster.
+            self._conn.autocommit = True
         return self._conn
 
     # -- internal helpers ---------------------------------------------------

@@ -150,7 +150,7 @@ def test_async_index_jobs_are_waited_on() -> None:
     waits = [
         (sql, params)
         for sql, params in zip(conn.statements, conn.params, strict=True)
-        if sql.startswith("SELECT sys.wait_for_job")
+        if sql.startswith("CALL sys.wait_for_job")
     ]
     # The five async-index migrations (0008–0012) each return a job id that is
     # waited on before the version is recorded.

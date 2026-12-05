@@ -119,6 +119,13 @@ def _rows_of(result: Any) -> list[tuple[Any, ...]]:
     """Normalize an execute() result to rows (psycopg cursor or fake)."""
     fetchall = getattr(result, "fetchall", None)
     if callable(fetchall):
+        # A real psycopg cursor that ran a statement producing no result set
+        # (DDL such as CREATE TABLE) raises ProgrammingError on fetchall();
+        # its description is None in that case. CREATE INDEX ASYNC does set a
+        # description (the job_id column), so its rows are still returned.
+        # The in-memory fake has no description attribute and always fetches.
+        if hasattr(result, "description") and result.description is None:
+            return []
         rows = fetchall()
         return [tuple(row) for row in rows]
     if result is None:
@@ -160,8 +167,10 @@ def _wait_for_index_jobs(
     job_ids = [str(row[0]) for row in rows if row and row[0] is not None]
     if job_ids:
         for job_id in job_ids:
-            with conn.transaction():
-                conn.execute("SELECT sys.wait_for_job(%s)", (job_id,))
+            # ``sys.wait_for_job`` is a procedure, so it is called with CALL
+            # (not SELECT), and DSQL does not allow CALL inside a transaction
+            # block — it runs in autocommit mode (no transaction wrapper).
+            conn.execute("CALL sys.wait_for_job(%s)", (job_id,))
         return
     waited = 0.0
     while waited < max_wait_s:

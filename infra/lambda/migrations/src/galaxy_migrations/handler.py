@@ -40,13 +40,21 @@ def _connect() -> Any:
     """Build the DSQL connection (lazy import; tests never need the runtime)."""
     from aurora_dsql_psycopg import connect
 
-    return connect(
+    conn = connect(
         host=os.environ["GALAXY_DSQL_HOST"],
         region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
         # ICA-12: the Identity stack sets GALAXY_DSQL_USER=admin (fresh DSQL
         # clusters only have the `admin` role); this fallback matches.
         user=os.environ.get("GALAXY_DSQL_USER", "admin"),
     )
+    # DSQL does not support SAVEPOINT. The connector defaults to
+    # ``autocommit=False`` (psycopg3 autobegin), which makes ``conn.transaction()``
+    # issue a SAVEPOINT when nested — DSQL rejects it with
+    # ``FeatureNotSupported: unsupported transaction statement: SAVEPOINT``.
+    # With ``autocommit=True`` each ``transaction()`` block becomes a real
+    # BEGIN/COMMIT, which DSQL supports. Verified against the live cluster.
+    conn.autocommit = True
+    return conn
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
