@@ -14,6 +14,7 @@ import psycopg
 import psycopg.errors
 import pytest
 from fakes import FakeExecutor, FakeProvider
+
 from galaxy_common import db
 from galaxy_common.db import (
     DbConfig,

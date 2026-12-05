@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fakes import FakeExecutor
+
 from galaxy_common.events import (
     OUTBOX_DDL,
     EventSpec,

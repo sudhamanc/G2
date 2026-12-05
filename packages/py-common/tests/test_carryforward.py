@@ -23,13 +23,14 @@ from typing import Any
 
 import boto3
 import pytest
+from moto import mock_aws
+
 from galaxy_common.idempotency import (
     IdempotencyGateway,
     IdempotencySpec,
     resolve_principal,
 )
 from galaxy_common.secrets import SecretLeakError, assert_no_secrets
-from moto import mock_aws
 
 TABLE = "galaxy-idempotency-carryforward-test"
 SECRET_40 = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40-char base64 (TM-03)
