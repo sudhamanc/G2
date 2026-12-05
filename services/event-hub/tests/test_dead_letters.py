@@ -401,3 +401,105 @@ def test_list_two_message_dlq_returns_both_distinct(
     assert resp.headers["X-Total-Count"] == "2"
     ids = sorted(item["messageId"] for item in resp.body)
     assert ids == ["m-1", "m-2"]
+
+
+# --------------------------------------------------------------------------
+# test-eh-5: a missing DLQ skips that registration, never fails the listing
+# --------------------------------------------------------------------------
+
+
+class FakeMetrics:
+    def __init__(self) -> None:
+        self.records: list[tuple[str, float]] = []
+
+    def add_metric(self, name: str, unit: str, value: float) -> None:
+        self.records.append((name, value))
+
+    def count(self, name: str) -> float:
+        return sum(value for metric, value in self.records if metric == name)
+
+
+def _seed_stranded_registration(
+    dsql: FakeDSQL, *, consumer_id: str, created_at: str = "2026-12-04T10:00:00+00:00"
+) -> uuid.UUID:
+    """An active row whose DLQ does NOT exist (a stranded failed unregister)."""
+    sub_id = uuid.uuid4()
+    dsql.seed(
+        "event_subscription",
+        [
+            {
+                "id": sub_id,
+                "callback": f"sqs:{consumer_id}",
+                "consumer_id": consumer_id,
+                "query": "",
+                "query_json": {},
+                "state": "active",
+                "queue_name": f"galaxy-eventhub-{consumer_id}",
+                "dlq_name": f"galaxy-eventhub-{consumer_id}-dlq",  # never seeded
+                "rule_name": f"galaxy-eventhub-{consumer_id}",
+                "queue_hub_owned": True,
+                "created_by": "operator-sub",
+                "created_at": created_at,
+                "retired_at": None,
+            }
+        ],
+    )
+    return sub_id
+
+
+def test_listing_skips_a_missing_dlq(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    vp: FakePolicyClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """test-eh-5: one active registration's DLQ is missing (a stranded row
+    from a failed unregister) — the listing must skip it (log + OrphanQueue
+    metric) and return the rest, never 500 the whole listing."""
+    from event_hub import dead_letters
+
+    metrics = FakeMetrics()
+    monkeypatch.setattr(dead_letters, "_metrics", metrics)
+
+    _seed_registration(
+        dsql, sqs, consumer_id="demo-consumer", messages=[sqs.message("m-1", EB_EVENT)]
+    )
+    _seed_stranded_registration(dsql, consumer_id="stranded-consumer")
+
+    with use_caller(OPERATOR):
+        resp = list_dead_letters(_request("GET", f"{BASE}/deadLetter"))
+
+    # The healthy registration's message is returned; the missing DLQ skipped.
+    assert resp.headers["X-Total-Count"] == "1"
+    assert resp.body[0]["messageId"] == "m-1"
+    assert metrics.count("OrphanQueue") == 1
+
+
+def test_search_skips_missing_dlq_and_finds_message_in_other(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    vp: FakePolicyClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """test-eh-5: the redrive/inspect search continues past a missing DLQ —
+    a message in one registration's DLQ is still found when another
+    registration's DLQ does not exist."""
+    from event_hub import dead_letters
+
+    metrics = FakeMetrics()
+    monkeypatch.setattr(dead_letters, "_metrics", metrics)
+
+    _seed_registration(
+        dsql, sqs, consumer_id="demo-consumer", messages=[sqs.message("m-1", EB_EVENT)]
+    )
+    # The stranded registration sorts FIRST (earlier created_at) so the search
+    # reaches its missing DLQ, skips it (metric), and then finds m-1 in the
+    # healthy registration's DLQ.
+    _seed_stranded_registration(
+        dsql, consumer_id="stranded-consumer", created_at="2026-12-04T09:00:00+00:00"
+    )
+
+    with use_caller(OPERATOR):
+        resp = retrieve_dead_letter(_request("GET", f"{BASE}/deadLetter/m-1"))
+    assert resp.body["messageId"] == "m-1"
+    assert metrics.count("OrphanQueue") == 1

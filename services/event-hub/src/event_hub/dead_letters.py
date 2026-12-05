@@ -37,6 +37,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from aws_lambda_powertools import Metrics
+from botocore.exceptions import ClientError
 from galaxy_common import (
     IdempotencySpec,
     TmfApiError,
@@ -69,6 +71,13 @@ __all__ = [
 ]
 
 _logger = logging.getLogger(__name__)
+_metrics = Metrics()
+
+#: boto3 error codes meaning "the queue does not exist" (test-eh-5: a missing
+#: DLQ skips that registration, never fails the whole listing).
+_QUEUE_MISSING_CODES = frozenset(
+    {"QueueDoesNotExist", "AWS.SimpleQueueService.NonExistentQueue"}
+)
 
 _ACTIONS = {
     "list": "listDeadLetter",
@@ -193,13 +202,36 @@ def _to_found(
     )
 
 
+def _dlq_url_or_none(sqs: Any, dlq_name: str) -> str | None:
+    """The DLQ URL, or None when the queue does not exist (test-eh-5).
+
+    A stranded active row (a failed unregister) can point at a deleted DLQ;
+    one missing DLQ must not 500 the WHOLE listing (or search) — log + emit
+    the ``OrphanQueue`` metric and skip that registration.
+    """
+    try:
+        response = sqs.get_queue_url(queue_name=dlq_name)
+        return str(response["QueueUrl"])
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in _QUEUE_MISSING_CODES:
+            _metrics.add_metric("OrphanQueue", "Count", 1)
+            _logger.warning(
+                "active registration's DLQ is missing; skipping it",
+                extra={"dlq_name": dlq_name},
+            )
+            return None
+        raise
+
+
 def _search_all() -> list[FoundMessage]:
     """Every message in every active registration's DLQ (the live view)."""
     sqs = deps.get_sqs()
     found: list[FoundMessage] = []
     for consumer_id, _queue_name, dlq_name in _active_registrations():
-        url_response = sqs.get_queue_url(queue_name=dlq_name)
-        dlq_url = str(url_response["QueueUrl"])
+        dlq_url = _dlq_url_or_none(sqs, dlq_name)
+        if dlq_url is None:
+            continue  # test-eh-5: a missing DLQ skips, never fails the listing
         for message in _receive_pages(dlq_url, visibility_timeout=_VIEW_VISIBILITY_S):
             found.append(_to_found(consumer_id, _queue_name, dlq_url, message))
     return found
@@ -211,12 +243,14 @@ def _search_for_message(
     """First match across the active DLQs (MessageIds are unique per message).
 
     ``visibility_timeout`` follows rc-1: 0 for the inspect (view) receive, a
-    short window for the redrive search receive.
+    short window for the redrive search receive. A missing DLQ is skipped
+    (test-eh-5) — the search continues across the remaining registrations.
     """
     sqs = deps.get_sqs()
     for consumer_id, _queue_name, dlq_name in _active_registrations():
-        url_response = sqs.get_queue_url(queue_name=dlq_name)
-        dlq_url = str(url_response["QueueUrl"])
+        dlq_url = _dlq_url_or_none(sqs, dlq_name)
+        if dlq_url is None:
+            continue
         for message in _receive_pages(dlq_url, visibility_timeout=visibility_timeout):
             if str(message.get("MessageId", "")) == message_id:
                 return _to_found(consumer_id, _queue_name, dlq_url, message)
