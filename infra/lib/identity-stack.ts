@@ -80,6 +80,18 @@ export class IdentityStack extends cdk.Stack {
       },
     });
 
+    // Resource server for the M2M (client_credentials) client. The standard
+    // OIDC scopes (openid/email/phone/profile) are rejected with the
+    // client_credentials flow (openid is an ID-token scope; the others
+    // require openid), so the confidential M2M client is granted a custom
+    // scope from this resource server — the documented pattern for machine-
+    // to-machine access to an API (galaxy-aws-deploy skill).
+    userPool.addResourceServer('GalaxyResourceServer', {
+      identifier: 'galaxy',
+      userPoolResourceServerName: 'Galaxy API',
+      scopes: [{ scopeName: 'read', scopeDescription: 'Read Galaxy resources' }],
+    });
+
     // PKCE public client `galaxy-dev-web` (authorization-code grant). PKCE is
     // inherent to the authorization-code grant for a public client (no CDK
     // toggle — Cognito supports RFC 7636). Token lifetimes bound the deactivation

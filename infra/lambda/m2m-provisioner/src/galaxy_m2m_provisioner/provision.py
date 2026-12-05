@@ -101,11 +101,12 @@ def _get_or_create_client_id(
         GenerateSecret=True,
         AllowedOAuthFlows=["client_credentials"],
         AllowedOAuthFlowsUserPoolClient=True,
-        # Cognito requires AllowedOAuthScopes to be non-empty whenever the
-        # client is allowed to use OAuth flows; without it CreateUserPoolClient
-        # fails with InvalidParameterException. `openid` is the standard scope
-        # for a confidential client-credentials (M2M) client.
-        AllowedOAuthScopes=["openid"],
+        # The client_credentials flow rejects the standard OIDC scopes (openid
+        # is an ID-token scope; email/phone/profile require openid), so the M2M
+        # client is granted the custom scope from the `galaxy` resource server
+        # defined on the user pool — the documented pattern for machine-to-
+        # machine API access.
+        AllowedOAuthScopes=["galaxy/read"],
     )
     client_id = response.get("UserPoolClient", {}).get("ClientId")
     if not client_id:
