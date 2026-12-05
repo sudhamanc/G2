@@ -137,19 +137,6 @@ class FakeEventBridge:
             self.rules[name]["State"] = "DISABLED"
         return {}
 
-    def delete_rule(self, *, name: str) -> dict[str, Any]:
-        self._mark(f"delete_rule:{name}")
-        self.rules.pop(name, None)
-        return {}
-
-    def tag_resource(
-        self, *, resource_arn: str, tags: dict[str, str]
-    ) -> dict[str, Any]:
-        return {}
-
-    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]:
-        return {"Tags": {}}
-
 
 class FakeSqs:
     """In-memory SQS: queues with attributes + tags, messages, deletion and

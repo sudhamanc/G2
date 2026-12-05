@@ -66,14 +66,6 @@ class EventBusClient(Protocol):
 
     def disable_rule(self, *, name: str) -> dict[str, Any]: ...
 
-    def delete_rule(self, *, name: str) -> dict[str, Any]: ...
-
-    def tag_resource(
-        self, *, resource_arn: str, tags: dict[str, str]
-    ) -> dict[str, Any]: ...
-
-    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]: ...
-
 
 @runtime_checkable
 class SqsClient(Protocol):
@@ -161,17 +153,6 @@ class Boto3EventBusClient:
 
     def disable_rule(self, *, name: str) -> dict[str, Any]:
         return _as_dict(self._client.disable_rule(Name=name))
-
-    def delete_rule(self, *, name: str) -> dict[str, Any]:
-        return _as_dict(self._client.delete_rule(Name=name))
-
-    def tag_resource(
-        self, *, resource_arn: str, tags: dict[str, str]
-    ) -> dict[str, Any]:
-        return _as_dict(self._client.tag_resource(ResourceArn=resource_arn, Tags=tags))
-
-    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]:
-        return _as_dict(self._client.list_tags_for_resource(ResourceArn=resource_arn))
 
 
 class Boto3SqsClient:
