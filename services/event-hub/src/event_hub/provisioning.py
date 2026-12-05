@@ -259,7 +259,13 @@ def _ensure_queue(sqs: Any, queue_name: str, retention_s: int) -> str:
         )
         return str(response["QueueUrl"])
     except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") == "QueueNameExists":
+        code = exc.response.get("Error", {}).get("Code", "")
+        if code in ("QueueAlreadyExists", "QueueNameExists"):
+            # The queue already exists — pre-provisioned by the consumer's
+            # owning stack with a different attribute/tag set (SQS reports
+            # QueueAlreadyExists for a tag/attribute mismatch). Accept it
+            # as-is and resolve its URL; the caller's ownership check then
+            # routes it down the verify-don't-mutate path.
             return str(sqs.get_queue_url(queue_name=queue_name)["QueueUrl"])
         raise
 
