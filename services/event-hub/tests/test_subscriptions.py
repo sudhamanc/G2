@@ -1,0 +1,447 @@
+"""Unit tests for the ``hub`` handler (task 3.3).
+
+Covers the task verify clauses: 201 + ``Location`` + subscription resource;
+duplicate ``Idempotency-Key`` returns the original result with no second
+registration; invalid query/callback → 400 with non-empty ``code``/``reason``
+and no row inserted; a second active registration for a consumer → 409
+``AlreadyRegistered``; TMF630 identity fields and paging on list.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+import pytest
+from botocore.exceptions import ClientError
+from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
+from event_hub import subscriptions
+from event_hub.subscriptions import (
+    list_hub,
+    register_listener,
+    retrieve_hub,
+    unregister_listener,
+)
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import OPERATOR
+
+BASE = "/tmf-api/event/v4"
+
+
+def _request(
+    method: str,
+    path: str,
+    *,
+    body: Any = None,
+    headers: dict[str, str] | None = None,
+    query_string: str = "",
+) -> TmfRequest:
+    return parse_request(
+        make_api_event(
+            method=method,
+            path=path,
+            body=body,
+            headers=headers or {},
+            query_string=query_string,
+        )
+    )
+
+
+def _register_request(
+    *,
+    callback: str = "sqs:demo-consumer",
+    query: str = "eventType=ProductOrderStateChangeEvent&orderid=po-1",
+    key: str = "key-1",
+) -> TmfRequest:
+    return _request(
+        "POST",
+        f"{BASE}/hub",
+        body={"callback": callback, "query": query},
+        headers={"Idempotency-Key": key},
+    )
+
+
+def _seed_active(dsql: FakeDSQL, *, consumer_id: str = "demo-consumer") -> uuid.UUID:
+    sub_id = uuid.uuid4()
+    dsql.seed(
+        "event_subscription",
+        [
+            {
+                "id": sub_id,
+                "callback": f"sqs:{consumer_id}",
+                "consumer_id": consumer_id,
+                "query": "",
+                "query_json": {},
+                "state": "active",
+                "queue_name": f"galaxy-eventhub-{consumer_id}",
+                "dlq_name": f"galaxy-eventhub-{consumer_id}-dlq",
+                "rule_name": f"galaxy-eventhub-rule-{sub_id}",
+                "queue_hub_owned": True,
+                "created_by": "operator-sub",
+                "created_at": "2026-12-04T10:00:00+00:00",
+                "retired_at": None,
+            }
+        ],
+    )
+    return sub_id
+
+
+# --------------------------------------------------------------------------
+# registerListener
+# --------------------------------------------------------------------------
+
+
+def test_register_201_with_location_and_resource(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge, vp: FakePolicyClient
+) -> None:
+    with use_caller(OPERATOR):
+        resp = register_listener(_register_request())
+    assert resp.status == 201
+    body = resp.body
+    assert body["@type"] == "Hub"
+    assert body["id"] and body["href"]
+    assert body["callback"] == "sqs:demo-consumer"
+    assert body["consumerId"] == "demo-consumer"
+    assert body["state"] == "active"
+    assert body["query"] == "eventType=ProductOrderStateChangeEvent&orderid=po-1"
+    assert resp.headers["Location"] == body["href"]
+    assert body["href"].startswith(f"{BASE}/hub/")
+    # The row is stored with the parsed query and the caller subject.
+    rows = dsql.sql_for("INSERT INTO event_subscription")
+    assert len(rows) == 1
+    params = rows[0][1]
+    assert params is not None
+    assert params[2] == "demo-consumer"
+    assert json.loads(str(params[4])) == {
+        "eventType": "ProductOrderStateChangeEvent",
+        "orderid": "po-1",
+    }
+    # Provisioning ran: queue (4-day) + DLQ (14-day) + redrive policy + rule.
+    assert "galaxy-eventhub-demo-consumer" in sqs.queues
+    assert "galaxy-eventhub-demo-consumer-dlq" in sqs.queues
+    assert (
+        sqs.queues["galaxy-eventhub-demo-consumer"]["attributes"][
+            "MessageRetentionPeriod"
+        ]
+        == "345600"
+    )
+    assert (
+        sqs.queues["galaxy-eventhub-demo-consumer-dlq"]["attributes"][
+            "MessageRetentionPeriod"
+        ]
+        == "1209600"
+    )
+    policy = json.loads(
+        sqs.queues["galaxy-eventhub-demo-consumer"]["attributes"]["RedrivePolicy"]
+    )
+    assert policy["maxReceiveCount"] == "5"
+    rule_names = list(events.rules)
+    assert len(rule_names) == 1
+    pattern = json.loads(events.rules[rule_names[0]]["EventPattern"])
+    assert pattern == {
+        "detail-type": [{"suffix": ".ProductOrderStateChangeEvent"}],
+        "detail": {"orderid": ["po-1"]},
+    }
+
+
+def test_register_empty_query_matches_all(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    with use_caller(OPERATOR):
+        register_listener(_register_request(query=""))
+    rule = next(iter(events.rules.values()))
+    assert json.loads(rule["EventPattern"]) == {"source": [{"prefix": "urn:galaxy:"}]}
+
+
+def test_invalid_callback_is_rejected_without_a_row(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request(callback="https://example.com/hook"))
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.VALIDATION
+    assert error.code == "400"
+    assert error.reason == "InvalidCallback"
+    assert error.message  # non-empty reason/message per the contract
+    assert dsql.sql_for("INSERT INTO event_subscription") == []
+    assert sqs.queues == {}
+    assert events.rules == {}
+
+
+def test_invalid_query_key_is_rejected_without_a_row(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request(query="eventCategory=security"))
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.VALIDATION
+    assert error.code == "400"
+    assert error.reason == "InvalidQuery"
+    assert "eventCategory" in (error.message or "")
+    assert dsql.sql_for("INSERT INTO event_subscription") == []
+
+
+def test_query_value_over_bound_is_rejected(dsql: FakeDSQL) -> None:
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request(query=f"subject={'s' * 257}"))
+    assert excinfo.value.reason == "InvalidQuery"
+    assert dsql.sql_for("INSERT INTO event_subscription") == []
+
+
+def test_whole_query_over_bound_is_rejected(dsql: FakeDSQL) -> None:
+    query = "&".join(f"subject={'s' * 200}#i" for i in range(11))
+    assert len(query) > 2048
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request(query=query))
+    assert excinfo.value.reason == "InvalidQuery"
+
+
+def test_second_active_registration_is_409(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    _seed_active(dsql)
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.STATE_CONFLICT
+    assert error.code == "409"
+    assert error.reason == "AlreadyRegistered"
+    assert "demo-consumer" in (error.message or "")
+    # No second row, no provisioning.
+    assert len(dsql.sql_for("INSERT INTO event_subscription")) == 0
+    assert events.rules == {}
+
+
+def test_missing_idempotency_key_is_rejected(dsql: FakeDSQL) -> None:
+    request = _register_request()
+    # Strip the key: the command requires it (§8.2 / contract).
+    request = parse_request(
+        make_api_event(
+            method="POST", path=f"{BASE}/hub", body={"callback": "sqs:demo-consumer"}
+        )
+    )
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        subscriptions.hub_business(request)
+    assert excinfo.value.reason == "MissingIdempotencyKey"
+    assert excinfo.value.code == "400"
+
+
+def test_registration_compensates_on_provisioning_failure(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    # The rule creation fails hard → the row is retired (audit trail) and the
+    # exception re-raises (the idempotency key is not consumed by the gateway).
+    events.create_rule = _failing_create_rule  # type: ignore[method-assign]
+    with use_caller(OPERATOR), pytest.raises(ClientError):
+        register_listener(_register_request())
+    rows = dsql.tables.get("event_subscription", [])
+    assert len(rows) == 1
+    assert rows[0]["state"] == "retired"
+
+
+def _failing_create_rule(**kwargs: Any) -> dict[str, Any]:
+    raise ClientError(
+        {"Error": {"Code": "InternalError", "Message": "boom"}}, "CreateRule"
+    )
+
+
+# --------------------------------------------------------------------------
+# listHub / retrieveHub — TMF630 identity fields + paging
+# --------------------------------------------------------------------------
+
+
+def test_list_hub_paging_headers_and_fields(
+    dsql: FakeDSQL, vp: FakePolicyClient
+) -> None:
+    _seed_active(dsql)
+    _seed_active(dsql, consumer_id="other-consumer")
+    request = _request(
+        "GET", f"{BASE}/hub", query_string="offset=0&limit=1&fields=state"
+    )
+    with use_caller(OPERATOR):
+        resp = list_hub(request)
+    assert resp.status == 200
+    assert resp.headers["X-Total-Count"] == "2"
+    assert resp.headers["X-Result-Count"] == "1"
+    # fields= selection keeps the identity fields + the required properties.
+    item = resp.body[0]
+    assert set(item) == {
+        "id",
+        "href",
+        "@type",
+        "state",
+        "callback",
+        "consumerId",
+        "createdAt",
+    }
+
+
+def test_list_hub_state_filter(dsql: FakeDSQL) -> None:
+    sub_id = _seed_active(dsql)
+    dsql.seed(
+        "event_subscription",
+        [
+            {
+                "id": uuid.uuid4(),
+                "callback": "sqs:old-consumer",
+                "consumer_id": "old-consumer",
+                "query": "",
+                "query_json": {},
+                "state": "retired",
+                "queue_name": None,
+                "dlq_name": None,
+                "rule_name": None,
+                "queue_hub_owned": False,
+                "created_by": "operator-sub",
+                "created_at": "2026-12-03T10:00:00+00:00",
+                "retired_at": "2026-12-04T09:00:00+00:00",
+            }
+        ],
+    )
+    with use_caller(OPERATOR):
+        resp = list_hub(_request("GET", f"{BASE}/hub", query_string="state=retired"))
+    assert resp.headers["X-Total-Count"] == "1"
+    assert resp.body[0]["state"] == "retired"
+    assert resp.body[0]["id"] != str(sub_id)
+
+
+def test_retrieve_hub_200_and_404(dsql: FakeDSQL) -> None:
+    sub_id = _seed_active(dsql)
+    with use_caller(OPERATOR):
+        resp = retrieve_hub(_request("GET", f"{BASE}/hub/{sub_id}"))
+    assert resp.status == 200
+    assert resp.body["id"] == str(sub_id)
+
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        retrieve_hub(_request("GET", f"{BASE}/hub/{uuid.uuid4()}"))
+    assert excinfo.value.kind is TmfErrorKind.NOT_FOUND
+    assert excinfo.value.code == "404"
+    assert excinfo.value.reason == "NotFound"
+
+
+# --------------------------------------------------------------------------
+# unregisterListener — ordering, ownership-gated deletion, retry convergence
+# --------------------------------------------------------------------------
+
+
+def test_unregister_disables_rule_before_retiring_and_deletes_queues(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    timeline: list[str] = []
+    events._timeline = timeline  # type: ignore[attr-defined]
+    sqs._timeline = timeline  # type: ignore[attr-defined]
+    # Record the retire UPDATE on the same timeline (cross-client ordering).
+    original_execute = dsql.execute
+
+    def recording_execute(sql: str, params: Any = None) -> Any:
+        if "state = 'retired'" in sql:
+            timeline.append("retire")
+        return original_execute(sql, params)
+
+    dsql.execute = recording_execute  # type: ignore[method-assign]
+    sub_id = _seed_active(dsql)
+    sqs.seed_queue("galaxy-eventhub-demo-consumer")
+    sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
+
+    with use_caller(OPERATOR):
+        resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
+    assert resp.status == 204
+    # Ordering: the rule is disabled BEFORE the row is retired (the
+    # spec-critical step; every failure mode converges on retry).
+    assert timeline.index(
+        "disable_rule:galaxy-eventhub-rule-" + str(sub_id)
+    ) < timeline.index("retire")
+    # The row is retired.
+    assert dsql.tables["event_subscription"][0]["state"] == "retired"
+    # Hub-owned queues are deleted (delivery queue, then DLQ).
+    assert sqs.deleted == [
+        "galaxy-eventhub-demo-consumer",
+        "galaxy-eventhub-demo-consumer-dlq",
+    ]
+
+
+def test_unregister_leaves_preprovisioned_queues(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    # queue_hub_owned = false → the queues belong to the consumer's stack;
+    # the hub never deletes them (T-17).
+    sub_id = _seed_active(dsql)
+    dsql.tables["event_subscription"][0]["queue_hub_owned"] = False
+    sqs.seed_queue("galaxy-eventhub-demo-consumer")
+    sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
+
+    with use_caller(OPERATOR):
+        resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
+    assert resp.status == 204
+    assert sqs.deleted == []
+    assert "galaxy-eventhub-demo-consumer" in sqs.queues
+
+
+def test_unregister_queue_delete_failure_still_204(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    # Best-effort deletion: a failure is logged + metriced (OrphanQueue) and
+    # never blocks the 204 (the row is already retired).
+    sub_id = _seed_active(dsql)
+    sqs.delete_error = ClientError(
+        {"Error": {"Code": "InternalError", "Message": "boom"}}, "DeleteQueue"
+    )
+    with use_caller(OPERATOR):
+        resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
+    assert resp.status == 204
+    assert dsql.tables["event_subscription"][0]["state"] == "retired"
+
+
+def test_unregister_unknown_or_retired_is_404(dsql: FakeDSQL) -> None:
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        unregister_listener(_request("DELETE", f"{BASE}/hub/{uuid.uuid4()}"))
+    assert excinfo.value.kind is TmfErrorKind.NOT_FOUND
+
+    sub_id = _seed_active(dsql)
+    dsql.tables["event_subscription"][0]["state"] = "retired"
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
+    assert excinfo.value.kind is TmfErrorKind.NOT_FOUND
+
+
+# --------------------------------------------------------------------------
+# Handler level: idempotency (duplicate key → original result, no second row)
+# --------------------------------------------------------------------------
+
+
+class FakeLambdaContext:
+    function_name = "event-hub-test"
+
+    def get_remaining_time_in_millis(self) -> int:
+        return 300000
+
+
+def test_duplicate_idempotency_key_returns_original_result(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+    vp: FakePolicyClient,
+    as_caller: Any,
+    moto_table: str,
+) -> None:
+    as_caller(OPERATOR)
+    from event_hub.subscriptions import handler
+
+    event = make_api_event(
+        method="POST",
+        path=f"{BASE}/hub",
+        body={"callback": "sqs:demo-consumer", "query": ""},
+        headers={"Idempotency-Key": "key-dup"},
+    )
+    first = handler(event, FakeLambdaContext())
+    assert first["statusCode"] == 201
+    second = handler(event, FakeLambdaContext())
+    assert second["statusCode"] == 201
+    # The original subscription id is replayed; no second registration.
+    assert json.loads(first["body"])["id"] == json.loads(second["body"])["id"]
+    assert len(dsql.sql_for("INSERT INTO event_subscription")) == 1
+    assert len(events.rules) == 1
