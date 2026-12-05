@@ -52,6 +52,20 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     try:
         props = event.get("ResourceProperties", {})
         cognito, secretsmanager = _client()
+        # Diagnostics: the bundled boto3 is known-good, so a service-model
+        # ParamValidationError (e.g. a CreateUserPool param on a
+        # CreateUserPoolClient call) means the runtime resolved a different
+        # botocore. Log the resolved versions + paths to tell them apart.
+        import boto3 as _b3
+        import botocore as _bc
+
+        logger.info(
+            "m2m provisioner runtime: boto3=%s botocore=%s boto3_path=%s botocore_path=%s",
+            getattr(_b3, "__version__", "?"),
+            getattr(_bc, "__version__", "?"),
+            getattr(_b3, "__file__", "?"),
+            getattr(_bc, "__file__", "?"),
+        )
         client_id = provision_m2m_client(
             cognito,
             secretsmanager,
@@ -60,13 +74,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             secret_name=str(props["SecretName"]),
         )
     except Exception as exc:  # noqa: BLE001 - re-raise generically; never echo text
-        # Log the exception type + message, redacted fail-closed (redact_text
-        # replaces any secret-shaped content), so the failure is diagnosable
-        # from CloudWatch without ever writing a secret. The Provider framework
-        # still only sees the generic message in the CFN Reason.
+        # Log the exception type + message + full traceback, redacted
+        # fail-closed (redact_text replaces any secret-shaped content), so the
+        # failure is diagnosable from CloudWatch without ever writing a secret.
+        # The Provider framework still only sees the generic message.
+        import traceback as _tb
+
         logger.error(
-            "m2m provisioning failed: %s",
+            "m2m provisioning failed: %s\n%s",
             redact_text(f"{type(exc).__name__}: {exc}"),
+            redact_text("".join(_tb.format_exception(type(exc), exc, exc.__traceback__))),
         )
         raise RuntimeError("M2M provisioning failed (see CloudWatch Logs)") from None
 
