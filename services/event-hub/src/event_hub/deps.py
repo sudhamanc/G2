@@ -149,7 +149,11 @@ class Boto3EventBusClient:
             "EventPattern": event_pattern,
         }
         if tags:
-            rule_kwargs["Tags"] = tags
+            # EventBridge put_rule takes Tags as a list of {Key, Value} maps
+            # (SQS create_queue takes a plain dict — the two APIs differ).
+            rule_kwargs["Tags"] = [
+                {"Key": k, "Value": v} for k, v in sorted(tags.items())
+            ]
         result = _as_dict(self._client.put_rule(**rule_kwargs))
         if targets:
             _as_dict(
