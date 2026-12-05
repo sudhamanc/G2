@@ -316,18 +316,29 @@ paths:
         - consistency: the component in `type` equals the component in
           `source`; `data.eventId` equals the envelope `id`;
           `data.correlationId` equals the `correlationid` extension.
+        - size bounds: the raw body is at most 250 KB (under the `PutEvents`
+          256 KB entry limit) and `subject` at most 512 characters; over the
+          bound → `400`.
+        - secrets: the full envelope is re-checked with the platform secret
+          guard before `PutEvents`; a secret-shaped value is rejected with
+          `400` (the message never echoes the value).
 
         A malformed envelope is rejected with a TMF-shaped `400` whose message
         names the missing or inconsistent field, and the event is **never
         delivered**. On success the envelope is on the bus and matching
         listeners receive it (delivery is asynchronous).
 
-        **Machine-to-machine only:** the caller authenticates with M2M client
-        credentials; a Cedar policy grants `publishEvent` to `Client`
-        principals. Idempotency: the envelope `id` is the natural key — a
-        duplicate submission within the idempotency window returns the original
-        result and does not put the event a second time (consumer-side dedupe
-        on `eventId` makes any rare double-publish effect-free regardless).
+        **Machine-to-machine only, bound to a source component:** the caller
+        authenticates with M2M client credentials, and a Cedar policy grants
+        `publishEvent` to that client **only for the source component(s) it is
+        bound to** — the handler passes the envelope's claimed `source`
+        component into the decision context, so a client publishing under a
+        `source` it is not bound to is denied with `403` (it cannot impersonate
+        another component). Idempotency: the envelope `id` is the natural key —
+        a duplicate submission within the idempotency window returns the
+        original result and does not put the event a second time (consumer-side
+        dedupe on `eventId` makes any rare double-publish effect-free
+        regardless).
       tags: [publish]
       parameters:
         - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
@@ -631,7 +642,8 @@ components:
         consumerId matching `^[a-z][a-z0-9-]{1,39}$`; `https:` callbacks are
         not supported yet), an invalid `query` (an unknown key — only
         `component`, `eventType`, `subject`, `orderid`, `source` are allowed —
-        an empty value, or malformed `key=value&...` syntax), or a command
+        an empty value, a value over 256 characters, a whole query over 2048
+        characters, or malformed `key=value&...` syntax), or a command
         submitted without its required `Idempotency-Key` header (reason
         `MissingIdempotencyKey`, per AGENTS.md §8.2).
       content:
@@ -663,10 +675,12 @@ components:
     PublishRejected:
       description: >
         The published envelope is malformed at the hub boundary: a required
-        field or extension is missing, a pattern is violated, or the
-        consistency checks fail. The message names the missing or inconsistent
-        field. The event is never delivered. TMF-shaped `400` with non-empty
-        `code` and `reason`.
+        field or extension is missing, a pattern is violated, the consistency
+        checks fail, the size bounds are exceeded (body > 250 KB, `subject` >
+        512 chars), a secret-shaped value is detected (the message never echoes
+        the value), or the bus rejects the entry as a parameter error. The
+        message names the missing, inconsistent or offending field. The event is
+        never delivered. TMF-shaped `400` with non-empty `code` and `reason`.
       content:
         application/json:
           schema:
@@ -692,6 +706,20 @@ components:
                 code: "400"
                 reason: InvalidEnvelope
                 message: "invalid field: type (expected galaxy.<component>.<TmfEventType>)"
+                status: "400"
+            tooLarge:
+              summary: Envelope over the size bound
+              value:
+                code: "400"
+                reason: InvalidEnvelope
+                message: "envelope exceeds maximum size"
+                status: "400"
+            secretDetected:
+              summary: Secret-shaped value in the envelope (value not echoed)
+              value:
+                code: "400"
+                reason: InvalidEnvelope
+                message: "secret-shaped value detected in event envelope"
                 status: "400"
     HubNotFound:
       description: The hub registration does not exist. TMF-shaped `404`.
@@ -814,7 +842,9 @@ components:
           description: The logical delivery target (`sqs:<consumerId>`).
         query:
           type: string
-          description: The filter query; empty or absent matches every event.
+          description: >
+            The filter query; empty or absent matches every event. Each value at
+            most 256 characters, the whole query at most 2048 characters.
           default: ""
     HubCollection:
       type: array
@@ -829,7 +859,10 @@ components:
         additionally enforces: `orderid` required when the TMF event name
         (last segment of `type`) contains `Order`; the component in `type`
         equals the component in `source`; `data.eventId` equals `id`;
-        `data.correlationId` equals `correlationid`.
+        `data.correlationId` equals `correlationid`; the raw body is at most
+        250 KB and `subject` at most 512 characters; and the full envelope is
+        re-checked with the platform secret guard (a secret-shaped value is
+        rejected, never echoed).
       required:
         - specversion
         - id
@@ -858,7 +891,8 @@ components:
         subject:
           type: string
           minLength: 1
-          description: The affected resource id.
+          maxLength: 512
+          description: The affected resource id (at most 512 characters).
         datacontenttype:
           type: string
           const: application/json

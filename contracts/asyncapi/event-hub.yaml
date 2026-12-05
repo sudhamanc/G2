@@ -213,7 +213,8 @@ components:
         subject:
           type: string
           minLength: 1
-          description: The affected resource id.
+          maxLength: 512
+          description: The affected resource id (at most 512 characters).
         datacontenttype:
           type: string
           const: application/json
