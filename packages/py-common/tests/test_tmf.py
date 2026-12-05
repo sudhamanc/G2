@@ -7,7 +7,6 @@ import psycopg.errors
 import pydantic
 import pytest
 from botocore.exceptions import ClientError
-
 from galaxy_common.db import OccExhaustedError
 from galaxy_common.tmf import (
     TmfApiError,

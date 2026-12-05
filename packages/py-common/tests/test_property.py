@@ -22,9 +22,6 @@ from typing import Any
 import psycopg.errors
 import pytest
 from fakes import FakeExecutor, FakeProvider
-from hypothesis import given, settings
-from hypothesis import strategies as st
-
 from galaxy_common.db import OccExhaustedError, RetryPolicy, transaction
 from galaxy_common.events import EventSpec, build_envelope
 from galaxy_common.observability import (
@@ -33,6 +30,8 @@ from galaxy_common.observability import (
     resolve_correlation_id,
 )
 from galaxy_common.secrets import SecretLeakError, assert_no_secrets
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 # ---------------------------------------------------------------------------
 # Fixtures: every value below matches at least one SECRET_VALUE_PATTERNS entry.

@@ -16,12 +16,11 @@ from typing import Any
 
 import boto3
 import pytest
-from moto import mock_aws
-
 from galaxy_common.db import OccExhaustedError
 from galaxy_common.handler import TmfResponse, parse_request, tmf_handler
 from galaxy_common.idempotency import IdempotencySpec
 from galaxy_common.testing import make_api_event, parse_log_lines
+from moto import mock_aws
 
 TABLE = "galaxy-idempotency-handler-test"
 ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
@@ -501,7 +500,6 @@ from types import SimpleNamespace
 import jwt as pyjwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-
 from galaxy_common.auth import (
     AuthConfig,
     Caller,

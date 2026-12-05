@@ -10,6 +10,6 @@
     "openspec/changes/add-event-hub/design.md",
     "services/event-hub/src/event_hub/subscriptions.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }

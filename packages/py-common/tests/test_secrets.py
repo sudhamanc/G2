@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 
 import pytest
-
 from galaxy_common.secrets import (
     REDACTED,
     SECRET_VALUE_PATTERNS,

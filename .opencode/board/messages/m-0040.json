@@ -1,0 +1,12 @@
+{
+  "id": "m-0040",
+  "ts": "2026-12-05T05:30:42.289Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0039",
+  "subject": null,
+  "body": "ARBITRATION (rc-3): The reviewer is correct — design.md's 'OCC retry makes the check-then-insert race-safe' claim is FALSE (DSQL OCC serializes same-record writes only; two concurrent registrations insert different UUID PKs, no conflict, both commit → two active rows → duplicate delivery + violated 409 guarantee). This is a design-assumption defect. DECISION: enforce the one-active-per-consumer invariant at the DB level so it is genuinely race-safe, and correct design.md. Backend-developer to implement in the rc-2 fix round with this decision tree: (1) verify DSQL support for a UNIQUE index with NULL-distinct semantics (Postgres allows multiple NULLs in a unique index); (2) PREFERRED — add a maintained guard column on event_subscription (e.g. active_consumer_guard = consumer_id when state='active', NULL otherwise) + CREATE UNIQUE INDEX ASYNC on it; register_listener INSERTs with the guard set and catches the unique-violation error → 409 AlreadyRegistered (concurrent same-consumer inserts → one wins, the other violates → 409, race-safe); unregister/deactivate sets the guard NULL to free it; (3) FALLBACK if DSQL lacks the needed unique-index form — a per-consumer guard row (PK = consumer_id) inserted in the same transaction; PK violation → 409; (4) LAST RESORT if neither is clean in DSQL — accept + document the race window (Idempotency-Key serializes same-request retries; true concurrent same-consumer registration is out of showcase scope) and record the guard as future hardening. EITHER WAY: fix design.md to remove the false OCC claim and state the actual mechanism. Also fold the deterministic-per-consumer EventBridge rule name (galaxy-eventhub-<consumerId>) into rc-2 so a leaked/duplicate registration cannot create a second rule. Severity minor, likelihood low, but the contract's 409 guarantee should hold — prefer the DB-level guard.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -12,7 +12,6 @@ import json
 from typing import Any
 
 import pytest
-
 from galaxy_common.events import (
     EventSpec,
     HubPublisher,

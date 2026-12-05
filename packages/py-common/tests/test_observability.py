@@ -11,7 +11,6 @@ import logging
 from typing import Any
 
 import pytest
-
 from galaxy_common.observability import (
     CORRELATION_HEADER,
     CORRELATION_ID_RE,

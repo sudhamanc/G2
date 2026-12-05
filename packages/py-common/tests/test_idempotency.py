@@ -15,8 +15,6 @@ from typing import Any
 import boto3
 import pytest
 from aws_lambda_powertools.utilities.idempotency import DynamoDBPersistenceLayer
-from moto import mock_aws
-
 from galaxy_common.idempotency import (
     IdempotencyGateway,
     IdempotencySpec,
@@ -26,6 +24,7 @@ from galaxy_common.idempotency import (
 )
 from galaxy_common.secrets import SecretLeakError
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
+from moto import mock_aws
 
 TABLE = "galaxy-idempotency-test"
 SECRET_40 = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40-char base64 (TM-03)
