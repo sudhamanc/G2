@@ -405,7 +405,17 @@ export class IdentityStack extends cdk.Stack {
           resources: [props.dsqlClusterArn],
         }),
         new iam.PolicyStatement({
-          actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
+          // Powertools idempotency uses GetItem (read), PutItem (save in-progress),
+          // UpdateItem (save success/failure) and ConditionCheckItem (conditional
+          // writes); the DELETE/POST commands 500'd with AccessDenied on UpdateItem
+          // until all four were granted (found at deploy smoke, add-identity-access).
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:ConditionCheckItem',
+            'dynamodb:DeleteItem',
+          ],
           resources: [`arn:aws:dynamodb:${region}:${account}:table/${props.idempotencyTableName}`],
         }),
         new iam.PolicyStatement({
