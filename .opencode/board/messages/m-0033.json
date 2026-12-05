@@ -10,6 +10,6 @@
     "services/event-hub",
     "packages/py-common"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }

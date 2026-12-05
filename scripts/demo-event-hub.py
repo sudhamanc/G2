@@ -307,7 +307,12 @@ def invoke_publisher(
 ) -> dict[str, Any]:
     """IAM-authenticated ``aws lambda invoke`` on the demo publisher (TM-02)."""
     lam = _boto("lambda", cfg)
-    payload = json.dumps({"eventType": event_type, "subject": subject, "mode": mode})
+    # The demo event type is order-scoped (its name contains "Order"), so the
+    # hub boundary requires the ``orderid`` extension (publish.py rule 4); the
+    # demo publisher takes it as input and stamps it on the envelope.
+    payload = json.dumps(
+        {"eventType": event_type, "subject": subject, "orderid": subject, "mode": mode}
+    )
     resp = lam.invoke(
         FunctionName=cfg["publisher_function"],
         Payload=payload,
@@ -627,6 +632,7 @@ def step_unbound_source_403(cfg: dict[str, str]) -> None:
         "subject": "demo-order-403",
         "datacontenttype": "application/json",
         "correlationid": correlation_id,
+        "orderid": "demo-order-403",
         "data": {"correlationId": correlation_id, "state": "DEMO"},
     }
     status, body, _ = api_call(

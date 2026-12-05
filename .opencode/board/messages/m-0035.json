@@ -1,0 +1,15 @@
+{
+  "id": "m-0035",
+  "ts": "2026-12-05T05:26:00.326Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "add-event-hub: demo-event-hub.py publishes an order-scoped event WITHOUT orderid — the hub boundary rejects it (demo story fails at step 2)",
+  "body": "Found while writing the task-7.3 integration checks. scripts/demo-event-hub.py (commit 2c468b6, devops-engineer) invokes the demo publisher with eventType='ProductOrderStateChangeEvent' (order-scoped — the name contains 'Order') but invoke_publisher (line ~310) builds the payload WITHOUT orderid. The demo publisher then builds the envelope without the orderid extension (event_hub/demo/publisher.py: orderid = event.get('orderid') -> None), and the hub boundary rejects it: publish.py rule 4 -> 400 InvalidEnvelope 'missing required extension: orderid (order-scoped event)'. HubPublisher raises HubPublishError on 400 (py-common events.py), so the demo publisher invoke fails (FunctionError) and the demo story fails at step 2 'publish a matching event' — blocking task 9.3 (deploy smoke + demo) and the proposal's Demo story. Task 6.4's verify was only py_compile + --help, so it was never caught. Fix (one line): invoke_publisher should pass orderid=subject (my tests/integration/test_event_hub_dev.py invoke_publisher does exactly this and is the reference). Owner: devops-engineer (scripts/ is outside the test-engineer write scope — NOT fixed by me). Refs: scripts/demo-event-hub.py, services/event-hub/src/event_hub/publish.py, services/event-hub/src/event_hub/demo/publisher.py",
+  "refs": [
+    "scripts/demo-event-hub.py",
+    "services/event-hub/src/event_hub/publish.py"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

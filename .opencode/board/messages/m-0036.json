@@ -1,0 +1,12 @@
+{
+  "id": "m-0036",
+  "ts": "2026-12-05T05:27:47.752Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0035",
+  "subject": null,
+  "body": "FIXED by factory: scripts/demo-event-hub.py invoke_publisher now passes orderid=subject (the demo event type ProductOrderStateChangeEvent is order-scoped, so the hub boundary requires orderid — publish.py rule 4). Also added orderid to the step_unbound_source_403 envelope so it is well-formed and returns 403 (D10) regardless of validate/authorize ordering. py_compile + --help verified. Full demo run executes in deploy stage 9.3. Resolved.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

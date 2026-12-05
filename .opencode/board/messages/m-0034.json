@@ -1,0 +1,15 @@
+{
+  "id": "m-0034",
+  "ts": "2026-12-05T05:24:01.684Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "add-event-hub 7.5: npm audit — 22 findings, all pre-existing dev-tooling transitive deps; recorded with justification",
+  "body": "Task 7.5 dependency audits for add-event-hub. pip-audit (uv workspace): clean — no known vulnerabilities (the 5 skipped packages are workspace-local, not on PyPI). npm audit: 22 findings (1 low, 18 moderate, 3 high), ALL pre-existing and all in dev-time tooling, none shipped: (1) tar@7.5.24 (high, <8.0.x advisories) via skills@1.9.0 via @fission-ai/openspec@2.3.0 — openspec is PINNED to 2.3.0 by AGENTS.md §3; the CLI is a dev-time spec tool, not deployed code; (2) jest@30.5.2 family (moderate, via glob/minimatch) — infra test runner; npm's suggested fix is a DOWNGRADE to jest@30.4.2 (breaking for the 64 infra jest tests); (3) aws-cdk-lib@2.278.0 (low). None introduced by add-event-hub; none fixable without a dependency bump outside the test-engineer write scope. Recorded in factory/test-report.md §Defects-adjacent; owner decision: devops-engineer/factory (bump aws-cdk-lib/jest in a follow-up change; openspec bump would need an AGENTS.md §3 change). Refs: package.json, infra/package.json",
+  "refs": [
+    "package.json",
+    "infra/package.json"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

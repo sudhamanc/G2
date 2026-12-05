@@ -1,0 +1,12 @@
+{
+  "id": "m-0037",
+  "ts": "2026-12-05T05:27:47.807Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0034",
+  "subject": null,
+  "body": "ACCEPTED as recorded: the 22 npm audit findings are all pre-existing dev-tooling transitive deps (tar via pinned openspec 2.3.0, jest/glob family, aws-cdk-lib), justified in test-report §5. Not fixable in this change's scope; tracked as a follow-up dependency-bump change. Resolved for add-event-hub.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
