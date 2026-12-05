@@ -347,11 +347,20 @@ export class EventHubStack extends cdk.Stack {
             // CreateQueue (the sqs:TagQueue deploy-smoke catch). Scoped to the
             // hub's own rules.
             'events:TagResource',
+            // put_rule does not accept Targets — the delivery target is
+            // attached with PutTargets (the adapter's create_rule does both).
+            'events:PutTargets',
             'events:DescribeRule',
             'events:DisableRule',
           ],
           resources: [
+            // EventBridge references a rule on a custom bus by two ARN forms
+            // depending on the action: `rule/<rule-name>` (CreateRule/
+            // DescribeRule/DisableRule) and `rule/<bus-name>/<rule-name>`
+            // (TagResource — the deploy-smoke catch). Cover both, scoped to
+            // the hub's own deterministic-name rules on the hub's bus.
             `arn:aws:events:${region}:${account}:rule/${QUEUE_PREFIX}-*`,
+            `arn:aws:events:${region}:${account}:rule/${BUS_NAME}/${QUEUE_PREFIX}-*`,
           ],
         }),
         // Provisioning + dead-letter operations, scoped to the hub's own
