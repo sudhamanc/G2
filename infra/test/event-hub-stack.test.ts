@@ -47,6 +47,7 @@ function synthEventHub(): Template {
     userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
     webClientClientId: 'web-client-id-1234',
     m2mClientId: 'm2m-client-id-1234',
+    componentM2mClientIds: 'component-m2m-id-1234',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -344,5 +345,23 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
       'amazoncognito.com/oauth2/token',
     );
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('m2m-client-id-1234');
+  });
+
+  test('the hub API audience folds in the component M2M client ids (ADR-0004, m-0076 fix)', () => {
+    // The hub API function's GALAXY_AUTH_AUDIENCE must list the PKCE client,
+    // the identity M2M client AND the component M2M publisher client ids, so a
+    // component publisher's dedicated token passes tmf_handler audience
+    // validation before the Cedar publishEvent binding is evaluated.
+    const apiIds = functionIdsByHandler(['event_hub.router.handler']);
+    expect(apiIds).toHaveLength(1);
+    const functions = synthEventHub().findResources('AWS::Lambda::Function');
+    const env =
+      (functions[apiIds[0]].Properties as {
+        Environment?: { Variables?: Record<string, unknown> };
+      }).Environment?.Variables ?? {};
+    const audience = String(env.GALAXY_AUTH_AUDIENCE);
+    expect(audience).toContain('web-client-id-1234');
+    expect(audience).toContain('m2m-client-id-1234');
+    expect(audience).toContain('component-m2m-id-1234');
   });
 });

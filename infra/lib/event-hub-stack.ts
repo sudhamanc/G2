@@ -68,6 +68,15 @@ export interface EventHubStackProps extends cdk.StackProps {
    * `Client::<this id>` to `sourceComponent == "demo"`; also part of
    * `GALAXY_AUTH_AUDIENCE` and the demo publisher's `GALAXY_M2M_CLIENT_ID`. */
   readonly m2mClientId: string;
+  /**
+   * The comma-joined component M2M publisher client ids (ComponentIdentities,
+   * ADR-0004 — the m-0076 fix): folded into the hub API's
+   * `GALAXY_AUTH_AUDIENCE` so each component publisher's dedicated M2M token
+   * passes `tmf_handler` audience validation BEFORE the Cedar `publishEvent`
+   * binding is evaluated. Additive: the Cedar `publishEvent` action and the
+   * D10 per-client binding logic are unchanged.
+   */
+  readonly componentM2mClientIds: string;
 }
 
 /** The EventBridge custom bus that is the TMF688 hub (design › Contracts). */
@@ -298,8 +307,11 @@ export class EventHubStack extends cdk.Stack {
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE client id + the M2M client id (the
-        // delivered identity-access pattern).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId}`,
+        // delivered identity-access pattern) + the component M2M publisher
+        // client ids (ADR-0004, the m-0076 fix — so each component publisher's
+        // dedicated token passes audience validation before the Cedar
+        // publishEvent binding is evaluated).
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId},${props.componentM2mClientIds}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         GALAXY_EVENT_BUS_NAME: BUS_NAME,
         GALAXY_QUEUE_PREFIX: QUEUE_PREFIX,

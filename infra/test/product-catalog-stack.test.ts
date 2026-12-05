@@ -6,25 +6,26 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 
 /**
- * Product-catalog stack tests (add-product-catalog task 6.1). The stack is
- * instantiated with the Foundation + Identity + EventHub outputs it consumes,
- * then asserted via Template.fromStack. Synth stages the Lambda assets (uv
- * local bundling), so the template is synthesized once in `beforeAll` and
- * reused.
+ * Product-catalog stack tests (add-product-catalog task 6.1 + deploy-fix
+ * ADR-0004). The stack is instantiated with the Foundation + Identity +
+ * EventHub + ComponentIdentities outputs it consumes, then asserted via
+ * Template.fromStack. Synth stages the Lambda assets (uv local bundling), so
+ * the template is synthesized once in `beforeAll` and reused.
  *
- * Coverage (task 6.1's verify clause):
+ * Coverage (task 6.1's verify clause + the ADR-0004 topology):
  *  - the explicit stage throttle (TM-04) and the deliberately unset authorizer
  *    seam (D1);
  *  - the two Cedar policy texts — `manageProductSpecification` and the
- *    publish binding, INCLUDING the provisioner ClientId output-token
- *    interpolation (TM-02 resolution);
+ *    publish binding, INCLUDING the CONSUMED ComponentIdentities client-id
+ *    interpolation (TM-02 resolution, ADR-0004);
  *  - the IAM grant lists: all five idempotency verbs (the m-0015 lesson),
  *    IsAuthorized on the policy-store ARN, GetSecretValue scoped to the
  *    product-catalog secret path, DSQL connect;
- *  - the custom resources (migrations, seed with its dependency, M2M client
- *    with its properties), the catalogManager group, the env configuration
- *    (GALAXY_DSQL_USER=admin, GALAXY_POLICY_FORCE_FAIL never set) and the
- *    outputs (ApiEndpoint, M2MClientId).
+ *  - the custom resources (migrations, seed with its dependency — the local M2M
+ *    provisioner/custom resource is REMOVED, ADR-0004), the catalogManager
+ *    group, the env configuration (GALAXY_DSQL_USER=admin, GALAXY_POLICY_FORCE_FAIL
+ *    never set) and the outputs (ApiEndpoint only — M2MClientId moved to
+ *    ComponentIdentities).
  */
 
 // Synth once and reuse: the stack bundles four Python Lambdas (uv), so
@@ -51,9 +52,11 @@ function synthProductCatalog(): Template {
     policyStoreArn:
       'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
     userPoolId: 'user-pool-id-1234',
-    userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
     webClientClientId: 'web-client-id-1234',
     hubPublishUrl: HUB_PUBLISH_URL,
+    // ADR-0004: the dedicated M2M client id is CONSUMED from ComponentIdentities
+    // (a deploy-time token in production; a literal here for the template test).
+    m2mClientId: 'component-m2m-id-1234',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -144,12 +147,12 @@ describe('ProductCatalogStack — Cedar policies (6.1, D8/ADR-0003/TM-02)', () =
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('publishEvent');
     expect(policy!.statementJson).toContain('sourceComponent == \\"product-catalog\\"');
-    // TM-02 resolution: the client id is NOT a literal — the statement
-    // interpolates the provisioner's ClientId output token (an Fn::GetAtt on
-    // the M2MClient custom resource), resolved by CloudFormation at deploy.
-    expect(policy!.statementJson).toContain('Fn::GetAtt');
-    expect(policy!.statementJson).toContain('ClientId');
-    expect(policy!.statementJson).toContain('M2MClient');
+    // ADR-0004 (TM-02 resolution): the client id is the CONSUMED
+    // ComponentIdentities client id (the m2mClientId prop), interpolated into
+    // the statement — NOT a local custom resource. In this template test the
+    // prop is a literal; at deploy it is the ComponentIdentities token,
+    // resolved by CloudFormation.
+    expect(policy!.statementJson).toContain('component-m2m-id-1234');
     // The blanket `permit(principal is Client, …publishEvent…)` is NOT used.
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
@@ -234,12 +237,18 @@ describe('ProductCatalogStack — custom resources and group (6.1)', () => {
     expect(seedId).toBeTruthy();
   });
 
-  test('the M2M client custom resource carries the dedicated client name + secret path', () => {
-    synthProductCatalog().hasResourceProperties('Custom::GalaxyProductCatalogM2MClient', {
-      ClientName: 'galaxy-dev-product-catalog-m2m',
-      SecretName: 'galaxy/dev/product-catalog/m2m-client-secret',
-      UserPoolId: 'user-pool-id-1234',
-    });
+  test('the local M2M provisioner/custom resource is REMOVED (ADR-0004 — moved to ComponentIdentities)', () => {
+    // The dedicated M2M client is now provisioned by the ComponentIdentities
+    // registry stack; this stack consumes its client id. Removing the old
+    // Custom::GalaxyProductCatalogM2MClient does NOT delete the client or
+    // secret (the provisioner's Delete is a no-op, TM-06/T-21).
+    expect(
+      synthProductCatalog().findResources('Custom::GalaxyProductCatalogM2MClient'),
+    ).toEqual({});
+    // No M2M-provisioning Lambda remains in this stack.
+    expect(
+      functionIdsByHandler(['galaxy_m2m_provisioner.handler.lambda_handler']),
+    ).toEqual([]);
   });
 
   test('the catalogManager Cognito group is created additively', () => {
@@ -263,14 +272,15 @@ describe('ProductCatalogStack — Lambda configuration (6.1)', () => {
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
     expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
-    // Audience: the PKCE client id + the dedicated M2M client id token (the
-    // value is an Fn::Join because the client id is a deploy-time token).
-    expect(JSON.stringify(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
-    expect(JSON.stringify(env.GALAXY_AUTH_AUDIENCE)).toContain('ClientId');
+    // Audience: the PKCE client id + the consumed dedicated M2M client id
+    // (ADR-0004). In this template test the client id is a literal; at deploy
+    // it is the ComponentIdentities token.
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('component-m2m-id-1234');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
-    // The dedicated M2M client id is the provisioner's output token.
-    expect(JSON.stringify(env.GALAXY_M2M_CLIENT_ID)).toContain('ClientId');
+    // The dedicated M2M client id is the CONSUMED ComponentIdentities client id.
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('component-m2m-id-1234');
     expect(String(env.GALAXY_AUTH_TOKEN_ENDPOINT)).toContain('amazoncognito.com/oauth2/token');
     // The client SECRET is never an env var.
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
@@ -286,15 +296,15 @@ describe('ProductCatalogStack — Lambda configuration (6.1)', () => {
   });
 });
 
-describe('ProductCatalogStack — outputs (6.1)', () => {
-  test('ApiEndpoint and M2MClientId are the only outputs', () => {
+describe('ProductCatalogStack — outputs (6.1 + ADR-0004)', () => {
+  test('ApiEndpoint is the only output (M2MClientId moved to ComponentIdentities)', () => {
     const template = synthProductCatalog().toJSON();
     const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
-    expect(Object.keys(outputs)).toHaveLength(2);
+    expect(Object.keys(outputs)).toHaveLength(1);
     const json = JSON.stringify(outputs);
     // ApiEndpoint: references the HTTP API's endpoint.
     expect(json).toContain('ApiEndpoint');
-    // M2MClientId: the provisioner custom resource's ClientId output token.
-    expect(json).toContain('ClientId');
+    // ADR-0004: the M2M client id is no longer an output of this stack.
+    expect(json).not.toContain('M2MClientId');
   });
 });

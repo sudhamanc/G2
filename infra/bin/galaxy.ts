@@ -3,6 +3,7 @@ import * as cdk from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
+import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack } from '../lib/identity-stack';
@@ -64,12 +65,26 @@ const identity = new IdentityStack(app, 'Galaxy-dev-Identity', {
   idempotencyTableName: foundation.idempotencyTable.tableName,
 });
 
+// 4c-bis. The component-identities stack (ADR-0004, deploy-fix for board
+// m-0076): the publisher-identity registry. Deployed AFTER Identity and BEFORE
+// EventHub; depends only on Identity (user pool id/arn). It provisions each
+// component publisher's dedicated M2M client (reusing the delivered
+// m2m-provisioner asset, get-or-create by client name) and exposes the
+// component→client-id map. EventHub folds the ids into its audience;
+// ProductCatalog consumes its own. Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → ProductCatalog (acyclic).
+const componentIdentities = new ComponentIdentitiesStack(app, 'Galaxy-dev-ComponentIdentities', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+});
+
 // 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
 // the TMF688 hub, the dedupe/fault tables, the hub HTTP API (authorizer seam
 // unset — handler-side auth; explicit stage throttle), the outbox sweeper, the
 // additive Cedar policies in the EXISTING policy store, the eventOperator role
 // seed + group, and the demo consumer's pre-provisioned queue + DLQ + ESM.
-// Deploy order: Foundation → Identity → EventHub.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub.
 const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
@@ -81,13 +96,19 @@ const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
   userPoolArn: identity.userPoolArn,
   webClientClientId: identity.webClientClientId,
   m2mClientId: identity.m2mClientId,
+  // ADR-0004 (the m-0076 fix): the component M2M publisher client ids are
+  // folded into the hub's GALAXY_AUTH_AUDIENCE so each component publisher's
+  // dedicated token passes audience validation before the Cedar binding.
+  componentM2mClientIds: componentIdentities.componentM2mClientIdList,
 });
 
 // 4e. The product-catalog stack (add-product-catalog): the TMF620 product
 // specification API + router Lambda, the DSQL-migration + seed custom
-// resources, the catalogManager role seed + group, the dedicated M2M publisher
-// client (ADR-0003) and its two additive Cedar policies in the EXISTING policy
-// store. Deploy order: Foundation → Identity → EventHub → ProductCatalog.
+// resources, the catalogManager role seed + group, and its two additive Cedar
+// policies in the EXISTING policy store. ADR-0004 (deploy-fix): the dedicated
+// M2M publisher client is CONSUMED from ComponentIdentities (not provisioned
+// here), which breaks the EventHub↔ProductCatalog audience cycle. Deploy order:
+// Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog.
 new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
@@ -96,10 +117,13 @@ new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
   policyStoreId: identity.policyStoreId,
   policyStoreArn: identity.policyStoreArn,
   userPoolId: identity.userPoolId,
-  userPoolArn: identity.userPoolArn,
   webClientClientId: identity.webClientClientId,
   // ADR-0001: the hub publish boundary is the only write path to the bus.
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004: the dedicated product-catalog M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // productCatalogPublishBinding interpolation).
+  m2mClientId: componentIdentities.productCatalogClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

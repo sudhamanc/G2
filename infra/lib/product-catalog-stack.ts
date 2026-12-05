@@ -13,21 +13,32 @@ import { USER_POOL_DOMAIN } from './identity-stack';
 import type { Construct } from 'constructs';
 
 /**
- * The product-catalog stack (add-product-catalog task 6.1; design › CDK stack
- * and deployment wiring — `Galaxy-dev-ProductCatalog`): the TMF620 product
- * specification API (HTTP API, authorizer seam **unset** — handler-side auth,
- * D1), the product-catalog router Lambda, the DSQL-migration + seed custom
- * resources, the `catalogManager` role seed + Cognito group, the dedicated M2M
- * publisher client (ADR-0003) with its secret written straight to Secrets
- * Manager, and the two additive Cedar policies in the **existing** Verified
- * Permissions store (`manageProductSpecification` + the publish binding, TM-02
- * resolution: CDK `CfnPolicy` constructs interpolating the provisioner's
- * `ClientId` output token — the delivered `DemoPublishBinding` precedent).
- * Deploy order: Foundation → Identity → EventHub → ProductCatalog.
+ * The product-catalog stack (add-product-catalog task 6.1 + deploy-fix
+ * ADR-0004; design › LLD §6c — `Galaxy-dev-ProductCatalog`): the TMF620
+ * product specification API (HTTP API, authorizer seam **unset** —
+ * handler-side auth, D1), the product-catalog router Lambda, the DSQL-migration
+ * + seed custom resources, the `catalogManager` role seed + Cognito group, and
+ * the two additive Cedar policies in the **existing** Verified Permissions
+ * store (`manageProductSpecification` + the publish binding, TM-02 resolution:
+ * CDK `CfnPolicy` constructs interpolating the **consumed** M2M client id).
+ * Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
+ * ProductCatalog.
+ *
+ * **ADR-0004 (deploy-fix):** the dedicated M2M publisher client is **consumed,
+ * not provisioned** here — its client id comes from the `ComponentIdentities`
+ * registry stack (`m2mClientId` prop), which breaks the EventHub↔ProductCatalog
+ * audience cycle (board m-0076). This stack **removed** its local M2M
+ * provisioner/provider/custom resource (that now lives in `ComponentIdentities`);
+ * removing `Custom::GalaxyProductCatalogM2MClient` does NOT delete the client or
+ * secret (the provisioner's Delete is a no-op, TM-06/T-21) — they survive and are
+ * adopted by `ComponentIdentities`. The Cedar `productCatalogPublishBinding`
+ * stays with this stack (the component's own authorization statement) and
+ * interpolates the consumed client id.
  *
  * The event-hub touch is additive and lives in the event-hub stack itself:
  * the sweeper's `GALAXY_OUTBOX_TABLES` registry gains `product_catalog_outbox`
- * (task 6.2). Nothing else in EventHub changes.
+ * (task 6.2) and its `GALAXY_AUTH_AUDIENCE` folds in the component M2M client
+ * ids (ADR-0004). Nothing else in EventHub changes.
  */
 export interface ProductCatalogStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -46,23 +57,25 @@ export interface ProductCatalogStackProps extends cdk.StackProps {
   /** The Cognito user pool id (Identity) — `GALAXY_AUTH_ISSUER` + the
    * `catalogManager` group. */
   readonly userPoolId: string;
-  /** The Cognito user pool ARN (Identity) — IAM scope for the group + the
-   * M2M provisioner's client-management grants. */
-  readonly userPoolArn: string;
   /** The PKCE client id (Identity) — part of `GALAXY_AUTH_AUDIENCE`. */
   readonly webClientClientId: string;
   /** The hub publish-boundary URL (EventHub stack's API endpoint +
    * `/tmf-api/event/v4/publish`) — `GALAXY_HUB_PUBLISH_URL`. */
   readonly hubPublishUrl: string;
+  /**
+   * The dedicated product-catalog M2M publisher client id — **consumed** from
+   * the `ComponentIdentities` registry stack (ADR-0004), not provisioned here.
+   * A deploy-time token; `GALAXY_M2M_CLIENT_ID` + the
+   * `productCatalogPublishBinding` interpolation.
+   */
+  readonly m2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF620 v5). */
 const API_BASE = '/tmf-api/productCatalogManagement/v5';
-/** The dedicated M2M client name (ADR-0003; distinct from the shared
- * `galaxy-dev-m2m`, which stays bound to `demo`). */
-const M2M_CLIENT_NAME = 'galaxy-dev-product-catalog-m2m';
 /** The dedicated M2M client secret path (Secrets Manager only; the
- * least-privilege scope for the API function's `GetSecretValue`). */
+ * least-privilege scope for the API function's `GetSecretValue`). The client
+ * itself is provisioned by the ComponentIdentities registry (ADR-0004). */
 const M2M_SECRET_NAME = 'galaxy/dev/product-catalog/m2m-client-secret';
 
 export class ProductCatalogStack extends cdk.Stack {
@@ -76,60 +89,27 @@ export class ProductCatalogStack extends cdk.Stack {
     const account = this.account;
 
     // ------------------------------------------------- dedicated M2M client
-    // ADR-0003: the dedicated confidential publisher client, provisioned by
-    // the DELIVERED m2m-provisioner asset (get-or-create by client name; the
-    // secret is written straight to Secrets Manager and only the client id is
-    // returned to CloudFormation — TM-06/T-9). Delete is a no-op by design:
-    // the teardown runbook removes client + secret explicitly (TM-06/T-21).
-    const m2mFunction = new GalaxyPythonFunction(this, 'M2MProvisionerFunction', {
-      component: 'product-catalog',
-      entry: path.join(__dirname, '..', 'lambda', 'm2m-provisioner'),
-      handler: 'galaxy_m2m_provisioner.handler.lambda_handler',
-      description: 'Galaxy product-catalog M2M client provisioning custom resource (add-product-catalog)',
-      timeout: Duration.minutes(2),
-      policyStatements: [
-        new iam.PolicyStatement({
-          actions: [
-            'cognito-idp:CreateUserPoolClient',
-            'cognito-idp:DescribeUserPoolClient',
-            'cognito-idp:ListUserPoolClients',
-          ],
-          resources: [props.userPoolArn],
-        }),
-        new iam.PolicyStatement({
-          actions: [
-            'secretsmanager:CreateSecret',
-            'secretsmanager:PutSecretValue',
-            'secretsmanager:DescribeSecret',
-          ],
-          resources: [`arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`],
-        }),
-      ],
-    });
-    const m2mProvider = new cr.Provider(this, 'M2MProvider', {
-      onEventHandler: m2mFunction,
-    });
-    const m2mClient = new cdk.CustomResource(this, 'M2MClient', {
-      serviceToken: m2mProvider.serviceToken,
-      resourceType: 'Custom::GalaxyProductCatalogM2MClient',
-      properties: {
-        UserPoolId: props.userPoolId,
-        ClientName: M2M_CLIENT_NAME,
-        SecretName: M2M_SECRET_NAME,
-      },
-    });
-    // The client id is a deploy-time token (the custom resource's output).
-    const m2mClientId = m2mClient.getAttString('ClientId');
+    // ADR-0004 (deploy-fix): the dedicated confidential publisher client is
+    // CONSUMED from the ComponentIdentities registry stack — NOT provisioned
+    // here. This breaks the EventHub↔ProductCatalog audience cycle (board
+    // m-0076): the hub's GALAXY_AUTH_AUDIENCE lists this client id (via
+    // ComponentIdentities) and this stack consumes the same id for
+    // GALAXY_M2M_CLIENT_ID + the productCatalogPublishBinding. The local M2M
+    // provisioner/provider/custom resource that lived here was REMOVED; removing
+    // Custom::GalaxyProductCatalogM2MClient does NOT delete the client or secret
+    // (the provisioner's Delete is a no-op, TM-06/T-21) — they survive and are
+    // adopted by ComponentIdentities (get-or-create by client name).
+    const m2mClientId = props.m2mClientId;
 
     // -------------------------------------------------------- Cedar policies
     // Additive policies in the EXISTING policy store (design › D8; the
     // `GalaxyIdentity::Action` namespace; `name/`-prefixed VP names per the
     // delivered ICA fix). TM-02 resolution: these are CDK `CfnPolicy`
-    // constructs — NOT seed-custom-resource work (the design §6 row
-    // supersedes the Migration Plan step 1 wording). The publish binding
-    // interpolates the provisioner's `ClientId` output TOKEN into the policy
-    // text; CloudFormation resolves it at deploy (the delivered
-    // `DemoPublishBinding` precedent, infra/lib/event-hub-stack.ts).
+    // constructs — NOT seed-custom-resource work. The publish binding
+    // interpolates the CONSUMED `m2mClientId` (the ComponentIdentities registry
+    // token, ADR-0004) into the policy text; CloudFormation resolves it at
+    // deploy (the delivered `DemoPublishBinding` precedent,
+    // infra/lib/event-hub-stack.ts).
     //
     // BUILD-STAGE CEDAR VERIFICATION (TM-02, the m-0015 lesson — moto cannot
     // prove this): at deploy smoke, the dedicated client publishing as
@@ -275,15 +255,17 @@ export class ProductCatalogStack extends cdk.Stack {
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE client id + the dedicated M2M client
-        // id (the provisioner's returned ClientId, resolved at deploy).
+        // id (the ComponentIdentities registry token, ADR-0004, resolved at
+        // deploy).
         GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
-        // The dedicated M2M publisher identity (ADR-0003). The client SECRET
-        // stays in Secrets Manager (read at run time by m2m.py, never an env
-        // var); the token endpoint is the delivered derivation from the
-        // Cognito hosted-UI domain (the event-hub demo-publisher pattern).
+        // The dedicated M2M publisher identity (ADR-0003/0004 — consumed from
+        // ComponentIdentities). The client SECRET stays in Secrets Manager
+        // (read at run time by m2m.py, never an env var); the token endpoint is
+        // the delivered derivation from the Cognito hosted-UI domain (the
+        // event-hub demo-publisher pattern).
         GALAXY_M2M_CLIENT_ID: m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: `https://${USER_POOL_DOMAIN}.auth.${region}.amazoncognito.com/oauth2/token`,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
@@ -345,13 +327,14 @@ export class ProductCatalogStack extends cdk.Stack {
     });
 
     // ---------------------------------------------------------------- outputs
+    // ADR-0004: the M2M client id is NO LONGER an output of this stack — it is
+    // owned (and output) by the ComponentIdentities registry stack
+    // (`PublisherClientIds` / `ComponentM2mClientIdList`). This stack consumes
+    // it; the catalog API endpoint is the only output here.
     new CfnOutput(this, 'ApiEndpoint', {
       value: catalogApi.api.apiEndpoint,
       description: 'Product-catalog HTTP API endpoint',
     });
-    // The M2M client id is not a secret (the secret lives only in Secrets
-    // Manager); the client id is safe to output for the demo/smoke tooling.
-    new CfnOutput(this, 'M2MClientId', { value: m2mClientId });
 
     // ---------------------------------------------------------- acknowledgments
     // Documented cdk-nag suppressions (written reasons). Every finding here is
@@ -395,14 +378,15 @@ export class ProductCatalogStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/product-catalog ' +
       'secret path (design › Security and IAM).';
 
-    for (const fn of [migrationFunction, seedFunction, m2mFunction, apiFunction]) {
+    for (const fn of [migrationFunction, seedFunction, apiFunction]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
       }
     }
-    // IAM5 only where a wildcard grant exists (api + M2M provisioner roles).
-    for (const fn of [apiFunction, m2mFunction]) {
+    // IAM5 only where a wildcard grant exists (the API function's secret grant;
+    // the M2M provisioner's wildcard grant moved to ComponentIdentities, ADR-0004).
+    for (const fn of [apiFunction]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
       }
@@ -417,7 +401,7 @@ export class ProductCatalogStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [m2mProvider, migrationProvider, seedProvider]) {
+    for (const provider of [migrationProvider, seedProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });

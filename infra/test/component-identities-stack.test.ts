@@ -1,0 +1,144 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
+
+/**
+ * Component-identities stack tests (ADR-0004, deploy-fix for board m-0076).
+ * The stack is instantiated with the Identity outputs it consumes (user pool
+ * id/arn), then asserted via Template.fromStack. Synth stages the
+ * m2m-provisioner Lambda asset (uv local bundling), so the template is
+ * synthesized once in `beforeAll` and reused.
+ *
+ * Coverage:
+ *  - the registry provisions the product-catalog publisher client via
+ *    `Custom::GalaxyComponentM2MClient` with the dedicated client name +
+ *    secret path + user pool id (get-or-create by client name — it ADOPTS the
+ *    already-deployed client);
+ *  - the outputs: `PublisherClientIds` (the component→client-id map) and
+ *    `ComponentM2mClientIdList` (comma-joined, consumed by EventHub's audience);
+ *  - the provisioner IAM: cognito-idp client-management + secretsmanager scoped
+ *    to the registry's secret paths; NO Verified Permissions / DSQL / DynamoDB;
+ *  - the public properties (productCatalogClientId, componentM2mClientIdList)
+ *    are deploy-time tokens.
+ */
+
+let cachedTemplate: Template | undefined;
+let cachedStack: ComponentIdentitiesStack | undefined;
+
+function synthComponentIdentities(): { template: Template; stack: ComponentIdentitiesStack } {
+  if (cachedTemplate && cachedStack) {
+    return { template: cachedTemplate, stack: cachedStack };
+  }
+  const app = new cdk.App({
+    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-component-identities-test-')),
+  });
+  cdk.Tags.of(app).add('project', 'galaxy');
+  cdk.Tags.of(app).add('env', 'dev');
+  const stack = new ComponentIdentitiesStack(app, 'Galaxy-dev-ComponentIdentities', {
+    env: { account: '123456789012', region: 'us-east-2' },
+    userPoolId: 'user-pool-id-1234',
+    userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
+  });
+  cachedTemplate = Template.fromStack(stack);
+  cachedStack = stack;
+  return { template: cachedTemplate, stack: cachedStack };
+}
+
+// The m2m-provisioner Lambda bundles with uv; a cold cache can be slow.
+beforeAll(() => {
+  synthComponentIdentities();
+}, 300_000);
+
+/** All IAM policy documents in the stack (as strings). */
+function iamPolicyDocuments(): string[] {
+  const policies = synthComponentIdentities().template.findResources('AWS::IAM::Policy');
+  return Object.values(policies).map((p) =>
+    JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+  );
+}
+
+describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
+  test('the product-catalog publisher client is provisioned via Custom::GalaxyComponentM2MClient', () => {
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-product-catalog-m2m',
+      SecretName: 'galaxy/dev/product-catalog/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+  });
+
+  test('the provisioner reuses the delivered m2m-provisioner asset', () => {
+    const functions = synthComponentIdentities().template.findResources('AWS::Lambda::Function');
+    const handlers = Object.values(functions).map(
+      (f) => (f.Properties as { Handler?: string }).Handler ?? '',
+    );
+    expect(handlers).toContain('galaxy_m2m_provisioner.handler.lambda_handler');
+  });
+
+  test('the stack has exactly one registry entry (product-catalog)', () => {
+    const resources = synthComponentIdentities().template.findResources(
+      'Custom::GalaxyComponentM2MClient',
+    );
+    expect(Object.keys(resources)).toHaveLength(1);
+  });
+});
+
+describe('ComponentIdentitiesStack — outputs', () => {
+  test('PublisherClientIds (component→client-id map) and ComponentM2mClientIdList are the outputs', () => {
+    const template = synthComponentIdentities().template.toJSON();
+    const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
+    const keys = Object.keys(outputs);
+    expect(keys).toHaveLength(2);
+    const json = JSON.stringify(outputs);
+    // The map names the product-catalog component; the list is the comma-joined ids.
+    expect(json).toContain('product-catalog');
+    expect(json).toContain('PublisherClientIds');
+    expect(json).toContain('ComponentM2mClientIdList');
+  });
+
+  test('the public properties are deploy-time tokens (resolved by CloudFormation)', () => {
+    const { template, stack } = synthComponentIdentities();
+    // The client id is a getAttString token on the custom resource — it must
+    // NOT be a plain literal (it only exists at deploy time).
+    expect(stack.productCatalogClientId).not.toBe('');
+    expect(stack.componentM2mClientIdList).not.toBe('');
+    // In the synthesized template the client id renders as an Fn::GetAtt
+    // reference to the custom resource (ClientId), resolved by CloudFormation.
+    const json = JSON.stringify(template.toJSON().Outputs ?? {});
+    expect(json).toContain('Fn::GetAtt');
+    expect(json).toContain('ClientId');
+  });
+});
+
+describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
+  test('the provisioner grants cognito-idp client management on the user pool', () => {
+    const docs = iamPolicyDocuments();
+    const cognito = docs.find(
+      (d) =>
+        d.includes('cognito-idp:CreateUserPoolClient') &&
+        d.includes('arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234'),
+    );
+    expect(cognito).toBeDefined();
+    expect(cognito).toContain('cognito-idp:DescribeUserPoolClient');
+    expect(cognito).toContain('cognito-idp:ListUserPoolClients');
+  });
+
+  test('the provisioner grants secretsmanager scoped to the registry secret path', () => {
+    const docs = iamPolicyDocuments();
+    const secrets = docs.find((d) => d.includes('secretsmanager:CreateSecret'));
+    expect(secrets).toBeDefined();
+    expect(secrets).toContain('secret:galaxy/dev/product-catalog/m2m-client-secret');
+    expect(secrets).toContain('secretsmanager:PutSecretValue');
+    expect(secrets).toContain('secretsmanager:DescribeSecret');
+  });
+
+  test('NO Verified Permissions / DSQL / DynamoDB grants (a pure client-identity registry)', () => {
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('verifiedpermissions:');
+      expect(doc).not.toContain('dsql:');
+      expect(doc).not.toContain('dynamodb:');
+    }
+  });
+});
