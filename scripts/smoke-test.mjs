@@ -1,11 +1,22 @@
 #!/usr/bin/env node
 /**
- * Galaxy post-deploy smoke test (add-platform-baseline tasks 4.2 and 4.3).
+ * Galaxy post-deploy smoke test (add-platform-baseline tasks 4.2 and 4.3;
+ * event-hub probe added by add-event-hub task 6.5).
  *
  * Plain Node ESM + fetch, no dependencies. Resolves the health endpoint URL
  * from the first CLI argument or from infra/cdk-outputs.dev.json
  * (["Galaxy-dev-Baseline"]["HealthEndpointUrl"]), then polls GET until the
  * contract is satisfied or the timeout elapses.
+ *
+ * Event-hub 401 probe (task 6.5): once the health endpoint is healthy, the
+ * script probes the event-hub API with an UNAUTHENTICATED GET on the hub
+ * collection and requires a TMF-shaped 401 (non-empty `code` and `reason`) —
+ * the hub is authenticated from day one (event-hub spec: "missing token is
+ * rejected"). The health endpoint is unaffected by this probe. The hub URL is
+ * resolved from `--hub-url`, else (only when the health URL came from the
+ * outputs file) the EventHub stack's `EventHubApiUrl` output; when neither is
+ * available the probe is skipped (a baseline-only deploy or a local run that
+ * passed the health URL as an argument must never reach a real endpoint).
  *
  * Success = HTTP 200 AND body.status === "ok" AND body.version is the opaque
  * build identifier (add-identity-access task 6.2): a 16-hex-char sha256
@@ -18,9 +29,10 @@
  * reachability.
  *
  * Exit codes:
- *   0 — endpoint healthy per the contract
- *   1 — timeout: "health endpoint did not become healthy within <timeout>s"
- *       plus the last status seen
+ *   0 — endpoint healthy per the contract (and the event-hub 401 probe passed
+ *       or was skipped)
+ *   1 — health timeout ("health endpoint did not become healthy within
+ *       <timeout>s" + the last status seen) OR the event-hub 401 probe failed
  *   2 — usage/config errors (missing outputs file or keys, invalid URL)
  *
  * Env: SMOKE_POLL_INTERVAL_S (default 5), SMOKE_TIMEOUT_S (default 120).
@@ -39,6 +51,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUTS_FILE = path.join(ROOT, 'infra', 'cdk-outputs.dev.json');
 const STACK = 'Galaxy-dev-Baseline';
 const OUTPUT_KEY = 'HealthEndpointUrl';
+// add-event-hub (task 6.5): the event-hub stack + its API endpoint output, and
+// the deployed base path the unauthenticated 401 probe targets.
+const EVENT_HUB_STACK = 'Galaxy-dev-EventHub';
+const EVENT_HUB_OUTPUT_KEY = 'EventHubApiUrl';
+const HUB_PROBE_PATH = '/tmf-api/event/v4/hub';
 const REQUEST_TIMEOUT_MS = 10_000;
 
 const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 5);
@@ -61,8 +78,27 @@ function usageError(message) {
 
 const args = process.argv.slice(2);
 const ALLOW_URL_FLAG = '--allow-url';
+const HUB_URL_FLAG = '--hub-url';
 const allowUrl = args.includes(ALLOW_URL_FLAG);
-const urlArg = args.find((a) => !a.startsWith('--'));
+
+/** Read a `--flag <value>` or `--flag=<value>` pair; null when absent. */
+function getFlagValue(name) {
+  const idx = args.indexOf(name);
+  if (idx !== -1 && args[idx + 1] && !args[idx + 1].startsWith('--')) {
+    return args[idx + 1];
+  }
+  const eq = args.find((a) => a.startsWith(`${name}=`));
+  if (eq) return eq.slice(name.length + 1);
+  return null;
+}
+
+const hubUrlArg = getFlagValue(HUB_URL_FLAG);
+
+// The positional health URL: the first non-flag argument that is not the value
+// of --hub-url (so `--hub-url <value> <health-url>` resolves both correctly).
+const urlArg = args.find(
+  (a, i) => !a.startsWith('--') && args[i - 1] !== HUB_URL_FLAG,
+);
 
 /** TM-03 URL guard (threat model §3.4 T1): only us-east-2 API Gateway endpoints. */
 const ALLOWED_HOST_PATTERN = /^([a-z0-9][a-z0-9-]*\.)*execute-api\.us-east-2\.amazonaws\.com$/i;
@@ -93,7 +129,18 @@ function assertAllowedUrl(url) {
   }
 }
 
-function resolveUrl() {
+// Load the outputs file once (when present); it feeds both the health URL and
+// the event-hub URL resolution. A malformed file is a usage error.
+let outputs = null;
+if (existsSync(OUTPUTS_FILE)) {
+  try {
+    outputs = JSON.parse(readFileSync(OUTPUTS_FILE, 'utf8'));
+  } catch (err) {
+    usageError(`could not parse ${OUTPUTS_FILE}: ${err.message}`);
+  }
+}
+
+function resolveHealthUrl() {
   if (urlArg !== undefined) return urlArg;
 
   if (!existsSync(OUTPUTS_FILE)) {
@@ -102,12 +149,6 @@ function resolveUrl() {
         `Deploy first (npx cdk deploy Galaxy-dev-Baseline --outputs-file infra/cdk-outputs.dev.json) ` +
         `or pass the health URL as the first argument.`,
     );
-  }
-  let outputs;
-  try {
-    outputs = JSON.parse(readFileSync(OUTPUTS_FILE, 'utf8'));
-  } catch (err) {
-    usageError(`could not parse ${OUTPUTS_FILE}: ${err.message}`);
   }
   const url = outputs?.[STACK]?.[OUTPUT_KEY];
   if (typeof url !== 'string' || url === '') {
@@ -119,7 +160,23 @@ function resolveUrl() {
   return url;
 }
 
-const url = resolveUrl();
+/**
+ * The event-hub API URL for the unauthenticated 401 probe (task 6.5):
+ *   --hub-url flag → use it;
+ *   else, when the health URL came from the outputs file (no positional arg),
+ *   the EventHub stack's EventHubApiUrl output;
+ *   else null (the probe is skipped — e.g. a baseline-only deploy or a local
+ *   run that passed the health URL as an argument, which must never reach a
+ *   real endpoint).
+ */
+function resolveHubUrl() {
+  if (hubUrlArg) return hubUrlArg;
+  if (urlArg !== undefined) return null;
+  const url = outputs?.[EVENT_HUB_STACK]?.[EVENT_HUB_OUTPUT_KEY];
+  return typeof url === 'string' && url !== '' ? url : null;
+}
+
+const url = resolveHealthUrl();
 assertAllowedUrl(url);
 console.log(`smoke test: polling ${url} (interval ${POLL_INTERVAL_S}s, timeout ${TIMEOUT_S}s)`);
 
@@ -137,8 +194,57 @@ function describeError(err) {
   return detail ?? err?.message ?? 'unknown error';
 }
 
+/**
+ * The event-hub unauthenticated 401 probe (add-event-hub task 6.5): GET the
+ * hub collection with NO token; the handler-side auth must reject it with a
+ * TMF-shaped 401 (non-empty `code` and `reason`). Returns { ok, detail }.
+ */
+async function checkHub401(probeUrl) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(probeUrl, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (response.status !== 401) {
+      return { ok: false, detail: `expected HTTP 401, got ${response.status}` };
+    }
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    if (
+      body === null ||
+      typeof body !== 'object' ||
+      typeof body.code !== 'string' ||
+      body.code === '' ||
+      typeof body.reason !== 'string' ||
+      body.reason === ''
+    ) {
+      const preview = JSON.stringify(body)?.slice(0, 200) ?? '<unparseable>';
+      return {
+        ok: false,
+        detail: `401 body is not TMF-shaped (non-empty code/reason): ${preview}`,
+      };
+    }
+    return { ok: true, detail: `code=${body.code} reason=${body.reason}` };
+  } catch (err) {
+    return { ok: false, detail: `request failed: ${describeError(err)}` };
+  }
+}
+
 const deadline = Date.now() + TIMEOUT_S * 1000;
 let lastStatus = 'no request completed yet';
+let healthPassed = false;
+let healthMessage = '';
 
 while (Date.now() < deadline) {
   try {
@@ -175,10 +281,10 @@ while (Date.now() < deadline) {
             `HTTP 200 but version "${body.version}" is not an opaque build ` +
             `identifier (expected 16 hex chars or "0.0.0-dev")${leak}`;
         } else {
-          console.log(
-            `smoke test passed: HTTP 200, status "ok", opaque version "${body.version}"`,
-          );
-          process.exit(0);
+          healthMessage =
+            `smoke test passed: HTTP 200, status "ok", opaque version "${body.version}"`;
+          healthPassed = true;
+          break;
         }
       } else {
         lastStatus = `HTTP 200 but body failed contract validation: ${JSON.stringify(body)?.slice(0, 200) ?? '<unparseable>'}`;
@@ -195,6 +301,30 @@ while (Date.now() < deadline) {
   await sleep(Math.min(POLL_INTERVAL_S * 1000, remaining));
 }
 
-console.error(`health endpoint did not become healthy within ${TIMEOUT_S}s`);
-console.error(`last status seen: ${lastStatus}`);
-process.exit(1);
+if (!healthPassed) {
+  console.error(`health endpoint did not become healthy within ${TIMEOUT_S}s`);
+  console.error(`last status seen: ${lastStatus}`);
+  process.exit(1);
+}
+console.log(healthMessage);
+
+// --- event-hub unauthenticated 401 probe (add-event-hub task 6.5) ---
+// The health endpoint is unaffected by this probe (it already passed above);
+// the probe confirms the hub rejects an unauthenticated call with a TMF 401.
+const hubUrl = resolveHubUrl();
+if (hubUrl) {
+  assertAllowedUrl(hubUrl);
+  const probeUrl = `${hubUrl.replace(/\/$/, '')}${HUB_PROBE_PATH}`;
+  console.log(`smoke test: probing event-hub unauthenticated 401 at ${probeUrl}`);
+  const result = await checkHub401(probeUrl);
+  if (!result.ok) {
+    console.error(`smoke test: event-hub 401 probe failed: ${result.detail}`);
+    process.exit(1);
+  }
+  console.log(`smoke test: event-hub unauthenticated call → TMF 401 (${result.detail}) ✓`);
+} else {
+  console.log(
+    'smoke test: skipping event-hub 401 probe (no hub URL resolved — pass --hub-url or deploy Galaxy-dev-EventHub)',
+  );
+}
+process.exit(0);
