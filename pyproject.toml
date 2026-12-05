@@ -11,4 +11,15 @@ package = false
 members = ["services/*", "agents/*", "simulators/*", "packages/py-common"]
 
 [dependency-groups]
-dev = ["ruff", "mypy", "pytest", "pytest-cov", "hypothesis"]
+dev = [
+  "ruff",
+  "mypy",
+  "pytest",
+  "pytest-cov",
+  "hypothesis",
+  # cloud verification tests (tests/integration, tests/security): real AWS
+  # calls; botocore[crt] provides the login-credential provider the
+  # aws-toolkit profile needs.
+  "boto3",
+  "botocore[crt]",
+]

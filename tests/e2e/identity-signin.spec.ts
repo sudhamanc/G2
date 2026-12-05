@@ -63,7 +63,14 @@ function loadConfig(): IdentityConfig | null {
     const data = JSON.parse(readFileSync(OUTPUTS_FILE, "utf8"));
     const stack = data?.[STACK];
     if (!stack?.UserPoolDomain || !stack?.UserPoolClientId) return null;
-    return { domain: stack.UserPoolDomain, clientId: stack.UserPoolClientId };
+    // The UserPoolDomain output is the domain *prefix*; the hosted UI lives at
+    // "<prefix>.auth.<region>.amazoncognito.com" (as scripts/demo-identity-access.py).
+    const region = process.env.AWS_DEFAULT_REGION || "us-east-2";
+    let domain = String(stack.UserPoolDomain);
+    if (!domain.includes(".amazoncognito.com")) {
+      domain = `${domain}.auth.${region}.amazoncognito.com`;
+    }
+    return { domain, clientId: String(stack.UserPoolClientId) };
   } catch {
     return null;
   }

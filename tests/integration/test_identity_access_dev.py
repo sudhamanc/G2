@@ -108,7 +108,7 @@ def test_refresh_token_grant(
     identity_config: dict[str, str], secrets_manager: Any
 ) -> None:
     """A refresh token yields a new access token identifying the same user."""
-    from cognito_srp import SrpAuthError, sign_in
+    from cognito_auth import SignInError, sign_in
 
     password = str(
         secrets_manager.get_secret_value(
@@ -117,13 +117,13 @@ def test_refresh_token_grant(
     )
     try:
         result = sign_in(
-            "pm@galaxy-dev.example",
+            "galaxy-pm",
             password,
             identity_config["client_id"],
             identity_config["region"],
         )
-    except SrpAuthError as exc:
-        pytest.skip(f"SRP sign-in unavailable: {exc}")
+    except SignInError as exc:
+        pytest.skip(f"sign-in unavailable: {exc}")
 
     refresh_token = result.get("RefreshToken")
     assert refresh_token, "the sign-in issued no refresh token"
@@ -184,7 +184,7 @@ def test_refresh_after_admin_disable_user_rejected(
     rejected, then re-enables the user via the admin API so the suite is
     re-runnable.
     """
-    from cognito_srp import SrpAuthError, sign_in
+    from cognito_auth import SignInError, sign_in
 
     password = str(
         secrets_manager.get_secret_value(
@@ -193,13 +193,13 @@ def test_refresh_after_admin_disable_user_rejected(
     )
     try:
         result = sign_in(
-            "pm@galaxy-dev.example",
+            "galaxy-pm",
             password,
             identity_config["client_id"],
             identity_config["region"],
         )
-    except SrpAuthError as exc:
-        pytest.skip(f"SRP sign-in unavailable: {exc}")
+    except SignInError as exc:
+        pytest.skip(f"sign-in unavailable: {exc}")
 
     import base64
 
@@ -283,7 +283,7 @@ def test_m2m_client_credentials_token(
 def test_invalid_secret_rejected_without_leak(
     identity_config: dict[str, str], m2m_secret: str
 ) -> None:
-    """A wrong secret is rejected (401) and the credential is not leaked."""
+    """A wrong secret is rejected (400/401 invalid_client) and not leaked."""
     wrong_secret = m2m_secret[:-2] + ("aa" if m2m_secret.endswith("aa") else "bb")
     status, _, raw = _http(
         "POST",
@@ -296,8 +296,16 @@ def test_invalid_secret_rejected_without_leak(
             client_secret=wrong_secret,
         ),
     )
-    assert status == 401, f"expected 401 for an invalid secret, got HTTP {status}"
+    # Cognito's token endpoint rejects an invalid client secret with
+    # HTTP 400 {"error":"invalid_client"} (OAuth2 also permits 401); accept
+    # either auth-rejection code and assert the specific invalid_client error.
+    assert status in (400, 401), (
+        f"expected an auth rejection for an invalid secret, got HTTP {status}"
+    )
     body = raw.decode(errors="replace")
+    assert "invalid_client" in body, (
+        f"the rejection was not an invalid_client error: {body!r}"
+    )
     assert wrong_secret not in body, "the error response leaked the client secret"
     assert m2m_secret not in body, "the error response leaked the client secret"
 
@@ -348,7 +356,7 @@ def test_role_assignment_takes_effect_with_fresh_token(
     (the audit trail) is now authorized. Finally removes the role so the suite
     is re-runnable.
     """
-    from cognito_srp import SrpAuthError, sign_in
+    from cognito_auth import SignInError, sign_in
 
     # Find the admin role id.
     status, roles_body, _ = _api(
@@ -368,13 +376,13 @@ def test_role_assignment_takes_effect_with_fresh_token(
     )
     try:
         pm_result = sign_in(
-            "pm@galaxy-dev.example",
+            "galaxy-pm",
             pm_password,
             identity_config["client_id"],
             identity_config["region"],
         )
-    except SrpAuthError as exc:
-        pytest.skip(f"SRP sign-in unavailable: {exc}")
+    except SignInError as exc:
+        pytest.skip(f"sign-in unavailable: {exc}")
     import base64
 
     _, payload, _ = pm_result["AccessToken"].split(".", 2)
@@ -397,7 +405,7 @@ def test_role_assignment_takes_effect_with_fresh_token(
     try:
         # A FRESH PM token now carries the admin group.
         fresh = sign_in(
-            "pm@galaxy-dev.example",
+            "galaxy-pm",
             pm_password,
             identity_config["client_id"],
             identity_config["region"],

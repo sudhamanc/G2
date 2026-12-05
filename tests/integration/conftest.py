@@ -14,8 +14,8 @@ never hard-coded (task 7.2 verify criterion; threat model TM-06).
 
 User access tokens come from ``GALAXY_DEMO_PM_TOKEN`` /
 ``GALAXY_DEMO_ADMIN_TOKEN`` (as the demo script does) or from a programmatic
-SRP sign-in (``cognito_srp.sign_in``) using the seeded users' passwords read
-from Secrets Manager.
+sign-in (``cognito_auth.sign_in``, the pool's ``USER_PASSWORD_AUTH`` flow)
+using the seeded users' passwords read from Secrets Manager.
 """
 
 from __future__ import annotations
@@ -36,9 +36,10 @@ M2M_SECRET_NAME = "galaxy/dev/identity/m2m-client-secret"
 PM_PASSWORD_SECRET_NAME = "galaxy/dev/identity/pm-user-password"
 ADMIN_PASSWORD_SECRET_NAME = "galaxy/dev/identity/admin-user-password"
 
-#: Seeded demo user emails (infra/lib/identity-stack.ts).
-ADMIN_EMAIL = "admin@galaxy-dev.example"
-PM_EMAIL = "pm@galaxy-dev.example"
+#: Seeded demo usernames (infra/lib/identity-stack.ts). USER_PASSWORD_AUTH
+#: resolves the username, not the email alias.
+ADMIN_USERNAME = "galaxy-admin"
+PM_USERNAME = "galaxy-pm"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -80,12 +81,20 @@ def identity_config() -> dict[str, str]:
     missing = [key for key in required if not stack.get(key)]
     if missing:
         pytest.skip(f"{STACK} outputs missing {missing} — not fully deployed")
+    api_url = str(stack["IdentityApiUrl"]).rstrip("/")
+    region = os.environ.get("AWS_DEFAULT_REGION", "us-east-2")
+    # The UserPoolDomain output is the domain *prefix*; the hosted UI and the
+    # /oauth2/token endpoint live at the full domain
+    # "<prefix>.auth.<region>.amazoncognito.com" (as scripts/demo-identity-access.py).
+    domain = str(stack["UserPoolDomain"])
+    if ".amazoncognito.com" not in domain:
+        domain = f"{domain}.auth.{region}.amazoncognito.com"
     return {
-        "api_url": str(stack["IdentityApiUrl"]).rstrip("/"),
-        "domain": str(stack["UserPoolDomain"]),
+        "api_url": api_url,
+        "domain": domain,
         "client_id": str(stack["UserPoolClientId"]),
         "m2m_client_id": str(stack["M2MClientId"]),
-        "region": os.environ.get("AWS_DEFAULT_REGION", "us-east-2"),
+        "region": region,
     }
 
 
@@ -117,17 +126,17 @@ def pm_token(identity_config: dict[str, str], secrets_manager: Any) -> str:
     token = os.environ.get("GALAXY_DEMO_PM_TOKEN")
     if token:
         return token
-    from cognito_srp import SrpAuthError, sign_in
+    from cognito_auth import SignInError, sign_in
 
     password = _user_password(secrets_manager, PM_PASSWORD_SECRET_NAME)
     try:
         result = sign_in(
-            PM_EMAIL,
+            PM_USERNAME,
             password,
             identity_config["client_id"],
             identity_config["region"],
         )
-    except SrpAuthError as exc:
+    except SignInError as exc:
         pytest.skip(f"could not sign in as the PM programmatically: {exc}")
     return str(result["AccessToken"])
 
@@ -138,16 +147,16 @@ def admin_token(identity_config: dict[str, str], secrets_manager: Any) -> str:
     token = os.environ.get("GALAXY_DEMO_ADMIN_TOKEN")
     if token:
         return token
-    from cognito_srp import SrpAuthError, sign_in
+    from cognito_auth import SignInError, sign_in
 
     password = _user_password(secrets_manager, ADMIN_PASSWORD_SECRET_NAME)
     try:
         result = sign_in(
-            ADMIN_EMAIL,
+            ADMIN_USERNAME,
             password,
             identity_config["client_id"],
             identity_config["region"],
         )
-    except SrpAuthError as exc:
+    except SignInError as exc:
         pytest.skip(f"could not sign in as the admin programmatically: {exc}")
     return str(result["AccessToken"])
