@@ -476,7 +476,9 @@ def test_register_listener_provisions_queue_dlq_and_rule(
     try:
         queue_name = f"galaxy-eventhub-{consumer}"
         dlq_name = f"{queue_name}-dlq"
-        rule_name = f"galaxy-eventhub-rule-{subscription_id}"
+        # The rule name is deterministic per consumer (rc-2):
+        # ``galaxy-eventhub-<consumerId>`` (provisioning.rule_name_for).
+        rule_name = f"galaxy-eventhub-{consumer}"
 
         # The delivery queue and the dead-letter exist.
         q_url = queue_url(aws, queue_name)
@@ -487,7 +489,9 @@ def test_register_listener_provisions_queue_dlq_and_rule(
             QueueUrl=q_url, AttributeNames=["RedrivePolicy"]
         )["Attributes"]
         policy = json.loads(attrs["RedrivePolicy"])
-        assert policy["maxReceiveCount"] == "5", f"unexpected redrive policy: {policy}"
+        # boto3 returns RedrivePolicy attributes with native types (int),
+        # the wire form is the JSON string — accept either.
+        assert int(policy["maxReceiveCount"]) == 5, f"unexpected redrive policy: {policy}"
         assert policy["deadLetterTargetArn"].endswith(f":{dlq_name}"), policy
 
         # The bus rule exists with the pattern derived from the query
@@ -575,7 +579,7 @@ def test_unregister_stops_delivery(
     subscription_id = register_listener(
         cfg, admin_token, consumer, "component=demo&eventType=DemoOrderStateChangeEvent"
     )
-    rule_name = f"galaxy-eventhub-rule-{subscription_id}"
+    rule_name = f"galaxy-eventhub-{consumer}"  # deterministic per consumer (rc-2)
 
     # A matching event delivered while active.
     before = invoke_publisher(
