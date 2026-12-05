@@ -34,7 +34,9 @@ check) require:
     step 0 — which shipped the m-0044/m-0045/m-0046 fixes.)
 
 Configuration is resolved from CLI flags, then ``infra/cdk-outputs.dev.json``
-(``Galaxy-dev-ProductCatalog``: ``ApiEndpoint``, ``M2MClientId``;
+(``Galaxy-dev-ProductCatalog``: ``ApiEndpoint``;
+``Galaxy-dev-ComponentIdentities``: ``PublisherClientIds`` — the dedicated M2M
+publisher client id, ADR-0004;
 ``Galaxy-dev-Identity``: ``UserPoolDomain``, ``UserPoolClientId``;
 ``Galaxy-dev-EventHub``: ``EventHubApiUrl``). Demo secrets (the seeded users'
 passwords and the product-catalog M2M client secret) are read from **Secrets
@@ -76,6 +78,9 @@ OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
 CATALOG_STACK = "Galaxy-dev-ProductCatalog"
 IDENTITY_STACK = "Galaxy-dev-Identity"
 EVENT_HUB_STACK = "Galaxy-dev-EventHub"
+#: ADR-0004: the dedicated M2M publisher client id is owned by this stack
+#: (``PublisherClientIds`` component→client-id map), not by ProductCatalog.
+COMPONENT_IDENTITIES_STACK = "Galaxy-dev-ComponentIdentities"
 
 #: The deployed catalog API base path (contract › servers; TMF620 v5).
 API_BASE = "/tmf-api/productCatalogManagement/v5"
@@ -128,6 +133,49 @@ def load_outputs() -> dict[str, Any]:
         raise ConfigError(f"outputs file is not valid JSON: {exc}") from exc
 
 
+def resolve_catalog_m2m_client_id(
+    args: argparse.Namespace,
+    identities: dict[str, Any],
+) -> str:
+    """The product-catalog M2M publisher client id (ADR-0004).
+
+    Resolution order:
+    1. ``--m2m-client-id`` flag (explicit override);
+    2. the ``Galaxy-dev-ComponentIdentities`` ``PublisherClientIds`` output —
+       a JSON component→client-id map; take the ``product-catalog`` entry;
+    3. the ``ComponentM2mClientIdList`` output (comma-joined ids) — only when
+       the registry has exactly one entry (today: product-catalog).
+    """
+    if getattr(args, "m2m_client_id", None):
+        return str(args.m2m_client_id)
+    if not identities:
+        raise ConfigError(
+            f"outputs file has no '{COMPONENT_IDENTITIES_STACK}' stack — "
+            f"deploy it first (ADR-0004 registry)."
+        )
+    raw_map = identities.get("PublisherClientIds")
+    if raw_map:
+        try:
+            mapping = json.loads(str(raw_map))
+        except json.JSONDecodeError as exc:
+            raise ConfigError(
+                f"PublisherClientIds output is not valid JSON: {exc}"
+            ) from exc
+        client_id = mapping.get("product-catalog")
+        if client_id:
+            return str(client_id)
+    raw_list = identities.get("ComponentM2mClientIdList")
+    if raw_list:
+        ids = [i.strip() for i in str(raw_list).split(",") if i.strip()]
+        if len(ids) == 1:
+            return ids[0]
+    raise ConfigError(
+        "missing product-catalog M2M client id: pass --m2m-client-id or "
+        "deploy Galaxy-dev-ComponentIdentities so the outputs file has "
+        "PublisherClientIds."
+    )
+
+
 def resolve_config(args: argparse.Namespace) -> dict[str, str]:
     data = load_outputs()
     catalog = data.get(CATALOG_STACK)
@@ -135,6 +183,7 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
         raise ConfigError(f"outputs file has no '{CATALOG_STACK}' stack — deploy it first.")
     identity = data.get(IDENTITY_STACK) or {}
     hub = data.get(EVENT_HUB_STACK) or {}
+    identities = data.get(COMPONENT_IDENTITIES_STACK) or {}
 
     def pick(flag: str, key: str, label: str, source: dict[str, Any]) -> str:
         value = getattr(args, flag, None) or source.get(key)
@@ -152,9 +201,7 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
     return {
         "api_url": api_url.rstrip("/"),
         "hub_url": hub_url.rstrip("/"),
-        "catalog_m2m_client_id": pick(
-            "m2m_client_id", "M2MClientId", "product-catalog M2M client id", catalog
-        ),
+        "catalog_m2m_client_id": resolve_catalog_m2m_client_id(args, identities),
         "web_client_id": pick("web_client_id", "UserPoolClientId", "web client id", identity),
         "domain": domain,
         "region": args.region,
@@ -601,7 +648,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--api-url", help="product-catalog HTTP API URL (else ApiEndpoint output)")
     parser.add_argument("--hub-url", help="event-hub HTTP API URL (else EventHubApiUrl output)")
-    parser.add_argument("--m2m-client-id", help="product-catalog M2M client id (else M2MClientId output)")
+    parser.add_argument(
+        "--m2m-client-id",
+        help="product-catalog M2M client id (else the ComponentIdentities "
+        "PublisherClientIds output, ADR-0004)",
+    )
     parser.add_argument("--web-client-id", help="web client id (else UserPoolClientId output)")
     parser.add_argument("--domain", help="Cognito domain (else UserPoolDomain output)")
     parser.add_argument("--region", default="us-east-2", help="AWS region (default: us-east-2)")

@@ -170,11 +170,43 @@ aws cognito-idp update-user-pool-client \
   --profile aws-toolkit --region us-east-2
 ```
 
-## 3d. Event-hub stack — deploy (add-event-hub)
+## 3d. Component-identities stack — deploy (ADR-0004, add-product-catalog deploy-fix)
+
+`Galaxy-dev-ComponentIdentities` is the publisher-identity registry
+(ADR-0004, amending ADR-0003). It breaks the EventHub↔ProductCatalog M2M
+audience cycle (board m-0076): the hub's `GALAXY_AUTH_AUDIENCE` must list each
+component publisher's dedicated M2M client id, but a component stack cannot be
+a dependency of the hub it publishes to (ProductCatalog already depends on
+EventHub for the publish URL). This stack is deployed **after Identity and
+before EventHub**; it depends only on Identity (user pool id/arn). Full deploy
+order: Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog.
+
+It reuses the delivered `infra/lambda/m2m-provisioner` asset (get-or-create by
+client name) to provision each registry entry's dedicated confidential M2M
+publisher client + its secret written **straight to Secrets Manager** (never in
+CloudFormation state; only the client id is returned). The registry initially
+has one entry — `product-catalog` (`galaxy-dev-product-catalog-m2m`, secret
+`galaxy/dev/product-catalog/m2m-client-secret`); future publishers add one
+entry. The provisioner is get-or-create, so it **adopts** an already-deployed
+client + secret (no duplicate, no regeneration); removing a component's old M2M
+custom resource does not delete them (Delete is a no-op, TM-06/T-21).
+
+```bash
+npx cdk deploy Galaxy-dev-ComponentIdentities --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+Verify: the stack outputs include `PublisherClientIds` (the component→client-id
+map) and `ComponentM2mClientIdList` (comma-joined ids, folded into EventHub's
+`GALAXY_AUTH_AUDIENCE`); a re-deploy reports **no changes**.
+
+## 3e. Event-hub stack — deploy (add-event-hub)
 
 `Galaxy-dev-EventHub` consumes the Foundation outputs (DSQL cluster,
-idempotency table) and the Identity outputs (policy store, user pool, M2M
-client), so deploy it **after** both:
+idempotency table), the Identity outputs (policy store, user pool, M2M
+client) and the ComponentIdentities output (`ComponentM2mClientIdList`, folded
+into the hub's `GALAXY_AUTH_AUDIENCE` — ADR-0004), so deploy it **after** all
+three:
 
 ```bash
 npx cdk deploy Galaxy-dev-EventHub --profile aws-toolkit \
@@ -203,19 +235,20 @@ notice when the hub stack is not deployed), and
 `uv run --with boto3 python scripts/demo-event-hub.py` plays Act 4 — see
 `docs/demo/add-event-hub.md`.
 
-## 3e. Product-catalog stack — deploy (add-product-catalog)
+## 3f. Product-catalog stack — deploy (add-product-catalog)
 
 `Galaxy-dev-ProductCatalog` consumes the Foundation outputs (DSQL cluster,
 idempotency table), the Identity outputs (policy store, user pool, token
-endpoint) and the EventHub output (publish URL), so deploy it **after all
-three**:
+endpoint), the EventHub output (publish URL) and the ComponentIdentities output
+(the product-catalog M2M publisher client id — **consumed, not provisioned**;
+ADR-0004), so deploy it **after all four**:
 
 ```bash
 npx cdk deploy Galaxy-dev-ProductCatalog --profile aws-toolkit \
   --outputs-file cdk-outputs.dev.json
 ```
 
-Same migrations-before-seed pattern as §3b/§3d: the stack applies the
+Same migrations-before-seed pattern as §3b/§3e: the stack applies the
 `product_*` DSQL migrations (`product_specification`, `product_characteristic`,
 `product_service_link`, `product_spec_usage` + async indexes, and
 `product_catalog_outbox`) itself during the deploy
@@ -224,15 +257,16 @@ Same migrations-before-seed pattern as §3b/§3d: the stack applies the
 unit test; re-runs are no-ops). The seed custom resource
 (`Custom::GalaxyProductCatalogSeed`, dependent on the migration resource)
 get-or-creates the `catalogManager` system role row in `identity_role`; the
-`catalogManager` Cognito group is declarative. The delivered
-`infra/lambda/m2m-provisioner` asset creates the dedicated confidential client
-`galaxy-dev-product-catalog-m2m` and writes its secret **straight to Secrets
-Manager** (`galaxy/dev/product-catalog/m2m-client-secret` — never in
-CloudFormation state; only the client id is returned). Two **additive** Cedar
-policies are created in the existing Identity policy store by CDK `CfnPolicy`
-resources: `name/catalogManagerManageProductSpecification` and
-`name/productCatalogPublishBinding` (the latter interpolates the provisioner's
-`ClientId` output token — the `DemoPublishBinding` precedent; it pins the
+`catalogManager` Cognito group is declarative. The dedicated confidential
+client `galaxy-dev-product-catalog-m2m` and its secret
+(`galaxy/dev/product-catalog/m2m-client-secret` — never in CloudFormation
+state; only the client id is returned) are provisioned by the
+`Galaxy-dev-ComponentIdentities` registry stack (§3d, ADR-0004) — **not** by
+this stack, which consumes that client id. Two **additive** Cedar policies are
+created in the existing Identity policy store by CDK `CfnPolicy` resources:
+`name/catalogManagerManageProductSpecification` and
+`name/productCatalogPublishBinding` (the latter interpolates the consumed
+ComponentIdentities client id — the `DemoPublishBinding` precedent; it pins the
 dedicated client to `sourceComponent == "product-catalog"`).
 
 **EventHub sweeper registry (additive, ships with this change's EventHub
@@ -243,8 +277,10 @@ redeploy also ships the pending m-0044/m-0045/m-0046 fixes, which the demo's
 "registered listener receives the event" leg depends on (Migration Plan step
 0). No other EventHub behavior changes.
 
-Verify: the stack outputs include `ApiEndpoint` and `M2MClientId`; a re-deploy
-reports **no changes** and the seed creates no duplicates. Diagnose a failed
+Verify: the stack outputs include `ApiEndpoint` (the M2M client id is **not** an
+output of this stack — it is owned by `Galaxy-dev-ComponentIdentities` and
+exposed there as `PublisherClientIds` / `ComponentM2mClientIdList`, ADR-0004);
+a re-deploy reports **no changes** and the seed creates no duplicates. Diagnose a failed
 migration resource with:
 
 ```bash
@@ -425,36 +461,13 @@ It must report **no changes** (idempotent re-deployment).
   `name/productCatalogPublishBinding` — `CfnPolicy` resources of this stack,
   in the Identity stack's store) and the `catalogManager` Cognito group.
 
-  Three things are **not** CFN-managed and survive `cdk destroy`:
+  Two things are **not** CFN-managed and survive `cdk destroy`. (The dedicated
+  M2M client `galaxy-dev-product-catalog-m2m` + its secret
+  `galaxy/dev/product-catalog/m2m-client-secret` are owned by
+  `Galaxy-dev-ComponentIdentities` — ADR-0004 — and are cleaned up in its
+  teardown below, not here.)
 
-  1. **The dedicated M2M client and its secret.** The provisioner's delete is
-     a **no-op by design** (TM-06/T-21 pattern — same as the identity stack's
-     `galaxy-dev-m2m`): the confidential client
-     `galaxy-dev-product-catalog-m2m` and the secret
-     `galaxy/dev/product-catalog/m2m-client-secret` remain after the destroy.
-     The secret is **valid credentials** (~$0.40/month for the secret alone),
-     so delete both explicitly. Capture the user pool id first (the stack
-     outputs are gone after the destroy):
-
-     ```bash
-     USER_POOL_ID=<UserPoolId from the Identity stack outputs, or
-       aws cognito-idp list-user-pools --profile aws-toolkit --region us-east-2>
-
-     # 1. Delete the dedicated M2M client (not CFN-managed).
-     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
-       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
-       --query "UserPoolClients[?ClientName=='galaxy-dev-product-catalog-m2m'].ClientId" --output text)
-     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
-       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
-
-     # 2. Delete the M2M client secret. Irreversible in dev — no recovery window.
-     aws secretsmanager delete-secret \
-       --secret-id "galaxy/dev/product-catalog/m2m-client-secret" \
-       --force-delete-without-recovery \
-       --profile aws-toolkit --region us-east-2
-     ```
-
-  2. **DSQL tables created by the migration custom resource** —
+  1. **DSQL tables created by the migration custom resource** —
      `product_specification`, `product_characteristic`, `product_service_link`,
      `product_spec_usage` (and their async indexes) and `product_catalog_outbox`
      are DDL applied by `Custom::GalaxyProductCatalogMigrations`, not CFN
@@ -470,7 +483,7 @@ It must report **no changes** (idempotent re-deployment).
      DROP TABLE IF EXISTS product_specification;
      ```
 
-  3. **The `catalogManager` seed row** (DML by `Custom::GalaxyProductCatalogSeed`
+  2. **The `catalogManager` seed row** (DML by `Custom::GalaxyProductCatalogSeed`
      in `identity_role`, `is_system = true`) — survives the destroy; harmless
      (a re-deploy re-seeds it idempotently). Optional cleanup:
      `DELETE FROM identity_role WHERE name = 'catalogManager';`
@@ -491,6 +504,44 @@ It must report **no changes** (idempotent re-deployment).
 
   ```bash
   aws cloudformation describe-stacks --stack-name Galaxy-dev-ProductCatalog \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  # (The product-catalog M2M client + secret are owned by
+  #  Galaxy-dev-ComponentIdentities — ADR-0004 — verified in its teardown.)
+  ```
+
+- **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
+  added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` (after
+  `Galaxy-dev-ProductCatalog` and `Galaxy-dev-EventHub`, which consume its
+  client ids). The dedicated M2M client `galaxy-dev-product-catalog-m2m` + its
+  secret `galaxy/dev/product-catalog/m2m-client-secret` are owned by this stack
+  and are **not** CFN-managed — the provisioner's delete is a no-op
+  (TM-06/T-21), so delete both explicitly after the destroy (the secret is
+  valid credentials, ~$0.40/month):
+
+  ```bash
+  USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+  M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+    --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+    --query "UserPoolClients[?ClientName=='galaxy-dev-product-catalog-m2m'].ClientId" --output text)
+  aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+    --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+  aws secretsmanager delete-secret \
+    --secret-id "galaxy/dev/product-catalog/m2m-client-secret" \
+    --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+  ```
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ComponentIdentities --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ComponentIdentities \
     --profile aws-toolkit --region us-east-2   # expect "does not exist"
   aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/product-catalog \
     --profile aws-toolkit --region us-east-2   # expect no matches
@@ -595,6 +646,7 @@ It must report **no changes** (idempotent re-deployment).
   cd infra
   npx cdk destroy Galaxy-dev-ProductCatalog --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ComponentIdentities --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-Foundation --profile aws-toolkit
   ```
