@@ -170,6 +170,39 @@ aws cognito-idp update-user-pool-client \
   --profile aws-toolkit --region us-east-2
 ```
 
+## 3d. Event-hub stack — deploy (add-event-hub)
+
+`Galaxy-dev-EventHub` consumes the Foundation outputs (DSQL cluster,
+idempotency table) and the Identity outputs (policy store, user pool, M2M
+client), so deploy it **after** both:
+
+```bash
+npx cdk deploy Galaxy-dev-EventHub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+Same migrations-before-seed pattern as §3b: the stack applies the hub's DSQL
+migrations (`event_subscription`, `event_redrive_audit`, `event_sweep_state` +
+async indexes, and the `demo_outbox` table) itself during the deploy
+(`Custom::GalaxyEventHubMigrations`, byte-identical copies of
+`services/event-hub/migrations/` + `outbox/` with parity enforced by a unit
+test; re-runs are no-ops), and the seed custom resource (the `eventOperator`
+system role row in `identity_role`) carries an explicit dependency on it. The
+`eventOperator` Cognito group and the two **additive** Cedar policies
+(`name/eventOperatorHubAccess`, `name/demoPublishBinding`) are created by the
+stack in the existing policy store — no existing identity-access policy
+changes.
+
+Verify: the stack outputs include `EventHubApiUrl`, `DemoPublisherFunctionName`,
+`DemoConsumerFunctionName`, `DemoFaultsTableName`; a re-deploy with no changes
+reports **no changes** and the seeds create no duplicates.
+
+Then smoke and demo (deploy task 9.3): `npm run smoke` now includes an
+unauthenticated event-hub probe (expects a TMF-shaped 401; skipped with a
+notice when the hub stack is not deployed), and
+`uv run --with boto3 python scripts/demo-event-hub.py` plays Act 4 — see
+`docs/demo/add-event-hub.md`.
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -283,15 +316,104 @@ It must report **no changes** (idempotent re-deployment).
   pool id in the Cognito console (or `aws cognito-idp list-user-pools`) since
   the stack outputs are gone.
 
+- **Event-hub stack teardown** (`Galaxy-dev-EventHub`, added by
+  `add-event-hub`; design › Migration Plan; threat-model T-17). Destroy it
+  **before** `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` — it consumes
+  their outputs and imports the Identity user pool. Most resources are
+  CFN-managed and go with the stack: the bus `galaxy-events`, the hub API +
+  Lambda, the sweeper + its Scheduler schedule, the demo publisher/consumer
+  Lambdas, the demo consumer's pre-provisioned queue + DLQ + ESM, the
+  `galaxy-event-dedupe` / `galaxy-event-demo-faults` DynamoDB tables
+  (DESTROY policy), the CloudWatch alarm
+  `galaxy-dev-eventhub-sweeper-publish-failures`, the two additive Cedar
+  policies (`name/eventOperatorHubAccess`, `name/demoPublishBinding` —
+  CfnPolicy resources of this stack, in the Identity stack's store) and the
+  `eventOperator` Cognito group.
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **Runtime-created delivery pipelines** — the queues
+     `galaxy-eventhub-<consumerId>` (+ `-dlq`) and bus rule
+     `galaxy-eventhub-<consumerId>` the hub API creates at listener
+     registration. Cleanest: unregister active listeners **before** the
+     destroy (the hub deletes its own queues on unregister):
+
+     ```bash
+     API_URL=<EventHubApiUrl output>
+     ADMIN_TOKEN=<admin access token>
+     BASE="$API_URL/tmf-api/event/v4"
+     curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub?state=active&limit=50"
+     curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub/<subscription-id>"
+     ```
+
+     After the destroy, sweep for orphans (expect none):
+
+     ```bash
+     aws events list-rules --name-prefix galaxy-eventhub- \
+       --profile aws-toolkit --region us-east-2 --query 'Rules[].Name' --output text
+     aws sqs list-queues --queue-name-prefix galaxy-eventhub- \
+       --profile aws-toolkit --region us-east-2 --query 'QueueUrls' --output text
+
+     # For each orphaned rule: remove its target(s), then delete the rule:
+     RULE=<rule-name>
+     aws events list-targets-by-rule --rule "$RULE" \
+       --profile aws-toolkit --region us-east-2 --query 'Targets[].Id' --output text
+     aws events remove-targets --rule "$RULE" --ids <id-from-above> \
+       --profile aws-toolkit --region us-east-2
+     aws events delete-rule --rule "$RULE" --profile aws-toolkit --region us-east-2
+
+     # For each orphaned queue (DLQ first, then the source queue):
+     aws sqs delete-queue --queue-url <queue-url> \
+       --profile aws-toolkit --region us-east-2
+     ```
+
+  2. **DSQL tables created by the migration custom resource** —
+     `event_subscription`, `event_redrive_audit`, `event_sweep_state` (and
+     their async indexes) and `demo_outbox` are DDL applied by
+     `Custom::GalaxyEventHubMigrations`, not CFN resources. If you are also
+     destroying `Galaxy-dev-Foundation` (full teardown), the shared cluster
+     goes with it and this step is moot. If you keep the cluster, drop the
+     tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS demo_outbox;
+     DROP TABLE IF EXISTS event_sweep_state;
+     DROP TABLE IF EXISTS event_redrive_audit;
+     DROP TABLE IF EXISTS event_subscription;
+     ```
+
+  3. **The `eventOperator` seed row** (DML by `Custom::GalaxyEventHubSeed` in
+     `identity_role`, `is_system = true`) — survives the destroy; harmless
+     (a re-deploy re-seeds it idempotently). Optional cleanup:
+     `DELETE FROM identity_role WHERE name = 'eventOperator';`
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-EventHub \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudwatch describe-alarms --alarm-name-prefix galaxy-dev-eventhub- \
+    --profile aws-toolkit --region us-east-2 \
+    --query 'MetricAlarms[].AlarmName' --output text   # expect empty
+  ```
+
 - **Foundation stack teardown** (`Galaxy-dev-Foundation`, added by
   `add-identity-access`). The DSQL cluster (created with
   `deletionProtectionEnabled: false`) and the `galaxy-idempotency` DynamoDB
   table are CFN-managed, so `cdk destroy` removes them with the stack — no
-  manual cleanup. Destroy it **after** `Galaxy-dev-Identity` (the identity
-  stack consumes the Foundation outputs):
+  manual cleanup. Destroy it **after** `Galaxy-dev-Identity` and
+  `Galaxy-dev-EventHub` (both consume the Foundation outputs):
 
   ```bash
   cd infra
+  npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-Foundation --profile aws-toolkit
   ```
