@@ -1,0 +1,345 @@
+"""Injectable dependency seams (design › Handlers — thin parse → domain → map).
+
+Every external edge the hub touches — DSQL, Verified Permissions, EventBridge,
+SQS, the AWS account id — is reached through a module-level seam that unit
+tests replace with a fake, so the whole component tests with no AWS. In
+production the seams are ``None`` and the real clients are built lazily on
+first use (``None`` for the DSQL provider makes
+:func:`galaxy_common.db.transaction` fall back to the ``GALAXY_DSQL_*``
+environment configuration).
+
+The client protocols use the snake_case shape; the boto3 adapters below
+translate to the camelCase wire shape (the same pattern as
+``galaxy_common.policy._Boto3PolicyClient``).
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Protocol, runtime_checkable
+
+from galaxy_common.db import ConnectionProvider
+from galaxy_common.policy import PolicyClient
+
+from event_hub import config
+
+__all__ = [
+    "EventBusClient",
+    "SqsClient",
+    "get_account_id",
+    "get_events",
+    "get_provider",
+    "get_sqs",
+    "get_vp_client",
+    "reset",
+    "set_account_id",
+    "set_events",
+    "set_provider",
+    "set_sqs",
+    "set_vp_client",
+]
+
+
+@runtime_checkable
+class EventBusClient(Protocol):
+    """The EventBridge surface the hub uses (injectable for tests)."""
+
+    def put_events(self, *, entries: list[dict[str, Any]]) -> dict[str, Any]: ...
+
+    def create_rule(
+        self,
+        *,
+        name: str,
+        event_bus_name: str,
+        event_pattern: str,
+        targets: list[dict[str, Any]],
+        tags: dict[str, str] | None = None,
+    ) -> dict[str, Any]: ...
+
+    def describe_rule(self, *, name: str) -> dict[str, Any]: ...
+
+    def disable_rule(self, *, name: str) -> dict[str, Any]: ...
+
+    def delete_rule(self, *, name: str) -> dict[str, Any]: ...
+
+    def tag_resource(
+        self, *, resource_arn: str, tags: dict[str, str]
+    ) -> dict[str, Any]: ...
+
+    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class SqsClient(Protocol):
+    """The SQS surface the hub uses (injectable for tests)."""
+
+    def create_queue(
+        self,
+        *,
+        queue_name: str,
+        attributes: dict[str, str] | None = None,
+        tags: dict[str, str] | None = None,
+    ) -> dict[str, Any]: ...
+
+    def get_queue_url(self, *, queue_name: str) -> dict[str, Any]: ...
+
+    def get_queue_attributes(
+        self, *, queue_url: str, attribute_names: list[str]
+    ) -> dict[str, Any]: ...
+
+    def set_queue_attributes(
+        self, *, queue_url: str, attributes: dict[str, str]
+    ) -> dict[str, Any]: ...
+
+    def delete_queue(self, *, queue_url: str) -> dict[str, Any]: ...
+
+    def list_queue_tags(self, *, queue_url: str) -> dict[str, Any]: ...
+
+    def receive_message(
+        self,
+        *,
+        queue_url: str,
+        max_number_of_messages: int = 10,
+        wait_time_seconds: int = 1,
+        visibility_timeout: int = 30,
+    ) -> dict[str, Any]: ...
+
+    def send_message(
+        self,
+        *,
+        queue_url: str,
+        message_body: str,
+        message_attributes: dict[str, Any] | None = None,
+    ) -> dict[str, Any]: ...
+
+    def delete_message(
+        self, *, queue_url: str, receipt_handle: str
+    ) -> dict[str, Any]: ...
+
+
+def _as_dict(result: Any) -> dict[str, Any]:
+    """Normalize a boto3 response (Any) to the protocol's dict shape."""
+    return dict(result)
+
+
+class Boto3EventBusClient:
+    """Adapter: the :class:`EventBusClient` protocol over boto3 ``events``."""
+
+    def __init__(self, boto_client: Any) -> None:
+        self._client = boto_client
+
+    def put_events(self, *, entries: list[dict[str, Any]]) -> dict[str, Any]:
+        return _as_dict(self._client.put_events(Entries=entries))
+
+    def create_rule(
+        self,
+        *,
+        name: str,
+        event_bus_name: str,
+        event_pattern: str,
+        targets: list[dict[str, Any]],
+        tags: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
+            "Name": name,
+            "EventBusName": event_bus_name,
+            "EventPattern": event_pattern,
+            "Targets": targets,
+        }
+        if tags:
+            kwargs["Tags"] = tags
+        return _as_dict(self._client.create_rule(**kwargs))
+
+    def describe_rule(self, *, name: str) -> dict[str, Any]:
+        return _as_dict(self._client.describe_rule(Name=name))
+
+    def disable_rule(self, *, name: str) -> dict[str, Any]:
+        return _as_dict(self._client.disable_rule(Name=name))
+
+    def delete_rule(self, *, name: str) -> dict[str, Any]:
+        return _as_dict(self._client.delete_rule(Name=name))
+
+    def tag_resource(
+        self, *, resource_arn: str, tags: dict[str, str]
+    ) -> dict[str, Any]:
+        return _as_dict(self._client.tag_resource(ResourceArn=resource_arn, Tags=tags))
+
+    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]:
+        return _as_dict(self._client.list_tags_for_resource(ResourceArn=resource_arn))
+
+
+class Boto3SqsClient:
+    """Adapter: the :class:`SqsClient` protocol over boto3 ``sqs``."""
+
+    def __init__(self, boto_client: Any) -> None:
+        self._client = boto_client
+
+    def create_queue(
+        self,
+        *,
+        queue_name: str,
+        attributes: dict[str, str] | None = None,
+        tags: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {"QueueName": queue_name}
+        if attributes:
+            kwargs["Attributes"] = attributes
+        if tags:
+            kwargs["Tags"] = tags
+        return _as_dict(self._client.create_queue(**kwargs))
+
+    def get_queue_url(self, *, queue_name: str) -> dict[str, Any]:
+        return _as_dict(self._client.get_queue_url(QueueName=queue_name))
+
+    def get_queue_attributes(
+        self, *, queue_url: str, attribute_names: list[str]
+    ) -> dict[str, Any]:
+        return _as_dict(
+            self._client.get_queue_attributes(
+                QueueUrl=queue_url, AttributeNames=attribute_names
+            )
+        )
+
+    def set_queue_attributes(
+        self, *, queue_url: str, attributes: dict[str, str]
+    ) -> dict[str, Any]:
+        return _as_dict(
+            self._client.set_queue_attributes(QueueUrl=queue_url, Attributes=attributes)
+        )
+
+    def delete_queue(self, *, queue_url: str) -> dict[str, Any]:
+        return _as_dict(self._client.delete_queue(QueueUrl=queue_url))
+
+    def list_queue_tags(self, *, queue_url: str) -> dict[str, Any]:
+        return _as_dict(self._client.list_queue_tags(QueueUrl=queue_url))
+
+    def receive_message(
+        self,
+        *,
+        queue_url: str,
+        max_number_of_messages: int = 10,
+        wait_time_seconds: int = 1,
+        visibility_timeout: int = 30,
+    ) -> dict[str, Any]:
+        return _as_dict(
+            self._client.receive_message(
+                QueueUrl=queue_url,
+                MaxNumberOfMessages=max_number_of_messages,
+                WaitTimeSeconds=wait_time_seconds,
+                VisibilityTimeout=visibility_timeout,
+            )
+        )
+
+    def send_message(
+        self,
+        *,
+        queue_url: str,
+        message_body: str,
+        message_attributes: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {"QueueUrl": queue_url, "MessageBody": message_body}
+        if message_attributes:
+            kwargs["MessageAttributes"] = message_attributes
+        return _as_dict(self._client.send_message(**kwargs))
+
+    def delete_message(self, *, queue_url: str, receipt_handle: str) -> dict[str, Any]:
+        return _as_dict(
+            self._client.delete_message(
+                QueueUrl=queue_url, ReceiptHandle=receipt_handle
+            )
+        )
+
+
+_provider: ConnectionProvider | None = None
+_vp_client: PolicyClient | None = None
+_events_client: EventBusClient | None = None
+_sqs_client: SqsClient | None = None
+_account_id: str | None = None
+_boto_events: Any | None = None
+_boto_sqs: Any | None = None
+
+
+def get_provider() -> ConnectionProvider | None:
+    """The DSQL connection provider (None → the ``GALAXY_DSQL_*`` default)."""
+    return _provider
+
+
+def set_provider(provider: ConnectionProvider | None) -> None:
+    global _provider
+    _provider = provider
+
+
+def get_vp_client() -> PolicyClient | None:
+    """The policy decision client (None → the lazy boto3 VP client)."""
+    return _vp_client
+
+
+def set_vp_client(client: PolicyClient | None) -> None:
+    global _vp_client
+    _vp_client = client
+
+
+def get_events() -> EventBusClient:
+    """The EventBridge client (lazy boto3 in production)."""
+    global _events_client, _boto_events
+    if _events_client is None:
+        if _boto_events is None:
+            import boto3
+
+            _boto_events = boto3.client("events", region_name=config.aws_region())
+        _events_client = Boto3EventBusClient(_boto_events)
+    return _events_client
+
+
+def set_events(client: EventBusClient | None) -> None:
+    global _events_client
+    _events_client = client
+
+
+def get_sqs() -> SqsClient:
+    """The SQS client (lazy boto3 in production)."""
+    global _sqs_client, _boto_sqs
+    if _sqs_client is None:
+        if _boto_sqs is None:
+            import boto3
+
+            _boto_sqs = boto3.client("sqs", region_name=config.aws_region())
+        _sqs_client = Boto3SqsClient(_boto_sqs)
+    return _sqs_client
+
+
+def set_sqs(client: SqsClient | None) -> None:
+    global _sqs_client
+    _sqs_client = client
+
+
+def get_account_id() -> str:
+    """The AWS account id (queue ARNs); lazy STS in production, cached."""
+    global _account_id
+    if _account_id is None:
+        override = os.environ.get("GALAXY_AWS_ACCOUNT_ID")
+        if override:
+            _account_id = override
+        else:
+            import boto3
+
+            _account_id = boto3.client("sts").get_caller_identity()["Account"]
+    return str(_account_id)
+
+
+def set_account_id(account_id: str | None) -> None:
+    global _account_id
+    _account_id = account_id
+
+
+def reset() -> None:
+    """Restore the production seams (test teardown)."""
+    global _provider, _vp_client, _events_client, _sqs_client
+    global _account_id, _boto_events, _boto_sqs
+    _provider = None
+    _vp_client = None
+    _events_client = None
+    _sqs_client = None
+    _account_id = None
+    _boto_events = None
+    _boto_sqs = None
