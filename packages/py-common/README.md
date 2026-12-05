@@ -22,7 +22,7 @@ public surface):
 | observability | `CORRELATION_HEADER`, `new_correlation_id`, `use_correlation`, `get_correlation`, `stamp_async_invocation`, `invoke_async`, `restore_correlation` |
 | tmf | `TmfResource`, `TmfError`, `TmfApiError`, `TmfErrorKind`, `tmf_error_response` |
 | db | `transaction`, `DbConfig`, `DsqlConnectionProvider`, `Executor`, `OccExhaustedError`, `is_retryable`, `migrate` |
-| events | `OutboxWriter`, `EventSpec`, `OutboxRow`, `build_envelope`, `tmf_event_payload`, `Publisher`, `OUTBOX_DDL` |
+| events | `OutboxWriter`, `EventSpec`, `OutboxRow`, `build_envelope`, `tmf_event_payload`, `Publisher`, `HubPublisher`, `HubPublishError`, `envelope_identifier_values`, `OUTBOX_DDL` |
 | idempotency | `IdempotencySpec`, `IdempotencyGateway`, `resolve_idempotency_key`, `build_effective_key`, `resolve_principal` |
 | auth | `AuthConfig`, `Caller`, `authenticate`, `current_caller`, `use_caller` |
 | policy | `authorize`, `PolicyClient`, `IsAuthorizedResult` |
@@ -136,9 +136,45 @@ envelope every later component's events will use:
 `type = galaxy.<component>.<TmfEventType>`, `source = urn:galaxy:<component>`,
 `subject` = resource id, extensions `correlationid` and `orderid`, payload
 carrying `eventId`/`eventTime`/`eventType`/`correlationId` (envelope `id` ==
-payload `eventId`). The `Publisher` protocol abstracts the bus (the EventBridge
-implementation arrives with `add-event-hub`); `OUTBOX_DDL` is the DSQL-conformant
-table convention.
+payload `eventId`). The `Publisher` protocol abstracts the bus; the
+EventBridge-backed implementation is `HubPublisher` (below, added by
+`add-event-hub`). `OUTBOX_DDL` is the DSQL-conformant table convention.
+
+**The outbox → publish → sweep contract** (delivered by `add-event-hub`; the
+worked example is `services/event-hub`'s demo publisher):
+
+1. **Write** — the component calls `OutboxWriter.write(conn, spec, …)` inside
+   its state-change transaction (the row and the state change commit atomically
+   or not at all). The row `id` **is** the envelope `eventId` — one source of
+   truth the sweeper and consumers dedupe on.
+2. **Publish** — right after commit, the component calls
+   `HubPublisher.publish(envelope)` (the hub-boundary publish API, ADR-0001).
+   On success the row is marked published; on failure the component **logs and
+   moves on** — the outbox row stays unpublished and the sweeper recovers it.
+   A `400 InvalidEnvelope` raises `HubPublishError` carrying the hub's message
+   (it names the missing/inconsistent field); a permanently malformed row is
+   quarantined by the sweeper after 5 attempts, not retried forever.
+3. **Sweep** — the hub's scheduled sweeper republishes rows still unpublished
+   past a bounded delay (60 s) and marks them published. A rare double-publish
+   is effect-free: consumers dedupe on `eventId` (at-least-once delivery +
+   consumer dedupe = exactly-once effect).
+
+`HubPublisher` implements the existing `Publisher` protocol — additive only,
+no change to `build_envelope`, `OutboxWriter` or the envelope contract. It
+`POST`s the envelope to `GALAXY_HUB_PUBLISH_URL` with a bearer token from an
+**injected token provider** (the component supplies whatever token source it
+uses — the demo publisher fetches the M2M client-credentials token from
+Secrets Manager); the HTTP transport is injectable for tests (default:
+`urllib`, no new dependency). Failures raise `HubPublishError(status,
+hub_message)` — the hub's TMF `Error` message, never exception text.
+
+```python
+from galaxy_common import HubPublisher, OutboxWriter
+
+publisher = HubPublisher(token_provider=lambda: m2m_access_token())
+# after the state-change transaction committed:
+publisher.publish(envelope)  # raises HubPublishError on hub rejection
+```
 
 ```python
 from galaxy_common import EventSpec, build_envelope, tmf_event_payload
@@ -271,6 +307,19 @@ base64 secret access keys, bearer tokens and `password/secret/token/api_key`
 shapes. The library never reads or stores secret values — only Secrets Manager
 ARNs are referenced.
 
+**Identifier exemption (`skip_bare_token_for`, board ruling m-0030/m-0031).**
+`assert_no_secrets` accepts a `skip_bare_token_for` set of **controlled
+catalog identifier values** — exact strings whose bare-token shape is a known
+false positive (e.g. a 40-character TMF event name such as
+`ProductSpecificationLifecycleChangeEvent`). The bare-40-char token pattern is
+skipped **only** for those exact values; every other pattern (prefixed AWS key
+ids, Bearer tokens, `key=value` secret shapes) still applies everywhere, and
+the default (empty skip set) keeps the behaviour for all other callers
+unchanged. `OutboxWriter.write` passes `envelope_identifier_values(envelope)`
+(the envelope's controlled `type`/`source`/`subject`/`eventType` values) as
+the skip set; the hub boundary re-runs the guard on the full envelope before
+`PutEvents` (add-event-hub, ADR-0001).
+
 ```python
 from galaxy_common import SecretLeakError, assert_no_secrets
 
@@ -390,7 +439,7 @@ Idempotency record retention is fixed at 24 h (`expires_after_seconds=86400`).
 
 ```bash
 uv sync                                          # repo root — workspace install
-cd packages/py-common && uv run pytest -q        # library tests (147 passing)
+cd packages/py-common && uv run pytest -q        # library tests (160 passing)
 ```
 
 Both workspaces are auto-discovered by the root tooling — no configuration:
@@ -421,3 +470,6 @@ direction) rather than leaking.
   (`openspec/changes/add-identity-access/design.md` › Authentication and
   authorization architecture); reference consumer:
   `services/identity-access/`.
+- `HubPublisher` and the outbox → publish → sweep contract were added by
+  `add-event-hub` (`openspec/changes/add-event-hub/design.md` › Contracts);
+  reference consumer: `services/event-hub/` (demo publisher).
