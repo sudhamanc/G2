@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as events from 'aws-cdk-lib/aws-events';
@@ -444,6 +445,36 @@ export class EventHubStack extends cdk.Stack {
         });
       }
     }
+
+    // ------------------------------------------------- TM-06 publish-failure alarm
+    // RS-01 / threat-model TM-06: the sweeper emits a `PublishFailures` metric
+    // (Powertools `Metrics`, namespace `Galaxy` — the POWERTOOLS_METRICS_NAMESPACE
+    // default GalaxyPythonFunction sets) on every outbox republish failure. The
+    // quarantine (the security-critical half) stops the retry loop after 5
+    // attempts, but a persistently failing row must not be silent: alarm on
+    // Sum >= 1 over 5 min so a human investigates the malformed row. The metric
+    // is emitted ONLY on failure (no dimensions — POWERTOOLS_SERVICE_NAME is
+    // unset, so Powertools adds no `service` dimension), so
+    // `treatMissingData: notBreaching` is correct: absence is the healthy state.
+    // Standalone/informational (no SNS endpoint for the showcase); tagged
+    // project=galaxy/env/component via the stack + app tags.
+    new cloudwatch.Alarm(this, 'SweeperPublishFailuresAlarm', {
+      alarmName: 'galaxy-dev-eventhub-sweeper-publish-failures',
+      alarmDescription:
+        'TM-06: event-hub outbox sweeper PublishFailures — a persistent publish ' +
+        'failure; investigate the quarantined demo_outbox row (add-event-hub)',
+      metric: new cloudwatch.Metric({
+        namespace: 'Galaxy',
+        metricName: 'PublishFailures',
+        statistic: 'Sum',
+        period: Duration.minutes(5),
+      }),
+      evaluationPeriods: 1,
+      threshold: 1,
+      comparisonOperator:
+        cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
 
     // ------------------------------------------------------- demo publisher
     // IAM-authenticated `aws lambda invoke` ONLY — no function URL, no HTTP

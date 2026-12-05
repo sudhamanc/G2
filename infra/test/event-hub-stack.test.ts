@@ -298,6 +298,22 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     expect(JSON.stringify(props.Target)).toContain(sweeperIds[0]);
   });
 
+  test('TM-06 (RS-01): a CloudWatch alarm on the sweeper PublishFailures metric', () => {
+    // The sweeper emits PublishFailures (Powertools, namespace Galaxy) on every
+    // republish failure; the alarm (Sum >= 1 over 5 min, notBreaching) keeps a
+    // persistently failing outbox row from being silent.
+    synthEventHub().hasResourceProperties('AWS::CloudWatch::Alarm', {
+      Namespace: 'Galaxy',
+      MetricName: 'PublishFailures',
+      Statistic: 'Sum',
+      Period: 300,
+      EvaluationPeriods: 1,
+      Threshold: 1,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      TreatMissingData: 'notBreaching',
+    });
+  });
+
   test('the demo publisher is wired to the hub publish URL + M2M token endpoint', () => {
     const publisherIds = functionIdsByHandler(['event_hub.demo.publisher.handler']);
     expect(publisherIds).toHaveLength(1);
