@@ -10,13 +10,18 @@ Defines the observable behavior of the event-hub component: the platform's TMF68
 
 ### Requirement: TMF688 hub and listener registration
 
-The component SHALL expose hub and listener registration in the TMF688 style: a consumer SHALL register a listener with a query (filter) over event types and subjects, matching events SHALL be delivered to that consumer, and unregistration SHALL stop further delivery.
+The component SHALL expose hub and listener registration in the TMF688 style: a consumer SHALL register a listener with a callback and a query over event types and subjects, matching events SHALL be delivered to that consumer, and unregistration SHALL stop further delivery. Registrations SHALL be listable with paging.
 
 #### Scenario: Listener receives matching events only
 
-- **GIVEN** listener `lst-1` is registered with a filter for product-order events of order `po-1`
+- **GIVEN** listener `lst-1` is registered with a query for product-order events of order `po-1`
 - **WHEN** an event for `po-1` and an event for a different order are both published
 - **THEN** the consumer of `lst-1` receives the event for `po-1` and does not receive the other event
+
+#### Scenario: Registration returns the subscription resource
+
+- **WHEN** an authorized consumer registers a listener with a callback and a valid query
+- **THEN** the response has status 201 and contains a subscription resource with a non-empty `id`, `href` and `@type`, and the registration appears in the paginated listener collection
 
 #### Scenario: Unregistered listener stops receiving
 
@@ -26,7 +31,7 @@ The component SHALL expose hub and listener registration in the TMF688 style: a 
 
 ### Requirement: Event envelope follows the platform convention
 
-Every event on the bus MUST be a CloudEvents 1.0 envelope whose `type` is `galaxy.<component>.<TmfEventType>`, whose `source` identifies the publishing component, whose `subject` is the affected resource id, and which carries the extensions `correlationid` and `orderid`. An envelope missing any of these MUST be rejected at the hub boundary and reported to the publisher, not silently dropped.
+Every event on the bus MUST be a CloudEvents 1.0 envelope with a `type` of `galaxy.<component>.<TmfEventType>`, a `source` that is the publishing component, a `subject` that is the affected resource id, and a `correlationid` extension. An order-scoped event (its `type` or `subject` is an order resource) MUST additionally carry an `orderid` extension. An envelope missing a required extension MUST be rejected at the hub boundary with an error naming the missing field, and MUST NOT be delivered.
 
 #### Scenario: Well-formed event passes
 
@@ -39,9 +44,15 @@ Every event on the bus MUST be a CloudEvents 1.0 envelope whose `type` is `galax
 - **WHEN** the hub receives it
 - **THEN** the hub rejects it with an error naming the missing field, and the event is not delivered to any listener
 
+#### Scenario: Non-order event without orderid is accepted
+
+- **GIVEN** a publisher sends a non-order event (e.g. a catalog change) that carries `correlationid` but no `orderid`
+- **WHEN** the hub receives it
+- **THEN** the hub accepts it and delivers it to matching listeners, because `orderid` is required only on order-scoped events
+
 ### Requirement: Each consumer has an isolated delivery queue with a dead-letter
 
-Each registered consumer SHALL get its own delivery queue, and each queue SHALL have a dead-letter: a message that fails processing `maxReceiveCount` times (5) MUST move to the dead-letter instead of being retried forever. One consumer's backlog or failures MUST NOT delay or block another consumer's delivery.
+Each registered consumer SHALL get its own delivery queue, and each queue SHALL have a dead-letter: a message that fails processing `maxReceiveCount` times (exactly 5) MUST move to the dead-letter instead of being retried forever. One consumer's backlog or failures MUST NOT delay or block another consumer's delivery.
 
 #### Scenario: Poison message lands in the dead-letter after five attempts
 
@@ -89,14 +100,67 @@ An authorized operator SHALL be able to list dead-lettered messages, inspect the
 
 - **GIVEN** event `ev-1` sits in consumer A's dead-letter after 5 failed attempts
 - **WHEN** an operator redrives `ev-1` after consumer A's fault is fixed
-- **THEN** `ev-1` is delivered again, processed successfully, and the redrive is visible in the audit record
+- **THEN** `ev-1` is delivered again, processed successfully, and the redrive is visible in the audit record with operator, time and message id
+
+#### Scenario: Redrive of an unknown message is rejected
+
+- **WHEN** an operator redrives a message id that is not in any dead-letter
+- **THEN** the response has status 404 with a TMF-shaped body whose `code` and `reason` are non-empty
+
+#### Scenario: Unauthorized redrive is forbidden
+
+- **GIVEN** a caller holds a valid token but has no policy granting redrive operations
+- **WHEN** the caller attempts to redrive a dead-lettered message
+- **THEN** the response has status 403 with a TMF-shaped body, and the message remains in the dead-letter
 
 ### Requirement: Correlation survives the whole event path
 
-The `correlationid` and `orderid` extensions of an event MUST be preserved from publisher through bus, queue and consumer processing, so a trace of one order can follow events across components.
+The `correlationid` extension of every event, and the `orderid` extension of order-scoped events, MUST be preserved from publisher through bus, delivery queue and consumer processing, so a trace of one order can follow events across components.
 
 #### Scenario: Correlation id reaches consumer logs
 
 - **GIVEN** an order-handling request with correlation id `corr-abc-123` produced event `ev-3`
 - **WHEN** a consumer processes `ev-3`
 - **THEN** the consumer's processing logs carry `correlation_id` equal to `corr-abc-123`
+
+#### Scenario: Order id reaches the consumer alongside the correlation id
+
+- **GIVEN** event `ev-3` was published for order `po-9` with `correlationid` `corr-abc-123` and `orderid` `po-9`
+- **WHEN** a consumer processes `ev-3`
+- **THEN** the consumer receives `orderid` equal to `po-9` together with `correlationid` equal to `corr-abc-123`
+
+### Requirement: Listener registration is idempotent and validated
+
+Listener registration commands SHALL accept an `Idempotency-Key`; a re-submission with the same key and payload SHALL return the original registration result. An invalid query or callback SHALL be rejected with a TMF-shaped 400 error whose `code` and `reason` are non-empty.
+
+#### Scenario: Duplicate registration returns the original result
+
+- **GIVEN** listener registration `reg-1` was accepted with `Idempotency-Key` `key-1`
+- **WHEN** the same registration is re-submitted with the same `Idempotency-Key` and payload
+- **THEN** the response carries the original subscription `id` and no second registration is created
+
+#### Scenario: Invalid query is rejected with a TMF error
+
+- **WHEN** a consumer registers a listener whose query references an unknown event-type field
+- **THEN** the response has status 400 with a TMF-shaped body whose `code` and `reason` are non-empty, and no listener is registered
+
+### Requirement: Hub APIs are authenticated and authorized from day one
+
+Every hub API endpoint MUST require a valid access token and a policy-service authorization decision; there are no anonymous endpoints. When the policy service is unavailable, the request MUST be denied with a TMF-shaped 503 (fail closed), never allowed.
+
+#### Scenario: Missing token is rejected with a TMF error
+
+- **WHEN** a client calls a hub endpoint without an access token
+- **THEN** the response has status 401 with a TMF-shaped body whose `code` and `reason` are non-empty, and no registration data is returned
+
+#### Scenario: Caller without hub permission is forbidden
+
+- **GIVEN** a caller holds a valid token but has no policy granting hub operations
+- **WHEN** the caller attempts to register a listener
+- **THEN** the response has status 403 with a TMF-shaped body, and no listener is registered
+
+#### Scenario: Policy-service outage fails closed
+
+- **GIVEN** the policy service is unavailable
+- **WHEN** a caller with a valid token attempts a hub operation
+- **THEN** the request is denied with status 503 and no operation takes effect
