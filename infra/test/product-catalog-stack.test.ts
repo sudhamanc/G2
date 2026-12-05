@@ -1,0 +1,300 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { ProductCatalogStack } from '../lib/product-catalog-stack';
+
+/**
+ * Product-catalog stack tests (add-product-catalog task 6.1). The stack is
+ * instantiated with the Foundation + Identity + EventHub outputs it consumes,
+ * then asserted via Template.fromStack. Synth stages the Lambda assets (uv
+ * local bundling), so the template is synthesized once in `beforeAll` and
+ * reused.
+ *
+ * Coverage (task 6.1's verify clause):
+ *  - the explicit stage throttle (TM-04) and the deliberately unset authorizer
+ *    seam (D1);
+ *  - the two Cedar policy texts — `manageProductSpecification` and the
+ *    publish binding, INCLUDING the provisioner ClientId output-token
+ *    interpolation (TM-02 resolution);
+ *  - the IAM grant lists: all five idempotency verbs (the m-0015 lesson),
+ *    IsAuthorized on the policy-store ARN, GetSecretValue scoped to the
+ *    product-catalog secret path, DSQL connect;
+ *  - the custom resources (migrations, seed with its dependency, M2M client
+ *    with its properties), the catalogManager group, the env configuration
+ *    (GALAXY_DSQL_USER=admin, GALAXY_POLICY_FORCE_FAIL never set) and the
+ *    outputs (ApiEndpoint, M2MClientId).
+ */
+
+// Synth once and reuse: the stack bundles four Python Lambdas (uv), so
+// re-synthesizing per test would be needlessly slow. The template is read-only.
+let cachedTemplate: Template | undefined;
+
+const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
+
+function synthProductCatalog(): Template {
+  if (cachedTemplate) {
+    return cachedTemplate;
+  }
+  const app = new cdk.App({
+    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-product-catalog-test-')),
+  });
+  cdk.Tags.of(app).add('project', 'galaxy');
+  cdk.Tags.of(app).add('env', 'dev');
+  const stack = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
+    env: { account: '123456789012', region: 'us-east-2' },
+    dsqlClusterEndpoint: 'cluster-endpoint.example',
+    dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
+    idempotencyTableName: 'galaxy-idempotency',
+    policyStoreId: 'policy-store-id-1234',
+    policyStoreArn:
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    userPoolId: 'user-pool-id-1234',
+    userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
+    webClientClientId: 'web-client-id-1234',
+    hubPublishUrl: HUB_PUBLISH_URL,
+  });
+  cachedTemplate = Template.fromStack(stack);
+  return cachedTemplate;
+}
+
+// The four Python Lambdas bundle with uv (manylinux aarch64 wheels); a cold
+// cache can be slow, so the one-time synth gets a generous timeout.
+beforeAll(() => {
+  synthProductCatalog();
+}, 300_000);
+
+/** Lambda logical IDs whose Handler is one of the given handlers. */
+function functionIdsByHandler(handlers: string[]): string[] {
+  const functions = synthProductCatalog().findResources('AWS::Lambda::Function');
+  return Object.entries(functions)
+    .filter(([, f]) => handlers.includes((f.Properties as { Handler?: string }).Handler ?? ''))
+    .map(([id]) => id);
+}
+
+/** The Environment.Variables of the single Lambda with the given handler. */
+function envOfHandler(handler: string): Record<string, unknown> {
+  const ids = functionIdsByHandler([handler]);
+  expect(ids).toHaveLength(1);
+  const functions = synthProductCatalog().findResources('AWS::Lambda::Function');
+  return (
+    (functions[ids[0]].Properties as { Environment?: { Variables?: Record<string, unknown> } })
+      .Environment?.Variables ?? {}
+  );
+}
+
+/** All Cedar policy statements in the stack (as template JSON strings). */
+function cedarPolicies(): Array<{ name: string; statementJson: string }> {
+  const policies = synthProductCatalog().findResources('AWS::VerifiedPermissions::Policy');
+  return Object.values(policies).map((p) => ({
+    name: (p.Properties as { Name?: string }).Name ?? '',
+    statementJson: JSON.stringify(
+      (p.Properties as { Definition?: { Static?: { Statement?: unknown } } }).Definition?.Static
+        ?.Statement ?? '',
+    ),
+  }));
+}
+
+/** All IAM policy documents in the stack (as strings). */
+function iamPolicyDocuments(): string[] {
+  const policies = synthProductCatalog().findResources('AWS::IAM::Policy');
+  return Object.values(policies).map((p) =>
+    JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+  );
+}
+
+describe('ProductCatalogStack — HTTP API (6.1, D1/TM-04)', () => {
+  test('stage throttle is set explicitly: rateLimit 100, burstLimit 50', () => {
+    synthProductCatalog().hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      DefaultRouteSettings: {
+        ThrottlingRateLimit: 100,
+        ThrottlingBurstLimit: 50,
+      },
+    });
+  });
+
+  test('the authorizer seam is unset (no JWT authorizer on the API)', () => {
+    expect(synthProductCatalog().findResources('AWS::ApiGatewayV2::Authorizer')).toEqual({});
+  });
+
+  test('the single proxy route covers ANY /tmf-api/productCatalogManagement/v5/{proxy+}', () => {
+    const routes = synthProductCatalog().findResources('AWS::ApiGatewayV2::Route');
+    const keys = Object.values(routes).map((r) => (r.Properties as { RouteKey?: string }).RouteKey);
+    expect(keys).toContain('ANY /tmf-api/productCatalogManagement/v5/{proxy+}');
+  });
+
+  test('the stack has ZERO Lambda function URLs (no public function endpoints)', () => {
+    expect(synthProductCatalog().findResources('AWS::Lambda::Url')).toEqual({});
+  });
+});
+
+describe('ProductCatalogStack — Cedar policies (6.1, D8/ADR-0003/TM-02)', () => {
+  test('the catalogManager policy permits manageProductSpecification for the role', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/catalogManagerManageProductSpecification');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('manageProductSpecification');
+    expect(policy!.statementJson).toContain('roles.contains(\\"catalogManager\\")');
+    // ICA-08 pattern: the role-keyed policy is guarded on the principal type.
+    expect(policy!.statementJson).toContain('principal is User');
+  });
+
+  test('the publish binding pins the dedicated client to sourceComponent "product-catalog"', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/productCatalogPublishBinding');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('publishEvent');
+    expect(policy!.statementJson).toContain('sourceComponent == \\"product-catalog\\"');
+    // TM-02 resolution: the client id is NOT a literal — the statement
+    // interpolates the provisioner's ClientId output token (an Fn::GetAtt on
+    // the M2MClient custom resource), resolved by CloudFormation at deploy.
+    expect(policy!.statementJson).toContain('Fn::GetAtt');
+    expect(policy!.statementJson).toContain('ClientId');
+    expect(policy!.statementJson).toContain('M2MClient');
+    // The blanket `permit(principal is Client, …publishEvent…)` is NOT used.
+    expect(policy!.statementJson).not.toContain('principal is Client');
+  });
+
+  test('both policy names carry the name/ prefix (the delivered ICA fix)', () => {
+    const names = cedarPolicies().map((p) => p.name);
+    expect(names).toHaveLength(2);
+    for (const name of names) {
+      expect(name).toMatch(/^name\//);
+    }
+  });
+});
+
+describe('ProductCatalogStack — IAM grants (6.1, m-0015 lesson)', () => {
+  test('the API role grants ALL FIVE idempotency verbs on the shared table', () => {
+    const docs = iamPolicyDocuments();
+    const idempotency = docs.find(
+      (d) =>
+        d.includes('dynamodb:GetItem') &&
+        d.includes('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-idempotency'),
+    );
+    expect(idempotency).toBeDefined();
+    for (const verb of [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:DeleteItem',
+    ]) {
+      expect(idempotency).toContain(verb);
+    }
+  });
+
+  test('the API role grants IsAuthorized on the policy store ARN (never a hand-built string)', () => {
+    const docs = iamPolicyDocuments();
+    const vp = docs.find((d) => d.includes('verifiedpermissions:IsAuthorized'));
+    expect(vp).toBeDefined();
+    expect(vp).toContain(
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    );
+  });
+
+  test('the API role grants GetSecretValue scoped to the product-catalog secret path', () => {
+    const docs = iamPolicyDocuments();
+    const secrets = docs.find((d) => d.includes('secretsmanager:GetSecretValue'));
+    expect(secrets).toBeDefined();
+    expect(secrets).toContain('secret:galaxy/dev/product-catalog/m2m-client-secret');
+    // No other secret path is granted.
+    expect(secrets).not.toContain('galaxy/dev/identity/');
+  });
+
+  test('the API role grants DSQL connect on the cluster (ICA-12 admin pattern)', () => {
+    const docs = iamPolicyDocuments();
+    const dsql = docs.find(
+      (d) =>
+        d.includes('dsql:DbConnect') &&
+        d.includes('dsql:DbConnectAdmin') &&
+        d.includes('arn:aws:dsql:us-east-2:123456789012:cluster/abc123'),
+    );
+    expect(dsql).toBeDefined();
+  });
+
+  test('NO events:PutEvents grant — publication goes through the hub boundary (ADR-0001)', () => {
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('events:PutEvents');
+    }
+  });
+});
+
+describe('ProductCatalogStack — custom resources and group (6.1)', () => {
+  test('the migrations custom resource is created (Custom::GalaxyProductCatalogMigrations)', () => {
+    synthProductCatalog().hasResourceProperties('Custom::GalaxyProductCatalogMigrations', {});
+  });
+
+  test('the seed custom resource depends on the migrations custom resource', () => {
+    const seed = synthProductCatalog().findResources('Custom::GalaxyProductCatalogSeed');
+    const migrations = synthProductCatalog().findResources('Custom::GalaxyProductCatalogMigrations');
+    const [seedId, seedResource] = Object.entries(seed)[0];
+    expect(seedResource).toBeDefined();
+    const dependsOn = (seedResource.DependsOn ?? []) as string[];
+    expect(dependsOn.some((id) => id === Object.keys(migrations)[0])).toBe(true);
+    expect(seedId).toBeTruthy();
+  });
+
+  test('the M2M client custom resource carries the dedicated client name + secret path', () => {
+    synthProductCatalog().hasResourceProperties('Custom::GalaxyProductCatalogM2MClient', {
+      ClientName: 'galaxy-dev-product-catalog-m2m',
+      SecretName: 'galaxy/dev/product-catalog/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+  });
+
+  test('the catalogManager Cognito group is created additively', () => {
+    synthProductCatalog().hasResourceProperties('AWS::Cognito::UserPoolGroup', {
+      GroupName: 'catalogManager',
+    });
+  });
+});
+
+describe('ProductCatalogStack — Lambda configuration (6.1)', () => {
+  test('the API Lambda connects as the admin DSQL role and never sets GALAXY_POLICY_FORCE_FAIL', () => {
+    const env = envOfHandler('product_catalog.router.handler');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+  });
+
+  test('the API Lambda receives the documented configuration env vars', () => {
+    const env = envOfHandler('product_catalog.router.handler');
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
+    expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
+    expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
+    // Audience: the PKCE client id + the dedicated M2M client id token (the
+    // value is an Fn::Join because the client id is a deploy-time token).
+    expect(JSON.stringify(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
+    expect(JSON.stringify(env.GALAXY_AUTH_AUDIENCE)).toContain('ClientId');
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    // The dedicated M2M client id is the provisioner's output token.
+    expect(JSON.stringify(env.GALAXY_M2M_CLIENT_ID)).toContain('ClientId');
+    expect(String(env.GALAXY_AUTH_TOKEN_ENDPOINT)).toContain('amazoncognito.com/oauth2/token');
+    // The client SECRET is never an env var.
+    expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
+  });
+
+  test('the migration and seed Lambdas connect as the admin DSQL role', () => {
+    for (const handler of [
+      'galaxy_product_catalog_migrations.handler.lambda_handler',
+      'galaxy_product_catalog_seed.handler.lambda_handler',
+    ]) {
+      expect(envOfHandler(handler).GALAXY_DSQL_USER).toBe('admin');
+    }
+  });
+});
+
+describe('ProductCatalogStack — outputs (6.1)', () => {
+  test('ApiEndpoint and M2MClientId are the only outputs', () => {
+    const template = synthProductCatalog().toJSON();
+    const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
+    expect(Object.keys(outputs)).toHaveLength(2);
+    const json = JSON.stringify(outputs);
+    // ApiEndpoint: references the HTTP API's endpoint.
+    expect(json).toContain('ApiEndpoint');
+    // M2MClientId: the provisioner custom resource's ClientId output token.
+    expect(json).toContain('ClientId');
+  });
+});

@@ -285,6 +285,20 @@ describe('EventHubStack — TM-02: internal Lambdas are not public endpoints (6.
 });
 
 describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () => {
+  test('the sweeper registry includes product_catalog_outbox (add-product-catalog task 6.2)', () => {
+    // Additive sweeper-registry entry: the hub sweeper iterates
+    // GALAXY_OUTBOX_TABLES; product_catalog_outbox joins demo_outbox and
+    // nothing else in EventHub changes.
+    const sweeperIds = functionIdsByHandler(['event_hub.sweeper.handler']);
+    expect(sweeperIds).toHaveLength(1);
+    const functions = synthEventHub().findResources('AWS::Lambda::Function');
+    const env =
+      (functions[sweeperIds[0]].Properties as {
+        Environment?: { Variables?: Record<string, unknown> };
+      }).Environment?.Variables ?? {};
+    expect(env.GALAXY_OUTBOX_TABLES).toBe('demo_outbox,product_catalog_outbox');
+  });
+
   test('the sweeper is scheduled at rate(1 minute) targeting the sweeper Lambda', () => {
     const schedules = Object.values(
       synthEventHub().findResources('AWS::Scheduler::Schedule'),

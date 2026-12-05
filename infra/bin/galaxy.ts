@@ -6,6 +6,7 @@ import { BaselineStack } from '../lib/baseline-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack } from '../lib/identity-stack';
+import { ProductCatalogStack } from '../lib/product-catalog-stack';
 
 /**
  * Galaxy CDK app entry point (task 3.4 of add-platform-baseline).
@@ -69,7 +70,7 @@ const identity = new IdentityStack(app, 'Galaxy-dev-Identity', {
 // additive Cedar policies in the EXISTING policy store, the eventOperator role
 // seed + group, and the demo consumer's pre-provisioned queue + DLQ + ESM.
 // Deploy order: Foundation → Identity → EventHub.
-new EventHubStack(app, 'Galaxy-dev-EventHub', {
+const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -80,6 +81,25 @@ new EventHubStack(app, 'Galaxy-dev-EventHub', {
   userPoolArn: identity.userPoolArn,
   webClientClientId: identity.webClientClientId,
   m2mClientId: identity.m2mClientId,
+});
+
+// 4e. The product-catalog stack (add-product-catalog): the TMF620 product
+// specification API + router Lambda, the DSQL-migration + seed custom
+// resources, the catalogManager role seed + group, the dedicated M2M publisher
+// client (ADR-0003) and its two additive Cedar policies in the EXISTING policy
+// store. Deploy order: Foundation → Identity → EventHub → ProductCatalog.
+new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

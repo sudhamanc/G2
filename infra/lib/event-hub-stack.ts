@@ -99,6 +99,13 @@ const OPERATOR_ACTIONS = [
 ] as const;
 
 export class EventHubStack extends cdk.Stack {
+  /**
+   * The hub HTTP API endpoint (add-product-catalog: the product-catalog stack
+   * derives `GALAXY_HUB_PUBLISH_URL` from it — `${apiEndpoint}/tmf-api/event/v4/publish`,
+   * ADR-0001). A code-level exposure only: it adds no resource to the template.
+   */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: EventHubStackProps) {
     super(scope, id, props);
 
@@ -273,6 +280,7 @@ export class EventHubStack extends cdk.Stack {
       description: 'Galaxy event-hub API (TMF688 hub, publish, dead-letter)',
       throttle: { rateLimit: 100, burstLimit: 50 },
     });
+    this.apiEndpoint = hubApi.api.apiEndpoint;
 
     // The hub API Lambda (design › Handlers — `event_hub.router.handler`
     // dispatches by path to the per-resource tmf_handler handlers).
@@ -427,8 +435,10 @@ export class EventHubStack extends cdk.Stack {
         GALAXY_DSQL_USER: 'admin',
         GALAXY_EVENT_BUS_NAME: BUS_NAME,
         // The registered outbox tables (D9: component-prefixed; each name is
-        // regex-validated by the sweeper before interpolation).
-        GALAXY_OUTBOX_TABLES: 'demo_outbox',
+        // regex-validated by the sweeper before interpolation). Additive
+        // (add-product-catalog task 6.2): product_catalog_outbox joins the
+        // registry; nothing else in EventHub changes.
+        GALAXY_OUTBOX_TABLES: 'demo_outbox,product_catalog_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [

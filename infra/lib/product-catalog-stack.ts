@@ -1,0 +1,426 @@
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as cr from 'aws-cdk-lib/custom-resources';
+import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
+import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { CfnOutput, Duration, Tags, Validations } from 'aws-cdk-lib';
+import { GalaxyHttpApi } from './constructs/galaxy-http-api';
+import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import { USER_POOL_DOMAIN } from './identity-stack';
+import type { Construct } from 'constructs';
+
+/**
+ * The product-catalog stack (add-product-catalog task 6.1; design › CDK stack
+ * and deployment wiring — `Galaxy-dev-ProductCatalog`): the TMF620 product
+ * specification API (HTTP API, authorizer seam **unset** — handler-side auth,
+ * D1), the product-catalog router Lambda, the DSQL-migration + seed custom
+ * resources, the `catalogManager` role seed + Cognito group, the dedicated M2M
+ * publisher client (ADR-0003) with its secret written straight to Secrets
+ * Manager, and the two additive Cedar policies in the **existing** Verified
+ * Permissions store (`manageProductSpecification` + the publish binding, TM-02
+ * resolution: CDK `CfnPolicy` constructs interpolating the provisioner's
+ * `ClientId` output token — the delivered `DemoPublishBinding` precedent).
+ * Deploy order: Foundation → Identity → EventHub → ProductCatalog.
+ *
+ * The event-hub touch is additive and lives in the event-hub stack itself:
+ * the sweeper's `GALAXY_OUTBOX_TABLES` registry gains `product_catalog_outbox`
+ * (task 6.2). Nothing else in EventHub changes.
+ */
+export interface ProductCatalogStackProps extends cdk.StackProps {
+  /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
+  readonly dsqlClusterEndpoint: string;
+  /** DSQL cluster ARN (Foundation) — for the `dsql:DbConnect`/`DbConnectAdmin` grants. */
+  readonly dsqlClusterArn: string;
+  /** Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME`. */
+  readonly idempotencyTableName: string;
+  /** The EXISTING Verified Permissions policy store id (Identity) — the
+   * catalog's Cedar policies are added to it, additively (design › D8). */
+  readonly policyStoreId: string;
+  /** The policy store's ARN (Identity) — the API role's
+   * `verifiedpermissions:IsAuthorized` grant targets THIS ARN (the delivered
+   * deploy-smoke lesson: never a hand-built ARN string). */
+  readonly policyStoreArn: string;
+  /** The Cognito user pool id (Identity) — `GALAXY_AUTH_ISSUER` + the
+   * `catalogManager` group. */
+  readonly userPoolId: string;
+  /** The Cognito user pool ARN (Identity) — IAM scope for the group + the
+   * M2M provisioner's client-management grants. */
+  readonly userPoolArn: string;
+  /** The PKCE client id (Identity) — part of `GALAXY_AUTH_AUDIENCE`. */
+  readonly webClientClientId: string;
+  /** The hub publish-boundary URL (EventHub stack's API endpoint +
+   * `/tmf-api/event/v4/publish`) — `GALAXY_HUB_PUBLISH_URL`. */
+  readonly hubPublishUrl: string;
+}
+
+/** The deployed API base path (contract › servers; TMF620 v5). */
+const API_BASE = '/tmf-api/productCatalogManagement/v5';
+/** The dedicated M2M client name (ADR-0003; distinct from the shared
+ * `galaxy-dev-m2m`, which stays bound to `demo`). */
+const M2M_CLIENT_NAME = 'galaxy-dev-product-catalog-m2m';
+/** The dedicated M2M client secret path (Secrets Manager only; the
+ * least-privilege scope for the API function's `GetSecretValue`). */
+const M2M_SECRET_NAME = 'galaxy/dev/product-catalog/m2m-client-secret';
+
+export class ProductCatalogStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: ProductCatalogStackProps) {
+    super(scope, id, props);
+
+    // One stack = one component group; the aspect checks this stack-level tag.
+    Tags.of(this).add('component', 'product-catalog');
+
+    const region = this.region;
+    const account = this.account;
+
+    // ------------------------------------------------- dedicated M2M client
+    // ADR-0003: the dedicated confidential publisher client, provisioned by
+    // the DELIVERED m2m-provisioner asset (get-or-create by client name; the
+    // secret is written straight to Secrets Manager and only the client id is
+    // returned to CloudFormation — TM-06/T-9). Delete is a no-op by design:
+    // the teardown runbook removes client + secret explicitly (TM-06/T-21).
+    const m2mFunction = new GalaxyPythonFunction(this, 'M2MProvisionerFunction', {
+      component: 'product-catalog',
+      entry: path.join(__dirname, '..', 'lambda', 'm2m-provisioner'),
+      handler: 'galaxy_m2m_provisioner.handler.lambda_handler',
+      description: 'Galaxy product-catalog M2M client provisioning custom resource (add-product-catalog)',
+      timeout: Duration.minutes(2),
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: [
+            'cognito-idp:CreateUserPoolClient',
+            'cognito-idp:DescribeUserPoolClient',
+            'cognito-idp:ListUserPoolClients',
+          ],
+          resources: [props.userPoolArn],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            'secretsmanager:CreateSecret',
+            'secretsmanager:PutSecretValue',
+            'secretsmanager:DescribeSecret',
+          ],
+          resources: [`arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`],
+        }),
+      ],
+    });
+    const m2mProvider = new cr.Provider(this, 'M2MProvider', {
+      onEventHandler: m2mFunction,
+    });
+    const m2mClient = new cdk.CustomResource(this, 'M2MClient', {
+      serviceToken: m2mProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProductCatalogM2MClient',
+      properties: {
+        UserPoolId: props.userPoolId,
+        ClientName: M2M_CLIENT_NAME,
+        SecretName: M2M_SECRET_NAME,
+      },
+    });
+    // The client id is a deploy-time token (the custom resource's output).
+    const m2mClientId = m2mClient.getAttString('ClientId');
+
+    // -------------------------------------------------------- Cedar policies
+    // Additive policies in the EXISTING policy store (design › D8; the
+    // `GalaxyIdentity::Action` namespace; `name/`-prefixed VP names per the
+    // delivered ICA fix). TM-02 resolution: these are CDK `CfnPolicy`
+    // constructs — NOT seed-custom-resource work (the design §6 row
+    // supersedes the Migration Plan step 1 wording). The publish binding
+    // interpolates the provisioner's `ClientId` output TOKEN into the policy
+    // text; CloudFormation resolves it at deploy (the delivered
+    // `DemoPublishBinding` precedent, infra/lib/event-hub-stack.ts).
+    //
+    // BUILD-STAGE CEDAR VERIFICATION (TM-02, the m-0015 lesson — moto cannot
+    // prove this): at deploy smoke, the dedicated client publishing as
+    // `urn:galaxy:product-catalog` must be ACCEPTED and the same client
+    // claiming any other source component must be rejected 403 fail closed.
+    const catalogManagerStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageProductSpecification", resource) ' +
+      'when { principal is User && principal.roles.contains("catalogManager") };';
+
+    const publishBindingStatement =
+      `permit(principal == Client::"${m2mClientId}", ` +
+      'action == GalaxyIdentity::Action::"publishEvent", resource) ' +
+      'when { context.sourceComponent == "product-catalog" };';
+
+    new verifiedpermissions.CfnPolicy(this, 'CatalogManagerManageProductSpecification', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/catalogManagerManageProductSpecification',
+      definition: { static: { statement: catalogManagerStatement } },
+    });
+    new verifiedpermissions.CfnPolicy(this, 'ProductCatalogPublishBinding', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/productCatalogPublishBinding',
+      definition: { static: { statement: publishBindingStatement } },
+    });
+
+    // ------------------------------------------------- DSQL migrations (CR)
+    // Applies the bundled product-catalog migrations (product_specification,
+    // product_characteristic, product_service_link, product_spec_usage +
+    // async indexes, and the product_catalog_outbox table) — byte-identical
+    // copies of `services/product-catalog/migrations/` + `services/product-catalog/outbox/`,
+    // proven by the lambda's parity test. Idempotent (`schema_migrations`
+    // ledger).
+    const migrationFunction = new GalaxyPythonFunction(this, 'MigrationFunction', {
+      component: 'product-catalog',
+      entry: path.join(__dirname, '..', 'lambda', 'product-catalog-migrations'),
+      handler: 'galaxy_product_catalog_migrations.handler.lambda_handler',
+      description: 'Galaxy product-catalog DSQL migration custom resource (add-product-catalog)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        // ICA-12: connects as the `admin` DSQL role (the delivered pattern;
+        // a custom role would need a CREATE ROLE bootstrap no stack performs).
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const migrationProvider = new cr.Provider(this, 'MigrationProvider', {
+      onEventHandler: migrationFunction,
+    });
+    const migrationResource = new cdk.CustomResource(this, 'Migrations', {
+      serviceToken: migrationProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProductCatalogMigrations',
+      // No properties: the migration set is bundled in the asset, so CFN never
+      // re-invokes this resource on a no-change re-deploy (idempotent).
+      properties: {},
+    });
+
+    // ------------------------------------------------------------ seed (CR)
+    // Idempotent seed of the `catalogManager` system role row
+    // (`identity_role`, `is_system = true`). The Cognito group is created
+    // declaratively below; this custom resource only seeds the DSQL row (DML —
+    // the migration custom resource runs DDL only). Depends on the migrations
+    // (the ledger + the catalog tables exist before any row is inserted; the
+    // `identity_role` table itself comes from the Identity stack's migrations,
+    // which deploy earlier — the stack dependency orders them).
+    const seedFunction = new GalaxyPythonFunction(this, 'SeedFunction', {
+      component: 'product-catalog',
+      entry: path.join(__dirname, '..', 'lambda', 'product-catalog-seed'),
+      handler: 'galaxy_product_catalog_seed.handler.lambda_handler',
+      description: 'Galaxy product-catalog seed custom resource (add-product-catalog)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const seedProvider = new cr.Provider(this, 'SeedProvider', {
+      onEventHandler: seedFunction,
+    });
+    const seedResource = new cdk.CustomResource(this, 'Seed', {
+      serviceToken: seedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProductCatalogSeed',
+      properties: {},
+    });
+    seedResource.node.addDependency(migrationResource);
+
+    // ----------------------------------------------------- catalogManager group
+    // The `catalogManager` Cognito group (additive; the identity stack's groups
+    // are untouched). Created against the Identity stack's user pool (imported
+    // by id). The TMF672 `role` resource maps 1:1 to these groups.
+    const importedUserPool = cognito.UserPool.fromUserPoolId(
+      this,
+      'ImportedUserPool',
+      props.userPoolId,
+    );
+    new cognito.UserPoolGroup(this, 'CatalogManagerGroup', {
+      userPool: importedUserPool,
+      groupName: 'catalogManager',
+      description:
+        'Galaxy catalog manager role (TMF620 product specification management; add-product-catalog)',
+    });
+
+    // --------------------------------------------------------- catalog HTTP API
+    // The authorizer seam is deliberately UNSET (design › D1: handler-side
+    // RS256/JWKS auth via `tmf_handler(auth=AuthConfig(...))`, so the 401 log
+    // carries the request's correlation id). The stage throttle is set
+    // EXPLICITLY (TM-04: rateLimit 100 / burstLimit 50) — the same values
+    // identity-access and event-hub shipped.
+    const catalogApi = new GalaxyHttpApi(this, 'ProductCatalogApi', {
+      component: 'product-catalog',
+      apiName: 'galaxy-dev-product-catalog',
+      description: 'Galaxy product-catalog API (TMF620 product specifications)',
+      throttle: { rateLimit: 100, burstLimit: 50 },
+    });
+
+    // The product-catalog handler Lambda (design › Handlers —
+    // `product_catalog.router.handler` dispatches by path to the per-route
+    // tmf_handler handlers).
+    const apiFunction = new GalaxyPythonFunction(this, 'ProductCatalogApiFunction', {
+      component: 'product-catalog',
+      entry: path.join(__dirname, '..', '..', 'services', 'product-catalog'),
+      handler: 'product_catalog.router.handler',
+      description: 'Galaxy product-catalog handlers (add-product-catalog)',
+      timeout: Duration.seconds(30),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        GALAXY_VP_POLICY_STORE_ID: props.policyStoreId,
+        GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
+        GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
+        // Allowed aud/client_id: the PKCE client id + the dedicated M2M client
+        // id (the provisioner's returned ClientId, resolved at deploy).
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId}`,
+        IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
+        // The hub publish boundary (ADR-0001): the only write path to the bus.
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        // The dedicated M2M publisher identity (ADR-0003). The client SECRET
+        // stays in Secrets Manager (read at run time by m2m.py, never an env
+        // var); the token endpoint is the delivered derivation from the
+        // Cognito hosted-UI domain (the event-hub demo-publisher pattern).
+        GALAXY_M2M_CLIENT_ID: m2mClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: `https://${USER_POOL_DOMAIN}.auth.${region}.amazoncognito.com/oauth2/token`,
+        // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
+      },
+      policyStatements: [
+        // DSQL (design › Security and IAM). ICA-12: the `admin` role requires
+        // DbConnectAdmin; DbConnect kept as the baseline connect grant.
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        // One fail-closed Cedar decision per mutation. The resource is the
+        // policy store's ACTUAL ARN (passed from the identity stack), not a
+        // hand-built string — the VP IAM check uses the store's real ARN.
+        new iam.PolicyStatement({
+          actions: ['verifiedpermissions:IsAuthorized'],
+          resources: [props.policyStoreArn],
+        }),
+        // Powertools idempotency: ALL FIVE verbs (the m-0015 lesson — a
+        // missing verb 500s with AccessDenied at deploy smoke, add-identity-
+        // access; GetItem read, PutItem in-progress, UpdateItem success/
+        // failure, ConditionCheckItem conditional writes, DeleteItem cleanup).
+        // Copied verbatim from the identity stack's grant.
+        new iam.PolicyStatement({
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:ConditionCheckItem',
+            'dynamodb:DeleteItem',
+          ],
+          resources: [
+            `arn:aws:dynamodb:${region}:${account}:table/${props.idempotencyTableName}`,
+          ],
+        }),
+        // The dedicated M2M client secret for the hub publish call (read at
+        // run time by m2m.py; the wildcard is confined to the product-catalog
+        // secret path — the Secrets Manager ARN carries a random suffix).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+        // NO events:PutEvents grant: publication goes through the hub's HTTP
+        // publish boundary (ADR-0001 — the only write path to the bus), never
+        // direct IAM.
+      ],
+    });
+
+    // Wire the contract route (contracts/openapi/product-catalog.yaml, base
+    // path /tmf-api/productCatalogManagement/v5) to the catalog Lambda: one
+    // proxy route covering every method + sub-resource (the router dispatches).
+    const integration = new HttpLambdaIntegration('ProductCatalogIntegration', apiFunction);
+    catalogApi.api.addRoutes({
+      path: `${API_BASE}/{proxy+}`,
+      methods: [HttpMethod.ANY],
+      integration,
+    });
+
+    // ---------------------------------------------------------------- outputs
+    new CfnOutput(this, 'ApiEndpoint', {
+      value: catalogApi.api.apiEndpoint,
+      description: 'Product-catalog HTTP API endpoint',
+    });
+    // The M2M client id is not a secret (the secret lives only in Secrets
+    // Manager); the client id is safe to output for the demo/smoke tooling.
+    new CfnOutput(this, 'M2MClientId', { value: m2mClientId });
+
+    // ---------------------------------------------------------- acknowledgments
+    // Documented cdk-nag suppressions (written reasons). Every finding here is
+    // either a by-design choice for this showcase change (recorded in the
+    // design / threat model) or a CDK custom-resources framework internal that
+    // Galaxy does not control.
+
+    // APIG4 — the catalog API authenticates in the handler (tmf_handler with
+    // auth=AuthConfig(...)), not at the gateway (design › D1). The authorizer
+    // seam is deliberately unset; unauthenticated requests reach the Lambda
+    // (stage-throttled 100 rps / 50 burst, TM-04) and are rejected with a TMF
+    // 401.
+    Validations.of(catalogApi).acknowledge({
+      id: 'AwsSolutions-APIG4',
+      reason:
+        'Handler-side JWT auth (tmf_handler auth=AuthConfig) is the decided mechanism ' +
+        '(design › D1); the gateway authorizer seam is deliberately unset. ' +
+        'Unauthenticated requests are throttled at the stage (rateLimit 100 / burstLimit 50, ' +
+        'TM-04) and rejected with a TMF 401 in application code.',
+    });
+
+    // L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5); AwsSolutions-L1
+    // compares against the latest runtime known to aws-cdk-lib 2.278
+    // (python3.15), which Galaxy does not target.
+    const l1Reason =
+      'Galaxy standardizes on Python 3.13 (AGENTS.md section 5); AwsSolutions-L1 compares ' +
+      'against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy ' +
+      'does not target.';
+    // IAM4 — the execution roles carry the standard AWS-managed CloudWatch Logs
+    // policy (AWSLambdaBasicExecutionRole) plus scoped least-privilege inline
+    // statements (design › Security and IAM).
+    const iam4Reason =
+      'The Lambda execution role uses the AWS-managed AWSLambdaBasicExecutionRole policy ' +
+      '(CloudWatch Logs write only), the standard minimal Lambda role, plus scoped ' +
+      'least-privilege inline statements (design › Security and IAM).';
+    // IAM5 — the API function's secret grant uses a trailing wildcard (Secrets
+    // Manager ARNs carry a random suffix), confined to the product-catalog
+    // secret path (design › Security and IAM).
+    const iam5Reason =
+      'Secrets Manager appends a random suffix to secret ARNs, so the secret-path grants ' +
+      'use a trailing wildcard; the wildcard is confined to the galaxy/dev/product-catalog ' +
+      'secret path (design › Security and IAM).';
+
+    for (const fn of [migrationFunction, seedFunction, m2mFunction, apiFunction]) {
+      Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
+      if (fn.role) {
+        Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
+      }
+    }
+    // IAM5 only where a wildcard grant exists (api + M2M provisioner roles).
+    for (const fn of [apiFunction, m2mFunction]) {
+      if (fn.role) {
+        Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
+      }
+    }
+
+    // The CDK custom-resources Provider framework Lambdas (framework-onEvent)
+    // and their ServiceRoles are CDK internals Galaxy does not control: the
+    // framework runtime (L1), its AWS-managed policy (IAM4), and its
+    // invoke/response policy wildcards (IAM5) are all set by aws-cdk-lib's
+    // custom-resources module.
+    const frameworkReason =
+      'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
+      'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
+      'response policy are set by aws-cdk-lib, not by Galaxy.';
+    for (const provider of [m2mProvider, migrationProvider, seedProvider]) {
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
+    }
+  }
+}
