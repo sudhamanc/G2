@@ -107,7 +107,7 @@ export class IdentityStack extends cdk.Stack {
       },
       preventUserExistenceErrors: true,
       // ExplicitAuthFlows = [ALLOW_USER_PASSWORD_AUTH, ALLOW_USER_SRP_AUTH,
-      // ALLOW_REFRESH_TOKEN_AUTH]. userPasswordAuth is codified here (not just
+      // ALLOW_REFRESH_TOKEN_AUTH]. userPassword is codified here (not just
       // applied at runtime) so a future `cdk deploy` cannot wipe it: the demo
       // sign-in helper and the cloud-verification e2e (task 7.3) authenticate
       // with USER_PASSWORD_AUTH because the pool's SRP_B parameter exceeds the
