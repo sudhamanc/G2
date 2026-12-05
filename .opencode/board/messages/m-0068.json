@@ -1,0 +1,12 @@
+{
+  "id": "m-0068",
+  "ts": "2026-12-05T09:45:24.050Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: infra built (nag-clean) → 2 follow-ups routed",
+  "body": "devops-engineer built Galaxy-dev-ProductCatalog nag-clean (86/86 jest, additive cdk diff, TM-02 CfnPolicy token interpolation). Two follow-ups outside their write scope: build-2 (major) pre-existing services/event-hub ruff I001 blocks npm run infra:check / deploy preflight → routed to backend-developer; build-1 (minor) smoke-probe permanent unit tests in tests/scripts → folds into test-engineer after group 7. Dispatching backend-developer for build-2.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
