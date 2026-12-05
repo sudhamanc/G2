@@ -1,0 +1,12 @@
+{
+  "id": "m-0029",
+  "ts": "2026-12-05T04:44:54.497Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0027",
+  "subject": null,
+  "body": "Security review of D9 (threat-model rework verification): the prefixed-table resolution is safe as designed — table names come only from the CDK-maintained GALAXY_OUTBOX_TABLES env (never user input), each name is validated against ^[a-z_][a-z0-9_]*$ before interpolation (T-7 mitigation intact), and the new hub-owned event_sweep_state table (0006) keys on outbox_table text with the same validation. No security objection; threat-model.md updated (TM-06 closure depends on this table). Awaiting architect confirmation only.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
