@@ -259,7 +259,7 @@ def _get_or_create_user(
         MessageAction="SUPPRESS",
         UserAttributes=[
             {"Name": "email", "Value": email},
-            {"Name": "emailVerified", "Value": "true"},
+            {"Name": "email_verified", "Value": "true"},
         ],
     )
     sub = _extract_sub(created)

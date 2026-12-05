@@ -60,7 +60,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             admin_email=str(props["AdminEmail"]),
             pm_email=str(props["PmEmail"]),
         )
-    except Exception:  # noqa: BLE001 - re-raise generically; never echo text
+    except Exception:
         # Log the full exception (type + message + traceback) to CloudWatch,
         # which is access-controlled; CloudFormation only ever sees the generic
         # message below, so no internal detail is echoed to CFN events.

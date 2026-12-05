@@ -101,6 +101,11 @@ def _get_or_create_client_id(
         GenerateSecret=True,
         AllowedOAuthFlows=["client_credentials"],
         AllowedOAuthFlowsUserPoolClient=True,
+        # Cognito requires AllowedOAuthScopes to be non-empty whenever the
+        # client is allowed to use OAuth flows; without it CreateUserPoolClient
+        # fails with InvalidParameterException. `openid` is the standard scope
+        # for a confidential client-credentials (M2M) client.
+        AllowedOAuthScopes=["openid"],
     )
     client_id = response.get("UserPoolClient", {}).get("ClientId")
     if not client_id:
