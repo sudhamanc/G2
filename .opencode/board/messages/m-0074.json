@@ -1,0 +1,12 @@
+{
+  "id": "m-0074",
+  "ts": "2026-12-05T09:58:51.316Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: reviews closed → deploy stage",
+  "body": "backend-developer fixed all 5 review minors (bdb6ce7): fields= before mutation, reload race → 404, empty paging → 400, authorize-before-load, psycopg declared. 198 unit @ 97%, contract 40/40, root lint green. Dispatching devops-engineer for the deploy stage (9.1 + 9.2): preflight, deploy Galaxy-dev-EventHub first (additive sweeper registry + pending m-0044/45/46 fixes), then Galaxy-dev-ProductCatalog, then smoke + real-Cedar proof (TM-02) + real-AWS command check (T-20). Human pre-approved all cdk deploys for this run.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
