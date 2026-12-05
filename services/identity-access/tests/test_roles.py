@@ -212,14 +212,18 @@ def test_patch_role_rename_migrates_members_and_removes_old_group(
     dsql: FakeDSQL, cognito: Any, vp: Any
 ) -> None:
     """The rename sequence migrates every member to the new group, removes
-    them from the old group and deletes the old group (1:1 mapping)."""
+    them from the old group and deletes the old group (1:1 mapping). The
+    directory is addressed by username, not by the assignment's sub
+    (test-cld-1)."""
     role_id = _seed_role(dsql, name="field-ops", is_system=False)
     _seed_role_member(dsql, role_id, "pm-sub")
     _seed_role_member(dsql, role_id, "other-sub")
+    cognito.register_user("pm-sub", "pm-user")
+    cognito.register_user("other-sub", "other-user")
     # The directory starts with the old group holding both members.
     cognito.create_group("field-ops")
-    cognito.add_user_to_group("field-ops", "pm-sub")
-    cognito.add_user_to_group("field-ops", "other-sub")
+    cognito.add_user_to_group("field-ops", "pm-user")
+    cognito.add_user_to_group("field-ops", "other-user")
 
     with use_caller(ADMIN):
         resp = patch_role(
@@ -228,10 +232,32 @@ def test_patch_role_rename_migrates_members_and_removes_old_group(
     assert resp.status == 200
     assert resp.body["name"] == "renamed"
     # Members migrated to the new group…
-    assert cognito.memberships.get("renamed") == {"pm-sub", "other-sub"}
+    assert cognito.memberships.get("renamed") == {"pm-user", "other-user"}
     # …removed from the old group…
     assert not cognito.memberships.get("field-ops")
     # …and the old group is gone (no stale privilege grant).
+    assert "field-ops" not in cognito.groups
+
+
+def test_patch_role_rename_skips_unresolvable_member(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """A member whose sub no longer exists in the directory cannot hold a
+    membership: the rename still migrates the resolvable members and deletes
+    the old group (test-cld-1)."""
+    role_id = _seed_role(dsql, name="field-ops", is_system=False)
+    _seed_role_member(dsql, role_id, "pm-sub")
+    _seed_role_member(dsql, role_id, "ghost-sub")
+    cognito.register_user("pm-sub", "pm-user")
+    cognito.create_group("field-ops")
+    cognito.add_user_to_group("field-ops", "pm-user")
+
+    with use_caller(ADMIN):
+        resp = patch_role(
+            _request("PATCH", f"/role/{role_id}", body={"name": "renamed"})
+        )
+    assert resp.status == 200
+    assert cognito.memberships.get("renamed") == {"pm-user"}
     assert "field-ops" not in cognito.groups
 
 
@@ -245,8 +271,9 @@ def test_patch_role_rename_delete_failure_leaves_no_stale_grant(
     at the handler) and a retry of the rename converges."""
     role_id = _seed_role(dsql, name="field-ops", is_system=False)
     _seed_role_member(dsql, role_id, "pm-sub")
+    cognito.register_user("pm-sub", "pm-user")
     cognito.create_group("field-ops")
-    cognito.add_user_to_group("field-ops", "pm-sub")
+    cognito.add_user_to_group("field-ops", "pm-user")
 
     def failing_delete(name: str) -> None:
         raise RuntimeError("cognito delete_group unavailable")
@@ -259,7 +286,7 @@ def test_patch_role_rename_delete_failure_leaves_no_stale_grant(
     # The DSQL row is renamed (the failure is in the directory step)…
     assert dsql.tables["identity_role"][0]["name"] == "renamed"
     # …every member is in the new group…
-    assert cognito.memberships.get("renamed") == {"pm-sub"}
+    assert cognito.memberships.get("renamed") == {"pm-user"}
     # …and the old group holds **no members** — the delete failure cannot
     # leave a stale privilege grant.
     assert not cognito.memberships.get("field-ops")
@@ -274,8 +301,9 @@ def test_patch_role_rename_same_name_is_a_noop_for_the_directory(
     delete it)."""
     role_id = _seed_role(dsql, name="field-ops", is_system=False)
     _seed_role_member(dsql, role_id, "pm-sub")
+    cognito.register_user("pm-sub", "pm-user")
     cognito.create_group("field-ops")
-    cognito.add_user_to_group("field-ops", "pm-sub")
+    cognito.add_user_to_group("field-ops", "pm-user")
 
     with use_caller(ADMIN):
         resp = patch_role(
@@ -283,7 +311,7 @@ def test_patch_role_rename_same_name_is_a_noop_for_the_directory(
         )
     assert resp.status == 200
     assert "field-ops" in cognito.groups
-    assert cognito.memberships.get("field-ops") == {"pm-sub"}
+    assert cognito.memberships.get("field-ops") == {"pm-user"}
 
 
 def test_patch_role_tm04_ignores_isSystem_and_id(

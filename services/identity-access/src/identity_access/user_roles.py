@@ -159,6 +159,13 @@ def create_user_role(request: TmfRequest) -> TmfResponse:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
     role_name = str(role_rows[0][0])
 
+    # The directory's group API takes the **username**, not the sub (the
+    # reference id) — resolve before the membership grant (test-cld-1). An
+    # unknown user cannot hold the grant: 404, and no row is written.
+    username = deps.get_cognito().username_for_sub(user_sub)
+    if username is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
     # Duplicate assignment (user, role) → 409 (unique-constraint backstop).
     def load_existing(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_USER_ROLES_BY_USER, (user_sub,)))
@@ -174,8 +181,9 @@ def create_user_role(request: TmfRequest) -> TmfResponse:
         write_audit_entry(conn, action="userRole.create", target=str(new_id))
 
     db.transaction(work, provider=deps.get_provider())
-    # Group membership grant (the directory is the enforcement source).
-    deps.get_cognito().add_user_to_group(role_name, user_sub)
+    # Group membership grant (the directory is the enforcement source); the
+    # directory takes the username, not the sub (test-cld-1).
+    deps.get_cognito().add_user_to_group(role_name, username)
 
     def reload(conn: Any) -> list[tuple[Any, ...]]:
         return _rows_of(conn.execute(_SELECT_USER_ROLE_BY_ID, (new_id,)))
@@ -212,8 +220,13 @@ def delete_user_role(request: TmfRequest) -> TmfResponse:
 
     db.transaction(work, provider=deps.get_provider())
     # Group membership revoke (best effort if the group is already gone).
+    # The directory takes the username, not the sub (test-cld-1); a sub that
+    # no longer exists in the directory cannot hold a membership, so the
+    # revoke is skipped.
     if role_name is not None:
-        deps.get_cognito().remove_user_from_group(role_name, user_sub)
+        username = deps.get_cognito().username_for_sub(user_sub)
+        if username is not None:
+            deps.get_cognito().remove_user_from_group(role_name, username)
     return TmfResponse(204, None)
 
 

@@ -37,6 +37,15 @@ class CognitoClient(Protocol):
     def admin_disable_user(self, username: str) -> dict[str, Any]:
         """Disable a user (blocks sign-in); returns the directory user record."""
 
+    def username_for_sub(self, sub: str) -> str | None:
+        """Resolve a Cognito ``sub`` to the pool's username (None if unknown).
+
+        The admin APIs (:meth:`admin_disable_user`, :meth:`add_user_to_group`,
+        :meth:`remove_user_from_group`) take the **username**, not the sub.
+        The ``user``/``userRole`` resources are addressed by sub, so every
+        admin call must resolve first (test-cld-1).
+        """
+
 
 class Boto3CognitoClient:
     """Lazy boto3 ``cognito-idp`` implementation of :class:`CognitoClient`."""
@@ -82,3 +91,27 @@ class Boto3CognitoClient:
         )
         user = response.get("User") or {}
         return user if isinstance(user, dict) else {}
+
+    def username_for_sub(self, sub: str) -> str | None:
+        # ListUsers supports server-side filtering on `sub` (a standard
+        # attribute); the match is re-verified against the returned sub
+        # attribute. ListUsers is eventually consistent — acceptable for
+        # admin operations against a directory of this size.
+        escaped = sub.replace("\\", "\\\\").replace('"', '\\"')
+        response = self.client.list_users(
+            UserPoolId=self._pool_id,
+            Filter=f'sub = "{escaped}"',
+            AttributesToGet=["sub"],
+        )
+        for user in response.get("Users") or []:
+            if not isinstance(user, dict):
+                continue
+            attributes = {
+                str(attribute.get("Name")): attribute.get("Value")
+                for attribute in user.get("Attributes") or []
+                if isinstance(attribute, dict)
+            }
+            if attributes.get("sub") == sub:
+                username = user.get("Username")
+                return str(username) if username is not None else None
+        return None

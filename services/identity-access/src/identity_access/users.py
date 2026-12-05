@@ -151,12 +151,18 @@ def deactivate_user(request: TmfRequest) -> TmfResponse:
         # Already disabled (mirrored) → 409.
         raise TmfApiError(TmfErrorKind.STATE_CONFLICT, reason="Conflict")
 
+    # The directory's admin API takes the **username**, not the sub (the
+    # resource id) — resolve first (test-cld-1). An unknown sub is a 404.
+    username = deps.get_cognito().username_for_sub(sub)
+    if username is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
     # The directory rejects sign-in; an unknown user is a 404.
     from botocore.exceptions import ClientError
 
     email: str | None = None
     try:
-        response = deps.get_cognito().admin_disable_user(sub)
+        response = deps.get_cognito().admin_disable_user(username)
         email = _email_from_cognito_response(response)
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") == "UserNotFoundException":

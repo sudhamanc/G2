@@ -242,11 +242,22 @@ def patch_role(request: TmfRequest) -> TmfResponse:
             if old_name != new_name:
                 cognito = deps.get_cognito()
                 members = _role_members(role_id)
+                # The group APIs take the **username**, not the sub (the
+                # assignment's user id) — resolve first (test-cld-1). A
+                # member whose sub no longer exists in the directory cannot
+                # hold a membership and is skipped.
+                usernames = [
+                    username
+                    for username in (
+                        cognito.username_for_sub(member) for member in members
+                    )
+                    if username is not None
+                ]
                 cognito.create_group(new_name)
-                for member in members:
-                    cognito.add_user_to_group(new_name, member)
-                for member in members:
-                    cognito.remove_user_from_group(old_name, member)
+                for username in usernames:
+                    cognito.add_user_to_group(new_name, username)
+                for username in usernames:
+                    cognito.remove_user_from_group(old_name, username)
                 cognito.delete_group(old_name)
 
     def reload(conn: Any) -> list[tuple[Any, ...]]:

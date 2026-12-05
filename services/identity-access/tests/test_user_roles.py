@@ -46,6 +46,9 @@ def test_create_user_role_201_membership_and_audit(
     dsql: FakeDSQL, cognito: Any, vp: Any
 ) -> None:
     role_id = _seed_role(dsql)
+    # The directory user's username differs from the sub (test-cld-1): the
+    # group grant must receive the username, never the sub.
+    cognito.register_user("pm-sub", "galaxy-pm")
     with use_caller(ADMIN):
         resp = create_user_role(
             _request(
@@ -64,12 +67,32 @@ def test_create_user_role_201_membership_and_audit(
     assert resp.body["href"].startswith(
         "/tmf-api/identityAccessManagement/v1/userRole/"
     )
-    # The Cognito group membership a fresh token would carry is granted.
-    assert "pm-sub" in cognito.memberships.get("field-ops", set())
+    # The Cognito group membership a fresh token would carry is granted —
+    # by username, not by sub.
+    assert "galaxy-pm" in cognito.memberships.get("field-ops", set())
+    assert "pm-sub" not in cognito.memberships.get("field-ops", set())
     audits = dsql.tables.get("identity_audit_entry", [])
     assert any(
         a["action"] == "userRole.create" and a["actor"] == "admin-sub" for a in audits
     )
+
+
+def test_create_user_role_unknown_user_404(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """A user sub the directory does not know is a 404 — and no assignment
+    row is written (the grant could never take effect)."""
+    role_id = _seed_role(dsql)
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        create_user_role(
+            _request(
+                "POST",
+                "/userRole",
+                body={"user": {"id": "ghost-sub"}, "role": {"id": str(role_id)}},
+            )
+        )
+    assert exc_info.value.kind is TmfErrorKind.NOT_FOUND
+    assert dsql.tables.get("identity_user_role", []) == []
 
 
 def test_create_user_role_unknown_role_404(
@@ -88,6 +111,7 @@ def test_create_user_role_unknown_role_404(
 
 def test_create_user_role_duplicate_409(dsql: FakeDSQL, cognito: Any, vp: Any) -> None:
     role_id = _seed_role(dsql)
+    cognito.register_user("pm-sub", "galaxy-pm")
     assignment_id = uuid.uuid4()
     dsql.seed(
         "identity_user_role",
@@ -128,11 +152,32 @@ def test_delete_user_role_204_removes_membership(
         "identity_user_role",
         [{"id": assignment_id, "user_id": "pm-sub", "role_id": role_id}],
     )
-    cognito.add_user_to_group("field-ops", "pm-sub")
+    # The revoke must reach the directory by username, not by sub
+    # (test-cld-1).
+    cognito.register_user("pm-sub", "galaxy-pm")
+    cognito.add_user_to_group("field-ops", "galaxy-pm")
     with use_caller(ADMIN):
         resp = delete_user_role(_request("DELETE", f"/userRole/{assignment_id}"))
     assert resp.status == 204
     assert dsql.tables.get("identity_user_role", []) == []
-    assert "pm-sub" not in cognito.memberships.get("field-ops", set())
+    assert "galaxy-pm" not in cognito.memberships.get("field-ops", set())
     audits = dsql.tables.get("identity_audit_entry", [])
     assert any(a["action"] == "userRole.delete" for a in audits)
+
+
+def test_delete_user_role_unresolvable_user_skips_revoke(
+    dsql: FakeDSQL, cognito: Any, vp: Any
+) -> None:
+    """A member whose sub no longer exists in the directory cannot hold a
+    membership: the assignment is still deleted (204) and the revoke is
+    skipped rather than failing the call."""
+    role_id = _seed_role(dsql)
+    assignment_id = uuid.uuid4()
+    dsql.seed(
+        "identity_user_role",
+        [{"id": assignment_id, "user_id": "ghost-sub", "role_id": role_id}],
+    )
+    with use_caller(ADMIN):
+        resp = delete_user_role(_request("DELETE", f"/userRole/{assignment_id}"))
+    assert resp.status == 204
+    assert dsql.tables.get("identity_user_role", []) == []

@@ -65,12 +65,43 @@ class FakePolicyClient:
 
 
 class FakeCognito:
-    """In-memory Cognito admin client (groups, memberships, disabled users)."""
+    """In-memory Cognito admin client (groups, memberships, disabled users).
+
+    Mirrors the directory's sub-vs-username distinction (test-cld-1): the
+    admin APIs take the **username**, and a username that is not a registered
+    directory user raises ``UserNotFoundException`` exactly like the real
+    service — so a handler that passes a sub where a username belongs fails
+    here instead of in the deployed environment (the blind spot that let the
+    defect through the moto-based suites).
+    """
 
     def __init__(self) -> None:
         self.groups: set[str] = set()
         self.memberships: dict[str, set[str]] = {}
         self.disabled: set[str] = set()
+        #: sub → username (the directory's identity mapping).
+        self.users: dict[str, str] = {}
+
+    def register_user(self, sub: str, username: str) -> None:
+        """Register a directory user (sub → username)."""
+        self.users[sub] = username
+
+    def username_for_sub(self, sub: str) -> str | None:
+        return self.users.get(sub)
+
+    def _require_username(self, username: str, operation: str) -> None:
+        if username not in self.users.values():
+            from botocore.exceptions import ClientError
+
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "UserNotFoundException",
+                        "Message": f"{operation}: user not found: {username}",
+                    }
+                },
+                operation,
+            )
 
     def create_group(self, name: str) -> None:
         self.groups.add(name)
@@ -79,12 +110,15 @@ class FakeCognito:
         self.groups.discard(name)
 
     def add_user_to_group(self, group_name: str, username: str) -> None:
+        self._require_username(username, "AdminAddUserToGroup")
         self.memberships.setdefault(group_name, set()).add(username)
 
     def remove_user_from_group(self, group_name: str, username: str) -> None:
+        self._require_username(username, "AdminRemoveUserFromGroup")
         self.memberships.get(group_name, set()).discard(username)
 
     def admin_disable_user(self, username: str) -> dict[str, Any]:
+        self._require_username(username, "AdminDisableUser")
         self.disabled.add(username)
         return {"Attributes": [{"Name": "sub", "Value": username}]}
 
