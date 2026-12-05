@@ -436,10 +436,14 @@ export class IdentityStack extends cdk.Stack {
             'cognito-idp:CreateGroup',
             'cognito-idp:AdminAddUserToGroup',
             'cognito-idp:AdminRemoveUserFromGroup',
-            // ICA-11 (least privilege, AGENTS.md §8.6): AdminCreateUser,
-            // ListUsers and AdminGetUser were dropped — no handler uses them
-            // (user creation is the seed custom resource's job; the handlers
-            // only call AdminDisableUser and the group operations above).
+            // ICA-11 (least privilege, AGENTS.md §8.6): AdminCreateUser and
+            // AdminGetUser stay dropped — no handler uses them (user creation
+            // is the seed custom resource's job). ListUsers was dropped there
+            // too, but backend fix 7564cb4 added CognitoClient.username_for_sub
+            // (sub → username via a server-side sub filter), used by
+            // admin_disable_user and add/remove_user_to_group — without it those
+            // routes 500 with AccessDeniedException (defect test-cld-3).
+            'cognito-idp:ListUsers',
             // patch_role's rename sequence deletes the old Cognito group after
             // migrating members (roles.py). Without this grant the rename fails
             // with AccessDenied AFTER the DSQL rename + new-group creation,
