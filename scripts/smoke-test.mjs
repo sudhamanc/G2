@@ -18,6 +18,14 @@
  * available the probe is skipped (a baseline-only deploy or a local run that
  * passed the health URL as an argument must never reach a real endpoint).
  *
+ * Product-catalog 401 probe (add-product-catalog task 6.3): the same TMF-shaped
+ * 401 probe against the product-catalog API's collection
+ * (`GET /tmf-api/productCatalogManagement/v5/productSpecification`, no token —
+ * product-catalog spec: "A caller without a token is unauthorized"). The
+ * catalog URL is resolved from `--catalog-url`, else (only when the health URL
+ * came from the outputs file) the ProductCatalog stack's `ApiEndpoint` output;
+ * when neither is available the probe is skipped.
+ *
  * Success = HTTP 200 AND body.status === "ok" AND body.version is the opaque
  * build identifier (add-identity-access task 6.2): a 16-hex-char sha256
  * truncation of `git describe`, or the literal `0.0.0-dev` fallback — and
@@ -29,10 +37,10 @@
  * reachability.
  *
  * Exit codes:
- *   0 — endpoint healthy per the contract (and the event-hub 401 probe passed
- *       or was skipped)
+ *   0 — endpoint healthy per the contract (and the event-hub + product-catalog
+ *       401 probes passed or were skipped)
  *   1 — health timeout ("health endpoint did not become healthy within
- *       <timeout>s" + the last status seen) OR the event-hub 401 probe failed
+ *       <timeout>s" + the last status seen) OR a 401 probe failed
  *   2 — usage/config errors (missing outputs file or keys, invalid URL)
  *
  * Env: SMOKE_POLL_INTERVAL_S (default 5), SMOKE_TIMEOUT_S (default 120).
@@ -56,6 +64,12 @@ const OUTPUT_KEY = 'HealthEndpointUrl';
 const EVENT_HUB_STACK = 'Galaxy-dev-EventHub';
 const EVENT_HUB_OUTPUT_KEY = 'EventHubApiUrl';
 const HUB_PROBE_PATH = '/tmf-api/event/v4/hub';
+// add-product-catalog (task 6.3): the product-catalog stack + its API endpoint
+// output, and the deployed collection path the unauthenticated 401 probe
+// targets (contract › servers: /tmf-api/productCatalogManagement/v5).
+const PRODUCT_CATALOG_STACK = 'Galaxy-dev-ProductCatalog';
+const PRODUCT_CATALOG_OUTPUT_KEY = 'ApiEndpoint';
+const CATALOG_PROBE_PATH = '/tmf-api/productCatalogManagement/v5/productSpecification';
 const REQUEST_TIMEOUT_MS = 10_000;
 
 const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 5);
@@ -79,6 +93,7 @@ function usageError(message) {
 const args = process.argv.slice(2);
 const ALLOW_URL_FLAG = '--allow-url';
 const HUB_URL_FLAG = '--hub-url';
+const CATALOG_URL_FLAG = '--catalog-url';
 const allowUrl = args.includes(ALLOW_URL_FLAG);
 
 /** Read a `--flag <value>` or `--flag=<value>` pair; null when absent. */
@@ -93,11 +108,14 @@ function getFlagValue(name) {
 }
 
 const hubUrlArg = getFlagValue(HUB_URL_FLAG);
+const catalogUrlArg = getFlagValue(CATALOG_URL_FLAG);
 
 // The positional health URL: the first non-flag argument that is not the value
-// of --hub-url (so `--hub-url <value> <health-url>` resolves both correctly).
+// of --hub-url or --catalog-url (so `--hub-url <value> --catalog-url <value>
+// <health-url>` resolves all three correctly).
 const urlArg = args.find(
-  (a, i) => !a.startsWith('--') && args[i - 1] !== HUB_URL_FLAG,
+  (a, i) =>
+    !a.startsWith('--') && args[i - 1] !== HUB_URL_FLAG && args[i - 1] !== CATALOG_URL_FLAG,
 );
 
 /** TM-03 URL guard (threat model §3.4 T1): only us-east-2 API Gateway endpoints. */
@@ -176,6 +194,23 @@ function resolveHubUrl() {
   return typeof url === 'string' && url !== '' ? url : null;
 }
 
+/**
+ * The product-catalog API URL for the unauthenticated 401 probe
+ * (add-product-catalog task 6.3):
+ *   --catalog-url flag → use it;
+ *   else, when the health URL came from the outputs file (no positional arg),
+ *   the ProductCatalog stack's ApiEndpoint output;
+ *   else null (the probe is skipped — e.g. a deploy without the
+ *   product-catalog stack, or a local run that passed the health URL as an
+ *   argument, which must never reach a real endpoint).
+ */
+function resolveCatalogUrl() {
+  if (catalogUrlArg) return catalogUrlArg;
+  if (urlArg !== undefined) return null;
+  const url = outputs?.[PRODUCT_CATALOG_STACK]?.[PRODUCT_CATALOG_OUTPUT_KEY];
+  return typeof url === 'string' && url !== '' ? url : null;
+}
+
 const url = resolveHealthUrl();
 assertAllowedUrl(url);
 console.log(`smoke test: polling ${url} (interval ${POLL_INTERVAL_S}s, timeout ${TIMEOUT_S}s)`);
@@ -195,11 +230,12 @@ function describeError(err) {
 }
 
 /**
- * The event-hub unauthenticated 401 probe (add-event-hub task 6.5): GET the
- * hub collection with NO token; the handler-side auth must reject it with a
- * TMF-shaped 401 (non-empty `code` and `reason`). Returns { ok, detail }.
+ * The unauthenticated TMF-shaped 401 probe (add-event-hub task 6.5;
+ * add-product-catalog task 6.3): GET the given URL with NO token; the
+ * handler-side auth must reject it with a TMF-shaped 401 (non-empty `code`
+ * and `reason`). Returns { ok, detail }.
  */
-async function checkHub401(probeUrl) {
+async function checkTmf401(probeUrl) {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -316,7 +352,7 @@ if (hubUrl) {
   assertAllowedUrl(hubUrl);
   const probeUrl = `${hubUrl.replace(/\/$/, '')}${HUB_PROBE_PATH}`;
   console.log(`smoke test: probing event-hub unauthenticated 401 at ${probeUrl}`);
-  const result = await checkHub401(probeUrl);
+  const result = await checkTmf401(probeUrl);
   if (!result.ok) {
     console.error(`smoke test: event-hub 401 probe failed: ${result.detail}`);
     process.exit(1);
@@ -325,6 +361,29 @@ if (hubUrl) {
 } else {
   console.log(
     'smoke test: skipping event-hub 401 probe (no hub URL resolved — pass --hub-url or deploy Galaxy-dev-EventHub)',
+  );
+}
+
+// --- product-catalog unauthenticated 401 probe (add-product-catalog task 6.3) ---
+// Same pattern as the hub probe: an unauthenticated GET on the product-
+// specification collection must return a TMF-shaped 401 (product-catalog spec:
+// "A caller without a token is unauthorized").
+const catalogUrl = resolveCatalogUrl();
+if (catalogUrl) {
+  assertAllowedUrl(catalogUrl);
+  const probeUrl = `${catalogUrl.replace(/\/$/, '')}${CATALOG_PROBE_PATH}`;
+  console.log(`smoke test: probing product-catalog unauthenticated 401 at ${probeUrl}`);
+  const result = await checkTmf401(probeUrl);
+  if (!result.ok) {
+    console.error(`smoke test: product-catalog 401 probe failed: ${result.detail}`);
+    process.exit(1);
+  }
+  console.log(
+    `smoke test: product-catalog unauthenticated call → TMF 401 (${result.detail}) ✓`,
+  );
+} else {
+  console.log(
+    'smoke test: skipping product-catalog 401 probe (no catalog URL resolved — pass --catalog-url or deploy Galaxy-dev-ProductCatalog)',
   );
 }
 process.exit(0);
