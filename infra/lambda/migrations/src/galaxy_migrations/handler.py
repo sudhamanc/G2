@@ -70,10 +70,12 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     try:
         conn = _connect()
         applied = run_migrations(conn, _MIGRATIONS_DIR)
-    except Exception as exc:  # noqa: BLE001 - re-raise generically; never echo text
-        # Log the exception *type* only; the Provider framework would otherwise
-        # put the exception text in the CFN Reason.
-        logger.error("migrations failed: %s", type(exc).__name__)
+    except Exception:  # noqa: BLE001 - re-raise generically; never echo text
+        # Log the full exception (type + message + traceback) to CloudWatch,
+        # which is access-controlled; the Provider framework still gets only the
+        # generic message in the CFN Reason, so no internal detail is echoed to
+        # CloudFormation events.
+        logger.exception("migrations failed")
         raise RuntimeError("Migrations failed (see CloudWatch Logs)") from None
 
     logger.info("migrations applied: %d", len(applied))
