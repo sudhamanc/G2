@@ -344,6 +344,21 @@ def validate_service_links(links: list[Any]) -> None:
                 reason="InvalidInput",
                 message=f"service link #{index} has a non-object serviceSpecification",
             )
+        # Type-validate the reference fields (contract › ServiceSpecificationRef
+        # types ``@type``/``id``/``href`` as string): a present-but-non-string
+        # value is a schema violation → 400. Without this a non-string value
+        # (e.g. ``"@type": []``) would be silently dropped by the repository
+        # mapping instead of rejected (test-3).
+        for field in ("@type", "id", "href"):
+            if field in ref and not isinstance(ref[field], str):
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InvalidInput",
+                    message=(
+                        f"service link #{index} has a non-string "
+                        f"serviceSpecification.{field}"
+                    ),
+                )
         ref_id = ref.get("id")
         ref_href = ref.get("href")
         has_id = isinstance(ref_id, str) and ref_id.strip() != ""

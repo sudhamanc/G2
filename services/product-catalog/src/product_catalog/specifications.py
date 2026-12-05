@@ -349,6 +349,15 @@ def list_specifications(request: TmfRequest) -> TmfResponse:
                 reason="InvalidInput",
                 message="lifecycleStatus filter must be one of draft, test, active, retired",
             )
+    # Contract validation: the name filter declares minLength 1; an empty value
+    # (?name=) is a schema violation → 400 (it would otherwise be treated as
+    # "no filter" and return a 200 — test-2).
+    if "name" in request.query and not request.query["name"]:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="name filter must be a non-empty string",
+        )
     fields = parse_fields(request)
     total, specs = db.transaction(
         lambda conn: repository.list_specifications(

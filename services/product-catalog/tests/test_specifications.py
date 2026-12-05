@@ -780,3 +780,70 @@ def test_create_without_body_is_400(
     )
     result = router.handler(event, None)
     assert result["statusCode"] == 400
+
+
+# ==========================================================================
+# Contract-conformance fixes (test-2, test-3)
+# ==========================================================================
+
+
+def test_list_rejects_empty_name_filter(as_caller: Any, dsql: Any) -> None:
+    # test-2: the contract's NameFilter declares minLength 1; an empty value
+    # (?name=) is a schema violation → 400, not "no filter" with a 200.
+    as_caller(CATALOG_MANAGER)
+    _seed_spec(dsql)
+    event = make_api_event(method="GET", path=COLLECTION, query_string="name=")
+    result = router.handler(event, None)
+    assert result["statusCode"] == 400
+    assert _body(result)["reason"] == "InvalidInput"
+
+
+def test_list_non_empty_name_filter_still_works(as_caller: Any, dsql: Any) -> None:
+    as_caller(CATALOG_MANAGER)
+    _seed_spec(dsql, name="Target")
+    _seed_spec(dsql, name="Other", family_key="f-other")
+    event = make_api_event(method="GET", path=COLLECTION, query_string="name=Target")
+    result = router.handler(event, None)
+    assert result["statusCode"] == 200
+    items = _body(result)
+    assert len(items) == 1
+    assert items[0]["name"] == "Target"
+
+
+def test_create_rejects_non_string_service_link_ref(
+    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+) -> None:
+    # test-3 via create: a non-string @type in a service-link reference is a
+    # 400, not silently dropped.
+    as_caller(CATALOG_MANAGER)
+    event = make_api_event(
+        method="POST",
+        path=COLLECTION,
+        headers={"Idempotency-Key": "key-1"},
+        body={
+            "name": "Spec",
+            "serviceLinks": [
+                {"serviceSpecification": {"@type": [], "href": "0"}, "role": "CFS"}
+            ],
+        },
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 400
+    assert dsql.tables.get("product_specification", []) == []
+
+
+def test_service_link_rejects_non_string_ref(
+    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+) -> None:
+    # test-3 via serviceLink.
+    as_caller(CATALOG_MANAGER)
+    spec_id = _seed_spec(dsql, lifecycle_status="draft")
+    event = make_api_event(
+        method="POST",
+        path=f"{_item(spec_id)}/serviceLink",
+        headers={"Idempotency-Key": "link-1"},
+        body={"serviceSpecification": {"id": [], "href": "0"}, "role": "CFS"},
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 400
+    assert dsql.tables.get("product_service_link", []) == []

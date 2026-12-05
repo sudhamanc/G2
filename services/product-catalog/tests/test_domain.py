@@ -346,3 +346,53 @@ def test_non_object_service_specification_rejected() -> None:
         domain.validate_service_links(
             [{"serviceSpecification": "not-an-object", "role": "CFS"}]
         )
+
+
+# --------------------------------------------------------------------------
+# 3.2 — Service-link reference type validation (test-3)
+# --------------------------------------------------------------------------
+
+
+def test_non_string_atype_in_service_spec_ref_rejected() -> None:
+    # Repro from test-3: {"@type": [], "href": "0"} must be rejected, not
+    # silently dropped by the repository mapping.
+    with pytest.raises(TmfApiError) as exc_info:
+        domain.validate_service_links(
+            [{"serviceSpecification": {"@type": [], "href": "0"}, "role": "CFS"}]
+        )
+    assert exc_info.value.kind == TmfErrorKind.VALIDATION
+    assert "@type" in (exc_info.value.message or "")
+
+
+def test_non_string_id_in_service_spec_ref_rejected() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        domain.validate_service_links(
+            [{"serviceSpecification": {"id": []}, "role": "CFS"}]
+        )
+    assert exc_info.value.kind == TmfErrorKind.VALIDATION
+    assert "id" in (exc_info.value.message or "")
+
+
+def test_non_string_href_in_service_spec_ref_rejected() -> None:
+    with pytest.raises(TmfApiError) as exc_info:
+        domain.validate_service_links(
+            [{"serviceSpecification": {"href": 123}, "role": "CFS"}]
+        )
+    assert exc_info.value.kind == TmfErrorKind.VALIDATION
+    assert "href" in (exc_info.value.message or "")
+
+
+def test_string_reference_fields_still_pass() -> None:
+    # A well-formed reference (string @type/id/href) is unaffected.
+    domain.validate_service_links(
+        [
+            {
+                "serviceSpecification": {
+                    "@type": "ServiceSpecification",
+                    "id": "ss-1",
+                    "href": "https://example.com/ss/1",
+                },
+                "role": "CFS",
+            }
+        ]
+    )
