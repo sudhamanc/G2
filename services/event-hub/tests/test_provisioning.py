@@ -14,6 +14,8 @@ import json
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeEventBridge, FakeSqs
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
 from event_hub import deps
 from event_hub.provisioning import (
     delete_hub_queues,
@@ -24,7 +26,6 @@ from event_hub.provisioning import (
     validate_callback,
     validate_query,
 )
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 # --------------------------------------------------------------------------
 # Rule-pattern derivation (every query key + the empty query)
