@@ -41,6 +41,8 @@ function synthEventHub(): Template {
     dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
     idempotencyTableName: 'galaxy-idempotency',
     policyStoreId: 'policy-store-id-1234',
+    policyStoreArn:
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
     userPoolId: 'user-pool-id-1234',
     userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
     webClientClientId: 'web-client-id-1234',

@@ -75,6 +75,7 @@ new EventHubStack(app, 'Galaxy-dev-EventHub', {
   dsqlClusterArn: foundation.cluster.attrResourceArn,
   idempotencyTableName: foundation.idempotencyTable.tableName,
   policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
   userPoolId: identity.userPoolId,
   userPoolArn: identity.userPoolArn,
   webClientClientId: identity.webClientClientId,

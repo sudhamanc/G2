@@ -63,6 +63,14 @@ export class IdentityStack extends cdk.Stack {
    * publish binding — are added to THIS store, additively).
    */
   public readonly policyStoreId: string;
+  /**
+   * The policy store's ARN (add-event-hub: the event-hub stack grants
+   * `verifiedpermissions:IsAuthorized` on THIS ARN — the same source of truth
+   * the identity stack's own grant uses. Hand-building the ARN string risks a
+   * region/format mismatch with what the VP IAM check actually uses, as the
+   * deploy smoke found; passing `attrArn` guarantees a match).
+   */
+  public readonly policyStoreArn: string;
   /** The PKCE client id (add-event-hub: the hub API's `GALAXY_AUTH_AUDIENCE`). */
   public readonly webClientClientId: string;
   /**
@@ -205,6 +213,7 @@ export class IdentityStack extends cdk.Stack {
     });
 
     this.policyStoreId = policyStore.ref;
+    this.policyStoreArn = policyStore.attrArn;
 
     const cedarPolicies: Record<string, string> = {
       // Admin: permit everything (also makes the admin APIs + audit admin-only).

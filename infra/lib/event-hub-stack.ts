@@ -48,6 +48,15 @@ export interface EventHubStackProps extends cdk.StackProps {
   /** The EXISTING Verified Permissions policy store id (Identity) — the hub's
    * Cedar policies are added to it, additively (design › Security and IAM). */
   readonly policyStoreId: string;
+  /**
+   * The policy store's ARN (Identity) — the hub API role's
+   * `verifiedpermissions:IsAuthorized` grant targets THIS ARN (the same source
+   * of truth as the identity stack's own grant). Hand-building the ARN string
+   * risks a region/format mismatch with the VP IAM check (the deploy smoke
+   * found exactly that: a 503 PolicyServiceUnavailable from a fail-closed
+   * AccessDenied), so the real `attrArn` is passed instead.
+   */
+  readonly policyStoreArn: string;
   /** The Cognito user pool id (Identity) — `GALAXY_AUTH_ISSUER` + the
    * `eventOperator` group. */
   readonly userPoolId: string;
@@ -295,12 +304,12 @@ export class EventHubStack extends cdk.Stack {
           actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
           resources: [props.dsqlClusterArn],
         }),
-        // One fail-closed Cedar decision per operation.
+        // One fail-closed Cedar decision per operation. The resource is the
+        // policy store's ACTUAL ARN (passed from the identity stack), not a
+        // hand-built string — the VP IAM check uses the store's real ARN.
         new iam.PolicyStatement({
           actions: ['verifiedpermissions:IsAuthorized'],
-          resources: [
-            `arn:aws:verifiedpermissions:${region}:${account}:policy-store/${props.policyStoreId}`,
-          ],
+          resources: [props.policyStoreArn],
         }),
         // Powertools idempotency: ALL FIVE verbs (the m-0015 lesson — a
         // missing verb 500s with AccessDenied at deploy smoke, add-identity-
