@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
+
 from event_hub import deps
 from event_hub.demo import consumer
 

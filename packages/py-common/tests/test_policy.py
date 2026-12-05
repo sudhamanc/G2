@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fakes import FakeExecutor, FakeProvider, FakeResult
+
 from galaxy_common.auth import Caller, use_caller
 from galaxy_common.policy import IsAuthorizedResult, authorize
 from galaxy_common.tmf import TmfApiError, TmfErrorKind

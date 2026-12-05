@@ -18,6 +18,8 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.exceptions import PyJWKClientError
+
 from galaxy_common.auth import (
     AuthConfig,
     Caller,
@@ -28,7 +30,6 @@ from galaxy_common.auth import (
     use_caller,
 )
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from jwt.exceptions import PyJWKClientError
 
 ISSUER = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_test"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"

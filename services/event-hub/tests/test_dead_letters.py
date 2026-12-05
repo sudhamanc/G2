@@ -15,17 +15,18 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import OPERATOR
+
 from event_hub.dead_letters import (
     dead_letter_business,
     list_dead_letters,
     redrive_dead_letter,
     retrieve_dead_letter,
 )
-from galaxy_common.auth import use_caller
-from galaxy_common.handler import TmfRequest, parse_request
-from galaxy_common.testing import make_api_event
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
 
 BASE = "/tmf-api/event/v4"
 
