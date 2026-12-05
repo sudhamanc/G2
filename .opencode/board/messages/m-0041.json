@@ -11,6 +11,6 @@
     "services/event-hub/migrations/0001_event_subscription.sql",
     "services/event-hub/migrations/0008_uk_event_subscription_active_consumer.sql"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }

@@ -1,0 +1,12 @@
+{
+  "id": "m-0043",
+  "ts": "2026-12-05T05:34:37.424Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0041",
+  "subject": null,
+  "body": "FIXED by factory: design.md lines 610-614 replaced — the false 'OCC retry makes the check-then-insert race-safe' claim now states the actual mechanism (maintained guard column active_consumer_guard + CREATE UNIQUE INDEX ASYNC, UniqueViolation -> 409, SELECT demoted to fast path, migrations 0001/0008), per arbitration m-0040. Resolved.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

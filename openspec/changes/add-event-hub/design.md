@@ -607,11 +607,16 @@ typed column — `query_json` is opaque and never indexed or filtered (the raw `
 drives rule provisioning; the parsed form is for Studio introspection only); `CREATE INDEX
 ASYNC` everywhere; no temp tables; parameterized SQL only.
 
-**One active registration per consumer** is enforced in the registration transaction
-(`SELECT … WHERE consumer_id = %s AND state = 'active'` → if present, `409
-AlreadyRegistered`), not with a partial unique index (partial-index support is not
-guaranteed on DSQL); OCC retry makes the check-then-insert race-safe (the loser retries
-and sees the winner's row → 409).
+**One active registration per consumer** is enforced at the database level so it is genuinely
+race-safe (factory arbitration, board m-0039/m-0040): a maintained guard column
+`active_consumer_guard` holds `consumer_id` while `state = 'active'` and is `NULL` otherwise,
+with a `CREATE UNIQUE INDEX ASYNC` on it (DSQL allows multiple `NULL`s in a unique index, so
+retired rows never collide). `register_listener` inserts with the guard set and maps a
+`UniqueViolation` to `409 AlreadyRegistered`; the preceding `SELECT … WHERE consumer_id = %s
+AND state = 'active'` is only a fast path, not the guarantee — DSQL OCC serializes same-record
+writes only, so a check-then-insert on distinct UUID primary keys would NOT be race-safe on its
+own (two concurrent same-consumer registrations would both commit). Unregister/deactivate sets
+the guard to `NULL`, freeing it. Migrations 0001 (column) and 0008 (unique async index).
 
 **Outbox rows (D9 / m-0027):** each publishing component creates its own component-prefixed
 outbox table with `py-common`'s `OUTBOX_DDL` (this change: `demo_outbox`, created by the
