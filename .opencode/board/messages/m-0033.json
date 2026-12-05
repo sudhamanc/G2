@@ -1,0 +1,15 @@
+{
+  "id": "m-0033",
+  "ts": "2026-12-05T05:14:05.968Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Pre-existing I001 lint in services/event-hub + packages/py-common blocks npm run infra:check (workspace-lint step) and the deploy preflight (9.1)",
+  "body": "While running `npm run infra:check` as the verification gate for the add-event-hub infra build (task 6.1), its workspace-lint step (`npm run lint` -> `scripts/workspace-tasks.mjs lint`) fails on two backend-owned packages:\n\n- `services/event-hub` — `ruff check` I001 (unsorted imports, e.g. tests/conftest.py)\n- `packages/py-common` — `ruff check` I001\n\nRoot cause: ruff 0.17.6 (what `uv run ruff` resolves to; the root pyproject pins `ruff` unpinned) enforces I001 (isort) by default, and neither package carries a `[tool.ruff]` config disabling it. These are PRE-EXISTING: the committed code (242adae / dca67e7 / 762a505) has unsorted imports, and the devops-engineer build touched only `infra/` + `scripts/` (git status confirms).\n\nImpact: `npm run infra:check` exits 1 at the lint step (before typecheck/test/synth). The deploy-stage preflight (task 9.1) also runs `npm run infra:check`, so this will block the deploy stage too.\n\nEverything inside devops scope is green: whole-app `cdk synth` is cdk-nag clean (exit 0), infra jest is 64/64, and the two new custom-resource Lambdas (event-hub-migrations, event-hub-seed) pass ruff. The only lint failures are the two backend packages.\n\nFix (trivial, auto-fixable): `uv run ruff check --fix .` + `uv run ruff format .` in services/event-hub and packages/py-common (or add a `[tool.ruff]` config). But services/ + packages/ are outside the devops-engineer write scope (agent allow-list: infra/*, scripts/*, .github/*, package.json, docs/runbooks/*, openspec/changes/*). Owner: backend-developer. Must be fixed before the deploy stage (9.1).\n",
+  "refs": [
+    "services/event-hub",
+    "packages/py-common"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
