@@ -11,6 +11,6 @@
     "contracts/asyncapi/event-hub.yaml",
     "packages/py-common/src/galaxy_common/secrets.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }
