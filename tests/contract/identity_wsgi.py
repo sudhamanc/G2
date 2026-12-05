@@ -124,6 +124,13 @@ class _FakeCognito:
         self.groups: set[str] = set()
         self.memberships: dict[str, set[str]] = {}
         self.disabled: set[str] = set()
+        self.users: dict[str, str] = {}
+
+    def register_user(self, sub: str, username: str) -> None:
+        self.users[sub] = username
+
+    def username_for_sub(self, sub: str) -> str | None:
+        return self.users.get(sub)
 
     def create_group(self, name: str) -> None:
         self.groups.add(name)
@@ -288,7 +295,10 @@ def _install_fakes() -> None:
     _seed(conn)
     deps.set_provider(FakeDSQLProvider(conn))
     deps.set_vp_client(_AllowPolicyClient())
-    deps.set_cognito(_FakeCognito())
+    cognito = _FakeCognito()
+    cognito.register_user("admin-contract-sub", "admin-contract")
+    cognito.register_user("pm-contract-sub", "pm-contract")
+    deps.set_cognito(cognito)
 
 
 def reset_harness() -> None:
