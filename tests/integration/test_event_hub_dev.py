@@ -445,9 +445,28 @@ def send_to_delivery_queue(cfg: dict[str, str], aws: dict[str, Any], body: str) 
     aws["sqs"].send_message(QueueUrl=queue_url(aws, DELIVERY_QUEUE), MessageBody=body)
 
 
-def rule_state(aws: dict[str, Any], rule_name: str) -> str | None:
+def purge_demo_queues(cfg: dict[str, str], aws: dict[str, Any]) -> None:
+    """Purge the demo delivery queue and its DLQ (clean slate, re-runnable).
+
+    The demo script purges both queues after its story; a crashed run can
+    leave dead-lettered messages behind, and the dead-letter list view's
+    visibility-0 page receives surface the OLDEST messages repeatedly — a
+    stale DLQ message can hide the current run's poison message. Purging
+    first guarantees the list surfaces only this run's messages.
+    """
+    for name in (DELIVERY_QUEUE, f"{DELIVERY_QUEUE}-dlq"):
+        try:
+            aws["sqs"].purge_queue(QueueUrl=queue_url(aws, name))
+        except Exception:  # noqa: BLE001 — the queue may not exist yet
+            pass
+
+
+def rule_state(aws: dict[str, Any], rule_name: str, bus_name: str) -> str | None:
     try:
-        return str(aws["events"].describe_rule(Name=rule_name).get("State"))
+        # EventBusName is required: the rules live on the CUSTOM bus.
+        return str(
+            aws["events"].describe_rule(Name=rule_name, EventBusName=bus_name).get("State")
+        )
     except Exception:  # noqa: BLE001 — ResourceNotFoundException
         return None
 
@@ -496,13 +515,17 @@ def test_register_listener_provisions_queue_dlq_and_rule(
 
         # The bus rule exists with the pattern derived from the query
         # (component=demo → source prefix; eventType → detail-type suffix).
-        rule = aws["events"].describe_rule(Name=rule_name)
+        # EventBusName is required: the rules live on the CUSTOM bus, and a
+        # bus-less describe/list hits the default bus (ResourceNotFound).
+        rule = aws["events"].describe_rule(Name=rule_name, EventBusName=cfg["bus_name"])
         assert rule["EventBusName"] == cfg["bus_name"]
         assert rule["State"] == "ENABLED"
         pattern = json.loads(rule["EventPattern"])
         assert pattern["source"] == [{"prefix": "urn:galaxy:demo"}], pattern
         assert pattern["detail-type"] == [{"suffix": ".DemoOrderStateChangeEvent"}], pattern
-        targets = aws["events"].list_targets_by_rule(Rule=rule_name)["Targets"]
+        targets = aws["events"].list_targets_by_rule(
+            Rule=rule_name, EventBusName=cfg["bus_name"]
+        )["Targets"]
         assert any(t.get("Arn", "").endswith(f":{queue_name}") for t in targets), targets
     finally:
         unregister_listener(cfg, admin_token, subscription_id)
@@ -590,7 +613,9 @@ def test_unregister_stops_delivery(
     unregister_listener(cfg, admin_token, subscription_id)
 
     # The rule is disabled and the queues are gone.
-    assert rule_state(aws, rule_name) == "DISABLED", "the bus rule was not disabled"
+    assert rule_state(aws, rule_name, cfg["bus_name"]) == "DISABLED", (
+        "the bus rule was not disabled"
+    )
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         try:
@@ -697,6 +722,7 @@ def test_full_demo_story_poison_dead_letter_redrive_dedupe(
     """
     cfg = eventhub_config
     delete_fault_flag(cfg, aws)  # clean state: no fault flag from a prior run
+    purge_demo_queues(cfg, aws)  # clean state: no stale DLQ/delivery messages
     subscription_id = register_listener(
         cfg, admin_token, CONSUMER_ID, "component=demo&eventType=DemoOrderStateChangeEvent"
     )
