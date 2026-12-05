@@ -64,9 +64,9 @@ Owners: backend-developer, devops-engineer, test-engineer, tech-writer. No front
 
 ## 9. Deploy (deploy stage — do not dispatch during build)
 
-- [ ] 9.1 [devops-engineer] **(deploy stage)** Preflight: `aws sts get-caller-identity --profile aws-toolkit`, confirm the environment is bootstrapped, and `npm run infra:check` passes with zero findings — verify: preflight outputs recorded in the deploy report (req: design › Migration Plan step 1)
-- [ ] 9.2 [devops-engineer] **(deploy stage)** Deploy `Galaxy-dev-Foundation` → `Galaxy-dev-Identity` (human approval per §4.4); `galaxy_common.db.migrate` applies the migrations at deploy (first real use) and the seed custom resource runs as part of the identity deploy — verify: stack outputs present; a re-deploy with no changes reports "no changes" and re-running the seed creates no duplicates (req: design › Migration Plan steps 2–5)
-- [ ] 9.3 [devops-engineer] **(deploy stage)** Smoke and demo: run `npm run smoke` (health unauthenticated, opaque version), run `scripts/demo-identity-access.py` end to end (Act 3), and prove each Cedar decision on the deployed pool (admin allow, PM allow on assigned customer, PM deny on unassigned customer, M2M allow) — verify: `factory/deploy-report.md` records endpoints, smoke results and the demo transcript (req: design › Migration Plan step 4)
+- [x] 9.1 [devops-engineer] **(deploy stage)** Preflight: `aws sts get-caller-identity --profile aws-toolkit`, confirm the environment is bootstrapped, and `npm run infra:check` passes with zero findings — verify: preflight outputs recorded in the deploy report (req: design › Migration Plan step 1)
+- [x] 9.2 [devops-engineer] **(deploy stage)** Deploy `Galaxy-dev-Foundation` → `Galaxy-dev-Identity` (human approval per §4.4); `galaxy_common.db.migrate` applies the migrations at deploy (first real use) and the seed custom resource runs as part of the identity deploy — verify: stack outputs present; a re-deploy with no changes reports "no changes" and re-running the seed creates no duplicates (req: design › Migration Plan steps 2–5)
+- [x] 9.3 [devops-engineer] **(deploy stage)** Smoke and demo: run `npm run smoke` (health unauthenticated, opaque version), run `scripts/demo-identity-access.py` end to end (Act 3), and prove each Cedar decision on the deployed pool (admin allow, PM allow on assigned customer, PM deny on unassigned customer, M2M allow) — verify: `factory/deploy-report.md` records endpoints, smoke results and the demo transcript (req: design › Migration Plan step 4)
 
 ## Workflow follow-up
 
