@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -358,6 +359,39 @@ def wait_for_event_in_queue(
     return False
 
 
+def _resolve_consumer_log_group(
+    logs: Any, function_name: str
+) -> str:
+    """Resolve the consumer's CloudWatch log group (the demo script's fix).
+
+    GalaxyPythonFunction gives each function a *custom* log group, so the
+    default ``/aws/lambda/<fn>`` usually does not exist. Try the default
+    first; otherwise find the custom group via the function's CDK base name
+    (strip the trailing hash, e.g. ``…Function1A2B3C4D-2AbCdEfGhIjKl``).
+    NOTE: ``describe_log_groups`` returns an EMPTY list (not an error) for a
+    missing prefix, so the result must be inspected, not the exception.
+    """
+    default = f"/aws/lambda/{function_name}"
+    try:
+        resp = logs.describe_log_groups(logGroupNamePrefix=default)
+        for lg in resp.get("logGroups", []):
+            if lg.get("logGroupName") == default:
+                return default
+    except Exception:  # noqa: S112 — fall through to the custom-group search
+        pass
+    base = re.sub(r"[A-F0-9]{8}-[A-Za-z0-9]+$", "", function_name)
+    if base:
+        try:
+            resp = logs.describe_log_groups(logGroupNamePrefix=base)
+            for lg in resp.get("logGroups", []):
+                name = lg.get("logGroupName", "")
+                if not name.startswith("/aws/lambda/"):
+                    return name
+        except Exception:  # noqa: S112
+            pass
+    return default
+
+
 def wait_for_consumer_log(
     cfg: dict[str, str],
     aws: dict[str, Any],
@@ -370,7 +404,7 @@ def wait_for_consumer_log(
     """Poll the consumer's log group for ``phrase`` on a line carrying
     ``event_id`` (the ESM races the test for the queue, so the logs are the
     non-invasive observability surface)."""
-    log_group = f"/aws/lambda/{cfg['consumer_function']}"
+    log_group = _resolve_consumer_log_group(aws["logs"], cfg["consumer_function"])
     if start_ms is None:
         start_ms = int((time.time() - 120) * 1000)
     deadline = time.monotonic() + timeout_s
@@ -378,7 +412,10 @@ def wait_for_consumer_log(
         try:
             resp = aws["logs"].filter_log_events(
                 logGroupName=log_group,
-                filterPattern=event_id,
+                # Quote the id: CloudWatch tokenizes a bare hyphenated UUID
+                # and matches nothing; the quoted form is an exact-phrase
+                # match (the demo script's fix).
+                filterPattern=f'"{event_id}"',
                 startTime=start_ms,
                 limit=100,
             )
@@ -763,13 +800,19 @@ def test_unauthenticated_hub_call_is_tmf_401(eventhub_config: dict[str, str]) ->
 
 
 def test_sweeper_demo_mode_is_recovered_by_the_scheduled_sweeper(
-    eventhub_config: dict[str, str], aws: dict[str, Any]
+    eventhub_config: dict[str, str], aws: dict[str, Any], admin_token: str
 ) -> None:
     """Task 7.3 (7): the ``sweeper-demo`` mode skips the immediate publish
     (``published=False``, the row stays unpublished) and the **scheduled**
     sweeper (rate(1 minute) + the 60 s bounded delay) recovers it — the demo
-    publisher's recovery mode proven end to end."""
+    publisher's recovery mode proven end to end.
+
+    The demo-consumer registration is (re)established idempotently so the
+    check is self-contained on a fresh dev state (re-runnable)."""
     cfg = eventhub_config
+    register_listener(
+        cfg, admin_token, CONSUMER_ID, "component=demo&eventType=DemoOrderStateChangeEvent"
+    )
     run = uuid.uuid4().hex[:8]
     result = invoke_publisher(
         cfg, aws, ORDER_EVENT_TYPE, f"demo-order-{run}-sched", "sweeper-demo"
