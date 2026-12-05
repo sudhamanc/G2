@@ -83,7 +83,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         logger.error(
             "m2m provisioning failed: %s\n%s",
             redact_text(f"{type(exc).__name__}: {exc}"),
-            redact_text("".join(_tb.format_exception(type(exc), exc, exc.__traceback__))),
+            redact_text(
+                "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
+            ),
         )
         raise RuntimeError("M2M provisioning failed (see CloudWatch Logs)") from None
 

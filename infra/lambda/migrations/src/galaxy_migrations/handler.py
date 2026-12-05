@@ -70,7 +70,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     try:
         conn = _connect()
         applied = run_migrations(conn, _MIGRATIONS_DIR)
-    except Exception:  # noqa: BLE001 - re-raise generically; never echo text
+    except Exception:
         # Log the full exception (type + message + traceback) to CloudWatch,
         # which is access-controlled; the Provider framework still gets only the
         # generic message in the CFN Reason, so no internal detail is echoed to
