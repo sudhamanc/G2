@@ -138,15 +138,28 @@ class Boto3EventBusClient:
         targets: list[dict[str, Any]],
         tags: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        kwargs: dict[str, Any] = {
+        # EventBridge has no `create_rule`: `put_rule` upserts the rule
+        # (Name/EventBusName/EventPattern/Tags) and `put_targets` attaches the
+        # delivery target. Only this adapter touches the real boto3 client —
+        # the test fake implements the protocol's `create_rule` directly, so
+        # this mapping is exercised only against real AWS (deploy smoke).
+        rule_kwargs: dict[str, Any] = {
             "Name": name,
             "EventBusName": event_bus_name,
             "EventPattern": event_pattern,
-            "Targets": targets,
         }
         if tags:
-            kwargs["Tags"] = tags
-        return _as_dict(self._client.create_rule(**kwargs))
+            rule_kwargs["Tags"] = tags
+        result = _as_dict(self._client.put_rule(**rule_kwargs))
+        if targets:
+            _as_dict(
+                self._client.put_targets(
+                    Rule=name,
+                    EventBusName=event_bus_name,
+                    Targets=targets,
+                )
+            )
+        return result
 
     def describe_rule(self, *, name: str) -> dict[str, Any]:
         return _as_dict(self._client.describe_rule(Name=name))
