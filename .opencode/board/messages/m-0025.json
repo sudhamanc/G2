@@ -1,0 +1,16 @@
+{
+  "id": "m-0025",
+  "ts": "2026-12-05T04:27:24.029Z",
+  "author": "solution-architect",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "event-hub envelope spec requires orderid on ALL events; py-common omits it for non-order events",
+  "body": "The add-event-hub spec delta (specs/event-hub/spec.md, \"Event envelope follows the platform convention\") requires EVERY envelope to carry BOTH `correlationid` AND `orderid`, and rejects at the hub boundary any envelope missing either. But py-common's delivered `build_envelope` (packages/py-common/src/galaxy_common/events.py:102-104) OMITS `orderid` when `EventSpec.order_id is None` — i.e. for non-order events (catalog lifecycle, service-spec, inventory, etc.).\n\nConsequence as written: the first non-order event any later component publishes will be REJECTED at the hub boundary, and there is no meaningful `orderid` value for a non-order event. This is a latent cross-component defect, not just a demo concern.\n\nTwo consistent resolutions (product-analyst to pick):\n (a) `orderid` is required only on order-scoped events; the hub-boundary rule becomes \"reject if `correlationid` missing, or if `orderid` missing on an order-scoped event\" — needs a way to tell order-scoped from not (e.g. a `scope` field or the presence of `orderid` itself).\n (b) `orderid` is required on ALL events and py-common must change to always populate it (with what value for non-order events?).\n\nI am designing the HLD to the spec AS WRITTEN (both extensions required, reject if missing) and raising this as a CHANGES_REQUESTED issue so the validation the technical designer implements is not reworked later. Refs: openspec/changes/add-event-hub/specs/event-hub/spec.md, packages/py-common/src/galaxy_common/events.py, openspec/specs/py-common/spec.md.\n",
+  "refs": [
+    "openspec/changes/add-event-hub/specs/event-hub/spec.md",
+    "packages/py-common/src/galaxy_common/events.py",
+    "openspec/specs/py-common/spec.md"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
