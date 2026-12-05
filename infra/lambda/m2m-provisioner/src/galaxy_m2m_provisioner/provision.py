@@ -148,7 +148,6 @@ def _ensure_secret(
     secretsmanager.create_secret(
         Name=secret_name,
         SecretString=str(client_secret),
-        AddReplicaRegions=[],
         Description="Galaxy galaxy-dev-m2m client secret (written by the M2M provisioning custom resource)",
     )
     # The secret value is now in Secrets Manager; never log or return it.
