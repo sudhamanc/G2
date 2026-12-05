@@ -1,6 +1,10 @@
 # ADR-0003: Each publishing component gets a dedicated M2M client bound to its source component
 
-- **Status:** Accepted
+- **Status:** Accepted — **amended by ADR-0004** (the *provisioning location*
+  clause below is superseded: the clients are provisioned by a dedicated
+  `Galaxy-dev-ComponentIdentities` stack, not by each component's own stack;
+  the dedicated-client-per-component model, the Cedar binding and the
+  Secrets-Manager-only secret are unchanged)
 - **Date:** 2026-12-05
 - **Deciders:** solution-architect (factory: add-product-catalog)
 - **Change:** add-product-catalog

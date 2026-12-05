@@ -41,6 +41,14 @@ See `proposal.md` for motivation. What shapes the approach:
   ce1a04a/d70a3e2) and await the next `Galaxy-dev-EventHub` deploy. The demo
   story "a registered listener receives the event" depends on that redeploy —
   see Migration Plan.
+- **Deploy blocker m-0076 → ADR-0004 (design-fix):** the hub's
+  `GALAXY_AUTH_AUDIENCE` omitted the catalog's dedicated M2M client, so the
+  publish call failed closed with `401 InvalidAudience` before the Cedar binding
+  ran. The fix is a **stack-topology change**: the component M2M publisher
+  identities move to a dedicated `Galaxy-dev-ComponentIdentities` registry stack
+  (deployed before EventHub), which the hub can reference without the
+  `EventHub ↔ ProductCatalog` cycle. The dedicated-client security model is
+  preserved (no audience relaxation). See ADR-0004, D9 and the deployment view.
 
 ## Goals / Non-Goals
 
@@ -148,11 +156,20 @@ See `proposal.md` for motivation. What shapes the approach:
   delivered `eventOperator` pattern. *Alternative rejected:* a
   `readProductSpecification` Cedar action for any authenticated principal —
   one more VP call per read for a decision that can only ever be "allow".
-- **D9 — Dedicated M2M client for product-catalog publishing (ADR-0003).**
-  The stack provisions a confidential Cognito client, writes its secret
-  straight to Secrets Manager, and adds a Cedar policy pinning it to
+- **D9 — Dedicated M2M client for product-catalog publishing, provisioned by
+  the `ComponentIdentities` registry stack (ADR-0003, as amended by ADR-0004).**
+  A dedicated confidential Cognito client (`galaxy-dev-product-catalog-m2m`)
+  publishes as `urn:galaxy:product-catalog`; its secret is written straight to
+  Secrets Manager and a Cedar policy pins it to
   `context.sourceComponent == "product-catalog"` (D10). The shared
-  `galaxy-dev-m2m` stays bound to `demo`.
+  `galaxy-dev-m2m` stays bound to `demo`. **Amendment (ADR-0004):** the client
+  is provisioned by the new `Galaxy-dev-ComponentIdentities` registry stack
+  (deployed after `Identity`, before `EventHub`), **not** by the catalog's own
+  stack — the hub's `GALAXY_AUTH_AUDIENCE` must list the client id, and the hub
+  cannot depend on a component stack that already depends on it for
+  `hubPublishUrl` (a cycle). The catalog stack consumes its client id from
+  `ComponentIdentities` and keeps its own Cedar binding policy. See the
+  deployment view and ADR-0004.
 - **D10 — No new platform machinery.** Everything platform-side (bus, publish
   boundary, sweeper, idempotency table, DSQL cluster, policy store, Cognito)
   is consumed as-is; the only touches to existing stacks are **additive**
@@ -194,23 +211,37 @@ changes.
    the m-0044/m-0045/m-0046 fixes so registered listeners actually receive
    delivery — required before the demo leg "a registered listener receives the
    event" can be proven.
-1. Deploy the new `Galaxy-dev-ProductCatalog` stack (after EventHub, per the
-   stack dependency order Foundation → Identity → EventHub → components):
-   DSQL migrations via the `Custom::GalaxyMigrations` pattern (idempotent,
-   `schema_migrations` ledger); seed custom resource creates the
-   `catalogManager` role row + Cognito group, the additive Cedar policies
-   (`manageProductSpecification`, the M2M publish binding) and the dedicated
-   M2M client with its secret written straight to Secrets Manager.
-2. Additive config change to the event-hub stack: `GALAXY_OUTBOX_TABLES`
-   gains `product_catalog_outbox` (validated against py-common's
+1. Deploy the new `Galaxy-dev-ComponentIdentities` stack (after Identity,
+   before EventHub — ADR-0004): the publisher-identity registry provisions the
+   dedicated M2M client + secret via the delivered `m2m-provisioner` asset.
+   Get-or-create by client name **adopts** the already-deployed
+   `galaxy-dev-product-catalog-m2m` client (`2mkkg96kbb5eg0o7rdls3mfvk2`) and
+   its secret — no duplicate client, no regeneration, no downtime.
+2. Redeploy `Galaxy-dev-EventHub` (additive — the m-0076 fix):
+   `GALAXY_AUTH_AUDIENCE` gains `componentM2mClientIds` (from ComponentIdentities)
+   so the catalog's dedicated M2M token passes audience validation before the
+   Cedar `publishEvent` binding is evaluated. The sweeper registry already
+   carries `product_catalog_outbox` (validated against py-common's
    `^[a-z_][a-z0-9_]*$` before interpolation, per D9).
-3. Smoke: unauthenticated call → TMF 401; `catalogManager` create → 201 +
+3. Redeploy `Galaxy-dev-ProductCatalog`: it now **consumes** its client id from
+   ComponentIdentities (`GALAXY_M2M_CLIENT_ID` + the `productCatalogPublishBinding`
+   policy interpolation) and **removes** its local M2M provisioner/provider/
+   custom resource (the client + secret survive — the provisioner's Delete is a
+   no-op). The seed still creates the `catalogManager` role row + Cognito group;
+   the `manageProductSpecification` and `productCatalogPublishBinding` Cedar
+   policies stay in this stack; DSQL migrations are unchanged.
+4. Smoke: unauthenticated call → TMF 401; `catalogManager` create → 201 +
    `Location`; non-role caller → 403; draft→retired jump → 409; activate a
    `test` version → exactly one event on the bus, delivered to a registered
-   listener; duplicate `Idempotency-Key` → original result.
-4. **Rollback:** `cdk destroy` the product-catalog stack and revert the
-   sweeper-registry entry. No data migration exists to reverse; the catalog
-   tables are new and nothing else reads them yet.
+   listener (now provable — the audience fix); duplicate `Idempotency-Key` →
+   original result; and the TM-02 real-Cedar proof (the dedicated client
+   accepted as `product-catalog`, 403 as any other source).
+5. **Rollback:** `cdk destroy` the product-catalog and component-identities
+   stacks and revert the EventHub audience + sweeper-registry entries. No data
+   migration exists to reverse; the catalog tables are new and nothing else
+   reads them yet. The dedicated M2M client + secret are retained after destroy
+   (the provisioner's Delete is a no-op) — remove them explicitly per the
+   teardown runbook.
 
 ## Open Questions
 
@@ -245,6 +276,10 @@ graph TD
         PDB[("🗄️ product_specification<br/>product_characteristic<br/>product_service_link<br/>product_spec_usage<br/>product_catalog_outbox — DSQL")]
     end
 
+    subgraph CIStack ["☁️ Galaxy-dev-ComponentIdentities — [new, ADR-0004]"]
+        CI["🪪 ComponentIdentities<br/>M2M publisher-identity registry<br/>(provisions client + secret)"]
+    end
+
     subgraph Existing ["Delivered platform — consumed as-is"]
         COG["🔑 Cognito pool<br/>galaxy-dev-users"]
         VP["🛡️ Verified Permissions<br/>GalaxyIdentity store"]
@@ -269,23 +304,58 @@ graph TD
     HUB -->|PutEvents validated| BUS
     BUS -.->|rule match, per-listener queue| LIS
     HUB -.->|sweeper republishes unpublished rows<br/>GALAXY_OUTBOX_TABLES += product_catalog_outbox| PDB
+    CI -.->|deploys: provisions M2M client + secret<br/>(get-or-create — adopts the existing client)| SEC
+    CI -.->|deploys: component client ids → GALAXY_AUTH_AUDIENCE| HUB
+    CI -.->|deploys: product-catalog client id → GALAXY_M2M_CLIENT_ID| PFN
 
     classDef new fill:#e8f5e9,stroke:#2e7d32,color:#1b3d1e
     classDef existing fill:#eceff1,stroke:#607d8b,color:#263238
     classDef planned fill:#fff8e1,stroke:#f9a825,color:#4e3c00,stroke-dasharray: 5 5
-    class PAPI,PFN,PDB new
+    class PAPI,PFN,PDB,CI new
     class COG,VP,FDB,IDEM,SEC,HUB,BUS existing
     class PO,SC planned
 ```
 
-**Deployment view:** one new CDK stack `Galaxy-dev-ProductCatalog` (Lambda +
-HTTP API via the shared `GalaxyPythonFunction` / `GalaxyHttpApi` constructs,
-migration and seed custom resources), deployed to `us-east-2` with profile
-`aws-toolkit`, tagged `project=galaxy`, `env=dev`,
-`component=product-catalog`, `cdk-nag` clean. No VPC anywhere — DSQL is
-reached with an IAM auth token from the Lambda. Additive touches to existing
-stacks: event-hub sweeper registry entry, Cedar policies, role/group seed, M2M
-client (D9/ADR-0003).
+**Deployment view (amended by ADR-0004).** The catalog ships as **two** stacks
+plus an additive hub change, in this deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog
+```
+
+- **`Galaxy-dev-ComponentIdentities`** (new, ADR-0004) — the publisher-identity
+  **registry**. Deployed after `Identity`, before `EventHub`. For each publishing
+  component (initially just `product-catalog`) it reuses the delivered
+  `infra/lambda/m2m-provisioner` asset (get-or-create by client name) to
+  provision the confidential M2M client and write its secret straight to Secrets
+  Manager, and exposes a `component → client id` map plus the comma-joined id
+  list. It depends only on `Identity` (user pool). **Migration:** provisioning
+  with the same `ClientName`/`SecretName` **adopts** the already-deployed client
+  (`2mkkg96kbb5eg0o7rdls3mfvk2`) and secret — no duplicate, no regeneration;
+  removing the catalog stack's old M2M custom resource does not delete them
+  (the provisioner's Delete is a no-op, TM-06/T-21).
+- **`Galaxy-dev-EventHub`** (additive change) — gains a `componentM2mClientIds`
+  input; `GALAXY_AUTH_AUDIENCE` becomes
+  `webClientClientId,identityM2mClientId,<component ids>`. The Cedar
+  `publishEvent` action and D10 per-client binding logic are unchanged. This is
+  what lets the catalog's dedicated M2M token pass audience validation before
+  the Cedar binding is evaluated (the m-0076 blocker).
+- **`Galaxy-dev-ProductCatalog`** (new) — the catalog API + router Lambda,
+  DSQL-migration + seed custom resources, the `catalogManager` role seed + group,
+  the `manageProductSpecification` and `productCatalogPublishBinding` Cedar
+  policies, and the API function's `GetSecretValue` grant scoped to the
+  product-catalog secret path. It **consumes** its M2M client id from
+  `ComponentIdentities` (for `GALAXY_M2M_CLIENT_ID`) and `hubPublishUrl` from
+  `EventHub`; it **no longer provisions** the M2M client itself (that moved to
+  `ComponentIdentities`).
+
+The dependency graph is acyclic: `ComponentIdentities → Identity`;
+`EventHub → {Identity, ComponentIdentities}`; `ProductCatalog → {Identity,
+ComponentIdentities, EventHub}`. Everything is deployed to `us-east-2` with
+profile `aws-toolkit`, tagged `project=galaxy`, `env=dev`,
+`component=<stack>`, `cdk-nag` clean, via the shared `GalaxyPythonFunction` /
+`GalaxyHttpApi` constructs. No VPC anywhere — DSQL is reached with an IAM auth
+token from the Lambda.
 
 ### Responsibilities and TMF mapping
 
@@ -533,10 +603,11 @@ The security reviewer builds the threat model from this section.
 - **No VPC/NAT:** DSQL via IAM auth token from Lambda; no VPC-bound service.
 - **Free plan:** no MSK, Kinesis, Neptune, MemoryDB, ElastiCache; nothing
   requiring paid-plan activation.
-- **Stack discipline:** one stack per component group (`Galaxy-dev-ProductCatalog`),
+- **Stack discipline:** one stack per component group plus the shared
+  `Galaxy-dev-ComponentIdentities` publisher-identity registry (ADR-0004),
   shared `GalaxyPythonFunction` / `GalaxyHttpApi` constructs, `cdk-nag` clean,
-  tagged `project=galaxy`, `env=dev`, `component=product-catalog`; deploy
-  order Foundation → Identity → EventHub → ProductCatalog.
+  tagged `project=galaxy`, `env=dev`, `component=<stack>`; deploy order
+  Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog.
 - **IAM:** service/execution roles only, least privilege per function (DSQL
   connect, VP `IsAuthorized`, Cognito JWKS fetch, Secrets Manager `GetSecretValue`
   scoped to the product-catalog secret path, hub publish URL egress); no IAM
@@ -944,14 +1015,15 @@ permit(principal,
 ```
 
 ```cedar
-// name/productCatalogPublishBinding (ADR-0003 — pins the dedicated client).
-// <ClientId> is NOT a literal in the source: the client id only exists at
-// deploy time (the provisioner custom resource creates it), so the CDK
-// interpolates the Custom::GalaxyProductCatalogM2MClient's ClientId output
-// token into the CfnPolicy definition text and CloudFormation resolves it at
-// deploy — the delivered event-hub DemoPublishBinding precedent
-// (infra/lib/event-hub-stack.ts, 'name/demoPublishBinding').
-permit(principal == Client::<ClientId token from Custom::GalaxyProductCatalogM2MClient>,
+// name/productCatalogPublishBinding (ADR-0003, amended by ADR-0004 — pins the
+// dedicated client). <ClientId> is NOT a literal in the source: the client id
+// only exists at deploy time (the ComponentIdentities registry provisions it,
+// §6a), so the CDK interpolates the consumed m2mClientId (ComponentIdentities'
+// ClientId output token, §6c) into the CfnPolicy definition text and
+// CloudFormation resolves it at deploy — the delivered event-hub
+// DemoPublishBinding precedent (infra/lib/event-hub-stack.ts,
+// 'name/demoPublishBinding').
+permit(principal == Client::<ClientId token consumed from ComponentIdentities>,
        action == GalaxyIdentity::Action::"publishEvent",
        resource)
   when { context.sourceComponent == "product-catalog" };
@@ -1018,27 +1090,78 @@ each name regex-validated by the sweeper before interpolation (D9/T-7). No
 sweeper code change; the hub-owned `event_sweep_state` quarantine bookkeeping
 applies to the new table unchanged.
 
-### 6. CDK stack and deployment wiring
+### 6. CDK stack and deployment wiring (amended by ADR-0004)
 
-One new stack `Galaxy-dev-ProductCatalog` (`infra/lib/product-catalog-stack.ts`),
-deployed to `us-east-2` with profile `aws-toolkit`, tagged `project=galaxy`,
-`env=dev`, `component=product-catalog`, `cdk-nag` clean. Deploy order:
-Foundation → Identity → EventHub → **ProductCatalog** (stack dependency).
-Props come from the existing stacks' outputs: `dsqlClusterEndpoint`,
-`dsqlClusterArn`, `idempotencyTableName`, `policyStoreId`, `policyStoreArn`,
-`userPoolId`, `userPoolArn`, `webClientClientId`, `hubPublishUrl` (EventHub
-output), `authTokenEndpoint` (Identity output).
+The catalog ships as **two new stacks** plus an additive hub change, because the
+hub's `GALAXY_AUTH_AUDIENCE` must list each publisher's dedicated M2M client id
+and the hub cannot depend on a component stack that already depends on it
+(a cycle — m-0076). Deploy order (stack dependency):
+
+**Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog**
+
+The dependency graph is acyclic: `ComponentIdentities → Identity`;
+`EventHub → {Identity, ComponentIdentities}`; `ProductCatalog → {Identity,
+ComponentIdentities, EventHub}`. All stacks deploy to `us-east-2` with profile
+`aws-toolkit`, tagged `project=galaxy`, `env=dev`, `component=<stack>`,
+`cdk-nag` clean.
+
+#### 6a. `Galaxy-dev-ComponentIdentities` (new — publisher-identity registry)
+
+`infra/lib/component-identities-stack.ts`. Depends **only** on Identity
+(`userPoolId`, `userPoolArn`). It is a registry of publishing components —
+initially one entry `{ component: 'product-catalog', clientName:
+'galaxy-dev-product-catalog-m2m', secretName:
+'galaxy/dev/product-catalog/m2m-client-secret' }` — and for each entry it
+provisions the dedicated M2M publisher identity. Future publishers
+(product-ordering, service-ordering, orchestration, …) each add one registry
+entry; no cycle, no split of their stacks, no touching Identity.
 
 | Construct | Notes |
 |---|---|
-| `ProductCatalogApiFunction` | `GalaxyPythonFunction` (entry `services/product-catalog`, handler `product_catalog.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12: the deployed cluster has only the `admin` database role — every delivered function connects as `admin`), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + dedicated M2M client ids), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
+| M2M provisioner + `Custom::GalaxyComponentM2MClient` | reuse the delivered `infra/lambda/m2m-provisioner` asset with properties `{UserPoolId, ClientName, SecretName}`: confidential client, secret written **straight to Secrets Manager** (never CFN state/outputs/logs), only the client id returned. **Get-or-create by client name** — it **adopts** the already-deployed `galaxy-dev-product-catalog-m2m` client (`2mkkg96kbb5eg0o7rdls3mfvk2`) and its existing secret: no duplicate client, no secret regeneration, no downtime. Delete is a no-op (TM-06/T-21) — the teardown runbook removes client + secret explicitly |
+| Outputs | `PublisherClientIds` (a `component → client id` map) and `ComponentM2mClientIdList` (comma-joined ids, consumed by EventHub for the audience) |
+
+**IAM (provisioner function only):** `cognito-idp` client-management actions +
+`secretsmanager:CreateSecret/PutSecretValue/DescribeSecret` scoped to the
+registry's secret paths (the identity stack's provisioner grants). No VP, no
+DSQL, no DynamoDB. No IAM users, no roles for team members, no VPC.
+
+#### 6b. `Galaxy-dev-EventHub` (additive change — two inputs)
+
+1. **Sweeper registry (§5):** `GALAXY_OUTBOX_TABLES` gains
+   `product_catalog_outbox`.
+2. **Audience (the m-0076 fix):** a new `componentM2mClientIds` input (from
+   ComponentIdentities) is folded into the hub API function's
+   `GALAXY_AUTH_AUDIENCE` = `webClientClientId,identityM2mClientId,<component
+   ids>`, so the catalog's dedicated M2M token passes `tmf_handler` audience
+   validation **before** the Cedar `publishEvent` binding is evaluated. The
+   Cedar `publishEvent` action and the D10 per-client binding logic are
+   unchanged; nothing else in EventHub changes.
+
+#### 6c. `Galaxy-dev-ProductCatalog` (new)
+
+`infra/lib/product-catalog-stack.ts`. Props come from the existing stacks'
+outputs: `dsqlClusterEndpoint`, `dsqlClusterArn`, `idempotencyTableName`,
+`policyStoreId`, `policyStoreArn`, `userPoolId`, `userPoolArn`,
+`webClientClientId`, `hubPublishUrl` (EventHub output), `authTokenEndpoint`
+(Identity output), **`m2mClientId` (ComponentIdentities output — the
+product-catalog publisher client id, consumed not provisioned)**.
+
+| Construct | Notes |
+|---|---|
+| `ProductCatalogApiFunction` | `GalaxyPythonFunction` (entry `services/product-catalog`, handler `product_catalog.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12: the deployed cluster has only the `admin` database role — every delivered function connects as `admin`), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + the consumed dedicated M2M client id), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, **`GALAXY_M2M_CLIENT_ID` (the consumed ComponentIdentities client id)**, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
 | `ProductCatalogApi` | `GalaxyHttpApi` (`galaxy-dev-product-catalog`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/productCatalogManagement/v5/<proxy+>` → the function, default stage throttle (rate 100 / burst 50, TM-04) |
 | `MigrationFunction` + `Custom::GalaxyProductCatalogMigrations` | byte-identical bundled copies of `services/product-catalog/migrations/` + `outbox/` (parity unit test, the event-hub pattern); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
 | `SeedFunction` + `Custom::GalaxyProductCatalogSeed` | get-or-create the `catalogManager` `identity_role` row (`is_system=true`); depends on the migrations resource (the ledger + tables exist before any row is inserted) |
 | `CatalogManagerGroup` | `cognito.UserPoolGroup` against the **imported** user pool (additive; the identity stack's groups untouched) |
-| M2M provisioner + `Custom::GalaxyProductCatalogM2MClient` | reuse the delivered `infra/lambda/m2m-provisioner` asset with properties `{UserPoolId, ClientName: 'galaxy-dev-product-catalog-m2m', SecretName: 'galaxy/dev/product-catalog/m2m-client-secret'}` (ADR-0003): confidential client, secret written **straight to Secrets Manager** (never CFN state/outputs/logs), only the client id returned. Delete is a no-op — the runbook removes client + secret explicitly on teardown (TM-06/T-21 pattern) |
-| `CfnPolicy` ×2 | `name/catalogManagerManageProductSpecification` and `name/productCatalogPublishBinding` (§4) in the existing policy store. **These are CDK `CfnPolicy` constructs — not seed-custom-resource work** (TM-02 resolution: this matches the delivered `DemoPublishBinding`/`EventOperatorHubAccess` precedent; the Migration Plan step 1 wording "the seed custom resource creates … the additive Cedar policies" is superseded by this section — the seed resource carries only the `catalogManager` role row, and the group is the declarative `CatalogManagerGroup`). The publish binding interpolates the provisioner's `ClientId` output token; CFN resolves it at deploy |
-| Outputs | `ApiEndpoint`, `M2MClientId` |
+| `CfnPolicy` ×2 | `name/catalogManagerManageProductSpecification` and `name/productCatalogPublishBinding` (§4) in the existing policy store. **These are CDK `CfnPolicy` constructs — not seed-custom-resource work** (TM-02 resolution; the seed resource carries only the `catalogManager` role row, and the group is the declarative `CatalogManagerGroup`). The publish binding interpolates the **consumed** `m2mClientId` (from ComponentIdentities), not a local custom resource; CFN resolves it at deploy |
+| Outputs | `ApiEndpoint` |
+
+**Removed from this stack (moved to ComponentIdentities, §6a):** the M2M
+provisioner function, its `cr.Provider`, and `Custom::GalaxyProductCatalogM2MClient`.
+Removing the custom resource does **not** delete the client or secret (the
+provisioner's Delete is a no-op); they survive and are adopted by
+ComponentIdentities.
 
 **IAM grants — least privilege per function:**
 
@@ -1053,22 +1176,18 @@ output), `authTokenEndpoint` (Identity output).
   reads pass; the grant list is copied verbatim from the identity stack).
 - *Migration/seed functions:* `dsql:DbConnect` + `DbConnectAdmin` (cluster
   ARN) only — no VP, no Secrets Manager, no DynamoDB.
-- *M2M provisioner:* `cognito-idp` client-management actions +
-  `secretsmanager:CreateSecret/PutSecretValue/DescribeSecret` scoped to the
-  product-catalog secret path (the identity stack's provisioner grants).
+- The M2M-provisioner grant now lives in ComponentIdentities (§6a), not here.
 - No IAM users, no roles for team members, no VPC anywhere.
-
-**Event-hub stack change (additive):** `GALAXY_OUTBOX_TABLES` gains
-`product_catalog_outbox` (§5). Nothing else in EventHub changes.
 
 **Smoke (deploy verification, per the Migration Plan):** unauthenticated call
 → TMF 401; `catalogManager` create → 201 + `Location`; non-role caller → 403;
 draft→retired jump → 409; activate a `test` version → exactly one event on
-the bus (listener leg after the EventHub redeploy — Migration Plan step 0);
-duplicate `Idempotency-Key` → original result. The m-0015 lesson applies: at
-least one **real-AWS** command check (create with `Idempotency-Key` through
-the deployed stack) before the change is "done" — moto-based contract tests
-cannot catch IAM gaps.
+the bus, **delivered to a registered listener** (provable now that the hub
+audience includes the dedicated client — ADR-0004; listener leg after the
+EventHub redeploy — Migration Plan step 0); duplicate `Idempotency-Key` →
+original result. The m-0015 lesson applies: at least one **real-AWS** command
+check (create with `Idempotency-Key` through the deployed stack) before the
+change is "done" — moto-based contract tests cannot catch IAM gaps.
 
 ### 7. Test design hooks
 
@@ -1155,7 +1274,7 @@ internal and non-sensitive).
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | this stack (Identity outputs) | JWT verification; audience = PKCE + dedicated M2M client ids |
 | `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table |
 | `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint |
-| `GALAXY_M2M_CLIENT_ID` | this stack (provisioner output) | the dedicated publisher client |
+| `GALAXY_M2M_CLIENT_ID` | this stack (ComponentIdentities output — consumed, not provisioned; ADR-0004) | the dedicated publisher client |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | this stack (Identity output) | client-credentials token exchange |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
 
