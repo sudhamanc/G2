@@ -59,7 +59,13 @@ schemathesis = pytest.importorskip(
 
 from hypothesis import settings as _hypothesis_settings  # noqa: E402
 
-from event_hub_wsgi import app, events_client, reset_harness  # noqa: E402
+from event_hub_wsgi import (  # noqa: E402
+    FakePolicyClient,
+    app,
+    events_client,
+    reset_harness,
+    sqs_client,
+)
 from schemathesis.pytest import parametrize  # noqa: E402
 from schemathesis.specs.openapi.checks import (  # noqa: E402
     ignored_auth,
@@ -520,3 +526,68 @@ def test_publish_order_scoped_event_without_orderid_is_rejected() -> None:
     assert body["reason"] == "InvalidEnvelope"
     assert "orderid" in body["message"]
     assert events_client().put_events_calls == []
+
+
+def test_register_without_hub_permission_is_403_and_registers_nothing() -> None:
+    """Spec: *Caller without hub permission is forbidden* — a caller with a
+    valid token but no policy granting hub operations gets a TMF-shaped 403
+    and no listener is registered (the deny path the always-ALLOW harness
+    cannot reach; the real Cedar store enforces the same decision)."""
+    from event_hub import deps
+
+    deps.set_vp_client(FakePolicyClient(decision="IMPLICIT_DENY"))
+    status, body, _ = _call(
+        "POST",
+        f"{BASE}/hub",
+        body={"callback": "sqs:deny-consumer", "query": ""},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert status == 403
+    assert body["code"]
+    assert body["reason"]
+    # The same caller cannot list either (no hub permissions at all)...
+    list_status, _, _ = _call("GET", f"{BASE}/hub")
+    assert list_status == 403
+    # ...and with permissions restored, no listener was registered.
+    from event_hub import deps as _deps
+
+    _deps.set_vp_client(FakePolicyClient())
+    _, listed, _ = _call("GET", f"{BASE}/hub")
+    assert listed == []
+
+
+def test_redrive_without_permission_is_403_and_message_stays() -> None:
+    """Spec: *Unauthorized redrive is forbidden* — a caller without a policy
+    granting redrive operations gets a TMF-shaped 403 and the message
+    remains in the dead-letter."""
+    from event_hub import deps
+
+    # An active registration with a message sitting in its dead-letter.
+    status, registered, _ = _call(
+        "POST",
+        f"{BASE}/hub",
+        body={"callback": "sqs:deny-consumer", "query": ""},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert status == 201
+    dlq_name = "galaxy-eventhub-deny-consumer-dlq"
+    message = sqs_client().message("msg-deny-1", {"detail": {"data": {"eventId": "ev-1"}}})
+    sqs_client().seed_messages(dlq_name, [message])
+
+    # The caller now holds no policy granting redrive.
+    deps.set_vp_client(FakePolicyClient(decision="IMPLICIT_DENY"))
+    status, body, _ = _call(
+        "POST",
+        f"{BASE}/deadLetter/msg-deny-1/redrive",
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert status == 403
+    assert body["code"]
+    assert body["reason"]
+
+    # The message remains in the dead-letter (nothing was sent or deleted).
+    received = sqs_client().receive_message(
+        queue_url=f"https://sqs.us-east-2.amazonaws.com/123456789012/{dlq_name}"
+    )
+    assert [m["MessageId"] for m in received.get("Messages", [])] == ["msg-deny-1"]
+    assert sqs_client().sent == []

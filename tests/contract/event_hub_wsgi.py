@@ -92,6 +92,10 @@ def _load_service_fakes() -> Any:
 
 _fakes = _load_service_fakes()
 
+#: The service suite's scriptable policy fake (ALLOW by default; the
+#: contract module swaps in a deny client to prove the 403 fail-closed path).
+FakePolicyClient = _fakes.FakePolicyClient
+
 from fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
 from galaxy_common import auth as auth_module  # noqa: E402
 from galaxy_common.auth import Caller  # noqa: E402
