@@ -9,6 +9,7 @@ DSQL (``fakedb.FakeDSQL``). No AWS anywhere.
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -150,12 +151,18 @@ class FakeEventBridge:
 
 
 class FakeSqs:
-    """In-memory SQS: queues with attributes + tags, deletion recording."""
+    """In-memory SQS: queues with attributes + tags, messages, deletion and
+    send recording."""
 
     def __init__(self, timeline: list[str] | None = None) -> None:
         self.queues: dict[str, dict[str, Any]] = {}
         self.deleted: list[str] = []
         self.delete_error: Exception | None = None
+        #: queue name → received-but-not-deleted messages (DLQ simulation).
+        self.messages: dict[str, list[dict[str, Any]]] = {}
+        #: every SendMessage (the redrive path records here).
+        self.sent: list[dict[str, Any]] = []
+        self.send_error: Exception | None = None
         self._timeline = timeline
 
     def _mark(self, event: str) -> None:
@@ -182,6 +189,31 @@ class FakeSqs:
             "url": self._url(queue_name),
             "attributes": dict(attributes or {}),
             "tags": dict(tags or {}),
+        }
+
+    def seed_messages(self, queue_name: str, messages: list[dict[str, Any]]) -> None:
+        """Seed messages sitting in a queue (the DLQ view)."""
+        self.messages.setdefault(queue_name, []).extend(messages)
+
+    def message(
+        self,
+        message_id: str,
+        body: dict[str, Any] | str,
+        *,
+        receipt_handle: str | None = None,
+        message_attributes: dict[str, Any] | None = None,
+        receive_count: str = "5",
+    ) -> dict[str, Any]:
+        """Build one SQS message record (the receive_message shape)."""
+        return {
+            "MessageId": message_id,
+            "ReceiptHandle": receipt_handle or f"rh-{message_id}",
+            "Body": body if isinstance(body, str) else json.dumps(body),
+            "MessageAttributes": message_attributes or {},
+            "Attributes": {
+                "ApproximateReceiveCount": receive_count,
+                "ApproximateFirstReceiveTimestamp": "1764842460000",
+            },
         }
 
     def create_queue(
@@ -252,7 +284,11 @@ class FakeSqs:
         wait_time_seconds: int = 1,
         visibility_timeout: int = 30,
     ) -> dict[str, Any]:
-        return {}
+        # Receive-without-delete: the batch is returned, not removed (the
+        # redrive path deletes explicitly by receipt handle).
+        name = self._name(queue_url)
+        batch = self.messages.get(name, [])[:max_number_of_messages]
+        return {"Messages": batch} if batch else {}
 
     def send_message(
         self,
@@ -261,9 +297,25 @@ class FakeSqs:
         message_body: str,
         message_attributes: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        if self.send_error is not None:
+            raise self.send_error
+        self._mark(f"send_message:{self._name(queue_url)}")
+        self.sent.append(
+            {
+                "queue_url": queue_url,
+                "body": message_body,
+                "attributes": message_attributes,
+            }
+        )
         return {"MessageId": "new-message-id"}
 
     def delete_message(self, *, queue_url: str, receipt_handle: str) -> dict[str, Any]:
+        name = self._name(queue_url)
+        self.messages[name] = [
+            m
+            for m in self.messages.get(name, [])
+            if m.get("ReceiptHandle") != receipt_handle
+        ]
         return {}
 
 

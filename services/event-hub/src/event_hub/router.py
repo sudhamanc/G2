@@ -28,7 +28,7 @@ from typing import Any
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from event_hub import publish, subscriptions
+from event_hub import dead_letters, publish, subscriptions
 
 __all__ = ["handler"]
 
@@ -36,10 +36,10 @@ __all__ = ["handler"]
 _Handler = Callable[[dict[str, Any], Any], dict[str, Any]]
 
 #: Resource family → its per-resource handler. The router dispatches on the
-#: first path segment equal to a key here. ``deadLetter`` is wired by the
-#: second build dispatch (task 4.1, with ``dead_letters.handler``).
+#: first path segment equal to a key here.
 _DISPATCH: dict[str, _Handler] = {
     "hub": subscriptions.handler,
+    "deadLetter": dead_letters.handler,
     "publish": publish.handler,
 }
 

@@ -16,6 +16,7 @@ translate to the camelCase wire shape (the same pattern as
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 from galaxy_common.db import ConnectionProvider
@@ -27,15 +28,20 @@ __all__ = [
     "EventBusClient",
     "SqsClient",
     "get_account_id",
+    "get_ddb",
     "get_events",
     "get_provider",
-    "get_sqs",
+    "get_secrets",
+    "get_token_provider",
     "get_vp_client",
     "reset",
     "set_account_id",
+    "set_ddb",
     "set_events",
     "set_provider",
+    "set_secrets",
     "set_sqs",
+    "set_token_provider",
     "set_vp_client",
 ]
 
@@ -257,6 +263,9 @@ _sqs_client: SqsClient | None = None
 _account_id: str | None = None
 _boto_events: Any | None = None
 _boto_sqs: Any | None = None
+_secrets_client: Any | None = None
+_ddb_client: Any | None = None
+_token_provider: Callable[[], str] | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -332,10 +341,61 @@ def set_account_id(account_id: str | None) -> None:
     _account_id = account_id
 
 
+def get_secrets() -> Any:
+    """The Secrets Manager client (lazy boto3 in production; demo publisher)."""
+    global _secrets_client
+    if _secrets_client is None:
+        import boto3
+
+        _secrets_client = boto3.client(
+            "secretsmanager", region_name=config.aws_region()
+        )
+    return _secrets_client
+
+
+def set_secrets(client: Any | None) -> None:
+    global _secrets_client
+    _secrets_client = client
+
+
+def get_ddb() -> Any:
+    """The DynamoDB client (lazy boto3 in production; demo consumer)."""
+    global _ddb_client
+    if _ddb_client is None:
+        import boto3
+
+        _ddb_client = boto3.client("dynamodb", region_name=config.aws_region())
+    return _ddb_client
+
+
+def set_ddb(client: Any | None) -> None:
+    global _ddb_client
+    _ddb_client = client
+
+
+def get_token_provider() -> Callable[[], str]:
+    """The M2M bearer-token provider (the demo publisher's HubPublisher).
+
+    Defaults to the Secrets-Manager-backed client-credentials fetch in
+    :mod:`event_hub.demo.m2m`; tests inject a fake.
+    """
+    if _token_provider is not None:
+        return _token_provider
+    from event_hub.demo import m2m
+
+    return m2m.m2m_token_provider()
+
+
+def set_token_provider(provider: Callable[[], str] | None) -> None:
+    global _token_provider
+    _token_provider = provider
+
+
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _events_client, _sqs_client
     global _account_id, _boto_events, _boto_sqs
+    global _secrets_client, _ddb_client, _token_provider
     _provider = None
     _vp_client = None
     _events_client = None
@@ -343,3 +403,6 @@ def reset() -> None:
     _account_id = None
     _boto_events = None
     _boto_sqs = None
+    _secrets_client = None
+    _ddb_client = None
+    _token_provider = None
