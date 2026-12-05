@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 
 import pytest
-
 from galaxy_common.secrets import (
     REDACTED,
     SECRET_VALUE_PATTERNS,
@@ -180,3 +179,53 @@ def test_redaction_filter_never_raises() -> None:
     record = logging.LogRecord("x", logging.INFO, "p", 1, "msg", None, None)
     record.custom_field = "value"
     assert filt.filter(record) is True
+
+
+# --------------------------------------------------------------------------
+# m-0030/m-0031: the additive skip set for controlled catalog identifiers
+# --------------------------------------------------------------------------
+
+
+def test_skip_bare_token_for_controlled_identifiers() -> None:
+    """A controlled identifier value (e.g. a 40-char TMF event name) is
+    exempt from the bare-40-char token pattern ONLY."""
+    event_name = "ProductSpecificationLifecycleChangeEvent"
+    assert len(event_name) == 40
+    # Without the skip set the bare pattern rejects it (default unchanged).
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"type": event_name})
+    # With the skip set the exact value passes.
+    assert_no_secrets({"type": event_name}, skip_bare_token_for=frozenset({event_name}))
+    # A DIFFERENT 40-char run is still rejected (the skip is exact-match).
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets(
+            {"other": "a" * 40}, skip_bare_token_for=frozenset({event_name})
+        )
+
+
+def test_skip_set_does_not_weaken_other_patterns() -> None:
+    """Every other secret pattern still applies with a skip set present."""
+    skip = frozenset({"ProductSpecificationLifecycleChangeEvent"})
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"key": ACCESS_KEY_ID}, skip_bare_token_for=skip)
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"key": BEARER_VALUE}, skip_bare_token_for=skip)
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"key": SECRET_ACCESS_KEY}, skip_bare_token_for=skip)
+    # A secret embedded alongside a skipped identifier is still rejected.
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets(
+            {
+                "type": "ProductSpecificationLifecycleChangeEvent",
+                "secret": "password=SuperSecret123!",
+            },
+            skip_bare_token_for=skip,
+        )
+
+
+def test_default_behaviour_unchanged() -> None:
+    """The additive parameter defaults to empty: existing callers are
+    unaffected (a bare 40-char token is still rejected)."""
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"value": "a" * 40})
+    assert_no_secrets({"value": "short"})

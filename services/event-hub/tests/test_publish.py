@@ -56,26 +56,27 @@ def _envelope(**overrides: Any) -> dict[str, Any]:
 
 
 def _non_order_envelope() -> dict[str, Any]:
-    """A non-order example: correlationid present, no orderid.
+    """The contract's non-order example: correlationid present, no orderid.
 
-    NB: the event name is deliberately NOT 40 characters — the platform's
-    fail-closed bare-token secret pattern (py-common ``secrets.py``) matches
-    any standalone 40-char base64-alphabet run, and a 40-character TMF event
-    name would false-positive (board red-flag, see factory board).
+    The event name ``ProductSpecificationLifecycleChangeEvent`` is exactly 40
+    characters — the board ruling m-0030/m-0031 exempts controlled catalog
+    identifiers (type/source/subject/eventType) from the bare-40-char token
+    pattern only, so this legitimate name passes while a real 40-char secret
+    in the payload is still rejected (see the regression tests below).
     """
     event_id = "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
     return {
         "specversion": "1.0",
         "id": event_id,
         "source": "urn:galaxy:product-catalog",
-        "type": "galaxy.product-catalog.ProductSpecificationPublishedEvent",
+        "type": "galaxy.product-catalog.ProductSpecificationLifecycleChangeEvent",
         "subject": "ps-42",
         "datacontenttype": "application/json",
         "correlationid": "corr-xyz-789",
         "data": {
             "eventId": event_id,
             "eventTime": "2026-12-04T10:05:00Z",
-            "eventType": "ProductSpecificationPublishedEvent",
+            "eventType": "ProductSpecificationLifecycleChangeEvent",
             "correlationId": "corr-xyz-789",
             "event": {
                 "productSpecification": {"id": "ps-42", "lifecycleStatus": "active"}
@@ -286,6 +287,21 @@ def test_secret_in_extension_is_rejected() -> None:
     secret = "token=abcdefghij123456"
     envelope = _envelope(correlationid=secret)
     envelope["data"]["correlationId"] = secret
+    error = _invalid_envelope(envelope)
+    assert error.message == "secret-shaped value detected in event envelope"
+    assert secret not in (error.message or "")
+
+
+def test_40char_event_name_passes_but_40char_secret_in_data_is_rejected() -> None:
+    # Board ruling m-0030/m-0031 regression: the contract's own non-order
+    # example (a 40-char TMF event name) is a controlled identifier and
+    # passes; a real 40-char base64 secret embedded in the payload is still
+    # rejected — the skip applies to the identifier values ONLY.
+    validate_envelope(_non_order_envelope())  # 40-char event name accepted
+    secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40-char base64 secret
+    assert len(secret) == 40
+    envelope = _envelope()
+    envelope["data"]["event"] = {"credentials": {"secretAccessKey": secret}}
     error = _invalid_envelope(envelope)
     assert error.message == "secret-shaped value detected in event envelope"
     assert secret not in (error.message or "")

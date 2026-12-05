@@ -56,6 +56,7 @@ from galaxy_common import (
     TmfResponse,
     tmf_handler,
 )
+from galaxy_common.events import envelope_identifier_values
 from galaxy_common.policy import authorize
 from galaxy_common.secrets import SecretLeakError, assert_no_secrets
 
@@ -194,9 +195,16 @@ def validate_envelope(envelope: dict[str, Any], *, raw_body: str | None = None) 
 
     # Rule 6 — boundary secrets guard (TM-03). The delivered SecretLeakError
     # message never echoes the offending value; the rejection below is the
-    # fixed message from the design (no value, no payload detail).
+    # fixed message from the design (no value, no payload detail). The
+    # controlled catalog identifiers (type/source/subject/eventType) are
+    # exempt from the bare-40-char token pattern only (board ruling
+    # m-0030/m-0031); every other pattern still applies.
     try:
-        assert_no_secrets(envelope, context="event envelope")
+        assert_no_secrets(
+            envelope,
+            context="event envelope",
+            skip_bare_token_for=envelope_identifier_values(envelope),
+        )
     except SecretLeakError:
         # Fixed message from the design — never the offending value.
         _reject("secret-shaped value detected in event envelope")

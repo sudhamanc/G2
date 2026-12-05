@@ -45,10 +45,14 @@ from galaxy_common.db import (
 from galaxy_common.events import (
     OUTBOX_DDL,
     EventSpec,
+    HttpTransport,
+    HubPublisher,
+    HubPublishError,
     OutboxRow,
     OutboxWriter,
     Publisher,
     build_envelope,
+    envelope_identifier_values,
     tmf_event_payload,
 )
 from galaxy_common.handler import TmfRequest, TmfResponse, tmf_handler
@@ -87,6 +91,9 @@ __all__ = [
     "DsqlConnectionProvider",
     "EventSpec",
     "Executor",
+    "HttpTransport",
+    "HubPublishError",
+    "HubPublisher",
     "IdempotencyGateway",
     "IdempotencySpec",
     "IsAuthorizedResult",
@@ -109,6 +116,7 @@ __all__ = [
     "build_effective_key",
     "build_envelope",
     "current_caller",
+    "envelope_identifier_values",
     "get_correlation",
     "invoke_async",
     "is_retryable",

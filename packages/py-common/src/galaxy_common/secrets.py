@@ -173,20 +173,36 @@ def _iter_strings(value: Any) -> Any:
             yield from _iter_strings(item)
 
 
-def assert_no_secrets(payload: dict[str, Any], *, context: str = "payload") -> None:
+def assert_no_secrets(
+    payload: dict[str, Any],
+    *,
+    context: str = "payload",
+    skip_bare_token_for: frozenset[str] | set[str] | None = None,
+) -> None:
     """Raise :class:`SecretLeakError` if any string in the payload looks secret.
 
     Called by ``OutboxWriter.write`` **before** any row is written and by the
     idempotency store **before** the response body is persisted — a payload
     that looks like it carries a secret is never published, never stored
     (fail-closed; threat model T-6). ``context`` names the surface in the error.
+
+    ``skip_bare_token_for`` (board ruling m-0030/m-0031) lists **controlled
+    catalog identifier values** — exact strings whose bare-token shape is a
+    known false positive (e.g. a 40-character TMF event name such as
+    ``ProductSpecificationLifecycleChangeEvent``). The bare-40-char token
+    pattern is skipped **only** for those exact values; **every other
+    pattern** (prefixed AWS key ids, Bearer tokens, ``key=value`` secret
+    shapes) still applies everywhere, and the default (empty skip set) keeps
+    the behaviour for all other callers unchanged.
     """
+    skip = skip_bare_token_for or frozenset()
     for text in _iter_strings(payload):
         # A URL or absolute path (response hrefs) is a base64-alphabet run that
         # the bare-40-char secret pattern cannot tell from a real secret
         # (test-1); skip that one pattern for those strings. All other patterns
-        # still apply.
-        skip_bare_token = _is_url_or_path(text)
+        # still apply. Controlled identifiers (skip set) are skipped the same
+        # way — only for the bare-token pattern.
+        skip_bare_token = _is_url_or_path(text) or text in skip
         for pattern in SECRET_VALUE_PATTERNS:
             if skip_bare_token and pattern is _BARE_SECRET_TOKEN_RE:
                 continue

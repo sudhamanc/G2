@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 from fakes import FakeExecutor
-
 from galaxy_common.events import (
     OUTBOX_DDL,
     EventSpec,
@@ -207,3 +206,65 @@ class _FixedProvider:
 
     def connect(self) -> FakeExecutor:
         return self.conn
+
+
+# --------------------------------------------------------------------------
+# m-0030/m-0031 regression: controlled 40-char identifiers vs real secrets
+# --------------------------------------------------------------------------
+
+
+def test_40char_event_name_records_successfully() -> None:
+    """Board ruling m-0030/m-0031: a 40-character TMF event name (a controlled
+    catalog identifier) records successfully — the bare-40-char token pattern
+    must not reject the platform's own contract example."""
+    event_name = "ProductSpecificationLifecycleChangeEvent"
+    assert len(event_name) == 40
+    conn = FakeExecutor()
+    writer = OutboxWriter()
+    spec = _spec(
+        component="product-catalog",
+        event_type=event_name,
+        subject="ps-42",
+        event={"productSpecification": {"id": "ps-42", "lifecycleStatus": "active"}},
+        order_id=None,
+    )
+    row = writer.write(conn, spec, correlation_id=CORRELATION_ID)
+    assert row.id  # the row was written (no SecretLeakError)
+    assert any(sql.startswith("INSERT INTO outbox") for sql, _ in conn.executed)
+
+
+def test_40char_secret_in_payload_still_rejected_with_identifier_skip() -> None:
+    """The identifier skip applies to the controlled values ONLY: a real
+    40-char base64 secret embedded in the event body is still rejected."""
+    conn = FakeExecutor()
+    writer = OutboxWriter()
+    spec = _spec(
+        component="product-catalog",
+        event_type="ProductSpecificationLifecycleChangeEvent",  # 40 chars, allowed
+        subject="ps-42",
+        event={"credentials": {"secretAccessKey": SECRET_ACCESS_KEY_40}},
+        order_id=None,
+    )
+    with pytest.raises(SecretLeakError):
+        writer.write(conn, spec, correlation_id=CORRELATION_ID)
+    assert not any(sql.startswith("INSERT INTO outbox") for sql, _ in conn.executed)
+
+
+def test_40char_secret_in_extension_still_rejected_with_identifier_skip() -> None:
+    """A secret-shaped value in an extension is rejected even when the
+    envelope's controlled identifiers are skipped (all other patterns apply)."""
+    conn = FakeExecutor()
+    writer = OutboxWriter()
+    spec = _spec(
+        component="product-catalog",
+        event_type="ProductSpecificationLifecycleChangeEvent",
+        subject="ps-42",
+        event={"productSpecification": {"id": "ps-42"}},
+        order_id=ACCESS_KEY_ID_20,  # AKIA… — the prefixed pattern still fires
+    )
+    with pytest.raises(SecretLeakError):
+        writer.write(conn, spec, correlation_id=CORRELATION_ID)
+
+
+SECRET_ACCESS_KEY_40 = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+ACCESS_KEY_ID_20 = "AKIAIOSFODNN7EXAMPLE"
