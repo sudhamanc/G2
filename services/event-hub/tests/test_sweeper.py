@@ -1,0 +1,279 @@
+"""Unit tests for the outbox sweeper (task 3.6).
+
+Covers the task verify clauses: unpublished-row recovery, quarantine after 5
+attempts, exclusion of quarantined rows from the next sweep (starvation
+closed), state cleared on success, and invalid table names rejected.
+"""
+
+from __future__ import annotations
+
+import json
+from types import TracebackType
+from typing import Any
+
+import pytest
+from conftest import FakeEventBridge
+from event_hub import deps, sweeper
+from galaxy_common.testing import FakeResult
+
+ROW_ID = "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+
+
+def _envelope() -> dict[str, Any]:
+    return {
+        "specversion": "1.0",
+        "id": ROW_ID,
+        "source": "urn:galaxy:demo",
+        "type": "galaxy.demo.DemoOrderStateChangeEvent",
+        "subject": "demo-1",
+        "datacontenttype": "application/json",
+        "correlationid": "corr-abc-123",
+        "orderid": "demo-1",
+        "data": {
+            "eventId": ROW_ID,
+            "eventTime": "2026-12-04T10:00:00Z",
+            "eventType": "DemoOrderStateChangeEvent",
+            "correlationId": "corr-abc-123",
+            "event": {"demo": {"id": "demo-1"}},
+        },
+    }
+
+
+class FakeSweeperConn:
+    """In-memory connection for the sweeper's fixed SQL vocabulary."""
+
+    def __init__(
+        self,
+        *,
+        eligible_rows: list[tuple[Any, Any]] | None = None,
+        state: dict[tuple[str, str], int] | None = None,
+    ) -> None:
+        self.executed: list[tuple[str, tuple[Any, ...] | None]] = []
+        self.eligible_rows = eligible_rows or []
+        self.state: dict[tuple[str, str], int] = dict(state or {})
+        self.quarantined: set[tuple[str, str]] = set()
+        self.published: list[Any] = []
+        self.deleted_state: list[tuple[str, str]] = []
+
+    def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+        self.executed.append((sql, params))
+        params = tuple(params or ())
+        if "SELECT id, payload FROM" in sql:
+            return FakeResult(list(self.eligible_rows))
+        if "published_at = now()" in sql:
+            self.published.append(params[0])
+            return FakeResult([])
+        if "SELECT attempts FROM event_sweep_state" in sql:
+            key = (str(params[0]), str(params[1]))
+            attempts = self.state.get(key)
+            return FakeResult([(attempts,)] if attempts is not None else [])
+        if "INSERT INTO event_sweep_state" in sql:
+            key = (str(params[0]), str(params[1]))
+            self.state[key] = int(params[2])
+            if bool(params[3]):
+                self.quarantined.add(key)
+            return FakeResult([])
+        if "UPDATE event_sweep_state" in sql:
+            key = (str(params[3]), str(params[4]))
+            self.state[key] = int(params[0])
+            if bool(params[2]):
+                self.quarantined.add(key)
+            else:
+                self.quarantined.discard(key)
+            return FakeResult([])
+        if "DELETE FROM event_sweep_state" in sql:
+            key = (str(params[0]), str(params[1]))
+            self.deleted_state.append(key)
+            self.state.pop(key, None)
+            self.quarantined.discard(key)
+            return FakeResult([])
+        raise AssertionError(f"FakeSweeperConn: unrecognised SQL: {sql!r}")
+
+    def sql_for(self, fragment: str) -> list[tuple[str, tuple[Any, ...] | None]]:
+        return [entry for entry in self.executed if fragment in entry[0]]
+
+    def transaction(self) -> _Txn:
+        return _Txn(self)
+
+
+class _Txn:
+    def __init__(self, conn: FakeSweeperConn) -> None:
+        self._conn = conn
+
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        pass
+
+
+class FakeProvider:
+    def __init__(self, conn: FakeSweeperConn) -> None:
+        self.conn = conn
+
+    def connect(self) -> FakeSweeperConn:
+        return self.conn
+
+
+class FakeMetrics:
+    def __init__(self) -> None:
+        self.records: list[tuple[str, float]] = []
+
+    def add_metric(self, name: str, unit: str, value: float) -> None:
+        self.records.append((name, value))
+
+    def count(self, name: str) -> float:
+        return sum(value for metric, value in self.records if metric == name)
+
+
+@pytest.fixture
+def conn() -> FakeSweeperConn:
+    return FakeSweeperConn()
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GALAXY_OUTBOX_TABLES", "demo_outbox")
+    monkeypatch.setenv("GALAXY_OUTBOX_SWEEP_DELAY_SECONDS", "60")
+    monkeypatch.setenv("GALAXY_EVENT_BUS_NAME", "galaxy-events")
+
+
+@pytest.fixture(autouse=True)
+def metrics(monkeypatch: pytest.MonkeyPatch) -> FakeMetrics:
+    fake = FakeMetrics()
+    monkeypatch.setattr(sweeper, "_metrics", fake)
+    return fake
+
+
+# --------------------------------------------------------------------------
+# Recovery + success path
+# --------------------------------------------------------------------------
+
+
+def test_unpublished_row_is_recovered(
+    conn: FakeSweeperConn, events: FakeEventBridge, metrics: FakeMetrics
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+
+    totals = sweeper.sweep_once()
+
+    assert totals == {"swept": 1, "republished": 1, "failures": 0, "quarantined": 0}
+    # The envelope went to the bus through the shared publish path.
+    assert len(events.put_events_calls) == 1
+    entry = events.put_events_calls[0][0]
+    assert json.loads(entry["Detail"])["id"] == ROW_ID
+    # The conditional published_at update ran...
+    assert conn.published == [ROW_ID]
+    assert conn.sql_for("published_at IS NULL")
+    # ...and any sweep state for the row is cleared (success clears the state).
+    assert conn.deleted_state == [("demo_outbox", ROW_ID)]
+    assert metrics.count("RepublishedRows") == 1
+    assert metrics.count("SweptRows") == 1
+
+
+def test_success_clears_existing_state(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    conn.state[("demo_outbox", ROW_ID)] = 2  # a previous failed attempt
+
+    sweeper.sweep_once()
+
+    assert conn.deleted_state == [("demo_outbox", ROW_ID)]
+    assert ("demo_outbox", ROW_ID) not in conn.state
+
+
+# --------------------------------------------------------------------------
+# Failure path + quarantine (TM-06)
+# --------------------------------------------------------------------------
+
+
+def test_failure_keeps_row_unpublished_and_increments_attempts(
+    conn: FakeSweeperConn, events: FakeEventBridge, metrics: FakeMetrics
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    events.put_events_error = RuntimeError("bus down")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["failures"] == 1
+    assert totals["republished"] == 0
+    assert conn.published == []  # the row stays unpublished
+    assert conn.state[("demo_outbox", ROW_ID)] == 1
+    assert metrics.count("PublishFailures") == 1
+
+
+def test_quarantine_after_5_attempts(
+    conn: FakeSweeperConn, events: FakeEventBridge, metrics: FakeMetrics
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    conn.state[("demo_outbox", ROW_ID)] = 4  # four consecutive prior failures
+    events.put_events_error = RuntimeError("bus down")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["quarantined"] == 1
+    assert conn.state[("demo_outbox", ROW_ID)] == 5
+    assert ("demo_outbox", ROW_ID) in conn.quarantined
+    assert metrics.count("QuarantinedRows") == 1
+
+
+def test_quarantined_rows_are_excluded_from_the_next_sweep(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    # Starvation closed (TM-06): the eligibility query carries the NOT EXISTS
+    # quarantined exclusion, so a quarantined row stops consuming the LIMIT
+    # window; with no eligible rows nothing is published.
+    deps.set_provider(FakeProvider(conn))
+    conn.quarantined.add(("demo_outbox", ROW_ID))
+
+    totals = sweeper.sweep_once()
+
+    assert totals["swept"] == 0
+    assert events.put_events_calls == []
+    eligibility = conn.sql_for("NOT EXISTS")
+    assert eligibility, "the eligibility query must exclude quarantined rows"
+    assert "LIMIT 100" in eligibility[0][0]
+    assert "ORDER BY created_at" in eligibility[0][0]
+
+
+# --------------------------------------------------------------------------
+# Table registry (D9 / T-7)
+# --------------------------------------------------------------------------
+
+
+def test_invalid_table_names_are_rejected(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    monkeypatch.setenv("GALAXY_OUTBOX_TABLES", "demo_outbox, DROP TABLE x, bad-name")
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+
+    totals = sweeper.sweep_once()
+
+    # Only the valid table is swept; the invalid names never reach the SQL.
+    assert totals["swept"] == 1
+    assert not conn.sql_for("DROP TABLE")
+    assert not conn.sql_for("bad-name")
+    assert conn.sql_for("FROM demo_outbox")
+
+
+def test_handler_returns_totals(conn: FakeSweeperConn, events: FakeEventBridge) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+
+    result = sweeper.handler({}, None)
+
+    assert result["status"] == "ok"
+    assert result["republished"] == 1
