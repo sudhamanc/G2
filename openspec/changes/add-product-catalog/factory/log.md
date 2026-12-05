@@ -17,8 +17,9 @@ Initiative: order-walking-skeleton (change 1 of 9). Roadmap: docs/roadmap/order-
 | 2026-12-05 | build | test-engineer | dispatched (group 7 pre-deploy: contract/traceability/audits) | CHANGES_REQUESTED — 40 contract tests, 36 green; 3 minor defects (test-1 contract 400-on-GET/DELETE, test-2 empty name filter, test-3 service-link types); traceability 27/28 (13 pending-by-design), coverage 96%, audits clean |
 | 2026-12-05 | build-fix | backend-developer | dispatched (test-2 + test-3: service code) | PASS — test-2/3 fixed + 8 unit tests (189 @ 96%); build-2 event-hub lint fixed (1e9dfe9), root lint gate green, infra:check blocker cleared; contract suite 40/40 |
 | 2026-12-05 | build-fix-verify | test-engineer | dispatched (confirm 40/40 + traceability) | PASS — contract 40/40 (91/91 total), unit 189 @ 96%, py-common 160 @ 92%, test-report PASS; tasks 7.1/7.3/7.4 ticked |
-| 2026-12-05 | review-code | code-reviewer | dispatched | in progress |
-| 2026-12-05 | review-security | security-reviewer | dispatched | in progress |
+| 2026-12-05 | review-code | code-reviewer | dispatched | PASS — faithful to spec/design/contracts, all runs green; 3 minors (rc-1 fields= post-commit, rc-2 reload race, rc-3 contract correlation-id wording) + 4 nits, none deploy-blocking |
+| 2026-12-05 | review-fix | backend-developer | dispatched (rc-1/sr-2, rc-2, rc-4, sr-1, rc-6) | in progress |
+| 2026-12-05 | review-security | security-reviewer | dispatched | PASS — TM-01/02/03 verified in code, all security claims hold; 2 minors (sr-1 authorize-after-load, sr-2 fields= post-commit), owner backend-developer |
 | 2026-12-05 | build-fix | technical-designer | dispatched (test-1: contract 400 responses) | PASS — 400 documented on GET/DELETE item, Redocly clean, validate --strict green (db29ded) |
 | 2026-12-05 | build | tech-writer | dispatched (group 8: docs + demo) | PASS — README, architecture page, runbook §3e/§5, Act-1 demo notes; red-flag m-0064 (stale architecture-brief) |
 

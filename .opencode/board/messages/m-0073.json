@@ -1,0 +1,12 @@
+{
+  "id": "m-0073",
+  "ts": "2026-12-05T09:54:37.196Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: both reviews PASS → batched minor fixes",
+  "body": "code-reviewer PASS (rc-1 fields= post-commit, rc-2 reload race, rc-3 contract correlation-id wording + 4 nits) and security-reviewer PASS (sr-1 authorize-after-load, sr-2 = rc-1). No blockers/majors. Batching genuine correctness minors to backend-developer in one build⇄review cycle: rc-1/sr-2 (fields= before mutation), rc-2 (reload race → 404), rc-4 (empty paging → 400), sr-1 (authorize before load), rc-6 (declare psycopg). Deferring as follow-ups: rc-3 (platform correlation-id alignment, factory-scheduled), rc-5 + rc-7 (change 2).",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
