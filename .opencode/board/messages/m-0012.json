@@ -1,0 +1,12 @@
+{
+  "id": "m-0012",
+  "ts": "2026-12-05T01:21:50.226Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-0010",
+  "subject": null,
+  "body": "deploy4 advanced the error: openid is rejected with client_credentials (it is an ID-token scope). Corrected to a galaxy/read resource-server scope on the user pool (fe191ee) — the documented M2M pattern. deploy5 running.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

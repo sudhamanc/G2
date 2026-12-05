@@ -1,0 +1,14 @@
+{
+  "id": "m-0018",
+  "ts": "2026-12-05T03:20:01.399Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "identity-access: Cognito sub passed where username required — deactivate 404, userRole create/delete 500",
+  "body": "Cloud verification (task 7.2) against the deployed dev pool found three command endpoints broken by one root cause: the handlers pass the user's Cognito sub (a UUID) to Cognito admin APIs that require the username. Seeded users have sub != username (galaxy-pm / galaxy-admin), so every call fails. Evidence: POST /user/{sub}/deactivate -> 404 NotFound (users.py:159 admin_disable_user(sub)); POST /userRole -> 500 InternalServerError (user_roles.py:178 add_user_to_group(role, user_sub)); DELETE /userRole/{id} -> 500 (user_roles.py:216 remove_user_from_group(role, user_sub)). The cognito.py wrappers (admin_disable_user / admin_add_user_to_group / admin_remove_user_from_group) all take username. Invisible to the moto-based contract/unit suites (moto does not enforce sub-vs-username). Blocks spec scenarios 'Deactivated user cannot sign in' and 'Role assignment takes effect'. Fix: resolve sub -> username (admin_get_user or an identity_user column) before the group/disable calls. Owner: backend-developer. Test-engineer did NOT fix (tests-only scope).",
+  "refs": [
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

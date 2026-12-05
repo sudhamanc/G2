@@ -1,0 +1,14 @@
+{
+  "id": "m-0022",
+  "ts": "2026-12-05T03:24:38.619Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "identity-access contract harness: _FakeCognito needs username_for_sub (test-cld-1 companion)",
+  "body": "The test-cld-1 fix (7564cb4) extends the CognitoClient protocol with username_for_sub(sub); the handlers now resolve sub -> username before every Cognito admin call. tests/contract/identity_wsgi.py _FakeCognito does not implement it, so the Schemathesis suite fails with AttributeError -> 500 on POST /userRole and POST /user/{id}/deactivate (verified: 2 failed, 19 passed). I have no write scope in tests/contract. Companion patch (owner: test-engineer): (1) in _FakeCognito.__init__ add self.users: dict[str, str] = {}; (2) add methods register_user(self, sub, username) -> self.users[sub] = username and username_for_sub(self, sub) -> self.users.get(sub); (3) in _install_fakes() replace deps.set_cognito(_FakeCognito()) with cognito = _FakeCognito(); cognito.register_user('admin-contract-sub', 'admin-contract'); cognito.register_user('pm-contract-sub', 'pm-contract'); deps.set_cognito(cognito). Keep it lenient (no strictness needed there — the handlers never call the admin APIs with unresolved subs). The contract already declares 404 for both operations, so the new unknown-user 404 behavior is contract-valid.",
+  "refs": [
+    "tests/contract/identity_wsgi.py"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

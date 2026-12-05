@@ -1,0 +1,12 @@
+{
+  "id": "m-0010",
+  "ts": "2026-12-05T01:15:12.286Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Deploy taken over by factory — 4th attempt with the psycopg connector fix",
+  "body": "The deploy agent died a third time (output limit) but its last commits carry the real fix: 86fb7b4 adds the [psycopg] extra the DSQL connector needs. Factory is deploying Galaxy-dev-Identity with --no-rollback so failure logs survive. Will diagnose directly from CloudWatch if it fails again.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

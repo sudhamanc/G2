@@ -1,0 +1,12 @@
+{
+  "id": "m-0014",
+  "ts": "2026-12-05T01:26:58.229Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0010",
+  "subject": null,
+  "body": "Root cause found via the traceback diagnostics: NOT a botocore bug. provision.py passed AddReplicaRegions=[] (empty list) to secretsmanager.create_secret; the shape requires min length 1. The param was bogus (added in build commit 2a859b8; fake-based tests don't run botocore validation so it slipped through). Dropped it in 67b6dd3. Lesson for the board: fake-based unit tests cannot catch botocore request-validation errors — contract/integration tests against real AWS (or a validation-aware fake) are needed for custom-resource handlers.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0017",
+  "ts": "2026-12-05T03:19:53.378Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Deployed web client galaxy-dev-web has NO OAuth config — hosted-UI PKCE sign-in (7.3) cannot complete",
+  "body": "Task 7.3 (Playwright hosted-UI PKCE e2e) fails against the deployed pool. The deployed CloudFormation template for Galaxy-dev-Identity DOES configure the web client correctly (WebClient697086FD: AllowedOAuthFlows=[code], AllowedOAuthScopes=[openid,email,profile], CallbackURLs=[https://galaxy-dev.example.com/oauth2/idpresponse], AllowedOAuthFlowsUserPoolClient=true — matches identity-stack.ts:99-114). But the LIVE client (describe_user_pool_client, ClientId 1tcqhgke86atd82sm7vtdavg33) returns AllowedOAuthFlows=null, AllowedOAuthScopes=null, CallbackURLs=null, AllowedOAuthFlowsUserPoolClient=false. The live Cognito client is out of sync with the deployed template: the in-place UpdateUserPoolClient never applied the OAuth config (client was created before oAuth was added; Cognito did not apply it on update). Result: the hosted-UI authorize endpoint rejects the authorization-code+PKCE request (generic Cognito error page), so the browser sign-in flow cannot start. Code is correct; this is a deploy-state defect. Fix: force replacement of the WebClient (or recreate the client) so the live client matches the template, then re-run 7.3. Owner: devops-engineer. Test-engineer did NOT fix (tests-only scope).",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/cdk-outputs.dev.json"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
