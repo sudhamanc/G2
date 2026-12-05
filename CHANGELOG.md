@@ -3,6 +3,59 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-event-hub (2026-12-05)
+
+### Added
+
+- **event-hub** (§2.1 capability): the platform's event backbone — one HTTP
+  API (`galaxy-dev-event-hub`, TMF688 v4 base path), contract
+  `contracts/openapi/event-hub.yaml` + the platform envelope contract
+  `contracts/asyncapi/event-hub.yaml`.
+  - TMF688 hub/listener registration (`POST /hub`, list/get, `DELETE
+    /hub/{id}`): pinned query grammar (5 keys, exact match, value ≤256 /
+    query ≤2048) and callback pin (`sqs:<consumerId>`; `https:` rejected —
+    no SSRF surface); idempotent (`Idempotency-Key`), one-active-per-
+    consumer (race-safe DB guard), `409 AlreadyRegistered` on duplicates.
+  - Hub-boundary publish (ADR-0001, `POST /publish`): the only write path to
+    the `galaxy-events` bus — CloudEvents 1.0 envelope validation (size
+    bounds, naming, required `correlationid`, order-scoped `orderid`,
+    consistency, boundary secrets guard) with the missing field named in
+    every rejection; publishing M2M clients bound to their source component
+    (D10 — unbound source → fail-closed 403).
+  - Per-registration delivery provisioning (ADR-0002): SQS queue (4-day
+    retention) + DLQ (14-day, `maxReceiveCount` 5) + bus rule with the
+    deterministic per-consumer name; `owner=event-hub` ownership tags gate
+    queue deletion on unregister (pre-provisioned queues left to their
+    owning stack; dead-letter policy verified, `ConsumerQueueMissingDeadLetter`).
+  - Dead-letter list/inspect/redrive (the operations-cockpit surface): live
+    DLQ view, SQS `MessageId` redrive key, append-only audit
+    (`event_redrive_audit` — operator, time, message id, outcome); unknown
+    message → 404; operational rule: redrive within 7 days (TM-07 dedupe TTL).
+  - Outbox sweeper: scheduled (`rate(1 minute)`) recovery of unpublished
+    outbox rows across the `GALAXY_OUTBOX_TABLES` registry (D9), 60 s bounded
+    delay, quarantine after 5 failed attempts (`event_sweep_state`) with the
+    `galaxy-dev-eventhub-sweeper-publish-failures` alarm.
+  - Auth from day one: handler-side Cognito JWT + fail-closed Cedar (seven
+    operator actions under `GalaxyIdentity::Action`, `eventOperator` role);
+    internal Lambdas (demo pair, sweeper) have no public surface (TM-02).
+  - Infrastructure: `Galaxy-dev-EventHub` (custom bus, `galaxy-event-dedupe`
+    + `galaxy-event-demo-faults` tables, hub API with explicit stage
+    throttle, sweeper + schedule, demo publisher/consumer pair with the
+    pre-provisioned queue + DLQ + ESM, DSQL migrations + seed custom
+    resources, additive Cedar policies).
+  - `galaxy_common.events.HubPublisher` (additive py-common surface)
+    implementing the `Publisher` protocol — the outbox → publish → sweep
+    contract; `assert_no_secrets` gains the `skip_bare_token_for` controlled-
+    identifier exemption (board m-0030/m-0031).
+  - Act-4 demo script `scripts/demo-event-hub.py` (register → publish →
+    deliver → poison → dead-letter → fix → redrive → dedupe skip → sweeper
+    recovery → 401/403 proofs); `scripts/smoke-test.mjs` gains the
+    unauthenticated-hub 401 probe.
+  - Docs: `services/event-hub/README.md`,
+    `packages/py-common/README.md` (HubPublisher + outbox → publish → sweep),
+    `docs/demo/add-event-hub.md`, `docs/runbooks/deploy-dev.md` (§3d deploy,
+    §5 event-hub teardown).
+
 ## add-identity-access (2026-12-04)
 
 ### Added
