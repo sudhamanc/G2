@@ -324,14 +324,16 @@ export class EventHubStack extends cdk.Stack {
         }),
         // Provisioning/retirement: the rule lifecycle, scoped to the hub's own
         // rule namespace (least privilege; the wildcard is the namespace).
+        // rc-5: only the actions the code actually calls — CreateRule (tags are
+        // set AT creation via the Tags parameter, not TagResource),
+        // DescribeRule, DisableRule. DeleteRule/TagResource/UntagResource were
+        // removed: no code path calls them (unregister disables the rule and
+        // retires the row; the rule is never deleted).
         new iam.PolicyStatement({
           actions: [
             'events:CreateRule',
             'events:DescribeRule',
             'events:DisableRule',
-            'events:DeleteRule',
-            'events:TagResource',
-            'events:UntagResource',
           ],
           resources: [
             `arn:aws:events:${region}:${account}:rule/${QUEUE_PREFIX}-*`,
@@ -339,6 +341,11 @@ export class EventHubStack extends cdk.Stack {
         }),
         // Provisioning + dead-letter operations, scoped to the hub's own
         // queue namespace (delivery queues, DLQs, redrive).
+        // rc-5: only the actions the code actually calls. TagQueue and
+        // ChangeMessageVisibility were removed (no code path calls them — tags
+        // are set at CreateQueue, and the ESM/hub never change visibility).
+        // ListQueueTags is GRANTED: provisioning.py's ownership check reads the
+        // queue tags (the m-0015 lesson — a missing grant 500s at deploy smoke).
         new iam.PolicyStatement({
           actions: [
             'sqs:CreateQueue',
@@ -346,11 +353,10 @@ export class EventHubStack extends cdk.Stack {
             'sqs:GetQueueAttributes',
             'sqs:SetQueueAttributes',
             'sqs:DeleteQueue',
-            'sqs:TagQueue',
+            'sqs:ListQueueTags',
             'sqs:ReceiveMessage',
             'sqs:SendMessage',
             'sqs:DeleteMessage',
-            'sqs:ChangeMessageVisibility',
           ],
           resources: [
             `arn:aws:sqs:${region}:${account}:${QUEUE_PREFIX}-*`,
