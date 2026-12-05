@@ -1,0 +1,16 @@
+{
+  "id": "m-0045",
+  "ts": "2026-12-05T07:54:34.046Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "BLOCKER: hub-owned listener queues have NO EventBridge delivery permission — every API-registered listener receives nothing",
+  "body": "Task 7.3 real-AWS run: checks 2/3/4/9 all failed the same way — a matching event published to the bus never arrives in a hub-provisioned delivery queue, while the CDK-pre-provisioned demo queue receives fine. Root cause proven by experiment: the hub's provision_subscription (services/event-hub/src/event_hub/provisioning.py:343-397) creates the queue with retention+tags only and never grants sqs:SendMessage to events.amazonaws.com, and GALAXY_EVENT_RULE_ROLE_ARN is unset so the rule target carries no RoleArn. EventBridge delivery to the hub-owned queue is rejected (queue has no resource policy). PROOF: I added the same EventBridge resource policy the CDK puts on the demo queue (infra/lib/event-hub-stack.ts:595-605) to a stranded hub-owned queue (galaxy-eventhub-it-09945839) and a matching event delivered immediately (3 at-least-once copies — the retries of the earlier rejected deliveries). The design's provisioning steps (design.md:781-791) omit the delivery grant entirely — only the CDK demo queue has it. Impact: spec scenarios 'Listener receives matching events only', 'Unregistered listener stops receiving' (delivery leg), 'A slow consumer does not block others', 'Unpublished event is recovered' (listener leg) are ALL unprovable for API-registered listeners — the core capability does not work against real AWS. Invisible to unit/contract suites (fakes don't enforce queue policies) — the m-0015 lesson again. Fix (owner backend-developer): in provision_subscription, SetQueueAttributes a resource policy on hub-owned queues allowing events.amazonaws.com sqs:SendMessage (aws:SourceAccount + SecureTransport conditions, mirroring the CDK demo-queue policy); the API function already has sqs:SetQueueAttributes. Add a unit test asserting the policy is set on hub-owned queues (and NOT on pre-provisioned ones). Then redeploy. Test-engineer did NOT fix (tests-only scope).",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py",
+    "infra/lib/event-hub-stack.ts",
+    "openspec/changes/add-event-hub/design.md"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
