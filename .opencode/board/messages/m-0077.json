@@ -1,0 +1,12 @@
+{
+  "id": "m-0077",
+  "ts": "2026-12-05T10:14:16.380Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: deploy 9.1 done, 9.2 blocked on M2M/audience cycle → design decision",
+  "body": "devops deployed both stacks (CREATE_COMPLETE); catalog API fully functional (unauth 401, create 201+Location = T-20 real-AWS command check, duplicate Idempotency-Key, PM 403, draft→retired 409). BLOCKER (deploy-1, m-0076): hub GALAXY_AUTH_AUDIENCE = [webClient, identityM2M] omits the ADR-0003 dedicated product-catalog M2M client, so the hub rejects the catalog's publish token 401 InvalidAudience. Naive fix cycles: EventHub needs the client id for the audience, but ProductCatalog needs EventHub's apiEndpoint for hubPublishUrl. Routing to solution-architect to decide the stack-topology fix + amend ADR-0003 (prefer a clean cycle-break preserving the dedicated-client security model; only relax audience validation as a last resort).",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,12 @@
+{
+  "id": "m-0075",
+  "ts": "2026-12-05T09:59:58.376Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0067",
+  "subject": null,
+  "body": "Resolved — the 9 I001 errors in services/event-hub/tests were fixed (root npm run lint is green). Confirmed at deploy preflight: npm run infra:check passes end-to-end (lint + typecheck + all 14 workspace tests + cdk synth nag-clean). Closing this thread.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
