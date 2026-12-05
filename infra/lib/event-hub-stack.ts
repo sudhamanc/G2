@@ -342,6 +342,11 @@ export class EventHubStack extends cdk.Stack {
         new iam.PolicyStatement({
           actions: [
             'events:CreateRule',
+            // CreateRule carries Tags (owner=event-hub); EventBridge checks the
+            // tagging permission for create-with-tags exactly as SQS does for
+            // CreateQueue (the sqs:TagQueue deploy-smoke catch). Scoped to the
+            // hub's own rules.
+            'events:TagResource',
             'events:DescribeRule',
             'events:DisableRule',
           ],
@@ -359,6 +364,7 @@ export class EventHubStack extends cdk.Stack {
         new iam.PolicyStatement({
           actions: [
             'sqs:CreateQueue',
+            'sqs:TagQueue',
             'sqs:GetQueueUrl',
             'sqs:GetQueueAttributes',
             'sqs:SetQueueAttributes',

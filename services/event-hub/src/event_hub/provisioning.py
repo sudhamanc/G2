@@ -243,17 +243,25 @@ def _is_hub_owned(sqs: Any, queue_url: str) -> bool:
 def _ensure_queue(sqs: Any, queue_name: str, retention_s: int) -> str:
     """Ensure-idempotent ``CreateQueue``; return the queue URL.
 
-    ``CreateQueue`` on an existing queue returns its URL (the consumer's
-    stack may have pre-provisioned it); the hub's tags are only applied at
-    creation, so a pre-provisioned queue keeps its owning stack's tags and
-    is not hub-owned.
+    A pre-provisioned queue (the consumer's owning stack may have created it
+    for an ESM) can carry a different attribute set than the hub would
+    request — in which case ``CreateQueue`` raises ``QueueNameExists`` rather
+    than returning the existing URL. Resolve it with ``GetQueueUrl`` and
+    accept the queue as-is: it keeps its owning stack's attributes and tags,
+    so it is **not** hub-owned (the caller's ownership check then routes it
+    down the verify-don't-mutate path).
     """
-    response = sqs.create_queue(
-        queue_name=queue_name,
-        attributes={"MessageRetentionPeriod": str(retention_s)},
-        tags=base_tags(),
-    )
-    return str(response["QueueUrl"])
+    try:
+        response = sqs.create_queue(
+            queue_name=queue_name,
+            attributes={"MessageRetentionPeriod": str(retention_s)},
+            tags=base_tags(),
+        )
+        return str(response["QueueUrl"])
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "QueueNameExists":
+            return str(sqs.get_queue_url(queue_name=queue_name)["QueueUrl"])
+        raise
 
 
 def _verify_preprovisioned_dead_letter(sqs: Any, queue_url: str) -> None:
