@@ -328,7 +328,9 @@ def ensure_rule(
         code = str(exc.response.get("Error", {}).get("Code", ""))
         if code not in _RULE_EXISTS_CODES:
             raise
-        described = events.describe_rule(name=name)
+        # test-eh-3: describe on the CUSTOM bus (the default-bus search would
+        # raise ResourceNotFoundException and break the retry convergence).
+        described = events.describe_rule(name=name, event_bus_name=bus_name)
         existing_raw = described.get("EventPattern") or "{}"
         try:
             existing = json.loads(str(existing_raw))
@@ -398,8 +400,15 @@ def provision_subscription(
 
 
 def disable_delivery_rule(*, rule_name: str) -> None:
-    """``DisableRule`` — stops delivery immediately (idempotent)."""
-    deps.get_events().disable_rule(name=rule_name)
+    """``DisableRule`` — stops delivery immediately (idempotent).
+
+    test-eh-3: the rule lives on the custom bus — ``EventBusName`` is passed
+    so EventBridge does not search the default bus (which would raise
+    ResourceNotFoundException and strand the unregister).
+    """
+    deps.get_events().disable_rule(
+        name=rule_name, event_bus_name=config.event_bus_name()
+    )
 
 
 def delete_hub_queues(*, queue_name: str, dlq_name: str) -> None:

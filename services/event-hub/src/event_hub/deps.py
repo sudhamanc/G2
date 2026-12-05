@@ -62,9 +62,9 @@ class EventBusClient(Protocol):
         tags: dict[str, str] | None = None,
     ) -> dict[str, Any]: ...
 
-    def describe_rule(self, *, name: str) -> dict[str, Any]: ...
+    def describe_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]: ...
 
-    def disable_rule(self, *, name: str) -> dict[str, Any]: ...
+    def disable_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]: ...
 
 
 @runtime_checkable
@@ -165,11 +165,18 @@ class Boto3EventBusClient:
             )
         return result
 
-    def describe_rule(self, *, name: str) -> dict[str, Any]:
-        return _as_dict(self._client.describe_rule(Name=name))
+    def describe_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
+        # test-eh-3: the rules live on the CUSTOM bus — without EventBusName
+        # EventBridge searches the DEFAULT bus and raises
+        # ResourceNotFoundException (every unregister 500'd).
+        return _as_dict(
+            self._client.describe_rule(Name=name, EventBusName=event_bus_name)
+        )
 
-    def disable_rule(self, *, name: str) -> dict[str, Any]:
-        return _as_dict(self._client.disable_rule(Name=name))
+    def disable_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
+        return _as_dict(
+            self._client.disable_rule(Name=name, EventBusName=event_bus_name)
+        )
 
 
 class Boto3SqsClient:

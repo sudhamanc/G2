@@ -14,8 +14,6 @@ import json
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeEventBridge, FakeSqs
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-
 from event_hub import deps
 from event_hub.provisioning import (
     delete_hub_queues,
@@ -26,6 +24,7 @@ from event_hub.provisioning import (
     validate_callback,
     validate_query,
 )
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 # --------------------------------------------------------------------------
 # Rule-pattern derivation (every query key + the empty query)
@@ -329,6 +328,39 @@ def test_disable_delivery_rule_calls_disable_rule() -> None:
     deps.set_events(events)
     disable_delivery_rule(rule_name="galaxy-eventhub-rule-sub-1")
     assert events.disabled == ["galaxy-eventhub-rule-sub-1"]
+
+
+def test_disable_and_describe_target_the_custom_bus() -> None:
+    """test-eh-3: disable_rule and describe_rule must carry the custom bus
+    name — without EventBusName EventBridge searches the DEFAULT bus and
+    raises ResourceNotFoundException (every unregister 500'd, and the
+    RuleAlreadyExists retry path broke)."""
+    events = FakeEventBridge()
+    deps.set_events(events)
+
+    disable_delivery_rule(rule_name="galaxy-eventhub-demo-consumer")
+    disable_call = next(c for c in events.rule_calls if c["op"] == "disable_rule")
+    assert disable_call["event_bus_name"] == "galaxy-events"
+
+    # The RuleAlreadyExists retry path describes on the custom bus too.
+    pattern = {"source": [{"prefix": "urn:galaxy:"}]}
+    ensure_rule(
+        events,
+        name="galaxy-eventhub-demo-consumer",
+        bus_name="galaxy-events",
+        pattern=pattern,
+        target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+    )
+    ensure_rule(  # second call → ConflictException → describe-and-verify
+        events,
+        name="galaxy-eventhub-demo-consumer",
+        bus_name="galaxy-events",
+        pattern=pattern,
+        target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+    )
+    describe_calls = [c for c in events.rule_calls if c["op"] == "describe_rule"]
+    assert describe_calls
+    assert all(c["event_bus_name"] == "galaxy-events" for c in describe_calls)
 
 
 def test_delete_hub_queues_deletes_both() -> None:

@@ -16,12 +16,6 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
-from galaxy_common.auth import use_caller
-from galaxy_common.handler import TmfRequest, parse_request
-from galaxy_common.testing import make_api_event
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
-
 from event_hub import deps, subscriptions
 from event_hub.subscriptions import (
     list_hub,
@@ -29,6 +23,11 @@ from event_hub.subscriptions import (
     retrieve_hub,
     unregister_listener,
 )
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import OPERATOR
 
 BASE = "/tmf-api/event/v4"
 
@@ -492,6 +491,10 @@ def test_unregister_disables_rule_before_retiring_and_deletes_queues(
     assert timeline.index(
         "disable_rule:galaxy-eventhub-rule-" + str(sub_id)
     ) < timeline.index("retire")
+    # test-eh-3: the disable targeted the CUSTOM bus (not the default bus,
+    # which would raise ResourceNotFoundException and strand the unregister).
+    disable_call = next(c for c in events.rule_calls if c["op"] == "disable_rule")
+    assert disable_call["event_bus_name"] == "galaxy-events"
     # The row is retired.
     assert dsql.tables["event_subscription"][0]["state"] == "retired"
     # Hub-owned queues are deleted (delivery queue, then DLQ).

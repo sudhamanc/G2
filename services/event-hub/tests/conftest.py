@@ -16,13 +16,12 @@ from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
+from event_hub import deps
 from fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from principals import ADMIN, M2M_DEMO, M2M_OTHER, OPERATOR  # noqa: F401  (re-exported)
-
-from event_hub import deps
 
 os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
 os.environ.setdefault(
@@ -81,6 +80,8 @@ class FakeEventBridge:
         self.put_events_error: Exception | None = None
         self.put_events_failed_count = 0
         self.disabled: list[str] = []
+        #: test-eh-3: every describe/disable call with the bus it targeted.
+        self.rule_calls: list[dict[str, Any]] = []
         self._timeline = timeline
 
     def _mark(self, event: str) -> None:
@@ -123,16 +124,29 @@ class FakeEventBridge:
         }
         return {"RuleArn": f"arn:aws:events:us-east-2:{ACCOUNT_ID}:rule/{name}"}
 
-    def describe_rule(self, *, name: str) -> dict[str, Any]:
+    def describe_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
+        # test-eh-3: record the bus — the rules live on the custom bus; a
+        # missing EventBusName means EventBridge searches the default bus.
+        self.rule_calls.append(
+            {"op": "describe_rule", "name": name, "event_bus_name": event_bus_name}
+        )
         if name not in self.rules:
             raise ClientError(
-                {"Error": {"Code": "ResourceNotFoundException", "Message": "no rule"}},
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {name} does not exist on EventBus {event_bus_name}",
+                    }
+                },
                 "DescribeRule",
             )
         return dict(self.rules[name])
 
-    def disable_rule(self, *, name: str) -> dict[str, Any]:
+    def disable_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
         self._mark(f"disable_rule:{name}")
+        self.rule_calls.append(
+            {"op": "disable_rule", "name": name, "event_bus_name": event_bus_name}
+        )
         self.disabled.append(name)
         if name in self.rules:
             self.rules[name]["State"] = "DISABLED"
