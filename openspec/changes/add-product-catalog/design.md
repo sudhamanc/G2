@@ -594,9 +594,11 @@ CLI.)*
 - **Versioning on create:** `familyName` optional (defaults to `name`);
   `version` optional — the server assigns `max(version_number) + 1` within the
   family (see §3.2); an explicit `version` is honoured and a conflict → 409
-  `AlreadyProcessed`. Creation always starts in `draft`; a create payload
-  carrying `lifecycleStatus` → 400 (states are reached only through enforced
-  transitions).
+  `AlreadyProcessed`. Creation always starts in `draft`; the create payload is
+  **closed** (`additionalProperties: false`, §3.5) against `{name,
+  description, familyName, version, characteristics, serviceLinks}` — any
+  other key, including `lifecycleStatus`, → 400 naming the key (states are
+  reached only through enforced transitions).
 - **Versioning note:** `info.version: 1.0.0` (Galaxy contract version); the
   TMF API version is carried by the base path (`/v5`), per the delivered
   contract convention. Breaking changes to this contract require a new
@@ -820,23 +822,48 @@ version exists (else 404), `lifecycle_status <> 'active'` (an active version
 `product_characteristic`, `product_service_link` and the version row (no FK
 cascade reliance). A subsequent read → 404.
 
-**3.5 Merge-patch semantics.** RFC 7386 merge-patch over the content/lifecycle
-split (D3):
+**3.5 Merge-patch semantics.** RFC 7386 merge-patch over an **explicit
+mutable-field allowlist** (threat-model TM-01 / board m-0056 — the single
+source of truth for what a PATCH may carry):
 
+```python
+MUTABLE_FIELDS = {"name", "description", "characteristics", "serviceLinks",
+                  "lifecycleStatus"}
+IMMUTABLE_AFTER_CREATION = {"familyName", "version", "id", "href",
+                            "createdAt", "updatedAt"}
+```
+
+- **Unknown keys are rejected, never ignored.** Any PATCH key outside
+  `MUTABLE_FIELDS` → TMF 400 `InvalidInput` **naming the offending key**, in
+  every lifecycle state — including the immutable-after-creation fields
+  (`familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt`), which are
+  therefore **never patchable in any state**: a generic RFC 7386 application
+  cannot move a version between families, renumber it, or corrupt resource
+  identity, on a draft *or* an active version. Rejecting (rather than silently
+  ignoring) matches the `fields=` unknown-attribute convention and stops a
+  client assuming a key applied. The handler enforces this at the Pydantic
+  boundary (`extra="forbid"` on the update model), mirroring the contract's
+  `additionalProperties: false` on `ProductSpecificationUpdate`.
 - **Content fields** (`name`, `description`, `characteristics`,
-  `serviceLinks`): editable only while the version is `draft` or `test`; on
-  `active` **or** `retired` → 409 "active versions are immutable; create a new
-  draft version", stored version unchanged. Arrays are **replaced wholesale**
-  when present; `null` values → 400 (no partial-delete semantics in this
-  change).
+  `serviceLinks` — the allowlist minus `lifecycleStatus`): editable only while
+  the version is `draft` or `test`; on `active` **or** `retired` → 409 "active
+  versions are immutable; create a new draft version", stored version
+  unchanged. Arrays are **replaced wholesale** when present; `null` values →
+  400 (no partial-delete semantics in this change).
 - **Lifecycle field** (`lifecycleStatus`): the transition mechanism, allowed
   on any state per §3.1 — including `active → retired` (the one legal patch
   on an active version).
-- **Validation order:** load (404) → transition validity (409) → content-edit
-  permission (409) → content payload validation (400) → apply. A PATCH with
-  both an invalid transition and invalid content gets the 409 (state rules
-  dominate); a draft PATCH with valid transition + invalid content gets the
-  400 and applies nothing (single transaction).
+- **Validation order:** load (404) → **unknown-key check (400)** → transition
+  validity (409) → content-edit permission (409) → content payload validation
+  (400) → apply. The unknown-key check runs **before** the state-based 409s:
+  `PATCH {familyName: "x"}` on a draft *and* on an active version is a 400
+  naming `familyName` — never a 409, never applied. A PATCH with a valid
+  transition + invalid content gets the 400 and applies nothing (single
+  transaction).
+- **The create payload is closed the same way** (§1): `additionalProperties:
+  false` / `extra="forbid"` against `{name, description, familyName, version,
+  characteristics, serviceLinks}`; any other key — including
+  `lifecycleStatus` — → 400 naming the key.
 
 ### 4. Handlers
 
@@ -879,6 +906,13 @@ M2M client ids (`GALAXY_AUTH_AUDIENCE`, comma-separated), `jwks_url` =
 `GALAXY_AUTH_JWKS_URL` — the delivered handler-side pattern, so 401s keep the
 TMF `Error` body (D1).
 
+**Request-boundary validation (TM-03):** `X-Correlation-Id` is bounded at
+**128 characters** — longer → TMF 400 `InvalidInput` — because the value
+flows into logs, audit entries and the event's `correlationid` extension; a
+caller must not be able to bloat every log line and envelope. The contract
+parameter carries `maxLength: 128`; the handler enforces it alongside the
+delivered `resolve_correlation_id` validation.
+
 **Authorization (D8).** Every mutation handler calls the delivered
 `galaxy_common.policy.authorize()` before any work:
 
@@ -910,8 +944,14 @@ permit(principal,
 ```
 
 ```cedar
-// name/productCatalogPublishBinding (ADR-0003 — pins the dedicated client)
-permit(principal == Client::<productCatalogM2mClientId>,
+// name/productCatalogPublishBinding (ADR-0003 — pins the dedicated client).
+// <ClientId> is NOT a literal in the source: the client id only exists at
+// deploy time (the provisioner custom resource creates it), so the CDK
+// interpolates the Custom::GalaxyProductCatalogM2MClient's ClientId output
+// token into the CfnPolicy definition text and CloudFormation resolves it at
+// deploy — the delivered event-hub DemoPublishBinding precedent
+// (infra/lib/event-hub-stack.ts, 'name/demoPublishBinding').
+permit(principal == Client::<ClientId token from Custom::GalaxyProductCatalogM2MClient>,
        action == GalaxyIdentity::Action::"publishEvent",
        resource)
   when { context.sourceComponent == "product-catalog" };
@@ -921,7 +961,10 @@ The delivered `adminFullAccess` blanket permit covers admins for mutations.
 Cross-kind confusion is default-denied: the mutation policy requires
 `principal is User`; the publish binding pins one client to one source
 component (the hub boundary puts `context.sourceComponent` in the decision —
-the delivered D10 pattern).
+the delivered D10 pattern). **Build verification with real Cedar** (the
+m-0015 lesson — moto cannot prove this): the dedicated client publishing as
+`urn:galaxy:product-catalog` is accepted; the **same client** claiming any
+other source component is rejected 403 fail closed at the hub boundary.
 
 **Role seed** (the `eventOperator` pattern): the stack's seed custom resource
 get-or-creates the `identity_role` row `name='catalogManager'`,
@@ -994,7 +1037,7 @@ output), `authTokenEndpoint` (Identity output).
 | `SeedFunction` + `Custom::GalaxyProductCatalogSeed` | get-or-create the `catalogManager` `identity_role` row (`is_system=true`); depends on the migrations resource (the ledger + tables exist before any row is inserted) |
 | `CatalogManagerGroup` | `cognito.UserPoolGroup` against the **imported** user pool (additive; the identity stack's groups untouched) |
 | M2M provisioner + `Custom::GalaxyProductCatalogM2MClient` | reuse the delivered `infra/lambda/m2m-provisioner` asset with properties `{UserPoolId, ClientName: 'galaxy-dev-product-catalog-m2m', SecretName: 'galaxy/dev/product-catalog/m2m-client-secret'}` (ADR-0003): confidential client, secret written **straight to Secrets Manager** (never CFN state/outputs/logs), only the client id returned. Delete is a no-op — the runbook removes client + secret explicitly on teardown (TM-06/T-21 pattern) |
-| `CfnPolicy` ×2 | `name/catalogManagerManageProductSpecification` and `name/productCatalogPublishBinding` (§4) in the existing policy store |
+| `CfnPolicy` ×2 | `name/catalogManagerManageProductSpecification` and `name/productCatalogPublishBinding` (§4) in the existing policy store. **These are CDK `CfnPolicy` constructs — not seed-custom-resource work** (TM-02 resolution: this matches the delivered `DemoPublishBinding`/`EventOperatorHubAccess` precedent; the Migration Plan step 1 wording "the seed custom resource creates … the additive Cedar policies" is superseded by this section — the seed resource carries only the `catalogManager` role row, and the group is the declarative `CatalogManagerGroup`). The publish binding interpolates the provisioner's `ClientId` output token; CFN resolves it at deploy |
 | Outputs | `ApiEndpoint`, `M2MClientId` |
 
 **IAM grants — least privilege per function:**
@@ -1036,6 +1079,10 @@ cannot catch IAM gaps.
   (`max+1`, explicit-version conflict, slug derivation), characteristic
   validation (each 400 rule, offending-name in the message), link shape
   rules, merge-patch content/lifecycle split and validation order;
+  **the mutable-field allowlist and the immutability guard (TM-01 hooks):
+  `PATCH {familyName: "x"}` and `{version: 99}` → 400 naming the key on a
+  draft *and* on an active version (never a 409, never applied); unknown-key
+  rejection on the create payload; `X-Correlation-Id` > 128 → 400**;
   `repository.py` SQL against the in-memory fake executor (parameterized
   statements only); router dispatch; error mapping table (§4).
 - **Contract** (Schemathesis against
@@ -1088,7 +1135,13 @@ auth-only; the dedicated M2M publish client bound to
 Manager (`galaxy/dev/product-catalog/m2m-client-secret`), written by the
 provisioner custom resource, read at run time by `m2m.py`; `assert_no_secrets`
 on every outbox envelope before the row is written; parameterized SQL only;
-no caller-supplied URL is ever fetched (the only outbound call is the fixed
+**mass assignment is closed by the explicit mutable-field allowlist (§3.5):
+unknown and immutable-after-creation keys → 400 naming the key in every
+lifecycle state, and the contract's `additionalProperties: false` on
+`ProductSpecificationUpdate`/`ProductSpecificationCreate` makes Schemathesis
+exercise it (TM-01 closure)**; `X-Correlation-Id` is bounded at 128 chars
+(TM-03); no caller-supplied URL is ever fetched (the only outbound call is the
+fixed
 hub publish URL from stack config — no SSRF surface); no inbound callbacks
 (no callback authentication needed in this change); no PII (catalog data is
 internal and non-sensitive).
@@ -1118,7 +1171,7 @@ Feature flags: none.
 | Cedar deny (no `catalogManager` role on a mutation) | 403 | `403` / `Forbidden` + `denied` audit entry |
 | VP unavailable / timeout on a mutation | 503 | `503` / `PolicyServiceUnavailable` + `failed` audit entry (fail closed) |
 | Unknown specification id | 404 | `404` / `NotFound` |
-| Invalid payload: missing `name`, unsupported `valueType`, contradictory range/cardinality, numeric bound on a non-numeric type, duplicate characteristic name, empty link reference, bad role, `lifecycleStatus` on create, `null` in a merge-patch, unknown `fields=` attribute | 400 | `400` / `InvalidInput` — `message` names the offending field/characteristic |
+| Invalid payload: missing `name`, unsupported `valueType`, contradictory range/cardinality, numeric bound on a non-numeric type, duplicate characteristic name, empty link reference, bad role, **any key outside the mutable-field allowlist on a PATCH or create payload** (including `familyName`, `version`, `lifecycleStatus`, `id`, `href`, `createdAt`, `updatedAt` — in every lifecycle state; the message names the offending key), **`X-Correlation-Id` longer than 128 characters**, `null` in a merge-patch, unknown `fields=` attribute | 400 | `400` / `InvalidInput` — `message` names the offending field/characteristic/key |
 | Command without `Idempotency-Key` (create, serviceLink) | 400 | `400` / `MissingIdempotencyKey` |
 | Invalid lifecycle transition (incl. backwards, no-op, retired→active) | 409 | `409` / `StateConflict` — state unchanged, no event |
 | Content edit / link on an `active` or `retired` version | 409 | `409` / `StateConflict` — "active versions are immutable; create a new draft version" |

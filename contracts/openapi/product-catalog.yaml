@@ -313,8 +313,14 @@ paths:
       operationId: updateProductSpecification
       summary: Merge-patch a specification — content edits and lifecycle transitions
       description: >
-        Updates the specification with `application/merge-patch+json`. Two
-        kinds of change travel on this operation:
+        Updates the specification with `application/merge-patch+json`. The
+        payload is **closed** against the explicit mutable-field allowlist
+        `{name, description, characteristics, serviceLinks, lifecycleStatus}`:
+        any other key — including the immutable-after-creation fields
+        `familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt` — is
+        rejected with a TMF `400` (`InvalidInput`) naming the offending key, in
+        **every** lifecycle state; keys are never silently ignored. Two kinds
+        of change travel on this operation:
 
         - **Content edits** (`name`, `description`, `characteristics`,
           `serviceLinks`): allowed only while the version is in state `draft`
@@ -546,12 +552,16 @@ components:
       in: header
       required: false
       description: >
-        Correlation id for the request. When absent the handler generates one; the
+        Correlation id for the request, bounded at 128 characters — a longer
+        value is rejected with a TMF `400` (`InvalidInput`) at the API boundary,
+        because the value flows into logs, audit entries and the event's
+        `correlationid` extension. When absent the handler generates one; the
         same value is returned in the `X-Correlation-Id` response header, carried
         through logs and audit entries, and set as the event's `correlationid`
         extension on any lifecycle transition this request causes.
       schema:
         type: string
+        maxLength: 128
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -650,11 +660,14 @@ components:
         The request failed validation (for example a missing required `name`, an
         unsupported characteristic `valueType`, a `minValue` greater than the
         `maxValue`, a service-link reference without a non-empty id or href, a
-        role other than `CFS`/`RFS`, or a creation command submitted without its
-        required `Idempotency-Key` header — reason `MissingIdempotencyKey`, per
-        AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`;
-        the error message names the offending field or characteristic. Nothing
-        is stored.
+        role other than `CFS`/`RFS`, a key outside the mutable-field allowlist
+        of a PATCH or create payload (including `familyName`/`version`/
+        `lifecycleStatus` — the message names the offending key), an
+        `X-Correlation-Id` longer than 128 characters, or a creation command
+        submitted without its required `Idempotency-Key` header — reason
+        `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped `400` with
+        non-empty `code` and `reason`; the error message names the offending
+        field or characteristic. Nothing is stored.
       content:
         application/json:
           schema:
@@ -945,11 +958,18 @@ components:
       description: >
         Payload to create a product specification version. The version always
         starts in lifecycle state `draft`; `lifecycleStatus` is **not** accepted
-        (a request carrying it is rejected with a TMF `400`). `familyName`
+        (a request carrying it is rejected with a TMF `400`; lifecycle states
+        are reached only through the enforced transitions). The payload is
+        **closed** (`additionalProperties: false`): any key outside
+        `{name, description, familyName, version, characteristics,
+        serviceLinks}` — including `lifecycleStatus`, `id`, `href`, `createdAt`
+        and `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming
+        the offending key; keys are never silently ignored. `familyName`
         defaults to `name`; `version` is server-assigned (`max + 1` in the
         family) when omitted.
       required:
         - name
+      additionalProperties: false
       properties:
         name:
           type: string
@@ -984,12 +1004,21 @@ components:
     ProductSpecificationUpdate:
       type: object
       description: >
-        Merge-patch payload (`application/merge-patch+json`). Content fields
-        (`name`, `description`, `characteristics`, `serviceLinks`) are editable
-        only while the version is `draft` or `test`; arrays are replaced
-        wholesale when present; `null` values are rejected with a TMF `400`.
-        `lifecycleStatus` carries the lifecycle transition (allowed set:
-        `draft → test`, `test → active`, `active → retired`).
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the explicit
+        mutable-field allowlist `{name, description, characteristics,
+        serviceLinks, lifecycleStatus}`: any other key — including the
+        immutable-after-creation fields `familyName`, `version`, `id`, `href`,
+        `createdAt`, `updatedAt` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key, in **every** lifecycle
+        state; keys are never silently ignored, so a client cannot assume a
+        key applied. Content fields (`name`, `description`, `characteristics`,
+        `serviceLinks`) are editable only while the version is `draft` or
+        `test`; arrays are replaced wholesale when present; `null` values are
+        rejected with a TMF `400`. `lifecycleStatus` carries the lifecycle
+        transition (allowed set: `draft → test`, `test → active`,
+        `active → retired`).
+      additionalProperties: false
       properties:
         name:
           type: string
