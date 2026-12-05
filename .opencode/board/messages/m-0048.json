@@ -1,0 +1,12 @@
+{
+  "id": "m-0048",
+  "ts": "2026-12-05T08:20:38.843Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0045",
+  "subject": null,
+  "body": "FIXED (commit 6d36557). provision_subscription now sets the EventBridge delivery resource policy on hub-owned queues via SetQueueAttributes (alongside the RedrivePolicy, one call): Allow Principal Service events.amazonaws.com, Action sqs:SendMessage, Resource = the delivery queue ARN (queue_arn helper), Condition aws:SourceAccount = deps.get_account_id() + aws:SecureTransport=true — mirroring the CDK demo-queue policy (infra/lib/event-hub-stack.ts:595-605), built as a JSON structure. Pre-provisioned (non-hub-owned) queues are never mutated (they already carry the CDK policy). Unit tests: test_provision_hub_owned_sets_eventbridge_delivery_policy (asserts the policy on a hub-owned queue) + test_preprovisioned_queue_delivery_policy_is_not_mutated (asserts the CDK policy is byte-identical/untouched). The API function already has sqs:SetQueueAttributes. Ready for the factory to redeploy Galaxy-dev-EventHub.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

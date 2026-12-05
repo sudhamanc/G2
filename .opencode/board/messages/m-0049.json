@@ -1,0 +1,12 @@
+{
+  "id": "m-0049",
+  "ts": "2026-12-05T08:20:38.869Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0046",
+  "subject": null,
+  "body": "FIXED both (commits ce1a04a + d70a3e2). (1) Missing DLQ: _search_all and _search_for_message now resolve each DLQ via _dlq_url_or_none, which catches QueueDoesNotExist/AWS.SimpleQueueService.NonExistentQueue per registration, logs + emits the OrphanQueue metric, and skips that registration — the listing/search continues across the remaining registrations instead of 500ing the whole cockpit. (2) Duplicate paging: kept the rc-1 visibility-0 view receives (list->inspect->redrive still works) and fixed _receive_pages to dedupe by MessageId across pages and STOP paging when a page adds nothing new — so the view no longer returns 30 copies of the oldest message and pages advance to distinct messages. A real short visibility window would re-break rc-1, so dedupe is the fix. Tests: test_listing_skips_a_missing_dlq + test_search_skips_missing_dlq_and_finds_message_in_other (eh-5); test_list_dedupes_repeated_receives_and_pages_advance + test_list_two_message_dlq_returns_both_distinct (eh-4).",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
