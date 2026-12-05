@@ -222,3 +222,114 @@ Review fixes shipped with their own regression coverage (ICA-03/13/14 in
 `infra/lambda/seed/tests/`, `infra/lambda/migrations/tests/` and
 `infra/test/identity-stack.test.ts`), which this final run verified. No new test
 files were required by the test-engineer in this cycle.
+
+---
+
+## 9. Cloud verification (deploy stage) — tasks 7.2 / 7.3 / 7.4
+
+Run against the **deployed dev environment** (`Galaxy-dev-Identity`, us-east-2,
+profile `aws-toolkit`) after task 9.2. Demo secrets read from Secrets Manager at
+run time, never hard-coded. Commit `5ad4629` (test-helper fixes).
+
+### 9.1 Verdicts
+
+| Task | Result | Ticked? | Why |
+|---|---|---|---|
+| **7.4** secret inspection | **PASS** (4/4) | **yes** | repo scan, migration-schema scan, deployed-CFN-outputs scan and Secrets-Manager-only check all green against the deployed inventory |
+| **7.2** integration | **FAIL** (4 pass / 3 fail / 1 skip) | no | 3 command endpoints broken by backend defects D-1, D-2/D-3; fail-closed skipped (env var unset) |
+| **7.3** Playwright e2e | **FAIL** (blocked) | no | deployed web client has no OAuth config (defect D-4); hosted-UI authorize request rejected |
+
+### 9.2 Integration suite results (`tests/integration/test_identity_access_dev.py`)
+
+| Test | Result | Note |
+|---|---|---|
+| `test_refresh_token_grant` | PASS | |
+| `test_unregistered_client_rejected` | PASS | |
+| `test_m2m_client_credentials_token` | PASS | |
+| `test_invalid_secret_rejected_without_leak` | PASS | Cognito returns `400 invalid_client` (not 401); assertion accepts 400/401 + body check |
+| `test_refresh_after_admin_disable_user_rejected` | **FAIL** | deactivate → 404 (defect **D-1**) |
+| `test_role_assignment_takes_effect_with_fresh_token` | **FAIL** | userRole create → 500 (defect **D-2**) |
+| `test_act3_assignment_flip_grants_then_revokes` | **FAIL** | test-state, see §9.5 |
+| `test_fail_closed_503_via_force_fail` | SKIP | `GALAXY_POLICY_FORCE_FAIL` not set on the Lambda; see §9.6 |
+
+All failures are deterministic (re-run confirmed), not flaky.
+
+### 9.3 Defects (reported, not fixed — tests-only scope)
+
+| ID | Severity | Failing scenario | Repro | Observed vs expected | File | Owner |
+|---|---|---|---|---|---|---|
+| **D-1** | major | Deactivated user cannot sign in | `POST /user/{sub}/deactivate` (admin token) | 404 NotFound vs 200/204 | `users.py:159` `admin_disable_user(sub)` | backend-developer |
+| **D-2** | major | Role assignment takes effect | `POST /userRole` (admin token) | 500 InternalServerError vs 201 | `user_roles.py:178` `add_user_to_group(role, user_sub)` | backend-developer |
+| **D-3** | major | Role revocation takes effect | `DELETE /userRole/{id}` (admin token) | 500 InternalServerError vs 204 | `user_roles.py:216` `remove_user_from_group(role, user_sub)` | backend-developer |
+| **D-4** | major | Successful sign-in issues tokens (hosted-UI PKCE) | hosted-UI authorize + PKCE exchange | Cognito generic error page vs sign-in form | deployed `WebClient697086FD` vs `identity-stack.ts:99-114` | devops-engineer |
+
+**D-1/D-2/D-3 share one root cause:** the handlers pass the user's Cognito `sub`
+(a UUID) to Cognito admin APIs that require the **username**. Seeded users have
+`sub != username` (`galaxy-pm` / `galaxy-admin`), so `admin_disable_user`,
+`admin_add_user_to_group` and `admin_remove_user_from_group` all fail. The
+`cognito.py` wrappers take `username`. Invisible to the moto-based contract/unit
+suites. Fix: resolve `sub → username` before the group/disable calls. Board:
+**m-0018**.
+
+**D-4:** the deployed CloudFormation template configures the web client correctly
+(`AllowedOAuthFlows=["code"]`, scopes, callback URL, `AllowedOAuthFlowsUserPoolClient=true`),
+but the **live** client returns `null`/`false` for all of them — the in-place
+`UpdateUserPoolClient` never applied the OAuth config (client predates the oAuth
+addition). The hosted-UI authorize endpoint therefore rejects the
+authorization-code+PKCE request. Code is correct; deploy-state defect. Fix: force
+replacement/recreation of the WebClient. Board: **m-0017**.
+
+### 9.4 Secret inspection (7.4) — PASS
+
+`tests/security/test_secret_inspection.py` 4/4 green against the deployed
+inventory: no hard-coded secrets in source; migrations create no secret columns;
+deployed CFN outputs carry no secret values; the M2M secret and seeded passwords
+exist only as Secrets Manager entries.
+
+### 9.5 Act-3 test-state note (not a product defect)
+
+`test_act3_assignment_flip_grants_then_revokes` asserts the PM starts assigned to
+**customer-a**, but the deployed environment is in the **post-demo** state: the
+factory's Act-3 demo (deploy8) flipped the PM assignment to **customer-b**, and
+that flip persists (documented in the teardown runbook, task 8.2). The test is
+correct about the assignment behaviour but **not idempotent** w.r.t. demo state.
+Recommendation: normalise the PM assignment at test setup (or run the runbook's
+"Demo state after Act 3" reset before the integration suite). This does not change
+the 7.2 verdict — D-1/D-2/D-3 block it regardless.
+
+### 9.6 Fail-closed 503 (skipped)
+
+`test_fail_closed_503_via_force_fail` is correctly skipped: `GALAXY_POLICY_FORCE_FAIL`
+is not set on the deployed Lambda (verified HTTP 200 without it). Setting it is a
+mutating `aws lambda update-function-configuration` operation and would not change
+the 7.2 verdict (already blocked by D-1/D-2/D-3), so it was **not** set — the
+shared dev environment is left clean. To verify: set `GALAXY_POLICY_FORCE_FAIL=true`
+on `Galaxy-dev-Identity-IdentityFunction…`, run the single test, then remove it.
+
+### 9.7 Test-helper changes (commit `5ad4629`)
+
+- `tests/integration/cognito_auth.py` (new): programmatic sign-in via
+  `USER_PASSWORD_AUTH` + Cognito **username**. Replaces `cognito_srp.py` (deleted):
+  the pool returns an anomalous 3072-bit `SRP_B` that exceeds the RFC 5054 group,
+  so standards-conformant SRP cannot complete; `USER_PASSWORD_AUTH` works.
+- `conftest.py`: full Cognito domain built from the `UserPoolDomain` prefix;
+  `PM_USERNAME`/`ADMIN_USERNAME`; secrets from Secrets Manager.
+- `pyproject.toml` / `uv.lock`: added `boto3`, `botocore[crt]` to the dev group.
+
+### 9.8 Probe artifacts left in dev (could not remove via API)
+
+An `admin` role (`84473f3c-…`) and an orphaned `userRole` (`4cba1b18-…`) remain in
+the deployed environment because the DELETE endpoints are broken (D-2/D-3), so they
+cannot be cleaned through the API. Flagged for backend/factory.
+
+### 9.9 Traceability impact
+
+Scenarios **blocked** by open defects (no passing cloud test yet):
+- "Deactivated user cannot sign in" — D-1.
+- "Role assignment takes effect" / role revocation — D-2/D-3.
+- "Successful sign-in issues tokens" (hosted-UI PKCE path) — D-4. (The
+  programmatic `USER_PASSWORD_AUTH` sign-in path is exercised and passes; the
+  browser PKCE path is the blocked one.)
+
+All other 7.2 scenarios (refresh-token grant, unknown-client rejection, M2M
+client-credentials, invalid-secret rejection) have passing cloud tests.
