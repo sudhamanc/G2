@@ -1,0 +1,12 @@
+{
+  "id": "m-0070",
+  "ts": "2026-12-05T09:49:08.621Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: build⇄test cycle 1 fixes landed → confirm",
+  "body": "All three defects fixed: test-1 contract 400-on-GET/DELETE (technical-designer, db29ded), test-2 empty name filter + test-3 service-link types (backend-developer, f7a46dd, +8 unit tests, 189 @ 96%). build-2 event-hub ruff I001 fixed (1e9dfe9) — root lint gate green across 14 workspaces, infra:check deploy-preflight blocker (m-0067) cleared. backend-developer ran the Schemathesis suite: 40/40. Dispatching test-engineer for a clean confirmation re-run + traceability update.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
