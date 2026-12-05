@@ -437,3 +437,598 @@ will consume; MCP tool exposure for the hub belongs to the agents initiative.
   every resource tagged `project=galaxy`, `env=dev`, `component=event-hub`; `cdk-nag`
   clean; only service/execution roles (no IAM users). No deviation from §2.4/§5/§7 — the
   design stays entirely inside the decided architecture.
+
+## Detailed design
+
+### Answers to the HLD "For detailed design" questions
+
+| # | Question | Answered in |
+|---|---|---|
+| 1 | TMF688 version, `hub`/`listener` shapes, query grammar | Contracts; Workflows › Query → rule pattern |
+| 2 | DSQL DDL for `event_subscription` / `event_redrive_audit` | Data model › DSQL |
+| 3 | Envelope → `PutEvents` mapping and rule-pattern syntax | Workflows › Publish path |
+| 4 | Queue naming, demo consumer ESM, retirement policy | Workflows › Provisioning and retirement |
+| 5 | DLQ redrive mechanics and the message-id key | Workflows › Redrive; Error model |
+| 6 | Dedupe table schema and consumer dedupe logic | Data model › DynamoDB; Handlers › demo consumer |
+| 7 | Sweeper schedule, bounded delay, OCC-safe `published_at` | Workflows › Outbox sweeper |
+| 8 | IAM per function + real-AWS integration check | Security and IAM; Test design hooks |
+| 9 | Cedar policy text, operator role binding, error mapping | Security and IAM › Cedar; Error model |
+| 10 | `contracts/asyncapi/event-hub.yaml` | Contracts › AsyncAPI |
+
+Two design decisions are added here (the HLD left them to the LLD):
+
+- **D8 — Cedar action namespace.** `galaxy_common.policy.authorize` hard-codes the action
+  entity type `GalaxyIdentity::Action` (`policy.py`). The hub's operations therefore register
+  their actions under that namespace (`GalaxyIdentity::Action::"registerHub"` etc.) so the
+  delivered helper is consumed as-is; renaming the namespace platform-wide is a later change.
+  The hub's policies live in the **existing** policy store (additive `CfnPolicy` resources),
+  and the store's reference schema gains the hub actions additively (validation stays `OFF`
+  for the showcase, as delivered).
+- **D9 — Outbox table naming (resolves board thread m-0027).** The HLD's D7 says
+  "schema-qualified DSQL tables", but `py-common`'s `OutboxWriter` validates table names
+  against `^[a-z_][a-z0-9_]*$` (no dots), and the HLD consumes `py-common` as-is. The LLD
+  therefore uses **component-prefixed outbox table names** (`demo_outbox`, later
+  `product_ordering_outbox`, …) in the shared database — the DSQL skill's prefix option —
+  and the single sweeper iterates a CDK-maintained registry via `GALAXY_OUTBOX_TABLES`
+  (comma-separated, validated with the same regex). "The outbox stays with each publishing
+  component; one sweeper reads them all" (D7) holds unchanged.
+
+### Contracts
+
+**Added — `contracts/openapi/event-hub.yaml`** (OpenAPI 3.1, lint-clean with
+`npx --yes @redocly/cli lint`). Base path `/tmf-api/event/v4` (the TMF688 v4 base path).
+Operations:
+
+| Operation | Method + path | TMF basis | Principal |
+|---|---|---|---|
+| `registerListener` | `POST /hub` | TMF688 v4 `POST /hub` (`EventSubscriptionInput {callback, query}`) | operator (user JWT) |
+| `listHub` | `GET /hub` | Galaxy extension (TMF688 v4 has no root hub collection; the spec requires "listable with paging") | operator |
+| `retrieveHub` | `GET /hub/{id}` | TMF688-style item read | operator |
+| `unregisterListener` | `DELETE /hub/{id}` | TMF688 v4 `DELETE /hub/{id}` → 204 | operator |
+| `publishEvent` | `POST /publish` | Galaxy extension (ADR-0001 hub boundary) | machine (M2M client credentials) |
+| `listDeadLetter` | `GET /deadLetter` | Galaxy extension (cockpit surface) | operator |
+| `retrieveDeadLetter` | `GET /deadLetter/{id}` | Galaxy extension | operator |
+| `redriveDeadLetter` | `POST /deadLetter/{id}/redrive` | Galaxy extension | operator |
+
+TMF630 conventions throughout: `id`/`href`/`@type` identity fields; `offset`/`limit` with
+`X-Total-Count`/`X-Result-Count`; `fields=` selection; the TMF `Error` schema on every
+failure; `Idempotency-Key` on `POST /hub` and `POST /deadLetter/{id}/redrive` (required) and
+optional on `POST /publish` (natural key: the envelope `id`); `X-Correlation-Id` on every
+request and response. The `cognitoBearer` security scheme, the shared `Error` schema,
+parameters, headers and generic responses are **cross-file `$ref`s to
+`identity-access.yaml`** (the established pattern); `PATCH` is deliberately absent — a
+registration's `callback`/`query` are immutable in this change (replace = unregister +
+register).
+
+**TMF version pin (Q1).** TMF688 **v4.0.0** — verified against `tmforum-apis/TMF688-Event`
+master, the latest published version (no v5 exists). The published `Hub` resource
+(`{id, callback, query}`) and `EventSubscription` shape (`{id, callback, query}`) are
+carried verbatim; Galaxy adds the TMF630 identity fields plus `consumerId`, `state`
+(`active` | `retired`), `createdAt`, `retiredAt`. The published `query` is a free-form
+"query string used to filter notifications"; Galaxy **pins its grammar** (below) because
+the hub must derive an EventBridge rule pattern from it.
+
+**Query grammar (pinned).** `&`-separated `key=value` pairs (values URL-encoded), keys
+restricted to `component`, `eventType`, `subject`, `orderid`, `source`, each with a single
+exact-match value. Empty/absent query matches every event. Unknown key, empty value or
+malformed syntax → `400` (`InvalidQuery`). The `callback` grammar is pinned to
+`sqs:<consumerId>` (`consumerId` matching `^[a-z][a-z0-9-]{1,39}$`); `https:` callbacks are
+rejected with `400` (`InvalidCallback`) — HTTP callback delivery is a later change behind
+the integration hub's SSRF guard, so this change has **no SSRF surface** (HLD Security).
+
+**Added — `contracts/asyncapi/event-hub.yaml`** (AsyncAPI 3.0.0, lint-clean; Q10). The
+single platform envelope contract: server `galaxy-events` (the EventBridge custom bus),
+channel `galaxyEvents` (address `galaxy-events`), operation `publishPlatformEvent`
+(`action: send`, M2M security), message `PlatformEventEnvelope` with two examples
+(order-scoped with `orderid`; non-order without). Schemas `CloudEventsEnvelope` and
+`TmfEventPayload` encode every invariant: `specversion: "1.0"`, `id` (UUID, `= data.eventId`),
+`source` pattern `^urn:galaxy:[a-z0-9-]+$`, `type` pattern
+`^galaxy\.[a-z0-9-]+\.[A-Za-z][A-Za-z0-9]*Event$`, `subject`, `datacontenttype`, required
+`correlationid` extension, `orderid` extension (required only on order-scoped events —
+documented, not conditionally expressible in JSON Schema), and the TMF payload
+(`eventId`/`eventTime`/`eventType`/`correlationId`/`event`). The channel description
+documents the SQS delivery wrapping: consumers read the EventBridge event JSON whose
+`detail` is the envelope, unchanged. **Sync rule:** the OpenAPI `EventEnvelope` schema (the
+publish request body) is kept structurally identical to the AsyncAPI `CloudEventsEnvelope`;
+if one changes, both change (a drift test compares them — see Test design hooks).
+
+**Changed — `packages/py-common`** (additive, per HLD Migration Plan step 4):
+`galaxy_common.events.HubPublisher` implements the existing `Publisher` protocol —
+`POST {GALAXY_HUB_PUBLISH_URL}` with the envelope as body and a bearer token from an
+injected token provider (the demo publisher supplies the M2M client-credentials fetch).
+On `400 InvalidEnvelope` it raises with the hub's message (the publisher logs it; the
+outbox row stays unpublished and the sweeper retries — a permanently malformed row needs a
+publisher fix, documented in Error model). No change to `build_envelope`, `OutboxWriter`
+or the envelope contract.
+
+### Data model
+
+#### DSQL (Q2)
+
+Migrations in `services/event-hub/migrations/`, one DDL statement per file, applied by
+`galaxy_common.db.migrate` (the `schema_migrations` ledger; re-deploy is a no-op):
+
+```sql
+-- 0001_event_subscription.sql — TMF688 hub registrations.
+CREATE TABLE event_subscription (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  callback        text NOT NULL,                -- "sqs:<consumerId>" (pinned grammar)
+  consumer_id     text NOT NULL,                -- promoted from callback; filtered on
+  query           text NOT NULL DEFAULT '',     -- raw query string (opaque; '' = match all)
+  query_json      jsonb NOT NULL DEFAULT '{}'::jsonb,  -- parsed query; NEVER filtered/sorted
+  state           text NOT NULL DEFAULT 'active'
+                  CHECK (state IN ('active', 'retired')),
+  queue_name      text,                         -- provisioned delivery queue
+  dlq_name        text,                         -- provisioned dead-letter queue
+  rule_name       text,                         -- provisioned EventBridge rule
+  queue_hub_owned boolean NOT NULL DEFAULT true,-- hub deletes it on unregister (see retirement)
+  created_by      text NOT NULL,                -- caller subject (audit)
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  retired_at      timestamptz
+);
+
+-- 0002_event_redrive_audit.sql — append-only redrive audit.
+CREATE TABLE event_redrive_audit (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  consumer_id    text NOT NULL,
+  message_id     text NOT NULL,                 -- SQS MessageId (the redrive key)
+  event_id       text,                          -- envelope eventId, when parseable
+  operator       text NOT NULL,                 -- caller subject
+  outcome        text NOT NULL CHECK (outcome IN ('redriven', 'failed')),
+  correlation_id text,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+-- 0003..0005 — async indexes (DSQL rule 6), one statement per file:
+CREATE INDEX ASYNC idx_event_subscription_state ON event_subscription (state);
+CREATE INDEX ASYNC idx_event_subscription_consumer ON event_subscription (consumer_id, state);
+CREATE INDEX ASYNC idx_event_redrive_audit_created ON event_redrive_audit (created_at);
+```
+
+DSQL rules respected: UUID PKs (`gen_random_uuid()`); enums as `text` + `CHECK` (no
+`CREATE TYPE`); every filtered/sorted field (`state`, `consumer_id`, `created_at`) is a
+typed column — `query_json` is opaque and never indexed or filtered (the raw `query` text
+drives rule provisioning; the parsed form is for Studio introspection only); `CREATE INDEX
+ASYNC` everywhere; no temp tables; parameterized SQL only.
+
+**One active registration per consumer** is enforced in the registration transaction
+(`SELECT … WHERE consumer_id = %s AND state = 'active'` → if present, `409
+AlreadyRegistered`), not with a partial unique index (partial-index support is not
+guaranteed on DSQL); OCC retry makes the check-then-insert race-safe (the loser retries
+and sees the winner's row → 409).
+
+**Outbox rows (D9 / m-0027):** each publishing component creates its own component-prefixed
+outbox table with `py-common`'s `OUTBOX_DDL` (this change: `demo_outbox`, created by the
+event-hub stack's migration custom resource as a byte-identical copy, the identity-stack
+pattern). The sweeper iterates `GALAXY_OUTBOX_TABLES` (comma-separated; each name validated
+against `^[a-z_][a-z0-9_]*$` before interpolation — identifiers cannot be parameterized,
+the value is never user input).
+
+#### DynamoDB
+
+| Table | Keys | TTL | Purpose |
+|---|---|---|---|
+| `galaxy-event-dedupe` (shared, Q6) | PK `consumer_event_id` (S) = `<consumerId>#<eventId>` | `expires_at` (N, epoch s, now + 7 days) | consumer dedupe state (D5); one table for all consumers, keyed by the pair |
+| `galaxy-event-demo-faults` (demo only) | PK `fault_key` (S); item `demo-consumer-poison` | none | the demo consumer's controllable fault flag (see Handlers) |
+| platform idempotency table (existing) | Powertools idempotency records | 24 h (delivered) | command idempotency for `POST /hub`, `POST /publish`, redrive |
+
+All on-demand (`PAY_PER_REQUEST`), no GSIs (single-key access), tagged per §7.
+
+#### OCC hot spots and retry strategy
+
+- `event_subscription` rows: register (insert) and unregister (state transition) are small
+  single-row transactions wrapped in `galaxy_common.db.transaction` — OCC conflicts
+  (`40001`/`OC000`) retry the whole transaction with jittered backoff (≤ 5 attempts,
+  delivered helper); exhaustion maps to `503` (`map_exception`).
+- `event_redrive_audit`: append-only inserts — no contention by construction.
+- Outbox `published_at` updates: **conditional** (`UPDATE … WHERE id = %s AND published_at
+  IS NULL`) — the condition is the guard, so there is no OCC conflict to retry; a no-op
+  update simply means a concurrent publisher already marked it (harmless; consumer dedupe
+  covers the rare double-publish).
+
+### Workflows
+
+**No durable functions in this change.** The hub is infrastructure: no plan items, no
+plan coordinator, no plan-item executions (those arrive with `orchestration`). The only
+long-running-shaped unit is the **outbox sweeper**, a plain scheduled Lambda (below) — no
+`wait_for_callback`, no saga, no PONR, no jeopardy timers, no 1-year rollover guard apply
+(nothing here can run near the 1-year durable limit; the guardrail question is moot). The
+durable-execution step design, callbacks, compensation and PONR subsections of the LLD
+template are therefore **N/A**, recorded here so the reviewer does not read it as an
+omission.
+
+#### Publish path (Q3) — envelope → `PutEvents`
+
+The single write path to the bus (ADR-0001), shared by the HTTP publish handler and the
+sweeper (same `publish_envelope()` domain function):
+
+1. **Validate** the CloudEvents envelope (order below); failure → `400 InvalidEnvelope`
+   with the message naming the missing/inconsistent field; the event is never put.
+2. **`PutEvents`** on bus `galaxy-events` with the mapping:
+
+| PutEvents field | Value |
+|---|---|
+| `EventBusName` | `galaxy-events` |
+| `Source` | `envelope.source` (`urn:galaxy:<component>`) |
+| `DetailType` | `envelope.type` (`galaxy.<component>.<TmfEventType>`) |
+| `Detail` | the **whole envelope** (JSON) — extensions and `data` ride inside |
+| `Resources` | `[envelope.subject]` |
+
+Putting the whole envelope as `Detail` is what makes rule matching on `orderid` possible
+(`detail.orderid`) and delivers the envelope to consumers unchanged.
+
+**Validation rules** (the hub boundary; each violation names its field):
+
+1. JSON object; `specversion == "1.0"`; `id` is a UUID; `source` matches
+   `^urn:galaxy:[a-z0-9-]+$`; `type` matches `^galaxy\.[a-z0-9-]+\.[A-Za-z][A-Za-z0-9]*Event$`;
+   `subject` non-empty; `datacontenttype == "application/json"`; `data` present.
+2. `data` carries `eventId` (UUID), `eventTime` (date-time), `eventType`, `correlationId`,
+   `event` (object).
+3. Extension `correlationid` present and non-empty — **required on every envelope**.
+4. Extension `orderid` present and non-empty — **required only on order-scoped events**,
+   operationalized deterministically: the TMF event name (last segment of `type`) contains
+   `Order` (e.g. `ProductOrderStateChangeEvent`, `CancelProductOrderCreateEvent`,
+   `ServiceOrderStateChangeEvent`). Non-order events omit it and are accepted (the RESOLVED
+   board rule m-0025). Subject-based detection is impossible at the boundary without a
+   resource registry, so `type` is the sole order-scope signal — documented in both
+   contracts.
+5. Consistency: the component in `type` equals the component in `source`;
+   `data.eventId == id`; `data.correlationId == correlationid`.
+
+#### Query → EventBridge rule pattern (Q1/Q3)
+
+Each registration's query becomes a bus rule event pattern (exact-match values only):
+
+| Query key | Rule pattern fragment |
+|---|---|
+| `component=X` | `"source": [{"prefix": "urn:galaxy:X"}]` |
+| `eventType=X` | `"detail-type": [{"suffix": ".X"}]` |
+| `subject=S` | `"resources": ["S"]` |
+| `orderid=O` | `"detail": {"orderid": ["O"]}` |
+| `source=S` | `"source": ["S"]` (exact) |
+
+Fragments are AND-ed into one pattern; an empty query yields
+`{"source": [{"prefix": "urn:galaxy:"}]}` (match all). Example — the spec scenario's
+listener (`eventType=ProductOrderStateChangeEvent&orderid=po-1`):
+
+```json
+{
+  "detail-type": [{"suffix": ".ProductOrderStateChangeEvent"}],
+  "detail": {"orderid": ["po-1"]}
+}
+```
+
+EventBridge matches rule patterns against the `PutEvents` entry structure
+(`source`/`detail-type`/`detail`/`resources`), so `detail.orderid` matching works on the
+custom bus. The pattern is stored nowhere — it is re-derivable from `query` at any time
+(provisioning, retirement, and the real-AWS integration check all re-derive it).
+
+#### Provisioning and retirement (Q4, ADR-0002)
+
+**Register** (`POST /hub`, idempotent via the gateway):
+
+1. Validate callback (`sqs:<consumerId>`) and query grammar → `400` on violation.
+2. DSQL transaction: one-active-per-consumer check → insert `event_subscription`
+   (`state='active'`).
+3. Provision (idempotent, in order):
+   - `CreateQueue` `galaxy-eventhub-<consumerId>` (retention 345600 s = 4 days) — a no-op
+     returning the existing URL when the consumer's stack pre-provisioned it (see below);
+   - `CreateQueue` `galaxy-eventhub-<consumerId>-dlq` (retention 1209600 s = 14 days —
+     longer than the source queue, per the SQS DLQ retention guidance);
+   - `SetQueueAttributes` redrive policy `{"maxReceiveCount": "5", "deadLetterTargetArn":
+     <dlqArn>}` on the source queue — **only on hub-owned queues** (see ownership);
+   - `CreateRule` `galaxy-eventhub-rule-<subscriptionId>` on bus `galaxy-events` with the
+     derived pattern, target = the delivery queue ARN (`SqsParameters` none — standard
+     queue, D6);
+   - tag every hub-created resource `owner=event-hub` (plus the §7 tags).
+4. On provisioning failure: compensate — set the row `state='retired'` (audit trail),
+   re-raise; the idempotency gateway does **not** consume the key on exception, so the
+   client retries with the same key. `CreateQueue`/`CreateRule` are idempotent, so a retry
+   after partial provisioning converges (`RuleAlreadyExists` → describe-and-verify → treat
+   as success).
+5. `201` + the `Hub` resource + `Location` header.
+
+**Queue ownership (the chicken-and-egg resolution).** A consumer's event source mapping
+must exist at deploy time, but the hub provisions queues at registration time. Resolution:
+a consumer stack may **pre-provision** its own delivery queue + DLQ + ESM (the demo
+consumer does — CDK `Queue` with `deadLetterQueue: {maxReceiveCount: 5}` +
+`EventSourceMapping`, `batchSize: 1`, visibility timeout 60 s, function timeout 60 s). The
+hub's provisioning is **ensure-idempotent**: `CreateQueue` on an existing queue returns its
+URL; the hub then **verifies** the pre-provisioned queue carries a redrive policy with
+`maxReceiveCount=5` (`GetQueueAttributes`) and rejects registration with `400
+InvalidCallback` (reason `ConsumerQueueMissingDeadLetter`) if it does not. Ownership is
+decided by the `owner=event-hub` tag: the hub deletes queues on unregister **only if it
+created them**; pre-provisioned queues are left to their owning stack (no drift, no
+destructive surprise).
+
+**Unregister** (`DELETE /hub/{id}`):
+
+1. Read the row; not found or already `retired` → `404`.
+2. `DisableRule` (stops delivery immediately — the spec-critical step; idempotent).
+3. DSQL transaction: set `state='retired'`, `retired_at=now()` (single-row OCC).
+4. If `queue_hub_owned`: `DeleteQueue` (delivery queue, then DLQ) — best-effort: a failure
+   is logged + metriced (`OrphanQueue`) and never blocks the `204`. In-flight messages are
+   discarded — unregister is an explicit operator action (documented trade-off).
+5. `204`. Ordering rationale: the rule is disabled **before** the row is retired, so every
+   failure mode converges on retry — a failure in step 2 leaves the row `active` (retry
+   re-disables and retires); a failure in step 3 leaves delivery stopped with the row still
+   `active` (retry: disable is a no-op, retire succeeds). Retiring first would strand a
+   disabled-rule-but-active-row state that retry could never clean (retry would 404).
+
+#### Redrive (Q5)
+
+The dead-letter resource id is the **SQS `MessageId`** — verified: for standard queues the
+original `MessageId` is preserved when SQS moves a message to the DLQ (only FIFO replaces
+the dedup id), and a redrive (`SendMessage` back) creates a **new** `MessageId`. The
+envelope `eventId` travels inside the message body (`detail.data.eventId`) and is recorded
+in the audit, but is **not** the lookup key.
+
+`POST /deadLetter/{id}/redrive` (idempotent via the gateway):
+
+1. For each **active** registration (ordered by `created_at`): `ReceiveMessage` from its
+   DLQ (long poll 1 s, up to 3 pages × 10 messages, **without** deleting), match
+   `MessageId`. Not found anywhere → `404` (`NotFound`, non-empty code/reason), nothing
+   touched. (Collision across DLQs is not possible in practice — `MessageId`s are unique
+   per message; first match wins, documented.)
+2. `SendMessage` the original body + message attributes back to the **source** queue (the
+   consumer's receive counter restarts; the ESM redelivers).
+3. `DeleteMessage` from the DLQ with the receipt handle.
+4. Insert `event_redrive_audit` (`outcome='redriven'`, operator subject, `event_id` when
+   the body parses). A failure of steps 2–3 after the receive → audit `outcome='failed'`,
+   `503`; the message stays in the DLQ (receive visibility expires and it returns).
+5. `200` + `RedriveResult {messageId, consumerId, eventId, redrivenAt}`.
+
+`GET /deadLetter` lists the same live view (receive-without-delete across active
+registrations' DLQs, `consumerId` filter, paging applied in-hub after collection);
+`GET /deadLetter/{id}` inspects one. This is a **live read, not an index** — DLQ contents
+are not replicated into DSQL (showcase volumes; a stored index would add a consumer-side
+write path for no benefit here).
+
+#### Outbox sweeper (Q7)
+
+- **Trigger:** EventBridge Scheduler, `rate(1 minute)`, invoking `event-hub-sweeper`
+  (plain Lambda — no auth: internal Scheduler invocation with its own IAM role; not an
+  HTTP endpoint, so `tmf_handler` does not apply).
+- **Bounded delay:** a row is eligible when `published_at IS NULL AND created_at <
+  now() - interval '60 seconds'` (`GALAXY_OUTBOX_SWEEP_DELAY_SECONDS`, default 60 — the
+  DSQL skill's outbox guidance).
+- **Per run, per table** (from `GALAXY_OUTBOX_TABLES`): `SELECT id, payload FROM <table>
+  WHERE published_at IS NULL AND created_at < %s ORDER BY created_at LIMIT 100` → for each
+  row: `publish_envelope(payload)` (the shared publish path — validation + `PutEvents`);
+  on success `UPDATE <table> SET published_at = now() WHERE id = %s AND published_at IS
+  NULL` (conditional — OCC-safe by construction, no conflict retry needed). A `PutEvents`
+  failure leaves the row unpublished for the next sweep (metric `PublishFailures`, warning
+  log with the correlation id from the envelope).
+- **Double-publish:** if the immediate publish succeeded but the `published_at` update was
+  delayed, a later sweep republishes — consumer dedupe on `eventId` makes it effect-free
+  (the spec's "Sweeper does not duplicate published events" scenario allows exactly this).
+- **Metrics/logs:** `SweptRows`, `RepublishedRows`, `PublishFailures`, `OrphanQueue`;
+  structured logs carry the sweeper's own correlation id per run.
+
+### Handlers
+
+**Layout** — `services/event-hub/` (mirrors `identity-access`):
+
+```text
+services/event-hub/
+  pyproject.toml
+  migrations/            # 0001..0005 (above)
+  src/event_hub/
+    __init__.py
+    config.py            # env parsing (see Configuration)
+    deps.py              # seams: provider, vp_client, events client, sqs client, ddb resource
+    router.py            # path dispatch (identity-access pattern)
+    subscriptions.py     # register / list / retrieve / unregister domain
+    publish.py           # envelope validation + publish_envelope() (shared with sweeper)
+    provisioning.py      # queue/DLQ/rule lifecycle + ownership tags
+    dead_letters.py      # list / inspect / redrive domain
+    sweeper.py           # scheduled handler (not tmf_handler)
+    demo/
+      publisher.py       # demo publisher Lambda
+      consumer.py        # demo consumer Lambda (dedupe + fault flag)
+  tests/
+```
+
+`router.handler` dispatches on the first path segment equal to a resource name (`hub`,
+`deadLetter`, `publish`); unknown routes → TMF-shaped `404` carrying the request's
+correlation id (the delivered `identity_access.router` pattern, copied).
+
+| Lambda | Trigger | Input → output | Domain service | Idempotency | Events emitted |
+|---|---|---|---|---|---|
+| `event-hub-api` (`event_hub.router.handler`) | API Gateway HTTP API routes (`/hub`, `/hub/{id}`, `/publish`, `/deadLetter`, `/deadLetter/{id}`, `/deadLetter/{id}/redrive`) | HTTP v2 event → proxy response | `subscriptions`, `publish`, `dead_letters` | `POST /hub`: `Idempotency-Key` (required); `POST /publish`: envelope `id` natural key (header optional); redrive: `Idempotency-Key` (required); `DELETE /hub/{id}`: natural key = subscription id (no gateway); GETs: none | **none** (D3) |
+| `event-hub-sweeper` (`event_hub.sweeper.handler`) | EventBridge Scheduler `rate(1 minute)` | schedule event → metrics/logs | `publish.publish_envelope` + outbox SQL | n/a (conditional update) | none |
+| `demo-publisher` (`event_hub.demo.publisher.handler`) | HTTP (demo script) | `{eventType, subject, orderid?, mode: "normal"\|"sweeper-demo"}` → `{eventId}` | `py-common` `OutboxWriter(table="demo_outbox")` + `HubPublisher` | n/a (demo) | writes `demo_outbox` rows; publishes via the hub boundary |
+| `demo-consumer` (`event_hub.demo.consumer.handler`) | SQS event source mapping (`batchSize: 1`) | SQS batch → ack/raise | dedupe claim + fault check + process | dedupe on `eventId` (below) | none |
+
+Every API handler is a `tmf_handler(fn, auth=AuthConfig(...))` — authentication
+required-by-default (TM-02), RS256/JWKS against the Cognito pool, audience = the PKCE
+client + the M2M client (same env wiring as identity-access); authorization is one
+fail-closed `galaxy_common.policy.authorize(action=..., resource=...)` call per operation
+(403 deny / 503 unavailable). The demo publisher/consumer are internal Lambdas (no HTTP
+auth; invoked by the demo script / ESM).
+
+**Demo consumer dedupe logic (Q6, D5):**
+
+1. Parse the SQS record: EventBridge event JSON → `detail` = the envelope; take
+   `detail.data.eventId` and `detail.correlationid`/`detail.orderid` (logs carry
+   `correlation_id` — the spec's correlation scenario).
+2. **Claim:** conditional `PutItem` on `galaxy-event-dedupe`
+   (`consumer_event_id = "demo-consumer#<eventId>"`, `expires_at = now + 7d`,
+   `ConditionExpression = attribute_not_exists(...)`). `ConditionalCheckFailed` → duplicate
+   → **skip** (ack; the spec's "no double effect" scenario).
+3. **Fault check:** `GetItem` on `galaxy-event-demo-faults` (`fault_key =
+   "demo-consumer-poison"`); present → **release the claim** (`DeleteItem`) and **raise**
+   (the ESM retries; after 5 receives the message dead-letters). Releasing on failure is
+   what lets a post-fix redrive reprocess.
+4. **Process:** log + count (the demo effect); keep the claim (ack). A crash between
+   process and ack → redelivery finds the claim → skip (at-least-once delivery + dedupe =
+   exactly-once effect).
+
+The fault flag is data, not a feature flag: the demo deletes the item (AWS CLI / console)
+to "fix the consumer" before redriving — the spec's "redrive after fixing the consumer"
+scenario, with no code change and no deploy.
+
+### Integration
+
+- **External systems:** none. No connectors, no registry entries, no mappings, no
+  simulators — the demo publisher/consumer pair is sample data owned by this capability
+  (HLD Integration). The CPQ/Cosmos/OSO/NRM simulators are untouched.
+- **`py-common` wiring (the only integration work):** `HubPublisher` (above) backs the
+  `Publisher` protocol; components call `OutboxWriter.write()` in their state-change
+  transaction, then `publisher.publish(envelope)` right after commit; on failure they log
+  and move on (the sweeper recovers). The demo publisher is the first consumer of this
+  path and doubles as the platform's worked example.
+- **Future onboarding:** a real system's events enter through the same publish boundary —
+  a connector (integration-hub) builds the envelope with `py-common` and publishes; no
+  hub change needed. New transports (HTTP callbacks) would land in a later change behind
+  the SSRF guard.
+
+### MCP and agents
+
+**N/A in this change** (proposal out-of-scope; HLD Agents and MCP). The dead-letter
+list/inspect/redrive API is the surface the Studio operations cockpit — and, later, an
+orchestration/fallout agent — will consume; MCP tool exposure and the hub agent belong to
+the agents initiative. No model profiles, no guardrails, no eval cases here.
+
+### UI
+
+**N/A in this change** (proposal out-of-scope; HLD Non-Goals). No Project Portal or Studio
+screens; the dead-letter API and the `Hub` collection are the read surfaces the cockpit
+will render later (live updates via AppSync Events when that change lands).
+
+### Security and IAM
+
+**Authentication/authorization (Q9, D4/D8).** No anonymous endpoints. Handler-side
+RS256/JWKS verification (`galaxy_common.auth.authenticate`) + one fail-closed Cedar
+decision per call (`galaxy_common.policy.authorize`): missing/expired/tampered token →
+TMF `401`; deny → `403`; policy service unavailable/timeout → `503` (never allow). The
+HTTP API uses the `GalaxyHttpApi` construct **without** the JWT authorizer seam (the
+identity-access pattern — auth is handler-side, so the 401 log carries the request's
+correlation id).
+
+**Cedar policies** (added to the **existing** policy store; action namespace
+`GalaxyIdentity::Action` per D8; `name/`-prefixed VP names per the delivered ICA fix):
+
+```cedar
+// Operator role: hub registration + dead-letter operations.
+permit(principal, action in [
+    GalaxyIdentity::Action::"registerHub",
+    GalaxyIdentity::Action::"listHub",
+    GalaxyIdentity::Action::"retrieveHub",
+    GalaxyIdentity::Action::"unregisterHub",
+    GalaxyIdentity::Action::"listDeadLetter",
+    GalaxyIdentity::Action::"retrieveDeadLetter",
+    GalaxyIdentity::Action::"redriveDeadLetter"
+  ], resource)
+  when { principal is User && principal.roles.contains("eventOperator") };
+
+// Machine publishers: the hub-boundary publish endpoint.
+permit(principal is Client, action == GalaxyIdentity::Action::"publishEvent", resource);
+```
+
+Notes: the `principal is User` guard follows the delivered ICA-08 pattern (Client
+principals have no `roles` attribute). Admins keep access through the existing
+`adminFullAccess` policy (permit-all for `admin`), so the demo operator works with the
+delivered admin user; the new **`eventOperator`** system role (`identity_role` seed row,
+`is_system=true`, + Cognito group `eventOperator`, both created additively by the
+event-hub stack) is the binding the HLD asks for, ready for assignment without admin.
+The reference schema gains the seven actions under `GalaxyIdentity.actions` (additive;
+validation stays `OFF`). If Cedar rejects the `action in [...]` form at deploy smoke, the
+fallback is per-action `permit` statements (mechanical; recorded for the build stage).
+
+**IAM per function** (least privilege, `cdk-nag` clean; service/execution roles only):
+
+| Function | Permissions |
+|---|---|
+| `event-hub-api` | `dsql:DbConnect` (cluster ARN); idempotency table `GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem` (all five — the m-0015 lesson); `verifiedpermissions:IsAuthorized` (store ARN); `events:PutEvents` (bus ARN); `events:CreateRule/DescribeRule/DisableRule/DeleteRule/TagResource/UntagResource` (`arn:aws:events:us-east-2:<acct>:rule/galaxy-eventhub-*`); `sqs:CreateQueue/GetQueueUrl/GetQueueAttributes/SetQueueAttributes/DeleteQueue/TagQueue` + `sqs:ReceiveMessage/SendMessage/DeleteMessage/ChangeMessageVisibility` (`arn:aws:sqs:us-east-2:<acct>:galaxy-eventhub-*`); CloudWatch Logs |
+| `event-hub-sweeper` | `dsql:DbConnect` (cluster ARN); `events:PutEvents` (bus ARN); Logs. **No** SQS/VP/idempotency grants |
+| `demo-publisher` | `dsql:DbConnect` (cluster ARN — writes `demo_outbox`); `secretsmanager:GetSecretValue` (`galaxy/dev/identity/m2m-client-secret*` — the M2M token for the hub publish call); Logs. Publishing is an HTTPS call — no IAM needed for it |
+| `demo-consumer` | `dynamodb:GetItem/PutItem/DeleteItem` on `galaxy-event-dedupe` + `galaxy-event-demo-faults`; Logs |
+
+**Secrets:** none new. The M2M client secret stays in Secrets Manager
+(`galaxy/dev/identity/m2m-client-secret`, delivered); the demo publisher reads it via
+`GetSecretValue` (or the Secrets Manager Lambda Extension). `py-common`'s
+`assert_no_secrets` guard runs on every envelope **before** it is stored or published
+(delivered `events.py`), so no secret can ride an event.
+
+**Callback authentication:** none in this change — the `callback` is a logical SQS target;
+there is no outbound HTTP fetch to a caller-supplied URL (no SSRF surface). Queue access is
+intra-AWS: queue policies restrict the bus rule's target role and the consumer's ESM role;
+no public queue URLs.
+
+### Configuration
+
+| Variable | Set on | Value / purpose |
+|---|---|---|
+| `GALAXY_EVENT_BUS_NAME` | api, sweeper | `galaxy-events` |
+| `GALAXY_QUEUE_PREFIX` | api | `galaxy-eventhub` (queue/DLQ/rule naming) |
+| `GALAXY_OUTBOX_TABLES` | sweeper | `demo_outbox` (comma-separated registry; validated per D9) |
+| `GALAXY_OUTBOX_SWEEP_DELAY_SECONDS` | sweeper | `60` (bounded delay) |
+| `GALAXY_DEDUPE_TABLE` | demo consumer | `galaxy-event-dedupe` |
+| `GALAXY_DEMO_FAULTS_TABLE` | demo consumer | `galaxy-event-demo-faults` |
+| `GALAXY_HUB_PUBLISH_URL` | demo publisher | the hub API's `POST /publish` URL (stack output) |
+| `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | api, sweeper, demo publisher | delivered pattern (`admin` role, ICA-12 rationale) |
+| `GALAXY_VP_POLICY_STORE_ID` | api | the existing policy store (identity-stack output) |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | api | delivered pattern; audience = PKCE client + M2M client |
+| `IDEMPOTENCY_TABLE_NAME` | api | the platform idempotency table |
+| `GALAXY_POLICY_FORCE_FAIL` | — | **never set in deployed env** (test-only toggle, TM-20) |
+
+No new SSM parameters (everything is env, like the delivered components); no feature flags
+(the demo fault flag is data in `galaxy-event-demo-faults`).
+
+### Error model
+
+Every failure is a TMF `Error` (`code` + `reason` non-empty; delivered `tmf.py` shapes the
+body; no field can carry exception text). Domain errors raise
+`TmfApiError(TmfErrorKind.*, code=..., reason=..., message=...)`; downstream failures map
+through `galaxy_common.tmf.map_exception` (delivered):
+
+| Status | code / reason | Trigger |
+|---|---|---|
+| 400 | `400` / `InvalidInput` | unparseable body/event (generic, no detail) |
+| 400 | `400` / `MissingIdempotencyKey` | command without its required key (§8.2) |
+| 400 | `400` / `InvalidCallback` | callback not `sqs:<consumerId>`, or pre-provisioned queue lacks the dead-letter policy |
+| 400 | `400` / `InvalidQuery` | unknown query key, empty value, malformed syntax |
+| 400 | `400` / `InvalidEnvelope` | hub-boundary validation failure — **message names the missing/inconsistent field** (e.g. `missing required extension: correlationid`) |
+| 401 | `401` / `Unauthorized` | missing/expired/malformed/tampered token |
+| 403 | `403` / `Forbidden` | Cedar deny (no policy for the action/role) |
+| 404 | `404` / `NotFound` | unknown hub id; unknown dead-letter message id (non-empty code/reason per the spec scenario) |
+| 409 | `409` / `AlreadyRegistered` | consumer already has an active registration |
+| 409 | `409` / `AlreadyProcessed` | natural-key backstop (delivered `map_exception`: unique violation) |
+| 500 | `500` / `InternalServerError` | contained unexpected failure (no internal detail; logged with correlation id) |
+| 503 | `503` / `ServiceUnavailable` | policy service unavailable (fail closed); DSQL OCC exhaustion; EventBridge/SQS throttling or timeout (delivered `map_exception` throttle/timeout codes) |
+
+**Downstream mapping:** boto3 `ClientError` throttle/timeout codes → `503` (delivered);
+`psycopg.OperationalError` → `503`; `UniqueViolation` → `409`; pydantic validation → `400`.
+A `HubPublisher` `400 InvalidEnvelope` from the hub raises in the publisher with the hub's
+message; the outbox row stays unpublished and the sweeper retries — a **permanently**
+malformed row needs a publisher-side fix (the demo publisher never produces one; the
+sweeper logs `PublishFailures` rather than dropping the row).
+
+### Test design hooks
+
+- **Contract tests (Schemathesis)** against `contracts/openapi/event-hub.yaml`, with the
+  `identity_wsgi.py` harness pattern: a WSGI app over `event_hub.router.handler` with
+  fakes for every `deps.py` seam (DSQL provider, VP client, EventBridge, SQS, DynamoDB).
+  Covers all 8 operations, the `400/401/403/404/409/503` shapes, `Idempotency-Key`
+  behavior, and paging headers.
+- **Envelope drift test:** a unit test asserts the OpenAPI `EventEnvelope` schema and the
+  AsyncAPI `CloudEventsEnvelope` schema are structurally identical (the sync rule in
+  Contracts), and that `py-common.build_envelope` output validates against the AsyncAPI
+  schema (hypothesis-generated envelopes).
+- **Unit tests:** validation rules (each missing field named), query grammar, rule-pattern
+  derivation (every query key + empty query), register/unregister ordering and
+  compensation, redrive matching, sweeper eligibility SQL, demo consumer claim/release.
+- **Real-AWS integration checks (Q8; the m-0015 lesson — moto cannot catch IAM gaps):**
+  at least one cloud integration run before "done": (1) register a throwaway listener →
+  assert queue + DLQ + rule exist with the derived pattern and `maxReceiveCount=5`;
+  (2) publish a matching event → assert delivery to the queue; (3) unregister → assert the
+  rule is disabled and hub-owned queues are deleted; (4) insert an unpublished `demo_outbox`
+  row → invoke the sweeper → assert `published_at` set; (5) the full demo story: publish →
+  deliver → poison → 5 failed receives → dead-letter → delete fault flag → redrive →
+  processed → redeliver → dedupe skip; plus the unauthenticated `401` and the
+  `sweeper-demo` mode (immediate publish skipped → sweeper recovery).
+- **Seed data:** `demo_outbox` table (migration custom resource); `eventOperator` role row
+  + Cognito group; the delivered admin user and M2M client; the demo fault table (empty).
+- **Simulator scenarios:** none — the demo pair is not a simulator (HLD Integration).
+- **Local durable runner:** N/A (no durable functions in this change).

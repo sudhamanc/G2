@@ -1,0 +1,15 @@
+{
+  "id": "m-0027",
+  "ts": "2026-12-05T04:37:23.438Z",
+  "author": "technical-designer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "D7 'schema-qualified DSQL tables' conflicts with py-common's outbox table contract",
+  "body": "HLD Decision D7 (openspec/changes/add-event-hub/design.md) says the outbox lives with each publisher as 'schema-qualified DSQL tables'. But py-common's OutboxWriter (packages/py-common/src/galaxy_common/events.py) validates table names against ^[a-z_][a-z0-9_]*$ — dots are rejected, so schema-qualified names ('demo.outbox') are impossible without changing py-common, which the HLD itself says is consumed as-is (Migration Plan step 4 only adds the Publisher implementation). Resolution I am designing to (LLD › Data model): each component creates its own component-prefixed outbox table (e.g. demo_outbox, product_ordering_outbox) in the shared database — the dsql skill's 'component_ prefix' option — and the single sweeper iterates a CDK-maintained registry via env GALAXY_OUTBOX_TABLES (comma-separated table names, validated with the same regex). This keeps 'the outbox stays with each publishing component; one sweeper reads them all' (D7) true without touching py-common. Flagging so the architect can confirm or correct; not blocking — I proceed with the prefixed-table design.",
+  "refs": [
+    "openspec/changes/add-event-hub/design.md",
+    "packages/py-common/src/galaxy_common/events.py"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

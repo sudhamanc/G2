@@ -1,0 +1,991 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Event Hub API
+  summary: >
+    TMF688-shaped hub/listener registration, the hub-boundary publish endpoint,
+    and the dead-letter list/inspect/redrive API for the Galaxy event backbone
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `event-hub` component's REST API (API Gateway HTTP API → Lambda), the
+    platform's TMF688 event hub and publish boundary.
+
+    **TMF conformance.** The registration surface follows **TMF688 (Event
+    Management) v4.0.0** — the latest version TM Forum has published (verified
+    against `tmforum-apis/TMF688-Event` master; no v5 exists): `POST /hub`
+    registers a listener with a `callback` and a `query`, `DELETE /hub/{id}`
+    unregisters it. Galaxy extends the published `Hub` resource with the
+    mandatory TMF630 identity fields (`id` / `href` / `@type`), TMF630 paging
+    (`offset` / `limit` with `X-Total-Count` / `X-Result-Count`), `fields=`
+    attribute selection, and the TMF `Error` schema. The published TMF688
+    `EventSubscription` shape (`{id, callback, query}`) is what the `Hub`
+    resource carries, plus Galaxy delivery state.
+
+    **Galaxy extensions** (documented, not in TMF688):
+
+    - `GET /hub` — the paginated listener collection the spec requires
+      ("registrations SHALL be listable with paging"); TMF688 v4 only offers
+      topic-scoped hub listing.
+    - `POST /publish` — the hub-boundary publish endpoint (ADR-0001): the only
+      write path to the bus. Components call it (M2M client credentials) with
+      a CloudEvents 1.0 envelope; the hub validates the envelope (naming,
+      required extensions) and only then performs `PutEvents`. A malformed
+      envelope is rejected with a TMF-shaped `400` naming the missing field and
+      is never delivered. The canonical envelope contract is
+      `contracts/asyncapi/event-hub.yaml`; the `EventEnvelope` schema below is
+      kept structurally identical to it.
+    - `GET /deadLetter`, `GET /deadLetter/{id}`,
+      `POST /deadLetter/{id}/redrive` — the dead-letter surface the Studio
+      operations cockpit consumes (this change delivers the API, not the UI).
+
+    **Delivery model (ADR-0002).** Each registration provisions its own
+    delivery pipeline: an SQS delivery queue + dead-letter queue
+    (`maxReceiveCount` 5) and an EventBridge bus rule derived from the
+    registration `query`. The `callback` is a logical delivery target in this
+    change: it must be `sqs:<consumerId>` (the hub provisions the physical
+    queue `galaxy-eventhub-<consumerId>`); `https:` callbacks are rejected with
+    `400` (HTTP callback delivery is a later change, behind the integration
+    hub's SSRF guard). Unregistration disables the rule and retires the queue.
+
+    **Query grammar.** The TMF688 `query` is a filter string over the platform
+    envelope: `&`-separated `key=value` pairs (values URL-encoded), keys
+    restricted to `component`, `eventType`, `subject`, `orderid`, `source`,
+    each with a single exact-match value. An empty or absent query matches
+    every event. Unknown keys or empty values are rejected with `400`. The
+    query maps onto an EventBridge rule event pattern (see the LLD,
+    `openspec/changes/add-event-hub/design.md` › Detailed design › Workflows).
+
+    **Authentication and authorization.** Every operation requires a valid
+    Cognito-issued JWT access token (the standard `cognitoBearer` scheme every
+    Galaxy contract references) and a policy-service (Verified Permissions /
+    Cedar) decision that **fails closed**: an unavailable policy service yields
+    a TMF-shaped `503`, never access. Hub registration and dead-letter
+    operations are operator operations (user tokens); `POST /publish` is a
+    machine operation (M2M client-credentials tokens). There are no anonymous
+    endpoints.
+
+    The hub **produces no events of its own** in this change (design decision
+    D3); it carries other components' TMF events unchanged. The event envelope
+    contract is `contracts/asyncapi/event-hub.yaml`.
+servers:
+  - url: /tmf-api/event/v4
+    description: >
+      Base path of the deployed event-hub HTTP API (TMF688 v4 base path). The
+      concrete host is the `galaxy-dev-event-hub` execute-api endpoint (stack
+      output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: hub
+    description: >
+      TMF688 hub/listener registration: register a listener with a callback and
+      a query, list, inspect and unregister registrations.
+  - name: publish
+    description: >
+      The hub-boundary publish endpoint (ADR-0001) — the only write path to the
+      event bus; machine-to-machine only.
+  - name: deadLetter
+    description: >
+      Dead-letter list/inspect/redrive for per-consumer delivery queues.
+paths:
+  /hub:
+    get:
+      operationId: listHub
+      summary: List listener registrations
+      description: >
+        Returns a paginated list of hub registrations (the TMF688 listener
+        collection, Galaxy extension — TMF688 v4 only defines topic-scoped hub
+        listing). Supports `offset` / `limit` paging, `fields=` attribute
+        selection and an optional `state` filter. Operator-readable; a caller
+        without hub permissions is rejected with a TMF-shaped `403`.
+      tags: [hub]
+      parameters:
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+        - $ref: "identity-access.yaml#/components/parameters/Offset"
+        - $ref: "identity-access.yaml#/components/parameters/Limit"
+        - $ref: "identity-access.yaml#/components/parameters/Fields"
+        - name: state
+          in: query
+          required: false
+          description: Filter registrations by delivery state.
+          schema:
+            type: string
+            enum: [active, retired]
+      responses:
+        "200":
+          description: A page of hub registrations.
+          headers:
+            X-Total-Count:
+              $ref: "identity-access.yaml#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "identity-access.yaml#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HubCollection"
+              examples:
+                list:
+                  summary: One active registration
+                  value:
+                    - id: "7c9e6679-7425-40de-963d-4a4f31a21c11"
+                      href: "/tmf-api/event/v4/hub/7c9e6679-7425-40de-963d-4a4f31a21c11"
+                      "@type": "Hub"
+                      callback: "sqs:demo-consumer"
+                      query: "eventType=ProductOrderStateChangeEvent&orderid=po-1"
+                      consumerId: "demo-consumer"
+                      state: "active"
+                      createdAt: "2026-12-04T10:00:00Z"
+        "400":
+          $ref: "identity-access.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+    post:
+      operationId: registerListener
+      summary: Register a listener (TMF688)
+      description: >
+        Registers a listener with a `callback` and a `query` over event types
+        and subjects; matching events are delivered to that consumer. The hub
+        validates the callback (`sqs:<consumerId>` only in this change) and the
+        query grammar (unknown keys or empty values → `400`), provisions the
+        consumer's delivery pipeline (SQS queue + dead-letter queue with
+        `maxReceiveCount` 5, and an EventBridge bus rule derived from the
+        query), and stores the registration.
+
+        The command is idempotent: a re-submission with the same
+        `Idempotency-Key` and payload returns the original registration result
+        (same `id`) and creates no second registration. A second **active**
+        registration for the same `consumerId` is rejected with `409`
+        (`AlreadyRegistered`) — unregister the existing one first.
+      tags: [hub]
+      parameters:
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+        - $ref: "identity-access.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HubCreate"
+            examples:
+              orderScoped:
+                summary: Product-order events of one order
+                value:
+                  callback: "sqs:demo-consumer"
+                  query: "eventType=ProductOrderStateChangeEvent&orderid=po-1"
+              matchAll:
+                summary: Every event (empty query)
+                value:
+                  callback: "sqs:demo-consumer"
+                  query: ""
+      responses:
+        "201":
+          description: >
+            The registration was accepted; the delivery pipeline is provisioned
+            and the registration is active.
+          headers:
+            Location:
+              description: The href of the new registration.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hub"
+              examples:
+                created:
+                  summary: Created registration
+                  value:
+                    id: "7c9e6679-7425-40de-963d-4a4f31a21c11"
+                    href: "/tmf-api/event/v4/hub/7c9e6679-7425-40de-963d-4a4f31a21c11"
+                    "@type": "Hub"
+                    callback: "sqs:demo-consumer"
+                    query: "eventType=ProductOrderStateChangeEvent&orderid=po-1"
+                    consumerId: "demo-consumer"
+                    state: "active"
+                    createdAt: "2026-12-04T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/RegistrationRejected"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/AlreadyRegistered"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+  /hub/{id}:
+    get:
+      operationId: retrieveHub
+      summary: Retrieve a hub registration
+      description: >
+        Retrieves one hub registration by id. Attribute selection is enabled
+        for all first-level attributes.
+      tags: [hub]
+      parameters:
+        - $ref: "#/components/parameters/HubId"
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+        - $ref: "identity-access.yaml#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The registration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hub"
+              examples:
+                retrieve:
+                  summary: An active registration
+                  value:
+                    id: "7c9e6679-7425-40de-963d-4a4f31a21c11"
+                    href: "/tmf-api/event/v4/hub/7c9e6679-7425-40de-963d-4a4f31a21c11"
+                    "@type": "Hub"
+                    callback: "sqs:demo-consumer"
+                    query: "eventType=ProductOrderStateChangeEvent&orderid=po-1"
+                    consumerId: "demo-consumer"
+                    state: "active"
+                    createdAt: "2026-12-04T10:00:00Z"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/HubNotFound"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: unregisterListener
+      summary: Unregister a listener (TMF688)
+      description: >
+        Unregisters a listener: the registration is marked `retired`, its bus
+        rule is disabled (delivery stops immediately) and its delivery queue is
+        retired. The operation is idempotent by state transition and carries a
+        natural key (the subscription id), so no `Idempotency-Key` is required;
+        re-deleting an already-retired registration returns `404`. In-flight
+        messages in the retired queue are discarded (explicit operator action).
+      tags: [hub]
+      parameters:
+        - $ref: "#/components/parameters/HubId"
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+      responses:
+        "204":
+          description: The registration was retired; no further delivery is made to it.
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/HubNotFound"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+  /publish:
+    post:
+      operationId: publishEvent
+      summary: Publish a platform event envelope (hub boundary, ADR-0001)
+      description: >
+        The **only write path to the event bus**. A publishing component (or
+        the outbox sweeper's shared code path) posts a CloudEvents 1.0 envelope
+        here; the hub validates it and only then performs `PutEvents` on the
+        custom bus. Validation, enforced at this boundary:
+
+        - `specversion` is `1.0`; `id` is a UUID; `source` matches
+          `urn:galaxy:<component>`; `type` matches
+          `galaxy.<component>.<TmfEventType>`; `subject` is non-empty;
+          `datacontenttype` is `application/json`; `data` carries
+          `eventId` / `eventTime` / `eventType` / `correlationId` / `event`.
+        - the `correlationid` extension is **required on every envelope**.
+        - the `orderid` extension is **required only on order-scoped events** —
+          operationalized deterministically: the TMF event name (the last
+          segment of `type`) contains `Order` (for example
+          `ProductOrderStateChangeEvent`, `CancelProductOrderCreateEvent`).
+          Non-order events (for example a catalog change) omit `orderid` and
+          are accepted.
+        - consistency: the component in `type` equals the component in
+          `source`; `data.eventId` equals the envelope `id`;
+          `data.correlationId` equals the `correlationid` extension.
+
+        A malformed envelope is rejected with a TMF-shaped `400` whose message
+        names the missing or inconsistent field, and the event is **never
+        delivered**. On success the envelope is on the bus and matching
+        listeners receive it (delivery is asynchronous).
+
+        **Machine-to-machine only:** the caller authenticates with M2M client
+        credentials; a Cedar policy grants `publishEvent` to `Client`
+        principals. Idempotency: the envelope `id` is the natural key — a
+        duplicate submission within the idempotency window returns the original
+        result and does not put the event a second time (consumer-side dedupe
+        on `eventId` makes any rare double-publish effect-free regardless).
+      tags: [publish]
+      parameters:
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: >
+            Optional idempotency key. When absent, the envelope `id` is the
+            natural idempotency key (AGENTS.md §8.2).
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventEnvelope"
+            examples:
+              orderScoped:
+                summary: Product-order state change for order po-1
+                value:
+                  specversion: "1.0"
+                  id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                  source: "urn:galaxy:product-ordering"
+                  type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+                  subject: "po-1"
+                  datacontenttype: "application/json"
+                  correlationid: "corr-abc-123"
+                  orderid: "po-1"
+                  data:
+                    eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                    eventTime: "2026-12-04T10:00:00Z"
+                    eventType: "ProductOrderStateChangeEvent"
+                    correlationId: "corr-abc-123"
+                    event:
+                      productOrder:
+                        id: "po-1"
+                        state: "inProgress"
+              nonOrder:
+                summary: Catalog change without orderid (accepted)
+                value:
+                  specversion: "1.0"
+                  id: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+                  source: "urn:galaxy:product-catalog"
+                  type: "galaxy.product-catalog.ProductSpecificationLifecycleChangeEvent"
+                  subject: "ps-42"
+                  datacontenttype: "application/json"
+                  correlationid: "corr-xyz-789"
+                  data:
+                    eventId: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+                    eventTime: "2026-12-04T10:05:00Z"
+                    eventType: "ProductSpecificationLifecycleChangeEvent"
+                    correlationId: "corr-xyz-789"
+                    event:
+                      productSpecification:
+                        id: "ps-42"
+                        lifecycleStatus: "active"
+      responses:
+        "202":
+          description: >
+            The envelope passed validation and is on the bus; delivery to
+            matching listeners is asynchronous.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishAccepted"
+              examples:
+                accepted:
+                  summary: Accepted
+                  value:
+                    eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                    status: "accepted"
+        "400":
+          $ref: "#/components/responses/PublishRejected"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+  /deadLetter:
+    get:
+      operationId: listDeadLetter
+      summary: List dead-lettered messages
+      description: >
+        Lists messages currently sitting in the dead-letter queues of all
+        registered consumers (optionally filtered by `consumerId`). Each item
+        carries the SQS `MessageId` (preserved from the source queue when the
+        message was dead-lettered), the consumer it belongs to, and the raw
+        message body — the EventBridge event JSON whose `detail` is the
+        CloudEvents envelope. Operator-readable.
+      tags: [deadLetter]
+      parameters:
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+        - $ref: "identity-access.yaml#/components/parameters/Offset"
+        - $ref: "identity-access.yaml#/components/parameters/Limit"
+        - name: consumerId
+          in: query
+          required: false
+          description: Filter dead-lettered messages by consumer id.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of dead-lettered messages.
+          headers:
+            X-Total-Count:
+              $ref: "identity-access.yaml#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "identity-access.yaml#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeadLetterCollection"
+              examples:
+                list:
+                  summary: One dead-lettered message
+                  value:
+                    - id: "0a1b2c3d4e5f6071"
+                      "@type": "DeadLetterMessage"
+                      consumerId: "demo-consumer"
+                      messageId: "0a1b2c3d4e5f6071"
+                      approximateReceiveCount: 5
+                      approximateFirstReceiveTimestamp: "2026-12-04T10:01:00Z"
+                      body:
+                        version: "0"
+                        id: "eb1e9d3c-0000-7000-8000-0a1b2c3d4e5f"
+                        detail-type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+                        source: "urn:galaxy:product-ordering"
+                        detail:
+                          specversion: "1.0"
+                          id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                          source: "urn:galaxy:product-ordering"
+                          type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+                          subject: "po-1"
+                          datacontenttype: "application/json"
+                          correlationid: "corr-abc-123"
+                          orderid: "po-1"
+                          data:
+                            eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                            eventTime: "2026-12-04T10:00:00Z"
+                            eventType: "ProductOrderStateChangeEvent"
+                            correlationId: "corr-abc-123"
+                            event:
+                              productOrder:
+                                id: "po-1"
+                                state: "inProgress"
+        "400":
+          $ref: "identity-access.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+  /deadLetter/{id}:
+    get:
+      operationId: retrieveDeadLetter
+      summary: Inspect a dead-lettered message
+      description: >
+        Retrieves one dead-lettered message by its SQS `MessageId` (searched
+        across the dead-letter queues of all registered consumers). Unknown
+        message id → `404`.
+      tags: [deadLetter]
+      parameters:
+        - $ref: "#/components/parameters/DeadLetterId"
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The dead-lettered message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeadLetterMessage"
+              examples:
+                inspect:
+                  summary: Inspected message
+                  value:
+                    id: "0a1b2c3d4e5f6071"
+                    "@type": "DeadLetterMessage"
+                    consumerId: "demo-consumer"
+                    messageId: "0a1b2c3d4e5f6071"
+                    approximateReceiveCount: 5
+                    approximateFirstReceiveTimestamp: "2026-12-04T10:01:00Z"
+                    body:
+                      version: "0"
+                      id: "eb1e9d3c-0000-7000-8000-0a1b2c3d4e5f"
+                      detail-type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+                      source: "urn:galaxy:product-ordering"
+                      detail:
+                        specversion: "1.0"
+                        id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                        source: "urn:galaxy:product-ordering"
+                        type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+                        subject: "po-1"
+                        datacontenttype: "application/json"
+                        correlationid: "corr-abc-123"
+                        orderid: "po-1"
+                        data:
+                          eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                          eventTime: "2026-12-04T10:00:00Z"
+                          eventType: "ProductOrderStateChangeEvent"
+                          correlationId: "corr-abc-123"
+                          event:
+                            productOrder:
+                              id: "po-1"
+                              state: "inProgress"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/DeadLetterNotFound"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+  /deadLetter/{id}/redrive:
+    post:
+      operationId: redriveDeadLetter
+      summary: Redrive a dead-lettered message
+      description: >
+        Moves a dead-lettered message back to its consumer's delivery queue for
+        reprocessing: the hub receives the message from the dead-letter queue,
+        sends it to the source queue (the consumer's receive counter restarts)
+        and deletes it from the dead-letter. The redrive is recorded with
+        operator, time and message id (`event_redrive_audit`).
+
+        Unknown message id (not in any registered consumer's dead-letter) →
+        `404` with non-empty `code` and `reason`; the message is untouched.
+        Unauthorized callers → `403` and the message remains in the
+        dead-letter. The command is idempotent: a re-submission with the same
+        `Idempotency-Key` returns the original result and redrives no second
+        copy.
+      tags: [deadLetter]
+      parameters:
+        - $ref: "#/components/parameters/DeadLetterId"
+        - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
+        - $ref: "identity-access.yaml#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The message was redriven to its consumer's queue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedriveResult"
+              examples:
+                redriven:
+                  summary: Redriven message
+                  value:
+                    messageId: "0a1b2c3d4e5f6071"
+                    consumerId: "demo-consumer"
+                    eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                    redrivenAt: "2026-12-04T10:30:00Z"
+        "400":
+          $ref: "identity-access.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "identity-access.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "identity-access.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/DeadLetterNotFound"
+        "500":
+          $ref: "identity-access.yaml#/components/responses/InternalServerError"
+        "503":
+          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      $ref: "identity-access.yaml#/components/securitySchemes/cognitoBearer"
+  parameters:
+    HubId:
+      name: id
+      in: path
+      required: true
+      description: The hub registration id.
+      schema:
+        type: string
+        format: uuid
+    DeadLetterId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The SQS `MessageId` of the dead-lettered message (preserved from the
+        source queue when the message was dead-lettered).
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    RegistrationRejected:
+      description: >
+        The registration request was rejected. TMF-shaped `400` with non-empty
+        `code` and `reason`; no listener is registered. Failure modes: an
+        invalid `callback` (in this change it must be `sqs:<consumerId>`,
+        consumerId matching `^[a-z][a-z0-9-]{1,39}$`; `https:` callbacks are
+        not supported yet), an invalid `query` (an unknown key — only
+        `component`, `eventType`, `subject`, `orderid`, `source` are allowed —
+        an empty value, or malformed `key=value&...` syntax), or a command
+        submitted without its required `Idempotency-Key` header (reason
+        `MissingIdempotencyKey`, per AGENTS.md §8.2).
+      content:
+        application/json:
+          schema:
+            $ref: "identity-access.yaml#/components/schemas/Error"
+          examples:
+            invalidCallback:
+              summary: Unsupported callback scheme
+              value:
+                code: "400"
+                reason: InvalidCallback
+                message: "callback must be sqs:<consumerId> in this release"
+                status: "400"
+            invalidQuery:
+              summary: Unknown query key
+              value:
+                code: "400"
+                reason: InvalidQuery
+                message: "unknown query key: eventCategory"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+    PublishRejected:
+      description: >
+        The published envelope is malformed at the hub boundary: a required
+        field or extension is missing, a pattern is violated, or the
+        consistency checks fail. The message names the missing or inconsistent
+        field. The event is never delivered. TMF-shaped `400` with non-empty
+        `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "identity-access.yaml#/components/schemas/Error"
+          examples:
+            missingCorrelation:
+              summary: Missing correlationid extension
+              value:
+                code: "400"
+                reason: InvalidEnvelope
+                message: "missing required extension: correlationid"
+                status: "400"
+            missingOrderid:
+              summary: Order-scoped event without orderid
+              value:
+                code: "400"
+                reason: InvalidEnvelope
+                message: "missing required extension: orderid (order-scoped event)"
+                status: "400"
+            badType:
+              summary: Type does not follow the platform convention
+              value:
+                code: "400"
+                reason: InvalidEnvelope
+                message: "invalid field: type (expected galaxy.<component>.<TmfEventType>)"
+                status: "400"
+    HubNotFound:
+      description: The hub registration does not exist. TMF-shaped `404`.
+      content:
+        application/json:
+          schema:
+            $ref: "identity-access.yaml#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Unknown registration
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Hub registration not found"
+                status: "404"
+    DeadLetterNotFound:
+      description: >
+        No dead-lettered message with this id exists in any registered
+        consumer's dead-letter. TMF-shaped `404` with non-empty `code` and
+        `reason`; nothing is redriven.
+      content:
+        application/json:
+          schema:
+            $ref: "identity-access.yaml#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Unknown message id
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Dead-lettered message not found"
+                status: "404"
+    AlreadyRegistered:
+      description: >
+        The consumer already has an active registration; unregister it before
+        registering a replacement. TMF-shaped `409`.
+      content:
+        application/json:
+          schema:
+            $ref: "identity-access.yaml#/components/schemas/Error"
+          examples:
+            conflict:
+              summary: Consumer already registered
+              value:
+                code: "409"
+                reason: AlreadyRegistered
+                message: "Consumer demo-consumer already has an active registration"
+                status: "409"
+  schemas:
+    Hub:
+      type: object
+      description: >
+        A TMF688 v4 hub registration (a listener subscription). Galaxy extends
+        the published `Hub` resource (`{id, callback, query}`) with the
+        mandatory TMF630 identity fields and Galaxy delivery state; the
+        published TMF688 `EventSubscription` shape (`{id, callback, query}`)
+        is carried verbatim.
+      required:
+        - id
+        - href
+        - "@type"
+        - callback
+        - consumerId
+        - state
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The unique id of the registration.
+        href:
+          type: string
+          description: The href of this registration.
+        "@type":
+          type: string
+          const: Hub
+        "@baseType":
+          type: string
+        "@schemaLocation":
+          type: string
+        callback:
+          type: string
+          description: >
+            The logical delivery target: `sqs:<consumerId>` in this change
+            (the hub provisions the physical queue
+            `galaxy-eventhub-<consumerId>`). `https:` callbacks are rejected
+            with `400` until HTTP callback delivery lands (behind the
+            integration hub's SSRF guard).
+        query:
+          type: string
+          description: >
+            The filter query (TMF688): `&`-separated `key=value` pairs over
+            `component`, `eventType`, `subject`, `orderid`, `source`, each a
+            single exact-match value. Empty matches every event.
+        consumerId:
+          type: string
+          description: The consumer id extracted from the callback.
+          pattern: "^[a-z][a-z0-9-]{1,39}$"
+        state:
+          type: string
+          enum: [active, retired]
+          description: >
+            `active` — the registration receives matching events; `retired` —
+            unregistered, no further delivery.
+        createdAt:
+          type: string
+          format: date-time
+        retiredAt:
+          type: string
+          format: date-time
+          description: Set when the registration was unregistered.
+    HubCreate:
+      type: object
+      description: The registration input (TMF688 `Hub_Create` shape).
+      required:
+        - callback
+      properties:
+        callback:
+          type: string
+          description: The logical delivery target (`sqs:<consumerId>`).
+        query:
+          type: string
+          description: The filter query; empty or absent matches every event.
+          default: ""
+    HubCollection:
+      type: array
+      items:
+        $ref: "#/components/schemas/Hub"
+    EventEnvelope:
+      type: object
+      description: >
+        The CloudEvents 1.0 JSON envelope (the platform event contract). The
+        canonical envelope contract is `contracts/asyncapi/event-hub.yaml`;
+        this schema is kept structurally identical to it. The hub boundary
+        additionally enforces: `orderid` required when the TMF event name
+        (last segment of `type`) contains `Order`; the component in `type`
+        equals the component in `source`; `data.eventId` equals `id`;
+        `data.correlationId` equals `correlationid`.
+      required:
+        - specversion
+        - id
+        - source
+        - type
+        - subject
+        - datacontenttype
+        - data
+        - correlationid
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+        id:
+          type: string
+          format: uuid
+          description: The event id; equals `data.eventId` (consumers dedupe on it).
+        source:
+          type: string
+          pattern: "^urn:galaxy:[a-z0-9-]+$"
+          description: The publishing component (`urn:galaxy:<component>`).
+        type:
+          type: string
+          pattern: "^galaxy\\.[a-z0-9-]+\\.[A-Za-z][A-Za-z0-9]*Event$"
+          description: "The event type: `galaxy.<component>.<TmfEventType>`."
+        subject:
+          type: string
+          minLength: 1
+          description: The affected resource id.
+        datacontenttype:
+          type: string
+          const: application/json
+        time:
+          type: string
+          format: date-time
+          description: Optional event timestamp (the payload `eventTime` is authoritative).
+        correlationid:
+          type: string
+          minLength: 1
+          description: >
+            Required on every envelope (CloudEvents extension). Preserved end
+            to end: publisher → bus → queue → consumer logs.
+        orderid:
+          type: string
+          minLength: 1
+          description: >
+            CloudEvents extension; **required only on order-scoped events**
+            (the TMF event name contains `Order`). Omitted on non-order events.
+        data:
+          $ref: "#/components/schemas/TmfEventPayload"
+    TmfEventPayload:
+      type: object
+      description: >
+        The TMF event payload carried in the envelope `data` (TMF688 event
+        shape).
+      required:
+        - eventId
+        - eventTime
+        - eventType
+        - correlationId
+        - event
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Equals the envelope `id` (one id, so consumers dedupe on it).
+        eventTime:
+          type: string
+          format: date-time
+        eventType:
+          type: string
+          description: The TMF event name (e.g. `ProductOrderStateChangeEvent`).
+        correlationId:
+          type: string
+          description: Equals the `correlationid` extension.
+        event:
+          type: object
+          description: >
+            The TMF event body: `{ "<resourceName>": { ...resource or changed
+            fields } }` (for example
+            `{ "productOrder": { "id": "po-1", "state": "inProgress" } }`).
+          additionalProperties: true
+    PublishAccepted:
+      type: object
+      required:
+        - eventId
+        - status
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: accepted
+    DeadLetterMessage:
+      type: object
+      description: >
+        A message sitting in a consumer's dead-letter queue. `id` is the SQS
+        `MessageId` (preserved from the source queue when the message was
+        dead-lettered); `body` is the raw SQS message body — the EventBridge
+        event JSON whose `detail` is the CloudEvents envelope.
+      required:
+        - id
+        - "@type"
+        - consumerId
+        - messageId
+        - body
+      properties:
+        id:
+          type: string
+          description: Equals `messageId` (the SQS MessageId).
+        "@type":
+          type: string
+          const: DeadLetterMessage
+        consumerId:
+          type: string
+          description: The consumer whose dead-letter holds the message.
+        messageId:
+          type: string
+          description: The SQS MessageId (the redrive key).
+        approximateReceiveCount:
+          type: integer
+          description: How many times the message was received before dead-lettering.
+        approximateFirstReceiveTimestamp:
+          type: string
+          format: date-time
+        body:
+          type: object
+          description: >
+            The raw SQS message body (EventBridge event JSON: `version`, `id`,
+            `detail-type`, `source`, `detail` — where `detail` is the
+            CloudEvents envelope).
+          additionalProperties: true
+    DeadLetterCollection:
+      type: array
+      items:
+        $ref: "#/components/schemas/DeadLetterMessage"
+    RedriveResult:
+      type: object
+      required:
+        - messageId
+        - consumerId
+        - redrivenAt
+      properties:
+        messageId:
+          type: string
+          description: The SQS MessageId that was redriven.
+        consumerId:
+          type: string
+        eventId:
+          type:
+            - string
+            - "null"
+          description: >
+            The envelope `eventId` parsed from the message body, when the body
+            is a well-formed EventBridge event (recorded in the audit).
+        redrivenAt:
+          type: string
+          format: date-time
