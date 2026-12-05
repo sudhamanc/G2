@@ -64,7 +64,7 @@ tools and prompt injection (none — seam noted); TMF688 hub/listener registrati
 | T-2 | M2M `Client` token used on a mutation route (or user token classified as Client) | Cedar policies + `galaxy_common.auth` | E | Low / Medium | Mutation policy requires `principal is User` + `catalogManager`; the delivered `adminFullAccess` also requires `principal is User`; Client principals are default-denied on mutations; kind rule is deterministic (ICA-08/ICA TM-01) | Yes (D8; policy text §4; delivered) |
 | T-3 | M2M client publishes events impersonating another component (`source: urn:galaxy:<other>`) | Hub boundary + Cedar | S | Low / High | ADR-0003 dedicated client pinned by `name/productCatalogPublishBinding` to `context.sourceComponent == "product-catalog"`; the hub boundary validates the binding (delivered D10/TM-01: unbound source → 403 fail closed); shared `galaxy-dev-m2m` stays bound to `demo` | Yes (D9/ADR-0003) — build-verify with real Cedar (TM-02) |
 | T-4 | Anonymous endpoint via forgotten auth wiring | `tmf_handler` wiring | E | Low / High | Auth required-by-default at handler construction (ICA TM-02 closure, delivered); all five routes use `auth=AuthConfig(...)`; the router answers unknown routes with TMF 404 | Yes (inherited; design §4 route table) |
-| T-5 | **Mass assignment via merge-patch** — `version`, `familyName`, `id`, `href`, `createdAt` patchable; a content-key guard that lists only `{name, description, characteristics, serviceLinks}` would not fire on them, so `familyName`/`version` on an **active** version could be applied, breaking the versioning invariant change 4 depends on | PATCH handler + contract | T | Low / Medium | Explicit mutable-field allowlist `{name, description, characteristics, serviceLinks, lifecycleStatus}`; unknown keys → 400 `InvalidInput` naming the key (matching the `fields=` unknown-attribute convention); `familyName`/`version`/`id`/`href`/`createdAt`/`updatedAt` immutable after creation; same unknown-key rule on the create payload (`lifecycleStatus` already → 400) | **No — unspecified** (TM-01) |
+| T-5 | **Mass assignment via merge-patch** — `version`, `familyName`, `id`, `href`, `createdAt` patchable; a content-key guard that lists only `{name, description, characteristics, serviceLinks}` would not fire on them, so `familyName`/`version` on an **active** version could be applied, breaking the versioning invariant change 4 depends on | PATCH handler + contract | T | Low / Medium | Explicit mutable-field allowlist `{name, description, characteristics, serviceLinks, lifecycleStatus}`; unknown keys → 400 `InvalidInput` naming the key (matching the `fields=` unknown-attribute convention); `familyName`/`version`/`id`/`href`/`createdAt`/`updatedAt` immutable after creation; same unknown-key rule on the create payload (`lifecycleStatus` already → 400) | **Yes — resolved** (design §3.5 allowlist + unknown-key check before the state 409s; contract `additionalProperties: false`; TM-01 closure) |
 | T-6 | SQL injection via filters (`lifecycleStatus`, `name`), `fields=`, the `{id}` path param, or the family slug | `repository.py` | T | Low / High | Parameterized SQL only (AGENTS.md §8.4); `family_key` is a server-derived slug, never caller-controlled SQL; `fields=` is an allow-list applied as a post-query projection (unknown attribute → 400), never interpolated into SQL text; `{id}` is a UUID path param | Yes (design › Security; §3.2) — build-verify that `fields=` never reaches SQL text |
 | T-7 | SSRF via service-link `href` or any registry-style URL | link storage; outbound path | S | Low / High | `href` is stored inert and never fetched; the only outbound call is the fixed hub publish URL from stack config; JWKS/VP/Secrets/token endpoints are fixed config, never request-derived | Yes (HLD Security) — forward note: change 2 must not dereference stored `href` without the integration-hub SSRF guard |
 | T-8 | Secrets riding an event or an outbox row | `OutboxWriter`, `HubPublisher`, hub boundary | I | Low / High | `assert_no_secrets` runs before every outbox row is written (py-common, fail-closed) **and is re-run at the hub boundary** (delivered validation rule 6); rejection never echoes the value; Powertools redaction on logs | Yes (design › Security; delivered) |
@@ -117,14 +117,14 @@ tools and prompt injection (none — seam noted); TMF688 hub/listener registrati
   covers the custom-resource log/response paths (delivered, tested). The M2M
   secret is read at run time, cached as a token (never the secret), and never
   logged, cached or returned. Pass.
-- **Mass assignment in TMF PATCH:** **gap — finding TM-01.** The contract's
-  `ProductSpecificationUpdate` does not restrict additional properties and the
-  LLD does not state the handler's behavior for keys outside the
-  content/lifecycle split (`version`, `familyName`, `id`, `href`, `createdAt`).
-  Because the active/retired immutability guard is keyed on the content-field
-  list, a generic merge-patch application would let `familyName`/`version` be
-  patched on an **active** version without hitting the 409 — breaking the
-  versioning invariant. Fix guidance in §5.
+- **Mass assignment in TMF PATCH:** closed — design §3.5 defines the explicit
+  mutable-field allowlist `{name, description, characteristics, serviceLinks,
+  lifecycleStatus}`; any other key (including the immutable-after-creation
+  `familyName`/`version`/`id`/`href`/`createdAt`/`updatedAt`) → 400
+  `InvalidInput` naming the key in every lifecycle state, checked **before**
+  the state-based 409s; the contract's `additionalProperties: false` on
+  `ProductSpecificationUpdate`/`ProductSpecificationCreate` makes
+  Schemathesis exercise it (TM-01 resolved).
 - **DLQ replay safety (idempotency):** covered — publication is at-least-once
   by design; consumers dedupe on `data.eventId` (== envelope `id` == outbox row
   id); the sweeper's conditional `published_at` update makes publisher/sweeper
@@ -142,11 +142,17 @@ tools and prompt injection (none — seam noted); TMF688 hub/listener registrati
 
 ## 5. Findings
 
+> **Re-verification pass (threat-model-reverify, 2026-12-05):** all three
+> findings verified **RESOLVED** against the updated `design.md` (§3.5, §4, §6,
+> §7, error model) and `contracts/openapi/product-catalog.yaml` (Redocly lint
+> re-run clean). Resolution notes are appended to each row; the original fix
+> guidance is kept for the record.
+
 | Id | Severity | Area | Owner | Detail and fix guidance |
 |---|---|---|---|---|
-| TM-01 | **major** | Merge-patch mass assignment / immutability-guard bypass | technical-designer | `design.md` §3.5 splits the PATCH into content fields `{name, description, characteristics, serviceLinks}` and the lifecycle field `lifecycleStatus`, but never states the behavior for **any other key** — and `contracts/openapi/product-catalog.yaml`'s `ProductSpecificationUpdate` does not set `additionalProperties: false`. Worst case if the build applies a generic RFC 7386 merge-patch: `familyName` or `version` on an `active` version is not a "content field", so the 409 immutability guard never fires and the patch applies — moving a version between families or renumbering it, breaking the versioning invariant ("creating a new version never mutates prior versions"; "active versions are immutable") that change 4's order validation depends on. `id`/`href`/`createdAt` patchability corrupts resource identity. This is the ICA TM-04 class of gap, but with higher-stakes fields and no contract restriction. **Fix (LLD + contract):** (1) state an explicit mutable-field allowlist `{name, description, characteristics, serviceLinks, lifecycleStatus}`; (2) unknown keys → 400 `InvalidInput` naming the key (matching the `fields=` unknown-attribute convention — reject, do not silently ignore, so clients cannot assume a key applied); (3) `familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt` are immutable after creation and never patchable in any state; (4) apply the same unknown-key rule to the create payload (`lifecycleStatus` is already → 400); (5) add `additionalProperties: false` to `ProductSpecificationUpdate` and `ProductSpecificationCreate` so Schemathesis exercises it; (6) unit-test hook: PATCH `{familyName: "x"}` and `{version: 99}` on a draft → 400, on an active version → 400 (not 409, not applied). Board: m-0056. |
-| TM-02 | minor | Publish-binding policy creation mechanism | technical-designer | The Cedar policy text in §4 shows a literal `Client::<productCatalogM2mClientId>`, but the client id only exists at deploy time (the provisioner custom resource creates it). The delivered precedent (event-hub `DemoPublishBinding`, `infra/lib/event-hub-stack.ts:169`) interpolates the stack-output token into the `CfnPolicy` text — the build must do the same (token from `Custom::GalaxyProductCatalogM2MClient`'s `ClientId` output, CFN resolves it at deploy). Also resolve the internal inconsistency: Migration Plan step 1 says the **seed custom resource** creates the additive Cedar policies, while §6 lists **`CfnPolicy` ×2** as CDK constructs — pick the `CfnPolicy` route (matches the delivered precedent; the seed resource keeps only the role row + group). Build-verify with real Cedar: publish as `urn:galaxy:product-catalog` → accepted; the same client claiming any other source → 403 (the m-0015 lesson: moto cannot prove this). |
-| TM-03 | minor | Unbounded `X-Correlation-Id` | technical-designer | The contract's `CorrelationId` parameter has no `maxLength`, and the value flows into logs, audit entries and the event's `correlationid` extension. The hub boundary bounds the envelope body (≤250 KB, delivered) and Powertools structured logging mitigates injection, so the exposure is low — but bound it at the API boundary (e.g. ≤128 chars → 400 `InvalidInput`, or truncate + log the original length) so a caller cannot bloat every log line and event envelope. Add `maxLength: 128` to the contract parameter and one validation rule to the LLD. |
+| TM-01 | **major** | Merge-patch mass assignment / immutability-guard bypass | technical-designer | `design.md` §3.5 splits the PATCH into content fields `{name, description, characteristics, serviceLinks}` and the lifecycle field `lifecycleStatus`, but never states the behavior for **any other key** — and `contracts/openapi/product-catalog.yaml`'s `ProductSpecificationUpdate` does not set `additionalProperties: false`. Worst case if the build applies a generic RFC 7386 merge-patch: `familyName` or `version` on an `active` version is not a "content field", so the 409 immutability guard never fires and the patch applies — moving a version between families or renumbering it, breaking the versioning invariant ("creating a new version never mutates prior versions"; "active versions are immutable") that change 4's order validation depends on. `id`/`href`/`createdAt` patchability corrupts resource identity. This is the ICA TM-04 class of gap, but with higher-stakes fields and no contract restriction. **Fix (LLD + contract):** (1) state an explicit mutable-field allowlist `{name, description, characteristics, serviceLinks, lifecycleStatus}`; (2) unknown keys → 400 `InvalidInput` naming the key (matching the `fields=` unknown-attribute convention — reject, do not silently ignore, so clients cannot assume a key applied); (3) `familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt` are immutable after creation and never patchable in any state; (4) apply the same unknown-key rule to the create payload (`lifecycleStatus` is already → 400); (5) add `additionalProperties: false` to `ProductSpecificationUpdate` and `ProductSpecificationCreate` so Schemathesis exercises it; (6) unit-test hook: PATCH `{familyName: "x"}` and `{version: 99}` on a draft → 400, on an active version → 400 (not 409, not applied). Board: m-0056. **RESOLVED (re-verify):** design.md §3.5 now defines `MUTABLE_FIELDS = {name, description, characteristics, serviceLinks, lifecycleStatus}` and `IMMUTABLE_AFTER_CREATION = {familyName, version, id, href, createdAt, updatedAt}` as the single source of truth; any PATCH key outside the allowlist → 400 `InvalidInput` naming the key **in every lifecycle state**, and the validation order (404 → unknown-key 400 → transition 409 → content permission 409 → content validation 400 → apply) runs the unknown-key check **before** the state-based 409s, so `{familyName: x}` on an active version is a 400, never applied; Pydantic `extra="forbid"` mirrors the contract; the create payload is closed the same way. Contract: `additionalProperties: false` added to `ProductSpecificationUpdate` and `ProductSpecificationCreate` with updated descriptions; error model and Security summary updated; §7 unit-test hooks added (familyName/version → 400 on draft **and** active; create unknown-key; correlation-id > 128 → 400). Redocly lint re-run clean. |
+| TM-02 | minor | Publish-binding policy creation mechanism | technical-designer | The Cedar policy text in §4 shows a literal `Client::<productCatalogM2mClientId>`, but the client id only exists at deploy time (the provisioner custom resource creates it). The delivered precedent (event-hub `DemoPublishBinding`, `infra/lib/event-hub-stack.ts:169`) interpolates the stack-output token into the `CfnPolicy` text — the build must do the same (token from `Custom::GalaxyProductCatalogM2MClient`'s `ClientId` output, CFN resolves it at deploy). Also resolve the internal inconsistency: Migration Plan step 1 says the **seed custom resource** creates the additive Cedar policies, while §6 lists **`CfnPolicy` ×2** as CDK constructs — pick the `CfnPolicy` route (matches the delivered precedent; the seed resource keeps only the role row + group). Build-verify with real Cedar: publish as `urn:galaxy:product-catalog` → accepted; the same client claiming any other source → 403 (the m-0015 lesson: moto cannot prove this). **RESOLVED (re-verify):** design.md §4's policy text now states `<ClientId>` is **not a literal** — the CDK interpolates the `Custom::GalaxyProductCatalogM2MClient` `ClientId` output token into the `CfnPolicy` definition text (CFN resolves it at deploy), citing the delivered `DemoPublishBinding` precedent; real-Cedar build verification is recorded (publish as `urn:galaxy:product-catalog` accepted; the same client claiming any other source → 403 fail closed). §6's `CfnPolicy ×2` row explicitly supersedes the Migration Plan step 1 seed-CR wording: the policies are CDK constructs, the seed resource carries only the `catalogManager` role row, the group is the declarative `CatalogManagerGroup`. |
+| TM-03 | minor | Unbounded `X-Correlation-Id` | technical-designer | The contract's `CorrelationId` parameter has no `maxLength`, and the value flows into logs, audit entries and the event's `correlationid` extension. The hub boundary bounds the envelope body (≤250 KB, delivered) and Powertools structured logging mitigates injection, so the exposure is low — but bound it at the API boundary (e.g. ≤128 chars → 400 `InvalidInput`, or truncate + log the original length) so a caller cannot bloat every log line and event envelope. Add `maxLength: 128` to the contract parameter and one validation rule to the LLD. **RESOLVED (re-verify):** contract `CorrelationId` parameter now carries `maxLength: 128` with an updated description; design.md §4 adds a request-boundary validation rule (longer → TMF 400 `InvalidInput`, enforced alongside `resolve_correlation_id`); the error model lists it; §7 adds the `> 128 → 400` unit-test hook. |
 
 ### Accepted risks (recorded, no action)
 
@@ -182,26 +188,36 @@ tools and prompt injection (none — seam noted); TMF688 hub/listener registrati
 
 ## 6. Verdict
 
-**CHANGES_REQUESTED.** One major finding (TM-01, owner `technical-designer`):
-the merge-patch mutable-field allowlist and unknown-key behavior are
-unspecified, and the active/retired immutability guard as written does not
-cover `familyName`/`version` — a generic merge-patch application would let a
-privileged caller mutate versioning invariants on an active version. The fix is
-an LLD clarification plus two contract flags; no architectural change.
+**PASS (re-verification).** All three findings are verified resolved against
+the updated `design.md` (§3.5, §4, §6, §7, error model, Security summary) and
+`contracts/openapi/product-catalog.yaml` (Redocly lint re-run clean):
 
-Everything else holds. The design's security claims were verified against the
-delivered foundation, not just asserted: fail-closed Cedar
-(`policy.py`: deny → 403 + audit, VP failure → 503 + audit, audit-write failure
-stays denied), principal-scoped idempotency (`idempotency.py`:
-`{handler}#{principal}#{hash(key)}` from verified claims), `assert_no_secrets`
-before every outbox row plus the delivered hub-boundary re-check, the
-provisioner's `secrets_guard` (secret never in CFN state/logs), no SSRF surface
-(the only outbound call is the fixed hub URL; stored `href` is inert), the
-delete guard's same-transaction checks with an FK backstop whose worst race is
-a contained 500, and the ADR-0003 per-component M2M binding extending the
-delivered D10/TM-01 isolation. Minors TM-02 (publish-binding policy creation
-mechanism + real-Cedar verification) and TM-03 (bound `X-Correlation-Id`)
-proceed with the build; the thread m-0056 records the TM-01 challenge.
+- **TM-01 (major):** the merge-patch mutable-field allowlist is now the single
+  source of truth; unknown/immutable keys → 400 naming the key in every
+  lifecycle state, checked before the state-based 409s; the create payload is
+  closed the same way; `additionalProperties: false` on both schemas; unit-test
+  hooks added. The immutability-guard bypass path is closed.
+- **TM-02 (minor):** the publish-binding `CfnPolicy` interpolates the
+  provisioner's `ClientId` output token (event-hub `DemoPublishBinding`
+  precedent); the `CfnPolicy` route explicitly supersedes the Migration Plan
+  step 1 seed-CR wording; real-Cedar build verification is recorded (publish as
+  `product-catalog` accepted, any other source 403 fail closed).
+- **TM-03 (minor):** `X-Correlation-Id` bounded at 128 in the contract
+  (`maxLength: 128`), the LLD request-boundary validation rule, the error model
+  and the §7 test hooks.
+
+No regressions: the rest of the design (D1–D10, state machine, versioning,
+delete guard, outbox/event path, IAM grants, test design) is unchanged, and the
+error model keeps every prior row. The design's security claims remain verified
+against the delivered foundation as recorded in §4 (fail-closed Cedar,
+principal-scoped idempotency, `assert_no_secrets` + hub-boundary re-check,
+provisioner `secrets_guard`, no SSRF surface, delete-guard FK backstop).
+Board thread m-0056 answered; the threat-model stage is closed.
+
+*Original verdict (superseded):* CHANGES_REQUESTED on TM-01 (major, owner
+`technical-designer`) — the merge-patch mutable-field allowlist was
+unspecified and the active-version immutability guard did not cover
+`familyName`/`version`. Fixed and verified as above.
 
 ```handoff
 status: CHANGES_REQUESTED
