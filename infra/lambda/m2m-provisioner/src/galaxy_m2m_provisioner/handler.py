@@ -22,7 +22,7 @@ import logging
 from typing import Any
 
 from .provision import CognitoClient, SecretsManagerClient, provision_m2m_client
-from .secrets_guard import RedactionFilter, assert_no_secrets
+from .secrets_guard import RedactionFilter, assert_no_secrets, redact_text
 
 logger = logging.getLogger()
 # TM-06: the custom-resource log path runs redaction so a secret-shaped value
@@ -60,9 +60,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             secret_name=str(props["SecretName"]),
         )
     except Exception as exc:  # noqa: BLE001 - re-raise generically; never echo text
-        # Log the exception *type* only (never a value); the Provider framework
-        # would otherwise put the exception text in the CFN Reason.
-        logger.error("m2m provisioning failed: %s", type(exc).__name__)
+        # Log the exception type + message, redacted fail-closed (redact_text
+        # replaces any secret-shaped content), so the failure is diagnosable
+        # from CloudWatch without ever writing a secret. The Provider framework
+        # still only sees the generic message in the CFN Reason.
+        logger.error(
+            "m2m provisioning failed: %s",
+            redact_text(f"{type(exc).__name__}: {exc}"),
+        )
         raise RuntimeError("M2M provisioning failed (see CloudWatch Logs)") from None
 
     data = {"ClientId": client_id}

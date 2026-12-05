@@ -26,6 +26,7 @@ __all__ = [
     "RedactionFilter",
     "SecretLeakError",
     "assert_no_secrets",
+    "redact_text",
 ]
 
 #: Replacement written in place of a masked secret value.
@@ -122,6 +123,23 @@ def _iter_strings(value: Any) -> Iterator[str]:
     elif isinstance(value, (list, tuple)):
         for item in value:
             yield from _iter_strings(item)
+
+
+def redact_text(text: str) -> str:
+    """Mask secret-shaped content in a free-text string (for error logging).
+
+    Fail-closed: if the text matches any :data:`SECRET_VALUE_PATTERNS` shape the
+    whole string is replaced, otherwise sensitive ``key=value`` shapes are
+    masked. Used to log an exception's type+message without ever writing a
+    secret to CloudWatch (the RedactionFilter only masks ``record.msg``, not
+    ``record.args`` or tracebacks, so error text is redacted here first).
+    """
+    if not isinstance(text, str):
+        return text
+    for pattern in SECRET_VALUE_PATTERNS:
+        if pattern.search(text):
+            return "[redacted: secret-shaped content]"
+    return _SENSITIVE_MSG_RE.sub(r"\1" + REDACTED, text)
 
 
 def assert_no_secrets(payload: dict[str, Any], *, context: str = "payload") -> None:
