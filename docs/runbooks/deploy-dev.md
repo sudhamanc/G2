@@ -118,6 +118,58 @@ Already-applied migrations are skipped on retry, so a re-deploy resumes where
 the failure stopped. Never drop tables to "fix" a failed migration without
 human approval.
 
+## 3c. Web client OAuth config — do not wipe (defect test-cld-2 / board m-0017)
+
+The PKCE public client `galaxy-dev-web` must keep its **live OAuth config**:
+`AllowedOAuthFlows=[code]`, `AllowedOAuthScopes=[openid,email,profile]`,
+`CallbackURLs=[https://galaxy-dev.example.com/oauth2/idpresponse]`,
+`AllowedOAuthFlowsUserPoolClient=true`. The hosted-UI authorization-code + PKCE
+sign-in (and the Playwright e2e, task 7.3) cannot start without it.
+
+**Root cause of the drift:** a runtime
+`aws cognito-idp update-user-pool-client` call made to enable
+`ALLOW_USER_PASSWORD_AUTH` for the demo reset the OAuth fields to null (Cognito
+drops the OAuth config when the update does not carry `AllowedOAuthFlowsUserPoolClient`
+and the flows/scopes/callbacks). CloudFormation only re-applies a resource when
+the resource's properties change **between template versions**, so a later
+deploy that touched other resources (e.g. an IAM grant) left the drifted client
+untouched.
+
+**Durable fix (applied):**
+1. The full OAuth config is re-applied to the live client via the CLI (keeps the
+   existing `ClientId` — a force-replace would mint a new id and break the
+   deployed SPA config, the e2e, and `cdk-outputs.dev.json`).
+2. `ALLOW_USER_PASSWORD_AUTH` is now codified in the CDK template
+   (`infra/lib/identity-stack.ts`, `authFlows: { userPassword: true,
+   userSrp: true }`), so the template — not an ad-hoc CLI call — is the single
+   source of truth for `ExplicitAuthFlows` and a future `cdk deploy` cannot wipe
+   it.
+
+**Verify after any change to the client:**
+
+```bash
+USER_POOL_ID=<UserPoolId output>; CLIENT_ID=<UserPoolClientId output>
+aws cognito-idp describe-user-pool-client \
+  --user-pool-id "$USER_POOL_ID" --client-id "$CLIENT_ID" \
+  --profile aws-toolkit --region us-east-2 \
+  --query 'UserPoolClient.{Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,OAuthOn:AllowedOAuthFlowsUserPoolClient,AuthFlows:ExplicitAuthFlows}'
+```
+
+Expect `Flows=[code]`, `Scopes=[openid,email,profile]`, `Callbacks` non-empty,
+`OAuthOn=true`, and `AuthFlows` containing all three `ALLOW_*` flows. If the
+OAuth fields are ever null again, re-apply with:
+
+```bash
+aws cognito-idp update-user-pool-client \
+  --user-pool-id "$USER_POOL_ID" --client-id "$CLIENT_ID" \
+  --allowed-o-auth-flows code \
+  --allowed-o-auth-scopes openid email profile \
+  --callback-urls https://galaxy-dev.example.com/oauth2/idpresponse \
+  --allowed-o-auth-flows-user-pool-client \
+  --explicit-auth-flows ALLOW_USER_PASSWORD_AUTH ALLOW_USER_SRP_AUTH ALLOW_REFRESH_TOKEN_AUTH \
+  --profile aws-toolkit --region us-east-2
+```
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from

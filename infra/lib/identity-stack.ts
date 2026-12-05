@@ -106,7 +106,18 @@ export class IdentityStack extends cdk.Stack {
         callbackUrls: [DEMO_CALLBACK_URL],
       },
       preventUserExistenceErrors: true,
-      authFlows: { userSrp: true },
+      // ExplicitAuthFlows = [ALLOW_USER_PASSWORD_AUTH, ALLOW_USER_SRP_AUTH,
+      // ALLOW_REFRESH_TOKEN_AUTH]. userPasswordAuth is codified here (not just
+      // applied at runtime) so a future `cdk deploy` cannot wipe it: the demo
+      // sign-in helper and the cloud-verification e2e (task 7.3) authenticate
+      // with USER_PASSWORD_AUTH because the pool's SRP_B parameter exceeds the
+      // RFC 5054 group the SDK expects (test commit 5ad4629). Keeping all three
+      // flows in the template makes it the single source of truth and prevents
+      // the CLI/CDK drift that left the live client without its OAuth config
+      // (board m-0017 / defect test-cld-2). CDK maps userPassword ->
+      // ALLOW_USER_PASSWORD_AUTH and userSrp -> ALLOW_USER_SRP_AUTH +
+      // ALLOW_REFRESH_TOKEN_AUTH.
+      authFlows: { userPassword: true, userSrp: true },
       supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
       accessTokenValidity: Duration.minutes(60),
       idTokenValidity: Duration.minutes(60),
