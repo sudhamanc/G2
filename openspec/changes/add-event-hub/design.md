@@ -785,7 +785,7 @@ custom bus. The pattern is stored nowhere — it is re-derivable from `query` at
      longer than the source queue, per the SQS DLQ retention guidance);
    - `SetQueueAttributes` redrive policy `{"maxReceiveCount": "5", "deadLetterTargetArn":
      <dlqArn>}` on the source queue — **only on hub-owned queues** (see ownership);
-   - `CreateRule` `galaxy-eventhub-rule-<subscriptionId>` on bus `galaxy-events` with the
+   - `CreateRule` `galaxy-eventhub-<consumerId> (deterministic per consumer, review fix rc-2: a stranded active row from a failed persist is recoverable because unregister/retry re-derives the same name)` on bus `galaxy-events` with the
      derived pattern, target = the delivery queue ARN (`SqsParameters` none — standard
      queue, D6);
    - tag every hub-created resource `owner=event-hub` (plus the §7 tags).
