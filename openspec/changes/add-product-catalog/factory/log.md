@@ -7,7 +7,8 @@ Initiative: order-walking-skeleton (change 1 of 9). Roadmap: docs/roadmap/order-
 | 2026-12-05 | scope+requirements | product-analyst | dispatched (ses_dba8d7276ffeIAUvGgL18JhXJl) | PASS — proposal.md + spec delta (27 scenarios), validate --strict green |
 | 2026-12-05 | hld | solution-architect | dispatched | PASS — design.md HLD + ADR-0003 (per-component M2M publisher identity); m-0027 answered (m-0052) |
 | 2026-12-05 | lld | technical-designer | dispatched | PASS — LLD (7 question groups) + OpenAPI 3.1 + AsyncAPI 3.0, both lint clean, validate --strict green |
-| 2026-12-05 | threat-model | security-reviewer | dispatched | in progress |
+| 2026-12-05 | threat-model | security-reviewer | dispatched | CHANGES_REQUESTED — TM-01 major (merge-patch allowlist / active-version immutability), TM-02/03 minor; owner technical-designer; board m-0056 |
+| 2026-12-05 | lld-fix | technical-designer | dispatched (TM-01/02/03) | in progress |
 
 Board: m-0050 (status, dispatch).
 
