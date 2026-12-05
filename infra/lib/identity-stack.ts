@@ -30,8 +30,11 @@ export interface IdentityStackProps extends cdk.StackProps {
   readonly idempotencyTableName: string;
 }
 
-/** The Cognito hosted-UI domain prefix (must be globally unique; dev value). */
-const USER_POOL_DOMAIN = 'galaxy-dev-users';
+/** The Cognito hosted-UI domain prefix (must be globally unique; dev value).
+ * Exported for the event-hub stack, which derives the M2M token endpoint
+ * (`https://<domain>.auth.<region>.amazoncognito.com/oauth2/token`) for the
+ * demo publisher (add-event-hub task 6.1). */
+export const USER_POOL_DOMAIN = 'galaxy-dev-users';
 /** The PKCE client's demo redirect (build-stage value; the demo script matches it). */
 const DEMO_CALLBACK_URL = 'https://galaxy-dev.example.com/oauth2/idpresponse';
 /** The confidential M2M client name (provisioned by the custom resource). */
@@ -44,6 +47,31 @@ const ADMIN_EMAIL = 'admin@galaxy-dev.example';
 const PM_EMAIL = 'pm@galaxy-dev.example';
 
 export class IdentityStack extends cdk.Stack {
+  /**
+   * The Cognito user pool (add-event-hub task 6.1: the event-hub stack creates
+   * the `eventOperator` group against this pool and derives the issuer/JWKS
+   * URLs for the hub API's handler-side auth).
+   */
+  public readonly userPool: cognito.UserPool;
+  /** The user pool id (add-event-hub: `GALAXY_AUTH_ISSUER` + group creation). */
+  public readonly userPoolId: string;
+  /** The user pool ARN (add-event-hub: IAM scope for the group seed). */
+  public readonly userPoolArn: string;
+  /**
+   * The Verified Permissions policy store id (add-event-hub task 6.1: the
+   * hub's Cedar policies — the seven operator actions and the D10 demo
+   * publish binding — are added to THIS store, additively).
+   */
+  public readonly policyStoreId: string;
+  /** The PKCE client id (add-event-hub: the hub API's `GALAXY_AUTH_AUDIENCE`). */
+  public readonly webClientClientId: string;
+  /**
+   * The confidential M2M client id (add-event-hub: the D10 caller↔component
+   * binding policy pins `Client::<this id>` to `sourceComponent == "demo"`;
+   * also part of the hub API's `GALAXY_AUTH_AUDIENCE`).
+   */
+  public readonly m2mClientId: string;
+
   constructor(scope: Construct, id: string, props: IdentityStackProps) {
     super(scope, id, props);
 
@@ -79,6 +107,10 @@ export class IdentityStack extends cdk.Stack {
         requireSymbols: true,
       },
     });
+
+    this.userPool = userPool;
+    this.userPoolId = userPool.userPoolId;
+    this.userPoolArn = userPool.userPoolArn;
 
     // Resource server for the M2M (client_credentials) client. The standard
     // OIDC scopes (openid/email/phone/profile) are rejected with the
@@ -123,6 +155,8 @@ export class IdentityStack extends cdk.Stack {
       idTokenValidity: Duration.minutes(60),
       refreshTokenValidity: Duration.days(30),
     });
+
+    this.webClientClientId = webClient.userPoolClientId;
 
     // Seeded role set — the TMF672 `role` resource maps 1:1 to these groups.
     new cognito.UserPoolGroup(this, 'AdminGroup', {
@@ -169,6 +203,8 @@ export class IdentityStack extends cdk.Stack {
       deletionProtection: { mode: 'DISABLED' },
       description: 'Galaxy identity-access Cedar policy store (add-identity-access)',
     });
+
+    this.policyStoreId = policyStore.ref;
 
     const cedarPolicies: Record<string, string> = {
       // Admin: permit everything (also makes the admin APIs + audit admin-only).
@@ -248,6 +284,8 @@ export class IdentityStack extends cdk.Stack {
         SecretName: M2M_SECRET_NAME,
       },
     });
+
+    this.m2mClientId = m2mClient.getAttString('ClientId');
 
     // ------------------------------------------------------------------ 5.6a
     // DSQL migration custom resource (review fix ICA-02): applies the bundled
@@ -606,6 +644,38 @@ function buildCedarSchema(): Record<string, unknown> {
         readAudit: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['AuditEntry'] },
         },
+        // add-event-hub (design › Security and IAM — "the reference schema
+        // gains the seven actions under GalaxyIdentity.actions"; validation
+        // stays OFF so this is reference-only). The seven operator actions of
+        // the eventOperator policy, plus `publishEvent` — the action the D10
+        // caller↔component binding policy references (the design's "seven"
+        // counts the operator actions; publishEvent is required by the demo
+        // M2M binding policy and is added here so the reference schema matches
+        // every policy in the store).
+        registerHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        listHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        retrieveHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        unregisterHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        listDeadLetter: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['DeadLetterMessage'] },
+        },
+        retrieveDeadLetter: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['DeadLetterMessage'] },
+        },
+        redriveDeadLetter: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['DeadLetterMessage'] },
+        },
+        publishEvent: {
+          appliesTo: { principalTypes: ['Client'], resourceTypes: ['EventEnvelope'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -614,6 +684,11 @@ function buildCedarSchema(): Record<string, unknown> {
         DemoRecord: entityType(),
         IdentityResource: entityType(),
         AuditEntry: entityType(),
+        // add-event-hub: the hub's decision resources (the handler passes
+        // `resource="Hub"` / `"DeadLetterMessage"` / `"EventEnvelope"`).
+        Hub: entityType(),
+        DeadLetterMessage: entityType(),
+        EventEnvelope: entityType(),
       },
     },
   };

@@ -3,6 +3,7 @@ import * as cdk from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
+import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack } from '../lib/identity-stack';
 
@@ -52,12 +53,32 @@ const foundation = new FoundationStack(app, 'Galaxy-dev-Foundation', {
 // 4c. The identity stack (add-identity-access): Cognito, Verified Permissions,
 // the identity HTTP API (authorizer seam unset — handler-side auth), and the
 // M2M-provisioning + seed custom resources. Its cdk-nag acknowledgments live on
-// the constructs inside the stack, so no handle is kept here.
-new IdentityStack(app, 'Galaxy-dev-Identity', {
+// the constructs inside the stack, so no handle is kept here — except the
+// cross-stack outputs the event-hub stack consumes (policy store, user pool,
+// M2M client), which are read off the stack instance below.
+const identity = new IdentityStack(app, 'Galaxy-dev-Identity', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
   idempotencyTableName: foundation.idempotencyTable.tableName,
+});
+
+// 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
+// the TMF688 hub, the dedupe/fault tables, the hub HTTP API (authorizer seam
+// unset — handler-side auth; explicit stage throttle), the outbox sweeper, the
+// additive Cedar policies in the EXISTING policy store, the eventOperator role
+// seed + group, and the demo consumer's pre-provisioned queue + DLQ + ESM.
+// Deploy order: Foundation → Identity → EventHub.
+new EventHubStack(app, 'Galaxy-dev-EventHub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  m2mClientId: identity.m2mClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one
