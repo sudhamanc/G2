@@ -5,7 +5,12 @@ description = "CFN custom resource: apply the identity_* DSQL migrations before 
 requires-python = ">=3.13"
 dependencies = [
     "boto3>=1.35,<2",
-    "aurora-dsql-python-connector>=0.2.7,<0.3",
+    # The `[psycopg]` extra is REQUIRED: the connector's `aurora_dsql_psycopg`
+    # module does `import psycopg` and subclasses `psycopg.Connection`, but its
+    # base metadata declares only boto3 — psycopg/psycopg-pool ship as an
+    # optional extra. Without it `uv export` omits psycopg and the Lambda fails
+    # at import with ModuleNotFoundError: No module named 'psycopg'.
+    "aurora-dsql-python-connector[psycopg]>=0.2.7,<0.3",
 ]
 
 [build-system]
