@@ -129,9 +129,16 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
 
     api_url = pick("api_url", "IdentityApiUrl", "identity API URL")
     assert_allowed_url(api_url, args.allow_url)
+    # The UserPoolDomain output is the domain *prefix*; the Cognito hosted UI
+    # (/login) and the /oauth2/token endpoint live at the full domain
+    # "<prefix>.auth.<region>.amazoncognito.com". Build it unless --domain
+    # already carries a full domain.
+    domain = pick("domain", "UserPoolDomain", "Cognito domain")
+    if ".amazoncognito.com" not in domain:
+        domain = f"{domain}.auth.{args.region}.amazoncognito.com"
     return {
         "api_url": api_url.rstrip("/"),
-        "domain": pick("domain", "UserPoolDomain", "Cognito domain"),
+        "domain": domain,
         "client_id": pick("client_id", "UserPoolClientId", "PKCE client id"),
         "m2m_client_id": pick("m2m_client_id", "M2MClientId", "M2M client id"),
         "region": args.region,
