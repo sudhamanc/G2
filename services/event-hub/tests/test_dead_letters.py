@@ -15,18 +15,17 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
-from galaxy_common.auth import use_caller
-from galaxy_common.handler import TmfRequest, parse_request
-from galaxy_common.testing import make_api_event
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
-
 from event_hub.dead_letters import (
     dead_letter_business,
     list_dead_letters,
     redrive_dead_letter,
     retrieve_dead_letter,
 )
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import OPERATOR
 
 BASE = "/tmf-api/event/v4"
 
@@ -360,3 +359,45 @@ def test_view_receives_use_zero_visibility_redrive_uses_short_window(
         redrive_dead_letter(_request("POST", f"{BASE}/deadLetter/m-1/redrive"))
     assert sqs.receive_calls
     assert all(c["visibility_timeout"] == 30 for c in sqs.receive_calls)
+
+
+# --------------------------------------------------------------------------
+# test-eh-4: dedupe by MessageId + stop paging when a page adds nothing new
+# --------------------------------------------------------------------------
+
+
+def test_list_dedupes_repeated_receives_and_pages_advance(
+    dsql: FakeDSQL, sqs: FakeSqs, vp: FakePolicyClient
+) -> None:
+    """test-eh-4: with visibility 0 the messages stay immediately re-visible
+    and SQS hands back the SAME oldest messages on every page — the live view
+    must dedupe by MessageId and stop paging when a page adds nothing new
+    (no 30 copies of one message; pages must advance to distinct messages)."""
+    # A full page (10 messages): the old code paged 3× and returned 30
+    # entries (the same 10 three times); the dedupe stops at 10 distinct.
+    messages = [sqs.message(f"m-{i}", EB_EVENT) for i in range(10)]
+    _seed_registration(dsql, sqs, messages=messages)
+
+    with use_caller(OPERATOR):
+        resp = list_dead_letters(_request("GET", f"{BASE}/deadLetter"))
+
+    assert resp.headers["X-Total-Count"] == "10"
+    ids = [item["messageId"] for item in resp.body]
+    assert len(ids) == 10
+    assert len(set(ids)) == 10  # no duplicates
+
+
+def test_list_two_message_dlq_returns_both_distinct(
+    dsql: FakeDSQL, sqs: FakeSqs, vp: FakePolicyClient
+) -> None:
+    """The observed scenario: a 2-message DLQ must surface BOTH messages
+    (once each), not repeated copies of the oldest."""
+    messages = [sqs.message("m-1", EB_EVENT), sqs.message("m-2", EB_EVENT)]
+    _seed_registration(dsql, sqs, messages=messages)
+
+    with use_caller(OPERATOR):
+        resp = list_dead_letters(_request("GET", f"{BASE}/deadLetter"))
+
+    assert resp.headers["X-Total-Count"] == "2"
+    ids = sorted(item["messageId"] for item in resp.body)
+    assert ids == ["m-1", "m-2"]

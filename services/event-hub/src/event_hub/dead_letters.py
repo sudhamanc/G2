@@ -143,9 +143,16 @@ def _receive_pages(dlq_url: str, *, visibility_timeout: int) -> list[dict[str, A
 
     ``visibility_timeout`` follows rc-1: 0 for the view receives (the message
     stays immediately re-visible), a short window only for the redrive search.
+
+    test-eh-4: with visibility 0 the messages stay immediately re-visible and
+    SQS hands back the SAME oldest messages on every page — so the pages are
+    deduped by ``MessageId`` and paging STOPS when a page adds nothing new
+    (otherwise the live view returns the same messages repeatedly and never
+    advances).
     """
     sqs = deps.get_sqs()
     messages: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for _ in range(_MAX_PAGES):
         response = sqs.receive_message(
             queue_url=dlq_url,
@@ -154,8 +161,13 @@ def _receive_pages(dlq_url: str, *, visibility_timeout: int) -> list[dict[str, A
             visibility_timeout=visibility_timeout,
         )
         batch = response.get("Messages") or []
-        messages.extend(batch)
-        if len(batch) < _PAGE_SIZE:
+        new = [m for m in batch if str(m.get("MessageId", "")) not in seen]
+        for message in new:
+            seen.add(str(message.get("MessageId", "")))
+        messages.extend(new)
+        # Stop on a short page OR when the page added nothing new (the
+        # visibility-0 repeat case) — paging further cannot advance.
+        if len(batch) < _PAGE_SIZE or not new:
             break
     return messages
 
