@@ -14,10 +14,11 @@ import json
 import uuid
 from typing import Any
 
+import pytest
 from galaxy_common.testing import make_api_event
 from principals import CATALOG_MANAGER, PM
 
-from product_catalog import router
+from product_catalog import repository, router
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 COLLECTION = f"{BASE}/productSpecification"
@@ -847,3 +848,159 @@ def test_service_link_rejects_non_string_ref(
     result = router.handler(event, None)
     assert result["statusCode"] == 400
     assert dsql.tables.get("product_service_link", []) == []
+
+
+# ==========================================================================
+# Review-fix regressions (rc-1/sr-2, rc-2, rc-4, sr-1)
+# ==========================================================================
+
+
+def test_patch_invalid_fields_rejected_before_applying(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # rc-1/sr-2 regression: fields= is validated BEFORE the mutation, so an
+    # invalid selection is a 400 and the change is NOT applied (no state
+    # change, no outbox row, no event).
+    as_caller(CATALOG_MANAGER)
+    spec_id = _seed_spec(dsql, lifecycle_status="test")
+    event = make_api_event(
+        method="PATCH",
+        path=_item(spec_id),
+        query_string="fields=bogus",
+        headers={"Content-Type": "application/merge-patch+json"},
+        body={"lifecycleStatus": "active"},
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 400
+    row = next(r for r in dsql.tables["product_specification"] if r["id"] == spec_id)
+    assert row["lifecycle_status"] == "test"  # unchanged
+    assert dsql.tables.get("product_catalog_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_service_link_invalid_fields_rejected_before_applying(
+    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+) -> None:
+    # rc-1/sr-2 regression on the serviceLink path.
+    as_caller(CATALOG_MANAGER)
+    spec_id = _seed_spec(dsql, lifecycle_status="draft")
+    event = make_api_event(
+        method="POST",
+        path=f"{_item(spec_id)}/serviceLink",
+        query_string="fields=bogus",
+        headers={"Idempotency-Key": "link-1"},
+        body={"serviceSpecification": {"id": "ss-1"}, "role": "CFS"},
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 400
+    assert dsql.tables.get("product_service_link", []) == []
+
+
+def test_list_rejects_empty_offset(as_caller: Any, dsql: Any) -> None:
+    # rc-4: an empty ?offset= is a schema violation (integer with minimum),
+    # not a silent coercion to the default.
+    as_caller(CATALOG_MANAGER)
+    result = router.handler(
+        make_api_event(method="GET", path=COLLECTION, query_string="offset="), None
+    )
+    assert result["statusCode"] == 400
+
+
+def test_list_rejects_empty_limit(as_caller: Any, dsql: Any) -> None:
+    as_caller(CATALOG_MANAGER)
+    result = router.handler(
+        make_api_event(method="GET", path=COLLECTION, query_string="limit="), None
+    )
+    assert result["statusCode"] == 400
+
+
+def test_list_absent_paging_still_uses_defaults(as_caller: Any, dsql: Any) -> None:
+    # rc-4 must not break the absent-parameter case (defaults 0/50).
+    as_caller(CATALOG_MANAGER)
+    _seed_spec(dsql)
+    result = router.handler(make_api_event(method="GET", path=COLLECTION), None)
+    assert result["statusCode"] == 200
+
+
+def test_patch_reload_none_returns_404_not_500(
+    as_caller: Any, dsql: Any, vp: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # rc-2: a concurrent delete between the commit and the post-mutation reload
+    # makes the reload return None — the handler answers 404, not a KeyError
+    # → contained 500.
+    as_caller(CATALOG_MANAGER)
+    spec_id = _seed_spec(dsql, lifecycle_status="test")
+    real_load = repository.load_specification
+    calls = {"n": 0}
+
+    def fake_load(conn: Any, sid: str) -> Any:
+        calls["n"] += 1
+        if calls["n"] >= 2:  # the reload after the mutation
+            return None
+        return real_load(conn, sid)
+
+    monkeypatch.setattr(repository, "load_specification", fake_load)
+    event = make_api_event(
+        method="PATCH",
+        path=_item(spec_id),
+        headers={"Content-Type": "application/merge-patch+json"},
+        body={"lifecycleStatus": "active"},
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 404
+
+
+def test_service_link_reload_none_returns_404_not_500(
+    as_caller: Any, dsql: Any, vp: Any, moto_table: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # rc-2 on the serviceLink path.
+    as_caller(CATALOG_MANAGER)
+    spec_id = _seed_spec(dsql, lifecycle_status="draft")
+    real_load = repository.load_specification
+    calls = {"n": 0}
+
+    def fake_load(conn: Any, sid: str) -> Any:
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            return None
+        return real_load(conn, sid)
+
+    monkeypatch.setattr(repository, "load_specification", fake_load)
+    event = make_api_event(
+        method="POST",
+        path=f"{_item(spec_id)}/serviceLink",
+        headers={"Idempotency-Key": "link-1"},
+        body={"serviceSpecification": {"id": "ss-1"}, "role": "CFS"},
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 404
+
+
+def test_patch_unauthorized_unknown_id_returns_403_not_404(
+    as_caller: Any, dsql: Any, vp: Any
+) -> None:
+    # sr-1: authorize runs BEFORE the load, so an unauthorized caller gets 403
+    # even for an unknown id — the load (which would 404) never reveals
+    # existence (enumeration-oracle path closed).
+    as_caller(PM)
+    vp.decision = "EXPLICIT_DENY"
+    event = make_api_event(
+        method="PATCH",
+        path=_item(str(uuid.uuid4())),  # unknown id
+        headers={"Content-Type": "application/merge-patch+json"},
+        body={"lifecycleStatus": "active"},
+    )
+    result = router.handler(event, None)
+    assert result["statusCode"] == 403
+
+
+def test_delete_unauthorized_unknown_id_returns_403_not_404(
+    as_caller: Any, dsql: Any, vp: Any
+) -> None:
+    # sr-1 on the delete path.
+    as_caller(PM)
+    vp.decision = "EXPLICIT_DENY"
+    result = router.handler(
+        make_api_event(method="DELETE", path=_item(str(uuid.uuid4()))), None
+    )
+    assert result["statusCode"] == 403

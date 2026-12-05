@@ -3,7 +3,10 @@ name = "galaxy-product-catalog"
 version = "0.1.0"
 description = "Product catalog component: TMF620 v5 versioned product specifications, enforced lifecycle, typed characteristics, service-specification links and transactional-outbox state-change events (add-product-catalog)"
 requires-python = ">=3.13"
-dependencies = ["galaxy-common"]
+# psycopg is declared explicitly: specifications.py imports it directly to map
+# a UNIQUE(family_key, version_number) violation to a 409 AlreadyProcessed
+# (rc-6 — it was a transitive, undeclared dependency via galaxy-common).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
 
 [build-system]
 requires = ["hatchling"]

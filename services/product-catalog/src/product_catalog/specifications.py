@@ -135,16 +135,27 @@ def parse_paging(request: TmfRequest) -> tuple[int, int]:
     """``(offset, limit)`` from the query, validated against the contract.
 
     A schema-violating value is **rejected** with a TMF 400 — there is no
-    silent clamping.
+    silent clamping. An **empty** value (``?offset=`` / ``?limit=``) is a
+    schema violation (the contract types them as integers with minimums), not
+    a silent coercion to the default (rc-4) — consistent with the empty
+    ``name``-filter rejection.
     """
-    try:
-        offset = int(request.query.get("offset", "0") or 0)
-    except ValueError:
-        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
-    try:
-        limit = int(request.query.get("limit", "50") or 50)
-    except ValueError:
-        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
+    offset_raw = request.query.get("offset")
+    if offset_raw is None:
+        offset = 0
+    else:
+        try:
+            offset = int(offset_raw)
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
+    limit_raw = request.query.get("limit")
+    if limit_raw is None:
+        limit = 50
+    else:
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
     if offset < _PAGING_OFFSET_MIN:
         raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
     if limit < _PAGING_LIMIT_MIN or limit > _PAGING_LIMIT_MAX:
@@ -451,8 +462,14 @@ def update_specification(request: TmfRequest) -> TmfResponse:
     permission (409) → content payload validation (400) → apply. The
     unknown-key check runs **before** the state-based 409s.
     """
+    # rc-1/sr-2: validate fields= BEFORE the mutation, so an invalid selection
+    # is rejected with a 400 without the change being applied (the
+    # get_specification pattern).
+    fields = parse_fields(request)
+    # sr-1: authorize BEFORE the load (the path id needs no DB read) — design
+    # §4 "authorize before any work"; closes the enumeration-oracle path.
+    _authorize(resource_id=path_id(request, "productSpecification"))
     spec_id, spec = _load_spec(request)
-    _authorize(resource_id=spec_id)
 
     body_dict = _require_body(request)
     try:
@@ -539,19 +556,22 @@ def update_specification(request: TmfRequest) -> TmfResponse:
         lambda conn: repository.load_specification(conn, spec_id),
         provider=deps.get_provider(),
     )
-    fields = parse_fields(request)
+    # rc-2: a concurrent delete between the commit and this reload makes the
+    # reload return None — answer 404 rather than raising KeyError → a
+    # contained 500 for a mutation that did commit.
+    if updated is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
     return TmfResponse(
         200,
-        apply_fields_one(
-            spec_to_resource(updated or {}, include_children=True), fields
-        ),
+        apply_fields_one(spec_to_resource(updated, include_children=True), fields),
     )
 
 
 def delete_specification(request: TmfRequest) -> TmfResponse:
     """``DELETE /productSpecification/{id}`` — guarded delete (204)."""
+    # sr-1: authorize BEFORE the load (the path id needs no DB read).
+    _authorize(resource_id=path_id(request, "productSpecification"))
     spec_id, _spec = _load_spec(request)
-    _authorize(resource_id=spec_id)
     db.transaction(
         lambda conn: repository.delete_specification(conn, spec_id),
         provider=deps.get_provider(),
@@ -583,8 +603,11 @@ def add_service_link(request: TmfRequest) -> TmfResponse:
     rejected with a 409. Shape validation only in this change (existence
     checking arrives with the service catalog, change 2).
     """
+    # rc-1/sr-2: validate fields= BEFORE the mutation (get_specification
+    # pattern); sr-1: authorize BEFORE the load (the path id needs no DB read).
+    fields = parse_fields(request)
+    _authorize(resource_id=path_id(request, "productSpecification"))
     spec_id, spec = _load_spec(request)
-    _authorize(resource_id=spec_id)
 
     if spec["lifecycle_status"] in ("active", "retired"):
         raise TmfApiError(
@@ -604,12 +627,13 @@ def add_service_link(request: TmfRequest) -> TmfResponse:
         lambda conn: repository.load_specification(conn, spec_id),
         provider=deps.get_provider(),
     )
-    fields = parse_fields(request)
+    # rc-2: a concurrent delete between the commit and this reload makes the
+    # reload return None — answer 404 rather than a KeyError → contained 500.
+    if updated is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
     return TmfResponse(
         200,
-        apply_fields_one(
-            spec_to_resource(updated or {}, include_children=True), fields
-        ),
+        apply_fields_one(spec_to_resource(updated, include_children=True), fields),
     )
 
 

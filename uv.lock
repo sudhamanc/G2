@@ -659,10 +659,14 @@ version = "0.1.0"
 source = { editable = "services/product-catalog" }
 dependencies = [
     { name = "galaxy-common" },
+    { name = "psycopg" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
 
 [[package]]
 name = "galaxy-sample-handler"
