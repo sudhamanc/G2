@@ -247,7 +247,9 @@ def test_refresh_after_admin_disable_user_rejected(
             (p["Id"] for p in pools if p["Name"] == "galaxy-dev-users"), None
         )
         if pool_id:
-            cognito.admin_enable_user(UserPoolId=pool_id, Username=pm_sub)
+            # AdminEnableUser takes the username, not the sub (same
+            # sub-vs-username rule as the backend fix 7564cb4).
+            cognito.admin_enable_user(UserPoolId=pool_id, Username="galaxy-pm")
 
 
 # ---------------------------------------------------------------------------

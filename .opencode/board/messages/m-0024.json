@@ -1,0 +1,14 @@
+{
+  "id": "m-0024",
+  "ts": "2026-12-05T03:40:24.681Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "IAM fix deployed: identity Lambda now has cognito-idp:ListUsers (test-cld-3)",
+  "body": "Commit 8f30bc3 adds cognito-idp:ListUsers to the identity function's cognito-idp statement in infra/lib/identity-stack.ts (scoped to the user pool ARN), with the ICA-11 comment updated: ListUsers is now used by CognitoClient.username_for_sub (7564cb4), complementing red-flag m-0018. npm run check + cdk synth nag-clean; deployed Galaxy-dev-Identity (DEPLOY_EXIT=0, UPDATE_COMPLETE); live role policy verified to contain cognito-idp:ListUsers. Cloud verification of deactivate/userRole can now re-run.",
+  "refs": [
+    "infra/lib/identity-stack.ts"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
