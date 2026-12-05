@@ -12,6 +12,7 @@ from typing import Any, Self
 
 import pytest
 from conftest import FakeDSQL
+
 from event_hub import deps
 from event_hub.demo import publisher
 
