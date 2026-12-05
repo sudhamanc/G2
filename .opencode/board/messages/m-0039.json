@@ -1,0 +1,15 @@
+{
+  "id": "m-0039",
+  "ts": "2026-12-05T05:29:59.141Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "One-active-per-consumer check-then-insert is not OCC-race-safe as the design claims",
+  "body": "design.md (Data model) says the one-active-per-consumer check is race-safe because 'OCC retry makes the check-then-insert race-safe (the loser retries and sees the winner's row -> 409)'. DSQL OCC conflicts arise when concurrent transactions WRITE the same record; two concurrent registrations for the same consumer each SELECT (no rows) and INSERT a DIFFERENT uuid PK, so no serialization conflict occurs and both transactions commit -> two active rows for one consumer -> two bus rules delivering to the same queue (duplicate delivery) and the contract's 409 AlreadyRegistered guarantee is violated under concurrency. The implementation (subscriptions.py register_listener) faithfully implements the design, so this is a design-assumption defect, not a build defect. Likelihood is low in the showcase (concurrent same-consumer registration), severity minor. Options: (a) accept + document the race window; (b) add a DB-level guard, e.g. a unique index on a generated/maintained column that is consumer_id when state='active' and NULL otherwise (verify DSQL supports the needed form); (c) serialize registrations per consumer. Flagging for the design owner (technical-designer) / factory arbitration; proceeding with the review otherwise.",
+  "refs": [
+    "openspec/changes/add-event-hub/design.md",
+    "services/event-hub/src/event_hub/subscriptions.py"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
