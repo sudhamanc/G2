@@ -342,6 +342,35 @@ def ensure_rule(
             ) from exc
 
 
+def _delivery_policy(queue_arn_value: str, account_id: str) -> str:
+    """The EventBridge delivery resource policy for a hub-owned queue.
+
+    Mirrors the CDK demo-queue policy (infra/lib/event-hub-stack.ts): Allow
+    Principal Service ``events.amazonaws.com``, Action ``sqs:SendMessage``,
+    Resource = the delivery queue ARN, Condition ``aws:SourceAccount`` = the
+    account and ``aws:SecureTransport`` = true. Without this grant the bus
+    rule's target cannot SendMessage to the queue and the listener receives
+    NOTHING (test-eh-2 — the blocker). Built as a JSON structure from
+    validated values, never string-concatenated.
+    """
+    policy = {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"Service": "events.amazonaws.com"},
+                "Action": "sqs:SendMessage",
+                "Resource": queue_arn_value,
+                "Condition": {
+                    "StringEquals": {"aws:SourceAccount": account_id},
+                    "Bool": {"aws:SecureTransport": "true"},
+                },
+            }
+        ],
+    }
+    return json.dumps(policy)
+
+
 def provision_subscription(
     *, subscription_id: str, consumer_id: str, parsed_query: dict[str, str]
 ) -> dict[str, Any]:
@@ -365,6 +394,11 @@ def provision_subscription(
     dlq_arn = queue_arn(dlq_name)
 
     if hub_owned:
+        # test-eh-2 (blocker): the bus rule's target needs an explicit
+        # EventBridge delivery grant on the queue — without it the rule is
+        # ENABLED with the right pattern+target but the queue stays EMPTY.
+        # Set the resource policy (mirroring the CDK demo-queue policy)
+        # alongside the redrive policy, in one SetQueueAttributes call.
         sqs.set_queue_attributes(
             queue_url=queue_url,
             attributes={
@@ -373,7 +407,10 @@ def provision_subscription(
                         "maxReceiveCount": MAX_RECEIVE_COUNT,
                         "deadLetterTargetArn": dlq_arn,
                     }
-                )
+                ),
+                "Policy": _delivery_policy(
+                    queue_arn(queue_name), deps.get_account_id()
+                ),
             },
         )
     else:

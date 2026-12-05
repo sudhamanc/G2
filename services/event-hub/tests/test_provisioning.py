@@ -277,6 +277,83 @@ def test_provision_preprovisioned_queue_is_verified_not_mutated() -> None:
     assert policy["deadLetterTargetArn"] == "arn:aws:sqs:x:y:dlq"
 
 
+def test_provision_hub_owned_sets_eventbridge_delivery_policy() -> None:
+    """test-eh-2 (blocker): a hub-owned delivery queue must carry the
+    EventBridge delivery resource policy — Allow events.amazonaws.com
+    sqs:SendMessage on the queue ARN, restricted to this account over TLS
+    (mirroring the CDK demo-queue policy). Without it the bus rule's target
+    cannot SendMessage and the listener receives NOTHING despite an ENABLED
+    rule with the right pattern+target."""
+    sqs = FakeSqs()
+    events = FakeEventBridge()
+    deps.set_sqs(sqs)
+    deps.set_events(events)
+    provision_subscription(
+        subscription_id="sub-1",
+        consumer_id="demo-consumer",
+        parsed_query={},
+    )
+    raw_policy = sqs.queues["galaxy-eventhub-demo-consumer"]["attributes"]["Policy"]
+    policy = json.loads(raw_policy)
+    assert policy["Version"] == "2012-10-17"
+    statement = policy["Statement"][0]
+    assert statement["Effect"] == "Allow"
+    assert statement["Principal"] == {"Service": "events.amazonaws.com"}
+    assert statement["Action"] == "sqs:SendMessage"
+    assert statement["Resource"].endswith("galaxy-eventhub-demo-consumer")
+    assert statement["Condition"]["StringEquals"]["aws:SourceAccount"] == "123456789012"
+    assert statement["Condition"]["Bool"]["aws:SecureTransport"] == "true"
+    # The redrive policy is set alongside (one SetQueueAttributes call).
+    redrive = json.loads(
+        sqs.queues["galaxy-eventhub-demo-consumer"]["attributes"]["RedrivePolicy"]
+    )
+    assert redrive["maxReceiveCount"] == "5"
+
+
+def test_preprovisioned_queue_delivery_policy_is_not_mutated() -> None:
+    """test-eh-2: a pre-provisioned (non-hub-owned) queue already carries the
+    CDK delivery policy — the hub must not mutate it."""
+    sqs = FakeSqs()
+    events = FakeEventBridge()
+    deps.set_sqs(sqs)
+    deps.set_events(events)
+    cdk_policy = json.dumps(
+        {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Principal": {"Service": "events.amazonaws.com"},
+                    "Action": "sqs:SendMessage",
+                    "Resource": "arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-demo-consumer",
+                }
+            ],
+        }
+    )
+    sqs.seed_queue(
+        "galaxy-eventhub-demo-consumer",
+        attributes={
+            "RedrivePolicy": json.dumps(
+                {"maxReceiveCount": "5", "deadLetterTargetArn": "arn:aws:sqs:x:y:dlq"}
+            ),
+            "Policy": cdk_policy,
+        },
+        tags={"project": "galaxy", "component": "demo"},
+    )
+    sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
+    provision_subscription(
+        subscription_id="sub-1",
+        consumer_id="demo-consumer",
+        parsed_query={},
+    )
+    # The CDK policy is byte-identical (the hub never touches a queue it does
+    # not own).
+    assert (
+        sqs.queues["galaxy-eventhub-demo-consumer"]["attributes"]["Policy"]
+        == cdk_policy
+    )
+
+
 def test_provision_preprovisioned_without_dead_letter_is_rejected() -> None:
     sqs = FakeSqs()
     events = FakeEventBridge()
