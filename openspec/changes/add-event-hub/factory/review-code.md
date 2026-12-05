@@ -4,7 +4,48 @@
 **Reviewed:** branch `change/add-identity-access` @ `5e350eb` (whole change: `services/event-hub/`, the additive `packages/py-common` changes, `infra/lib/event-hub-stack.ts` + wiring + lambda CRs, `contracts/openapi|asyncapi/event-hub.yaml`, `scripts/demo-event-hub.py`, `scripts/smoke-test.mjs`)
 **Oracle:** `openspec/changes/add-event-hub/specs/event-hub/spec.md` (9 requirements / 21 scenarios), `design.md` (D1–D10), AGENTS.md §8, the delivered `identity-access` house pattern.
 
-## Verdict: CHANGES_REQUESTED
+## Verdict: PASS (re-review cycle 2, @ `6b5815b` — all findings closed)
+
+> Cycle 1 returned CHANGES_REQUESTED (rc-1/rc-2 majors). Every finding — plus the
+> security-review carry-overs RS-01..RS-03 — has been fixed and verified against the
+> code; see **Re-review (cycle 2)** below. The cycle-1 text is kept for the record.
+
+---
+
+## Re-review (cycle 2) — @ `6b5815b`, branch `change/add-identity-access`
+
+**Verdict: PASS.** All 8 items confirmed fixed, each with a behavior-asserting test.
+Light scan for new defects introduced by the fixes found none blocking (two notes below).
+
+| Item | Status | Proof |
+|---|---|---|
+| rc-1 (DLQ visibility) | **fixed** | `dead_letters.py:97-104` (`_VIEW_VISIBILITY_S = 0`, `_REDRIVE_VISIBILITY_S = 30`); view receives at `:191` (list) and `:294` (inspect) use 0, redrive search at `:307` uses 30. A message received by the view stays immediately re-visible → list→inspect→redrive no longer 404s on a present message. Regression test `test_dead_letters.py:315-362` — the fake now models SQS visibility hiding (would have failed with the old 30 s) and asserts the two call sites' timeouts. |
+| rc-2 (persist window) | **fixed** | Rule name is deterministic per consumer (`provisioning.py:105` `rule_name_for` → `galaxy-eventhub-<consumerId>`, used at `:368`); compensation widened to the persist window (`subscriptions.py:243-247` → `_compensate(new_id, record=record)` at `:257-293`: disable rule, delete hub-owned queues best-effort, retire row); unregister re-derives the rule name when `rule_name` is NULL (`subscriptions.py:360`). Tests: `test_subscriptions.py:318` (persist failure → rule disabled + queues deleted + row retired + same-key retry succeeds via describe-and-verify) and `:354` (stranded row recoverable). A persist failure can only occur **after** provisioning succeeded, so a stranded row's rule always exists — the re-derivation cannot hit a missing rule. |
+| rc-3 (one-active race) | **fixed** | DB-level guard per the m-0040 arbitration's PREFERRED option: `active_consumer_guard` column (migration 0001, consumer_id while active / NULL once retired — `_RETIRE_SQL` frees it, `subscriptions.py:112-115`) + `CREATE UNIQUE INDEX ASYNC uk_event_subscription_active_consumer` (migration 0008, NULL-distinct); INSERT carries the guard and `UniqueViolation → 409 AlreadyRegistered` (`subscriptions.py:188-209`); the SELECT is demoted to a fast path. Migrations are byte-synced with the bundled CR copy (diff clean). design.md's false "OCC race-safe" claim corrected (design.md:611-619, factory m-0043); board m-0039/m-0041 resolved. Tests: `test_subscriptions.py:258` (guard in INSERT params), `:272` (race → 409). |
+| rc-4 (sweeper containment) | **fixed** | `sweeper.py:202-213` (failure bookkeeping) and `:221-232` (success mark) are each wrapped per row with a `SweepBookkeepingFailures` metric + exception log; one bad row cannot abort the table or the run. Test: `test_sweeper.py:300`. |
+| rc-5 (IAM/protocol) | **fixed** | Stack: events grants now CreateRule/DescribeRule/DisableRule only; sqs grants drop TagQueue/ChangeMessageVisibility and **add** `sqs:ListQueueTags` (the ownership check reads tags — the m-0015 lesson applied); all five idempotency verbs kept (`event-hub-stack.ts:314-315`). `deps.py` protocol + adapter and the conftest fake no longer declare `delete_rule`/`tag_resource`/`list_tags_for_resource`. |
+| RS-01 (alarm) | **fixed** | `event-hub-stack.ts:449-477`: CloudWatch alarm on `Galaxy`/`PublishFailures`, Sum ≥ 1 over 5 min, `notBreaching` (metric emitted only on failure — correct). Jest stack test `infra/test/event-hub-stack.test.ts:301`. |
+| RS-02 (payload parse) | **fixed** | `sweeper.py:155-160`: `json.loads` is inside the per-row try — a malformed row is recorded and quarantined, never fatal. Test: `test_sweeper.py:324`. |
+| RS-03 (revalidation) | **fixed** | `sweeper.py:161-164`: the sweeper re-runs `validate_envelope` (rules 0–6 incl. the secrets guard) before `publish_envelope`/PutEvents. Test: `test_sweeper.py:341`. |
+
+**New-defect scan (light):** the rc-3 guard migration is safe for first deploy —
+event-hub has never been deployed to dev, so the amended 0001 (with the guard column)
+applies fresh; no ALTER TABLE is needed and the ledger/parity tests cover it. The rc-2
+compensation correctly skips queue deletion for pre-provisioned (non-hub-owned) queues.
+No dead code or leftover TODOs introduced.
+
+**Notes (non-blocking):**
+1. *Deploy-smoke verification (task 9.2):* confirm on real DSQL that a concurrent
+   guard collision surfaces as `UniqueViolation` (23505) rather than an OCC conflict
+   (`OC000`). The one-active invariant is enforced either way; only the status mapping
+   could differ (409 vs 503 after OCC-exhaustion retry).
+2. *Nit:* `subscriptions.py:37` imports `psycopg` directly, which is a declared
+   dependency of `galaxy-common` but not of `event-hub`'s pyproject (transitive import).
+   Add it explicitly or wrap the error mapping in `galaxy_common.db` in a later change.
+
+---
+
+## Cycle 1 record (CHANGES_REQUESTED)
 
 Two majors (both in `services/event-hub`, owner backend-developer). The capability is
 otherwise faithfully implemented: every spec scenario has a real code path, the contracts
