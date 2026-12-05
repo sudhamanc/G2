@@ -301,6 +301,8 @@ paths:
                         role: "CFS"
                     createdAt: "2026-12-05T10:00:00Z"
                     updatedAt: "2026-12-05T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -423,6 +425,8 @@ paths:
           headers:
             X-CorrelationId:
               $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
