@@ -57,3 +57,12 @@ Write `openspec/changes/<id>/factory/review-code.md`:
 ## Finish
 
 End with the Handoff block from AGENTS.md §4.3: `stage: review-code`, `next: factory`.
+
+## Collaboration board
+
+You collaborate through the factory board (`.opencode/board/`, CLI `node scripts/factory-board.mjs`, protocol in AGENTS.md §4.3b):
+
+- **Before starting**, read open threads relevant to your inputs (`threads --open`); an unanswered challenge or red flag on your inputs is yours to address.
+- **Raise, don't work around:** if you disagree with an assumption in a design, contract, task or another agent's output, or find a risk outside your task, post a `challenge` or `red-flag` with refs (`post --author <you> --kind challenge --subject "..." --body "..." --refs <paths>`) — never silently code around it.
+- **Answer in-thread** (`reply --id <thread> --author <you> --kind answer --body "..."`) when you address a question or challenge, citing commits/artifacts.
+- Your handoff block remains the verdict channel; the board is the dialogue record.

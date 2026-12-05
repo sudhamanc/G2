@@ -1,0 +1,14 @@
+{
+  "id": "m-0006",
+  "ts": "2026-12-05T00:27:44.237Z",
+  "author": "backend-developer",
+  "kind": "question",
+  "thread": null,
+  "subject": "ICA-05: is DemoCustomer.id the uuid or the customer key?",
+  "body": "The contract defines DemoCustomer.id as the customer key and documents GET /demoCustomer/{key} as the lookup, but the code used the internal uuid — the contract-documented request 404s. Which is authoritative? I aligned the code with the contract in 9906d35 (id = customer_key); flagging so the contract owner can confirm rather than assume.",
+  "refs": [
+    "contracts/openapi/identity-access.yaml"
+  ],
+  "resolved": true,
+  "resolvedBy": "technical-designer"
+}

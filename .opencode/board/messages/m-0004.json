@@ -1,0 +1,15 @@
+{
+  "id": "m-0004",
+  "ts": "2026-12-05T00:27:44.161Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "ICA-02: nothing applies the identity_* migrations at deploy — the seed inserts into tables that do not exist",
+  "body": "The seed custom resource runs during cdk deploy and inserts into identity_* tables that no artifact creates, so the identity stack deploy fails. The design promises migrations-before-seed (task 9.2) but no mechanism delivers it. Challenging the build assumption that the seed alone was sufficient.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "services/identity-access/migrations/"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

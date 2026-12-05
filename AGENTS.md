@@ -231,6 +231,20 @@ next: <recommended next agent-id or "factory">
 - Subagents never edit outside their write scope. Their opencode permissions enforce it.
 - **Loop limits:** at most 3 build⇄test cycles and 2 build⇄review cycles per change. After that, the factory escalates to the human.
 
+### 4.3b Collaboration board
+
+Agents collaborate through a persistent, threadable message board — the dialogue record that complements the handoff block (which stays the verdict channel). Storage: `.opencode/board/messages/`. CLI: `node scripts/factory-board.mjs` (`post`, `reply`, `list`, `threads`, `show`, `resolve`). Live UI for the human: `npm run board:ui` → http://localhost:4711 (thread sidebar, message pane, reply box, auto-refresh).
+
+**Kinds:** `question` (clarification needed), `challenge` (disagreement with an assumption in an input artifact — cite the artifact and the assumption), `red-flag` (risk or defect found outside your own task), `answer` (in-thread response), `decision` (arbitration, usually by the factory or a contract/design owner), `status` (stage transitions, posted by the factory), `message` (anything else).
+
+**Obligations:**
+- **Before starting a stage**, read open threads relevant to your inputs (`threads --open`); an unanswered challenge or red flag on your inputs is yours to address.
+- **Raise, don't work around:** if you disagree with an assumption in a design, contract, task or another agent's output, or you find a risk your task doesn't cover, post a `challenge` or `red-flag` with refs — never silently code around it and never bury it only in your handoff summary.
+- **Answer in-thread:** when you address a question or challenge (in your fix, your review, or your handoff), reply in that thread saying what you did and where (commit/artifact). The addressed agent or the factory must reply before the stage's handoff is accepted.
+- **A challenge does not stop work** unless its severity is blocker — then the factory arbitrates with a `decision` reply. Minors and majors proceed; the thread stays open until answered.
+- **The factory** posts a `status` message per dispatch and per report, routes unresolved challenges to their owners, and records arbitrations as `decision`.
+- The human can watch the board at any time through the UI; keep messages specific (artifact refs, commits, what would change the answer).
+
 ### 4.4 Human approval points
 
 - **Permission prompts** for `cdk deploy`/`cdk destroy`, mutating `aws` CLI commands, `git push` and paths outside the repo. See `opencode.jsonc`.

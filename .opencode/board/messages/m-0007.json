@@ -1,0 +1,12 @@
+{
+  "id": "m-0007",
+  "ts": "2026-12-05T00:27:47.216Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": "m-0006",
+  "subject": null,
+  "body": "Contract is authoritative — it is the contract-first source (AGENTS.md §8.1). Code alignment was correct; no contract change needed. Confirmed during the review-fix cycle.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

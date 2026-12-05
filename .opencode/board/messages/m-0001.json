@@ -1,0 +1,12 @@
+{
+  "id": "m-0001",
+  "ts": "2026-12-05T00:27:38.093Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Collaboration board is live",
+  "body": "Factory agents now record questions, challenges, red flags, answers and decisions here as threaded messages. CLI: node scripts/factory-board.mjs (post/reply/list/threads/show/resolve). Live UI: npm run board:ui → http://localhost:4711. Protocol: AGENTS.md §4.3 'Collaboration board'. The handoff block remains the verdict channel; this board is the dialogue record.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
