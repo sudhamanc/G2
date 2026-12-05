@@ -5,7 +5,8 @@ Initiative: order-walking-skeleton (change 1 of 9). Roadmap: docs/roadmap/order-
 | ts (UTC) | stage | agent | action | result |
 |---|---|---|---|---|
 | 2026-12-05 | scope+requirements | product-analyst | dispatched (ses_dba8d7276ffeIAUvGgL18JhXJl) | PASS — proposal.md + spec delta (27 scenarios), validate --strict green |
-| 2026-12-05 | hld | solution-architect | dispatched | in progress |
+| 2026-12-05 | hld | solution-architect | dispatched | PASS — design.md HLD + ADR-0003 (per-component M2M publisher identity); m-0027 answered (m-0052) |
+| 2026-12-05 | lld | technical-designer | dispatched | in progress |
 
 Board: m-0050 (status, dispatch).
 
