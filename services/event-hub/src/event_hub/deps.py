@@ -257,6 +257,40 @@ class Boto3SqsClient:
         )
 
 
+class Boto3DdbClient:
+    """Adapter: the raw-value DynamoDB surface the demo consumer uses, over a
+    boto3 DynamoDB *resource*.
+
+    The boto3 *client*'s put_item/get_item/delete_item require hand-built
+    AttributeValue dicts (``{"S": ...}`` / ``{"N": ...}``); the *resource*'s
+    Table methods accept and return plain Python values (serializing internally).
+    This exposes that raw-value, client-style surface (``put_item(TableName=...)``)
+    on the resource, so production matches the test fake (``FakeDdb``) and the
+    consumer code without building AttributeValue dicts by hand.
+    """
+
+    def __init__(self, boto_resource: Any) -> None:
+        self._resource = boto_resource
+
+    def put_item(
+        self,
+        *,
+        TableName: str,
+        Item: dict[str, Any],
+        ConditionExpression: str | None = None,
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {"Item": Item}
+        if ConditionExpression is not None:
+            kwargs["ConditionExpression"] = ConditionExpression
+        return _as_dict(self._resource.Table(TableName).put_item(**kwargs))
+
+    def get_item(self, *, TableName: str, Key: dict[str, Any]) -> dict[str, Any]:
+        return _as_dict(self._resource.Table(TableName).get_item(Key=Key))
+
+    def delete_item(self, *, TableName: str, Key: dict[str, Any]) -> dict[str, Any]:
+        return _as_dict(self._resource.Table(TableName).delete_item(Key=Key))
+
+
 _provider: ConnectionProvider | None = None
 _vp_client: PolicyClient | None = None
 _events_client: EventBusClient | None = None
@@ -360,12 +394,14 @@ def set_secrets(client: Any | None) -> None:
 
 
 def get_ddb() -> Any:
-    """The DynamoDB client (lazy boto3 in production; demo consumer)."""
+    """The DynamoDB client (lazy boto3 resource in production; demo consumer)."""
     global _ddb_client
     if _ddb_client is None:
         import boto3
 
-        _ddb_client = boto3.client("dynamodb", region_name=config.aws_region())
+        _ddb_client = Boto3DdbClient(
+            boto3.resource("dynamodb", region_name=config.aws_region())
+        )
     return _ddb_client
 
 
