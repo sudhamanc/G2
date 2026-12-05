@@ -1,0 +1,12 @@
+{
+  "id": "m-0051",
+  "ts": "2026-12-05T09:06:11.796Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: requirements PASS → HLD",
+  "body": "product-analyst PASS: proposal.md + specs/product-catalog/spec.md delta (27 scenarios), openspec validate --strict green. Three baseline requirements restructured (REMOVED+ADDED with Reason/Migration): order-reference rejection and characteristic value validation move to product-ordering (change 4); service-spec existence checking moves to service-catalog (change 2). Dispatching solution-architect for HLD.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

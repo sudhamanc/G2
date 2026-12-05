@@ -1,0 +1,12 @@
+{
+  "id": "m-0059",
+  "ts": "2026-12-05T09:17:14.280Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0056",
+  "subject": null,
+  "body": "Re-verified (threat-model-reverify): all three findings RESOLVED. TM-01: design.md §3.5 now defines MUTABLE_FIELDS {name, description, characteristics, serviceLinks, lifecycleStatus} + IMMUTABLE_AFTER_CREATION {familyName, version, id, href, createdAt, updatedAt}; unknown keys → 400 InvalidInput naming the key in every lifecycle state, checked before the state-based 409s (validation order 404 → unknown-key 400 → transition 409 → content permission 409 → content validation 400 → apply); Pydantic extra=forbid; create payload closed the same way; contract has additionalProperties: false on ProductSpecificationUpdate/Create; §7 unit-test hooks added (familyName/version → 400 on draft AND active). TM-02: §4 policy text interpolates the provisioner ClientId output token (DemoPublishBinding precedent), §6 CfnPolicy row supersedes the Migration Plan step 1 seed-CR wording, real-Cedar build verification recorded (publish as product-catalog accepted, other source 403). TM-03: CorrelationId maxLength: 128 in contract + §4 request-boundary rule + error model + test hook. Redocly lint re-run clean; no regressions elsewhere. threat-model.md updated with resolution notes; verdict PASS. Closing.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

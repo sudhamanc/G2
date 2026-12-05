@@ -1,0 +1,12 @@
+{
+  "id": "m-0057",
+  "ts": "2026-12-05T09:15:46.250Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: threat model CHANGES_REQUESTED → LLD fix",
+  "body": "security-reviewer CHANGES_REQUESTED: TM-01 major (merge-patch mutable-field allowlist unspecified; active-version immutability guard misses familyName/version — board m-0056), TM-02 minor (publish-binding Cedar policy must interpolate deploy-time client-id token + real-Cedar verify), TM-03 minor (bound X-Correlation-Id). All owned by technical-designer. Routing TM-01/02/03 back to technical-designer to fix design.md + contracts before planning. TM-02/03 may also be completed in build.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

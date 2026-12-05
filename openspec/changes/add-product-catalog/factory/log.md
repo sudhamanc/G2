@@ -11,7 +11,10 @@ Initiative: order-walking-skeleton (change 1 of 9). Roadmap: docs/roadmap/order-
 | 2026-12-05 | lld-fix | technical-designer | dispatched (TM-01/02/03) | PASS — allowlist + additionalProperties:false, CfnPolicy token interpolation, correlation-id bound; m-0056 answered (m-0058) |
 | 2026-12-05 | threat-model-reverify | security-reviewer | dispatched | PASS — TM-01/02/03 resolved, no regressions, m-0056 resolved (m-0059) |
 | 2026-12-05 | plan | delivery-planner | dispatched | PASS — tasks.md, 24 tasks / 9 groups, all 28 scenarios + TM mitigations mapped |
-| 2026-12-05 | build | backend-developer | dispatched (groups 1–5) | in progress |
+| 2026-12-05 | build | backend-developer | dispatched (groups 1–5) | PASS — service built, 181 unit tests @ 96% coverage, ruff/mypy/pytest/validate green; no py-common/event-hub changes |
+| 2026-12-05 | build | devops-engineer | dispatched (group 6: infra) | in progress |
+| 2026-12-05 | build | test-engineer | dispatched (group 7 pre-deploy: contract/traceability/audits) | in progress |
+| 2026-12-05 | build | tech-writer | dispatched (group 8: docs + demo) | in progress |
 
 Board: m-0050 (status, dispatch).
 

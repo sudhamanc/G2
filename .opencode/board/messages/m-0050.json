@@ -1,0 +1,12 @@
+{
+  "id": "m-0050",
+  "ts": "2026-12-05T09:04:19.594Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: add-product-catalog (order-walking-skeleton change 1/9)",
+  "body": "Starting the order walking skeleton initiative. Change 1: add-product-catalog (TMF620 product catalog: specs, characteristics, versions, lifecycle). Roadmap: docs/roadmap/order-walking-skeleton.md. Dispatching product-analyst for scope + requirements.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}
