@@ -544,38 +544,602 @@ The security reviewer builds the threat model from this section.
 
 ## Detailed design
 
-*(Placeholder — owned by the technical-designer in the LLD stage. Not written
-yet.)*
+*(Owned by the **technical-designer**, LLD stage. Answers the seven question
+groups the HLD listed, resolves the HLD's contract-stage open questions, and
+is the buildable source for `tasks.md`. Contracts:
+`contracts/openapi/product-catalog.yaml` and
+`contracts/asyncapi/product-catalog.yaml` — both lint clean with the Redocly
+CLI.)*
 
-### For detailed design
+### 1. Contracts
 
-The LLD must answer, at minimum:
+**Files (new):**
 
-1. **Contract:** the OpenAPI 3.1 shape of the TMF620 v5 `productSpecification`
-   resource — field names/types, the characteristics and service-link
-   sub-resource representation (nested vs standalone resource), `fields=`
-   allow-list, filter parameters (`lifecycleStatus`, `name`), and the
-   `Idempotency-Key` requirement placement; plus the AsyncAPI channel for
-   `ProductSpecificationStateChangeEvent` referencing the platform envelope.
-2. **DSQL DDL:** exact `product_*` table DDL respecting DSQL limits (text +
-   CHECK enums, `CREATE INDEX ASYNC`, UUID PKs, the `UNIQUE(family_key,
-   version_number)` guard, jsonb constraints column), the `product_catalog_outbox`
-   DDL derived from py-common `OUTBOX_DDL`, and the migration file layout.
-3. **Domain model:** the lifecycle state machine, transition validation, the
-   version-creation algorithm (family resolution, version numbering under
-   concurrency), characteristic definition validation rules, and the merge-patch
-   semantics (which fields are content vs lifecycle).
-4. **Handler wiring:** router dispatch layout, `tmf_handler` auth/idempotency
-   configuration per route, the `authorize()` action name and Cedar policy
-   texts, and the error mapping table (which failure → which TMF status/code).
-5. **Event publication:** `EventSpec`/`build_envelope` usage, the
-   `HubPublisher` token provider wiring (M2M exchange from Secrets Manager),
-   post-commit publish ordering, and the sweeper registry entry.
-6. **CDK stack:** construct layout, migration/seed custom resources, the
-   dedicated M2M client provisioning (ADR-0003), additive Cedar policies, IAM
-   grants per function (including **all five** idempotency-table verbs — the
-   m-0015 lesson), and the event-hub stack's `GALAXY_OUTBOX_TABLES` change.
-7. **Test strategy hooks:** which scenarios map to unit vs contract
-   (Schemathesis) vs integration tests; how the `product_spec_usage` 409
-   branch is seeded; how the event leg is asserted against a registered
-   listener.
+| File | Kind | Contents |
+|---|---|---|
+| `contracts/openapi/product-catalog.yaml` | OpenAPI 3.1 | TMF620 v5-shaped `productSpecification` resource, base path `/tmf-api/productCatalogManagement/v5` |
+| `contracts/asyncapi/product-catalog.yaml` | AsyncAPI 3.0 | `ProductSpecificationStateChangeEvent` channel; envelope referenced from `contracts/asyncapi/event-hub.yaml` (not redefined), concrete `data.event` body defined locally as a subset of the `ProductSpecification` resource |
+
+**Operations (6):**
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `listProductSpecification` | `GET /productSpecification` (`offset`/`limit`, `fields=`, filters `lifecycleStatus`, `name` exact-match; `X-Total-Count`/`X-Result-Count`) | n/a (read) | auth-only (D8) |
+| `createProductSpecification` | `POST /productSpecification` → `201` + `Location` | **required** | `manageProductSpecification` |
+| `getProductSpecification` | `GET /productSpecification/{id}` | n/a (read) | auth-only |
+| `updateProductSpecification` | `PATCH /productSpecification/{id}` (`application/merge-patch+json`) — content edits **and** `lifecycleStatus` transitions (D3) | optional (state-idempotent by domain design) | `manageProductSpecification` |
+| `deleteProductSpecification` | `DELETE /productSpecification/{id}` → `204` (usage/active guard) | optional | `manageProductSpecification` |
+| `addProductSpecificationServiceLink` | `POST /productSpecification/{id}/serviceLink` → `200` + the **updated specification** (the link is a child of the version, not a standalone resource; the spec scenario requires `200`) | **required** | `manageProductSpecification` |
+
+**Resource shape decisions (resolves HLD Open Question 1):**
+
+- **Version-as-resource fields:** `id`, `href`, `@type: "ProductSpecification"`,
+  `name`, `description`, `lifecycleStatus` (`draft|test|active|retired` — the
+  project convention; the published TMF620 enum differs, proposal assumption),
+  `version` (integer ≥ 1), `familyName`, `characteristics[]`, `serviceLinks[]`,
+  `createdAt`, `updatedAt`. The internal `family_key` slug is **not exposed**
+  (no consumer needs it; orders cite a version id).
+- **Characteristics are nested definitions** (not a standalone resource):
+  `name`, `valueType` (`string|integer|decimal|boolean`), `required` (default
+  false), `cardinality {min ≥ 0 default 0, max ≥ 1 or null default 1}`,
+  `constraints {allowedValues[], minValue, maxValue}`. TMF620's published
+  `productSpecCharacteristic` shape differs; Galaxy's typed-definition shape is
+  what change 4 validates order values against, and it is recorded here.
+- **Service links are nested** (`id` server-assigned, `serviceSpecification`
+  TMF633 reference — at least one of `id`/`href` non-empty, `role: CFS|RFS`).
+  No unlink operation in this change (the seam is the table + validation
+  hook; change 2 adds existence checking, not unlinks).
+- **`fields=` allow-list:** every attribute of the `ProductSpecification`
+  schema (including nested members); an unknown attribute → TMF 400.
+- **Versioning on create:** `familyName` optional (defaults to `name`);
+  `version` optional — the server assigns `max(version_number) + 1` within the
+  family (see §3.2); an explicit `version` is honoured and a conflict → 409
+  `AlreadyProcessed`. Creation always starts in `draft`; a create payload
+  carrying `lifecycleStatus` → 400 (states are reached only through enforced
+  transitions).
+- **Versioning note:** `info.version: 1.0.0` (Galaxy contract version); the
+  TMF API version is carried by the base path (`/v5`), per the delivered
+  contract convention. Breaking changes to this contract require a new
+  OpenSpec change and a base-path version bump.
+
+**Event contract:** `galaxy.product-catalog.ProductSpecificationStateChangeEvent`,
+`source: urn:galaxy:product-catalog`, `subject` = the specification **version**
+id, `correlationid` = the acting PATCH's correlation id, **no `orderid`** (the
+event name contains no `Order` — the hub's order-scoped rule accepts its
+absence), `data.eventId` == envelope `id`. Payload
+`data.event.productSpecification = {id, name, version, familyName,
+lifecycleStatus}` — exactly one event per successful transition, zero for
+rejected transitions, zero for creation. Note: the illustrative example in
+`contracts/asyncapi/event-hub.yaml` shows an older placeholder name
+(`…LifecycleChangeEvent`); the spec delta is binding and names the event
+`ProductSpecificationStateChangeEvent` — the example is not a contract
+obligation and is corrected opportunistically by the event-hub owner.
+
+### 2. Data model
+
+Five new tables in the shared DSQL cluster (Foundation stack), all owned by
+`product-catalog`, all prefixed `product_`. Migrations live in
+`services/product-catalog/migrations/NNNN_<name>.sql` (one DDL statement per
+file, DSQL rule 9) plus the outbox DDL in `services/product-catalog/outbox/`,
+applied by the stack's migration custom resource (§6) with
+`galaxy_common.db.migrate` semantics (`schema_migrations` ledger, async-index
+job wait).
+
+**`product_specification`** — one row per version (D2):
+
+```sql
+CREATE TABLE product_specification (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  family_key       text NOT NULL,
+  family_name      text NOT NULL,
+  version_number   integer NOT NULL,
+  name             text NOT NULL,
+  description      text,
+  lifecycle_status text NOT NULL DEFAULT 'draft',
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_spec_family_version
+    UNIQUE (family_key, version_number),
+  CONSTRAINT ck_product_spec_lifecycle
+    CHECK (lifecycle_status IN ('draft', 'test', 'active', 'retired'))
+);
+```
+
+`lifecycle_status` is a typed column (the collection filter) with a text +
+CHECK enum (DSQL has no `CREATE TYPE`). `UNIQUE(family_key, version_number)`
+is the concurrency guard for version creation (§3.2).
+
+**`product_characteristic`** — typed definition columns; constraints in
+`jsonb` (D4 — nothing filters or sorts on them, so the "jsonb is not
+indexable" rule is respected):
+
+```sql
+CREATE TABLE product_characteristic (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  specification_id uuid NOT NULL REFERENCES product_specification(id),
+  name             text NOT NULL,
+  value_type       text NOT NULL,
+  required         boolean NOT NULL DEFAULT false,
+  min_cardinality  integer NOT NULL DEFAULT 0,
+  max_cardinality  integer,
+  value_constraints jsonb NOT NULL DEFAULT '{}'::jsonb,
+  CONSTRAINT uq_product_char_name
+    UNIQUE (specification_id, name),
+  CONSTRAINT ck_product_char_value_type
+    CHECK (value_type IN ('string', 'integer', 'decimal', 'boolean')),
+  CONSTRAINT ck_product_char_min_card CHECK (min_cardinality >= 0),
+  CONSTRAINT ck_product_char_max_card
+    CHECK (max_cardinality IS NULL OR max_cardinality >= 1)
+);
+```
+
+`value_constraints` holds `{allowedValues, minValue, maxValue}` only. Foreign
+keys are **plain `REFERENCES` without `ON DELETE CASCADE`** — the delete path
+removes child rows explicitly in the same transaction (§3.4), so no reliance
+on cascade behaviour the DSQL subset does not document.
+
+**`product_service_link`** — TMF633 references, shape-checked (D5):
+
+```sql
+CREATE TABLE product_service_link (
+  id                         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  specification_id           uuid NOT NULL REFERENCES product_specification(id),
+  service_specification_id   text,
+  service_specification_href text,
+  role                       text NOT NULL,
+  created_at                 timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_product_link_role CHECK (role IN ('CFS', 'RFS')),
+  CONSTRAINT ck_product_link_ref CHECK (
+    (service_specification_id IS NOT NULL AND service_specification_id <> '')
+    OR (service_specification_href IS NOT NULL AND service_specification_href <> '')
+  )
+);
+```
+
+The **change-2 seam**: existence checking of `service_specification_id`
+against the service catalog is added there — a validation hook in the link
+write path (`domain.validate_service_link`), not a schema change.
+
+**`product_spec_usage`** — the order-reference registry (D6, the change-4
+seam; **no writer in this change** — integration tests seed rows directly):
+
+```sql
+CREATE TABLE product_spec_usage (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  specification_id   uuid NOT NULL REFERENCES product_specification(id),
+  consumer_component text NOT NULL,
+  external_ref       text NOT NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_spec_usage
+    UNIQUE (specification_id, consumer_component, external_ref)
+);
+```
+
+The unique constraint's leading column (`specification_id`) serves the delete
+guard's lookup — no extra index. Change 4 registers order references here
+(mechanism — internal API or event consumer — is its design choice; the table
+is the fixed seam and needs no schema change).
+
+**`product_catalog_outbox`** — py-common `OUTBOX_DDL` with the table renamed
+(the m-0027/D9 resolution, confirmed m-0052; a parity unit test proves the
+statement-for-statement derivation, exactly as `demo_outbox` does):
+
+```sql
+CREATE TABLE IF NOT EXISTS product_catalog_outbox (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    aggregate_id text NOT NULL,
+    event_type   text NOT NULL,
+    payload      jsonb NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    published_at timestamptz
+);
+CREATE INDEX ASYNC product_catalog_outbox_published_at_idx
+  ON product_catalog_outbox (published_at);
+```
+
+**Async indexes** (one file each, `CREATE INDEX ASYNC` per DSQL rule 6):
+
+- `0005_idx_product_spec_lifecycle` — `product_specification(lifecycle_status)`
+  (the collection filter);
+- `0006_idx_product_characteristic_spec` — `product_characteristic(specification_id)`
+  (child load on read; the unique constraint's index may already cover it —
+  kept explicit for query-plan clarity at showcase scale);
+- `0007_idx_product_service_link_spec` — `product_service_link(specification_id)`.
+
+**DynamoDB:** no new tables. Idempotency uses the shared `galaxy-idempotency`
+table (Foundation), principal-scoped keys via the delivered
+`IdempotencyGateway`. No callback-correlation table exists — the catalog has
+no inbound callbacks (no external system integration in this change).
+
+**OCC hot spots and retry strategy:**
+
+| Hot spot | Conflict source | Strategy |
+|---|---|---|
+| `product_specification` row (PATCH transition) | two concurrent transitions of one version | whole-transaction retry, `galaxy_common.db.transaction` (5 attempts, jittered backoff); exhaustion → `OccExhaustedError` → TMF 503. The transition re-validates against the **fresh** state on retry, so a lost race becomes a clean 409, never a double event |
+| Version creation (`max+1` + INSERT) | two concurrent creates of the same family version | `UNIQUE(family_key, version_number)` is the guard: one INSERT wins; the loser gets `UniqueViolation` → TMF 409 `AlreadyProcessed` (non-retryable by design — a retry would just recompute the same number). A failed command does **not** consume its `Idempotency-Key` (Powertools deletes the IN_PROGRESS record), so the client can retry the same key and get a fresh `max+1` |
+| `product_catalog_outbox` | publisher vs sweeper marking `published_at` | conditional `UPDATE … WHERE id = %s AND published_at IS NULL` — no OCC conflict by construction (a no-op means the other side won); double-publish is effect-free (consumers dedupe on `eventId`) |
+| Idempotency records | concurrent duplicate commands | Powertools conditional writes + the gateway's bounded wait (`CommandInProgress` → 503) |
+
+### 3. Domain model
+
+Pure modules (`domain.py`) — no I/O, fully unit-testable.
+
+**3.1 Lifecycle state machine.**
+
+```python
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "draft":   {"test"},
+    "test":    {"active"},
+    "active":  {"retired"},
+    "retired": set(),
+}
+```
+
+A PATCH carrying `lifecycleStatus` succeeds iff the target is in
+`ALLOWED_TRANSITIONS[current]`; anything else (including a no-op or a
+backwards move) → TMF 409 `StateConflict` with a message naming
+`current → target`, state unchanged, **no event**. Transitions are the only
+way out of `draft`/`test`/`active`; `retired` is terminal.
+
+**3.2 Version-creation algorithm.**
+
+1. `family_name = payload.familyName ?? payload.name`;
+   `family_key = slug(family_name)` — lowercase, runs of non-`[a-z0-9]` →
+   `-`, trimmed (resolves HLD Open Question 3: the client supplies the family
+   **name**; the key is derived server-side, never caller-controlled SQL or
+   free-form identifiers). Collision caveat accepted at showcase scale: two
+   distinct family names that slugify identically share a family (documented;
+   the unique constraint still prevents version-number races).
+2. `version_number = payload.version ?? (SELECT COALESCE(MAX(version_number), 0) + 1 FROM product_specification WHERE family_key = %s)` — computed **inside** the INSERT transaction.
+3. INSERT the version row; `UniqueViolation` → TMF 409 `AlreadyProcessed`
+   (explicit-version conflict or a concurrent server-assigned collision).
+4. INSERT characteristics and links (same transaction). Prior versions are
+   never touched — creating a version cannot mutate them by construction.
+
+**3.3 Characteristic-definition validation** (create, and PATCH replacement
+sets — authoring time, per the spec delta):
+
+- `name`: non-empty, unique within the version → else 400 naming the
+  characteristic;
+- `valueType` ∈ `{string, integer, decimal, boolean}` → else 400 naming it;
+- `cardinality`: `min ≥ 0`, `max ≥ 1` or null, `min ≤ max` → else 400;
+- `constraints`: `minValue`/`maxValue` allowed only for `integer`/`decimal`
+  (a bound on `string`/`boolean` → 400); `minValue ≤ maxValue` → else 400;
+  `allowedValues`, when present, a non-empty array;
+- every 400 names the offending characteristic in `message` (the spec
+  scenario requires it); nothing is stored on any 400.
+
+Order-item **value** validation against these constraints is change 4's
+obligation; the catalog stores and exposes them only.
+
+**3.4 Delete guard and child cleanup.** DELETE succeeds (204) iff: the
+version exists (else 404), `lifecycle_status <> 'active'` (an active version
+→ 409 — retire it; deletion is not the path for sellable specifications), and
+`NOT EXISTS (SELECT 1 FROM product_spec_usage WHERE specification_id = %s)`
+(referenced → 409, still readable). On success, one transaction deletes
+`product_characteristic`, `product_service_link` and the version row (no FK
+cascade reliance). A subsequent read → 404.
+
+**3.5 Merge-patch semantics.** RFC 7386 merge-patch over the content/lifecycle
+split (D3):
+
+- **Content fields** (`name`, `description`, `characteristics`,
+  `serviceLinks`): editable only while the version is `draft` or `test`; on
+  `active` **or** `retired` → 409 "active versions are immutable; create a new
+  draft version", stored version unchanged. Arrays are **replaced wholesale**
+  when present; `null` values → 400 (no partial-delete semantics in this
+  change).
+- **Lifecycle field** (`lifecycleStatus`): the transition mechanism, allowed
+  on any state per §3.1 — including `active → retired` (the one legal patch
+  on an active version).
+- **Validation order:** load (404) → transition validity (409) → content-edit
+  permission (409) → content payload validation (400) → apply. A PATCH with
+  both an invalid transition and invalid content gets the 409 (state rules
+  dominate); a draft PATCH with valid transition + invalid content gets the
+  400 and applies nothing (single transaction).
+
+### 4. Handlers
+
+**Module layout** (`services/product-catalog`, Python 3.13, `uv` workspace
+member on `galaxy_common`):
+
+```text
+services/product-catalog/
+  pyproject.toml
+  README.md
+  src/product_catalog/
+    __init__.py
+    config.py          # env-var configuration (typed, fail-fast)
+    deps.py            # injectable deps: connection provider, VP client, secrets, publisher
+    router.py          # path dispatch → per-route tmf_handlers (identity_access.router pattern)
+    specifications.py  # the five resource handlers (list/create/item/serviceLink)
+    domain.py          # state machine, version numbering, validation rules (pure)
+    repository.py      # parameterized SQL work functions for db.transaction
+    events.py          # EventSpec construction + post-commit publish ordering
+    m2m.py             # dedicated M2M token provider (demo/m2m.py pattern)
+  migrations/          # 0001..0007 (four tables + three async indexes)
+  outbox/              # 0001..0002 (product_catalog_outbox + async index)
+  tests/               # unit / contract / integration (see §7)
+```
+
+**Router dispatch** (`product_catalog.router.handler`, the Lambda entry point
+wired by the stack): match the first path segment equal to
+`productSpecification`, then method + remaining segments:
+
+| Route | Handler | `tmf_handler` configuration |
+|---|---|---|
+| `GET /productSpecification` | `list` | `auth=AuthConfig(...)`, no idempotency gateway |
+| `POST /productSpecification` | `create` | `auth=AuthConfig(...)`, `IdempotencySpec(required=True)` |
+| `GET|PATCH|DELETE /productSpecification/{id}` | `item` | `auth=AuthConfig(...)`, `IdempotencySpec(required=False)` (GETs bypass the gateway — ICA-13) |
+| `POST /productSpecification/{id}/serviceLink` | `service_link` | `auth=AuthConfig(...)`, `IdempotencySpec(required=True)` |
+| anything else | TMF-shaped 404 (the router's, like `identity_access.router`) | — |
+
+`AuthConfig`: `issuer=GALAXY_AUTH_ISSUER`, `audience` = the PKCE + dedicated
+M2M client ids (`GALAXY_AUTH_AUDIENCE`, comma-separated), `jwks_url` =
+`GALAXY_AUTH_JWKS_URL` — the delivered handler-side pattern, so 401s keep the
+TMF `Error` body (D1).
+
+**Authorization (D8).** Every mutation handler calls the delivered
+`galaxy_common.policy.authorize()` before any work:
+
+```python
+authorize(
+    action="manageProductSpecification",
+    resource="ProductSpecification",
+    resource_id=<version id for item/serviceLink ops, None for create>,
+    vp_client=deps.get_vp_client(),
+    provider=deps.get_provider(),
+)
+```
+
+Reads (list/get) make **no Cedar call** (auth-only — no scoping dimension
+exists; D8). Fail-closed mapping is the delivered one: deny → 403 + `denied`
+audit entry; VP unavailable → 503 `PolicyServiceUnavailable` + `failed` audit
+entry.
+
+**Cedar policies** (additive `CfnPolicy` resources in the **existing**
+`GalaxyIdentity` store, created by this change's stack; `name/`-prefixed VP
+names per the delivered ICA fix):
+
+```cedar
+// name/catalogManagerManageProductSpecification
+permit(principal,
+       action == GalaxyIdentity::Action::"manageProductSpecification",
+       resource)
+  when { principal is User && principal.roles.contains("catalogManager") };
+```
+
+```cedar
+// name/productCatalogPublishBinding (ADR-0003 — pins the dedicated client)
+permit(principal == Client::<productCatalogM2mClientId>,
+       action == GalaxyIdentity::Action::"publishEvent",
+       resource)
+  when { context.sourceComponent == "product-catalog" };
+```
+
+The delivered `adminFullAccess` blanket permit covers admins for mutations.
+Cross-kind confusion is default-denied: the mutation policy requires
+`principal is User`; the publish binding pins one client to one source
+component (the hub boundary puts `context.sourceComponent` in the decision —
+the delivered D10 pattern).
+
+**Role seed** (the `eventOperator` pattern): the stack's seed custom resource
+get-or-creates the `identity_role` row `name='catalogManager'`,
+`is_system=true`, and the stack declares the `catalogManager` Cognito group
+against the imported user pool. No existing role, group or policy is edited.
+
+### 5. Event publication
+
+**EventSpec / outbox / publish ordering** (`events.py`, per transition):
+
+```python
+spec = EventSpec(
+    component="product-catalog",
+    event_type="ProductSpecificationStateChangeEvent",
+    subject=version_id,                      # the envelope subject
+    event={"productSpecification": {
+        "id": version_id, "name": name,
+        "version": version_number, "familyName": family_name,
+        "lifecycleStatus": new_state,
+    }},
+    order_id=None,                           # non-order event: orderid omitted
+)
+```
+
+Inside the **same `db.transaction`** as the `lifecycle_status` UPDATE:
+`OutboxWriter(table="product_catalog_outbox").write(conn, spec,
+correlation_id=<request correlation id>)` — the envelope is built by
+`build_envelope` (`type`/`source`/`subject`/`correlationid` per §1;
+`assert_no_secrets` runs before the row is written; row `id` == envelope
+`eventId`). **After commit:** `HubPublisher.publish(row.envelope)`; on success
+a conditional `UPDATE product_catalog_outbox SET published_at = now() WHERE id
+= %s AND published_at IS NULL`; on `HubPublishError` the handler logs +
+records the `PublishFailures` metric and **moves on** — the 200 is unaffected
+and the hub sweeper republishes the row (at-least-once; retry ownership is
+layered, AGENTS.md §2.4 — no retry in the API path). Rejected transitions
+never reach this code (the 409 path writes nothing).
+
+**Token provider** (`m2m.py`, the delivered `event_hub/demo/m2m.py` pattern,
+parameterized for this component): read the client secret from Secrets
+Manager (`galaxy/dev/product-catalog/m2m-client-secret` — the SecretString IS
+the secret), exchange at `GALAXY_AUTH_TOKEN_ENDPOINT` with
+`GALAXY_M2M_CLIENT_ID` (client-credentials grant), cache the token 55 min per
+warm environment; the secret value is never logged, cached or returned.
+`HubPublisher(token_provider=m2m.m2m_token_provider(),
+url=os.environ["GALAXY_HUB_PUBLISH_URL"])`.
+
+**Sweeper registry** (the only event-hub touch): the `Galaxy-dev-EventHub`
+stack's sweeper function env `GALAXY_OUTBOX_TABLES` changes from
+`'demo_outbox'` to `'demo_outbox,product_catalog_outbox'` — additive config,
+each name regex-validated by the sweeper before interpolation (D9/T-7). No
+sweeper code change; the hub-owned `event_sweep_state` quarantine bookkeeping
+applies to the new table unchanged.
+
+### 6. CDK stack and deployment wiring
+
+One new stack `Galaxy-dev-ProductCatalog` (`infra/lib/product-catalog-stack.ts`),
+deployed to `us-east-2` with profile `aws-toolkit`, tagged `project=galaxy`,
+`env=dev`, `component=product-catalog`, `cdk-nag` clean. Deploy order:
+Foundation → Identity → EventHub → **ProductCatalog** (stack dependency).
+Props come from the existing stacks' outputs: `dsqlClusterEndpoint`,
+`dsqlClusterArn`, `idempotencyTableName`, `policyStoreId`, `policyStoreArn`,
+`userPoolId`, `userPoolArn`, `webClientClientId`, `hubPublishUrl` (EventHub
+output), `authTokenEndpoint` (Identity output).
+
+| Construct | Notes |
+|---|---|
+| `ProductCatalogApiFunction` | `GalaxyPythonFunction` (entry `services/product-catalog`, handler `product_catalog.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12: the deployed cluster has only the `admin` database role — every delivered function connects as `admin`), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + dedicated M2M client ids), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
+| `ProductCatalogApi` | `GalaxyHttpApi` (`galaxy-dev-product-catalog`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/productCatalogManagement/v5/<proxy+>` → the function, default stage throttle (rate 100 / burst 50, TM-04) |
+| `MigrationFunction` + `Custom::GalaxyProductCatalogMigrations` | byte-identical bundled copies of `services/product-catalog/migrations/` + `outbox/` (parity unit test, the event-hub pattern); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
+| `SeedFunction` + `Custom::GalaxyProductCatalogSeed` | get-or-create the `catalogManager` `identity_role` row (`is_system=true`); depends on the migrations resource (the ledger + tables exist before any row is inserted) |
+| `CatalogManagerGroup` | `cognito.UserPoolGroup` against the **imported** user pool (additive; the identity stack's groups untouched) |
+| M2M provisioner + `Custom::GalaxyProductCatalogM2MClient` | reuse the delivered `infra/lambda/m2m-provisioner` asset with properties `{UserPoolId, ClientName: 'galaxy-dev-product-catalog-m2m', SecretName: 'galaxy/dev/product-catalog/m2m-client-secret'}` (ADR-0003): confidential client, secret written **straight to Secrets Manager** (never CFN state/outputs/logs), only the client id returned. Delete is a no-op — the runbook removes client + secret explicitly on teardown (TM-06/T-21 pattern) |
+| `CfnPolicy` ×2 | `name/catalogManagerManageProductSpecification` and `name/productCatalogPublishBinding` (§4) in the existing policy store |
+| Outputs | `ApiEndpoint`, `M2MClientId` |
+
+**IAM grants — least privilege per function:**
+
+- *API function:* `dsql:DbConnect` + `dsql:DbConnectAdmin` (cluster ARN — the
+  ICA-12 `admin`-role pattern); `verifiedpermissions:IsAuthorized`
+  (**policy-store ARN**, the delivered deploy-smoke lesson — never a
+  hand-built ARN string); `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/product-catalog/m2m-client-secret*`; DynamoDB
+  **all five idempotency verbs** — `GetItem`, `PutItem`, `UpdateItem`,
+  `ConditionCheckItem`, `DeleteItem` on the shared idempotency table (the
+  m-0015 lesson: a missing verb 500s every command at deploy smoke while all
+  reads pass; the grant list is copied verbatim from the identity stack).
+- *Migration/seed functions:* `dsql:DbConnect` + `DbConnectAdmin` (cluster
+  ARN) only — no VP, no Secrets Manager, no DynamoDB.
+- *M2M provisioner:* `cognito-idp` client-management actions +
+  `secretsmanager:CreateSecret/PutSecretValue/DescribeSecret` scoped to the
+  product-catalog secret path (the identity stack's provisioner grants).
+- No IAM users, no roles for team members, no VPC anywhere.
+
+**Event-hub stack change (additive):** `GALAXY_OUTBOX_TABLES` gains
+`product_catalog_outbox` (§5). Nothing else in EventHub changes.
+
+**Smoke (deploy verification, per the Migration Plan):** unauthenticated call
+→ TMF 401; `catalogManager` create → 201 + `Location`; non-role caller → 403;
+draft→retired jump → 409; activate a `test` version → exactly one event on
+the bus (listener leg after the EventHub redeploy — Migration Plan step 0);
+duplicate `Idempotency-Key` → original result. The m-0015 lesson applies: at
+least one **real-AWS** command check (create with `Idempotency-Key` through
+the deployed stack) before the change is "done" — moto-based contract tests
+cannot catch IAM gaps.
+
+### 7. Test design hooks
+
+**Levels (galaxy-testing conventions):**
+
+- **Unit** (pure, no AWS): `domain.py` — every state-machine edge (including
+  the four transition scenarios and retired-terminal), version numbering
+  (`max+1`, explicit-version conflict, slug derivation), characteristic
+  validation (each 400 rule, offending-name in the message), link shape
+  rules, merge-patch content/lifecycle split and validation order;
+  `repository.py` SQL against the in-memory fake executor (parameterized
+  statements only); router dispatch; error mapping table (§4).
+- **Contract** (Schemathesis against
+  `contracts/openapi/product-catalog.yaml`): a WSGI harness wrapping the
+  router handler with fakes — fake connection provider, fake VP client
+  (allow/deny/unavailable), moto for the DynamoDB idempotency table — the
+  `tests/contract/identity_wsgi.py` pattern. Covers the 400/401/403/404/409
+  response shapes, paging headers and `fields=` for every operation.
+- **Integration** (real AWS, `GALAXY_RUN_CLOUD_TESTS=1`): the full lifecycle
+  against the deployed stack with real Cognito tokens (`galaxy-admin` for the
+  admin blanket permit, `galaxy-pm` for the 403 branch — a caller without
+  `catalogManager`); idempotency duplicate → original result; the
+  **`product_spec_usage` 409 branch is seeded by inserting a usage row
+  directly via an admin DSQL connection in test setup** (the writer arrives
+  with change 4; the table is the fixed seam); teardown deletes seeded rows.
+- **Event leg:** register a hub listener (TMF688 `POST /hub` on the event-hub
+  API) with query `eventType=ProductSpecificationStateChangeEvent`, PATCH
+  `test → active` with a known `X-Correlation-Id`, then poll the listener's
+  delivery queue: exactly one envelope with `subject` = the version id,
+  `correlationid` = the request's, `data.event.productSpecification.lifecycleStatus
+  = "active"`, and `orderid` absent. **Depends on the EventHub redeploy**
+  (m-0044/m-0045/m-0046 fixes — Migration Plan step 0); until then the
+  catalog's own legs (outbox row written in the same transaction, publish
+  attempted, sweeper recovery) are provable and the listener leg is marked
+  blocked-on-redeploy, never silently skipped.
+- **Traceability:** every one of the 28 spec-delta scenarios maps to at least
+  one test above; the matrix lands in `factory/test-report.md` (test-engineer).
+
+### Workflows, MCP/agents, UI — none in this change (seams noted)
+
+- **Workflows:** none — the catalog is plain event-driven Lambdas (no durable
+  executions, no callbacks, no PONR/jeopardy/rollover concerns; those are
+  orchestration's, change 5+). The seam: the outbox + event contract is what
+  future consumers (plan coordinator, Studio ops views) will subscribe to.
+- **MCP/agents:** none (proposal scope). The seam:
+  `contracts/openapi/product-catalog.yaml` is kept strictly TMF620/TMF630-
+  conformant so it doubles as the future AgentCore Gateway tool surface for
+  the `catalog-design` agent without rework.
+- **UI:** none (Studio catalog designer is change 9). The seam: the contract
+  is the generated-client source for `packages/api-clients`.
+
+### Security and IAM (summary for the threat model)
+
+Trust boundaries and controls are the HLD's Security section, now concrete:
+handler-side JWT auth (no gateway authorizer); one fail-closed Cedar decision
+per mutation (`manageProductSpecification`, `principal is User` +
+`catalogManager` role, admin via the delivered blanket permit); reads
+auth-only; the dedicated M2M publish client bound to
+`sourceComponent == "product-catalog"` (ADR-0003); the secret only in Secrets
+Manager (`galaxy/dev/product-catalog/m2m-client-secret`), written by the
+provisioner custom resource, read at run time by `m2m.py`; `assert_no_secrets`
+on every outbox envelope before the row is written; parameterized SQL only;
+no caller-supplied URL is ever fetched (the only outbound call is the fixed
+hub publish URL from stack config — no SSRF surface); no inbound callbacks
+(no callback authentication needed in this change); no PII (catalog data is
+internal and non-sensitive).
+
+### Configuration
+
+| Variable | Set by | Purpose |
+|---|---|---|
+| `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | this stack (Foundation outputs) | DSQL connection; user `admin` (ICA-12) |
+| `GALAXY_VP_POLICY_STORE_ID` | this stack (Identity output) | Cedar policy store |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | this stack (Identity outputs) | JWT verification; audience = PKCE + dedicated M2M client ids |
+| `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table |
+| `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint |
+| `GALAXY_M2M_CLIENT_ID` | this stack (provisioner output) | the dedicated publisher client |
+| `GALAXY_AUTH_TOKEN_ENDPOINT` | this stack (Identity output) | client-credentials token exchange |
+| `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
+
+Secrets: `galaxy/dev/product-catalog/m2m-client-secret` (Secrets Manager
+only; no SSM parameters, no secret values in config, logs or responses).
+Feature flags: none.
+
+### Error model
+
+| Failure | Status | `code` / `reason` |
+|---|---|---|
+| Missing / malformed / bad-signature / expired token; wrong token type or audience | 401 | `401` / `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` (delivered auth reasons) |
+| Cedar deny (no `catalogManager` role on a mutation) | 403 | `403` / `Forbidden` + `denied` audit entry |
+| VP unavailable / timeout on a mutation | 503 | `503` / `PolicyServiceUnavailable` + `failed` audit entry (fail closed) |
+| Unknown specification id | 404 | `404` / `NotFound` |
+| Invalid payload: missing `name`, unsupported `valueType`, contradictory range/cardinality, numeric bound on a non-numeric type, duplicate characteristic name, empty link reference, bad role, `lifecycleStatus` on create, `null` in a merge-patch, unknown `fields=` attribute | 400 | `400` / `InvalidInput` — `message` names the offending field/characteristic |
+| Command without `Idempotency-Key` (create, serviceLink) | 400 | `400` / `MissingIdempotencyKey` |
+| Invalid lifecycle transition (incl. backwards, no-op, retired→active) | 409 | `409` / `StateConflict` — state unchanged, no event |
+| Content edit / link on an `active` or `retired` version | 409 | `409` / `StateConflict` — "active versions are immutable; create a new draft version" |
+| Delete of a referenced version, or of an `active` version | 409 | `409` / `StateConflict` — still readable |
+| Explicit `version` conflict, or concurrent server-assigned version collision | 409 | `409` / `AlreadyProcessed` (py-common's `UniqueViolation` mapping) |
+| OCC retries exhausted | 503 | `503` / `ServiceUnavailable` |
+| Concurrent duplicate command still in progress | 503 | `503` / `CommandInProgress` |
+| Any unexpected failure | 500 | `500` / `InternalServerError` — contained, no internal detail (RC-02) |
+
+There are no downstream system errors to map (no external-system integration
+in this change); the hub publish failure is **not** an API error — it is
+absorbed post-commit and recovered by the sweeper (§5).
+
+### Resolved HLD open questions
+
+1. **Exact TMF620 v5 contract shape** — resolved in §1 and the contract
+   file (field names, nested characteristics/links, `fields=` allow-list,
+   filters, `Idempotency-Key` placement). Does not change the specs.
+2. **How change 4 registers order references** — still change 4's design
+   choice; the `product_spec_usage` seam is fixed (§2) and needs no schema
+   change either way.
+3. **`family_key` verbatim vs derived** — resolved: the client supplies
+   `familyName`; `family_key` is a server-derived slug (§3.2), never
+   caller-controlled.

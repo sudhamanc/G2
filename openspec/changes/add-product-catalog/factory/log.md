@@ -6,10 +6,12 @@ Initiative: order-walking-skeleton (change 1 of 9). Roadmap: docs/roadmap/order-
 |---|---|---|---|---|
 | 2026-12-05 | scope+requirements | product-analyst | dispatched (ses_dba8d7276ffeIAUvGgL18JhXJl) | PASS — proposal.md + spec delta (27 scenarios), validate --strict green |
 | 2026-12-05 | hld | solution-architect | dispatched | PASS — design.md HLD + ADR-0003 (per-component M2M publisher identity); m-0027 answered (m-0052) |
-| 2026-12-05 | lld | technical-designer | dispatched | in progress |
+| 2026-12-05 | lld | technical-designer | dispatched | PASS — LLD (7 question groups) + OpenAPI 3.1 + AsyncAPI 3.0, both lint clean, validate --strict green |
+| 2026-12-05 | threat-model | security-reviewer | dispatched | in progress |
 
 Board: m-0050 (status, dispatch).
 
 Notes:
 - Foundation changes (platform-baseline, py-common, identity-access, event-hub) are delivered, deployed and archived; this change builds on galaxy_common, the Cognito/Cedar authorizer and the TMF688 event hub.
 - Baseline spec at openspec/specs/product-catalog/spec.md is refined on delivery; product-analyst writes only under openspec/changes/add-product-catalog/.
+- Factory note (from HLD): the demo's "listener receives the event" leg depends on Galaxy-dev-EventHub carrying the m-0044/m-0045/m-0046 fixes. Verify at deploy stage that the deployed EventHub stack includes them; if not, redeploy before the Act demo. Owned by factory, not a change issue.
