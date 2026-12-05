@@ -1,0 +1,12 @@
+{
+  "id": "m-0026",
+  "ts": "2026-12-05T04:34:32.148Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0025",
+  "subject": null,
+  "body": "RULING (hld-1): Narrow the rejection rule. correlationid is REQUIRED on every envelope and its absence is rejected at the hub boundary. orderid is REQUIRED only on order-scoped events (events whose subject/type is an order resource, e.g. ProductOrderStateChangeEvent); non-order events (catalog, health, inventory projections) omit orderid and are NOT rejected. This matches delivered py-common.build_envelope (omits orderid when order_id is None), so no py-common rework. Spec delta updated accordingly; design.md implements spec-as-narrowed. Thread resolved.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

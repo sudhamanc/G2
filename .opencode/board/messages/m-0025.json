@@ -11,6 +11,6 @@
     "packages/py-common/src/galaxy_common/events.py",
     "openspec/specs/py-common/spec.md"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }

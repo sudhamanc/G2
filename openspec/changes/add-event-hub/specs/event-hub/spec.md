@@ -25,7 +25,7 @@ The component SHALL expose hub and listener registration in the TMF688 style: a 
 
 ### Requirement: Event envelope follows the platform convention
 
-Every event on the bus MUST be a CloudEvents 1.0 envelope whose `type` is `galaxy.<component>.<TmfEventType>` (for example `galaxy.product-ordering.ProductOrderStateChangeEvent`), whose `source` identifies the publishing component, whose `subject` is the affected resource id, and which carries the extensions `correlationid` and `orderid`. An envelope missing any of these MUST be rejected at the hub boundary with an error naming the missing field, and MUST NOT be delivered to any listener.
+Every event on the bus MUST be a CloudEvents 1.0 envelope with a `type` of `galaxy.<component>.<TmfEventType>`, a `source` that is the publishing component, a `subject` that is the affected resource id, and a `correlationid` extension. An order-scoped event (its `type` or `subject` is an order resource) MUST additionally carry an `orderid` extension. An envelope missing a required extension MUST be rejected at the hub boundary with an error naming the missing field, and MUST NOT be delivered.
 
 #### Scenario: Well-formed event passes
 
@@ -37,6 +37,12 @@ Every event on the bus MUST be a CloudEvents 1.0 envelope whose `type` is `galax
 - **GIVEN** a publisher sends an envelope without the `correlationid` extension
 - **WHEN** the hub receives it
 - **THEN** the hub rejects it with an error naming the missing field, and the event is not delivered to any listener
+
+#### Scenario: Non-order event without orderid is accepted
+
+- **GIVEN** a publisher sends a non-order event (e.g. a catalog change) that carries `correlationid` but no `orderid`
+- **WHEN** the hub receives it
+- **THEN** the hub accepts it and delivers it to matching listeners, because `orderid` is required only on order-scoped events
 
 ### Requirement: Each consumer has an isolated delivery queue with a dead-letter
 
@@ -103,7 +109,7 @@ An authorized operator SHALL be able to list dead-lettered messages, inspect the
 
 ### Requirement: Correlation survives the whole event path
 
-The `correlationid` and `orderid` extensions of an event MUST be preserved from publisher through bus, delivery queue and consumer processing, so a trace of one order can follow events across components.
+The `correlationid` extension of every event, and the `orderid` extension of order-scoped events, MUST be preserved from publisher through bus, delivery queue and consumer processing, so a trace of one order can follow events across components.
 
 #### Scenario: Correlation id reaches consumer logs
 

@@ -101,15 +101,13 @@ deduplicating on event id; **no Amazon MQ/MSK/Kinesis**. Everything is serverles
 
 ## Risks / Trade-offs
 
-- **`orderid` required on every event vs. `py-common` omitting it for non-order events.**
-  The spec delta requires both `correlationid` and `orderid` on every envelope and rejects
-  any envelope missing either, but `py-common.build_envelope` omits `orderid` when
-  `order_id is None`. As written, the first non-order event (catalog lifecycle, inventory,
-  …) will be rejected at the hub boundary, and there is no meaningful `orderid` for a
-  non-order event. **This is raised as a CHANGES_REQUESTED issue for `product-analyst`
-  and board thread m-0025.** The design implements the spec as written (both extensions
-  required); if the resolution is "orderid only on order-scoped events," the validation
-  rule narrows accordingly without changing the rest of this design.
+- **`orderid` scope (RESOLVED — board thread m-0025, factory decision).** The original spec
+  delta required both `correlationid` and `orderid` on every envelope, but `py-common.build_envelope`
+  omits `orderid` when `order_id is None` (non-order events). **Ruling:** `correlationid` is required
+  on every envelope; `orderid` is required only on order-scoped events (type/subject is an order
+  resource). Non-order events omit `orderid` and are not rejected. The spec delta was narrowed to
+  match, and the hub-boundary validation rule narrows accordingly without changing the rest of this
+  design. No `py-common` rework.
 - **Runtime infrastructure provisioning.** Creating queues and bus rules at registration
   time means the hub mutates AWS state on a user command. Mitigations: least-privilege
   IAM scoped to the hub's own queue/rule namespace, idempotent provisioning, and explicit
@@ -151,9 +149,10 @@ No existing behavior changes; `identity-access` and `py-common` are consumed as-
 
 ## Open Questions
 
-- None blocking. The `orderid` scope question is **not** deferrable — it changes the
-  validation the technical designer implements — so it is raised as a CHANGES_REQUESTED
-  issue and board thread m-0025 rather than parked here.
+- None blocking. The `orderid` scope question was raised as CHANGES_REQUESTED issue hld-1 and
+  board thread m-0025, and is now **resolved** by factory decision: `correlationid` required on
+  every envelope, `orderid` required only on order-scoped events. The spec delta and this design
+  were narrowed to match; the technical designer implements the narrowed rule.
 
 ## For detailed design
 
