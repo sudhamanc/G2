@@ -13,9 +13,8 @@ from typing import Any
 
 import pytest
 from conftest import FakeEventBridge
-from galaxy_common.testing import FakeResult
-
 from event_hub import deps, sweeper
+from galaxy_common.testing import FakeResult
 
 ROW_ID = "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
 

@@ -16,12 +16,6 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeEventBridge, FakePolicyClient
-from galaxy_common.auth import use_caller
-from galaxy_common.handler import TmfRequest, parse_request
-from galaxy_common.testing import make_api_event
-from galaxy_common.tmf import TmfApiError, TmfErrorKind, map_exception
-from principals import M2M_DEMO
-
 from event_hub import deps, publish
 from event_hub.publish import (
     extract_source_component,
@@ -29,6 +23,11 @@ from event_hub.publish import (
     publish_envelope,
     validate_envelope,
 )
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind, map_exception
+from principals import M2M_DEMO
 
 ORDER_EVENT_ID = "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
 
