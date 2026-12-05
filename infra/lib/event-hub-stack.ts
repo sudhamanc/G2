@@ -333,16 +333,18 @@ export class EventHubStack extends cdk.Stack {
           resources: [bus.eventBusArn],
         }),
         // Provisioning/retirement: the rule lifecycle, scoped to the hub's own
-        // rule namespace (least privilege; the wildcard is the namespace).
-        // rc-5: only the actions the code actually calls — CreateRule (tags are
-        // set AT creation via the Tags parameter, not TagResource),
-        // DescribeRule, DisableRule. DeleteRule/TagResource/UntagResource were
-        // removed: no code path calls them (unregister disables the rule and
-        // retires the row; the rule is never deleted).
+        // rule namespace (least privilege). Deploy-smoke corrections: the API is
+        // PutRule (there is no events:CreateRule action); PutRule with Tags needs
+        // events:TagResource; the target is attached with events:PutTargets
+        // (put_rule does not accept Targets). DeleteRule/UntagResource stay
+        // removed — unregister disables the rule and retires the row; it is
+        // never deleted or untagged.
         new iam.PolicyStatement({
           actions: [
-            'events:CreateRule',
-            // CreateRule carries Tags (owner=event-hub); EventBridge checks the
+            // The EventBridge API is PutRule (upsert) — there is no
+            // events:CreateRule action; the deploy smoke caught the typo.
+            'events:PutRule',
+            // PutRule carries Tags (owner=event-hub); EventBridge checks the
             // tagging permission for create-with-tags exactly as SQS does for
             // CreateQueue (the sqs:TagQueue deploy-smoke catch). Scoped to the
             // hub's own rules.
