@@ -10,8 +10,10 @@ parameterized and the value is CDK-maintained, never user input, D9/T-7):
   (bounded delay, ``GALAXY_OUTBOX_SWEEP_DELAY_SECONDS``, default 60), with
   the ``NOT EXISTS`` quarantined exclusion and ``LIMIT 100`` ordered by
   ``created_at``;
-- per row: ``publish_envelope(payload)`` (the shared publish path —
-  validation + ``PutEvents``); on success the conditional
+- per row: re-run the boundary validation (rules 0–6 incl. the secrets
+  guard — RS-03, defense in depth) and ``publish_envelope(payload)`` (the
+  shared publish path — validation + ``PutEvents``); on success the
+  conditional
   ``UPDATE ... WHERE id = %s AND published_at IS NULL`` (OCC-safe by
   construction — a no-op simply means a concurrent publisher already marked
   it) and any ``event_sweep_state`` row is deleted (success clears the
@@ -42,7 +44,7 @@ from galaxy_common.db import _rows_of, transaction
 from galaxy_common.observability import new_correlation_id, use_correlation
 
 from event_hub import config, deps
-from event_hub.publish import publish_envelope
+from event_hub.publish import publish_envelope, validate_envelope
 
 __all__ = ["TABLE_NAME_RE", "handler", "sweep_once"]
 
@@ -150,9 +152,16 @@ def _sweep_table(table: str) -> tuple[int, int, int, int]:
     for row in rows:
         row_id = row[0]
         payload = row[1]
-        if isinstance(payload, str):
-            payload = json.loads(payload)
         try:
+            # RS-02: the payload parse is INSIDE the per-row try — a malformed
+            # row is recorded as a failure and quarantined like any other,
+            # never aborts the table sweep.
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            # RS-03: re-run the full boundary validation (rules 0–6 incl. the
+            # secrets guard) before the put — defense in depth, matching the
+            # documented "validation + PutEvents" shared path.
+            validate_envelope(payload)
             publish_envelope(
                 payload, events=deps.get_events(), bus_name=config.event_bus_name()
             )
@@ -190,9 +199,18 @@ def _sweep_table(table: str) -> tuple[int, int, int, int]:
                         extra={"table": _table, "row_id": str(_row_id)},
                     )
 
-            transaction(record, provider=deps.get_provider())
-            if quarantined_now:
-                quarantined_count += 1
+            # rc-4: the bookkeeping transaction is contained per row too — a
+            # DSQL error here must not abort the remaining rows or tables.
+            try:
+                transaction(record, provider=deps.get_provider())
+                if quarantined_now:
+                    quarantined_count += 1
+            except Exception:
+                _metrics.add_metric("SweepBookkeepingFailures", "Count", 1)
+                _logger.exception(
+                    "sweep-state bookkeeping failed; the row stays unpublished "
+                    "for the next sweep"
+                )
             continue
 
         # Success: conditional published_at update + clear any sweep state.
@@ -200,7 +218,18 @@ def _sweep_table(table: str) -> tuple[int, int, int, int]:
             conn.execute(_MARK_PUBLISHED_SQL.format(table=_table), (_row_id,))
             conn.execute(_DELETE_STATE, (_table, _row_id))
 
-        transaction(mark, provider=deps.get_provider())
+        # rc-4: contained per row — a bookkeeping failure here leaves the row
+        # unpublished for the next sweep (the conditional update makes a
+        # retry harmless) and never aborts the run.
+        try:
+            transaction(mark, provider=deps.get_provider())
+        except Exception:
+            _metrics.add_metric("SweepBookkeepingFailures", "Count", 1)
+            _logger.exception(
+                "published_at mark failed; the row may be republished by the "
+                "next sweep (consumer dedupe makes that effect-free)"
+            )
+            continue
         republished += 1
 
     return swept, republished, failures, quarantined_count

@@ -14,8 +14,6 @@ import json
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeEventBridge, FakeSqs
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-
 from event_hub import deps
 from event_hub.provisioning import (
     delete_hub_queues,
@@ -26,6 +24,7 @@ from event_hub.provisioning import (
     validate_callback,
     validate_query,
 )
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 # --------------------------------------------------------------------------
 # Rule-pattern derivation (every query key + the empty query)
@@ -236,7 +235,9 @@ def test_provision_hub_owned_sets_redrive_policy() -> None:
     )
     assert record["queue_name"] == "galaxy-eventhub-demo-consumer"
     assert record["dlq_name"] == "galaxy-eventhub-demo-consumer-dlq"
-    assert record["rule_name"] == "galaxy-eventhub-rule-sub-1"
+    # rc-2: the rule name is deterministic per consumer (retry-stable and
+    # re-derivable even if the row's rule_name column is NULL).
+    assert record["rule_name"] == "galaxy-eventhub-demo-consumer"
     assert record["queue_hub_owned"] is True
     # The hub created the queue (owner tag) → it sets the redrive policy.
     policy = json.loads(

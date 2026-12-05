@@ -54,6 +54,7 @@ __all__ = [
     "ensure_rule",
     "provision_subscription",
     "queue_arn",
+    "rule_name_for",
     "validate_callback",
     "validate_query",
 ]
@@ -99,6 +100,20 @@ def base_tags() -> dict[str, str]:
 def queue_arn(queue_name: str) -> str:
     """The SQS queue ARN (region + account from the deployed environment)."""
     return f"arn:aws:sqs:{config.aws_region()}:{deps.get_account_id()}:{queue_name}"
+
+
+def rule_name_for(consumer_id: str) -> str:
+    """The deterministic per-consumer bus rule name (rc-2).
+
+    ``galaxy-eventhub-<consumerId>`` — one active registration per consumer
+    (enforced by the DB guard, migration 0008) makes it unique. A retry
+    therefore converges via the existing describe-and-verify path
+    (``RuleAlreadyExists`` → same derived pattern → success), and a stranded
+    row (persist window failed) is recoverable: unregister re-derives the
+    same name from ``consumer_id`` and disables the existing rule even when
+    the row's ``rule_name`` column is NULL.
+    """
+    return f"{config.queue_prefix()}-{consumer_id}"
 
 
 def validate_callback(callback: str) -> str:
@@ -350,7 +365,7 @@ def provision_subscription(
         # the dead-letter policy; never mutate a queue the hub does not own.
         _verify_preprovisioned_dead_letter(sqs, queue_url)
 
-    rule_name = f"{config.queue_prefix()}-rule-{subscription_id}"
+    rule_name = rule_name_for(consumer_id)
     pattern = derive_rule_pattern(parsed_query)
     ensure_rule(
         events,

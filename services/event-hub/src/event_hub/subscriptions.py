@@ -34,6 +34,7 @@ import logging
 import uuid
 from typing import Any
 
+import psycopg
 from aws_lambda_powertools import Metrics
 from galaxy_common import (
     IdempotencySpec,
@@ -82,24 +83,35 @@ _SELECT_COLUMNS = (
 _SELECT_ACTIVE_BY_CONSUMER = (
     "SELECT id FROM event_subscription WHERE consumer_id = %s AND state = %s"
 )
+#: The INSERT carries the one-active-per-consumer guard (rc-3 / board m-0040):
+#: ``active_consumer_guard`` = consumer_id while active, NULL once retired;
+#: the UNIQUE index (migration 0008) is the race-safe enforcement — the
+#: check-then-insert SELECT above is only the fast path (DSQL OCC serializes
+#: same-record writes only, so two concurrent same-consumer inserts do NOT
+#: conflict; the unique index does).
 _INSERT_SUBSCRIPTION = (
     "INSERT INTO event_subscription "
-    "(id, callback, consumer_id, query, query_json, state, created_by) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+    "(id, callback, consumer_id, query, query_json, state, "
+    "active_consumer_guard, created_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_BY_ID = f"SELECT {_SELECT_COLUMNS} FROM event_subscription WHERE id = %s"
+_SELECT_BY_ID = "SELECT " + _SELECT_COLUMNS + " FROM event_subscription WHERE id = %s"
 _COUNT_SUBSCRIPTIONS = "SELECT COUNT(*) FROM event_subscription"
 _COUNT_SUBSCRIPTIONS_BY_STATE = _COUNT_SUBSCRIPTIONS + " WHERE state = %s"
 _SELECT_SUBSCRIPTIONS_PAGE = (
-    f"SELECT {_SELECT_COLUMNS} FROM event_subscription "
-    "ORDER BY created_at LIMIT %s OFFSET %s"
+    "SELECT "
+    + _SELECT_COLUMNS
+    + " FROM event_subscription ORDER BY created_at LIMIT %s OFFSET %s"
 )
 _SELECT_SUBSCRIPTIONS_PAGE_BY_STATE = (
-    f"SELECT {_SELECT_COLUMNS} FROM event_subscription "
-    "WHERE state = %s ORDER BY created_at LIMIT %s OFFSET %s"
+    "SELECT "
+    + _SELECT_COLUMNS
+    + " FROM event_subscription WHERE state = %s ORDER BY created_at LIMIT %s OFFSET %s"
 )
+#: Retiring frees the guard (NULL) so the consumer can register again.
 _RETIRE_SQL = (
-    "UPDATE event_subscription SET state = 'retired', retired_at = now() WHERE id = %s"
+    "UPDATE event_subscription SET state = 'retired', retired_at = now(), "
+    "active_consumer_guard = NULL WHERE id = %s"
 )
 _UPDATE_PROVISIONED_SQL = (
     "UPDATE event_subscription SET queue_name = %s, dlq_name = %s, "
@@ -158,8 +170,11 @@ def register_listener(request: TmfRequest) -> TmfResponse:
     new_id = uuid.uuid4()
     caller = _caller_subject()
 
-    # Step 2 — one-active-per-consumer check + insert, in one OCC-safe
-    # transaction (design › Data model).
+    # Step 2 — one-active-per-consumer: the SELECT is the fast path; the
+    # UNIQUE index on active_consumer_guard (migration 0008) is the race-safe
+    # enforcement (rc-3 / board m-0040): two concurrent same-consumer inserts
+    # do NOT OCC-conflict (different UUID PKs), so the loser violates the
+    # unique index → UniqueViolation → 409 AlreadyRegistered.
     def work(conn: Any) -> None:
         existing = _rows_of(
             conn.execute(_SELECT_ACTIVE_BY_CONSUMER, (consumer_id, "active"))
@@ -170,24 +185,35 @@ def register_listener(request: TmfRequest) -> TmfResponse:
                 reason="AlreadyRegistered",
                 message=f"Consumer {consumer_id} already has an active registration",
             )
-        conn.execute(
-            _INSERT_SUBSCRIPTION,
-            (
-                new_id,
-                body.callback,
-                consumer_id,
-                body.query,
-                json.dumps(parsed_query),
-                "active",
-                caller,
-            ),
-        )
+        try:
+            conn.execute(
+                _INSERT_SUBSCRIPTION,
+                (
+                    new_id,
+                    body.callback,
+                    consumer_id,
+                    body.query,
+                    json.dumps(parsed_query),
+                    "active",
+                    consumer_id,  # active_consumer_guard
+                    caller,
+                ),
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            # Race backstop: a concurrent same-consumer registration won the
+            # guard. Roll back and map to the contract's 409.
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="AlreadyRegistered",
+                message=f"Consumer {consumer_id} already has an active registration",
+            ) from exc
 
     db.transaction(work, provider=deps.get_provider())
 
-    # Step 3 — provision; compensate on failure (row → retired) and re-raise
-    # so the idempotency key is not consumed (the client retries with the
-    # same key; CreateQueue/CreateRule are idempotent → convergence).
+    # Step 3 — provision; compensate on failure (stop delivery, retire the
+    # row) and re-raise so the idempotency key is not consumed (the client
+    # retries with the same key; CreateQueue/CreateRule are idempotent and
+    # the rule name is deterministic per consumer → convergence).
     try:
         record = provisioning.provision_subscription(
             subscription_id=str(new_id),
@@ -210,7 +236,15 @@ def register_listener(request: TmfRequest) -> TmfResponse:
             ),
         )
 
-    db.transaction(persist, provider=deps.get_provider())
+    # rc-2: a persist failure must NOT strand an active row whose rule can
+    # never be stopped — compensate with the in-memory provisioning record
+    # (disable the rule, delete the hub-owned queues best-effort, retire the
+    # row) and re-raise (the idempotency key is not consumed).
+    try:
+        db.transaction(persist, provider=deps.get_provider())
+    except Exception:
+        _compensate(new_id, record=record)
+        raise
 
     rows = db.transaction(
         lambda conn: _load_subscription(conn, new_id),
@@ -220,8 +254,32 @@ def register_listener(request: TmfRequest) -> TmfResponse:
     return TmfResponse(201, hub_body, headers={"Location": hub_body["href"]})
 
 
-def _compensate(subscription_id: uuid.UUID) -> None:
-    """Provisioning failed: retire the row (audit trail) and re-raise."""
+def _compensate(
+    subscription_id: uuid.UUID, record: dict[str, Any] | None = None
+) -> None:
+    """Registration failed: stop delivery, retire the row (audit trail).
+
+    ``record`` (the in-memory provisioning result) is present when the
+    failure happened AFTER provisioning (the persist window, rc-2): the rule
+    is disabled and the hub-owned queues deleted best-effort so a stranded
+    row never keeps delivering and nothing leaks. Without a record (the
+    provisioning itself failed) only the row is retired — the provisioned
+    resources, if any, are idempotently re-converged by the client retry
+    (deterministic rule/queue names).
+    """
+    if record is not None:
+        try:
+            provisioning.disable_delivery_rule(rule_name=str(record["rule_name"]))
+        except Exception:
+            _logger.exception("compensation: rule disable failed")
+        if record["queue_hub_owned"]:
+            try:
+                provisioning.delete_hub_queues(
+                    queue_name=str(record["queue_name"]),
+                    dlq_name=str(record["dlq_name"]),
+                )
+            except Exception:
+                _logger.exception("compensation: queue deletion failed")
 
     def work(conn: Any) -> None:
         conn.execute(_RETIRE_SQL, (subscription_id,))
@@ -295,8 +353,11 @@ def unregister_listener(request: TmfRequest) -> TmfResponse:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
 
     # Ordering (design › Unregister): DisableRule BEFORE the row is retired,
-    # so every failure mode converges on retry.
-    rule_name = row[8]
+    # so every failure mode converges on retry. A stranded row (the persist
+    # window failed, rc-2) carries rule_name NULL — the deterministic
+    # per-consumer rule name is re-derived from consumer_id so the existing
+    # rule is still disabled (delivery stops; the spec-critical step).
+    rule_name = row[8] or provisioning.rule_name_for(str(row[2]))
     if rule_name:
         provisioning.disable_delivery_rule(rule_name=str(rule_name))
 

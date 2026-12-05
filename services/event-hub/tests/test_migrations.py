@@ -32,8 +32,9 @@ OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 EXPECTED_TABLES = {"event_subscription", "event_redrive_audit", "event_sweep_state"}
 
 #: The four async index statements (three in the design's 0003..0005 block
-#: plus the event_sweep_state quarantine index — one DDL per file).
-EXPECTED_ASYNC_INDEXES = 4
+#: plus the event_sweep_state quarantine index — one DDL per file) and the
+#: one-active-per-consumer UNIQUE index (0008, rc-3 / board m-0040).
+EXPECTED_ASYNC_INDEXES = 5
 
 
 def _migration_files() -> list[Path]:
@@ -103,17 +104,43 @@ def test_all_design_tables_are_created() -> None:
 
 
 def test_every_index_is_async_and_never_touches_jsonb() -> None:
-    """DSQL rule 6: CREATE INDEX ASYNC; rule 5: never index jsonb —
-    ``query_json`` and ``payload`` are opaque and never filtered."""
+    """DSQL rule 6: CREATE INDEX ASYNC / CREATE UNIQUE INDEX ASYNC; rule 5:
+    never index jsonb — ``query_json`` and ``payload`` are opaque and never
+    filtered."""
     index_statements = [
-        stmt for stmt in _statements() if stmt.lower().startswith("create index")
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith(("create index", "create unique index"))
     ]
     assert len(index_statements) == EXPECTED_ASYNC_INDEXES
     for stmt in index_statements:
         lowered = stmt.lower()
-        assert lowered.startswith("create index async"), stmt
+        assert lowered.startswith(
+            ("create index async", "create unique index async")
+        ), stmt
         assert "query_json" not in lowered, "query_json must never be indexed"
         assert "payload" not in lowered, "jsonb payload must never be indexed"
+
+
+def test_one_active_per_consumer_guard_index() -> None:
+    """rc-3 / board m-0040: the guard column + UNIQUE async index enforce
+    one-active-per-consumer at the DB level (NULL-distinct: retired rows
+    carry NULL and never collide)."""
+    statements = _statements()
+    subscription = next(
+        stmt
+        for stmt in statements
+        if stmt.lower().startswith("create table event_subscription ")
+    )
+    assert "active_consumer_guard text" in subscription.lower(), (
+        "event_subscription needs the active_consumer_guard column"
+    )
+    unique = [
+        stmt for stmt in statements if stmt.lower().startswith("create unique index")
+    ]
+    assert len(unique) == 1
+    assert "uk_event_subscription_active_consumer" in unique[0].lower()
+    assert "active_consumer_guard" in unique[0].lower()
 
 
 def test_dsql_unsupported_syntax_absent() -> None:

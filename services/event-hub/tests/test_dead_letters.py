@@ -15,18 +15,17 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
-from galaxy_common.auth import use_caller
-from galaxy_common.handler import TmfRequest, parse_request
-from galaxy_common.testing import make_api_event
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
-
 from event_hub.dead_letters import (
     dead_letter_business,
     list_dead_letters,
     redrive_dead_letter,
     retrieve_dead_letter,
 )
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import OPERATOR
 
 BASE = "/tmf-api/event/v4"
 
@@ -302,3 +301,61 @@ def test_list_skips_registrations_without_a_dlq(
         resp = list_dead_letters(_request("GET", f"{BASE}/deadLetter"))
     assert resp.body == []
     assert resp.headers["X-Total-Count"] == "0"
+
+
+# --------------------------------------------------------------------------
+# rc-1: view receives keep messages visible; only the redrive search window
+# --------------------------------------------------------------------------
+
+
+def test_list_then_inspect_then_redrive_finds_the_message(
+    dsql: FakeDSQL, sqs: FakeSqs, vp: FakePolicyClient
+) -> None:
+    """rc-1 regression: the view receives use visibility_timeout=0, so a
+    message discovered by a list is still findable by a subsequent inspect
+    and redrive (the fake models SQS visibility hiding — with the old
+    visibility_timeout=30 the inspect/redrive would 404 on a present
+    message)."""
+    msg = sqs.message("m-1", EB_EVENT)
+    _seed_registration(dsql, sqs, messages=[msg])
+
+    with use_caller(OPERATOR):
+        listed = list_dead_letters(_request("GET", f"{BASE}/deadLetter"))
+    assert listed.body[0]["messageId"] == "m-1"
+
+    with use_caller(OPERATOR):
+        inspected = retrieve_dead_letter(_request("GET", f"{BASE}/deadLetter/m-1"))
+    assert inspected.body["messageId"] == "m-1"
+
+    with use_caller(OPERATOR):
+        redriven = redrive_dead_letter(
+            _request("POST", f"{BASE}/deadLetter/m-1/redrive")
+        )
+    assert redriven.body["messageId"] == "m-1"
+
+
+def test_view_receives_use_zero_visibility_redrive_uses_short_window(
+    dsql: FakeDSQL, sqs: FakeSqs, vp: FakePolicyClient
+) -> None:
+    """The two receive call sites use different visibility timeouts (rc-1):
+    list/inspect (view) → 0 (the message stays immediately re-visible);
+    redrive search → a short window (guards a concurrent double-redrive)."""
+    msg = sqs.message("m-1", EB_EVENT)
+    _seed_registration(dsql, sqs, messages=[msg])
+
+    with use_caller(OPERATOR):
+        list_dead_letters(_request("GET", f"{BASE}/deadLetter"))
+    assert sqs.receive_calls
+    assert all(c["visibility_timeout"] == 0 for c in sqs.receive_calls)
+
+    sqs.receive_calls.clear()
+    with use_caller(OPERATOR):
+        retrieve_dead_letter(_request("GET", f"{BASE}/deadLetter/m-1"))
+    assert sqs.receive_calls
+    assert all(c["visibility_timeout"] == 0 for c in sqs.receive_calls)
+
+    sqs.receive_calls.clear()
+    with use_caller(OPERATOR):
+        redrive_dead_letter(_request("POST", f"{BASE}/deadLetter/m-1/redrive"))
+    assert sqs.receive_calls
+    assert all(c["visibility_timeout"] == 30 for c in sqs.receive_calls)

@@ -16,19 +16,18 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
-from galaxy_common.auth import use_caller
-from galaxy_common.handler import TmfRequest, parse_request
-from galaxy_common.testing import make_api_event
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
-
-from event_hub import subscriptions
+from event_hub import deps, subscriptions
 from event_hub.subscriptions import (
     list_hub,
     register_listener,
     retrieve_hub,
     unregister_listener,
 )
+from galaxy_common.auth import use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from principals import OPERATOR
 
 BASE = "/tmf-api/event/v4"
 
@@ -248,6 +247,142 @@ def _failing_create_rule(**kwargs: Any) -> dict[str, Any]:
     raise ClientError(
         {"Error": {"Code": "InternalError", "Message": "boom"}}, "CreateRule"
     )
+
+
+# --------------------------------------------------------------------------
+# rc-3: the one-active-per-consumer guard (DB-level, race-safe)
+# --------------------------------------------------------------------------
+
+
+def test_register_inserts_the_active_consumer_guard(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    # The INSERT carries active_consumer_guard = consumer_id (the unique
+    # index on it is the race-safe one-active-per-consumer enforcement).
+    with use_caller(OPERATOR):
+        register_listener(_register_request())
+    inserts = dsql.sql_for("INSERT INTO event_subscription")
+    assert len(inserts) == 1
+    params = inserts[0][1]
+    assert params is not None
+    assert params[6] == "demo-consumer"  # active_consumer_guard
+
+
+def test_concurrent_registration_race_maps_to_409(
+    sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    """rc-3 race backstop: two concurrent same-consumer registrations insert
+    different UUID PKs (no OCC conflict); the loser violates the unique index
+    → UniqueViolation → 409 AlreadyRegistered."""
+    import psycopg.errors
+    from fakedb import FakeDSQLProvider
+
+    class RaceDSQL(FakeDSQL):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            if sql.startswith("INSERT INTO event_subscription"):
+                raise psycopg.errors.UniqueViolation(
+                    "duplicate key value violates unique constraint "
+                    '"uk_event_subscription_active_consumer"'
+                )
+            return super().execute(sql, params)
+
+    deps.set_provider(FakeDSQLProvider(RaceDSQL()))
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.STATE_CONFLICT
+    assert error.code == "409"
+    assert error.reason == "AlreadyRegistered"
+
+
+# --------------------------------------------------------------------------
+# rc-2: persist-failure compensation + stranded-row recovery
+# --------------------------------------------------------------------------
+
+
+class FailOncePersist(FakeDSQL):
+    """Raises once on the provision-record persist (the rc-2 window)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+    def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+        if self.fail and "SET queue_name = %s" in sql:
+            self.fail = False
+            raise RuntimeError("DSQL hiccup on persist")
+        return super().execute(sql, params)
+
+
+def test_persist_failure_compensates_and_retry_succeeds(
+    sqs: FakeSqs, events: FakeEventBridge, vp: FakePolicyClient
+) -> None:
+    """rc-2: a persist failure after provisioning must NOT strand an active
+    row — the rule is disabled, the hub-owned queues deleted, the row
+    retired, and a retry with the same key succeeds (deterministic rule name
+    → describe-and-verify convergence)."""
+    from fakedb import FakeDSQLProvider
+
+    conn = FailOncePersist()
+    deps.set_provider(FakeDSQLProvider(conn))
+
+    with use_caller(OPERATOR), pytest.raises(RuntimeError):
+        register_listener(_register_request())
+
+    # Compensation ran: the rule is disabled and the queues deleted.
+    assert events.disabled == ["galaxy-eventhub-demo-consumer"]
+    assert sqs.deleted == [
+        "galaxy-eventhub-demo-consumer",
+        "galaxy-eventhub-demo-consumer-dlq",
+    ]
+    # The row is retired (no stranded active row).
+    rows = conn.tables.get("event_subscription", [])
+    assert len(rows) == 1
+    assert rows[0]["state"] == "retired"
+
+    # A retry succeeds: the guard is free, the queues are recreated, and the
+    # (deterministically named) existing rule converges via describe-and-verify.
+    healthy = FakeDSQL()
+    deps.set_provider(FakeDSQLProvider(healthy))
+    with use_caller(OPERATOR):
+        resp = register_listener(_register_request(key="key-retry"))
+    assert resp.status == 201
+    assert resp.body["state"] == "active"
+
+
+def test_unregister_stranded_row_rederives_the_rule_name(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    """rc-2: a stranded row (persist failed, rule_name NULL) is recoverable —
+    unregister re-derives the deterministic rule name from consumer_id and
+    disables the existing rule (delivery stops)."""
+    sub_id = uuid.uuid4()
+    dsql.seed(
+        "event_subscription",
+        [
+            {
+                "id": sub_id,
+                "callback": "sqs:demo-consumer",
+                "consumer_id": "demo-consumer",
+                "query": "",
+                "query_json": {},
+                "state": "active",
+                "queue_name": None,
+                "dlq_name": None,
+                "rule_name": None,  # stranded: the persist never ran
+                "queue_hub_owned": None,
+                "created_by": "operator-sub",
+                "created_at": "2026-12-04T10:00:00+00:00",
+                "retired_at": None,
+            }
+        ],
+    )
+    with use_caller(OPERATOR):
+        resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
+    assert resp.status == 204
+    # The deterministic rule name was re-derived and the rule disabled.
+    assert events.disabled == ["galaxy-eventhub-demo-consumer"]
+    assert dsql.tables["event_subscription"][0]["state"] == "retired"
 
 
 # --------------------------------------------------------------------------

@@ -13,9 +13,8 @@ from typing import Any
 
 import pytest
 from conftest import FakeEventBridge
-from galaxy_common.testing import FakeResult
-
 from event_hub import deps, sweeper
+from galaxy_common.testing import FakeResult
 
 ROW_ID = "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
 
@@ -55,6 +54,9 @@ class FakeSweeperConn:
         self.quarantined: set[tuple[str, str]] = set()
         self.published: list[Any] = []
         self.deleted_state: list[tuple[str, str]] = []
+        #: rc-4: when set, the NEXT sweep-state bookkeeping statement raises
+        #: (the containment test); the flag clears after the first raise.
+        self.fail_first_state_txn = False
 
     def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
         self.executed.append((sql, params))
@@ -69,12 +71,18 @@ class FakeSweeperConn:
             attempts = self.state.get(key)
             return FakeResult([(attempts,)] if attempts is not None else [])
         if "INSERT INTO event_sweep_state" in sql:
+            if self.fail_first_state_txn:
+                self.fail_first_state_txn = False
+                raise RuntimeError("DSQL hiccup on bookkeeping")
             key = (str(params[0]), str(params[1]))
             self.state[key] = int(params[2])
             if bool(params[3]):
                 self.quarantined.add(key)
             return FakeResult([])
         if "UPDATE event_sweep_state" in sql:
+            if self.fail_first_state_txn:
+                self.fail_first_state_txn = False
+                raise RuntimeError("DSQL hiccup on bookkeeping")
             key = (str(params[3]), str(params[4]))
             self.state[key] = int(params[0])
             if bool(params[2]):
@@ -83,6 +91,9 @@ class FakeSweeperConn:
                 self.quarantined.discard(key)
             return FakeResult([])
         if "DELETE FROM event_sweep_state" in sql:
+            if self.fail_first_state_txn:
+                self.fail_first_state_txn = False
+                raise RuntimeError("DSQL hiccup on bookkeeping")
             key = (str(params[0]), str(params[1]))
             self.deleted_state.append(key)
             self.state.pop(key, None)
@@ -278,3 +289,67 @@ def test_handler_returns_totals(conn: FakeSweeperConn, events: FakeEventBridge) 
 
     assert result["status"] == "ok"
     assert result["republished"] == 1
+
+
+# --------------------------------------------------------------------------
+# rc-4 / RS-02 / RS-03: per-row containment, parse inside the try, re-validation
+# --------------------------------------------------------------------------
+
+
+def test_bookkeeping_failure_does_not_abort_the_sweep(
+    conn: FakeSweeperConn, events: FakeEventBridge, metrics: FakeMetrics
+) -> None:
+    """rc-4: a DSQL error on one row's sweep-state bookkeeping is contained
+    per row — the remaining rows (and tables) of the run are still swept."""
+    deps.set_provider(FakeProvider(conn))
+    second = _envelope()
+    second["id"] = "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+    second["data"]["eventId"] = "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+    conn.eligible_rows = [(ROW_ID, _envelope()), ("row-2", second)]
+    events.put_events_error = RuntimeError("bus down")
+    # The FIRST bookkeeping statement (row 1's failure record) fails.
+    conn.fail_first_state_txn = True
+
+    totals = sweeper.sweep_once()
+
+    # Both rows failed to publish (contained), the sweep completed...
+    assert totals["failures"] == 2
+    # ...row 1's bookkeeping failure is metriced...
+    assert metrics.count("SweepBookkeepingFailures") == 1
+    # ...and row 2's bookkeeping still ran (the run was not aborted).
+    assert ("demo_outbox", "row-2") in conn.state
+
+
+def test_malformed_payload_row_is_quarantined_not_fatal(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    """RS-02: a string payload that does not parse is INSIDE the per-row try
+    — the row is recorded as a failure and quarantined like any other, never
+    aborts the table sweep."""
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, "{not-json")]
+
+    totals = sweeper.sweep_once()
+
+    assert totals["failures"] == 1
+    assert totals["republished"] == 0
+    assert events.put_events_calls == []
+    assert conn.state[("demo_outbox", ROW_ID)] == 1
+
+
+def test_sweeper_revalidates_before_put(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    """RS-03: the sweeper re-runs the boundary validation (rules 0–6 incl.
+    the secrets guard) before the put — a malformed envelope is rejected and
+    quarantined without ever reaching PutEvents."""
+    deps.set_provider(FakeProvider(conn))
+    bad = _envelope()
+    del bad["correlationid"]  # rule 3 violation
+    conn.eligible_rows = [(ROW_ID, bad)]
+
+    totals = sweeper.sweep_once()
+
+    assert totals["failures"] == 1
+    assert events.put_events_calls == []  # never put
+    assert conn.state[("demo_outbox", ROW_ID)] == 1

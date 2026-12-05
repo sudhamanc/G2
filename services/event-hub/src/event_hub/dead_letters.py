@@ -94,6 +94,15 @@ _INSERT_AUDIT = (
 _MAX_PAGES = 3
 _PAGE_SIZE = 10
 
+#: rc-1: the VIEW receives (list / inspect) use visibility_timeout=0 — a
+#: received message must stay immediately re-visible, so a list followed by
+#: an inspect or a redrive seconds later still finds the message (the view is
+#: repeatable). Only the REDRIVE search receive (the one that will
+#: SendMessage-back + DeleteMessage) uses a short visibility window, which
+#: guards against a concurrent double-redrive.
+_VIEW_VISIBILITY_S = 0
+_REDRIVE_VISIBILITY_S = 30
+
 
 @dataclass(frozen=True)
 class FoundMessage:
@@ -129,8 +138,12 @@ def _active_registrations() -> list[tuple[str, str, str]]:
     return db.transaction(work, provider=deps.get_provider())
 
 
-def _receive_pages(dlq_url: str) -> list[dict[str, Any]]:
-    """Up to 3 pages × 10 messages, receive **without** deleting."""
+def _receive_pages(dlq_url: str, *, visibility_timeout: int) -> list[dict[str, Any]]:
+    """Up to 3 pages × 10 messages, receive **without** deleting.
+
+    ``visibility_timeout`` follows rc-1: 0 for the view receives (the message
+    stays immediately re-visible), a short window only for the redrive search.
+    """
     sqs = deps.get_sqs()
     messages: list[dict[str, Any]] = []
     for _ in range(_MAX_PAGES):
@@ -138,7 +151,7 @@ def _receive_pages(dlq_url: str) -> list[dict[str, Any]]:
             queue_url=dlq_url,
             max_number_of_messages=_PAGE_SIZE,
             wait_time_seconds=1,
-            visibility_timeout=30,
+            visibility_timeout=visibility_timeout,
         )
         batch = response.get("Messages") or []
         messages.extend(batch)
@@ -175,18 +188,24 @@ def _search_all() -> list[FoundMessage]:
     for consumer_id, _queue_name, dlq_name in _active_registrations():
         url_response = sqs.get_queue_url(queue_name=dlq_name)
         dlq_url = str(url_response["QueueUrl"])
-        for message in _receive_pages(dlq_url):
+        for message in _receive_pages(dlq_url, visibility_timeout=_VIEW_VISIBILITY_S):
             found.append(_to_found(consumer_id, _queue_name, dlq_url, message))
     return found
 
 
-def _search_for_message(message_id: str) -> FoundMessage | None:
-    """First match across the active DLQs (MessageIds are unique per message)."""
+def _search_for_message(
+    message_id: str, *, visibility_timeout: int
+) -> FoundMessage | None:
+    """First match across the active DLQs (MessageIds are unique per message).
+
+    ``visibility_timeout`` follows rc-1: 0 for the inspect (view) receive, a
+    short window for the redrive search receive.
+    """
     sqs = deps.get_sqs()
     for consumer_id, _queue_name, dlq_name in _active_registrations():
         url_response = sqs.get_queue_url(queue_name=dlq_name)
         dlq_url = str(url_response["QueueUrl"])
-        for message in _receive_pages(dlq_url):
+        for message in _receive_pages(dlq_url, visibility_timeout=visibility_timeout):
             if str(message.get("MessageId", "")) == message_id:
                 return _to_found(consumer_id, _queue_name, dlq_url, message)
     return None
@@ -272,7 +291,7 @@ def retrieve_dead_letter(request: TmfRequest) -> TmfResponse:
     message_id = path_id(request, "deadLetter")
     if not message_id:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
-    found = _search_for_message(message_id)
+    found = _search_for_message(message_id, visibility_timeout=_VIEW_VISIBILITY_S)
     if found is None:
         raise TmfApiError(
             TmfErrorKind.NOT_FOUND, message="Dead-lettered message not found"
@@ -285,7 +304,7 @@ def redrive_dead_letter(request: TmfRequest) -> TmfResponse:
     message_id = path_id(request, "deadLetter")
     if not message_id:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
-    found = _search_for_message(message_id)
+    found = _search_for_message(message_id, visibility_timeout=_REDRIVE_VISIBILITY_S)
     if found is None:
         # Unknown message id → 404 with non-empty code/reason; nothing touched.
         raise TmfApiError(

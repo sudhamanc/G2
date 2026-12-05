@@ -11,17 +11,17 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
+from event_hub import deps
 from fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from principals import ADMIN, M2M_DEMO, M2M_OTHER, OPERATOR  # noqa: F401  (re-exported)
-
-from event_hub import deps
 
 os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
 os.environ.setdefault(
@@ -164,6 +164,12 @@ class FakeSqs:
         #: every SendMessage (the redrive path records here).
         self.sent: list[dict[str, Any]] = []
         self.send_error: Exception | None = None
+        #: receipt handle → monotonic visibility expiry (rc-1: a message
+        #: received with visibility_timeout > 0 is hidden until it expires).
+        self.hidden: dict[str, float] = {}
+        #: every ReceiveMessage call (the rc-1 regression test asserts the
+        #: view receives use visibility_timeout=0 and the redrive search 30).
+        self.receive_calls: list[dict[str, Any]] = []
         self._timeline = timeline
 
     def _mark(self, event: str) -> None:
@@ -285,10 +291,27 @@ class FakeSqs:
         wait_time_seconds: int = 1,
         visibility_timeout: int = 30,
     ) -> dict[str, Any]:
-        # Receive-without-delete: the batch is returned, not removed (the
-        # redrive path deletes explicitly by receipt handle).
+        # Receive-without-delete with SQS visibility semantics (rc-1): a
+        # message received with visibility_timeout > 0 is HIDDEN from
+        # subsequent receives until the window expires; visibility_timeout=0
+        # keeps it immediately re-visible (the DLQ view's receive). The
+        # redrive path deletes explicitly by receipt handle.
+        self.receive_calls.append(
+            {"queue_url": queue_url, "visibility_timeout": visibility_timeout}
+        )
+        now = time.monotonic()
         name = self._name(queue_url)
-        batch = self.messages.get(name, [])[:max_number_of_messages]
+        visible = [
+            m
+            for m in self.messages.get(name, [])
+            if self.hidden.get(str(m.get("ReceiptHandle", "")), 0.0) <= now
+        ]
+        batch = visible[:max_number_of_messages]
+        if visibility_timeout > 0:
+            for message in batch:
+                self.hidden[str(message.get("ReceiptHandle", ""))] = (
+                    now + visibility_timeout
+                )
         return {"Messages": batch} if batch else {}
 
     def send_message(
@@ -317,6 +340,7 @@ class FakeSqs:
             for m in self.messages.get(name, [])
             if m.get("ReceiptHandle") != receipt_handle
         ]
+        self.hidden.pop(receipt_handle, None)
         return {}
 
 
