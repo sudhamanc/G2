@@ -128,12 +128,17 @@ class TmfApiError(Exception):
         reason: str | None = None,
         message: str | None = None,
         reference_error: str | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         self.kind = kind
         self.code = code if code is not None else str(kind.value)
         self.reason = reason if reason is not None else _STANDARD_REASONS[kind.value]
         self.message = message
         self.reference_error = reference_error
+        #: Extra body members merged into the TMF ``Error`` body (e.g. a
+        #: component's ``@type`` and ``errors[]``); never overrides the standard
+        #: members and must not carry exception text or secrets.
+        self.extra = dict(extra) if extra else None
         super().__init__(f"{self.code}: {self.reason}")
 
 
@@ -146,7 +151,10 @@ def tmf_error_response(exc: TmfApiError) -> tuple[int, dict[str, Any]]:
         referenceError=exc.reference_error,
         status=str(exc.kind.value),
     )
-    return exc.kind.value, error.to_tmf_dict()
+    body = error.to_tmf_dict()
+    if exc.extra:
+        body = {**exc.extra, **body}
+    return exc.kind.value, body
 
 
 def map_exception(exc: BaseException) -> TmfApiError | None:

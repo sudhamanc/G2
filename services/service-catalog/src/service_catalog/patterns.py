@@ -76,6 +76,10 @@ class PatternInvalidError(TmfApiError):
             TmfErrorKind.VALIDATION,
             reason="InvalidPattern",
             message=issues[0].message,
+            extra={
+                "@type": "PatternValidationError",
+                "errors": [issue.to_dict() for issue in issues],
+            },
         )
         self.issues = issues
 

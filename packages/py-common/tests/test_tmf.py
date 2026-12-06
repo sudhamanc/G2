@@ -189,3 +189,25 @@ def test_map_exception_unmapped_stays_unmapped() -> None:
         {"Error": {"Code": "ValidationException", "Message": "bad"}}, "Op"
     )
     assert map_exception(error) is None
+
+
+def test_extra_members_are_merged_but_never_override_standard_ones() -> None:
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
+
+    exc = TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="InvalidPattern",
+        message="bad",
+        extra={
+            "@type": "PatternValidationError",
+            "errors": [{"code": "X"}],
+            "reason": "Hijack",
+        },
+    )
+    status, body = tmf_error_response(exc)
+    assert status == 400 and body["reason"] == "InvalidPattern"  # standard members win
+    assert body["@type"] == "PatternValidationError" and body["errors"] == [
+        {"code": "X"}
+    ]
+    _, plain = tmf_error_response(TmfApiError(TmfErrorKind.NOT_FOUND))
+    assert "errors" not in plain
