@@ -16,3 +16,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | 2026-12-06 | build | backend-developer | groups 1-6 (14 tasks) | PASS - 293 tests @ 89%, contracts lint clean; m-0285 design §3.1 edges (technical-designer, minor) |
 | 2026-12-06 | lld | technical-designer | m-0285 design §3.1 fix (29c8043) | PASS - three transition edges added, matches domain.py |
 | 2026-12-06 | build | devops-engineer | group 7 (7.1-7.2) | PASS - 4 additive entries + ProductOrdering stack, infra:check cdk-nag clean, 94 jest |
+| 2026-12-06 | test | test-engineer | group 8 (8.2/8.3/8.5/8.6) | CHANGES_REQUESTED - DEF-PO-01 major: contract omits 404 on POST /productOrder revision (m-0297, technical-designer); coverage 92% |
