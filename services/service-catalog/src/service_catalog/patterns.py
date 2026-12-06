@@ -366,7 +366,7 @@ def _optional_text(body: Mapping[str, Any], key: str, max_len: int) -> str | Non
 
 
 class DryRunService:
-    """Plan preview without side effects (ADR-0006 #5).
+    """Plan preview without side effects (ADR-0006 #5); draft/test versions only.
 
     Deliberately takes only a :class:`~service_catalog.repository.Repository` and
     :class:`KnownSystems`: nothing here can call a system, create a task or write
@@ -387,8 +387,10 @@ class DryRunService:
             pattern = repo.load_pattern(conn, pid)
             if pattern is None:
                 raise not_found()
-            if pattern["lifecycle_status"] == "retired":
-                raise state_conflict("A retired pattern version cannot be dry-run")
+            if pattern["lifecycle_status"] not in ("draft", "test"):
+                raise state_conflict(
+                    f"A {pattern['lifecycle_status']} pattern version cannot be dry-run"
+                )
             issues = validate(pattern["content"], self._known.contains)
             if issues:
                 raise PatternInvalidError(issues)
