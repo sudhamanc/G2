@@ -117,9 +117,7 @@ class _Tx:
         return rows
 
     # -- writes ---------------------------------------------------------------
-    def buffer(
-        self, table: str, key: str, op: str, row: dict[str, Any] | None
-    ) -> None:
+    def buffer(self, table: str, key: str, op: str, row: dict[str, Any] | None) -> None:
         self.writes[(table, key)] = (op, row)
         if op == "insert":
             assert row is not None
@@ -130,9 +128,7 @@ class ConcurrentDB:
     """The row-store fake. See the module docstring."""
 
     def __init__(self) -> None:
-        self.tables: dict[str, dict[str, dict[str, Any]]] = {
-            name: {} for name in _PK
-        }
+        self.tables: dict[str, dict[str, dict[str, Any]]] = {name: {} for name in _PK}
         self._hooks: list[tuple[str, Callable[[], None], bool]] = []
         self._suppress: list[str] = []
         self.always_conflict = False
@@ -379,17 +375,15 @@ def _commit(self: ConcurrentDB, tx: _Tx) -> None:
         self.conflicts += 1
         raise SerializationError("injected OCC conflict (always_conflict)")
     # 1. Write-write overlap: every written key must still match the snapshot.
-    for (table, key) in tx.writes:
+    for table, key in tx.writes:
         committed = self.tables[table].get(key)
         snap = tx.snapshot.get(table, {}).get(key)
         if committed != snap:
             self.conflicts += 1
-            raise SerializationError(
-                f"write-write conflict on {table}/{key}"
-            )
+            raise SerializationError(f"write-write conflict on {table}/{key}")
     # 2. Unique constraints on the inserts (a concurrent commit of the same
     #    business key conflicts at commit — the loser retries, design CT-4).
-    for (table, _key, row) in tx.inserts:
+    for table, _key, row in tx.inserts:
         pk = _PK[table]
         for columns in _UNIQUE.get(table, ()):
             for other in self.tables[table].values():
@@ -432,7 +426,9 @@ def _insert_check(db: ConcurrentDB, tx: _Tx, table: str, row: dict[str, Any]) ->
     writes (DSQL reads never see uncommitted rows of others)."""
     key = _row_key(table, row)
     if (table, key) in tx.writes:
-        raise psycopg.errors.UniqueViolation("duplicate key value violates unique constraint")
+        raise psycopg.errors.UniqueViolation(
+            "duplicate key value violates unique constraint"
+        )
     for columns in _UNIQUE.get(table, ()):
         for other in tx.visible_table(table).values():
             if other.get("id") == row.get("id"):
@@ -533,7 +529,14 @@ def _select_chars(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
         if row["spec_id"] == str(p[0])
     ]
     rows.sort(key=lambda row: row["position"])
-    columns = ("name", "value_type", "required", "min_value", "max_value", "allowed_values")
+    columns = (
+        "name",
+        "value_type",
+        "required",
+        "min_value",
+        "max_value",
+        "allowed_values",
+    )
     return Result([tuple(row[c] for c in columns) for row in rows])
 
 
@@ -923,7 +926,13 @@ def _select_targets(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
         if row["rule_id"] == str(p[0])
     ]
     rows.sort(key=lambda row: row["position"])
-    columns = ("spec_id", "service_role", "multiplicity", "mappings", "product_link_check")
+    columns = (
+        "spec_id",
+        "service_role",
+        "multiplicity",
+        "mappings",
+        "product_link_check",
+    )
     return Result([tuple(row[c] for c in columns) for row in rows])
 
 

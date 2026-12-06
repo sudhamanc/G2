@@ -219,9 +219,7 @@ class Harness:
         dry_run: bool = False,
     ) -> str:
         steps = steps if steps is not None else [_STEP]
-        canonical, digest = canonical_document(
-            {"dslVersion": "1.0", "steps": steps}
-        )
+        canonical, digest = canonical_document({"dslVersion": "1.0", "steps": steps})
         self.db.seed(
             "service_catalog_pattern",
             pattern_id,
@@ -304,9 +302,10 @@ def _ct1_scenario(harness: Harness) -> tuple[str, str, str]:
     # The interleave: when A (activating v2) writes the rule head, B (activating
     # v3) runs to completion from the same snapshot.
     harness.db.interleave(
-        "service_catalog_rule_head", lambda: rules.update(
+        "service_catalog_rule_head",
+        lambda: rules.update(
             v3, {"lifecycleStatus": "active"}, authorization="Bearer t"
-        )
+        ),
     )
     rules.update(v2, {"lifecycleStatus": "active"}, authorization="Bearer t")
     return v1, v2, v3
@@ -389,9 +388,7 @@ def test_ct2_activation_and_retirement_exactly_one_succeeds() -> None:
     # the spec to completion.
     harness.db.interleave(
         "service_catalog_rule_head",
-        lambda: harness.specs.update(
-            spec_id, {"lifecycleStatus": "retired"}
-        ),
+        lambda: harness.specs.update(spec_id, {"lifecycleStatus": "retired"}),
     )
     with pytest.raises(TmfApiError) as exc_info:
         rules.update(rule_id, {"lifecycleStatus": "active"}, authorization="Bearer t")
@@ -429,9 +426,7 @@ def test_ct3_attach_and_retire_exactly_one_succeeds() -> None:
     # pattern to completion.
     harness.db.interleave(
         "service_catalog_pattern SET row_version",
-        lambda: harness.patterns.update(
-            pattern_id, {"lifecycleStatus": "retired"}
-        ),
+        lambda: harness.patterns.update(pattern_id, {"lifecycleStatus": "retired"}),
     )
     with pytest.raises(TmfApiError) as exc_info:
         harness.specs.attach_pattern(spec_id, pattern_id)
@@ -521,9 +516,7 @@ def test_ct5_publish_racing_a_content_edit_is_refused() -> None:
     # edits the content to completion (a new hash, no matching dry run).
     harness.db.interleave(
         "UPDATE service_catalog_pattern SET lifecycle_status",
-        lambda: harness.patterns.update(
-            pattern_id, {"steps": [_STEP_EDITED]}
-        ),
+        lambda: harness.patterns.update(pattern_id, {"steps": [_STEP_EDITED]}),
     )
     with pytest.raises(TmfApiError) as exc_info:
         harness.patterns.update(pattern_id, {"lifecycleStatus": "published"})
@@ -534,7 +527,9 @@ def test_ct5_publish_racing_a_content_edit_is_refused() -> None:
     # The state is unchanged (still test) and the content is the edited one —
     # never published content that differs from the dry-run hash.
     assert pattern["lifecycle_status"] == "test"
-    _, edited_digest = canonical_document({"dslVersion": "1.0", "steps": [_STEP_EDITED]})
+    _, edited_digest = canonical_document(
+        {"dslVersion": "1.0", "steps": [_STEP_EDITED]}
+    )
     assert pattern["content_sha256"] == edited_digest
     # No publication event was published.
     assert harness.event_pairs() == []
