@@ -9,3 +9,4 @@ Initiative: order-walking-skeleton (change 3 of 9).
 | 2026-12-06 | lld | technical-designer | dispatched | PASS - detailed design + cpq.yaml contract (Redocly clean), m-0139/m-0166 answered, m-0170 posted, validate green |
 | 2026-12-06 | threat-model | security-reviewer | dispatched | PASS - STRIDE T-1..T-17, 3 minors (TM-CPQ-01/02/03) posted to owners, validate green |
 | 2026-12-06 | plan | delivery-planner | dispatched | PASS - 9 groups, 24 tasks, 27 scenarios + all threat-model rows mapped, m-0177 posted, validate green |
+| 2026-12-06 | docs | tech-writer | group 8 (8.1-8.3) | PASS - READMEs, demo script, runbook §3h/§5, CHANGELOG, 6f8efdb |
