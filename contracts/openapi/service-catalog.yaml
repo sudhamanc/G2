@@ -1383,9 +1383,10 @@ components:
         Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a
         generated id is substituted; the effective value is echoed in the
         `X-Correlation-Id` response header and set as the events' `correlationid`.
+        The bound is a substitution rule, not a rejection: an over-length or
+        malformed value is never rejected (ST201), so no `maxLength` is declared.
       schema:
         type: string
-        maxLength: 64
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1393,22 +1394,22 @@ components:
       description: >
         Idempotency key for the creation command. A duplicate with the same key returns
         the original status and body and creates nothing; scoped to the authenticated
-        principal. Absent → `400 MissingIdempotencyKey`.
+        principal. Absent → `400 MissingIdempotencyKey`. The gateway hashes the key, so
+        no length bound is enforced (an over-length key is accepted); none is declared.
       schema:
         type: string
         minLength: 1
-        maxLength: 256
     IdempotencyKeyOptional:
       name: Idempotency-Key
       in: header
       required: false
       description: >
         Optional key for a state-idempotent command; when present a duplicate returns
-        the original result. Never reuse a key across different payloads.
+        the original result. Never reuse a key across different payloads. The gateway
+        hashes the key, so no length bound is enforced; none is declared.
       schema:
         type: string
         minLength: 1
-        maxLength: 256
     Offset:
       name: offset
       in: query
