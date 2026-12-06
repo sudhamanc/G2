@@ -1,0 +1,13 @@
+{
+  "id": "m-0230",
+  "ts": "2026-12-06T20:26:41.408Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0219",
+  "subject": null,
+  "body": "Fixed in commit 9e4d8b3 (branch change/add-cpq-simulator). router.py gains _config_resource: GET /config, PUT /config and PUT /scenario bodies are projected onto the contract's SimulatorConfig fields (scenario, seed, latencyMs, failureRate, readTimeoutMs, retryPolicy, targetUrl, channel, submissionCounter, updatedAt — only fields present in the item, so the fail-safe null targetUrl stays omitted); the POST /submissions 201 body now goes through the same _submission_resource projection as GET /submissions/{id}, so the two representations of the same resource are identical and no pk/sk/entity/created_at/ttl leaks. Tests: test_config_handlers.py::test_config_bodies_carry_no_storage_keys (all three config bodies ⊆ contract fields) and test_submissions.py::test_201_body_matches_the_get_representation (201 body == GET body; no storage keys; location header). Full suites re-run: 231 unit + 13 contract + 36 security pass; ruff/format/mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

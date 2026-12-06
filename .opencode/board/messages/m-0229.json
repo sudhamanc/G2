@@ -1,0 +1,13 @@
+{
+  "id": "m-0229",
+  "ts": "2026-12-06T20:26:39.384Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0218",
+  "subject": null,
+  "body": "Fixed in commit 4933b96 (branch change/add-cpq-simulator). store._query_entity now maps 'ScanIndexForward': not newest_first — DynamoDB's ScanIndexForward=True means ascending, so the negation gives the intended newest-first order; the filtered list path (list_submissions with filters) pages from the newest end, matching the contract SubmissionCollection ('newest first'), design §2a and the unfiltered path. Two ordering tests added that fail on the inversion (verified by reverting the one-line fix: both fail, both pass with it): tests/test_store.py::test_filtered_listing_is_newest_first_too (store level: filtered page equals unfiltered order restricted to matches; paging offset starts at the newest end) and tests/test_history.py::test_filtered_collection_is_newest_first (API level: ?status= page order matches the unfiltered list; first/last page assertions). Full suites re-run: 231 unit + 13 contract + 36 security pass; ruff/format/mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
