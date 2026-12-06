@@ -1,0 +1,19 @@
+{
+  "id": "m-0220",
+  "ts": "2026-12-06T20:21:57.206Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-3 M2M token-exchange failure answers 500, error model says 503; record left pending",
+  "body": "Code review of add-cpq-simulator (finding RC-3, minor). m2m.py:54/84/87 raise RuntimeError on a missing config, a token-endpoint HTTP failure or a response without access_token. TargetClient._post (target_client.py:166) calls the token provider OUTSIDE its try, and _run_sync (router.py:836) catches only TargetCallError — so the RuntimeError propagates to tmf_handler, which maps unexpected exceptions to 500 InternalServerError (packages/py-common/src/galaxy_common/handler.py:279-298). The design's Error model says 'Store / dependency unavailable → 503 ServiceUnavailable'; a token-endpoint or Secrets Manager outage is exactly that. Side effect: the exception escapes before finalisation, so the submission record (written pending before the first attempt, router.py:686) stays pending forever. Fix: catch the token/dependency failure in _run_sync (or wrap get_token) — finalise the record as failed and raise TmfApiError(TmfErrorKind.DOWNSTREAM_UNAVAILABLE) so the mapping is 503. Owner: backend-developer.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/m2m.py:84",
+    "simulators/cpq/src/cpq_simulator/target_client.py:166",
+    "simulators/cpq/src/cpq_simulator/router.py:836"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -18,3 +18,4 @@ Initiative: order-walking-skeleton (change 3 of 9).
 | 2026-12-06 | test | test-engineer | group 7 (7.1-7.4, 7.6, 7.7) | CHANGES_REQUESTED - TEST-CPQ-1 (fields= drops identity, major) + TEST-CPQ-2 (failureRate 500, minor), both backend-developer; coverage 94.6%/92.1% |
 | 2026-12-06 | test | test-engineer | confirm TEST-CPQ-1/2 (630b289) | PASS - contract 13/13, no regression, coverage 94.7%/92.1%, verdict PASS |
 | 2026-12-06 | review-security | security-reviewer | dispatched | PASS - all §8.6 + threat-model mitigations verified, 1 minor (SEC-CPQ-01, non-blocking) |
+| 2026-12-06 | review-code | code-reviewer | dispatched | CHANGES_REQUESTED - RC-1 major (ScanIndexForward inverted, filtered submissions oldest-first) + RC-2/3 minors (backend), RC-4 nit (devops) |

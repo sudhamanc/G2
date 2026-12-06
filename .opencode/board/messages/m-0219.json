@@ -1,0 +1,19 @@
+{
+  "id": "m-0219",
+  "ts": "2026-12-06T20:21:57.176Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-2 internal DynamoDB keys leak into API responses (GET/PUT /config, POST /submissions 201)",
+  "body": "Code review of add-cpq-simulator (finding RC-2, minor). The handlers return raw store items: router.py:376-378 (_get_config) and router.py:479 (_put_config) return store.get_config() unfiltered — the body carries pk, sk, entity (verified by probe on git a79e085: GET /config keys include pk/sk/entity). router.py:742-747 (_create_submission) returns store.get_submission() unfiltered — the 201 body carries pk, sk, entity, created_at, ttl, while GET /submissions/{id} (router.py:1125-1139) returns the filtered _submission_resource: the 201 representation of the same resource differs from its GET representation. The contract schemas (SimulatorConfig, Submission) are open (no additionalProperties: false) so this is not a schema violation, but the published description does not describe these fields, TMF630 resources carry id/href/@type — not storage keys — and the spec requirement 'Deployed control API matches the published description' is weakened. Fix: route the 201 body through _submission_resource (same projection as GET), and project the config body onto the contract's SimulatorConfig fields. Owner: backend-developer.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/router.py:742",
+    "simulators/cpq/src/cpq_simulator/router.py:376",
+    "simulators/cpq/src/cpq_simulator/router.py:479"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
