@@ -113,6 +113,39 @@ def test_collection_filters(with_submissions: Any) -> None:
     assert status == 400
 
 
+def test_filtered_collection_is_newest_first(with_submissions: Any) -> None:
+    """RC-1: the filtered path pages from the NEWEST end, like the contract.
+
+    ``SubmissionCollection`` is "a page of submission records, newest first"
+    for every mode. A filtered query (``?status=``) must return the same
+    order as the unfiltered list restricted to the matches — the inverted
+    ``ScanIndexForward`` polarity in ``store._query_entity`` (RC-1) made the
+    filtered path oldest-first and this test fails on it.
+    """
+    client, _target, _sqs, _events, _db = with_submissions
+    _status, unfiltered, _headers = client.call("GET", "/submissions")
+    assert len(unfiltered) == 3
+    _status, filtered, headers = client.call(
+        "GET", "/submissions", query="status=completed"
+    )
+    assert headers["x-total-count"] == "3"
+    expected = [
+        record["id"] for record in unfiltered if record["status"] == "completed"
+    ]
+    assert [record["id"] for record in filtered] == expected
+    # paging starts at the newest end: the first page of the filtered
+    # collection opens with the newest matching record
+    _status, first_page, _headers = client.call(
+        "GET", "/submissions", query="status=completed&limit=1"
+    )
+    assert first_page[0]["id"] == unfiltered[0]["id"]
+    # the last page ends with the oldest matching record
+    _status, last_page, _headers = client.call(
+        "GET", "/submissions", query="status=completed&offset=2&limit=1"
+    )
+    assert last_page[0]["id"] == unfiltered[-1]["id"]
+
+
 def test_submission_fields_selection(with_submissions: Any) -> None:
     client, _target, _sqs, _events, _db = with_submissions
     status, page, _headers = client.call(

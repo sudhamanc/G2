@@ -321,14 +321,21 @@ class CpqSimulatorStore:
     def _query_entity(
         self, entity: str, *, newest_first: bool = False
     ) -> list[dict[str, Any]]:
-        """All items of one entity via the GSI (templates/scenarios: few)."""
+        """All items of one entity via the GSI (templates/scenarios: few).
+
+        ``newest_first`` names the **intended** order; DynamoDB's
+        ``ScanIndexForward`` polarity is inverted (``True`` = ascending /
+        oldest first), so the mapping negates it (RC-1 — the filtered
+        ``GET /submissions`` path must page newest-first like the contract
+        ``SubmissionCollection`` and the unfiltered query).
+        """
         items: list[dict[str, Any]] = []
         kwargs: dict[str, Any] = {
             "IndexName": "gsi1",
             "KeyConditionExpression": "#entity = :entity",
             "ExpressionAttributeNames": {"#entity": "entity"},
             "ExpressionAttributeValues": {":entity": entity},
-            "ScanIndexForward": newest_first,
+            "ScanIndexForward": not newest_first,
         }
         while True:
             response: dict[str, Any] = self._table.query(**kwargs)

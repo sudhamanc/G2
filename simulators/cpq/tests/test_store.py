@@ -133,6 +133,35 @@ def test_put_config_if_absent_get_or_create(store: CpqSimulatorStore) -> None:
 # -- paging ---------------------------------------------------------------------
 
 
+def test_filtered_listing_is_newest_first_too(store: CpqSimulatorStore) -> None:
+    """RC-1: the filtered path (``_query_entity``) pages newest-first.
+
+    DynamoDB's ``ScanIndexForward`` polarity is inverted (``True`` =
+    ascending); wiring ``newest_first`` straight through made every filtered
+    listing oldest-first. The filtered page must match the unfiltered order
+    restricted to the matches.
+    """
+    for i in range(1, 7):
+        status = "completed" if i % 2 else "failed"
+        store.write_submission(_submission(i, status=status))
+        time.sleep(0.01)
+    unfiltered, total = store.list_submissions(offset=0, limit=50)
+    assert total == 6
+    filtered, ftotal = store.list_submissions(
+        offset=0, limit=50, filters={"status": "completed"}
+    )
+    assert ftotal == 3
+    expected = [item["id"] for item in unfiltered if item["status"] == "completed"]
+    assert [item["id"] for item in filtered] == expected
+    # newest-first: the first completed record is sub-0005 (the newest odd)
+    assert filtered[0]["id"] == "sub-0005"
+    # paging from the newest end
+    page, _total = store.list_submissions(
+        offset=1, limit=1, filters={"status": "failed"}
+    )
+    assert page[0]["id"] == "sub-0004"
+
+
 def test_newest_first_paging_with_consistent_totals(store: CpqSimulatorStore) -> None:
     for i in range(1, 13):
         # stagger created_at so ordering is deterministic
