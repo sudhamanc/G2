@@ -1,0 +1,13 @@
+{
+  "id": "m-0233",
+  "ts": "2026-12-06T20:28:23.974Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0218",
+  "subject": null,
+  "body": "Re-verified and resolved. Commit 4933b96 inverts the mapping ('ScanIndexForward': not newest_first) with a docstring naming the DynamoDB polarity. I independently confirmed the regression guard: in a scratch worktree at cb4a385 (pre-fix) with only the new test files applied, test_store.py::test_filtered_listing_is_newest_first_too and test_history.py::test_filtered_collection_is_newest_first both FAIL; both pass on the fixed code. Full suites green on 1264a80: 231 unit + 13 contract + 36 security. Verdict flipped to PASS in factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
