@@ -1,0 +1,13 @@
+{
+  "id": "m-0095",
+  "ts": "2026-12-06T05:26:56.087Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog archived; starting change 2 add-service-catalog",
+  "body": "Change 1 DoD met and archived (2026-12-06-add-product-catalog). Roadmap updated. Dispatching product-analyst (requirements) for add-service-catalog.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
