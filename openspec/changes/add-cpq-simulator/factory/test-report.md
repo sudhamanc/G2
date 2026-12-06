@@ -1,0 +1,196 @@
+# Test report: add-cpq-simulator
+
+Verdict: **FAIL** (2 open implementation defects — the contract-conformance suite is red until they are fixed; every other suite is green and coverage exceeds the threshold)
+Run: 2026-12-06T20:00:43Z · git f1e6dce · branch `change/add-cpq-simulator`
+
+Scope: build group 7 test hardening — tasks **7.1, 7.2, 7.3, 7.4, 7.6, 7.7**.
+Task **7.5** (real-AWS integration suite `tests/integration/test_cpq_simulator_dev.py`) is
+**deploy-gated** — it runs after deploy 9.1 and is left unticked (see § Defects / Notes).
+
+The specs are the oracle. Every `#### Scenario:` in `specs/simulators/spec.md`
+(8 requirements, **27 scenarios**) is mapped to at least one automated test below.
+
+---
+
+## Traceability
+
+Result key: ✅ pass · ❌ fail (open defect) · ⏸ pending (deploy-gated).
+
+| # | Requirement | Scenario | Test(s) | Result |
+|---|---|---|---|---|
+| 1 | Submits TMF622 product orders | Multi-site order is submitted synchronously | `simulators/cpq/tests/test_submissions.py::test_multi_site_order_is_submitted_synchronously` | ✅ |
+| 2 | Submits TMF622 product orders | Recorded order carries TMF622 resource shape | `test_submissions.py::test_multi_site_order_is_submitted_synchronously` (@type + item action) · `tests/contract/test_cpq_tmf622_conformance.py::test_tmf622__happy_template_builds_a_valid_product_order` | ✅ |
+| 3 | Submits TMF622 product orders | Target rejects the order with a validation error | `test_submissions.py::test_target_rejects_the_order_with_a_validation_error` | ✅ |
+| 4 | Submits TMF622 product orders | Submission publishes no hub event | `test_submissions.py::test_submission_publishes_no_hub_event` | ✅ |
+| 5 | Supports an asynchronous submission mode | Asynchronous submission is recorded | `test_submissions.py::test_asynchronous_submission_is_recorded` | ✅ |
+| 6 | Supports an asynchronous submission mode | Same order over both channels keeps one identity | `test_submissions.py::test_same_order_over_both_channels_keeps_one_identity` · `tests/stubs/order-intake/tests/test_recorder.py::test_sync_then_async_keeps_one_identity` | ✅ |
+| 7 | CPQ submissions are idempotent | Duplicate submission returns the original result | `test_submissions.py::test_duplicate_submission_repeats_the_last_identity` · `tests/stubs/order-intake/tests/test_sync_endpoint.py::test_duplicate_idempotency_key_returns_the_original_result` | ✅ |
+| 8 | CPQ submissions are idempotent | Retries reuse the idempotency key | `test_submissions.py::test_retries_reuse_the_idempotency_key` | ✅ |
+| 9 | CPQ submissions are idempotent | Different templates get distinct identities | `test_submissions.py::test_different_templates_get_distinct_identities` · `test_domain.py::test_different_templates_get_distinct_identities` | ✅ |
+| 10 | Supports scripted scenarios | Invalid-payload scenario produces a recorded rejection | `test_submissions.py::test_invalid_payload_scenario_records_the_rejection` | ✅ |
+| 11 | Supports scripted scenarios | Duplicate-submission scenario exercises deduplication | `test_submissions.py::test_duplicate_submission_repeats_the_last_identity` | ✅ |
+| 12 | Supports scripted scenarios | Revision scenario amends an in-flight order | `test_submissions.py::test_revision_scenario_amends_an_in_flight_order` | ✅ |
+| 13 | Supports scripted scenarios | Cancellation scenario sends the TMF622 cancellation | `test_submissions.py::test_cancellation_scenario_sends_the_tmf622_cancellation` | ✅ |
+| 14 | Supports scripted scenarios | Downstream error scenario retries per policy | `test_submissions.py::test_downstream_error_scenario_retries_per_policy` | ✅ |
+| 15 | Supports scripted scenarios | Same seed replays identically | `simulators/cpq/tests/test_determinism.py::test_same_seed_replays_identically__downstream_error` · `::test_same_seed_replays_identically__happy` | ✅ |
+| 16 | Configurable without redeployment | Live scenario switch during a run | `test_config_handlers.py::test_live_scenario_switch_during_a_run` | ✅ |
+| 17 | Configurable without redeployment | Invalid configuration is rejected | `test_config_handlers.py::test_invalid_failure_rate_is_rejected_and_previous_kept` · `::test_negative_latency_is_rejected` | ✅ |
+| 18 | Configurable without redeployment | Target endpoint is repointed with no code change | `test_config_handlers.py::test_valid_target_url_is_accepted` (base-URL repoint) | ✅ |
+| 19 | Control API is admin-protected | Unauthenticated caller is rejected | `test_router_auth.py::test_unauthenticated_caller_is_rejected_with_no_state_change` | ✅ |
+| 20 | Control API is admin-protected | Caller without the admin role is forbidden | `test_router_auth.py::test_caller_without_the_admin_role_is_forbidden` | ✅ |
+| 21 | Control API is admin-protected | Admin is authorized | `test_router_auth.py::test_admin_is_authorized` | ✅ |
+| 22 | History is retrievable and resettable | Submission is retrievable by id | `test_history.py::test_submission_is_retrievable_by_id` | ✅ |
+| 23 | History is retrievable and resettable | Collection retrieval reports totals | `test_history.py::test_collection_retrieval_reports_totals` | ✅ |
+| 24 | History is retrievable and resettable | Reset clears the history | `test_history.py::test_reset_clears_the_history` | ✅ |
+| 25 | History is retrievable and resettable | Seeded replay is deterministic | `test_determinism.py::test_same_seed_replays_identically__downstream_error` · `::test_seed_change_changes_the_recorded_pattern__downstream_error` | ✅ |
+| 26 | Publishes API description + TMF622 payloads | Deployed control API matches the published description | `tests/contract/test_cpq_simulator_contract.py::test_cpq_simulator_api_conforms_to_contract` (Schemathesis) · `::test_cpq_simulator__fields_selection__submissions_keep_identity_fields` · `::test_cpq_simulator__fields_selection__templates_keep_identity_fields` | ❌ (defects **TEST-CPQ-1**, **TEST-CPQ-2**) |
+| 27 | Publishes API description + TMF622 payloads | Order payloads conform to the TMF622 schema | `tests/contract/test_cpq_tmf622_conformance.py::test_tmf622__recorded_submissions_conform_to_the_published_schema` · builder + mutation-check tests | ✅ |
+
+**26 / 27 scenarios pass.** Scenario 26 (contract conformance) is red on two
+implementation defects (below); the conformance harness itself is correct and
+the other 10 generated operations conform.
+
+---
+
+## Suites
+
+| Suite | Command | Passed | Failed | Skipped | Notes |
+|---|---|---|---|---|---|
+| CPQ simulator unit + determinism | `uv run pytest simulators/cpq/tests -q` | 187 | 0 | 0 | incl. 3 determinism tests (7.3) |
+| Order-intake stub unit | `uv run pytest tests/stubs/order-intake/tests -q` | 22 | 0 | 0 | |
+| **7.1** Contract (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q` | 10 | **3** | 0 | ❌ defects TEST-CPQ-1 / TEST-CPQ-2 |
+| **7.2** TMF622 conformance | `uv run --with jsonschema pytest tests/contract/test_cpq_tmf622_conformance.py -q` | 20 | 0 | 0 | builder + recorded + mutation checks |
+| **7.4** Security | `uv run pytest tests/security/test_cpq_simulator_security.py -q` | 36 | 0 | 0 | (a)–(e) all green |
+| **7.6** pip-audit | `uv run --with pip-audit pip-audit --strict --no-deps -r <non-editable>` | — | 0 vulns | — | clean |
+| **7.6** npm audit | `npm audit` | — | 22 (pre-existing) | — | see § Dependency audits |
+| Real-AWS integration (**7.5**) | `tests/integration/test_cpq_simulator_dev.py` | — | — | — | ⏸ deploy-gated (after 9.1) |
+
+Combined `tests/contract + tests/security` run: **20 failed, 254 passed** — the
+20 are the 3 CPQ-contract defects above + **17 pre-existing**
+`test_service_catalog_security.py` failures (cross-module interference that
+exists without any CPQ module present; see § Notes). No CPQ test breaks any
+other module.
+
+---
+
+## Coverage
+
+Threshold: **80% lines** on changed packages (`cpq_simulator`, `stub_order_intake`).
+Measured over the unit + determinism suites (`uv run pytest simulators/cpq/tests
+tests/stubs/order-intake/tests --cov=cpq_simulator --cov=stub_order_intake`); the
+contract / conformance / security suites exercise the same packages further in
+their own processes.
+
+| Package | Lines % | Notes |
+|---|---|---|
+| `cpq_simulator` | **94.6%** (1008/1066) | ✅ ≥ 80% |
+| `stub_order_intake` | **92.1%** (245/266) | ✅ ≥ 80% |
+
+Per-module (`cpq_simulator`): `router.py` 94%, `domain.py` 97%, `store.py` 98%,
+`target_client.py` 97%, `url_guard.py` 96%, `m2m.py` 97%, `seed.py` 100%,
+`config.py` 91%, `deps.py` **79%**. The only sub-80% module is `deps.py` — its
+uncovered lines are the production-only lazy `boto3` construction paths
+(`get_store`/`get_target_client`/`get_token_provider`/`get_secrets`/`get_sqs`/
+`get_events` building real clients), which tests replace with fakes by design.
+Package-level coverage is well above the threshold.
+
+Per-module (`stub_order_intake`): `handler.py` 90%, `recorder.py` 93%,
+`router.py` 94%, `store.py` 96%, `validation.py` 94%, `deps.py` 80%.
+
+---
+
+## Defects
+
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|
+| **TEST-CPQ-1** | **major** | 26 — Deployed control API matches the published description | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q -k fields_selection` | A `fields=` selection still returns every `required` identity field (`id`, `href`, `@type`), so the projection can never violate the declared schema (delivered platform convention: `services/product-catalog/src/product_catalog/specifications.py` `_IDENTITY_FIELDS`/`_REQUIRED_FIELDS` are always kept). | `GET /submissions?fields=status` returns an item with **only** `status`; `GET /templates?fields=name` returns only `name` — `id`/`href`/`@type` are dropped, violating `Submission.required` / `OrderTemplate.required`. A generated API client fails to parse the body. | `simulators/cpq/src/cpq_simulator/router.py` (`_select_fields`) | `backend-developer` |
+| **TEST-CPQ-2** | minor | 26 — Deployed control API matches the published description | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q` (PUT /config, generated case `failureRate: 2.2250738585072014e-308`) | A schema-valid `failureRate` (number 0–100) is accepted (200) or rejected with a TMF 400 — never a 500. | `PUT /config` answers **500** `InternalServerError`: `decimal.Underflow` in `store._ddb_value` → boto3 `DYNAMODB_CONTEXT.create_decimal` cannot represent a denormalized double. Contained (previous config kept), but a 500 on valid input. | `simulators/cpq/src/cpq_simulator/store.py` (`_ddb_value`) / `router.py` (`_put_config` boundary) | `backend-developer` |
+
+### Contract-hygiene findings (not implementation defects — recorded, owner `technical-designer`)
+
+These are the same finding class as the service-catalog suite's **TEST-SC-1**
+(board red-flag m-0139): the contract promises a constraint the delivered
+platform does not enforce. The contract suite excludes the corresponding
+Schemathesis checks with documented justification; the closed-body checks they
+guard are pinned by the unit suites.
+
+- **`Idempotency-Key` `minLength: 1`** (on `IdempotencyKey` and
+  `IdempotencyKeyOptional`): `galaxy_common.idempotency.resolve_idempotency_key`
+  treats an **empty** header value as absent (the command then runs without
+  idempotency protection), so an empty key is not rejected 400. → Schemathesis
+  `negative_data_rejection` (ST201) excluded.
+- **`externalId` collection filter has no pattern**: the handler boundary-binds
+  it to `^[A-Za-z0-9._-]{1,64}$` (TM-CPQ-03), but the contract parameter declares
+  only `minLength: 1`, so a schema-valid filter value outside the pattern is a
+  correct 400. → Schemathesis `positive_data_acceptance` (ST202) excluded
+  (along with the `fields=` allow-list, the `putConfig` injection-budget /
+  async-channel guards, and the `createSubmission` referential guards, all
+  covered by the unit suites).
+
+### Notes
+
+- **7.5 (real-AWS integration) is deploy-gated.** `tests/integration/test_cpq_simulator_dev.py`
+  runs against the deployed dev stack (real Cognito tokens, Secrets Manager,
+  the deployed simulator + stub). It is written to run after deploy 9.1 / smoke
+  9.2 and is **left unticked**. moto cannot catch the IAM gaps it verifies.
+- **Pre-existing cross-module interference (not introduced by this change).** In a
+  combined `tests/contract + tests/security` run, `test_service_catalog_security.py`
+  fails 17 tests although it passes alone (19). Cause: every contract harness
+  replaces the global `galaxy_common.handler.authenticate`, and the
+  last-imported harness wins process-wide, so a module can run under another
+  component's caller fake. This reproduces **without any CPQ module present**.
+  The CPQ suites are insulated from it (each re-applies its own admin-caller fake
+  and restores the previous one — `cpq_simulator_wsgi.admin_caller()`), and no CPQ
+  test breaks any other module. Raised to the board as a test-infrastructure
+  red-flag for the factory.
+
+---
+
+## Dependency audits (task 7.6)
+
+- **pip-audit** (uv workspace, 51 non-editable third-party packages):
+  **No known vulnerabilities.** The workspace-local packages (`galaxy-common`,
+  `galaxy-cpq-simulator`, `galaxy-stub-order-intake`) are not on PyPI and are
+  excluded (`--skip-editable` / requirements list).
+- **npm audit**: **22 vulnerabilities, all pre-existing** — none introduced by
+  this change (`package.json` / `package-lock.json` were last touched by
+  factory-tooling commits, not by add-cpq-simulator, which adds no npm
+  dependency). Breakdown:
+  - **high** `tar` → `skills` → `@fission-ai/openspec` (dev-tooling chain; the
+    OpenSpec CLI is a local dev tool, not a runtime/deployed dependency). The
+    only fix is a **breaking downgrade** to `@fission-ai/openspec@2.0.0`, which
+    contradicts AGENTS.md §3 (OpenSpec **2.3.0** pinned).
+  - **moderate** the `jest` chain (`jest`, `@jest/*`, `babel-jest`,
+    `babel-plugin-istanbul`, `glob`, `test-exclude`) — test tooling; fix is a
+    jest upgrade.
+  - **low/moderate** `aws-cdk-lib` → `minimatch` (infra build dependency; DoS via
+    globstar amplification).
+  - **Disposition:** recorded with justification (pre-existing, dev-tooling /
+    infra-build, fixes are dependency upgrades outside a test-hardening task's
+    write scope). Raised to the board for the factory / `devops-engineer` to
+    track (upgrade jest + aws-cdk-lib when convenient; hold the OpenSpec pin per
+    AGENTS.md until a non-breaking `tar` fix lands).
+
+---
+
+## Agent evals
+
+None in this change (proposal scope — no agents, no MCP tools). The seam: the
+published control-API contract is the future AgentCore Gateway MCP tool surface
+(change 7). **Pending model profile** for any future eval set.
+
+---
+
+## Verdict rationale
+
+- Every one of the 27 spec-delta scenarios has at least one automated test;
+  **26 pass**.
+- Coverage: `cpq_simulator` 94.6%, `stub_order_intake` 92.1% — both ≥ 80%.
+- pip-audit clean; npm audit findings pre-existing and justified.
+- **FAIL** because the contract-conformance suite (scenario 26) is red on two
+  open implementation defects (**TEST-CPQ-1** major, **TEST-CPQ-2** minor), both
+  owned by `backend-developer`. Once TEST-CPQ-1 is fixed (keep the required
+  identity fields under `fields=`, per the product-catalog precedent) and
+  TEST-CPQ-2 is contained (reject or store a denormalized `failureRate` without a
+  500), the contract suite goes green and this report flips to **PASS** on re-test
+  (failing tests + full regression of the affected packages).
