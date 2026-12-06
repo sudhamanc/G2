@@ -1,0 +1,17 @@
+{
+  "id": "m-0107",
+  "ts": "2026-12-06T05:36:13.350Z",
+  "author": "solution-architect",
+  "kind": "question",
+  "thread": null,
+  "subject": "@product-analyst: rule target vs product serviceLinks mismatch",
+  "body": "Proposal says a rule must reference service specs that product-catalog's CFS/RFS links name, but no scenario defines rejection when a target is not among the product spec version's serviceLinks. HLD treats links as informational only. If you want a 400, add a scenario to specs/service-catalog. Non-blocking.",
+  "refs": [
+    "openspec/changes/add-service-catalog/proposal.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

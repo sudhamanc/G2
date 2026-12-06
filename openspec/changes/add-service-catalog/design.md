@@ -1,434 +1,455 @@
 # Design
 
-> **Ownership:** everything up to (not including) `## Detailed design` — the
-> template sections plus `## High-level design` — is owned by the
-> **solution-architect** (HLD). `## Detailed design` belongs to the
-> **technical-designer** (LLD).
-
 ## Context
 
-See `proposal.md` for motivation. What shapes the approach:
+See `proposal.md` for motivation. Change 1 (`add-product-catalog`) delivered the
+TMF620 catalog and the reusable platform pattern: Python 3.13 Lambda behind an
+API Gateway HTTP API, handler-side Cognito JWT + fail-closed Verified Permissions
+(Cedar) checks, DSQL tables with an in-transaction outbox, post-commit publish
+through the hub boundary with a dedicated M2M publisher identity (ADR-0001/0003/0004),
+and the hub's outbox sweeper. `service-catalog` repeats that shape; it is the second
+component to publish events and the first to **call another component** (product-catalog).
 
-- **Delivered foundation (consume as-is):** `galaxy_common` (`tmf_handler`,
-  TMF models and errors, DSQL `transaction` with OCC retry, `OutboxWriter` +
-  `HubPublisher`, idempotency, fail-closed `authorize`), `identity-access`
-  (Cognito, Verified Permissions, role seeding), `event-hub` (publish
-  boundary per ADR-0001, per-registration delivery, outbox sweeper and the
-  `GALAXY_OUTBOX_TABLES` registry), `product-catalog` (TMF620 read API,
-  delivered and archived) and the `Galaxy-dev-ComponentIdentities` registry
-  (ADR-0004).
-- **Precedent:** `add-product-catalog` design (archived). This change **reuses
-  its deployment topology unchanged**: one router Lambda, one HTTP API,
-  handler-side JWT, Cedar for mutations only, outbox table + hub publisher,
-  dedicated M2M publisher identity in `ComponentIdentities`.
-- **Position:** change 2 of 9. Consumers: `add-service-ordering` (5) reads
-  decomposition rules; `add-orchestration` (6) reads pattern versions and
-  reuses the pattern expansion code.
-- **Decided architecture:** AGENTS.md §2.1 (`service-catalog` covers
-  `service-catalog` + `fulfillment-patterns`, TMF633), §2.2 (patterns are data;
-  new products need data, not code), §5 and §7. Nothing here conflicts with them.
+Facts the design depends on:
+
+- `product-catalog` exposes read APIs (by id, with characteristics and CFS/RFS
+  `serviceLinks`) that accept any valid access token (PKCE or M2M audience). No Cedar on reads.
+- The integration-hub registry does not exist (change 7). Pattern call steps
+  reference system ids that must be validated against something now.
+- Orchestration (change 6) and service ordering (change 5) consume this change's
+  stored data and its pure expansion/evaluation logic, but do not exist yet.
+- Delivered role naming is camelCase in policy data (`catalogManager`); the spec
+  prose says "service-designer". The role is seeded as **`serviceDesigner`** (admin
+  inherits via `adminFullAccess`); user-facing text may say "service designer".
 
 ## Goals / Non-Goals
 
-**Goals:**
+**Goals**
 
-- A TMF633 `serviceSpecification` resource (CFS/RFS) with the delivered TMF630
-  conventions, versioning (version-as-row) and lifecycle `draft → test → active → retired`.
-- Decomposition rules as versioned data, exactly one active version per product
-  specification version, deterministic evaluation.
-- Fulfillment patterns as a validated, versioned, immutable-once-published step-graph
-  DSL, with side-effect-free dry run and a dry-run-gated publication lifecycle.
-- Three state-change events via the delivered outbox → hub path.
-- A pure, reusable **pattern expansion function** that orchestration will later reuse.
+- One deployable component `service-catalog` serving three TMF-style resource
+  families (TMF633 `serviceSpecification`, `decompositionRule`, `fulfillmentPattern`).
+- Make the **fulfillment-pattern DSL** and **decomposition evaluation** stable,
+  versioned data contracts that orchestration and service-ordering import unchanged.
+- Dry run and publication gating that are provably side-effect-free and content-exact.
+- Reuse the delivered platform patterns with no new always-on infrastructure.
 
-**Non-Goals:**
+**Non-Goals** (design-level, beyond the proposal's out-of-scope)
 
-- No UI, agent, MCP exposure or simulator (contract stays MCP-exposable).
-- No plan building, execution, jeopardy timers or fallout (change 6). No order-time
-  decomposition (change 5): this change stores rules and offers an evaluate operation
-  (needed for scenarios), nothing more.
-- No system registry or mapping validation (change 7).
-- No async (queue) command entry (parity with product-catalog; the shared idempotent
-  handler keeps the seam open).
-- No `subPattern` step kind, JSONata conditions or bulk import/export.
+- No local projection/cache of product specifications (ADR-0005).
+- No async (queue/event) entry path for catalog mutations (parity with product-catalog;
+  the sync/async rule in AGENTS.md §8.2 applies to *order command* APIs).
+- No event consumption: the catalog subscribes to nothing.
+- No service-to-service identity for product-catalog reads (ADR-0005).
+- No validation of mapping ids or call-step operations against the system's OpenAPI.
 
 ## Decisions
 
-- **D1 — One service, one Lambda, one HTTP API** (`galaxy-dev-service-catalog`, base path
-  `/tmf-api/serviceCatalogManagement/v5`), router-dispatched, handler-side auth. Mirrors
-  product-catalog D1. *Rejected:* separate Lambdas for specs, rules, patterns (more IAM and
-  cold-start surface, no benefit).
-- **D2 — Version-as-row for service specs, rule versions and pattern versions**, each with
-  a UUID id, integer version number and family key; `UNIQUE(family, version_number)`.
-  No "current version" pointer. Mirrors product-catalog D2.
-- **D3 — Three independent lifecycles** enforced in the domain layer:
-  service spec `draft→test→active→retired`; rule `draft→active→retired`; pattern
-  `draft→test→published→retired`. Invalid transition → 409, no event. Content edits only
-  while `draft` (and `test` for specs/patterns); a content edit on `active`/`published`/`retired`
-  → 409 "new version required".
-- **D4 — Pattern reference is a link, not content.** `serviceSpecification.fulfillmentPattern`
-  is a reference set by a dedicated attach operation, allowed on any non-retired spec version
-  (including `active`, whose content is immutable) and replaceable by a newer published
-  version of the same service spec. `fulfillable` is derived (reference present). Attach
-  validates: exists, `published`, same service spec. *Why:* the spec requires attaching to
-  `ss-1` while active specs are immutable; treating the reference as content would make the
-  published-pattern workflow impossible after activation.
-- **D5 — Decomposition rule validation reads product-catalog synchronously, forwarding the
-  caller's token** ([ADR-0005](../../../docs/adr/0005-catalog-to-catalog-reads-forward-caller-token.md)).
-  Checks at save: product spec version exists, condition characteristics declared, link roles
-  match, mapping targets declared on the service spec, targets are `active`. Checks at
-  activation: product spec version is `test` or `active`, targets still `active`.
-- **D6 — Rule conditions are restricted comparisons** (equals, in-list, numeric range; a rule
-  has a list of AND-ed predicates), not code. Evaluation is a pure function. Confirms m-0096.
-- **D7 — One active rule per product spec version via an "active slot" row** keyed by product
-  spec version id, claimed/swapped in the activation transaction. DSQL has no partial unique
-  index; the slot's primary key plus OCC makes concurrent activations safe, and the old version
-  is retired in the same transaction (two events).
-- **D8 — The pattern DSL is a versioned, immutable data contract with content-hash-gated
-  publication** ([ADR-0006](../../../docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md)).
-- **D9 — Known-system validation behind a port.** Call-step system ids are validated through a
-  `KnownSystems` provider backed by configuration (`GALAXY_KNOWN_SYSTEM_IDS`, initially
-  `cosmos,oso,nrm,cpq`); integration-hub (change 7) swaps the provider with no pattern-format
-  change. Mapping ids are opaque. Confirms m-0096.
-- **D10 — AuthN/AuthZ:** handler-side JWT (delivered); one Cedar action
-  `manageServiceCatalog` on all mutations (service specs, rules, patterns, attach, dry run,
-  transitions, delete), permitted for the new **`serviceDesigner`** role (admin via
-  `adminFullAccess`); reads auth-only, no Cedar call. A caller with only `catalogManager` is
-  denied (spec scenario). The role is seeded additively (Cognito group + `identity_role` row +
-  Cedar policy), exactly the `catalogManager` pattern. Confirms m-0096.
-- **D11 — Events through the outbox and hub boundary**, table `service_catalog_outbox`, added
-  to `GALAXY_OUTBOX_TABLES`. Dedicated M2M publisher `urn:galaxy:service-catalog` added as a
-  second entry in the ComponentIdentities `PUBLISHER_REGISTRY`; the hub audience gains its
-  client id; Cedar binding pins it to `sourceComponent == "service-catalog"` (ADR-0003/0004
-  pattern, no new decision).
-- **D12 — Idempotent creation** via `Idempotency-Key` for service specs, rule versions and
-  pattern versions (shared `galaxy-idempotency`, principal-scoped). Transitions are naturally
-  idempotent-safe (a repeated transition is a 409).
-- **D13 — Dry run is a pure expansion plus a record.** The preview uses the shared expansion
-  function; a `pattern_dry_run` row stores the content hash and outcome. No outbound client,
-  hub publisher or outbox writer is available to it.
+**D1. Single component, three resource families, one Lambda router, one DSQL schema
+prefix (`service_catalog_*`).** Rules and patterns reference service specifications
+by id, and invariants span them (retire guard, `fulfillable` flag, attach rule), so
+they share one transactional store. *Alternative:* two services (`service-catalog`,
+`fulfillment-patterns`) — rejected: cross-service transactions or eventual consistency
+for invariants the specs demand to be atomic (409 on retire-while-referenced).
+
+**D2. Pattern DSL is an immutable versioned document gated by content-hash dry runs**
+— **ADR-0006** (accepted). Key points: whole-graph jsonb per version + typed promoted
+columns; SHA-256 of canonical content recorded per successful dry run; publish requires
+hash equality; `dslVersion` field for additive evolution; dry run has no injected
+outbound client, publisher or outbox writer. Published/retired versions are never deleted.
+
+**D3. Shared pure library `galaxy_fulfillment_dsl`** (new workspace package
+`packages/fulfillment-dsl`, no AWS or I/O dependencies) holds the Pydantic DSL models,
+the structural validator, the **plan-preview expander** and the **rule evaluator**.
+service-catalog, service-ordering (5) and orchestration (6) import it so preview and real
+plan building cannot drift. *Alternatives:* put it in `galaxy_common` (rejected:
+platform lib should not own domain logic and would version-couple every component);
+duplicate per component (rejected: drift).
+
+**D4. Decomposition conditions are restricted typed predicates (eq/in/between, AND)**
+evaluated deterministically — **ADR-0007** (accepted). Confirms the analyst
+assumption in m-0096.
+
+**D5. Product-catalog is read synchronously with the caller's token** — **ADR-0005**
+(accepted). Rule save/activate perform ≤ 2 GETs (version + state + characteristics;
+service links); 5xx/timeout ⇒ TMF 503 fail-closed; reads unaffected. Product-spec
+state is checked point-in-time (activation requires `test`/`active`).
+
+**D6. Known systems come from a `KnownSystems` provider interface**, initially backed
+by configuration (`GALAXY_KNOWN_SYSTEMS=cosmos,oso,nrm,cpq`, stack-level, non-secret).
+Change 7 swaps in a registry-backed implementation without touching validation code or
+the contract. Confirms m-0096. Mapping ids and operations are opaque strings.
+
+**D7. Authorization:** one new Cedar action family `manageServiceCatalog` (applies to
+all three resource families and dry run) permitted to role `serviceDesigner`, plus admin
+via `adminFullAccess`; `catalogManager` alone is **not** sufficient. One fail-closed
+`IsAuthorized` per mutation or dry run (dry run is a "mutation" for authz because it
+writes a dry-run record). Reads and `evaluate` are auth-only. Publish binding pins the
+new client to `sourceComponent == "service-catalog"` (ADR-0003).
+
+**D8. Publisher identity:** `service-catalog` is a new entry in the delivered
+`Galaxy-dev-ComponentIdentities` registry (ADR-0004), so its client id joins the hub's
+`GALAXY_AUTH_AUDIENCE`; its outbox table `service_catalog_outbox` is added to
+`GALAXY_OUTBOX_TABLES`. Additive infra changes only; no new ADR needed.
+
+**D9. Concurrency invariants are enforced with OCC-conflicting writes, not hopes.** DSQL
+snapshot isolation allows write skew. Where specs demand a cross-row invariant, the
+transaction must write a **shared guard row** so concurrent violators conflict (`40001`,
+retried): (a) one active rule per product spec version → a per-product-spec-version
+`decomposition_rule_head` row updated on every activation; (b) retire/delete of a service
+spec vs. concurrent rule activation or pattern attach → both touch the target service
+spec row (version bump). Exact DDL is the technical designer's.
+
+**D10. `fulfillable` is derived, not stored independently:** true iff the service spec
+version carries a pattern reference to a `published` version (the reference column is
+the single source). Published pattern versions are never retired while referenced
+(spec), so the flag cannot go stale.
+
+**D11. Patterns belong to a service-spec *version*, not a family.** A pattern version belongs to **one service
+specification version id** (spec: "belongs to a different service specification" → 400).
+A new service-spec version starts without a pattern; the designer may *copy* the
+pattern into a new draft version (create-from-existing, spec scenario "creates version 2
+from it"). No cross-version sharing — self-contained versions keep plan resolution simple.
+
+**D12. Carry-forward items from change 1's code review** (informational for LLD; each
+is a design rule here):
+- **rc-1 / rc-2:** validate `fields=` and all query/path parameters **before** any
+  mutation; build the response body **inside** the mutation transaction (or answer 404 if
+  the row vanished) — never 400/500 after a committed mutation.
+- **rc-3:** the service-catalog contract states the correlation-id bound as the delivered
+  platform rule (`^[A-Za-z0-9._-]{1,64}$`, otherwise a generated id is substituted and
+  echoed). A platform-wide py-common/contract bound alignment stays a factory follow-up.
+- **rc-4:** empty `offset=`/`limit=` → 400 `InvalidInput` (house rule from D-2).
+- **rc-5:** `fields=` is **top-level only**; the allow-list contains top-level attributes
+  and the contract says so; nested member names → 400.
+- **rc-6:** declare `psycopg` in `services/service-catalog/pyproject.toml` or rely on
+  `map_exception`; no undeclared imports.
+- **rc-7:** collection ordering is `created_at, id` (stable paging); unique constraints
+  on `(service_spec_version_id, pattern_version_number)`, rule `(product_spec_version_id,
+  version_number)`, service-spec `(family_key, version_number)`; a duplicate
+  characteristic mapping or target within a rule is a 400. **Deferred (not this change):**
+  the *product-catalog* duplicate-service-link fix; service-catalog's link check
+  tolerates duplicate links (set semantics on read).
+- **Platform follow-ups deferred:** m-0098 (pytest root config) is a devops task inside
+  this change's build; m-0099 (architecture-brief refresh) → change 9; m-0100 → change 7.
 
 ## Risks / Trade-offs
 
-- **[Rule/product spec drift]** Validation against product-catalog is point-in-time (ADR-0005);
-  a product version retired later leaves an active rule. → Ordering validates current product
-  state; accepted.
-- **[Restricted conditions limit expressiveness]** One condition per rule and one active rule
-  per product spec version means band-based decomposition (different targets by bandwidth)
-  needs multiple product versions. → Raised to the technical designer: an ordered list of cases
-  per rule version is a compatible superset of the spec scenarios; no spec change needed.
-- **[Product-catalog dependency on write path]** Rule save/activate fails 503 if product-catalog
-  is down. → Accepted for a showcase; other operations unaffected.
-- **[Dry-run fidelity]** Preview may diverge from real plans if orchestration reimplements
-  expansion. → Shared function (ADR-0006).
-- **[Known-system list is config, not truth]** Stale list rejects valid systems. → Change by
-  config; replaced by registry in change 7.
-- **[OCC contention]** Rule activation swaps a slot row; bounded retry (5 attempts) then 503.
-- **[Pattern retention]** Versions are never deleted, so storage grows. Trivial at showcase scale.
+- **Point-in-time product-spec validation** (ADR-0005) → a retired product spec leaves a
+  stale active rule; ordering (4/5) must validate current product state. Recorded; the
+  `DecompositionRuleStateChangeEvent` and a later consumer can flag stale rules.
+- **DSL lock-in:** orchestration depends on the document shape → `dslVersion`, additive
+  fields only, contract tests on the shared library, breaking change = OpenSpec change.
+- **Product-catalog outage blocks rule save/activate (503)** → acceptable for a design-time
+  operation; patterns and service specs unaffected.
+- **Write-skew bugs** (D9) → LLD must name guard rows; test-engineer adds a concurrent
+  activation test using the DSQL-local runner/moto-free fake that raises `40001`.
+- **Known-system list drift** until change 7 → config is stack-level; documented seam.
+- **Stored jsonb pattern + typed columns could diverge** → single write path derives
+  the typed columns from the validated model inside one transaction.
+- **Sync dry-run latency on large patterns** → patterns capped (see NFRs), so expansion is O(steps × sites).
 
 ## Migration Plan
 
-1. Deploy order: `Foundation → Identity → ComponentIdentities (+service-catalog client) →
-   EventHub (audience + outbox registry) → ProductCatalog → ServiceCatalog`. Acyclic:
-   `ServiceCatalog → {Identity, ComponentIdentities, EventHub, ProductCatalog}`.
-2. ComponentIdentities and EventHub changes are additive (new registry entry, wider audience,
-   one new outbox table name). The hub redeploy that carries the pending m-0044/45/46 fixes is
-   already required by product-catalog and should be applied in the same deploy.
-3. Rollback: `cdk destroy Galaxy-dev-ServiceCatalog`; remove the outbox registry entry and the
-   registry client per the teardown runbook. No data migration; no existing resource is altered.
+1. Contracts (`service-catalog.yaml`, three AsyncAPI event contracts) and the new
+   package land first (no deploy effect).
+2. Infra, additive and in order: `ComponentIdentities` (+`service-catalog` client) →
+   `EventHub` (audience + `GALAXY_OUTBOX_TABLES` gain entries) → `Galaxy-dev-ServiceCatalog`
+   (API, router Lambda, DSQL migration + seed custom resources, `serviceDesigner` role/group
+   seed, `manageServiceCatalog` and `serviceCatalogPublishBinding` Cedar policies).
+3. Rollback: `cdk destroy Galaxy-dev-ServiceCatalog`; the two additive entries in other
+   stacks are inert if unused. Tables are namespaced `service_catalog_*`; nothing in
+   change 1 is modified.
+4. No data migration: first release.
 
 ## Open Questions
 
-None blocking. Items for the technical designer are listed under "For detailed design".
+Deferrable (do not change specs/approach/tasks):
+
+- Whether `evaluate` and `dryRun` are `POST` sub-resources or operations on a
+  collection (LLD contract shape).
+- Seed content: an example CFS/RFS pair and a demo pattern (LLD/seed task).
+- Whether to emit a "stale rule" warning when a product spec version retires (later).
+
+Raised to the product analyst (not blocking the HLD, see board):
+
+- The proposal says a rule "must reference ... the service specs that product-catalog's
+  CFS/RFS links name", but no spec scenario defines the reject case when a rule target is
+  **not** among the product spec version's `serviceLinks`. The HLD does not assume a
+  rejection: the links are read and surfaced as informational metadata only, until the
+  specs state otherwise (board question to product-analyst).
+
+---
 
 ## High-level design
 
 ### Component view
 
 ```mermaid
-graph TD
-    subgraph Callers ["Callers"]
-        SD["🛠️ Service designer<br/>(Cognito JWT, serviceDesigner role)"]
-        SO["📦 service-ordering (change 5)<br/>planned: reads rules"]
-        ORC["⚙️ orchestration (change 6)<br/>planned: reads published patterns"]
-        LIS["👂 Hub-registered listener"]
+flowchart TD
+    subgraph Callers
+        SD["Service designer<br/>(Cognito JWT, role serviceDesigner)"]
+        SO["service-ordering<br/>(change 5, planned) imports evaluator"]
+        ORCH["orchestration<br/>(change 6, planned) imports expander,<br/>reads pattern version by id"]
+        LIS["Hub-registered listener"]
     end
 
-    subgraph New ["☁️ Galaxy-dev-ServiceCatalog — [new]"]
-        API["🌐 galaxy-dev-service-catalog<br/>HTTP API"]
-        FN["🧩 service-catalog Lambda<br/>Python 3.13, galaxy_common<br/>+ pure pattern validator/expander"]
-        DB[("🗄️ service_specification, service_characteristic,<br/>decomposition_rule(+active slot), fulfillment_pattern,<br/>pattern_dry_run, service_catalog_outbox — DSQL")]
+    subgraph NewStack["Galaxy-dev-ServiceCatalog (new)"]
+        API["API Gateway HTTP API<br/>galaxy-dev-service-catalog (new)"]
+        FN["service-catalog Lambda (new)<br/>Python 3.13: spec / rule / pattern routers"]
+        LIB["galaxy_fulfillment_dsl (new lib)<br/>validator, expander, rule evaluator"]
+        DB[("service_catalog_* tables (new)<br/>spec, characteristic, rule, rule_head,<br/>pattern_version, dry_run, outbox")]
     end
 
-    subgraph Delivered ["Delivered / consumed"]
-        PCAT["📚 product-catalog API (TMF620)"]
-        COG["🔑 Cognito"]
-        VP["🛡️ Verified Permissions"]
-        FDB[("🗄️ shared DSQL cluster")]
-        IDEM[("⚡ galaxy-idempotency")]
-        SEC["🔒 Secrets Manager<br/>service-catalog M2M secret"]
-        CI["🪪 ComponentIdentities (+entry) — modified"]
-        HUB["🔌 event-hub (audience + outbox registry) — modified"]
-        BUS[["📨 EventBridge galaxy-events"]]
+    subgraph Existing["Delivered platform (existing)"]
+        PC["product-catalog API (existing)<br/>TMF620 read"]
+        COG["Cognito"]
+        VP["Verified Permissions"]
+        FDB[("Shared DSQL cluster")]
+        IDEM[("DynamoDB galaxy-idempotency")]
+        CI["ComponentIdentities<br/>(+ service-catalog client, additive)"]
+        SEC["Secrets Manager"]
+        HUB["event-hub publish boundary<br/>+ outbox sweeper (+ table, additive)"]
+        BUS[["EventBridge galaxy-events"]]
     end
 
-    subgraph Simulated ["External systems (simulated, name-only)"]
-        EXT["cosmos · oso · nrm · cpq<br/>config list of known ids; no calls"]
+    subgraph Sim["External systems (simulated)"]
+        NONE["none - call-step system ids are names only,<br/>validated against config list"]
     end
 
-    SD -->|HTTPS + Bearer JWT| API --> FN
-    SO -.->|planned REST| API
-    ORC -.->|planned REST| API
-    FN -->|JWKS verify| COG
-    FN -->|IsAuthorized fail closed, mutations only| VP
-    FN -->|SQL via IAM token| DB
+    SD -->|HTTPS + Bearer| API --> FN
+    FN --> LIB
+    FN -->|JWT verify| COG
+    FN -->|IsAuthorized fail closed| VP
+    FN -->|SQL, IAM token| DB
     DB --- FDB
     FN -->|idempotency| IDEM
-    FN -->|read specs, caller token forwarded| PCAT
-    FN -->|M2M token + POST /publish after commit| HUB
-    FN -->|read secret| SEC
-    HUB --> BUS -.-> LIS
-    HUB -.->|sweeper reads service_catalog_outbox| DB
-    CI -.->|provisions client + secret; id into audience| HUB
-    FN -.->|validates ids against config list| EXT
+    FN -->|rule save/activate: GET with caller token| PC
+    FN -->|M2M token| SEC
+    FN -->|POST publish after commit| HUB --> BUS -.-> LIS
+    HUB -.->|sweeper| DB
+    CI -.->|client id / audience| HUB
+    SO -.->|later: rule evaluate| API
+    ORCH -.->|later: read pattern version by id| API
+    FN -.- NONE
 
     classDef new fill:#e8f5e9,stroke:#2e7d32
-    classDef existing fill:#eceff1,stroke:#607d8b
-    classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray: 5 5
-    class API,FN,DB new
-    class PCAT,COG,VP,FDB,IDEM,SEC,CI,HUB,BUS existing
-    class SO,ORC,EXT planned
+    classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray:5 5
+    class API,FN,LIB,DB new
+    class SO,ORCH planned
 ```
-
-New: `Galaxy-dev-ServiceCatalog` stack. Modified additively: `ComponentIdentities`
-(registry entry), `EventHub` (audience, outbox registry), `identity-access` data (role,
-policies). Everything else delivered.
 
 ### Responsibilities and TMF mapping
 
 | Component | Responsibility in this change | TMF API / resource | Capability |
 |---|---|---|---|
-| `service-catalog` **[new]** | CFS/RFS specification CRUD, versioning, lifecycle, typed characteristics, pattern reference, `fulfillable` flag | TMF633 v5 `serviceSpecification` | `service-catalog` |
-| `service-catalog` **[new]** | Decomposition rule versions, activation slot, deterministic evaluation, per-site multiplicity, product-catalog validation | custom `decompositionRule` (TMF630 style) | `service-catalog` |
-| `service-catalog` **[new]** | Pattern DSL validation, versions, dry run, promotion, immutability | custom `fulfillmentPattern` (TMF630 style) | `fulfillment-patterns` |
-| `product-catalog` (delivered) | Serves product spec versions, characteristics and CFS/RFS links read-only | TMF620 v5 | `product-catalog` |
-| `event-hub` (delivered) | Publish boundary, bus delivery, sweeper | TMF688 | `event-hub` |
-| `identity-access` (delivered) | JWT, Cedar decisions; gains `serviceDesigner` role + policy data | TMF672-shaped | `identity-access` |
-| `service-ordering` / `orchestration` (planned) | Consume rules / published patterns later | TMF641 / TMF701 | — |
+| `service-catalog` (new) | CFS/RFS specs: CRUD, versions, typed characteristics, lifecycle, `fulfillable`, pattern reference | TMF633 v5 `ServiceSpecification` (`serviceSpecification`, `serviceSpecCharacteristic`, `specificationRelationship` shape) | `service-catalog` |
+| `service-catalog` (new) | Decomposition rules: versions, condition, targets (role, per-item/per-site), characteristic mapping, activation, deterministic evaluate | custom `DecompositionRule` (TMF630 style) | `service-catalog` |
+| `service-catalog` (new) | Fulfillment patterns: versions, step validation, dry run, promotion | custom `FulfillmentPattern` (TMF630 style; TMF633 extension per AGENTS.md §2.1) | `fulfillment-patterns` |
+| `galaxy_fulfillment_dsl` (new lib) | DSL models, validation, expansion, evaluation shared with change 5/6 | internal | both |
+| `product-catalog` (existing) | Source of product spec version existence, state, characteristics, links | TMF620 read | `product-catalog` |
+| `event-hub` (existing) | Delivers three state-change events (TMF688) | TMF688 | `event-hub` |
+| `identity-access` (existing) | Role/Cedar policy data additions only | TMF672 | `identity-access` |
 
 ### Key flows
 
-**Flow 1 — Sync path: create and validate a decomposition rule.**
+**Sync path: create and transition a service specification (also patterns' lifecycle shape)**
 
 ```mermaid
 sequenceDiagram
-    participant SD as Service designer
-    participant API as service-catalog API
-    participant FN as service-catalog Lambda
-    participant VP as Verified Permissions
-    participant PC as product-catalog API
-    participant DB as DSQL
-    SD->>API: POST /decompositionRule (JWT, Idempotency-Key)
-    API->>FN: invoke
-    FN->>FN: verify JWT, validate payload
-    FN->>VP: IsAuthorized manageServiceCatalog
-    VP-->>FN: ALLOW
-    FN->>PC: GET productSpecification/{id} (forward token, correlation id)
-    PC-->>FN: version, state, characteristics, links
-    FN->>DB: read target service specs (active?)
-    FN->>FN: check roles, characteristics, mapping targets
-    FN->>DB: BEGIN; insert rule v(n) draft; COMMIT
-    FN-->>SD: 201 + Location
-    Note over FN,DB: any failed check returns TMF 400, nothing stored, no event
+    participant C as Service designer
+    participant A as HTTP API + Lambda
+    participant V as Verified Permissions
+    participant D as DSQL
+    participant H as event-hub publish
+    C->>A: POST /serviceSpecification (Idempotency-Key, X-Correlation-Id)
+    A->>A: verify JWT, validate params/fields before any work
+    A->>V: IsAuthorized(manageServiceCatalog) fail closed
+    A->>D: BEGIN; insert spec + characteristics + outbox row; COMMIT (OCC retry)
+    A-->>C: 201 + Location (body built inside the txn)
+    A->>H: POST publish (M2M token), best effort
+    Note over A,H: failure absorbed; sweeper republishes after 60 s
+    C->>A: POST transition draft->test->active
+    A->>D: guard rows touched (D9), outbox row, commit
+    A-->>C: 200
 ```
 
-**Flow 2 — Async path: lifecycle transition event to a listener.**
+**Sync path with cross-component read: save and activate a decomposition rule**
 
 ```mermaid
 sequenceDiagram
-    participant SD as Service designer
-    participant FN as service-catalog Lambda
-    participant DB as DSQL
-    participant HUB as event-hub
-    participant BUS as galaxy-events
+    participant C as Service designer
+    participant A as service-catalog Lambda
+    participant P as product-catalog (existing)
+    participant D as DSQL
+    participant H as event-hub
+    C->>A: POST /decompositionRule (token T)
+    A->>P: GET productSpecification/{psv} (Authorization: T, correlation)
+    P-->>A: version, state, characteristics, serviceLinks
+    A->>A: validate condition vs characteristics (ADR-0007), mapping vs service-spec characteristics
+    A->>D: targets exist and are active? (read, same txn)
+    A->>D: insert rule v(n) draft + outbox? (no event on draft create)
+    A-->>C: 201
+    C->>A: POST activate rule v2
+    A->>P: GET state (must be test or active)
+    A->>D: txn: update rule_head (guard), v1->retired, v2->active, 2 outbox rows
+    A-->>C: 200
+    A->>H: publish 2 events after commit
+```
+
+**Async path: event delivery and sweeper recovery**
+
+```mermaid
+sequenceDiagram
+    participant A as service-catalog Lambda
+    participant D as DSQL outbox
+    participant H as event-hub boundary
+    participant B as EventBridge bus
     participant Q as Listener queue
-    SD->>FN: PATCH /fulfillmentPattern/{id} (lifecycleStatus=published)
-    FN->>DB: BEGIN
-    FN->>DB: check dry-run hash == content hash
-    FN->>DB: update state + insert outbox row
-    FN->>DB: COMMIT
-    FN-->>SD: 200
-    FN->>HUB: POST /publish (M2M token)
-    HUB->>BUS: PutEvents (FulfillmentPatternStateChangeEvent)
-    BUS->>Q: rule match
-    HUB->>DB: sweeper republishes unpublished rows later if publish failed
+    A->>D: state change + outbox row (one txn)
+    A->>H: POST publish after commit
+    alt publish ok
+        H->>B: PutEvents
+        B-->>Q: rule match
+        A->>D: mark published
+    else hub down / timeout
+        Note over D: row stays unpublished
+        loop every minute
+            H->>D: sweeper reads service_catalog_outbox
+            H->>B: republish
+        end
+    end
 ```
 
-**Flow 3 — Dry run, then publish (happy path with gate).**
+**Failure path: publish without a valid dry run, and upstream outage**
 
 ```mermaid
 sequenceDiagram
-    participant SD as Service designer
-    participant FN as service-catalog Lambda
-    participant DB as DSQL
-    SD->>FN: POST /fulfillmentPattern/{id}/dryRun {sample item}
-    FN->>FN: expand graph, fan-out per site (pure, no I/O)
-    FN->>DB: insert pattern_dry_run(content_hash, outcome=success)
-    FN-->>SD: 200 plan preview (items, deps, PONR, timeouts)
-    SD->>FN: PATCH lifecycleStatus=published
-    FN->>DB: latest successful dry run hash == current hash?
-    DB-->>FN: yes
-    FN-->>SD: 200 published
+    participant C as Service designer
+    participant A as service-catalog Lambda
+    participant D as DSQL
+    participant P as product-catalog
+    C->>A: POST transition test->published (pattern fp-1)
+    A->>D: load version + latest dry_run record
+    alt no record or hash != sha256(current content)
+        A-->>C: 409 "dry run required", state unchanged, no event
+    else hash matches
+        A->>D: set published, outbox row, commit
+        A-->>C: 200
+    end
+    C->>A: POST activate rule
+    A->>P: GET productSpecification
+    P--xA: 5xx / timeout
+    A-->>C: 503 TMF error, nothing stored, no event
 ```
 
-**Flow 4 — Failure paths.** Fallout/jeopardy are orchestration concepts and not exercised here;
-the failure paths are validation and gating:
+**Dry run (side-effect-free).** `POST .../dryRun` validates and expands the stored draft/test
+content with the sample order item (sites list, characteristics, product spec version); on
+success writes one `dry_run` row `{pattern_version_id, content_sha256, ok, created_at}` and
+returns the preview; on invalid sample returns 400 and records nothing. No hub client, outbox
+writer or system connector is injected into this code path (ADR-0006).
 
-```mermaid
-sequenceDiagram
-    participant SD as Service designer
-    participant FN as service-catalog Lambda
-    participant PC as product-catalog API
-    participant DB as DSQL
-    SD->>FN: PATCH published (after editing a step)
-    FN->>DB: dry-run hash != content hash
-    FN-->>SD: 409 dry run required, no event
-    SD->>FN: POST rule (product-catalog down)
-    FN->>PC: GET productSpecification
-    PC--xFN: timeout / 5xx
-    FN-->>SD: 503 TMF error, nothing stored
-    SD->>FN: POST pattern (cycle a<->b)
-    FN->>FN: validate graph
-    FN-->>SD: 400 naming the cycle, nothing stored
-    Note over FN,DB: hub outage after commit: event stays unpublished in outbox, sweeper republishes, API still 200
-```
-
-The plan coordinator and plan-item durable executions are **not** involved in this change.
+**Downstream seam (informational, no code here):** orchestration (6) stores the pattern
+version id in the plan and imports the expander; service-ordering (5) imports the evaluator
+and calls `evaluate` or the library directly.
 
 ### Events
 
-| Direction | CloudEvents `type` | Producer | Consumers | Purpose |
-|---|---|---|---|---|
-| Produced | `galaxy.service-catalog.ServiceSpecificationStateChangeEvent` | service-catalog | any hub listener (future: Studio, ordering cache) | each lifecycle transition, payload state |
-| Produced | `galaxy.service-catalog.DecompositionRuleStateChangeEvent` | service-catalog | same | rule activate/retire (payload: product spec version id, rule version number, state); activation emits a second event for the retired predecessor |
-| Produced | `galaxy.service-catalog.FulfillmentPatternStateChangeEvent` | service-catalog | same (future: orchestration awareness) | each pattern transition (payload: service spec id, version number, state) |
-| Consumed | — | — | — | none |
+All CloudEvents 1.0, `source=urn:galaxy:service-catalog`, `correlationid` extension, no `orderid`,
+written to `service_catalog_outbox` in the same transaction, published post-commit.
 
-Invariants: `subject` = version id; `correlationid` required; no `orderid`; `data.eventId`
-equals envelope `id`; written to the outbox in the state-change transaction; exactly one
-per transition; zero for rejected changes and dry runs. Whether a rule transition
-`draft → retired` (never activated) also emits is a detailed-design question.
+| `type` | Producer | Consumers | Purpose |
+|---|---|---|---|
+| `galaxy.service-catalog.ServiceSpecificationStateChangeEvent` (subject: spec version id; payload: id, family, versionNumber, serviceRole, state) | service-catalog | any hub listener; later studio/agents | Service spec lifecycle transitions (TMF633 event shape) |
+| `galaxy.service-catalog.DecompositionRuleStateChangeEvent` (subject: rule version id; payload: productSpecificationVersionId, versionNumber, state) | service-catalog | later service-ordering cache/audit | Rule activation/retirement; two events when activation retires a predecessor |
+| `galaxy.service-catalog.FulfillmentPatternStateChangeEvent` (subject: pattern version id; payload: serviceSpecificationId, versionNumber, state) | service-catalog | later orchestration/studio | Pattern lifecycle transitions (not dry run, not draft edits) |
+
+Consumed: none. Events fire only on state transitions (draft creation emits none for
+rules; spec/pattern create-in-draft emits none either — transitions only; the LLD confirms
+the payload field list against the specs).
 
 ### Data ownership
 
 | Data | Owner | Notes |
 |---|---|---|
-| `service_specification`, `service_characteristic` | service-catalog | version-as-row; typed columns for role/state/name; constraints jsonb |
-| pattern reference (column on the service spec version) | service-catalog | a link, mutable on non-retired versions (D4) |
-| `decomposition_rule` (+ target and mapping data), active-slot table | service-catalog | conditions/targets stored as validated jsonb; filter fields (product spec version id, state) typed |
-| `fulfillment_pattern` (versions), `pattern_dry_run` | service-catalog | content jsonb + content hash; never deleted once published |
-| `service_catalog_outbox` | service-catalog | `OUTBOX_DDL` shape; swept via registry |
-| product specification data | product-catalog | read-only, not copied |
-| idempotency table, identity tables, Cedar store | platform / identity-access | consumed; additive rows/policies only |
+| Service specification versions, characteristics, pattern reference | `service-catalog` | `UNIQUE(family_key, version_number)`; state as `text` + CHECK; async index on state |
+| Decomposition rule versions, `rule_head` guard row | `service-catalog` | rule document jsonb + promoted `product_spec_version_id`, `version_number`, `state` |
+| Fulfillment pattern versions, `dry_run` records | `service-catalog` | content jsonb + promoted `service_spec_version_id`, `version_number`, `state`, `content_sha256`; never deleted once published |
+| `service_catalog_outbox` | `service-catalog` | py-common outbox shape; registered with the hub sweeper |
+| Product specification facts | `product-catalog` | read on demand only; not copied |
+| Idempotency keys | platform (`galaxy-idempotency`) | principal-scoped |
 
-**Read models:** none. The `fulfillable` flag is derived from the reference on read, not
-projected. Plan status projections belong to orchestration.
+Read models/projections: none.
 
 ### Integration
 
-| System | Transport | Auth | Notes |
-|---|---|---|---|
-| product-catalog | sync REST read (ADR-0005) | forwarded caller JWT | fixed URL from config; correlation and `traceparent` forwarded; ≤ 5 s timeout, no retry beyond one fast retry on connection error; 503 on failure |
-| event-hub publish boundary | sync REST after commit + sweeper | M2M client credentials | as product-catalog |
-| cosmos/oso/nrm/cpq | none | n/a | names only validated against config list; no simulator work in this change |
+| System | Direction | Transport | Auth | Behavior |
+|---|---|---|---|---|
+| product-catalog | outbound read | sync REST, fixed base URL from config | caller's bearer forwarded (ADR-0005) + correlation headers | ≤ 2 GETs on rule save/activate; 3 s timeout, no retry in API path (user retries); 5xx → 503 |
+| event-hub publish | outbound | sync HTTP post-commit | dedicated M2M client (ADR-0003/4) | failure absorbed; sweeper recovers |
+| Cognito / VP | outbound | HTTPS | — | fail closed |
+| Integration hub registry | — | — | — | **seam only**: `KnownSystems` provider (D6) |
+| CPQ/Cosmos/OSO/NRM | — | — | — | not contacted; names only. No simulator behavior needed |
 
 ### Agents and MCP
 
-None delivered. The OpenAPI operations (read/list specs, rules, patterns; create/dry-run
-patterns) are designed to be MCP-exposable; the future `catalog-design` agent will use them
-through AgentCore Gateway. Side-effecting tools (publish, activate) must remain behind the
-`manageServiceCatalog` permission. Pattern documents are authored text and treated as
-untrusted when later read by an agent.
+None in this change. The OpenAPI contract is kept TMF630-clean so the future
+`catalog-design` agent can consume it as MCP tools via AgentCore Gateway; `dryRun` and
+`evaluate` are the natural read-style tools, mutations will need the `manageServiceCatalog`
+permission model.
 
 ### Security
 
-- **Trust boundaries:** internet → HTTP API (auth in handler); Lambda → DSQL (IAM token, no
-  VPC); Lambda → hub (M2M token); Lambda → product-catalog (forwarded user token over the
-  public API Gateway URL); Lambda → Cognito/VP.
-- **AuthN:** Cognito access-token JWT (delivered). **AuthZ:** Cedar `manageServiceCatalog` on
-  every mutation incl. dry run (`serviceDesigner`; admin via blanket); deny → 403 + audit; VP
-  error → 503 fail closed; reads auth-only. M2M publish identity pinned to
-  `sourceComponent == "service-catalog"`.
-- **Token forwarding:** the user's bearer is sent only to the fixed product-catalog base URL
-  from stack config, never logged, never persisted, never put in events or outbox rows.
-- **Secrets:** M2M secret only in Secrets Manager; `assert_no_secrets` on outbox payloads; no
-  secrets in pattern content (validator rejects secret-shaped values in step parameters,
-  detailed design to define).
-- **Data classification:** internal, non-sensitive configuration; no PII, no customer data.
-  Dry-run samples are caller-supplied and stored only as hash + outcome, not as raw sample.
-- **Input validation:** Pydantic at boundary; graph size caps (steps, fan-out sites, characteristics)
-  to bound CPU in dry run; parameterized SQL; no caller-supplied URL fetched (no SSRF surface).
-- **Abuse:** duplicate/idempotent creates; OCC retry bounded; condition language is data, never
-  evaluated as code.
+- **Trust boundaries:** internet → HTTP API (handler-side auth, TMF 401 bodies); Lambda → DSQL (IAM token, no VPC);
+  Lambda → product-catalog (token forwarded; same-account HTTPS, fixed host); Lambda → hub publish (M2M);
+  Lambda → Cognito/VP.
+- **AuthN:** Cognito JWT (`galaxy_common.auth`), audience PKCE + M2M ids.
+- **AuthZ:** fail-closed Cedar per mutation/dry run (`manageServiceCatalog`, `serviceDesigner`, admin);
+  deny → 403 + audit, VP error → 503; reads auth-only. Publish binding pins `sourceComponent`.
+- **Token forwarding risk:** forwarding the user's token to product-catalog widens its audience of use to
+  one fixed internal URL; never logged (redaction filter); never forwarded to any URL from payload data.
+- **Secrets / data classification:** M2M secret only in Secrets Manager; pattern content must not contain
+  credentials — `assert_no_secrets` on outbox payloads and a validator rule rejecting secret-shaped values
+  in step parameters (patterns reference systems by id; auth lives in the registry later). Data is internal,
+  non-PII. Dry-run sample items are request-only, not persisted (only hash + ok).
+- **Input validation:** Pydantic v2 boundary validation; strict ISO-8601 duration parsing; pattern/step
+  count and size limits (NFRs) to bound DoS and jsonb growth; SQL parameterized only; no caller-supplied URL
+  fetched (SSRF surface none; `product-catalog` base URL is config).
+- **Injection note:** rule conditions and step parameters are data, never evaluated as code.
+- **Idempotency:** `Idempotency-Key` on all three creations, principal-scoped.
 
 ### NFRs
 
-- **Latency (sync):** p95 ≤ 500 ms for CRUD/transition; ≤ 800 ms for rule save/activate
-  (includes product-catalog hops); dry run ≤ 1 s for up to 200 steps / 50 sites.
-- **Showcase volumes:** ≤ 500 service specs, ≤ 500 rules, ≤ 200 patterns (≤ 10 versions each),
-  ≤ 200 events/day.
-- **Availability:** no singletons or always-on compute; hub outage delays events only; Cedar
-  outage fails mutations closed, reads continue; product-catalog outage blocks rule
-  save/activate only.
-- **Idle cost ≈ $0:** all usage-based (Lambda, HTTP API, DSQL shared cluster, DynamoDB
-  on-demand, Cognito, Verified Permissions, EventBridge). One more Secrets Manager secret
-  (~$0.40/month, ADR-0003 category). No hourly-charged service introduced.
+- **Latency (p95):** CRUD/transition/reads ≤ 500 ms; rule save/activate ≤ 1.2 s (adds ≤ 2 hops, each ≤ 250 ms);
+  dry run ≤ 1 s for ≤ 100 steps × 25 sites. Post-commit publish never gates the response.
+- **Limits:** ≤ 200 steps per pattern, ≤ 500 expanded items per dry run, ≤ 100 sites in a sample, pattern doc ≤ 256 KB.
+- **Volumes:** ≤ 500 service specs, ≤ 2,000 pattern versions, ≤ 500 rule versions, ≤ 200 events/day.
+- **Availability:** no singletons or always-on compute; hub outage delays events only; product-catalog outage
+  affects rule save/activate only; Cedar outage fails mutations closed, reads continue.
+- **Idle cost ≈ $0:** no hourly-charged service. Usage-based: Lambda, HTTP API, DSQL (shared), DynamoDB on-demand
+  (shared), EventBridge, VP. One extra Secrets Manager secret (~$0.40/month, accepted category).
 
 ### AWS fit
 
-- us-east-2 only; no cross-Region feature; no us-east-1 resources.
-- No VPC/NAT; DSQL by IAM token; product-catalog reached over its public HTTPS URL.
-- Free-plan services only; no MSK/Kinesis/ElastiCache/etc.
-- New stack `Galaxy-dev-ServiceCatalog` via shared `GalaxyPythonFunction`/`GalaxyHttpApi`,
-  `cdk-nag` clean, tags `project=galaxy`, `env=dev`, `component=service-catalog`.
-- Least-privilege execution role: DSQL connect, VP `IsAuthorized`, `GetSecretValue` scoped to
-  the service-catalog secret, execute-api invoke is not needed (public URL, token auth).
-
-### Confirmation of analyst assumptions (m-0096)
-
-| Assumption | Verdict |
-|---|---|
-| Configured system-id list until registry exists | **Confirmed** (D9); behind a provider port so change 7 swaps it |
-| New `service-designer` role needing identity-access data change | **Confirmed** (D10); additive role row, group and Cedar policy; lands in this change's stack, not an identity-access behavior change |
-| Restricted rule conditions (equals/in/range) | **Confirmed** (D6); noted expressiveness limit, ordered cases suggested as compatible superset |
-| Pattern lifecycle with dry-run gating | **Confirmed** (D3, D8), with the clarification that dry runs are keyed on a content hash |
-| One active rule version per product spec version | **Confirmed** (D7), enforced by an active-slot row |
-| Rule activation allowed only while product spec version is `test`/`active` | **Confirmed**, checked at activation (point-in-time, ADR-0005) |
-| Fan-out per site; ISO-8601 durations | **Confirmed** |
-
-No spec change is required. One spec nuance worth the analyst's awareness (not a conflict):
-attaching a pattern to an `active` service spec is treated as a reference operation, not a content
-edit (D4).
+- Region `us-east-2` only; no cross-Region features; no us-east-1 resources.
+- No VPC/NAT; DSQL via IAM token; all services available on the Free plan.
+- Stack `Galaxy-dev-ServiceCatalog` via shared `GalaxyPythonFunction`/`GalaxyHttpApi` constructs, `cdk-nag` clean,
+  tags `project=galaxy`, `env=dev`, `component=service-catalog`; additive entries in `ComponentIdentities` and `EventHub`.
+- Least-privilege IAM: DSQL connect, VP `IsAuthorized`, Secrets `GetSecretValue` scoped to the service-catalog secret,
+  hub publish URL. No IAM users. Complies with AGENTS.md §7.
 
 ### For detailed design
 
-1. DSL document schema: step fields per kind, `dslVersion`, size caps, how fan-out names the
-   steps it repeats, how compensation and PONR dependency rules are checked, secret-shape rejection.
-2. Exact shape of the shared expansion function and where it lives (`galaxy_common` vs a package).
-3. DSQL schema: tables, constraints, async indexes, the active-slot table, content-hash storage,
-   dry-run retention, outbox table and the migration/seed custom resources.
-4. Rule model: predicate encoding, whether a rule holds an ordered list of cases, characteristic
-   mapping encoding, "no applicable rule" result shape, evaluate operation path and contract.
-5. Attach/replace operation shape for the pattern reference (path, verb), including retire guard
-   queries ("referenced by an active spec / active rule").
-6. Transition mechanism (PATCH on `lifecycleStatus`, as product-catalog) per resource, event
-   emission matrix (including `draft → retired`, and delete of drafts).
-7. OpenAPI and AsyncAPI contracts; merge-patch semantics on nested pattern content.
-8. Product-catalog client: timeouts, retry, error mapping, response fields needed.
-9. CDK: stack props, Cedar policies, role seed, ComponentIdentities and EventHub additive changes,
-   `GALAXY_KNOWN_SYSTEM_IDS` config.
-10. Test hooks: determinism property tests (hypothesis), no-side-effect dry-run assertion.
+The technical designer must answer:
 
-## Detailed design
-
-*(Owned by the **technical-designer**, LLD stage. Answers the questions above.)*
+1. Full `FulfillmentPattern` document schema (`dslVersion`, per-kind fields, retry/timeout/jeopardy/PONR, compensation link,
+   `repeats` of fan-out, `completionMode`) and the canonicalization for the SHA-256 (key order, duration normalization).
+2. Plan-preview item schema (ids for fan-out items such as `<step>@<site>`, dependency rewrite rule for steps that depend on a fan-out).
+3. Validation rules and ordering of errors (which error first when several apply) and the TMF error `code`/`reason` catalogue,
+   including the compensation-on-PONR rule "step depending on a PONR step".
+4. Contract shapes: transition/dry-run/evaluate/attach operations, `fields=` allow-lists (top-level only), headers, correlation wording (rc-3/rc-5).
+5. DDL: tables, promoted columns, async indexes, guard rows (D9), unique constraints (rc-7), DSQL-compatible `CHECK`s; ordering `created_at, id`.
+6. Rule evaluation contract: condition schema, mapping semantics (missing optional characteristic), per-site result shape, ordering, "no applicable rule" result.
+7. How `fulfillable` and the pattern attach/detach interact with service-spec immutability (is attach allowed on `active` specs? the spec says yes for an `active` spec).
+8. Product-catalog client: timeouts, error mapping (404 → 400 naming the id, 5xx → 503), header forwarding, and the serviceLinks check semantics pending analyst confirmation.
+9. Cedar policy text, role seed (`serviceDesigner`), `ComponentIdentities` and `EventHub` additive changes, `KnownSystems` config wiring.
+10. Seed data (demo CFS/RFS + the Act-1 pattern) and the test hooks for write-skew (D9) and idempotency.
