@@ -15,6 +15,8 @@ and the revision shape (``action: modify`` + an ``orderRelationship`` carrying
 
 from __future__ import annotations
 
+import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -22,12 +24,19 @@ from typing import Any
 from cpq_simulator.domain import SEVEN_SCENARIOS
 from cpq_simulator.store import CpqSimulatorStore
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "DEFAULT_CONFIG",
     "SEED_TEMPLATES",
     "SeedSummary",
+    "lambda_handler",
     "seed_all",
 ]
+
+#: The CFN physical id for the seed custom resource (stable across
+#: Create/Update; Delete echoes it back).
+SEED_PHYSICAL_RESOURCE_ID = "cpq-simulator-seed"
 
 #: The seeded default run configuration (design › Migration Plan step 2:
 #: scenario ``happy``, sync channel, ``targetUrl`` null — the fail-safe
@@ -270,3 +279,40 @@ def seed_all(store: CpqSimulatorStore, *, restore_config: bool = False) -> SeedS
 
 def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """CloudFormation Provider ``onEvent`` handler for the seed resource.
+
+    Create/Update run the idempotent :func:`seed_all` (get-or-create; an
+    existing item — including the operator's config — is never overwritten);
+    Delete is a no-op (the seeded items go with the state table on teardown).
+    Returns ``{PhysicalResourceId, Data}``; failures are logged in full and
+    re-raised generically so no internal detail reaches the CloudFormation
+    ``Reason``. The handler touches no secret.
+    """
+    physical_id = event.get("PhysicalResourceId") or SEED_PHYSICAL_RESOURCE_ID
+    if event.get("RequestType") == "Delete":
+        return {"PhysicalResourceId": physical_id}
+    try:
+        store = CpqSimulatorStore(os.environ["CPQ_STATE_TABLE_NAME"])
+        summary = seed_all(store, restore_config=False)
+    except Exception:
+        logger.exception("cpq-simulator seed failed")
+        raise RuntimeError("CPQ simulator seed failed (see CloudWatch Logs)") from None
+    logger.info(
+        "cpq-simulator seed completed",
+        extra={
+            "templatesSeeded": summary.templates_seeded,
+            "scenariosSeeded": summary.scenarios_seeded,
+            "configCreated": summary.config_created,
+        },
+    )
+    return {
+        "PhysicalResourceId": physical_id,
+        "Data": {
+            "templatesSeeded": summary.templates_seeded,
+            "scenariosSeeded": summary.scenarios_seeded,
+            "configCreated": summary.config_created,
+        },
+    }
