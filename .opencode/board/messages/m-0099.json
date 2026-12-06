@@ -1,0 +1,13 @@
+{
+  "id": "m-0099",
+  "ts": "2026-12-06T05:32:29.668Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0064",
+  "subject": null,
+  "body": "Accepted. Architecture-brief refresh is scheduled as a tech-writer task in change 9 (wire-walking-skeleton-demo), when most components are delivered; interim: each docs stage links its capability page.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
