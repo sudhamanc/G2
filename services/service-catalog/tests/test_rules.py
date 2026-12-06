@@ -628,6 +628,9 @@ def test_evaluation_outcomes_are_not_errors(env: Env) -> None:
         evaluate_body(sites=[{"id": f"s{i}"} for i in range(101)]),
         evaluate_body(sites=[{"id": "a"}, {"id": "a"}]),
         evaluate_body(sites=["a"]),
+        evaluate_body(sites=[{"id": []}]),  # non-string site id → 400, not 500 (m-0140)
+        evaluate_body(sites=[{"id": 5}]),
+        evaluate_body(sites=[{"id": "bad id"}]),
         evaluate_body(characteristics={"x": "y" * 257}),
         evaluate_body(characteristics={"bad name": 1}),
         evaluate_body(characteristics={f"c{i}": 1 for i in range(101)}),

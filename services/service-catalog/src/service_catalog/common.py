@@ -96,6 +96,9 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
+_SITE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
 def parse_sites(raw: object) -> list[str]:
     """Site objects ``[{id, name?}]`` (contract ``Site``) → ordered site ids."""
     if raw is None:
@@ -103,7 +106,7 @@ def parse_sites(raw: object) -> list[str]:
     if not isinstance(raw, list):
         raise invalid_input("sites must be an array of {id, name?} objects")
     ids: list[str] = []
-    for site in raw:
+    for index, site in enumerate(raw):
         if not isinstance(site, dict) or "id" not in site or set(site) - {"id", "name"}:
             raise invalid_input("A site must be an object {id, name?}")
         name = site.get("name")
@@ -111,5 +114,11 @@ def parse_sites(raw: object) -> list[str]:
             raise invalid_input(
                 "A site name must be a string of at most 200 characters"
             )
-        ids.append(site["id"])
+        site_id = site["id"]
+        if not isinstance(site_id, str) or not _SITE_ID_RE.match(site_id):
+            raise invalid_input(
+                f"sites[{index}].id must be a string matching "
+                r"^[A-Za-z0-9._-]{1,64}$"
+            )
+        ids.append(site_id)
     return ids

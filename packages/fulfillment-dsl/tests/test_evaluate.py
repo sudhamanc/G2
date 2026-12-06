@@ -280,6 +280,8 @@ def test_input_bounds() -> None:
         ({}, [f"s{i}" for i in range(101)]),
         ({}, ["a", "a"]),
         ({}, ["bad id"]),
+        ({}, [[]]),  # non-string site id must not reach set() (m-0140)
+        ({}, [5]),
         ({}, "sites"),
         ("chars", []),
     ]

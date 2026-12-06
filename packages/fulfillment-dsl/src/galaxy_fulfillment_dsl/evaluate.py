@@ -128,11 +128,11 @@ def validate_evaluation_input(
         raise InvalidEvaluationInputError(
             f"sites must be a list of at most {MAX_EVAL_SITES} ids"
         )
-    if len(set(site_list)) != len(site_list):
-        raise InvalidEvaluationInputError("Site ids must be unique")
     for site in site_list:
         if not isinstance(site, str) or not _SITE_RE.match(site):
             raise InvalidEvaluationInputError("A site id is invalid")
+    if len(set(site_list)) != len(site_list):
+        raise InvalidEvaluationInputError("Site ids must be unique")
     return EvaluationInput(dict(chars), tuple(site_list))
 
 

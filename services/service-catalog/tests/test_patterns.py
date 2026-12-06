@@ -488,6 +488,8 @@ def test_dry_run_rejections_record_nothing(env: Env) -> None:
             sites=["a"]
         ),  # sites are {id, name?} objects  # fan-out with an empty site list
         sample(sites=[{"id": "a"}, {"id": "a"}]),
+        sample(sites=[{"id": []}]),  # non-string site id → 400, not 500 (m-0140)
+        sample(sites=[{"id": 5}]),
         sample(sites=[{"id": f"s{i}"} for i in range(101)]),
         sample(productSpecificationVersionId="ps-1"),
         sample(characteristics={"x": [1]}),
