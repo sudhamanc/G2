@@ -64,6 +64,7 @@ from cpq_simulator.domain import (
     validate_identity_value,
     validate_scenario_name,
 )
+from cpq_simulator.m2m import TokenUnavailableError
 from cpq_simulator.store import CpqSimulatorStore
 from cpq_simulator.target_client import TargetCallError, send_async
 from cpq_simulator.url_guard import validate_target_url
@@ -867,6 +868,47 @@ def _run_sync(
                     correlation_id=correlation_id,
                     timeout_s=timeout_s,
                 )
+        except TokenUnavailableError:
+            # RC-3: a token-exchange / dependency outage is the design's
+            # 503 ServiceUnavailable — not a retryable target failure and
+            # not a 500. Finalise the record as failed (it was written
+            # pending before the first attempt and must never be left
+            # pending) and map to DOWNSTREAM_UNAVAILABLE. The message names
+            # only the exception type (never the request, which carries the
+            # client secret).
+            attempt_log.append(
+                {
+                    "attempt": attempt,
+                    "outcome": "failed",
+                    "responseStatus": 503,
+                    "plannedLatencyMs": outcome.planned_latency_ms,
+                    "injected": False,
+                    "startedAt": started_at,
+                }
+            )
+            store.update_submission(
+                submission_id,
+                {
+                    "status": "failed",
+                    "responseStatus": 503,
+                    "responseBody": {
+                        "code": "503",
+                        "reason": "ServiceUnavailable",
+                        "message": "the M2M token exchange is unavailable",
+                        "status": "503",
+                    },
+                    "attempts": len(attempt_log),
+                    "attemptLog": attempt_log,
+                    "updatedAt": _now_iso(),
+                },
+            )
+            raise TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                message=(
+                    "The M2M token exchange is unavailable; "
+                    "the submission was recorded as failed"
+                ),
+            ) from None
         except TargetCallError:
             # A timeout / connection error — retryable (design §3.3).
             attempt_log.append(

@@ -23,7 +23,7 @@ from typing import Any
 
 from cpq_simulator import config, deps
 
-__all__ = ["get_token", "reset_token_cache"]
+__all__ = ["TokenUnavailableError", "get_token", "reset_token_cache"]
 
 _logger = logging.getLogger(__name__)
 
@@ -33,6 +33,19 @@ _TOKEN_TTL_S = 55 * 60
 #: Module-level token cache (per warm environment): (token, monotonic expiry).
 #: In memory only — never stored, never returned (design › Security).
 _token_cache: tuple[str, float] | None = None
+
+
+class TokenUnavailableError(RuntimeError):
+    """The M2M token exchange — or one of its dependencies — is unavailable.
+
+    A token-endpoint HTTP failure, a response without ``access_token`` or a
+    missing M2M env config is a **dependency outage**, which the design's
+    Error model maps to ``503 ServiceUnavailable`` (RC-3) — not an internal
+    error. The submission path catches it, finalises the record as ``failed``
+    (never left ``pending``) and answers the mapped error. A ``RuntimeError``
+    subclass so existing callers keep working; the message names only the
+    exception type — never the request (which carries the client secret).
+    """
 
 
 def reset_token_cache() -> None:
@@ -51,7 +64,7 @@ def get_token() -> str:
     client_id = config.m2m_client_id()
     endpoint = config.token_endpoint()
     if not client_id or not endpoint:
-        raise RuntimeError(
+        raise TokenUnavailableError(
             "GALAXY_CPQ_M2M_CLIENT_ID and GALAXY_AUTH_TOKEN_ENDPOINT are required "
             "for the CPQ simulator's M2M token"
         )
@@ -81,10 +94,12 @@ def get_token() -> str:
             raw = response.read().decode("utf-8")
     except Exception as exc:  # noqa: BLE001 — never echo the request (it
         # carries the client secret); the error names only the exception type.
-        raise RuntimeError(f"M2M token exchange failed: {type(exc).__name__}") from None
+        raise TokenUnavailableError(
+            f"M2M token exchange failed: {type(exc).__name__}"
+        ) from None
     token = json.loads(raw).get("access_token")
     if not token:
-        raise RuntimeError("M2M token response carried no access_token")
+        raise TokenUnavailableError("M2M token response carried no access_token")
     _token_cache = (str(token), time.monotonic() + _TOKEN_TTL_S)
     _logger.info("obtained M2M access token (secret read from Secrets Manager)")
     return str(token)

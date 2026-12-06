@@ -114,7 +114,10 @@ def test_exchange_failure_never_echoes_the_secret(
         )
 
     monkeypatch.setattr("urllib.request.urlopen", exploding_urlopen)
-    with pytest.raises(RuntimeError) as exc:
+    # RC-3: a token-endpoint outage is a dependency outage — the dedicated
+    # TokenUnavailableError (a RuntimeError subclass) the submission path
+    # maps to 503 ServiceUnavailable.
+    with pytest.raises(m2m.TokenUnavailableError) as exc:
         m2m.get_token()
     message = str(exc.value)
     assert SENTINEL_SECRET not in message
@@ -138,7 +141,8 @@ def test_missing_env_fails_without_leaking(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv("GALAXY_CPQ_M2M_CLIENT_ID", raising=False)
     monkeypatch.delenv("GALAXY_AUTH_TOKEN_ENDPOINT", raising=False)
     m2m.reset_token_cache()
-    with pytest.raises(RuntimeError):
+    # RC-3: missing M2M config is a dependency outage, not an internal error.
+    with pytest.raises(m2m.TokenUnavailableError):
         m2m.get_token()
 
 

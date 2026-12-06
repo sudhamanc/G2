@@ -163,6 +163,11 @@ class TargetClient:
         # TM-CPQ-01: re-run the SSRF guard on every submission — DNS can
         # change between the config write and now.
         validate_target_url(url)
+        # The token provider runs OUTSIDE the try below on purpose (RC-3): a
+        # token-exchange outage raises m2m.TokenUnavailableError (a
+        # dependency outage), which propagates to the submission path — it
+        # finalises the record as failed and maps to 503 ServiceUnavailable.
+        # It is never swallowed as a retryable TargetCallError.
         token = self._token_provider() if self._token_provider is not None else ""
         request = urllib.request.Request(
             url,

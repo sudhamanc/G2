@@ -348,6 +348,33 @@ def test_201_body_matches_the_get_representation(pointed: Any) -> None:
     assert headers["location"] == record["href"]
 
 
+def test_token_exchange_outage_is_503_and_finalises_failed(pointed: Any) -> None:
+    """RC-3: a token-exchange outage answers 503 and the record is failed.
+
+    The design's Error model maps a dependency outage (token endpoint,
+    Secrets Manager) to ``503 ServiceUnavailable`` — not 500 — and the
+    submission record (written ``pending`` before the first attempt) is
+    finalised as ``failed``, never left pending.
+    """
+    from cpq_simulator.m2m import TokenUnavailableError
+
+    client, target, _sqs, _events, _db = pointed
+    target.script.append(TokenUnavailableError("M2M token exchange failed: URLError"))
+    status, payload, _headers = client.call(
+        "POST", "/submissions", {}, headers={"Idempotency-Key": "rc3-1"}
+    )
+    assert status == 503
+    assert payload["code"] == "503"
+    assert payload["reason"] == "ServiceUnavailable"
+    # the record is finalised as failed, not left pending
+    _status, page, _headers = client.call("GET", "/submissions")
+    assert len(page) == 1
+    assert page[0]["status"] == "failed"
+    assert page[0]["responseStatus"] == 503
+    assert page[0]["responseBody"]["reason"] == "ServiceUnavailable"
+    assert page[0]["attemptLog"][0]["outcome"] == "failed"
+
+
 def test_missing_idempotency_key_is_400(pointed: Any) -> None:
     client, _target, _sqs, _events, _db = pointed
     status, payload, _headers = client.call("POST", "/submissions", {}, token=None)
