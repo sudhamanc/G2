@@ -14,10 +14,9 @@ import json
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, ClassVar, Self
 
 import pytest
-
 from cpq_simulator import deps, m2m, target_client
 from cpq_simulator.target_client import TargetCallError, TargetClient, TargetResponse
 
@@ -46,10 +45,10 @@ class FakeTokenResponse:
     def read(self) -> bytes:
         return json.dumps(self._payload).encode("utf-8")
 
-    def __enter__(self) -> FakeTokenResponse:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *args: Any) -> None:
+    def __exit__(self, *args: object) -> None:
         return None
 
 
@@ -157,9 +156,9 @@ def _stub_guard(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class RecordingHandler(http.server.BaseHTTPRequestHandler):
-    requests: list[dict[str, Any]] = []  # class-level: shared across handlers
+    requests: ClassVar[list[dict[str, Any]]] = []  # class-level: shared across handlers
 
-    def do_POST(self) -> None:  # noqa: N802 — http.server's API
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
         RecordingHandler.requests.append(
