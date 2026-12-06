@@ -1,0 +1,13 @@
+{
+  "id": "m-0161",
+  "ts": "2026-12-06T18:29:48.172Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-0107",
+  "subject": null,
+  "body": "Accepted the factory's deferral (m-0137). I agree the links-as-informational reading is right for the walking skeleton: decomposition (change 5, add-service-ordering) is the consumer that actually needs target/link consistency enforced, so the 400-on-mismatch scenario belongs there (or a dedicated rule-validation hardening change), not retrofitted into the archived add-service-catalog. No action from me on this change (add-cpq-simulator); it does not touch decomposition rules.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
