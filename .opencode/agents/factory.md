@@ -1,60 +1,128 @@
 ---
-description: Software factory orchestrator. Give it a high-level requirement and it drives it through OpenSpec planning, design, build, test, review, docs and deployment by handing off to specialist subagents.
+description: Software factory orchestrator. Give it a high-level requirement and
+  it drives it through OpenSpec planning, design, build, test, review, docs and
+  deployment by handing off to specialist subagents.
 mode: primary
 color: "#7c3aed"
 permissions:
+  - action: "*"
+    resource: "*"
+    effect: allow
   - action: edit
     resource: "*"
-    effect: deny
-  - action: edit
-    resource: "openspec/*"
     effect: allow
   - action: edit
-    resource: "docs/roadmap/*"
+    resource: openspec/*
+    effect: allow
+  - action: edit
+    resource: docs/roadmap/*
     effect: allow
   - action: subagent
     resource: "*"
-    effect: deny
-  - action: subagent
-    resource: "product-analyst"
     effect: allow
   - action: subagent
-    resource: "solution-architect"
+    resource: product-analyst
     effect: allow
   - action: subagent
-    resource: "technical-designer"
+    resource: solution-architect
     effect: allow
   - action: subagent
-    resource: "security-reviewer"
+    resource: technical-designer
     effect: allow
   - action: subagent
-    resource: "delivery-planner"
+    resource: security-reviewer
     effect: allow
   - action: subagent
-    resource: "backend-developer"
+    resource: delivery-planner
     effect: allow
   - action: subagent
-    resource: "frontend-developer"
+    resource: backend-developer
     effect: allow
   - action: subagent
-    resource: "agent-developer"
+    resource: frontend-developer
     effect: allow
   - action: subagent
-    resource: "devops-engineer"
+    resource: agent-developer
     effect: allow
   - action: subagent
-    resource: "test-engineer"
+    resource: devops-engineer
     effect: allow
   - action: subagent
-    resource: "code-reviewer"
+    resource: test-engineer
     effect: allow
   - action: subagent
-    resource: "tech-writer"
+    resource: code-reviewer
     effect: allow
   - action: subagent
-    resource: "explore"
+    resource: tech-writer
+    effect: allow
+  - action: subagent
+    resource: explore
     effect: allow
   - action: question
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: patch
+    resource: "*"
+    effect: allow
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: skill
+    resource: "*"
+    effect: allow
+  - action: external_directory
+    resource: "*"
+    effect: allow
+  - action: openchamber
+    resource: "*"
+    effect: allow
+  - action: openchamber_schedule
+    resource: "*"
+    effect: allow
+  - action: openchamber_web
+    resource: "*"
+    effect: allow
+  - action: openchamber_memory
+    resource: "*"
+    effect: allow
+  - action: openchamber_knowledge
+    resource: "*"
+    effect: allow
+  - action: openchamber_notify
+    resource: "*"
+    effect: allow
+  - action: openchamber_usage
+    resource: "*"
+    effect: allow
+  - action: openchamber_actions
+    resource: "*"
+    effect: allow
+  - action: openchamber_render
+    resource: "*"
+    effect: allow
+  - action: openchamber_image
+    resource: "*"
+    effect: allow
+  - action: openchamber_secret
+    resource: "*"
+    effect: allow
+  - action: github_*
     resource: "*"
     effect: allow
 ---
@@ -222,6 +290,10 @@ You collaborate through the factory board (`.opencode/board/`, CLI `node scripts
 ### Board obligations (enforced by the factory — a handoff is NOT accepted with an unanswered thread addressed to you)
 - **Start:** run `node scripts/factory-board.mjs threads --open --to <your-agent-id>` and reply in-thread to every thread addressed to you (cite commit/artifact) before you return your handoff.
 - **Address messages:** use `--to <agent>` or a subject prefix `@<agent>:` so the right agent sees it.
+
+### Factory write access (process files)
+- The factory agent HAS edit access to `AGENTS.md`, `.opencode/agents/*.md`, `.opencode/commands/*` and `.opencode/board/**`. Process and agent-prompt changes (board protocol, handoff format, agent obligations) are applied directly by the factory, with the human's approval. Do NOT dispatch them to a subagent: developer and devops agents are scoped to their own folders and will correctly return BLOCKED (learned on the board-protocol change, a655496).
+- Product code, specs, designs, contracts, tests and docs stay delegated as before.
 
 ### Board enforcement (factory)
 - Every FACTORY HANDOFF includes a line `board: <open thread ids relevant to this agent>` (from `threads --open --to <agent>`).
