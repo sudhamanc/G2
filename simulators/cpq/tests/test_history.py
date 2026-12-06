@@ -176,7 +176,7 @@ def test_seed_is_get_or_create_and_cannot_wipe_config(with_submissions: Any) -> 
     assert config["scenario"] == "slow"  # the operator's scenario survived
     assert config["targetUrl"] == PUBLIC_TARGET
     # history survives a seed
-    _status, page, headers = client.call("GET", "/submissions")
+    _status, _page, headers = client.call("GET", "/submissions")
     assert headers["x-total-count"] == "3"
 
 
