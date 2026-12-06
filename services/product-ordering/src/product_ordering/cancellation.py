@@ -104,10 +104,10 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
     try:
         body = CancelProductOrderCreate.model_validate(request.json)
     except ValidationError as exc:
-        raise orders._validation_error(exc) from exc
+        raise orders.validation_error(exc) from exc
 
     # Authorize before any work (the referenced order id comes from the body).
-    orders._authorize(resource_id=body.productOrder.id)
+    orders.authorize_command(resource_id=body.productOrder.id)
 
     try:
         order_uuid = str(uuid.UUID(body.productOrder.id))

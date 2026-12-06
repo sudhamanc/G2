@@ -192,6 +192,31 @@ def test_duplicate_relationship_is_409(
     assert _body(second)["reason"] == "AlreadyProcessed"
 
 
+def test_concurrent_duplicate_relationship_race_is_409(
+    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+) -> None:
+    """CR-PO-02: two concurrent creates with different Idempotency-Keys both
+    pass the pre-check; the loser hits ``uq_product_order_item_rel``. The
+    UniqueViolation must map to the documented 409 AlreadyProcessed — never a
+    500 — and the transaction rolls back cleanly."""
+    as_caller(ORDER_OPERATIONS)
+    order_id, _keys = _seed_order_with_items(dsql)
+    # Simulate the race: the relationship is not visible to the pre-check
+    # (nothing stored yet), but the insert collides with a concurrent
+    # winner's row via the unique constraint.
+    dsql._unique_violation_on = "INSERT INTO product_order_item_relationship"
+    try:
+        result = _create_rel(order_id, _rel_payload("1", "2"), key="key-race")
+    finally:
+        dsql._unique_violation_on = None
+    assert result["statusCode"] == 409
+    body = _body(result)
+    assert body["reason"] == "AlreadyProcessed"
+    assert body["message"]
+    # Nothing stored: the loser's transaction rolled back.
+    assert dsql.tables.get("product_order_item_relationship", []) == []
+
+
 def test_self_relationship_is_400(
     as_caller: Any, dsql: Any, vp: Any, moto_table: Any
 ) -> None:

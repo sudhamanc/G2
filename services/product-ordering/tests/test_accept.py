@@ -505,6 +505,42 @@ def test_nested_item_relationship_same_order_is_stored(
     ]
 
 
+def test_duplicate_nested_item_relationship_is_400_naming_the_pair(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, moto_table: Any
+) -> None:
+    """CR-PO-01: a duplicate (item, related item, type) triple inside the
+    create payload is a deterministic 400 naming the offender — never a 500
+    from the unique constraint, and nothing is stored."""
+    as_caller(CPQ_M2M)
+    body = _create_body()
+    body["productOrderItem"].append(
+        {
+            "id": "2",
+            "action": "add",
+            "product": {
+                "@type": "Product",
+                "productSpecification": {"id": ACTIVE_VERSION_ID, "version": "1"},
+                "productCharacteristic": [
+                    {"name": "bandwidthMbps", "valueType": "integer", "value": 200}
+                ],
+            },
+        }
+    )
+    body["productOrderItem"][0]["productOrderItemRelationship"] = [
+        {"id": "2", "relationshipType": "bundles"},
+        {"id": "2", "relationshipType": "bundles"},  # the duplicate
+    ]
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "InvalidInput"
+    assert "'2'" in error["message"]
+    assert "bundles" in error["message"]
+    # Nothing stored: the order rolled back (or was never written).
+    assert dsql.tables.get("product_order", []) == []
+    assert dsql.tables.get("product_order_item_relationship", []) == []
+
+
 # ==========================================================================
 # product_spec_usage seam (D10/ADR-0009)
 # ==========================================================================

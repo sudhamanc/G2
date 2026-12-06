@@ -93,7 +93,7 @@ def _order_id_from_path(request: TmfRequest) -> str:
 def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
     """Apply one fulfillment status report (design §3.2 — one transaction)."""
     order_id = _order_id_from_path(request)
-    orders._authorize(resource_id=order_id)
+    orders.authorize_command(resource_id=order_id)
 
     if request.json is None:
         raise TmfApiError(
@@ -104,7 +104,7 @@ def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
     try:
         body = FulfillmentStatusReport.model_validate(request.json)
     except ValidationError as exc:
-        raise orders._validation_error(exc) from exc
+        raise orders.validation_error(exc) from exc
 
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
@@ -177,7 +177,7 @@ def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
 def _state_action(request: TmfRequest, target: str, source: str) -> TmfResponse:
     """Shared hold/unhold core: state-guarded transition + one event."""
     order_id = _order_id_from_path(request)
-    orders._authorize(resource_id=order_id)
+    orders.authorize_command(resource_id=order_id)
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
 

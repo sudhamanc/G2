@@ -38,6 +38,7 @@ from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
     "apply_fields",
+    "authorize_command",
     "item_handler",
     "list_handler",
     "order_to_resource",
@@ -46,6 +47,7 @@ __all__ = [
     "parse_paging",
     "path_id",
     "uuid_or_404",
+    "validation_error",
 ]
 
 _MANAGE_ACTION = "manageProductOrder"
@@ -231,8 +233,12 @@ def apply_fields_one(item: dict[str, Any], fields: set[str] | None) -> dict[str,
     return apply_fields([item], fields)[0]
 
 
-def _authorize(resource_id: str | None = None) -> None:
-    """One fail-closed Cedar decision per command (design D12)."""
+def authorize_command(resource_id: str | None = None) -> None:
+    """One fail-closed Cedar decision per command (design D12).
+
+    Public: every command module (accept, cancellation, reports,
+    relationships) calls this as **the** authorization gate (CR-PO-07).
+    """
     authorize(
         action=_MANAGE_ACTION,
         resource=_MANAGE_RESOURCE,
@@ -422,8 +428,12 @@ class ProductOrderUpdate(BaseModel):
     billingAccount: dict[str, Any] | None = None
 
 
-def _validation_error(exc: ValidationError) -> TmfApiError:
-    """Convert a Pydantic ValidationError to a TMF 400 naming the offender."""
+def validation_error(exc: ValidationError) -> TmfApiError:
+    """Convert a Pydantic ValidationError to a TMF 400 naming the offender.
+
+    Public: shared by every handler module that validates a closed payload
+    (CR-PO-07).
+    """
     errors = exc.errors()
     if errors:
         first = errors[0]
@@ -449,12 +459,13 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
     """``PATCH /productOrder/{id}`` — merge-patch (patchable fields only).
 
     Validation order: ``fields=`` (400) → authorize (403/503) → load (404) →
-    closed-payload validation (400 naming the key) → null check (400) → state
-    guard (409) → apply.
+    state guard (409) → closed-payload validation (400 naming the key) → null
+    check (400) → apply. A final-state order is a 409 whatever the payload
+    says (the order cannot be patched at all).
     """
     fields = parse_fields(request)
     order_id = str(uuid_or_404(path_id(request, "productOrder")))
-    _authorize(resource_id=order_id)
+    authorize_command(resource_id=order_id)
 
     def work(conn: Any) -> None:
         order = repository.load_order(conn, order_id)
@@ -479,7 +490,7 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
         try:
             body = ProductOrderUpdate.model_validate(request.json)
         except ValidationError as exc:
-            raise _validation_error(exc) from exc
+            raise validation_error(exc) from exc
         # Null values are rejected (no partial-delete semantics).
         for key, value in request.json.items():
             if value is None:

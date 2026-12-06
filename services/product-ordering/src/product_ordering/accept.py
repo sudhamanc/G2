@@ -148,29 +148,6 @@ class ProductOrderCreate(BaseModel):
     orderRelationship: list[OrderRelationshipCreate] | None = None
 
 
-def _validation_error(exc: ValidationError) -> TmfApiError:
-    """Convert a Pydantic ValidationError to a TMF 400 naming the offender."""
-    errors = exc.errors()
-    if errors:
-        first = errors[0]
-        loc = tuple(str(part) for part in first.get("loc", ()))
-        error_type = str(first.get("type", ""))
-        if error_type == "extra_forbidden" and loc:
-            return TmfApiError(
-                TmfErrorKind.VALIDATION,
-                reason="InvalidInput",
-                message=f"Unknown field '{loc[0]}' is not allowed",
-            )
-        field = ".".join(loc) if loc else "body"
-        message = str(first.get("msg", "invalid value"))
-        return TmfApiError(
-            TmfErrorKind.VALIDATION,
-            reason="InvalidInput",
-            message=f"Invalid value for '{field}': {message}",
-        )
-    return TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
-
-
 # --------------------------------------------------------------------------
 # The accept result
 # --------------------------------------------------------------------------
@@ -208,7 +185,7 @@ def _accept(
     try:
         body = ProductOrderCreate.model_validate(body_dict)
     except ValidationError as exc:
-        raise orders._validation_error(exc) from exc
+        raise orders.validation_error(exc) from exc
 
     # 2. Natural key extraction (+ the async attribute rules — TM-PO-02).
     external_id = domain.extract_external_id(body.externalId)
@@ -274,7 +251,11 @@ def _accept(
         )
 
     # Item-relationship shape validation (same-order constraint is checked
-    # against the item set below; the type enum here).
+    # against the item set below; the type enum here). A duplicate
+    # (item, related item, type) triple inside the payload is rejected here —
+    # before any write — with a 400 naming the offender (CR-PO-01), mirroring
+    # the standalone endpoint's duplicate rule.
+    seen_relationships: set[tuple[str, str, str]] = set()
     for index, item in enumerate(body.productOrderItem):
         for item_rel in item.productOrderItemRelationship or []:
             if item_rel.relationshipType not in _ITEM_RELATIONSHIP_TYPES:
@@ -286,6 +267,18 @@ def _accept(
                         f"'{item_rel.relationshipType}' is not supported"
                     ),
                 )
+            triple = (item.id, item_rel.id, item_rel.relationshipType)
+            if triple in seen_relationships:
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InvalidInput",
+                    message=(
+                        f"productOrderItem[{index}] duplicates item relationship: "
+                        f"item '{item.id}' relates to item '{item_rel.id}' with "
+                        f"type '{item_rel.relationshipType}' more than once"
+                    ),
+                )
+            seen_relationships.add(triple)
 
     # 5. The acceptance transaction.
     created_at = datetime.now(UTC)
@@ -480,7 +473,7 @@ def _build_resource(
 
 def create_product_order(request: TmfRequest) -> TmfResponse:
     """The sync entry's core: authorize (fail-closed Cedar), then accept."""
-    orders._authorize()
+    orders.authorize_command()
     if request.json is None:
         raise TmfApiError(
             TmfErrorKind.VALIDATION,

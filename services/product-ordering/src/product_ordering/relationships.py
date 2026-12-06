@@ -20,6 +20,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import psycopg
 from galaxy_common import (
     IdempotencySpec,
     TmfApiError,
@@ -134,7 +135,7 @@ def create_relationship(request: TmfRequest) -> TmfResponse:
         order_uuid = str(uuid.UUID(order_id))
     except ValueError as exc:
         raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
-    orders._authorize(resource_id=order_uuid)
+    orders.authorize_command(resource_id=order_uuid)
 
     if request.json is None:
         raise TmfApiError(
@@ -145,7 +146,7 @@ def create_relationship(request: TmfRequest) -> TmfResponse:
     try:
         body = ProductOrderItemRelationshipCreate.model_validate(request.json)
     except ValidationError as exc:
-        raise orders._validation_error(exc) from exc
+        raise orders.validation_error(exc) from exc
     if body.relationshipType not in _RELATIONSHIP_TYPES:
         raise TmfApiError(
             TmfErrorKind.VALIDATION,
@@ -201,13 +202,24 @@ def create_relationship(request: TmfRequest) -> TmfResponse:
                         "The item relationship already exists for this pair and type"
                     ),
                 )
-        relationship_id = repository.insert_item_relationship(
-            conn,
-            order_uuid,
-            item_id=item_uuid,
-            related_item_id=related_uuid,
-            relationship_type=body.relationshipType,
-        )
+        try:
+            relationship_id = repository.insert_item_relationship(
+                conn,
+                order_uuid,
+                item_id=item_uuid,
+                related_item_id=related_uuid,
+                relationship_type=body.relationshipType,
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            # The scan above and this insert are not atomic: two concurrent
+            # creates (different Idempotency-Keys) can both pass the
+            # pre-check. The loser hits uq_product_order_item_rel — the
+            # documented outcome is the same 409 AlreadyProcessed (CR-PO-02).
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="AlreadyProcessed",
+                message=("The item relationship already exists for this pair and type"),
+            ) from exc
         return {
             "id": relationship_id,
             "order_id": order_uuid,
