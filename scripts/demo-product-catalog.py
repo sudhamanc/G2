@@ -103,6 +103,17 @@ REQUEST_TIMEOUT_S = 20
 EVENT_POLL_TIMEOUT_S = 150
 EVENT_POLL_INTERVAL_S = 5
 
+#: How long the event leg waits for a freshly-registered listener's EventBridge
+#: rule to activate before publishing the event under test. A new rule only
+#: matches events published *after* it activates, and activation is variable and
+#: slow in this environment (observed 3–12 min during the 2026-12-05 deploy-fix);
+#: events published before activation are never retroactively delivered. So the
+#: leg publishes a dedicated probe event (distinct type + subject) repeatedly —
+#: once per poll window — until one lands, which proves the rule is active.
+#: Delivery itself is instant once the rule is active (observed t+0s).
+RULE_PROBE_TIMEOUT_S = 900
+RULE_PROBE_POLL_S = 20
+
 #: The event-leg listener's consumer id (unique per run; queue
 #: ``galaxy-eventhub-<consumerId>``). Matches ^sqs:([a-z][a-z0-9-]{1,39})$.
 LISTENER_CONSUMER_PREFIX = "catalog-verify"
@@ -574,10 +585,95 @@ def check_event_leg(cfg: dict[str, str], admin_token: str, run_id: str) -> None:
         fail(f"POST /hub returned HTTP {status} — expected 201: {tmf_error_detail(body)}")
     ok(f"listener registered (consumerId={consumer_id}, queue={queue_name})")
 
-    # 3. Activate (test → active) with a known correlation id. The event is
-    #    published after the rule exists, so the listener receives it.
+    # 2b. Wait for the new EventBridge rule to ACTIVATE before publishing the
+    #     event under test. A freshly-created rule only matches events published
+    #     *after* it activates, and activation is variable and slow in this
+    #     environment (observed 3–12 min); events published before activation are
+    #     never retroactively delivered. The event leg's own event would
+    #     otherwise be published into that window and silently missed by this
+    #     listener — while still matching the *older* listeners' rules and
+    #     landing in their queues (observed during the 2026-12-05 deploy-fix).
+    #     So publish a dedicated probe event (distinct type and subject, so it is
+    #     never confused with the event under test) repeatedly — once per poll
+    #     window — until one lands; that proves the rule is active. Delivery is
+    #     instant once active, so the first probe published after activation is
+    #     the one that lands; earlier probes (published pre-activation) are never
+    #     delivered and need no cleanup.
+    sqs = _boto("sqs", cfg)
+    queue_url = sqs.get_queue_url(QueueName=queue_name)["QueueUrl"]
+    m2m_token = get_catalog_m2m_token(cfg)
+    probe_deadline = time.monotonic() + RULE_PROBE_TIMEOUT_S
+    probe_receipt: str | None = None
+    probe_subject = ""
+    attempts = 0
+    while time.monotonic() < probe_deadline and probe_receipt is None:
+        attempts += 1
+        probe_subject = f"rule-activation-probe-{run_id}-{attempts}"
+        probe_id = str(uuid.uuid4())
+        probe_correlation = str(uuid.uuid4())
+        probe_envelope = {
+            "specversion": "1.0",
+            "id": probe_id,
+            "source": "urn:galaxy:product-catalog",
+            "type": "galaxy.product-catalog.RuleActivationProbeEvent",
+            "subject": probe_subject,
+            "datacontenttype": "application/json",
+            "correlationid": probe_correlation,
+            "data": {
+                "eventId": probe_id,
+                "eventTime": datetime.now(timezone.utc).isoformat(),
+                "eventType": "RuleActivationProbeEvent",
+                "correlationId": probe_correlation,
+                "event": {"probe": True},
+            },
+        }
+        status, body, _ = hub_call(
+            cfg, "POST", f"{HUB_API_BASE}/publish", token=m2m_token, body=probe_envelope,
+        )
+        if status != 202:
+            fail(
+                f"rule-activation probe publish returned HTTP {status} — expected "
+                f"202: {tmf_error_detail(body)}"
+            )
+        # Poll for THIS probe for one window. If the rule activated, it lands
+        # promptly; otherwise publish the next probe (this one was published
+        # pre-activation and will never be delivered).
+        poll_deadline = time.monotonic() + RULE_PROBE_POLL_S
+        while time.monotonic() < poll_deadline and probe_receipt is None:
+            resp = sqs.receive_message(
+                QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=5
+            )
+            for msg in resp.get("Messages", []):
+                try:
+                    wrapped = json.loads(msg["Body"])
+                except (json.JSONDecodeError, KeyError):
+                    continue
+                # EventBridge wraps the published envelope in a CloudEvents
+                # envelope; the original envelope (subject, data, …) is under
+                # "detail". Unwrap if present, else use the message as-is.
+                env = (
+                    wrapped.get("detail")
+                    if isinstance(wrapped.get("detail"), dict)
+                    else wrapped
+                )
+                if env.get("subject") == probe_subject:
+                    probe_receipt = str(msg["ReceiptHandle"])
+                    break
+    if probe_receipt is None:
+        fail(
+            f"rule-activation probe was not delivered to {queue_name} within "
+            f"{RULE_PROBE_TIMEOUT_S}s ({attempts} attempts) — the EventBridge rule "
+            f"did not activate"
+        )
+    sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=probe_receipt)
+    ok(
+        f"EventBridge rule active after {attempts} probe(s) "
+        f"(probe {probe_subject} delivered and removed)"
+    )
+
+    # 3. Activate (test → active) with a known correlation id. The rule is
+    #    confirmed active (step 2b), so this listener receives the event.
     correlation_id = str(uuid.uuid4())
-    time.sleep(3)  # let the EventBridge rule propagate before publishing
     status, parsed, _ = catalog_call(
         cfg, "PATCH", f"{API_BASE}/productSpecification/{spec_id}", token=admin_token,
         body={"lifecycleStatus": "active"}, content_type="application/merge-patch+json",
@@ -587,11 +683,10 @@ def check_event_leg(cfg: dict[str, str], admin_token: str, run_id: str) -> None:
         fail(f"test→active PATCH returned HTTP {status}: {tmf_error_detail(parsed)}")
     ok(f"spec activated (test→active) with X-Correlation-Id={correlation_id}")
 
-    # 4. Poll the delivery queue for the envelope.
-    sqs = _boto("sqs", cfg)
-    queue_url = sqs.get_queue_url(QueueName=queue_name)["QueueUrl"]
+    # 4. Poll the delivery queue for the envelope (sqs/queue_url from step 2b).
     deadline = time.monotonic() + EVENT_POLL_TIMEOUT_S
     matching: list[dict[str, Any]] = []
+    seen_event_ids: set[str] = set()
     seen_other = 0
     while time.monotonic() < deadline and not matching:
         resp = sqs.receive_message(
@@ -599,14 +694,25 @@ def check_event_leg(cfg: dict[str, str], admin_token: str, run_id: str) -> None:
         )
         for msg in resp.get("Messages", []):
             try:
-                envelope = json.loads(msg["Body"])
+                wrapped = json.loads(msg["Body"])
             except (json.JSONDecodeError, KeyError):
                 continue
-            # The delivery may be wrapped; unwrap if needed.
-            data = envelope.get("data") or envelope
-            subject = envelope.get("subject") or data.get("subject")
-            if subject == spec_id:
-                matching.append(envelope)
+            # EventBridge wraps the published envelope in a CloudEvents
+            # envelope; the original envelope (subject, correlationid, data,
+            # orderid) is under "detail". Unwrap if present, else use as-is.
+            envelope = (
+                wrapped.get("detail")
+                if isinstance(wrapped.get("detail"), dict)
+                else wrapped
+            )
+            if envelope.get("subject") == spec_id:
+                # Dedupe on the event id: EventBridge delivery is at-least-once,
+                # so the same event can arrive more than once. The assertion is
+                # that the catalog published ONE event for this transition.
+                event_id = str(envelope.get("id"))
+                if event_id not in seen_event_ids:
+                    seen_event_ids.add(event_id)
+                    matching.append(envelope)
                 sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=msg["ReceiptHandle"])
             else:
                 seen_other += 1
