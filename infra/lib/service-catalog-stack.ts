@@ -251,7 +251,6 @@ export class ServiceCatalogStack extends cdk.Stack {
         GALAXY_AUTH_TOKEN_ENDPOINT: `https://${USER_POOL_DOMAIN}.auth.${region}.amazoncognito.com/oauth2/token`,
         // The product-catalog API base (design › D-product-catalog client).
         GALAXY_PRODUCT_CATALOG_URL: `${props.productCatalogApiEndpoint}${PRODUCT_CATALOG_API_BASE}`,
-        GALAXY_PRODUCT_CATALOG_TIMEOUT_SECONDS: '3',
         GALAXY_KNOWN_SYSTEMS: KNOWN_SYSTEMS,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },

@@ -14,6 +14,7 @@ import { ServiceCatalogStack } from '../lib/service-catalog-stack';
  */
 
 let cachedTemplate: Template | undefined;
+let cachedOutdir = '';
 
 const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
 const PRODUCT_CATALOG_ENDPOINT = 'https://pc-api.example.com';
@@ -22,9 +23,8 @@ function synth(): Template {
   if (cachedTemplate) {
     return cachedTemplate;
   }
-  const app = new cdk.App({
-    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-service-catalog-test-')),
-  });
+  cachedOutdir = fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-service-catalog-test-'));
+  const app = new cdk.App({ outdir: cachedOutdir });
   cdk.Tags.of(app).add('project', 'galaxy');
   cdk.Tags.of(app).add('env', 'dev');
   const stack = new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
@@ -146,7 +146,9 @@ describe('ServiceCatalogStack — Lambda configuration (6.2)', () => {
     expect(env.GALAXY_PRODUCT_CATALOG_URL).toBe(
       `${PRODUCT_CATALOG_ENDPOINT}/tmf-api/productCatalogManagement/v5`,
     );
-    expect(env.GALAXY_PRODUCT_CATALOG_TIMEOUT_SECONDS).toBe('3');
+    // The client's timeouts are code constants (connect 1 s / read 3 s); no env var.
+    expect(env.GALAXY_PRODUCT_CATALOG_TIMEOUT_SECONDS).toBeUndefined();
+    expect(env.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
     expect(env.GALAXY_KNOWN_SYSTEMS).toBe('cosmos,oso,nrm,cpq');
     expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
@@ -164,6 +166,35 @@ describe('ServiceCatalogStack — Lambda configuration (6.2)', () => {
     for (const g of groups) {
       expect((g.Properties as { RetentionInDays?: number }).RetentionInDays).toBe(14);
     }
+  });
+});
+
+describe('ServiceCatalogStack — bundled code (follow-up m-0130)', () => {
+  test('router and content-seed share an asset that bundles the DSL lib and the DSQL connector', () => {
+    const fns = synth().findResources('AWS::Lambda::Function');
+    const assetDirs = new Set<string>();
+    for (const handler of [API_HANDLER, CONTENT_SEED_HANDLER]) {
+      const id = functionIdsByHandler([handler])[0];
+      const key = JSON.stringify(
+        (fns[id].Properties as { Code: { S3Key: unknown } }).Code.S3Key,
+      );
+      const hash = /([0-9a-f]{64})\.zip/.exec(key)?.[1];
+      expect(hash).toBeDefined();
+      assetDirs.add(`asset.${hash}`);
+    }
+    expect(assetDirs.size).toBe(1);
+    const dir = path.join(cachedOutdir, [...assetDirs][0]);
+    for (const mod of [
+      'service_catalog',
+      'galaxy_fulfillment_dsl',
+      'galaxy_common',
+      'aurora_dsql_psycopg',
+      'psycopg',
+      'pydantic',
+    ]) {
+      expect(fs.existsSync(path.join(dir, mod))).toBe(true);
+    }
+    expect(fs.existsSync(path.join(dir, 'service_catalog', 'seed.py'))).toBe(true);
   });
 });
 
