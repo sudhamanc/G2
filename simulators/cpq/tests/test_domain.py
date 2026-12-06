@@ -224,10 +224,8 @@ def test_build_product_order_substitutes_placeholders_structurally() -> None:
         THREE_SITE_TEMPLATE,
         external_id="cpq-tpl-1",
         related_order_id=None,
-        creation_date="2026-12-06T18:00:00Z",
     )
     assert order["externalId"][0]["id"] == "cpq-tpl-1"
-    assert order["creationDate"] == "2026-12-06T18:00:00Z"
     # three place entries, one per site (spec: multi-site order)
     assert len(order["place"]) == 3
     # every item carries an action in the TMF622 enum
@@ -236,6 +234,19 @@ def test_build_product_order_substitutes_placeholders_structurally() -> None:
     # the template document is never mutated (deep copy)
     assert THREE_SITE_TEMPLATE["externalId"][0]["id"] == "{{externalId}}"
     assert "creationDate" not in THREE_SITE_TEMPLATE
+
+
+def test_build_product_order_never_stamps_server_assigned_fields() -> None:
+    """m-0280 / m-0283 (Option A): TMF622 ``creationDate`` and ``state`` are
+    server-assigned; product-ordering's closed ``ProductOrderCreate`` payload
+    rejects them with a 400 naming the key — the builder must not stamp them."""
+    order = build_product_order(
+        THREE_SITE_TEMPLATE,
+        external_id="cpq-tpl-1",
+        related_order_id=None,
+    )
+    assert "creationDate" not in order
+    assert "state" not in order
 
 
 def test_revision_shape_references_the_related_order() -> None:
@@ -253,7 +264,6 @@ def test_revision_shape_references_the_related_order() -> None:
         revision_template,
         external_id="cpq-rev-1",
         related_order_id="po-1",
-        creation_date="2026-12-06T18:00:00Z",
     )
     assert order["orderRelationship"][0]["id"] == "po-1"
     assert order["productOrderItem"][0]["action"] == "modify"
@@ -291,7 +301,6 @@ def test_hostile_related_order_id_cannot_alter_the_document_structure() -> None:
             THREE_SITE_TEMPLATE,
             external_id="cpq-tpl-1",
             related_order_id=HOSTILE,
-            creation_date="2026-12-06T18:00:00Z",
         )
     # And a value that passes the pattern can only ever land inside a string
     # scalar: the document's structure (keys, nesting, list lengths) is intact.
@@ -299,7 +308,6 @@ def test_hostile_related_order_id_cannot_alter_the_document_structure() -> None:
         THREE_SITE_TEMPLATE,
         external_id="cpq-tpl-1",
         related_order_id="po-1",
-        creation_date="2026-12-06T18:00:00Z",
     )
     assert isinstance(order, dict)
     assert order["@type"] == "ProductOrder"
@@ -317,24 +325,24 @@ def test_build_product_order_rejects_hostile_external_id() -> None:
             THREE_SITE_TEMPLATE,
             external_id=HOSTILE,
             related_order_id=None,
-            creation_date="2026-12-06T18:00:00Z",
         )
 
 
 def test_cancel_product_order_builder_shape() -> None:
-    cancel = build_cancel_product_order("po-1", creation_date="2026-12-06T18:00:00Z")
+    """m-0280 / m-0283 (Option A): the closed ``CancelProductOrderCreate``
+    payload is ``{productOrder, cancellationReason, requestedCancellationDate}``
+    — no ``state``/``creationDate`` (server-assigned per TMF622)."""
+    cancel = build_cancel_product_order("po-1")
     assert cancel == {
         "@type": "CancelProductOrder",
         "productOrder": {"id": "po-1", "@type": "ProductOrderRef"},
         "cancellationReason": "customer-requested",
-        "state": "acknowledged",
-        "creationDate": "2026-12-06T18:00:00Z",
     }
 
 
 def test_cancel_product_order_rejects_hostile_related_order_id() -> None:
     with pytest.raises(TmfApiError):
-        build_cancel_product_order(HOSTILE, creation_date="2026-12-06T18:00:00Z")
+        build_cancel_product_order(HOSTILE)
 
 
 # ---------------------------------------------------------------------------

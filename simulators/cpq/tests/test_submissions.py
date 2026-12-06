@@ -265,7 +265,10 @@ def test_cancellation_scenario_sends_the_tmf622_cancellation(pointed: Any) -> No
     assert request["@type"] == "CancelProductOrder"
     assert request["productOrder"] == {"id": "po-1", "@type": "ProductOrderRef"}
     assert request["cancellationReason"] == "customer-requested"
-    assert request["state"] == "acknowledged"
+    # m-0280 / m-0283 (Option A): the closed CancelProductOrderCreate payload
+    # rejects server-assigned fields — the body must not carry them.
+    assert "state" not in request
+    assert "creationDate" not in request
     assert target.calls[0]["kind"] == "cancelProductOrder"
 
 

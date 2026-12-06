@@ -135,7 +135,9 @@ code** — new order shapes are new template rows (design §4).
 | `tpl-ott-dia-revision` | `action: modify` items + an `orderRelationship` carrying `{{relatedOrderId}}` — the revision/supplement shape |
 
 The builder deep-copies the template, substitutes `{{externalId}}` /
-`{{relatedOrderId}}`, stamps `creationDate`. Cancellation needs no template —
+`{{relatedOrderId}}`. Server-assigned TMF622 fields (`state`, `creationDate`)
+are never stamped — product-ordering's closed create/cancel payloads reject
+them (board m-0280 / m-0283). Cancellation needs no template —
 `build_cancel_product_order(related_order_id)` builds the fixed
 `CancelProductOrder` shape in code.
 

@@ -684,16 +684,13 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
 
     creation_date = _now_iso()
     if scenario.kind == "cancellation":
-        order = build_cancel_product_order(
-            str(related_order_id), creation_date=creation_date
-        )
+        order = build_cancel_product_order(str(related_order_id))
     else:
         assert template is not None
         order = build_product_order(
             template["productOrder"],
             external_id=identity.external_id,
             related_order_id=related_order_id,
-            creation_date=creation_date,
         )
 
     # The record is written BEFORE the first attempt (history survives a

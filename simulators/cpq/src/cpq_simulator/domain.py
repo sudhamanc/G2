@@ -534,14 +534,19 @@ def build_product_order(
     *,
     external_id: str,
     related_order_id: str | None,
-    creation_date: str,
 ) -> dict[str, Any]:
     """Build the ``ProductOrder`` for one submission (design §3.4).
 
     Deep-copies the template's parsed ``productOrder`` object tree, substitutes
     ``{{externalId}}`` (the resolved identity) and ``{{relatedOrderId}}`` (the
-    trigger's, for the revision shape) **structurally**, stamps
-    ``creationDate`` and returns. The input template is never mutated.
+    trigger's, for the revision shape) **structurally** and returns. The input
+    template is never mutated.
+
+    **Server-assigned fields are never stamped** (board m-0280 / m-0283,
+    Option A): TMF622 ``creationDate`` and ``state`` are assigned by the
+    server, and product-ordering's ``ProductOrderCreate`` payload is closed
+    (``additionalProperties: false``) — a client-submitted body carrying them
+    is rejected with a TMF 400 naming the key.
     """
     validate_identity_value(external_id, "externalId")
     if related_order_id is not None:
@@ -550,24 +555,22 @@ def build_product_order(
     _substitute(order, EXTERNAL_ID_PLACEHOLDER, external_id)
     if related_order_id is not None:
         _substitute(order, RELATED_ORDER_PLACEHOLDER, related_order_id)
-    order["creationDate"] = creation_date
     return order
 
 
-def build_cancel_product_order(
-    related_order_id: str, *, creation_date: str
-) -> dict[str, Any]:
+def build_cancel_product_order(related_order_id: str) -> dict[str, Any]:
     """Build the fixed ``CancelProductOrder`` shape in code (design §3.4).
 
-    The cancellation shape is fixed and small — not a template.
+    The cancellation shape is fixed and small — not a template. As for orders,
+    the server-assigned ``state``/``creationDate`` are **not** included
+    (board m-0280 / m-0283): ``CancelProductOrderCreate`` is closed against
+    ``{productOrder, cancellationReason, requestedCancellationDate}``.
     """
     validate_identity_value(related_order_id, "relatedOrderId")
     return {
         "@type": "CancelProductOrder",
         "productOrder": {"id": related_order_id, "@type": "ProductOrderRef"},
         "cancellationReason": "customer-requested",
-        "state": "acknowledged",
-        "creationDate": creation_date,
     }
 
 
