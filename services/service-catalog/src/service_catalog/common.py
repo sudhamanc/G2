@@ -1,0 +1,95 @@
+"""Shared domain helpers: TMF error constructors, id and body validation."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Collection, Mapping
+from typing import Any, Protocol
+
+from galaxy_common.db import Executor
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+__all__ = [
+    "Doc",
+    "TransitionSink",
+    "canonical_uuid",
+    "invalid_input",
+    "not_found",
+    "reject_unknown_keys",
+    "require_uuid_or_404",
+    "slugify",
+    "state_conflict",
+    "unknown_reference",
+]
+
+type Doc = dict[str, Any]
+
+
+class TransitionSink(Protocol):
+    """Receives every committed-in-this-transaction lifecycle transition.
+
+    Implemented by :mod:`service_catalog.events` (task 5.1) to write the outbox
+    row inside the same transaction; ``None`` means "no events" (unit tests).
+    """
+
+    def spec_transition(self, conn: Executor, spec: Doc, previous: str) -> None: ...
+
+    def pattern_transition(
+        self, conn: Executor, pattern: Doc, previous: str
+    ) -> None: ...
+
+    def rule_transition(self, conn: Executor, rule: Doc, previous: str) -> None: ...
+
+
+def invalid_input(message: str) -> TmfApiError:
+    return TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput", message=message)
+
+
+def state_conflict(message: str) -> TmfApiError:
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT, reason="StateConflict", message=message
+    )
+
+
+def not_found() -> TmfApiError:
+    return TmfApiError(TmfErrorKind.NOT_FOUND)
+
+
+def unknown_reference(message: str) -> TmfApiError:
+    return TmfApiError(
+        TmfErrorKind.VALIDATION, reason="UnknownReference", message=message
+    )
+
+
+def canonical_uuid(value: object) -> str | None:
+    """Lower-cased canonical UUID text, or ``None`` when ``value`` is not one."""
+    if not isinstance(value, str) or len(value) != 36:
+        return None
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError:
+        return None
+    return str(parsed)
+
+
+def require_uuid_or_404(value: object) -> str:
+    """Resource ids are UUIDs; anything else is simply not found."""
+    canonical = canonical_uuid(value)
+    if canonical is None:
+        raise not_found()
+    return canonical
+
+
+def reject_unknown_keys(
+    body: Mapping[str, Any], allowed: Collection[str], what: str
+) -> None:
+    """Closed bodies: an unknown key (mass assignment) is a 400 naming the key."""
+    for key in body:
+        if key not in allowed:
+            raise invalid_input(f"{what}: unknown or immutable property '{key}'")
+
+
+def slugify(text: str) -> str:
+    """Server-derived family key: lower-case, runs of non-alphanumerics → ``-``."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
