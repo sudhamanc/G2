@@ -76,7 +76,8 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
   readonly hubPublishUrl: string;
   /** The ProductCatalog API endpoint (no trailing path) — `GALAXY_CATALOG_API_URL`
    * is the endpoint + the catalog base path (the catalog read client appends
-   * `/productSpecification/{id}`; D4/ADR-0009 forward-caller-token reads). */
+   * `/productSpecification/{id}`; D4/ADR-0009 — catalog reads are auth-only,
+   * using the component's own M2M token). */
   readonly catalogApiEndpoint: string;
   /** The client-credentials token endpoint (Identity) — `GALAXY_AUTH_TOKEN_ENDPOINT`. */
   readonly authTokenEndpoint: string;
@@ -239,7 +240,7 @@ export class ProductOrderingStack extends cdk.Stack {
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         // The catalog read base URL (fixed — no SSRF surface; the catalog read
         // client appends `/productSpecification/{id}`). D4/ADR-0009: reads
-        // carry the component's OWN M2M token (forward-caller-token).
+        // carry the component's OWN M2M token (catalog reads are auth-only).
         GALAXY_CATALOG_API_URL: `${props.catalogApiEndpoint}${PRODUCT_CATALOG_API_BASE}`,
         // The dedicated M2M publisher/catalog client (ADR-0003/0004 — consumed
         // from ComponentIdentities). The client SECRET stays in Secrets Manager
