@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cpq_testkit import mint_token
 from cpq_simulator.target_client import TargetCallError, TargetResponse
+from cpq_testkit import mint_token
 
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
 SQS_TARGET = "https://sqs.us-east-2.amazonaws.com/123456789012/order-intake"
