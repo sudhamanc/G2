@@ -1,0 +1,2518 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Service Catalog Management API
+  summary: TMF633 v5 serviceSpecification plus decomposition rules and fulfillment patterns (TMF630-style custom resources)
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `service-catalog` component's REST API (API Gateway HTTP API → Lambda), served
+    by the `Galaxy-dev-ServiceCatalog` stack. One component, three resource families:
+
+    - **`serviceSpecification`** — TMF633 v5 CFS/RFS specification **versions**, typed
+      characteristics, enforced lifecycle `draft → test → active → retired`, a
+      derived read-only `fulfillable` flag and an optional pattern reference.
+    - **`decompositionRule`** — custom TMF630-style resource: a versioned rule keyed on
+      a **product specification version** (TMF620, owned by `product-catalog`) with
+      restricted typed predicates (ADR-0007), targets, per-site multiplicity and
+      characteristic mappings. Lifecycle `draft → active → retired`; exactly one active
+      version per product specification version.
+    - **`fulfillmentPattern`** — custom TMF630-style resource (TMF633 extension per
+      AGENTS.md §2.1): a versioned, data-defined step graph (the fulfillment-pattern
+      DSL, ADR-0006) attached to **one service specification version**. Lifecycle
+      `draft → test → published → retired`; publication requires a successful dry run
+      of the exact current content.
+
+    TMF630 conventions apply to every resource: `id` / `href` / `@type`; `offset` /
+    `limit` with `X-Total-Count` and `X-Result-Count`; **top-level-only** `fields=`
+    attribute selection (a nested member name such as `characteristics.name` is a
+    `400`); `PATCH` with `application/merge-patch+json` against a closed mutable-field
+    allow-list (an unknown key is a `400`, never silently ignored; arrays are replaced
+    wholesale; `null` is rejected); the TMF `Error` schema; `Idempotency-Key` on the
+    creation commands (required) and on state-idempotent commands (optional);
+    `X-Correlation-Id` on every request and response.
+
+    **Correlation id.** `X-Correlation-Id` must match `^[A-Za-z0-9._-]{1,64}$`; when
+    absent **or not matching**, the service generates one (a UUID) and echoes it in the
+    `X-Correlation-Id` response header, logs and the events' `correlationid` extension.
+    (This is the delivered platform rule; the product-catalog contract states a 128-char
+    bound — the platform-wide alignment is a tracked follow-up.)
+
+    **Validation order.** All query/path/header parameters (`offset`, `limit`, `fields`,
+    filters, `Idempotency-Key`, `X-Correlation-Id`) are validated **before** any
+    mutation; an empty `offset=` or `limit=` is a `400 InvalidInput`. A mutation never
+    returns `400`/`500` after it has committed: response bodies are built inside the
+    mutation transaction.
+
+    **Authentication/authorization.** Every operation requires a valid Cognito access
+    token (user PKCE or machine client credentials) — missing/invalid → TMF `401`.
+    **Mutations** (create, PATCH, transition, DELETE, attach/detach pattern, **dry run**)
+    additionally require the `serviceDesigner` role (Cedar action `manageServiceCatalog`,
+    fail closed → `503 PolicyServiceUnavailable` if the policy service is unavailable;
+    `catalogManager` alone is **not** sufficient; `admin` inherits). **Reads and
+    `decompositionEvaluation`** require authentication only.
+
+    **Cross-component read.** Saving, editing or activating a decomposition rule reads
+    `product-catalog` (`GET /productSpecification/{id}`, TMF620) with the **caller's own
+    bearer token forwarded** (ADR-0005), ≤ 2 reads, 3 s timeout, no retry; a product-catalog
+    `404` becomes `400 UnknownReference`; `5xx`/timeout/transport errors become
+    `503 UpstreamUnavailable` (fail closed, nothing stored, nothing published).
+
+    **Events.** Three state-change events, contracted in
+    `contracts/asyncapi/service-catalog.yaml`, are written to the outbox in the same
+    transaction as the change (transitions only — creation, draft edits, dry runs and
+    pattern attach/detach publish nothing).
+servers:
+  - url: /tmf-api/serviceCatalogManagement/v5
+    description: >
+      Base path of the deployed service-catalog HTTP API. The concrete host is the
+      `galaxy-dev-service-catalog` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: serviceSpecification
+    description: TMF633 v5 CFS/RFS service specification versions, characteristics, lifecycle and pattern reference.
+  - name: decompositionRule
+    description: Versioned product-specification → service-specification decomposition rules and their deterministic evaluation.
+  - name: fulfillmentPattern
+    description: Versioned fulfillment-pattern DSL documents, dry run (plan preview) and promotion.
+paths:
+  /serviceSpecification:
+    get:
+      operationId: listServiceSpecification
+      summary: List service specification versions
+      description: >
+        Paginated list ordered by `createdAt, id` (stable paging). Filters
+        (exact match, ANDed): `lifecycleStatus`, `name`, `serviceRole`, `familyName`.
+        Authentication only.
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ServiceSpecFields"
+        - $ref: "#/components/parameters/LifecycleStatusFilter"
+        - $ref: "#/components/parameters/NameFilter"
+        - $ref: "#/components/parameters/ServiceRoleFilter"
+        - $ref: "#/components/parameters/FamilyNameFilter"
+      responses:
+        "200":
+          description: A page of service specifications.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ServiceSpecification"
+              examples:
+                list:
+                  summary: A CFS and an RFS
+                  value:
+                    - id: "5a1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "ServiceSpecification"
+                      name: "Managed SD-WAN Site"
+                      lifecycleStatus: "active"
+                      serviceRole: "CFS"
+                      version: 1
+                      familyName: "Managed SD-WAN Site"
+                      fulfillable: true
+                      fulfillmentPatternRef:
+                        id: "7f1c2d3e-0000-4000-8000-000000000001"
+                        href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                        "@type": "FulfillmentPatternRef"
+                      createdAt: "2026-12-06T10:00:00Z"
+                      updatedAt: "2026-12-06T10:09:00Z"
+                    - id: "5a1c2d3e-0000-4000-8000-000000000002"
+                      href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000002"
+                      "@type": "ServiceSpecification"
+                      name: "Edge Activation"
+                      lifecycleStatus: "draft"
+                      serviceRole: "RFS"
+                      version: 1
+                      familyName: "Edge Activation"
+                      fulfillable: false
+                      createdAt: "2026-12-06T10:01:00Z"
+                      updatedAt: "2026-12-06T10:01:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createServiceSpecification
+      summary: Create a service specification version (always starts in `draft`)
+      description: >
+        Creates a CFS or RFS specification version in `draft`. `lifecycleStatus` is
+        **not** accepted on creation (`400`). `familyName` defaults to `name`; `version`
+        is server-assigned `max(version)+1` within the family unless supplied; a
+        supplied version that exists is `409 AlreadyProcessed`. A characteristic with
+        an unsupported `valueType` or `minValue > maxValue` is `400` naming the
+        characteristic. Requires `Idempotency-Key` and the `serviceDesigner` role.
+        No event is published (creation is not a transition).
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceSpecificationCreate"
+            examples:
+              cfs:
+                summary: A CFS with a constrained characteristic
+                value:
+                  name: "Managed SD-WAN Site"
+                  description: "Customer-facing managed SD-WAN service per site."
+                  serviceRole: "CFS"
+                  characteristics:
+                    - name: "bandwidthMbps"
+                      valueType: "integer"
+                      required: true
+                      constraints:
+                        minValue: 10
+                        maxValue: 1000
+      responses:
+        "201":
+          description: The created specification (`draft`, version 1 for a new family).
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSpecification"
+              examples:
+                created:
+                  value:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ServiceSpecification"
+                    name: "Managed SD-WAN Site"
+                    description: "Customer-facing managed SD-WAN service per site."
+                    lifecycleStatus: "draft"
+                    serviceRole: "CFS"
+                    version: 1
+                    familyName: "Managed SD-WAN Site"
+                    fulfillable: false
+                    characteristics:
+                      - name: "bandwidthMbps"
+                        valueType: "integer"
+                        required: true
+                        constraints:
+                          minValue: 10
+                          maxValue: 1000
+                    createdAt: "2026-12-06T10:00:00Z"
+                    updatedAt: "2026-12-06T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /serviceSpecification/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceSpecificationId"
+    get:
+      operationId: getServiceSpecification
+      summary: Read one service specification version
+      description: >
+        Returns the version with characteristics, `fulfillable` and the pattern
+        reference when present. An unknown (or non-UUID) id is `404`. Authentication only.
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ServiceSpecFields"
+      responses:
+        "200":
+          description: The service specification.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSpecification"
+              examples:
+                withoutPattern:
+                  summary: Active, no pattern attached → not fulfillable
+                  value:
+                    id: "5a1c2d3e-0000-4000-8000-000000000002"
+                    href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000002"
+                    "@type": "ServiceSpecification"
+                    name: "Edge Activation"
+                    lifecycleStatus: "active"
+                    serviceRole: "RFS"
+                    version: 1
+                    familyName: "Edge Activation"
+                    fulfillable: false
+                    createdAt: "2026-12-06T10:01:00Z"
+                    updatedAt: "2026-12-06T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateServiceSpecification
+      summary: Merge-patch a specification — content edits and lifecycle transitions
+      description: >
+        Closed allow-list `{name, description, characteristics, lifecycleStatus}`; any
+        other key (`id`, `href`, `serviceRole`, `familyName`, `version`, `fulfillable`,
+        `fulfillmentPatternRef`, timestamps) is `400 InvalidInput` naming the key.
+
+        **Content edits** only in `draft`/`test`; on `active`/`retired` → `409
+        StateConflict` ("a new draft version must be created"). **Transitions**
+        `draft→test`, `test→active`, `active→retired` only; others `409 StateConflict`
+        (state unchanged, nothing published). `active→retired` is `409 StateConflict`
+        naming the rule when an **active decomposition rule** targets this version.
+        Every successful transition publishes exactly one
+        `ServiceSpecificationStateChangeEvent`. A new version is created with `POST`
+        using the same `familyName`.
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ServiceSpecificationUpdate"
+            examples:
+              transition:
+                value:
+                  lifecycleStatus: "test"
+              edit:
+                value:
+                  description: "Revised."
+      responses:
+        "200":
+          description: The updated specification.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSpecification"
+              examples:
+                moved:
+                  value:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ServiceSpecification"
+                    name: "Managed SD-WAN Site"
+                    lifecycleStatus: "test"
+                    serviceRole: "CFS"
+                    version: 1
+                    familyName: "Managed SD-WAN Site"
+                    fulfillable: false
+                    createdAt: "2026-12-06T10:00:00Z"
+                    updatedAt: "2026-12-06T10:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteServiceSpecification
+      summary: Delete an unreferenced draft or test specification
+      description: >
+        `204` only for a `draft`/`test` version that **no decomposition rule target
+        (draft or active) and no pattern version (any state) references**; otherwise
+        `409 StateConflict` naming the referrer. `active`/`retired` versions are never
+        deletable (`409`). Requires `serviceDesigner`.
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "204":
+          description: Deleted; no content.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /serviceSpecification/{id}/fulfillmentPatternRef:
+    parameters:
+      - $ref: "#/components/parameters/ServiceSpecificationId"
+    put:
+      operationId: attachFulfillmentPattern
+      summary: Attach a published fulfillment pattern version to an active service specification
+      description: >
+        Sets the specification's single pattern reference (replacing a previous one).
+        The specification must be `active` (otherwise `409 StateConflict`). The
+        referenced pattern must exist (`400 UnknownReference`), be `published`
+        (`400 InvalidPatternReference`) and belong to **this** specification version
+        (`400 InvalidPatternReference` naming both specifications); nothing is stored on
+        rejection. On success `fulfillable` becomes `true`. Attach does not change
+        specification content (an active spec stays content-immutable) and publishes no
+        event. Requires `serviceDesigner`.
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FulfillmentPatternRefInput"
+            examples:
+              attach:
+                value:
+                  id: "7f1c2d3e-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: "The specification with the reference and `fulfillable` true."
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSpecification"
+              examples:
+                attached:
+                  value:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ServiceSpecification"
+                    name: "Managed SD-WAN Site"
+                    lifecycleStatus: "active"
+                    serviceRole: "CFS"
+                    version: 1
+                    familyName: "Managed SD-WAN Site"
+                    fulfillable: true
+                    fulfillmentPatternRef:
+                      id: "7f1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "FulfillmentPatternRef"
+                    createdAt: "2026-12-06T10:00:00Z"
+                    updatedAt: "2026-12-06T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: detachFulfillmentPattern
+      summary: Detach the pattern reference (specification becomes not fulfillable)
+      description: >
+        Clears the reference; `fulfillable` becomes `false`. Idempotent (detaching when
+        none is attached returns `200`). Requires `serviceDesigner`.
+      tags: [serviceSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The specification without a pattern reference.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceSpecification"
+              examples:
+                detached:
+                  value:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ServiceSpecification"
+                    name: "Managed SD-WAN Site"
+                    lifecycleStatus: "active"
+                    serviceRole: "CFS"
+                    version: 1
+                    familyName: "Managed SD-WAN Site"
+                    fulfillable: false
+                    createdAt: "2026-12-06T10:00:00Z"
+                    updatedAt: "2026-12-06T10:11:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /decompositionRule:
+    get:
+      operationId: listDecompositionRule
+      summary: List decomposition rule versions
+      description: >
+        Ordered by `createdAt, id`. Filters: `productSpecificationVersionId`,
+        `lifecycleStatus`. Retrieving the rule(s) of a product specification version is
+        `?productSpecificationVersionId=<id>`. Authentication only.
+      tags: [decompositionRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/RuleFields"
+        - name: productSpecificationVersionId
+          in: query
+          required: false
+          description: Exact match on the product specification version id (TMF620 id).
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9._-]{1,128}$"
+        - name: lifecycleStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [draft, active, retired]
+      responses:
+        "200":
+          description: A page of rules.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DecompositionRule"
+              examples:
+                list:
+                  value:
+                    - id: "8c1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/decompositionRule/8c1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "DecompositionRule"
+                      productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                      versionNumber: 1
+                      lifecycleStatus: "active"
+                      conditionVersion: "1"
+                      condition:
+                        - characteristic: "bandwidthMbps"
+                          op: "between"
+                          value: { min: 100, max: 1000 }
+                      targets:
+                        - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                          serviceRole: "CFS"
+                          multiplicity: "perSite"
+                          characteristicMappings:
+                            - from: "bandwidthMbps"
+                              to: "bandwidthMbps"
+                          productLinkCheck: "linked"
+                      createdAt: "2026-12-06T10:20:00Z"
+                      updatedAt: "2026-12-06T10:25:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createDecompositionRule
+      summary: Create a decomposition rule version (always `draft`)
+      description: >
+        `versionNumber` is server-assigned `max+1` per product specification version.
+        Validation (first failure wins, all `400` unless noted, nothing stored):
+        (1) shape/limits (`InvalidInput`); (2) product specification version exists in
+        product-catalog (`UnknownReference` naming the id; upstream failure →
+        `503 UpstreamUnavailable`); (3) every predicate's characteristic is declared by
+        the product specification version and its value fits the characteristic type
+        (`InvalidCondition` naming the characteristic — ADR-0007); (4) every target
+        service specification exists (`UnknownReference`) and is `active`
+        (`ReferenceNotActive` naming the specification and its state); (5) target
+        `serviceRole` equals the specification's stored role and, where the target id
+        appears in the product specification's `serviceLinks`, equals the link role
+        (`RoleMismatch`); a target **not** among the links is accepted and recorded as
+        `productLinkCheck: notLinked` (informational); (6) mapping `from` is a declared
+        product characteristic and `to` a declared characteristic of that target
+        (`InvalidMapping` naming the characteristic); duplicate mapping `to`, or the same
+        target twice → `InvalidInput`. Requires `Idempotency-Key` and `serviceDesigner`.
+        Creation publishes no event.
+      tags: [decompositionRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecompositionRuleCreate"
+            examples:
+              create:
+                value:
+                  productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                  condition:
+                    - characteristic: "bandwidthMbps"
+                      op: "between"
+                      value: { min: 100, max: 1000 }
+                  targets:
+                    - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                      serviceRole: "CFS"
+                      multiplicity: "perSite"
+                      characteristicMappings:
+                        - from: "bandwidthMbps"
+                          to: "bandwidthMbps"
+                    - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000002"
+                      serviceRole: "RFS"
+                      multiplicity: "perItem"
+      responses:
+        "201":
+          description: The created rule version (`draft`).
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecompositionRule"
+              examples:
+                created:
+                  value:
+                    id: "8c1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/decompositionRule/8c1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "DecompositionRule"
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    versionNumber: 1
+                    lifecycleStatus: "draft"
+                    conditionVersion: "1"
+                    condition:
+                      - characteristic: "bandwidthMbps"
+                        op: "between"
+                        value: { min: 100, max: 1000 }
+                    targets:
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                        serviceRole: "CFS"
+                        multiplicity: "perSite"
+                        characteristicMappings:
+                          - from: "bandwidthMbps"
+                            to: "bandwidthMbps"
+                        productLinkCheck: "linked"
+                    createdAt: "2026-12-06T10:20:00Z"
+                    updatedAt: "2026-12-06T10:20:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /decompositionRule/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RuleId"
+    get:
+      operationId: getDecompositionRule
+      summary: Read one decomposition rule version
+      description: Authentication only. Unknown or non-UUID id → `404`.
+      tags: [decompositionRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/RuleFields"
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecompositionRule"
+              examples:
+                rule:
+                  value:
+                    id: "8c1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/decompositionRule/8c1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "DecompositionRule"
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    versionNumber: 1
+                    lifecycleStatus: "active"
+                    conditionVersion: "1"
+                    targets:
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000002"
+                        serviceRole: "RFS"
+                        multiplicity: "perItem"
+                        productLinkCheck: "notLinked"
+                    createdAt: "2026-12-06T10:20:00Z"
+                    updatedAt: "2026-12-06T10:25:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateDecompositionRule
+      summary: Merge-patch a rule — draft content edits, activation and retirement
+      description: >
+        Allow-list `{condition, targets, lifecycleStatus}`. **Content edits** only on a
+        `draft` (full re-validation as on create, including product-catalog reads);
+        on `active`/`retired` → `409 StateConflict` ("a new version must be created").
+        **Transitions:** `draft→active` and `active→retired` only (others `409`).
+        **Activation** re-reads the product specification version (state must be `test`
+        or `active`, else `400 ReferenceNotActive`; upstream failure → `503`), re-checks
+        every target is still `active`, and in **one transaction** touches the per-product
+        guard row, retires the previously active version and activates this one
+        (exactly one active version results). Publishes one
+        `DecompositionRuleStateChangeEvent` per rule version whose state changed (two
+        when a predecessor is retired).
+      tags: [decompositionRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/DecompositionRuleUpdate"
+            examples:
+              activate:
+                value:
+                  lifecycleStatus: "active"
+      responses:
+        "200":
+          description: The updated rule.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecompositionRule"
+              examples:
+                activated:
+                  value:
+                    id: "8c1c2d3e-0000-4000-8000-000000000002"
+                    href: "/tmf-api/serviceCatalogManagement/v5/decompositionRule/8c1c2d3e-0000-4000-8000-000000000002"
+                    "@type": "DecompositionRule"
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    versionNumber: 2
+                    lifecycleStatus: "active"
+                    conditionVersion: "1"
+                    targets:
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000002"
+                        serviceRole: "RFS"
+                        multiplicity: "perItem"
+                        productLinkCheck: "linked"
+                    createdAt: "2026-12-06T10:30:00Z"
+                    updatedAt: "2026-12-06T10:31:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteDecompositionRule
+      summary: Delete a draft rule version
+      description: "`204` for a `draft` version; `active`/`retired` → `409 StateConflict`. Requires `serviceDesigner`."
+      tags: [decompositionRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /decompositionEvaluation:
+    post:
+      operationId: evaluateDecomposition
+      summary: Evaluate the active rule for an order item (read-style, deterministic)
+      description: >
+        A command-style **read**: no state change, no outbox row, no event, no call to
+        product-catalog. Selects the single `active` rule version of
+        `productSpecificationVersionId`; evaluates its condition with the shared pure
+        evaluator (ADR-0007); returns the ordered targets stamped with the rule version.
+        The same input always yields the same output. Result `outcome` is `MATCHED`,
+        `NO_APPLICABLE_RULE` (an active rule exists, condition not met — also when a
+        predicated characteristic is absent) or `NO_ACTIVE_RULE`; the latter two are
+        `200`, not errors. Authentication only (no `Idempotency-Key`).
+      tags: [decompositionRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecompositionEvaluationRequest"
+            examples:
+              threeSites:
+                value:
+                  productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                  characteristics:
+                    bandwidthMbps: 500
+                  sites:
+                    - id: "site-A"
+                    - id: "site-B"
+                    - id: "site-C"
+      responses:
+        "200":
+          description: The evaluation result.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecompositionEvaluationResult"
+              examples:
+                matched:
+                  value:
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    outcome: "MATCHED"
+                    ruleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                    ruleVersionNumber: 1
+                    results:
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                        serviceRole: "CFS"
+                        multiplicity: "perSite"
+                        siteId: "site-A"
+                        characteristics: { bandwidthMbps: 500 }
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                        serviceRole: "CFS"
+                        multiplicity: "perSite"
+                        siteId: "site-B"
+                        characteristics: { bandwidthMbps: 500 }
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                        serviceRole: "CFS"
+                        multiplicity: "perSite"
+                        siteId: "site-C"
+                        characteristics: { bandwidthMbps: 500 }
+                      - serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000002"
+                        serviceRole: "RFS"
+                        multiplicity: "perItem"
+                        siteId: null
+                        characteristics: {}
+                noMatch:
+                  value:
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    outcome: "NO_APPLICABLE_RULE"
+                    ruleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                    ruleVersionNumber: 1
+                    results: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /fulfillmentPattern:
+    get:
+      operationId: listFulfillmentPattern
+      summary: List fulfillment pattern versions
+      description: >
+        Ordered by `createdAt, id`. Filters: `serviceSpecificationId`, `lifecycleStatus`.
+        The list omits `steps` unless `fields` selects it (documents can be large).
+        Authentication only.
+      tags: [fulfillmentPattern]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PatternFields"
+        - name: serviceSpecificationId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: lifecycleStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [draft, test, published, retired]
+      responses:
+        "200":
+          description: A page of pattern versions.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FulfillmentPattern"
+              examples:
+                list:
+                  value:
+                    - id: "7f1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "FulfillmentPattern"
+                      name: "SD-WAN site fulfillment"
+                      serviceSpecification:
+                        id: "5a1c2d3e-0000-4000-8000-000000000001"
+                        href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                        "@type": "ServiceSpecificationRef"
+                      version: 1
+                      lifecycleStatus: "published"
+                      dslVersion: "1.0"
+                      stepCount: 6
+                      dryRunValidated: true
+                      createdAt: "2026-12-06T10:05:00Z"
+                      updatedAt: "2026-12-06T10:08:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createFulfillmentPattern
+      summary: Create a pattern version (always `draft`), from steps or copied from an existing version
+      description: >
+        Exactly one of `steps` (with `dslVersion`) or `copyFrom` (an existing pattern
+        version id of any state — its steps are copied, enabling "version 2 from
+        version 1") must be supplied. The pattern version number is server-assigned
+        `max+1` **per service specification version**. The target specification must
+        exist (`400 UnknownReference`) and must not be `retired` (`409 StateConflict`).
+        The document is validated by the DSL validator (`400 InvalidPattern` with
+        `errors[]`; see the `PatternValidationError` schema and the error ordering in
+        `design.md`). Requires `Idempotency-Key` and `serviceDesigner`. No event on creation.
+      tags: [fulfillmentPattern]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FulfillmentPatternCreate"
+            examples:
+              threeSteps:
+                summary: design (OSO) → activated (wait) → notify (manual)
+                value:
+                  name: "SD-WAN site fulfillment"
+                  serviceSpecification:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                  dslVersion: "1.0"
+                  steps:
+                    - id: "design"
+                      kind: "callSystem"
+                      system: "oso"
+                      operation: "createDesign"
+                      completionMode: "callback"
+                      dependsOn: []
+                      retryPolicy: { maxAttempts: 3, initialInterval: "PT5S", backoffCoefficient: 2, maxInterval: "PT1M" }
+                      timeout: "P2D"
+                      jeopardyAfter: "P1D"
+                      ponr: false
+                    - id: "activated"
+                      kind: "waitForEvent"
+                      eventType: "ServiceActivated"
+                      dependsOn: ["design"]
+                      retryPolicy: { maxAttempts: 1, initialInterval: "PT1S", backoffCoefficient: 1, maxInterval: "PT1S" }
+                      timeout: "P10D"
+                      jeopardyAfter: "P7D"
+                      ponr: true
+                    - id: "notify"
+                      kind: "manualTask"
+                      assigneeRole: "orderOperations"
+                      taskType: "notifyCustomer"
+                      dependsOn: ["activated"]
+                      retryPolicy: { maxAttempts: 1, initialInterval: "PT1S", backoffCoefficient: 1, maxInterval: "PT1S" }
+                      timeout: "P3D"
+                      ponr: false
+              copy:
+                summary: New version copied from an existing one
+                value:
+                  serviceSpecification:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                  copyFrom:
+                    id: "7f1c2d3e-0000-4000-8000-000000000001"
+      responses:
+        "201":
+          description: The created pattern version (`draft`).
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FulfillmentPattern"
+              examples:
+                created:
+                  value:
+                    id: "7f1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "FulfillmentPattern"
+                    name: "SD-WAN site fulfillment"
+                    serviceSpecification:
+                      id: "5a1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "ServiceSpecificationRef"
+                    version: 1
+                    lifecycleStatus: "draft"
+                    dslVersion: "1.0"
+                    stepCount: 3
+                    dryRunValidated: false
+                    contentSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                    steps: []
+                    createdAt: "2026-12-06T10:05:00Z"
+                    updatedAt: "2026-12-06T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /fulfillmentPattern/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PatternId"
+    get:
+      operationId: getFulfillmentPattern
+      summary: Read one pattern version (full document)
+      description: >
+        Returns the version with all `steps` (each compensable step exposes its
+        compensation as `compensatedBy`). Published and retired versions stay readable
+        by id forever so in-flight plans keep resolving. Authentication only.
+      tags: [fulfillmentPattern]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/PatternFields"
+      responses:
+        "200":
+          description: The pattern version.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            ETag:
+              description: Weak validator derived from `contentSha256` and `lifecycleStatus`; immutable once published.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FulfillmentPattern"
+              examples:
+                published:
+                  value:
+                    id: "7f1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "FulfillmentPattern"
+                    name: "SD-WAN site fulfillment"
+                    serviceSpecification:
+                      id: "5a1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/serviceSpecification/5a1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "ServiceSpecificationRef"
+                    version: 1
+                    lifecycleStatus: "published"
+                    dslVersion: "1.0"
+                    stepCount: 1
+                    dryRunValidated: true
+                    contentSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                    steps:
+                      - id: "notify"
+                        kind: "manualTask"
+                        assigneeRole: "orderOperations"
+                        taskType: "notifyCustomer"
+                        dependsOn: []
+                        retryPolicy: { maxAttempts: 1, initialInterval: "PT1S", backoffCoefficient: 1, maxInterval: "PT1S" }
+                        timeout: "P3D"
+                        ponr: false
+                    createdAt: "2026-12-06T10:05:00Z"
+                    updatedAt: "2026-12-06T10:08:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateFulfillmentPattern
+      summary: Merge-patch a pattern — draft/test content edits and lifecycle transitions
+      description: >
+        Allow-list `{name, description, steps, dslVersion, lifecycleStatus}` (`steps`
+        replaces the whole array). **Content edits** only in `draft`/`test`; a
+        `published` or `retired` version → `409 StateConflict` ("a new version is
+        required"). A content edit changes the content hash and thereby invalidates any
+        prior dry run. **Transitions:** `draft→test`, `test→published`,
+        `published→retired` only; others `409 StateConflict`. `test→published` requires
+        a dry-run record whose hash equals the current content hash, else `409
+        DryRunRequired` (state unchanged, no event). `published→retired` is `409
+        StateConflict` naming the service specification while it is referenced by one.
+        Each successful transition publishes exactly one `FulfillmentPatternStateChangeEvent`.
+      tags: [fulfillmentPattern]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/FulfillmentPatternUpdate"
+            examples:
+              publish:
+                value:
+                  lifecycleStatus: "published"
+      responses:
+        "200":
+          description: The updated pattern version.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FulfillmentPattern"
+              examples:
+                moved:
+                  value:
+                    id: "7f1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "FulfillmentPattern"
+                    name: "SD-WAN site fulfillment"
+                    serviceSpecification:
+                      id: "5a1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "ServiceSpecificationRef"
+                    version: 1
+                    lifecycleStatus: "published"
+                    dslVersion: "1.0"
+                    stepCount: 3
+                    dryRunValidated: true
+                    createdAt: "2026-12-06T10:05:00Z"
+                    updatedAt: "2026-12-06T10:08:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteFulfillmentPattern
+      summary: Delete a draft or test pattern version
+      description: >
+        `204` for `draft`/`test` versions never published; `published`/`retired` are
+        never deletable (`409 StateConflict`). Requires `serviceDesigner`.
+      tags: [fulfillmentPattern]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /fulfillmentPattern/{id}/dryRun:
+    parameters:
+      - $ref: "#/components/parameters/PatternId"
+    post:
+      operationId: dryRunFulfillmentPattern
+      summary: Dry-run a draft/test pattern version against a sample order item
+      description: >
+        Validates and expands the **stored** content of a `draft` or `test` version with
+        the sample order item and returns the plan preview. **Side-effect-free toward the
+        world:** no external call, task or event; the sample is not persisted. The only
+        write is one `dry_run` record `{patternVersionId, contentSha256}` on success
+        (upsert, so repeats do not grow storage). An invalid sample (for example an empty
+        `sites` list for a pattern with a fan-out step, or a duplicate site id) is
+        `400 InvalidSample` and records nothing. A `published`/`retired` version is `409
+        StateConflict`. Because it writes the record it requires `serviceDesigner`
+        (Cedar `manageServiceCatalog`). The `Idempotency-Key` is optional.
+      tags: [fulfillmentPattern]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DryRunRequest"
+            examples:
+              threeSites:
+                value:
+                  sampleOrderItem:
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    characteristics: { bandwidthMbps: 500 }
+                    sites:
+                      - id: "site-A"
+                      - id: "site-B"
+                      - id: "site-C"
+      responses:
+        "200":
+          description: The plan preview; a success record for the current content hash was stored.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanPreview"
+              examples:
+                preview:
+                  value:
+                    patternVersionId: "7f1c2d3e-0000-4000-8000-000000000001"
+                    contentSha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+                    dslVersion: "1.0"
+                    itemCount: 2
+                    items:
+                      - itemId: "design"
+                        stepId: "design"
+                        kind: "callSystem"
+                        siteId: null
+                        role: "execute"
+                        dependsOn: []
+                        ponr: false
+                        timeout: "P2D"
+                        jeopardyAfter: "P1D"
+                        system: "oso"
+                        operation: "createDesign"
+                        completionMode: "callback"
+                        retryPolicy: { maxAttempts: 3, initialInterval: "PT5S", backoffCoefficient: 2, maxInterval: "PT1M" }
+                      - itemId: "activated"
+                        stepId: "activated"
+                        kind: "waitForEvent"
+                        siteId: null
+                        role: "execute"
+                        dependsOn: ["design"]
+                        ponr: true
+                        timeout: "P10D"
+                        jeopardyAfter: "P7D"
+                        eventType: "ServiceActivated"
+                        retryPolicy: { maxAttempts: 1, initialInterval: "PT1S", backoffCoefficient: 1, maxInterval: "PT1S" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified): user tokens from the
+        authorization-code + PKCE flow (roles in `cognito:groups`), machine tokens from
+        the client-credentials grant. Missing, expired, malformed or tampered tokens are
+        rejected with a TMF-shaped `401`. This is the platform-standard scheme shared by
+        every Galaxy component contract.
+  parameters:
+    ServiceSpecificationId:
+      name: id
+      in: path
+      required: true
+      description: The service specification version id (UUID).
+      schema:
+        type: string
+        minLength: 1
+    RuleId:
+      name: id
+      in: path
+      required: true
+      description: The decomposition rule version id (UUID).
+      schema:
+        type: string
+        minLength: 1
+    PatternId:
+      name: id
+      in: path
+      required: true
+      description: The fulfillment pattern version id (UUID).
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not matching, a
+        generated id is substituted; the effective value is echoed in the
+        `X-Correlation-Id` response header and set as the events' `correlationid`.
+      schema:
+        type: string
+        maxLength: 64
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Idempotency key for the creation command. A duplicate with the same key returns
+        the original status and body and creates nothing; scoped to the authenticated
+        principal. Absent → `400 MissingIdempotencyKey`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional key for a state-idempotent command; when present a duplicate returns
+        the original result. Never reuse a key across different payloads.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item (an empty value is `400`).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum items per page (an empty value is `400`).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    ServiceSpecFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated **top-level** attributes (TMF630). Allow-list: `id, href, @type,
+        name, description, lifecycleStatus, serviceRole, version, familyName, fulfillable,
+        fulfillmentPatternRef, characteristics, createdAt, updatedAt`. `id`, `href` and
+        `@type` are always included. A nested path (`characteristics.name`) or unknown
+        attribute is `400 InvalidInput`.
+      schema:
+        type: string
+    RuleFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Top-level attributes. Allow-list: `id, href, @type, productSpecificationVersionId,
+        versionNumber, lifecycleStatus, conditionVersion, condition, targets, createdAt,
+        updatedAt`. Nested paths are `400`.
+      schema:
+        type: string
+    PatternFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Top-level attributes. Allow-list: `id, href, @type, name, description,
+        serviceSpecification, version, lifecycleStatus, dslVersion, stepCount,
+        dryRunValidated, contentSha256, steps, createdAt, updatedAt`. Collections omit
+        `steps` unless selected. Nested paths are `400`.
+      schema:
+        type: string
+    LifecycleStatusFilter:
+      name: lifecycleStatus
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [draft, test, active, retired]
+    NameFilter:
+      name: name
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+    ServiceRoleFilter:
+      name: serviceRole
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [CFS, RFS]
+    FamilyNameFilter:
+      name: familyName
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XTotalCount:
+      description: Total number of items matching the query (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page.
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The effective correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        Validation failure — TMF `Error` with `code: "400"` and a `reason` from the
+        catalogue: `InvalidInput`, `MissingIdempotencyKey`, `InvalidPattern` (carries
+        `errors[]`), `InvalidSample`, `InvalidCondition`, `InvalidMapping`,
+        `UnknownReference`, `ReferenceNotActive`, `RoleMismatch`,
+        `InvalidPatternReference`. The message names the offending field, step,
+        characteristic or reference. Nothing is stored and nothing is published.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missingRetry:
+              summary: Step without a retry policy
+              value:
+                code: "400"
+                reason: InvalidPattern
+                message: "step 'design': retryPolicy is required"
+                status: "400"
+                "@type": PatternValidationError
+                errors:
+                  - code: MissingRetryPolicy
+                    stepId: design
+                    field: retryPolicy
+                    message: "step 'design': retryPolicy is required"
+            cycle:
+              summary: Cyclic dependencies
+              value:
+                code: "400"
+                reason: InvalidPattern
+                message: "dependency cycle: a -> b -> a"
+                status: "400"
+                "@type": PatternValidationError
+                errors:
+                  - code: CyclicDependency
+                    stepId: a
+                    message: "dependency cycle: a -> b -> a"
+            unknownRef:
+              summary: Unknown product specification version
+              value:
+                code: "400"
+                reason: UnknownReference
+                message: "product specification version 'ps-does-not-exist' does not exist"
+                status: "400"
+            notActive:
+              summary: Target is not active
+              value:
+                code: "400"
+                reason: ReferenceNotActive
+                message: "service specification '5a1c2d3e-0000-4000-8000-000000000002' is in state 'retired'; only 'active' specifications can be targeted"
+                status: "400"
+            missingKey:
+              summary: Command without Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+    Unauthorized:
+      description: >
+        Missing, expired, malformed or tampered token (`reason` `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`). Nothing is
+        changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        Policy deny — the caller lacks the `serviceDesigner` role (a `catalogManager`
+        alone is denied). Audited; nothing is changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: The resource id is unknown (a non-UUID id is also `404`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        State conflict — TMF `409` with `reason` `StateConflict` (invalid transition,
+        edit of an active/published version, retire/delete of a referenced resource —
+        the message names the referrer), `DryRunRequired` (publish without a current dry
+        run) or `AlreadyProcessed` (a supplied version number exists).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidTransition:
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Transition draft -> active is not allowed"
+                status: "409"
+            immutable:
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Active versions are immutable; create a new draft version"
+                status: "409"
+            retireReferenced:
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Service specification is targeted by active decomposition rule '8c1c2d3e-0000-4000-8000-000000000001'"
+                status: "409"
+            dryRun:
+              value:
+                code: "409"
+                reason: DryRunRequired
+                message: "A successful dry run of the current content is required before publication"
+                status: "409"
+    InternalServerError:
+      description: Contained unexpected failure; generic message, detail only in logs.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A dependency is unavailable: policy service (`PolicyServiceUnavailable`, fail
+        closed), database after OCC retries (`ServiceUnavailable`), product-catalog
+        (`UpstreamUnavailable`, rule save/edit/activate only) or a concurrent duplicate
+        command in progress (`CommandInProgress`). Nothing is stored or published.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            upstream:
+              value:
+                code: "503"
+                reason: UpstreamUnavailable
+                message: "product-catalog is unavailable; the rule was not saved"
+                status: "503"
+            policy:
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: The TMF `Error` schema (TMF630) with an additive `errors` detail list used by pattern validation.
+      required: [code, reason]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          description: Human-readable detail naming the offending element. No secrets or PII.
+        status:
+          type: string
+        referenceError:
+          type: string
+        "@type":
+          type: string
+        errors:
+          type: array
+          maxItems: 20
+          description: "Present for `reason: InvalidPattern` — all violations of the first failing validation phase (the first entry is also the `message`)."
+          items:
+            $ref: "#/components/schemas/PatternValidationError"
+    PatternValidationError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - UnsupportedDslVersion
+            - LimitExceeded
+            - InvalidStep
+            - DuplicateStepId
+            - MissingRetryPolicy
+            - MissingTimeout
+            - MissingField
+            - InvalidDuration
+            - InvalidRetryPolicy
+            - JeopardyNotBeforeTimeout
+            - SecretShapedValue
+            - UnknownDependency
+            - UnknownSystem
+            - UnknownStep
+            - CyclicDependency
+            - InvalidFanOut
+            - CompensationTargetNotAncestor
+            - CompensationOnPonr
+            - DuplicateCompensation
+            - DependsOnCompensation
+        stepId:
+          type: string
+        field:
+          type: string
+        message:
+          type: string
+    ServiceRole:
+      type: string
+      enum: [CFS, RFS]
+    ServiceCharacteristic:
+      type: object
+      required: [name, valueType]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+        valueType:
+          type: string
+          enum: [string, integer, decimal, boolean]
+        required:
+          type: boolean
+          default: false
+        constraints:
+          type: object
+          additionalProperties: false
+          properties:
+            allowedValues:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items:
+                oneOf:
+                  - type: string
+                  - type: number
+                  - type: boolean
+            minValue:
+              type: number
+            maxValue:
+              type: number
+    FulfillmentPatternRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: FulfillmentPatternRef
+    FulfillmentPatternRefInput:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+    ServiceSpecification:
+      type: object
+      required: [id, href, "@type", name, lifecycleStatus, serviceRole, version, familyName, fulfillable]
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: ServiceSpecification
+        "@baseType":
+          type: string
+        "@schemaLocation":
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        lifecycleStatus:
+          type: string
+          enum: [draft, test, active, retired]
+        serviceRole:
+          $ref: "#/components/schemas/ServiceRole"
+        version:
+          type: integer
+          minimum: 1
+        familyName:
+          type: string
+        fulfillable:
+          type: boolean
+          readOnly: true
+          description: True iff a `published` pattern version is attached (derived from the reference).
+        fulfillmentPatternRef:
+          $ref: "#/components/schemas/FulfillmentPatternRef"
+        characteristics:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceCharacteristic"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ServiceSpecificationCreate:
+      type: object
+      required: [name, serviceRole]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        serviceRole:
+          $ref: "#/components/schemas/ServiceRole"
+        familyName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        version:
+          type: integer
+          minimum: 1
+        characteristics:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ServiceCharacteristic"
+    ServiceSpecificationUpdate:
+      type: object
+      additionalProperties: false
+      description: Merge-patch body (closed allow-list; `null` rejected; arrays replaced).
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        characteristics:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ServiceCharacteristic"
+        lifecycleStatus:
+          type: string
+          enum: [draft, test, active, retired]
+    Predicate:
+      type: object
+      required: [characteristic, op, value]
+      additionalProperties: false
+      description: >
+        A restricted typed predicate (ADR-0007). `eq`: scalar; `in`: non-empty array of
+        scalars of the characteristic's type (≤ 50); `between`: `{min, max}` inclusive,
+        numeric characteristics only, `min ≤ max`. One predicate per characteristic;
+        predicates are ANDed.
+      properties:
+        characteristic:
+          type: string
+        op:
+          type: string
+          enum: [eq, in, between]
+        value:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+            - type: array
+              minItems: 1
+              maxItems: 50
+              items:
+                oneOf:
+                  - type: string
+                  - type: number
+                  - type: boolean
+            - type: object
+              required: [min, max]
+              additionalProperties: false
+              properties:
+                min:
+                  type: number
+                max:
+                  type: number
+    CharacteristicMapping:
+      type: object
+      required: [from, to]
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          description: A characteristic declared by the product specification version.
+        to:
+          type: string
+          description: A characteristic declared by the target service specification.
+    RuleTargetInput:
+      type: object
+      required: [serviceSpecificationId, serviceRole, multiplicity]
+      additionalProperties: false
+      properties:
+        serviceSpecificationId:
+          type: string
+          format: uuid
+        serviceRole:
+          $ref: "#/components/schemas/ServiceRole"
+        multiplicity:
+          type: string
+          enum: [perItem, perSite]
+        characteristicMappings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CharacteristicMapping"
+    RuleTarget:
+      type: object
+      required: [serviceSpecificationId, serviceRole, multiplicity]
+      properties:
+        serviceSpecificationId:
+          type: string
+          format: uuid
+        serviceRole:
+          $ref: "#/components/schemas/ServiceRole"
+        multiplicity:
+          type: string
+          enum: [perItem, perSite]
+        characteristicMappings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CharacteristicMapping"
+        productLinkCheck:
+          type: string
+          readOnly: true
+          enum: [linked, notLinked]
+          description: >
+            Informational result recorded at the last save/activation: whether
+            product-catalog's `serviceLinks` named this target (`notLinked` is accepted).
+    DecompositionRule:
+      type: object
+      required: [id, href, "@type", productSpecificationVersionId, versionNumber, lifecycleStatus, conditionVersion, targets]
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: DecompositionRule
+        productSpecificationVersionId:
+          type: string
+        versionNumber:
+          type: integer
+          minimum: 1
+        lifecycleStatus:
+          type: string
+          enum: [draft, active, retired]
+        conditionVersion:
+          type: string
+          const: "1"
+        condition:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Predicate"
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/RuleTarget"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DecompositionRuleCreate:
+      type: object
+      required: [productSpecificationVersionId, targets]
+      additionalProperties: false
+      properties:
+        productSpecificationVersionId:
+          type: string
+          pattern: "^[A-Za-z0-9._-]{1,128}$"
+        condition:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Predicate"
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/RuleTargetInput"
+    DecompositionRuleUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        condition:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Predicate"
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/RuleTargetInput"
+        lifecycleStatus:
+          type: string
+          enum: [active, retired]
+    Site:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9._-]{1,64}$"
+        name:
+          type: string
+          maxLength: 200
+    CharacteristicValues:
+      type: object
+      maxProperties: 100
+      description: Characteristic name → scalar value.
+      additionalProperties:
+        oneOf:
+          - type: string
+          - type: number
+          - type: boolean
+    DecompositionEvaluationRequest:
+      type: object
+      required: [productSpecificationVersionId]
+      additionalProperties: false
+      properties:
+        productSpecificationVersionId:
+          type: string
+          pattern: "^[A-Za-z0-9._-]{1,128}$"
+        characteristics:
+          $ref: "#/components/schemas/CharacteristicValues"
+        sites:
+          type: array
+          maxItems: 100
+          description: Ordered, unique ids; per-site targets expand in this order.
+          items:
+            $ref: "#/components/schemas/Site"
+    DecompositionResultItem:
+      type: object
+      required: [serviceSpecificationId, serviceRole, multiplicity, siteId, characteristics]
+      properties:
+        serviceSpecificationId:
+          type: string
+          format: uuid
+        serviceRole:
+          $ref: "#/components/schemas/ServiceRole"
+        multiplicity:
+          type: string
+          enum: [perItem, perSite]
+        siteId:
+          type: [string, "null"]
+          description: The site for a per-site result; `null` for a per-item result.
+        characteristics:
+          $ref: "#/components/schemas/CharacteristicValues"
+    DecompositionEvaluationResult:
+      type: object
+      required: [productSpecificationVersionId, outcome, results]
+      properties:
+        productSpecificationVersionId:
+          type: string
+        outcome:
+          type: string
+          enum: [MATCHED, NO_APPLICABLE_RULE, NO_ACTIVE_RULE]
+        ruleVersionId:
+          type: string
+          format: uuid
+        ruleVersionNumber:
+          type: integer
+        results:
+          type: array
+          description: Target-major in the rule's declared target order; within a per-site target, in the sample site order.
+          items:
+            $ref: "#/components/schemas/DecompositionResultItem"
+    Duration:
+      type: string
+      description: >
+        ISO-8601 duration restricted to `P[nD][T[nH][nM][nS]]` (no years, months or
+        weeks), > 0 and ≤ `P365D`. Stored in canonical normalized form (`PT90S` →
+        `PT1M30S`).
+      pattern: "^P(?=\\d|T\\d)(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$"
+    RetryPolicy:
+      type: object
+      required: [maxAttempts, initialInterval, backoffCoefficient, maxInterval]
+      additionalProperties: false
+      properties:
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 10
+        initialInterval:
+          $ref: "#/components/schemas/Duration"
+        backoffCoefficient:
+          type: number
+          minimum: 1
+          maximum: 10
+          multipleOf: 0.01
+        maxInterval:
+          $ref: "#/components/schemas/Duration"
+        nonRetryableErrors:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+    StepBase:
+      type: object
+      required: [id, kind, retryPolicy, timeout]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z][a-z0-9_-]{0,63}$"
+        kind:
+          type: string
+          enum: [callSystem, waitForEvent, fanOut, manualTask, approval, timer, compensation]
+        name:
+          type: string
+          maxLength: 200
+        dependsOn:
+          type: array
+          maxItems: 50
+          default: []
+          items:
+            type: string
+        retryPolicy:
+          $ref: "#/components/schemas/RetryPolicy"
+        timeout:
+          $ref: "#/components/schemas/Duration"
+        jeopardyAfter:
+          $ref: "#/components/schemas/Duration"
+        ponr:
+          type: boolean
+          default: false
+          description: Point of no return. Always present on read.
+        compensatedBy:
+          type: string
+          readOnly: true
+          description: "Read-only: the id of the compensation step that compensates this step, when one exists."
+    CallSystemStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [system, operation, completionMode]
+          properties:
+            kind:
+              const: callSystem
+            system:
+              type: string
+              pattern: "^[a-z][a-z0-9-]{0,31}$"
+              description: A known system id (stack configuration list until the integration-hub registry exists).
+            operation:
+              type: string
+              pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+            completionMode:
+              type: string
+              enum: [sync, callback, poll]
+            pollInterval:
+              $ref: "#/components/schemas/Duration"
+            mappingId:
+              type: string
+              maxLength: 128
+              description: Opaque mapping reference (not validated).
+            parameters:
+              type: object
+              maxProperties: 20
+              description: Static, non-secret literals; secret-shaped values are rejected.
+              additionalProperties:
+                oneOf:
+                  - type: string
+                    maxLength: 256
+                  - type: number
+                  - type: boolean
+    WaitForEventStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [eventType]
+          properties:
+            kind:
+              const: waitForEvent
+            eventType:
+              type: string
+              pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,127}$"
+    FanOutStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [repeats]
+          properties:
+            kind:
+              const: fanOut
+            repeats:
+              type: array
+              minItems: 1
+              maxItems: 50
+              items:
+                type: string
+              description: Step ids repeated once per site. The fan-out step itself becomes the join barrier item.
+    ManualTaskStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [assigneeRole, taskType]
+          properties:
+            kind:
+              const: manualTask
+            assigneeRole:
+              type: string
+              pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+            taskType:
+              type: string
+              pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+    ApprovalStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [approverRole]
+          properties:
+            kind:
+              const: approval
+            approverRole:
+              type: string
+              pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+    TimerStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [duration]
+          properties:
+            kind:
+              const: timer
+            duration:
+              $ref: "#/components/schemas/Duration"
+    CompensationStep:
+      allOf:
+        - $ref: "#/components/schemas/StepBase"
+        - type: object
+          required: [compensates]
+          properties:
+            kind:
+              const: compensation
+            compensates:
+              type: string
+              description: The step this step undoes; must be an ancestor of this step.
+            system:
+              type: string
+              pattern: "^[a-z][a-z0-9-]{0,31}$"
+            operation:
+              type: string
+              pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+            mappingId:
+              type: string
+              maxLength: 128
+    Step:
+      description: A DSL step; the `kind` discriminator selects the kind-specific required fields.
+      oneOf:
+        - $ref: "#/components/schemas/CallSystemStep"
+        - $ref: "#/components/schemas/WaitForEventStep"
+        - $ref: "#/components/schemas/FanOutStep"
+        - $ref: "#/components/schemas/ManualTaskStep"
+        - $ref: "#/components/schemas/ApprovalStep"
+        - $ref: "#/components/schemas/TimerStep"
+        - $ref: "#/components/schemas/CompensationStep"
+      discriminator:
+        propertyName: kind
+        mapping:
+          callSystem: "#/components/schemas/CallSystemStep"
+          waitForEvent: "#/components/schemas/WaitForEventStep"
+          fanOut: "#/components/schemas/FanOutStep"
+          manualTask: "#/components/schemas/ManualTaskStep"
+          approval: "#/components/schemas/ApprovalStep"
+          timer: "#/components/schemas/TimerStep"
+          compensation: "#/components/schemas/CompensationStep"
+    ServiceSpecificationRef:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: ServiceSpecificationRef
+    FulfillmentPattern:
+      type: object
+      required: [id, href, "@type", serviceSpecification, version, lifecycleStatus, dslVersion]
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: FulfillmentPattern
+        name:
+          type: string
+        description:
+          type: string
+        serviceSpecification:
+          $ref: "#/components/schemas/ServiceSpecificationRef"
+        version:
+          type: integer
+          minimum: 1
+        lifecycleStatus:
+          type: string
+          enum: [draft, test, published, retired]
+        dslVersion:
+          type: string
+          enum: ["1.0"]
+        stepCount:
+          type: integer
+        dryRunValidated:
+          type: boolean
+          readOnly: true
+          description: True iff a dry-run record exists for the **current** content hash.
+        contentSha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        steps:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Step"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FulfillmentPatternCreate:
+      type: object
+      required: [serviceSpecification]
+      additionalProperties: false
+      description: Exactly one of `steps` or `copyFrom`.
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        serviceSpecification:
+          $ref: "#/components/schemas/FulfillmentPatternRefInput"
+        dslVersion:
+          type: string
+          enum: ["1.0"]
+          default: "1.0"
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Step"
+        copyFrom:
+          $ref: "#/components/schemas/FulfillmentPatternRefInput"
+    FulfillmentPatternUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        dslVersion:
+          type: string
+          enum: ["1.0"]
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Step"
+        lifecycleStatus:
+          type: string
+          enum: [test, published, retired]
+    DryRunRequest:
+      type: object
+      required: [sampleOrderItem]
+      additionalProperties: false
+      properties:
+        sampleOrderItem:
+          type: object
+          required: [productSpecificationVersionId]
+          additionalProperties: false
+          properties:
+            productSpecificationVersionId:
+              type: string
+              pattern: "^[A-Za-z0-9._-]{1,128}$"
+            characteristics:
+              $ref: "#/components/schemas/CharacteristicValues"
+            sites:
+              type: array
+              maxItems: 100
+              items:
+                $ref: "#/components/schemas/Site"
+    PlanPreviewItem:
+      type: object
+      required: [itemId, stepId, kind, siteId, role, dependsOn, ponr, timeout, retryPolicy]
+      properties:
+        itemId:
+          type: string
+          description: "`<stepId>` for a non-repeated step, `<stepId>@<siteId>` for a fan-out member."
+        stepId:
+          type: string
+        kind:
+          type: string
+          enum: [callSystem, waitForEvent, fanOut, manualTask, approval, timer, compensation]
+          description: "A `fanOut` item is the join barrier of the group (depends on every site instance of the group's leaf members)."
+        siteId:
+          type: [string, "null"]
+        role:
+          type: string
+          enum: [execute, compensate]
+        compensates:
+          type: [string, "null"]
+          description: "For `role: compensate`, the itemId this item undoes (same site for a fan-out member)."
+        dependsOn:
+          type: array
+          items:
+            type: string
+        ponr:
+          type: boolean
+        timeout:
+          $ref: "#/components/schemas/Duration"
+        jeopardyAfter:
+          $ref: "#/components/schemas/Duration"
+        retryPolicy:
+          $ref: "#/components/schemas/RetryPolicy"
+        system:
+          type: string
+        operation:
+          type: string
+        completionMode:
+          type: string
+        eventType:
+          type: string
+        assigneeRole:
+          type: string
+        approverRole:
+          type: string
+        duration:
+          $ref: "#/components/schemas/Duration"
+    PlanPreview:
+      type: object
+      required: [patternVersionId, contentSha256, dslVersion, itemCount, items]
+      properties:
+        patternVersionId:
+          type: string
+          format: uuid
+        contentSha256:
+          type: string
+        dslVersion:
+          type: string
+        itemCount:
+          type: integer
+        items:
+          type: array
+          maxItems: 500
+          description: Topologically ordered, ties broken by step id then site order.
+          items:
+            $ref: "#/components/schemas/PlanPreviewItem"
