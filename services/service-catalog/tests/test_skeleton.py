@@ -7,9 +7,19 @@ import importlib
 import pytest
 
 MODULES = [
-    "config", "deps", "router", "specs", "rules", "patterns", "evaluation",
-    "repository", "events", "m2m", "product_catalog_client", "known_systems",
-]  # fmt: skip
+    "config",
+    "deps",
+    "router",
+    "specs",
+    "rules",
+    "patterns",
+    "evaluation",
+    "repository",
+    "events",
+    "m2m",
+    "product_catalog_client",
+    "known_systems",
+]
 
 
 @pytest.mark.parametrize("name", MODULES)
