@@ -253,7 +253,7 @@ def fail(message: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _boto(service: str, cfg: dict[str, str]) -> Any:
+def _boto3(cfg: dict[str, str]) -> Any:
     try:
         import boto3
     except ImportError as exc:
@@ -261,8 +261,11 @@ def _boto(service: str, cfg: dict[str, str]) -> Any:
             "boto3 is required; run with "
             "'AWS_PROFILE=aws-toolkit uv run --with boto3 python scripts/demo-cpq-simulator.py'"
         ) from exc
-    session = boto3.Session()  # honours AWS_PROFILE / aws-toolkit
-    return session.client(service, region_name=cfg["region"])
+    return boto3.Session()  # honours AWS_PROFILE / aws-toolkit
+
+
+def _boto(service: str, cfg: dict[str, str]) -> Any:
+    return _boto3(cfg).client(service, region_name=cfg["region"])
 
 
 def _secret(cfg: dict[str, str], name: str) -> str:
@@ -297,12 +300,14 @@ def get_stub_order(cfg: dict[str, str], external_id: str) -> dict[str, Any] | No
     ``EXTERNAL#<externalId>`` / ``ORDER`` item is written once per distinct
     externalId (the stub dedupes), so a single get_item returning the order is
     the one-order proof.
+
+    Uses the resource API (not the low-level client) so attribute values come
+    back as plain Python types, not ``{"S": ...}`` wrappers.
     """
-    ddb = _boto("dynamodb", cfg)
+    ddb = _boto3(cfg).resource("dynamodb", region_name=cfg["region"])
     try:
-        resp = ddb.get_item(
-            TableName=STUB_ORDERS_TABLE,
-            Key={"pk": {"S": f"EXTERNAL#{external_id}"}, "sk": {"S": "ORDER"}},
+        resp = ddb.Table(STUB_ORDERS_TABLE).get_item(
+            Key={"pk": f"EXTERNAL#{external_id}", "sk": "ORDER"},
         )
     except Exception as exc:
         raise VerifyError(f"could not read {STUB_ORDERS_TABLE} to verify the stub order: {exc}") from exc
