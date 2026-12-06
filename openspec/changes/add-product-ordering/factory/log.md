@@ -9,3 +9,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | 2026-12-06 | lld | technical-designer | dispatched | PASS - detailed design + OpenAPI/AsyncAPI contracts (lint clean), decisions m-0262..m-0265, validate green |
 | 2026-12-06 | threat-model | security-reviewer | dispatched | CHANGES_REQUESTED - TM-PO-01 major (consumer missing Secrets Manager grant, async entry can't accept) + TM-PO-02 minor (async redelivery dup without externalId), both technical-designer |
 | 2026-12-06 | lld | technical-designer | TM-PO-01/02 fixes | PASS - consumer GetSecretValue grant + env, async externalId required, contract re-linted |
+| 2026-12-06 | threat-model | security-reviewer | re-verify (5859749) | PASS - TM-PO-01/02 resolved, verdict PASS |
