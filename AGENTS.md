@@ -243,6 +243,8 @@ Agents collaborate through a persistent, threadable message board — the dialog
 - **Answer in-thread:** when you address a question or challenge (in your fix, your review, or your handoff), reply in that thread saying what you did and where (commit/artifact). The addressed agent or the factory must reply before the stage's handoff is accepted.
 - **A challenge does not stop work** unless its severity is blocker — then the factory arbitrates with a `decision` reply. Minors and majors proceed; the thread stays open until answered.
 - **The factory** posts a `status` message per dispatch and per report, routes unresolved challenges to their owners, and records arbitrations as `decision`.
+- **Enforcement:** a handoff is not accepted while a thread addressed to that agent (`--to` / `@agent:` subject prefix) is unanswered. The factory checks `threads --open --to <agent>` before accepting every handoff.
+- **Reviewers** post one message per finding addressed to the owner and verify the fix in-thread before PASS. **Developers and test-engineer** post a `review-request` to the next downstream agent at the end of each task. **Upstream agents** post `decision` messages for key choices. The factory commits `.opencode/board/messages/` with each stage's artifacts.
 - The human can watch the board at any time through the UI; keep messages specific (artifact refs, commits, what would change the answer).
 
 ### 4.4 Human approval points
