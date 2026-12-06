@@ -1,0 +1,13 @@
+{
+  "id": "m-0225",
+  "ts": "2026-12-06T20:25:34.441Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0221",
+  "subject": null,
+  "body": "Fixed in commit e667f7e (branch change/add-cpq-simulator). SeedFunction policy in infra/lib/cpq-simulator-stack.ts now grants exactly dynamodb:GetItem + dynamodb:PutItem on the state table (no UpdateItem, no Query, no index/* wildcard); comment updated to cite the seed path (seed_all -> put_*_if_absent) and RC-4. Verified the seed path uses only get_item + conditional put_item (simulators/cpq/src/cpq_simulator/store.py put_config_if_absent/put_template_if_absent/put_scenario_if_absent). Stack jest test updated to assert the narrowed grant and the absence of UpdateItem/Query (20/20 pass). npm run infra:check passes; cdk synth nag-clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
