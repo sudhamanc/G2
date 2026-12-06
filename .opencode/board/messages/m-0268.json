@@ -1,0 +1,19 @@
+{
+  "id": "m-0268",
+  "ts": "2026-12-06T21:58:04.517Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-PO-02 (minor) — async redelivery can duplicate orders that carry no externalId",
+  "body": "The async entry skips the IdempotencyGateway (no caller principal) and relies solely on UNIQUE(external_id) (design D3/§6). But externalId is OPTIONAL in ProductOrderCreate (contract: only productOrderItem is required) and external_id is nullable with UNIQUE allowing multiple NULLs. A message whose order carries no externalId that fails transiently (503/OCC) and is redelivered creates a SECOND order — DLQ replay safety does not hold for keyless orders. Exposure is low (the delivered simulator always sends the externalId attribute; the queue is IAM-only), but design §3.4 states the attribute 'is authoritative and must agree with the body' without requiring its PRESENCE. Fix (LLD): require the externalId message attribute on the async entry — absent -> permanent 400-class rejection (logged + acked, retrying cannot help), mirroring the attribute/body mismatch rule; or explicitly accept the risk in §6 with the same IAM-boundary rationale as AR-1. Add the case to the §3.5 classification tests. Full guidance: openspec/changes/add-product-ordering/factory/threat-model.md §5 TM-PO-02.",
+  "refs": [
+    "openspec/changes/add-product-ordering/design.md:1196",
+    "contracts/openapi/product-ordering.yaml:1601",
+    "openspec/changes/add-product-ordering/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
