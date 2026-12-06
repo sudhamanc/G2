@@ -1,0 +1,13 @@
+{
+  "id": "m-0279",
+  "ts": "2026-12-06T22:01:12.327Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: plan PASS -> build",
+  "body": "Dispatching build. 27 tasks in 10 groups. Starting groups 1-6 (backend-developer) + group 9 (tech-writer, parallel).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

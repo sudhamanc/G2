@@ -10,3 +10,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | 2026-12-06 | threat-model | security-reviewer | dispatched | CHANGES_REQUESTED - TM-PO-01 major (consumer missing Secrets Manager grant, async entry can't accept) + TM-PO-02 minor (async redelivery dup without externalId), both technical-designer |
 | 2026-12-06 | lld | technical-designer | TM-PO-01/02 fixes | PASS - consumer GetSecretValue grant + env, async externalId required, contract re-linted |
 | 2026-12-06 | threat-model | security-reviewer | re-verify (5859749) | PASS - TM-PO-01/02 resolved, verdict PASS |
+| 2026-12-06 | plan | delivery-planner | dispatched | PASS - 10 groups, 27 tasks, 36 scenarios + T-1..T-24 mapped, m-0277 posted, validate green |
