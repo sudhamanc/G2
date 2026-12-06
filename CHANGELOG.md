@@ -3,6 +3,81 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-product-ordering (2026-12-06)
+
+### Added
+
+- **product-ordering** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): the TMF622 v5 order-intake edge
+  (`services/product-ordering`, `Galaxy-dev-ProductOrdering`: HTTP API
+  `galaxy-dev-product-ordering`, base path
+  `/tmf-api/productOrderingManagement/v5`, contracts
+  `contracts/openapi/product-ordering.yaml` +
+  `contracts/asyncapi/product-ordering.yaml`).
+  - **11-operation API surface** under TMF630 conventions: `productOrder`
+    (list with paging/totals/`fields=`/`state` filter, create, get,
+    merge-patch on a closed patchable allowlist), `cancelProductOrder`
+    (create + get incl. the `pastPonrReport`), `productOrderItemRelationship`
+    (Galaxy-extension sub-resource), and three marked Galaxy extensions
+    (fulfillment status report, hold/unhold). Closed create/cancel payloads
+    (mass-assignment guard, T-5/T-6); TMF `Error` bodies on every failure.
+  - **Dual entry, one idempotent handler**: sync REST create and an async SQS
+    channel (standard queue + DLQ, `maxReceiveCount` 5) share one accept
+    module; dedupe on the principal-scoped `Idempotency-Key` gateway **and**
+    the DSQL `UNIQUE(external_id)` natural key — cross-entry,
+    cross-principal duplicates return the original result, never a second
+    order; failed commands do not consume their key.
+  - **Catalog validation at acceptance** (design › D4/ADR-0009): every item's
+    referenced product-specification version must exist and be `active` and
+    characteristics must satisfy the version's typed constraints —
+    all-or-nothing, 400 naming the item; catalog outage → 503
+    `CatalogUnavailable`, nothing stored. Reads use the component's own M2M
+    identity (additive ProductCatalog audience entry).
+  - **TMF622 state machine** over the full 11-state set (409 on any
+    disallowed transition, no event); **the 12-month rule is structural** —
+    no TTL/aging/expiry anywhere. Progression driven by fulfillment status
+    reports (Galaxy extension, signal → state mapping, idempotent);
+    `pastPONR` is a reported fact attached to the cancellation record, never
+    a silent `cancelled` (the decision belongs to orchestration, change 6).
+  - **Cancellation** (TMF622 `cancelProductOrder`): `acknowledged` →
+    `cancelled` immediately; `inProgress` → `pendingCancellation` (or
+    `assessingCancellation` via `workMustStop`) → `cancelled` on the
+    `cancellationConfirmed` report; final-state/active-cancellation → 409.
+  - **Revisions** (supplements): a new `ProductOrder` referencing the
+    original via `orderRelationship[].relationshipType: "supplements"` —
+    validated like a new order, relationship retrievable from both orders;
+    final-state original → 409. **Item relationships**: TMF622
+    `productOrderItemRelationship` (same-order constraint; duplicate pair +
+    type → 409).
+  - **Events**: exactly one `ProductOrderStateChangeEvent` per state change,
+    `ProductOrderCreateEvent` per acceptance (full resource),
+    `CancelProductOrderCreateEvent` + `CancelProductOrderStateChangeEvent` —
+    all order-scoped (`subject` = order id, `orderid` + `correlationid`
+    extensions), written through the transactional outbox
+    (`product_ordering_outbox`, additive sweeper-registry entry) and published
+    via the hub boundary with the dedicated M2M publisher client (ADR-0003/4).
+  - **Auth**: handler-side Cognito JWT; one fail-closed Cedar action
+    (`manageProductOrder`, new schema registration) gates every command — the
+    CPQ simulator's M2M client is granted it by a client-id-pinned policy;
+    reads auth-only. Async entry: the intake queue's IAM policy (SendMessage
+    only from the CPQ simulator role) is the authorization boundary.
+  - **Data**: six DSQL tables (`product_order`, `product_order_item`,
+    `product_order_item_relationship`, `product_order_revision`,
+    `product_order_cancellation`, `product_ordering_outbox`) + seven async
+    indexes; writer of the `product_spec_usage` seam (D10/ADR-0009 — direct
+    insert in the acceptance transaction, seam columns only).
+  - Infrastructure: `Galaxy-dev-ProductOrdering` stack (HTTP API + router
+    Lambda + SQS intake queue/DLQ + consumer Lambda, migration custom
+    resource, two additive Cedar policies) plus four **additive** entries
+    (ComponentIdentities `PUBLISHER_REGISTRY`, Identity Cedar-schema action,
+    EventHub outbox registry, ProductCatalog audience). No VPC, no
+    hourly-charged service; idle cost ≈ $0 (+ one secret ~$0.40/month).
+  - Docs: `services/product-ordering/README.md`,
+    `docs/demo/add-product-ordering.md`,
+    `docs/runbooks/deploy-dev.md` (§3i deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal and the change-6 status-report seam
+    note).
+
 ## add-cpq-simulator (2026-12-06)
 
 ### Added
