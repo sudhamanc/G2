@@ -5,3 +5,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | ts (UTC) | stage | agent | action | result |
 |---|---|---|---|---|
 | 2026-12-06 | requirements | product-analyst | dispatched | PASS - proposal + spec delta (6 MODIFIED, 1 REMOVED, 6 ADDED), validate --strict green, decisions m-0251/0252/0253 |
+| 2026-12-06 | hld | solution-architect | dispatched | PASS - HLD + ADR-0009 (catalog consumption), m-0251/0252/0253 confirmed, decisions m-0258/0259/0260, validate green |
