@@ -8,7 +8,14 @@ dependencies = []
 package = false
 
 [tool.uv.workspace]
-members = ["services/*", "agents/*", "simulators/*", "packages/py-common", "packages/fulfillment-dsl"]
+members = [
+  "services/*",
+  "agents/*",
+  "simulators/*",
+  "packages/py-common",
+  "packages/fulfillment-dsl",
+  "tests/stubs/order-intake",
+]
 
 [dependency-groups]
 dev = [

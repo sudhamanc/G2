@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "galaxy-common",
+    "galaxy-cpq-simulator",
     "galaxy-event-hub",
     "galaxy-fulfillment-dsl",
     "galaxy-health",
@@ -624,6 +625,25 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9,<3" },
 ]
 provides-extras = ["testing"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+[[package]]
+name = "galaxy-cpq-simulator"
+version = "0.1.0"
+source = { editable = "simulators/cpq" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
