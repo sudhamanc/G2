@@ -35,3 +35,8 @@ Notes:
 - Foundation changes (platform-baseline, py-common, identity-access, event-hub) are delivered, deployed and archived; this change builds on galaxy_common, the Cognito/Cedar authorizer and the TMF688 event hub.
 - Baseline spec at openspec/specs/product-catalog/spec.md is refined on delivery; product-analyst writes only under openspec/changes/add-product-catalog/.
 - Factory note (from HLD): the demo's "listener receives the event" leg depends on Galaxy-dev-EventHub carrying the m-0044/m-0045/m-0046 fixes. Verify at deploy stage that the deployed EventHub stack includes them; if not, redeploy before the Act demo. Owned by factory, not a change issue.
+## Close-out · 2026-12-06
+| 2026-12-06 | test | test-engineer | task 7.2 (fresh session ses_db642fa3…) | PASS — real-AWS suite 5/5, traceability 28/28, bd05c55; TM-02 row in test-report §2 still says PENDING but is proven by deploy 9.2 (deploy-report §5) |
+| 2026-12-06 | process | factory | board protocol hardened (a655496), CLI --to addressing, stale threads closed | PASS |
+- Follow-ups (non-blocking): m-0082 + unsubscribe leaves disabled rules (event-hub, backend-developer); m-0064 stale architecture-brief (docs); m-0066 root pytest testpaths (devops).
+- Decision: DoD §8.7 met (scenarios 28/28, coverage 97%, lint/validate green, reviews PASS, docs, deployed+smoke, tasks 24/24) → archive.
