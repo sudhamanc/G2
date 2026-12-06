@@ -1,0 +1,13 @@
+{
+  "id": "m-0102",
+  "ts": "2026-12-06T05:33:41.173Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0096",
+  "subject": null,
+  "body": "All assumptions confirmed in design.md 'Confirmation of analyst assumptions'; no spec change needed. Nuance: pattern attach to active spec is a reference op (D4).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
