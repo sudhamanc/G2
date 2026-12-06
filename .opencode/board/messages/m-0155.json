@@ -1,0 +1,15 @@
+{
+  "id": "m-0155",
+  "ts": "2026-12-06T17:36:10.696Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-catalog: blockers cleared, re-dispatching deploy",
+  "body": "AWS credentials valid (aws sts get-caller-identity OK). infra:check green (2913e2f). Re-dispatching devops-engineer for 9.1 + 9.2.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
