@@ -1,9 +1,9 @@
 # Test report: add-service-catalog
 
 Verdict: **PASS**
-Run: 2026-12-06T17:35Z · git 0f13d31 (re-test of TEST-SC-1 fix; prior run 257a7bf)
+Run: 2026-12-06T18:30Z · git ed4d985 (task 7.7 real-AWS suite added; prior local run 0f13d31)
 
-The test hardening for group 7 (tasks 7.1–7.6, 7.8) is complete. Every scenario in
+The test hardening for group 7 (tasks 7.1–7.8) is complete. Every scenario in
 both spec deltas maps to at least one passing automated test, coverage is 98% / 99%
 on the two changed packages, and all suites — including the Schemathesis contract
 suite — are green. The one blocking defect from the prior run (TEST-SC-1: a
@@ -12,7 +12,9 @@ fixed by `backend-developer` in commit 0f13d31 and re-verified here: the contrac
 suite passes (184/184) and both repros return 400 (InvalidInput / InvalidSample)
 naming the offending site. No open blocker or major defects remain (TEST-SC-2 and
 TEST-SC-3 are minor, documented and non-blocking), so the stage verdict is PASS.
-Task 7.7 (real-AWS suite) is deploy-gated and left unticked by design.
+Task 7.7 (the real-AWS integration suite against the deployed dev environment) is
+now **delivered and green** — 7/7 checks pass with `GALAXY_RUN_CLOUD_TESTS=1`
+(see the "Real-AWS integration (task 7.7)" section below).
 
 ## Traceability
 
@@ -53,7 +55,7 @@ Test paths are relative to the repo root. "C" = `tests/contract/test_service_cat
 | SC · published as events | Rule activation publishes an event | C::rule_activation__publishes_event; U::test_events.py::test_rule_activation_publishes_an_event_and_creation_does_not | PASS |
 | SC · published as events | Activation that retires a predecessor publishes both events | C::rule_activation__publishes_event (two envelopes); U::test_events.py::test_activation_that_retires_a_predecessor_publishes_both_events_predecessor_first | PASS |
 | SC · published as events | Rejected transition publishes nothing | C::rejected_transition__publishes_nothing; U::test_events.py::test_rejected_spec_transition_publishes_nothing | PASS |
-| SC · published as events | A registered listener receives the event | Publish leg: U::test_events.py::test_deps_wire_the_real_outbox_sink_and_publisher_end_to_end + C::spec_activation__publishes_one_envelope. Hub-delivery leg is event-hub's responsibility and is verified end-to-end by task 7.7 (deploy-gated). | PASS (publish leg) |
+| SC · published as events | A registered listener receives the event | Publish leg: U::test_events.py::test_deps_wire_the_real_outbox_sink_and_publisher_end_to_end + C::spec_activation__publishes_one_envelope. Hub-delivery leg: DEV::test_event_leg_listener_receives_one_envelope_per_transition (task 7.7, real AWS — a `component=service-catalog` listener receives exactly one envelope for the `draft→test` transition). | PASS |
 | SC · versioned/immutable once active | New version does not mutate the old one | C::new_version__does_not_mutate_old; U::test_specs.py::test_new_version_numbers_and_explicit_conflict | PASS |
 | SC · versioned/immutable once active | Editing an active version is refused | C::editing_active_spec__refused_409; U::test_specs.py::test_editing_an_active_version_is_refused_and_leaves_it_unchanged | PASS |
 | SC · versioned/immutable once active | Retiring a specification used by an active rule is refused | C::retiring_spec_with_active_rule__refused_409; U::test_specs.py::test_retiring_a_specification_used_by_an_active_rule_is_refused; CT::test_ct2_activation_and_retirement_exactly_one_succeeds | PASS |
@@ -168,6 +170,37 @@ violated), so the CT-1 assertions would fail without the guard write.
 | SEC::test_e_secret_shaped_pattern_values_are_rejected_and_never_echoed (×6) | PASS |
 | SEC::test_e_secret_shaped_value_under_an_innocuous_key_is_still_caught | PASS |
 
+## Real-AWS integration (task 7.7)
+
+`tests/integration/test_service_catalog_dev.py` — 7 checks against the **deployed
+dev environment** (`Galaxy-dev-ServiceCatalog`, `Galaxy-dev-EventHub`,
+`Galaxy-dev-ProductCatalog`, `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-Identity`),
+marked `@pytest.mark.cloud` and run with `GALAXY_RUN_CLOUD_TESTS=1`. These prove what
+moto cannot: real IAM grants, real Cedar decisions, real Cognito groups, real hub
+listener delivery and the real publish binding (threat-model E1/S2/T-IAM). Secrets
+(seeded users' passwords, the service-catalog M2M client secret) are read from
+**Secrets Manager at run time** and never hard-coded (TM-06). Throwaway
+`serviceDesigner` / `catalogManager` Cognito users are created at run time via the
+Cognito admin API (no seeded user carries those groups) and deleted in teardown.
+
+| # | Check | Test | Result |
+|---|---|---|---|
+| 1 | serviceDesigner creates CFS+RFS, authors a fan-out pattern, dry-runs a 3-site sample (6 preview items, fan-out expanded per site), publishes, activates the CFS, attaches the pattern (`fulfillable` true) | test_service_designer_full_flow__cfs_rfs_pattern_dryrun_publish_activate_attach | PASS |
+| 2 | `catalogManager`-only and `galaxy-pm` get 403 on **every** mutation (12 mutations: spec create/patch/delete, rule create/patch/delete, pattern create/patch/delete, dry run, pattern attach/detach); reads stay 200; nothing changed | test_catalog_manager_only_and_pm_get_403_on_every_mutation | PASS |
+| 3 | idempotent create through the deployed stack (real DynamoDB idempotency store): duplicate `Idempotency-Key` → original result, exactly one resource — for both specs and patterns | test_idempotent_create_through_deployed_stack | PASS |
+| 4 | rule create/activate against the **real** product-catalog dev API (cross-component read, ADR-0005): product spec with `bandwidthMbps` created through product-catalog; rule v1 activated, v2 supersedes it (v1 retired, exactly one active); deterministic 3-site evaluation (CFS per-site ×3, RFS per-item ×1), identical on re-evaluation | test_rule_create_and_activate_against_real_product_catalog | PASS |
+| 5 | event leg: a `component=service-catalog` hub listener receives **exactly one envelope per transition** — the spec `draft→test` transition and the rule activation that retires its predecessor (two events, one per rule version) — each with the version id as `subject`, the request's `correlationid`, and no `orderid` | test_event_leg_listener_receives_one_envelope_per_transition | PASS |
+| 6 | unauthenticated 401 (TMF-shaped) on a read and on a rule creation | test_unauthenticated_call_is_tmf_401 | PASS |
+| 7 | publish binding (E1/S2): the service-catalog M2M client claiming `urn:galaxy:product-catalog` → **403** on real Verified Permissions; the positive control (its own source) → 202 | test_publish_binding_service_catalog_client_claiming_other_source_is_403 | PASS |
+
+Run: `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
+tests/integration/test_service_catalog_dev.py -q` → **7 passed** (~60 s; the event
+leg's EventBridge rule activated within the probe window on this run).
+
+One test-side fix during the run: the publish-binding positive control must carry
+`data.eventId == id` (the hub's envelope-consistency rule, `InvalidEnvelope`); the
+403 binding check itself passed on the first run. No production code was changed.
+
 ## Suites
 
 | Suite | Command | Passed | Failed | Skipped | Duration |
@@ -175,6 +208,7 @@ violated), so the CT-1 assertions would fail without the guard write.
 | service-catalog unit + concurrency | `uv run pytest services/service-catalog/tests packages/fulfillment-dsl/tests -q` | 698 | 0 | 0 | ~9 s |
 | contract (Schemathesis + explicit) | `uv run --with schemathesis pytest tests/contract -q` | 184 | 0 | 0 | ~53 s |
 | security | `uv run pytest tests/security -q` | 21 | 0 | 2 (cloud) | ~36 s |
+| **real-AWS integration (task 7.7)** | `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest tests/integration/test_service_catalog_dev.py -q` | **7** | 0 | 0 | ~60 s |
 
 The contract suite is green: the prior run's single failure
 (`test_service_catalog_api_conforms_to_contract[POST /decompositionEvaluation]`,
@@ -220,8 +254,9 @@ N/A; the catalog is plain Lambdas). No ADK eval sets apply.
 
 ## Notes
 
-- Task 7.7 (real-AWS integration suite) is **deploy-gated** — it runs after deploy 9.1
-  and is left unticked by design.
+- Task 7.7 (real-AWS integration suite) is **delivered and green** — 7/7 checks pass
+  against the deployed dev environment with `GALAXY_RUN_CLOUD_TESTS=1` (see the
+  "Real-AWS integration (task 7.7)" section). It is no longer deploy-gated.
 - The contract suite excludes `negative_data_rejection` (ST201) for the two header
   parameters only, with the rationale documented in the test module (TEST-SC-2); all
   other Schemathesis checks run, and closed **body** payloads (T1) are pinned by explicit
