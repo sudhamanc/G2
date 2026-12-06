@@ -67,7 +67,15 @@ def get_target_client() -> TargetClient:
     """The sync target client (built lazily with the M2M token provider)."""
     global _target_client
     if _target_client is None:
-        _target_client = TargetClient(token_provider=get_token_provider)
+        # The client calls the provider per request and uses the RESULT as
+        # the bearer string, so it must be wired with a callable that
+        # RETURNS the token. Passing ``get_token_provider`` itself (board
+        # m-0239) made the client send ``Bearer <function get_token at
+        # 0x...>`` — the provider returns a callable, not the token, and the
+        # stub rejected it with 401 InvalidToken. The wrapper resolves the
+        # provider at request time, so the seam stays swappable and the
+        # token is resolved per request (m2m caches it 55 min).
+        _target_client = TargetClient(token_provider=lambda: get_token_provider()())
     return _target_client
 
 

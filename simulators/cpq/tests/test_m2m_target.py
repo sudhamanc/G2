@@ -317,3 +317,143 @@ def test_connection_errors_are_retryable_target_call_errors() -> None:
 def test_target_response_parses_json_and_text() -> None:
     assert TargetResponse(200, {"a": 1}).body == {"a": 1}
     assert TargetResponse(200, "plain").body == "plain"
+
+
+# ---------------------------------------------------------------------------
+# regression (board m-0239): the production get_target_client() wiring
+# ---------------------------------------------------------------------------
+#
+# The suite's ``api`` fixture injects a FakeTargetClient via
+# ``deps.set_target_client`` (bypassing ``get_target_client``), and the
+# client tests above build ``TargetClient(token_provider=lambda: ...)``
+# directly — so no test exercised the production wiring. The defect:
+# ``deps.get_target_client()`` passed ``get_token_provider`` (which RETURNS
+# the provider callable) as the client's token provider, so ``_post`` used
+# the callable's *return value of the provider* — ``m2m.get_token`` itself —
+# as the bearer string: ``Authorization: Bearer <function get_token at
+# 0x...>``, rejected by the stub with 401 InvalidToken, and the M2M exchange
+# never ran. These tests drive the full submission path through
+# ``deps.get_target_client()`` so that wiring stays covered.
+
+
+@pytest.fixture
+def wired_api(monkeypatch: pytest.MonkeyPatch, m2m_env: Any) -> Any:
+    """The full handler stack over the PRODUCTION target-client wiring.
+
+    Unlike the ``api`` fixture, the target-client seam is left **empty** so
+    ``deps.get_target_client()`` builds the real ``TargetClient`` with the
+    real ``m2m.get_token`` provider (fakes at the AWS/network edge only:
+    moto tables, fake Secrets Manager, fake token endpoint). The router's
+    SSRF guard is stubbed for the loopback test server — the guard itself
+    has its own tests (``test_url_guard.py``).
+    """
+    import boto3
+    from cpq_testkit import IDEMPOTENCY_TABLE, STATE_TABLE, Api
+    from moto import mock_aws
+
+    from cpq_simulator import router as router_module
+    from cpq_simulator.store import CpqSimulatorStore
+
+    monkeypatch.setattr(router_module, "validate_target_url", lambda url, **kw: None)
+    deps.set_sleep(lambda _seconds: None)
+    with mock_aws():
+        dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
+        dynamodb.create_table(
+            TableName=STATE_TABLE,
+            KeySchema=[
+                {"AttributeName": "pk", "KeyType": "HASH"},
+                {"AttributeName": "sk", "KeyType": "RANGE"},
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": "pk", "AttributeType": "S"},
+                {"AttributeName": "sk", "AttributeType": "S"},
+                {"AttributeName": "entity", "AttributeType": "S"},
+                {"AttributeName": "created_at", "AttributeType": "N"},
+            ],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "gsi1",
+                    "KeySchema": [
+                        {"AttributeName": "entity", "KeyType": "HASH"},
+                        {"AttributeName": "created_at", "KeyType": "RANGE"},
+                    ],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
+            ],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        dynamodb.create_table(
+            TableName=IDEMPOTENCY_TABLE,
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        deps.set_store(CpqSimulatorStore(STATE_TABLE))
+        yield Api()
+
+
+def test_production_wiring_sends_the_m2m_token_string(
+    wired_api: Any, m2m_env: Any, local_server: str
+) -> None:
+    """Regression for board m-0239 (deploy 9.2 blocker).
+
+    A submission driven through ``deps.get_target_client()`` must run the
+    real M2M exchange and send the token **string** as the Bearer — never
+    the provider callable's repr.
+    """
+    client = wired_api
+    status, _config, _headers = client.call(
+        "PUT", "/config", {"targetUrl": local_server}
+    )
+    assert status == 200
+    status, record, _headers = client.call(
+        "POST", "/submissions", {}, headers={"Idempotency-Key": "m2m-wiring-1"}
+    )
+    assert status == 201
+    assert record["status"] == "completed"
+    assert record["responseStatus"] == 201
+    assert record["orderId"] == "po-1"
+
+    # The real M2M exchange ran (the defect never invoked m2m.get_token).
+    _secrets, calls = m2m_env
+    assert len(calls) == 1
+    # The target received the token string — not a function repr.
+    request = RecordingHandler.requests[0]
+    authorization = request["headers"]["Authorization"]
+    assert authorization == f"Bearer {SENTINEL_TOKEN}"
+    assert "function" not in authorization
+
+
+def test_production_wiring_resolves_the_token_per_request(
+    wired_api: Any, m2m_env: Any, local_server: str
+) -> None:
+    """The bearer is resolved at request time: a second submission reuses
+    the cached token (one exchange, two submissions) and still sends the
+    token string — the provider is looked up per request, so swapping the
+    seam is honoured by an already-built client."""
+    client = wired_api
+    status, _config, _headers = client.call(
+        "PUT", "/config", {"targetUrl": local_server}
+    )
+    assert status == 200
+    status, record, _headers = client.call(
+        "POST", "/submissions", {}, headers={"Idempotency-Key": "m2m-wiring-2"}
+    )
+    assert status == 201
+    assert record["status"] == "completed"
+    # Swap the seam after the client was built: the wrapper must honour it.
+    deps.set_token_provider(lambda: "SWAPPED-TOKEN")
+    status, record, _headers = client.call(
+        "POST", "/submissions", {}, headers={"Idempotency-Key": "m2m-wiring-3"}
+    )
+    assert status == 201
+    assert record["status"] == "completed"
+    _secrets, calls = m2m_env
+    assert len(calls) == 1  # the swapped provider never exchanged a token
+    authorizations = [
+        request["headers"]["Authorization"] for request in RecordingHandler.requests
+    ]
+    assert authorizations == [
+        f"Bearer {SENTINEL_TOKEN}",
+        "Bearer SWAPPED-TOKEN",
+    ]
