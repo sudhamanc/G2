@@ -8,3 +8,4 @@ Initiative: order-walking-skeleton (change 2 of 9).
 | 2026-12-06 | hld | solution-architect | dispatched | PASS - HLD, ADR-0005/0006, m-0096 assumptions confirmed |
 | 2026-12-06 | lld | technical-designer | dispatched | PASS - detailed design + OpenAPI/AsyncAPI contracts (93d8f1a), ADR-0007, validate green; note: two overlapping LLD runs, canonical = 2968002/93d8f1a |
 | 2026-12-06 | docs | tech-writer | group 8 (8.1-8.3) | PASS - READMEs, demo script, runbook extension; commands verified green |
+| 2026-12-06 | test | test-engineer | group 7 (7.1-7.6, 7.8) | CHANGES_REQUESTED - 1 major (test-1, backend-developer: 500->400 on non-string site id), 2 minors recorded; coverage 98%/99%, 44+42 scenarios mapped |
