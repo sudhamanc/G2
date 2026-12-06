@@ -3,6 +3,60 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-service-catalog (2026-12-06)
+
+### Added
+
+- **service-catalog** + **fulfillment-patterns** (§2.1 capabilities): the
+  service-catalog component — one HTTP API (`galaxy-dev-service-catalog`,
+  TMF633 v5 base path `/tmf-api/serviceCatalogManagement/v5`), contracts
+  `contracts/openapi/service-catalog.yaml` + event contract
+  `contracts/asyncapi/service-catalog.yaml`.
+  - TMF633 v5 `serviceSpecification` (CFS/RFS): version-as-row
+    (`UNIQUE(family_key, version_number)`), enforced lifecycle
+    `draft → test → active → retired`, typed characteristics, derived
+    `fulfillable` flag, attach/detach of a published pattern
+    (`/fulfillmentPatternRef`), delete/retire guards.
+  - Versioned **decomposition rules** keyed on a product specification
+    version: restricted typed conditions (`eq`/`in`/`between`, AND —
+    ADR-0007), ordered targets with per-item/per-site multiplicity and
+    characteristic mappings, exactly one active version per product spec
+    version (guard row, D9), deterministic `POST /decompositionEvaluation`
+    (`MATCHED` / `NO_APPLICABLE_RULE` / `NO_ACTIVE_RULE`).
+  - Versioned **fulfillment patterns** (DSL 1.0, ADR-0006): seven step
+    kinds, retry/timeout/jeopardy/PONR policies, six-phase validator with
+    `errors[]` (`stepId`/`field`/`code`, secret-shaped-value scan TM-SC-1),
+    side-effect-free **dry run** (plan preview with per-site fan-out
+    expansion) and content-hash-gated publication (`409 DryRunRequired`).
+  - Shared pure library `packages/fulfillment-dsl`
+    (`galaxy_fulfillment_dsl`: models, durations, canonical hash, validator,
+    expander, evaluator) — the data contract service-ordering (5) and
+    orchestration (6) import unchanged (design D3).
+  - Three state-change events (`ServiceSpecificationStateChangeEvent`,
+    `DecompositionRuleStateChangeEvent`,
+    `FulfillmentPatternStateChangeEvent`) via the transactional outbox
+    (`service_catalog_outbox`) and the hub boundary with the component's
+    dedicated M2M client bound to `sourceComponent == "service-catalog"`
+    (ADR-0003/0004).
+  - Auth: handler-side Cognito JWT on every route; fail-closed Cedar per
+    mutation and per dry run (`manageServiceCatalog`, new `serviceDesigner`
+    role + group seeded additively — `catalogManager` alone is not
+    sufficient); reads and evaluate auth-only. Idempotent creation
+    (`Idempotency-Key` required on all three creates).
+  - Cross-component read: rule save/activate reads the product catalog with
+    the **caller's token** (ADR-0005); known-systems seam
+    (`GALAXY_KNOWN_SYSTEMS`, config-backed until the integration-hub
+    registry, change 7).
+  - Infrastructure: `Galaxy-dev-ServiceCatalog` stack (Lambda + HTTP API,
+    DSQL migrations + role/content seed custom resources, two additive Cedar
+    policies); additive `ComponentIdentities` registry entry and
+    `GALAXY_OUTBOX_TABLES` entry.
+  - Docs: `services/service-catalog/README.md`,
+    `packages/fulfillment-dsl/README.md` (DSL reference),
+    `docs/demo/add-service-catalog.md` (Act 2),
+    `docs/runbooks/deploy-dev.md` (§3g deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal).
+
 ## add-product-catalog (2026-12-05)
 
 ### Added
