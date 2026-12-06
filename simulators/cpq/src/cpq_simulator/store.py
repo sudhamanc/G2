@@ -71,9 +71,19 @@ def _now_iso() -> str:
 
 
 def _ddb_value(value: Any) -> Any:
-    """One value for DynamoDB: floats become Decimal (no float type there)."""
-    if isinstance(value, float) and not isinstance(value, bool):
+    """One value for DynamoDB: floats become Decimal (no float type there).
+
+    Recurses into dicts and lists so a nested map (e.g. a retry policy's
+    ``backoffCoefficient``) is converted too.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float):
         return Decimal(str(value))
+    if isinstance(value, dict):
+        return {key: _ddb_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_ddb_value(item) for item in value]
     return value
 
 

@@ -19,6 +19,7 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
 os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-cpq-simulator-test")
+os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-cpq-simulator-test")
 os.environ.setdefault(
     "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-test"
 )
@@ -141,6 +142,8 @@ class FakeTargetClient:
     def _record(self, kind: str, **kwargs: Any) -> Any:
         self.calls.append({"kind": kind, **kwargs})
         scripted = self._next()
+        if callable(scripted):
+            return scripted(**kwargs)
         if isinstance(scripted, Exception):
             raise scripted
         return scripted
