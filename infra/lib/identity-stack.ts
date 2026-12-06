@@ -692,6 +692,18 @@ function buildCedarSchema(): Record<string, unknown> {
         manageServiceCatalog: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['ServiceCatalogResource'] },
         },
+        // add-product-ordering (task 7.1; design › §5, TM-SC-5 pattern): the
+        // product-order intake action. The CPQ simulator's M2M client is
+        // granted it by the ProductOrdering stack's `orderIntakeProductOrder`
+        // policy (client-id-pinned — an external-system identity, deliberately
+        // NOT a user role); admins traverse the delivered blanket permit.
+        // Both principal kinds apply, hence ['User', 'Client']. The resource
+        // type matches the delivered service's `resource="ProductOrder"`
+        // (services/product-ordering orders.py `_MANAGE_RESOURCE`).
+        // Reference-only (validation is OFF).
+        manageProductOrder: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -707,6 +719,10 @@ function buildCedarSchema(): Record<string, unknown> {
         EventEnvelope: entityType(),
         // add-service-catalog: the service-catalog decision resource.
         ServiceCatalogResource: entityType(),
+        // add-product-ordering: the product-order decision resource (the
+        // delivered service passes `resource="ProductOrder"` — orders.py
+        // `_MANAGE_RESOURCE`; the reference schema matches the code).
+        ProductOrder: entityType(),
       },
     },
   };

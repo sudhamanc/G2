@@ -86,6 +86,17 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-service-catalog-m2m',
     secretName: 'galaxy/dev/service-catalog/m2m-client-secret',
   },
+  // add-product-ordering (task 7.1; design › Migration Plan 1): one additive
+  // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-ProductOrdering
+  // (GALAXY_M2M_CLIENT_ID + the productOrderingPublishBinding interpolation)
+  // and by Galaxy-dev-ProductCatalog (the catalog-read audience entry, D4/
+  // ADR-0009 — the catalog validates product-ordering's read tokens).
+  {
+    component: 'product-ordering',
+    clientName: 'galaxy-dev-product-ordering-m2m',
+    secretName: 'galaxy/dev/product-ordering/m2m-client-secret',
+  },
 ];
 
 /**
@@ -137,6 +148,13 @@ export class ComponentIdentitiesStack extends cdk.Stack {
   public readonly productCatalogClientId: string;
   /** The service-catalog publisher client id (consumed by ServiceCatalog). */
   public readonly serviceCatalogClientId: string;
+  /**
+   * The product-ordering publisher client id (add-product-ordering task 7.1;
+   * consumed by ProductOrdering — GALAXY_M2M_CLIENT_ID + the
+   * productOrderingPublishBinding — and by ProductCatalog's
+   * GALAXY_AUTH_AUDIENCE, D4/ADR-0009).
+   */
+  public readonly productOrderingClientId: string;
   /**
    * The CPQ simulator's outbound M2M client id (consumed by CpqSimulator and
    * OrderIntakeStub; ADR-0008 decision 4). NOT part of the hub audience.
@@ -217,6 +235,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
 
     this.productCatalogClientId = this.clientIds['product-catalog'];
     this.serviceCatalogClientId = this.clientIds['service-catalog'];
+    this.productOrderingClientId = this.clientIds['product-ordering'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,

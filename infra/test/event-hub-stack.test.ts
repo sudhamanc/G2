@@ -297,7 +297,11 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
       (functions[sweeperIds[0]].Properties as {
         Environment?: { Variables?: Record<string, unknown> };
       }).Environment?.Variables ?? {};
-    expect(env.GALAXY_OUTBOX_TABLES).toBe('demo_outbox,product_catalog_outbox,service_catalog_outbox');
+    // add-product-ordering task 7.1: product_ordering_outbox joins the
+    // registry (additive; nothing else in EventHub changes).
+    expect(env.GALAXY_OUTBOX_TABLES).toBe(
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+    );
   });
 
   test('the sweeper is scheduled at rate(1 minute) targeting the sweeper Lambda', () => {

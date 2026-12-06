@@ -57,6 +57,10 @@ function synthProductCatalog(): Template {
     // ADR-0004: the dedicated M2M client id is CONSUMED from ComponentIdentities
     // (a deploy-time token in production; a literal here for the template test).
     m2mClientId: 'component-m2m-id-1234',
+    // add-product-ordering task 7.1 (D4/ADR-0009): the product-ordering M2M
+    // client id joins the catalog's GALAXY_AUTH_AUDIENCE (additive audience
+    // entry — product-ordering reads the catalog with its own M2M token).
+    productOrderingM2mClientId: 'product-ordering-m2m-id-1234',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -273,10 +277,13 @@ describe('ProductCatalogStack — Lambda configuration (6.1)', () => {
     expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
     // Audience: the PKCE client id + the consumed dedicated M2M client id
-    // (ADR-0004). In this template test the client id is a literal; at deploy
-    // it is the ComponentIdentities token.
+    // (ADR-0004) + the product-ordering M2M client id (add-product-ordering
+    // task 7.1; D4/ADR-0009 — catalog reads with product-ordering's own M2M
+    // token must pass audience validation). In this template test the client
+    // ids are literals; at deploy they are the ComponentIdentities tokens.
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('component-m2m-id-1234');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('product-ordering-m2m-id-1234');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     // The dedicated M2M client id is the CONSUMED ComponentIdentities client id.

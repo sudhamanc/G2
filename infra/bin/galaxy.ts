@@ -10,6 +10,7 @@ import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
+import { ProductOrderingStack } from '../lib/product-ordering-stack';
 import { ServiceCatalogStack } from '../lib/service-catalog-stack';
 
 /**
@@ -127,6 +128,11 @@ const productCatalog = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog',
   // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
   // productCatalogPublishBinding interpolation).
   m2mClientId: componentIdentities.productCatalogClientId,
+  // add-product-ordering task 7.1 (D4/ADR-0009): the product-ordering M2M
+  // client id joins the catalog's GALAXY_AUTH_AUDIENCE — product-ordering
+  // reads the catalog with its OWN dedicated M2M token (forward-caller-token,
+  // ADR-0005), so its client id must pass audience validation. Additive.
+  productOrderingM2mClientId: componentIdentities.productOrderingClientId,
 });
 
 // 4f. The service-catalog stack (add-service-catalog): the TMF633 service
@@ -183,6 +189,40 @@ const cpqSimulator = new CpqSimulatorStack(app, 'Galaxy-dev-CpqSimulator', {
 new OrderIntakeStubStack(app, 'Galaxy-dev-OrderIntakeStub', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
+  cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+  cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+});
+
+// 4i. The product-ordering stack (add-product-ordering task 7.2; design › §8):
+// the TMF622 intake edge — HTTP API + router Lambda, SQS intake queue + DLQ +
+// consumer Lambda (one idempotent accept module on both entries), the DSQL
+// migration custom resource and its two additive Cedar policies. The dedicated
+// M2M publisher client is CONSUMED from ComponentIdentities (ADR-0004); the
+// intake-queue grant imports the CpqSimulator API-function role (T-17/AR-1).
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
+// ProductCatalog → CpqSimulator → ProductOrdering.
+new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // D4/ADR-0009: the catalog read base URL (endpoint + the catalog base path).
+  catalogApiEndpoint: productCatalog.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the cpq-simulator stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated product-ordering M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // productOrderingPublishBinding interpolation).
+  m2mClientId: componentIdentities.productOrderingClientId,
+  // The CPQ simulator's M2M client id (audience + orderIntakeProductOrder pin)
+  // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
 });

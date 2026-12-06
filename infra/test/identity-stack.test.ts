@@ -299,4 +299,29 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
     }
   });
+
+  test('registers GalaxyIdentity::Action manageProductOrder (add-product-ordering 7.1)', () => {
+    // TM-SC-5 pattern: the product-order intake action. Both principal kinds
+    // apply — the CPQ simulator's M2M client (granted by the ProductOrdering
+    // stack's client-id-pinned orderIntakeProductOrder policy) and users
+    // (admins via the delivered blanket permit). The resource type matches the
+    // delivered service's `resource="ProductOrder"` (orders.py _MANAGE_RESOURCE).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageProductOrder;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProductOrder']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
 });

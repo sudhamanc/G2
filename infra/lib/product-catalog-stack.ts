@@ -69,6 +69,15 @@ export interface ProductCatalogStackProps extends cdk.StackProps {
    * `productCatalogPublishBinding` interpolation.
    */
   readonly m2mClientId: string;
+  /**
+   * The product-ordering M2M client id — **consumed** from the
+   * `ComponentIdentities` registry stack (ADR-0004). Additive audience entry
+   * (add-product-ordering task 7.1; D4/ADR-0009): product-ordering reads the
+   * catalog with its OWN dedicated M2M token (forward-caller-token pattern,
+   * ADR-0005), so that client id must be in `GALAXY_AUTH_AUDIENCE` or its
+   * catalog reads fail audience validation.
+   */
+  readonly productOrderingM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF620 v5). */
@@ -259,8 +268,11 @@ export class ProductCatalogStack extends cdk.Stack {
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE client id + the dedicated M2M client
         // id (the ComponentIdentities registry token, ADR-0004, resolved at
-        // deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId}`,
+        // deploy) + the product-ordering M2M client id (add-product-ordering
+        // task 7.1; D4/ADR-0009 — product-ordering reads the catalog with its
+        // own dedicated M2M token, so its client id must pass audience
+        // validation; additive, nothing else changes).
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId},${props.productOrderingM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
