@@ -373,9 +373,40 @@ def _load_scenario(store: CpqSimulatorStore, name: str) -> ScenarioScript:
     )
 
 
+#: The contract ``SimulatorConfig`` fields (GET/PUT /config body). The
+#: internal storage keys (``pk``/``sk``/``entity``) and the TTL never leave
+#: the store (RC-2 — TMF630 resources carry ``id``/``href``/``@type``, not
+#: storage keys).
+_CONFIG_FIELDS = (
+    "scenario",
+    "seed",
+    "latencyMs",
+    "failureRate",
+    "readTimeoutMs",
+    "retryPolicy",
+    "targetUrl",
+    "channel",
+    "submissionCounter",
+    "updatedAt",
+)
+
+
+def _config_resource(item: dict[str, Any]) -> dict[str, Any]:
+    """Project the stored config onto the contract's ``SimulatorConfig``.
+
+    Only fields present in the item are carried: a nullable field set to
+    ``null`` is stored as absent (DynamoDB has no null type — ``_clean``
+    strips it), so the body never leaks storage keys and the fail-safe
+    ``targetUrl`` default stays omitted.
+    """
+    return {field: item[field] for field in _CONFIG_FIELDS if field in item}
+
+
 def _get_config(request: TmfRequest) -> TmfResponse:
     _require_admin()
-    return TmfResponse(status=200, body=_load_config(deps.get_store()))
+    return TmfResponse(
+        status=200, body=_config_resource(_load_config(deps.get_store()))
+    )
 
 
 def _put_config(request: TmfRequest) -> TmfResponse:
@@ -476,7 +507,7 @@ def _put_config(request: TmfRequest) -> TmfResponse:
     # All-or-nothing: every value validated before the write — an invalid
     # config leaves the previous one in effect (spec scenario).
     store.put_config(updates)
-    return TmfResponse(status=200, body=store.get_config())
+    return TmfResponse(status=200, body=_config_resource(store.get_config() or {}))
 
 
 def _select_scenario(request: TmfRequest) -> TmfResponse:
@@ -487,7 +518,7 @@ def _select_scenario(request: TmfRequest) -> TmfResponse:
     name = validate_scenario_name(payload.get("scenario"))
     _load_config(store)  # ensure seeded
     store.put_config({"scenario": name})
-    return TmfResponse(status=200, body=store.get_config())
+    return TmfResponse(status=200, body=_config_resource(store.get_config() or {}))
 
 
 def _list_scenarios(request: TmfRequest) -> TmfResponse:
@@ -740,10 +771,13 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
         },
     )
     final = store.get_submission(submission_id) or {**record, **outcome}
+    # The 201 representation is the same projection as GET /submissions/{id}
+    # (RC-2 — no storage keys leak into the body).
+    body = _submission_resource(final)
     return TmfResponse(
         status=201,
-        body=final,
-        headers={"location": final["href"]},
+        body=body,
+        headers={"location": body["href"]},
     )
 
 

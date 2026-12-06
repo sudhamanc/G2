@@ -329,6 +329,25 @@ def test_record_is_written_before_the_first_attempt(pointed: Any) -> None:
     assert observed[0]["status"] == "pending"  # written before the first attempt
 
 
+def test_201_body_matches_the_get_representation(pointed: Any) -> None:
+    """RC-2: the 201 representation is the GET /submissions/{id} projection.
+
+    The raw store item carries the DynamoDB keys (``pk``/``sk``/``entity``)
+    plus ``created_at``/``ttl``; the 201 body is projected through the same
+    ``_submission_resource`` as the GET, so the two representations of the
+    same resource are identical and no storage key leaks.
+    """
+    client, _target, _sqs, _events, _db = pointed
+    status, record, headers = client.call(
+        "POST", "/submissions", {}, headers={"Idempotency-Key": "rc2-1"}
+    )
+    assert status == 201
+    assert not {"pk", "sk", "entity", "created_at", "ttl"} & set(record)
+    _status, fetched, _headers = client.call("GET", f"/submissions/{record['id']}")
+    assert record == fetched
+    assert headers["location"] == record["href"]
+
+
 def test_missing_idempotency_key_is_400(pointed: Any) -> None:
     client, _target, _sqs, _events, _db = pointed
     status, payload, _headers = client.call("POST", "/submissions", {}, token=None)

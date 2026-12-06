@@ -29,6 +29,47 @@ def test_get_config_reports_server_managed_state(api: Any) -> None:
     assert "targetUrl" not in config  # null is the fail-safe default (omitted)
 
 
+#: The contract ``SimulatorConfig`` fields (contracts/openapi/simulators/
+#: cpq.yaml) — the only keys a config body may carry.
+_CONFIG_CONTRACT_FIELDS = frozenset(
+    {
+        "scenario",
+        "seed",
+        "latencyMs",
+        "failureRate",
+        "readTimeoutMs",
+        "retryPolicy",
+        "targetUrl",
+        "channel",
+        "submissionCounter",
+        "updatedAt",
+    }
+)
+
+
+def test_config_bodies_carry_no_storage_keys(api: Any) -> None:
+    """RC-2: GET/PUT /config project onto the contract's SimulatorConfig.
+
+    The raw store item carries the DynamoDB keys (``pk``/``sk``/``entity``);
+    they never leave the store — every config body is projected onto the
+    contract fields.
+    """
+    client, _target, _sqs, _events, _db = api
+    status, config, _headers = client.call("GET", "/config")
+    assert status == 200
+    assert set(config) <= _CONFIG_CONTRACT_FIELDS
+    status, config, _headers = client.call("PUT", "/config", {"seed": "demo-seed-2"})
+    assert status == 200
+    assert set(config) <= _CONFIG_CONTRACT_FIELDS
+    status, config, _headers = client.call("PUT", "/scenario", {"scenario": "slow"})
+    assert status == 200
+    assert set(config) <= _CONFIG_CONTRACT_FIELDS
+    # the projection keeps every documented field the store holds
+    assert {"scenario", "seed", "retryPolicy", "channel", "submissionCounter"} <= set(
+        config
+    )
+
+
 def test_live_scenario_switch_during_a_run(api: Any) -> None:
     """Spec: switching to ``slow`` mid-run carries the latency, no redeployment."""
     client, _target, _sqs, _events, _db = api
