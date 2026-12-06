@@ -1,0 +1,7 @@
+# Factory log: add-cpq-simulator
+
+Initiative: order-walking-skeleton (change 3 of 9).
+
+| ts (UTC) | stage | agent | action | result |
+|---|---|---|---|---|
+| 2026-12-06 | requirements | product-analyst | dispatched | PASS - proposal + 8 ADDED requirements (~25 scenarios), validate --strict green, decisions m-0162/m-0163 |
