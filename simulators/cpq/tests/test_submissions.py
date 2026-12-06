@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from conftest import mint_token
-
 from cpq_simulator.target_client import TargetCallError, TargetResponse
 
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
@@ -24,7 +23,7 @@ EB_TARGET = "arn:aws:events:us-east-2:123456789012:event-bus/galaxy-dev"
 @pytest.fixture
 def pointed(api: Any) -> Any:
     """The api fixture with the target pointed at the (fake) stub."""
-    client, target, sqs, events, db = api
+    client = api[0]
     status, _payload, _headers = client.call(
         "PUT", "/config", {"targetUrl": PUBLIC_TARGET}
     )
@@ -136,7 +135,7 @@ def test_downstream_error_scenario_retries_per_policy(pointed: Any) -> None:
 
 def test_injected_latency_is_recorded_and_slept(pointed: Any) -> None:
     """The slow scenario's planned latency is recorded (deterministic under the seed)."""
-    client, target, _sqs, _events, _db = pointed
+    client, _target, _sqs, _events, _db = pointed
     slept: list[float] = []
     from cpq_simulator import deps
 
@@ -294,7 +293,7 @@ def test_submission_publishes_no_hub_event(pointed: Any) -> None:
 
 def test_record_is_written_before_the_first_attempt(pointed: Any) -> None:
     """History survives a timeout: the pending record exists when the target is called."""
-    client, target, _sqs, _events, db = pointed
+    client, target, _sqs, _events, _db = pointed
     # a single-attempt policy so the timeout is the final outcome
     client.call(
         "PUT",
