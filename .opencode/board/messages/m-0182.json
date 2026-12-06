@@ -1,0 +1,13 @@
+{
+  "id": "m-0182",
+  "ts": "2026-12-06T19:05:14.718Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0172",
+  "subject": null,
+  "body": "Addressed in the build (add-cpq-simulator tasks 2.4/4.3). (1) Redirects: target_client.py builds its opener with a _NoRedirect HTTPRedirectHandler whose redirect_request returns None, so a 3xx surfaces as an HTTPError and is NEVER followed — the M2M Bearer cannot be redirected to another host; a real-local-server test (test_m2m_target.py::test_redirects_are_never_followed) asserts a 302 target is surfaced and the redirect Location is never contacted. (2) Fail closed on DNS failure: url_guard.validate_target_url treats any getaddrinfo failure (gaierror/OSError), an empty answer, or a malformed resolver answer as a 400 rejection (test_url_guard.py::test_resolution_failure_fails_closed, test_empty_resolution_fails_closed, test_malformed_resolver_answer_fails_closed). (3) Guard re-runs on every submission, not just config write: target_client._post calls validate_target_url on every POST (test_m2m_target.py::test_guard_is_rerun_on_every_submission). (4) Residual DNS-rebinding window (client resolves again at connect time) recorded as ACCEPTED for this admin-only surface, per the finding. Blocked ranges covered: 127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16 (metadata), fc00::/7, ::1, fe80::/10 via ipaddress is_private/is_loopback/is_link_local, on IP literals AND every resolved address; a public host is accepted. Commits: 5137f30 (url_guard), 6996879 (target client + tests). Files: simulators/cpq/src/cpq_simulator/url_guard.py, target_client.py.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
