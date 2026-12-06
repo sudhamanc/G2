@@ -224,10 +224,11 @@ def _accept(
             resolved_original = str(uuid.UUID(relationship.id))
         except ValueError as exc:
             raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
-        original = db.transaction(
-            lambda conn, oid=resolved_original: repository.load_order(conn, oid),
-            provider=deps.get_provider(),
-        )
+
+        def load_original(conn: Any, oid: str = resolved_original) -> Any:
+            return repository.load_order(conn, oid)
+
+        original = db.transaction(load_original, provider=deps.get_provider())
         if original is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
         domain.validate_revision_target(str(original["state"]))
@@ -275,14 +276,14 @@ def _accept(
     # Item-relationship shape validation (same-order constraint is checked
     # against the item set below; the type enum here).
     for index, item in enumerate(body.productOrderItem):
-        for relationship in item.productOrderItemRelationship or []:
-            if relationship.relationshipType not in _ITEM_RELATIONSHIP_TYPES:
+        for item_rel in item.productOrderItemRelationship or []:
+            if item_rel.relationshipType not in _ITEM_RELATIONSHIP_TYPES:
                 raise TmfApiError(
                     TmfErrorKind.VALIDATION,
                     reason="InvalidInput",
                     message=(
                         f"productOrderItem[{index}] relationshipType "
-                        f"'{relationship.relationshipType}' is not supported"
+                        f"'{item_rel.relationshipType}' is not supported"
                     ),
                 )
 
@@ -330,16 +331,15 @@ def _accept(
                     message=f"Duplicate item id '{item.id}' (productOrderItem[{index}])",
                 ) from exc
         # Nested item relationships — each entry's id must reference an item
-        # of the same order (else 400, nothing stored).
+        # of the same order (else 400, nothing stored). All items are inserted
+        # first, so a forward reference to a later item resolves too.
         for index, item in enumerate(body.productOrderItem):
             for relationship in item.productOrderItemRelationship or []:
                 if relationship.id == item.id:
                     raise TmfApiError(
                         TmfErrorKind.VALIDATION,
                         reason="InvalidInput",
-                        message=(
-                            f"productOrderItem[{index}] cannot relate to itself"
-                        ),
+                        message=(f"productOrderItem[{index}] cannot relate to itself"),
                     )
                 if relationship.id not in item_ids:
                     raise TmfApiError(
@@ -360,10 +360,7 @@ def _accept(
         # product_spec_usage rows — one per distinct referenced version
         # (D10/ADR-0009; seam columns only).
         distinct_versions = sorted(
-            {
-                item.product.productSpecification.id
-                for item in body.productOrderItem
-            }
+            {item.product.productSpecification.id for item in body.productOrderItem}
         )
         for spec_id in distinct_versions:
             repository.insert_spec_usage(

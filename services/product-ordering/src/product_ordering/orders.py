@@ -31,9 +31,9 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.policy import authorize
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from product_ordering import deps, domain, events, repository
+from product_ordering import deps, domain, repository
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -90,8 +90,8 @@ _ALLOWED_FIELDS = frozenset(
         "isBundle",
         "productSpecification",
         "productCharacteristic",
-        # nested productSpecificationRef members
-        "id",
+        # nested productSpecificationRef members (id/href are already listed
+        # at the top level — ``fields=`` is a flat name allow-list)
         "version",
         "@referredType",
         # nested characteristic members
@@ -105,7 +105,6 @@ _ALLOWED_FIELDS = frozenset(
         # nested relatedParty / partyRef members
         "role",
         "partyOrPartyRole",
-        "href",
     }
 )
 
@@ -194,7 +193,9 @@ def page_headers(total: int, returned: int) -> dict[str, str]:
     return {"X-Total-Count": str(total), "X-Result-Count": str(returned)}
 
 
-def parse_fields(request: TmfRequest, allowed: frozenset[str] = _ALLOWED_FIELDS) -> set[str] | None:
+def parse_fields(
+    request: TmfRequest, allowed: frozenset[str] = _ALLOWED_FIELDS
+) -> set[str] | None:
     """The ``fields=`` selection, validated against the allow-list.
 
     Returns None when absent. An unknown attribute is rejected with a TMF 400
@@ -304,7 +305,13 @@ def order_to_resource(
         "@type": "ProductOrder",
         "state": order["state"],
     }
-    for key in ("externalId", "place", "relatedParty", "billingAccount", "orderRelationship"):
+    for key in (
+        "externalId",
+        "place",
+        "relatedParty",
+        "billingAccount",
+        "orderRelationship",
+    ):
         value = payload.get(key)
         if value is not None:
             body[key] = value

@@ -51,8 +51,9 @@ class CancelProductOrderCreate(BaseModel):
     including ``state``, ``id``, ``href`` and ``creationDate`` — is rejected
     with a TMF 400 naming the key."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    type: str | None = Field(default=None, alias="@type")
     productOrder: ProductOrderRef
     cancellationReason: str | None = None
     requestedCancellationDate: datetime | None = None
@@ -180,9 +181,18 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
             correlation_id=correlation_id,
         )
         order_state_row = events.write_state_change_event(
-            conn, order_id=order_uuid, state=plan.order_target, correlation_id=correlation_id
+            conn,
+            order_id=order_uuid,
+            state=plan.order_target,
+            correlation_id=correlation_id,
         )
-        return create_row, cancel_state_row, order_state_row, plan.order_target, cancellation
+        return (
+            create_row,
+            cancel_state_row,
+            order_state_row,
+            plan.order_target,
+            cancellation,
+        )
 
     create_row, cancel_state_row, order_state_row, order_target, cancellation = (
         db.transaction(work, provider=deps.get_provider())
@@ -191,13 +201,18 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
         [create_row, cancel_state_row, order_state_row],
         provider=deps.get_provider(),
     )
+    # The 201 body is the cancellation resource **as accepted** (contract ›
+    # 201: "The created cancellation resource (state `acknowledged`)") — the
+    # record's task-state progression (design §3.3) and the order's new state
+    # are carried by the events and the ``X-ProductOrderState`` header.
+    accepted = dict(cancellation)
+    accepted["state"] = "acknowledged"
+    accepted["effective_cancellation_date"] = None
+    resource = cancellation_to_resource(accepted)
     return TmfResponse(
         201,
-        cancellation_to_resource(cancellation),
-        headers={
-            "Location": cancellation_to_resource(cancellation)["href"],
-            "X-ProductOrderState": order_target,
-        },
+        resource,
+        headers={"Location": resource["href"], "X-ProductOrderState": order_target},
     )
 
 
@@ -221,7 +236,7 @@ def get_cancellation(request: TmfRequest) -> TmfResponse:
     except ValueError as exc:
         raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
     cancellation = db.transaction(
-        lambda conn: repository.load_cancellation(conn, cancellation_id),  # type: ignore[arg-type]
+        lambda conn: repository.load_cancellation(conn, cancellation_id),
         provider=deps.get_provider(),
     )
     if cancellation is None:

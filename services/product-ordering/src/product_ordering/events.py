@@ -205,7 +205,9 @@ def write_cancel_state_change_event(
 # --------------------------------------------------------------------------
 
 
-def publish_rows(rows: Sequence[OutboxRow], *, provider: ConnectionProvider | None) -> None:
+def publish_rows(
+    rows: Sequence[OutboxRow], *, provider: ConnectionProvider | None
+) -> None:
     """Publish the committed rows after the transaction; never raise.
 
     On success each row is marked published with a conditional

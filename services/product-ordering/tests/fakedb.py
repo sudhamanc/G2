@@ -14,6 +14,7 @@ matches a text column.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from datetime import UTC, datetime
@@ -291,11 +292,17 @@ class FakeDSQL:
 
 
 class _Txn:
+    """Transaction context manager with **real rollback semantics**: the
+    tables are snapshotted on entry and restored when the block raises, so a
+    failed command stores nothing (the real DSQL rolls back)."""
+
     def __init__(self, conn: FakeDSQL) -> None:
         self._conn = conn
+        self._snapshot: dict[str, list[dict[str, Any]]] | None = None
 
     def __enter__(self) -> None:
         self._conn._in_transaction = True
+        self._snapshot = copy.deepcopy(self._conn.tables)
 
     def __exit__(
         self,
@@ -304,6 +311,9 @@ class _Txn:
         tb: TracebackType | None,
     ) -> None:
         self._conn._in_transaction = False
+        if exc_type is not None and self._snapshot is not None:
+            # Rollback: restore the pre-transaction state.
+            self._conn.tables = self._snapshot
 
 
 class FakeDSQLProvider:
