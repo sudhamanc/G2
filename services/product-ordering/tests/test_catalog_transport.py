@@ -27,7 +27,7 @@ from product_ordering.catalog_client import _BoundedTransport
 class _Handler(http.server.BaseHTTPRequestHandler):
     """Serves the per-server configured body/status; records request headers."""
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         self.server.request_headers = dict(self.headers)
         body = getattr(self.server, "response_body", b"")
         status = getattr(self.server, "response_status", 200)
@@ -80,7 +80,9 @@ def test_bounded_transport_returns_200_and_the_body(server: Any) -> None:
 def test_bounded_transport_non_200_returns_status_and_empty_body(server: Any) -> None:
     server.response_body = b""
     server.response_status = 404
-    status, body = _transport(server).get(path="/productSpecification/missing", headers={})
+    status, body = _transport(server).get(
+        path="/productSpecification/missing", headers={}
+    )
     assert status == 404
     assert body == b""
 
@@ -89,7 +91,9 @@ def test_bounded_transport_rejects_an_oversized_response(server: Any) -> None:
     server.response_body = b"x" * 4096
     server.response_status = 200
     with pytest.raises(ValueError, match="response too large"):
-        _transport(server, max_bytes=1024).get(path="/productSpecification/v1", headers={})
+        _transport(server, max_bytes=1024).get(
+            path="/productSpecification/v1", headers={}
+        )
 
 
 def test_bounded_transport_sends_the_request_headers(server: Any) -> None:
