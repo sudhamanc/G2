@@ -15,3 +15,4 @@ Initiative: order-walking-skeleton (change 3 of 9).
 | 2026-12-06 | docs | tech-writer | README restore (9d4d6d7) + ruff fix | PASS - 305-line README, m-0190 ruff fixed |
 | 2026-12-06 | build | devops-engineer | group 6 (6.1-6.3) | PASS - 3 stacks, infra:check cdk-nag clean; GAP: seed lambda_handler missing (m-0192, backend-developer) |
 | 2026-12-06 | build | backend-developer | seed lambda_handler (e5aa6af) | PASS - CFN onEvent handler, 184 tests, m-0192 resolved |
+| 2026-12-06 | test | test-engineer | group 7 (7.1-7.4, 7.6, 7.7) | CHANGES_REQUESTED - TEST-CPQ-1 (fields= drops identity, major) + TEST-CPQ-2 (failureRate 500, minor), both backend-developer; coverage 94.6%/92.1% |
