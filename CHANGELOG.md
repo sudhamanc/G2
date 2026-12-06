@@ -3,6 +3,60 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-cpq-simulator (2026-12-06)
+
+### Added
+
+- **simulators** (§2.1 capability — first delivered instance): the CPQ
+  simulator (`simulators/cpq`) — a deployable stand-in for the sales CPQ
+  system (`Galaxy-dev-CpqSimulator`: HTTP API `galaxy-dev-cpq-simulator`,
+  control API base path `/_sim/cpq`, contract
+  `contracts/openapi/simulators/cpq.yaml`; no AsyncAPI — the simulator emits
+  no events, HLD D10).
+  - TMF622 v5 **as a client**: multi-site enterprise `ProductOrder`
+    submissions built from seeded, data-defined order templates (the
+    walking-skeleton "OTT Security + DIA bundle"), over sync REST and an
+    async channel (SQS default, EventBridge by config) carrying the same
+    body and identity.
+  - **Idempotent submission**: stable target-facing `externalId` +
+    `Idempotency-Key`; retries reuse the pair; re-submission returns the
+    target's original result (two-layer idempotency — the control command's
+    own required `Idempotency-Key` is distinct).
+  - **Seven scripted, deterministic scenarios** (`happy`,
+    `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`,
+    `slow`, `downstream-error`); seeded RNG derived from
+    `(seed, scenario, counter, attempt)` — same seed + scenario replays the
+    same outcome pattern; injected failures are synthetic (replayable).
+  - **Configurable without redeployment**: scenario, seed, latency, failure
+    rate, retry policy (bounded, 270 s budget guard + the API Gateway 30 s
+    caveat), read timeout and the **target endpoint** (SSRF-guarded,
+    https-only) change through the admin-protected control API; invalid
+    config → 400 with the previous config kept.
+  - **Submission history**: every submission recorded (request, response,
+    order id, attempt log, timestamps; written before the first attempt so
+    history survives a timeout), paginated collection with TMF630 totals
+    headers, reset and seed controls.
+  - Auth: handler-side Cognito JWT + the delivered `admin` role gate (no new
+    role, no new Cedar policy — HLD D7); 401/403 TMF-shaped, no state
+    change. Outbound identity: dedicated M2M client
+    `galaxy-dev-cpq-simulator-m2m` (ComponentIdentities `SIMULATOR_REGISTRY`,
+    kept out of the hub audience), secret only in Secrets Manager, never
+    logged or recorded.
+  - Test-scoped stub receiver (`tests/stubs/order-intake`,
+    `Galaxy-dev-OrderIntakeStub`): contract-conformant stand-in for the
+    product-ordering edge (idempotent accept on key + `externalId`, TMF 400
+    validation naming the item, 201 `acknowledged`, SQS async recorder);
+    retired when change 4 lands.
+  - Infrastructure: `Galaxy-dev-CpqSimulator` + `Galaxy-dev-OrderIntakeStub`
+    stacks (Lambda + HTTP API, DynamoDB run-state tables with TTL, seed
+    custom resource, cross-stack SQS grant); additive ComponentIdentities
+    `SIMULATOR_REGISTRY` entry. No DSQL, no VPC, idle cost ≈ $0.
+  - Docs: `simulators/cpq/README.md`,
+    `tests/stubs/order-intake/README.md`,
+    `docs/demo/add-cpq-simulator.md`,
+    `docs/runbooks/deploy-dev.md` (§3h deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal and the change-9 repoint seam).
+
 ## add-service-catalog (2026-12-06)
 
 ### Added

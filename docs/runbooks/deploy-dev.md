@@ -447,6 +447,94 @@ then run the real-AWS integration suite (task 7.7,
 `tests/integration/test_service_catalog_dev.py`). The demo walkthrough is
 `docs/demo/add-service-catalog.md`.
 
+## 3h. CPQ-simulator and order-intake-stub stacks — deploy (add-cpq-simulator)
+
+The CPQ simulator (`Galaxy-dev-CpqSimulator`) and its test-scoped target
+(`Galaxy-dev-OrderIntakeStub`) are the first delivered simulators (ADR-0008).
+Deploy order (stack dependency):
+
+```text
+Foundation → Identity → ComponentIdentities → CpqSimulator → OrderIntakeStub
+```
+
+Neither stack touches DSQL — run state is simulator-owned DynamoDB
+(`cpq-simulator-state`, `stub-orders`), so there are **no migrations, no
+Cedar policies and no EventHub sweeper-registry changes**. The simulator
+stack consumes the Identity outputs (auth config, token endpoint) and the
+ComponentIdentities output `SimulatorClientIds` (the
+`galaxy-dev-cpq-simulator-m2m` client id — **consumed, not provisioned**;
+the `SIMULATOR_REGISTRY` entry, kept separate from `PUBLISHER_REGISTRY` so
+the client id never joins the hub audience). The stub stack imports the
+simulator's API-function role for the cross-stack `sqs:SendMessage` grant.
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ComponentIdentities --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json   # additive: the cpq-simulator entry
+npx cdk deploy Galaxy-dev-CpqSimulator --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-OrderIntakeStub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+The `Custom::GalaxyCpqSimulatorSeed` custom resource runs at deploy
+(get-or-create: the default config + 7 scenarios + 3 templates; a re-deploy
+never wipes operator configuration and creates no duplicates). **Default
+config: scenario `happy`, sync channel, `targetUrl` unset** — submissions
+are rejected `400 TargetNotConfigured` until an operator points them
+(fail-safe default).
+
+Verify: the CpqSimulator outputs include `ApiEndpoint`, `StateTableName`,
+`ApiFunctionRoleArn`; the OrderIntakeStub outputs include `ApiEndpoint`,
+`QueueUrl`; a re-deploy reports **no changes**. Diagnose a failed seed with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-CpqSimulator \
+  --profile aws-toolkit --region us-east-2
+```
+
+### Point the target, then smoke (deploy verification, Migration Plan step 4)
+
+Point the simulator's `targetUrl` at the stub (config only — this is the
+seam change 9 will use to repoint at the real product-ordering endpoint):
+
+```bash
+API_URL=<CpqSimulator ApiEndpoint output>
+STUB_URL=<OrderIntakeStub ApiEndpoint output>
+BASE="$API_URL/_sim/cpq"
+ADMIN_TOKEN=<admin access token>; PM_TOKEN=<pm access token>
+
+curl -s -X PUT "$BASE/config" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"targetUrl\": \"$STUB_URL\"}"
+```
+
+Then the smoke checks (each maps to a Migration Plan step-4 item):
+
+1. Unauthenticated control call (`GET $BASE/config`, no token) → TMF-shaped
+   **401**;
+2. Non-admin (`PM_TOKEN` on any route) → TMF-shaped **403**, no state change;
+3. Admin `happy` submission (`POST $BASE/submissions` with an
+   `Idempotency-Key`) → **201** recorded with order id `po-1` at the stub;
+4. Re-submit the same target-facing `Idempotency-Key` → the **original
+   result**, one order at the stub;
+5. `invalid-payload` scenario → recorded **400** naming the item, **no
+   retry**;
+6. `downstream-error` at 100% failure → retries with the **same key**,
+   attempt count recorded;
+7. Async mode (`channel: {mode: async, kind: sqs, target: <QueueUrl>}`) →
+   channel marker + acceptance recorded;
+8. Invalid config (`PUT /config {"failureRate": 150}`) → **400**, previous
+   config still in effect;
+9. Reset (`POST $BASE/reset`) → empty collection, `X-Total-Count: 0`.
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added) in
+`openspec/changes/add-cpq-simulator/factory/deploy-report.md`, then run the
+real-AWS integration suite (task 7.5,
+`tests/integration/test_cpq_simulator_dev.py`). The demo walkthrough is
+`docs/demo/add-cpq-simulator.md`.
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -694,22 +782,92 @@ It must report **no changes** (idempotent re-deployment).
   #  teardown below.)
   ```
 
+- **CPQ-simulator and order-intake-stub teardown** (`Galaxy-dev-CpqSimulator`
+  + `Galaxy-dev-OrderIntakeStub`, added by `add-cpq-simulator`; design ›
+  Migration Plan step 5). Destroy them in **reverse deploy order** —
+  `Galaxy-dev-OrderIntakeStub` **before** `Galaxy-dev-CpqSimulator` (the stub
+  stack imports the simulator's API-function role for the SQS grant), and
+  both **before** `Galaxy-dev-ComponentIdentities` and `Galaxy-dev-Identity`.
+  Everything the two stacks create is CFN-managed and goes with the stacks —
+  the APIs + Lambdas, the `cpq-simulator-state` and `stub-orders` DynamoDB
+  tables (DESTROY policy), the stub SQS queue and recorder, the seed custom
+  resource. No DSQL tables, no Cedar policies, no Cognito groups, no
+  sweeper-registry entries.
+
+  1. **Revert the `ComponentIdentities` `SIMULATOR_REGISTRY` entry:** remove
+     the `cpq-simulator` entry (`{component: 'cpq-simulator', clientName:
+     'galaxy-dev-cpq-simulator-m2m', secretName:
+     'galaxy/dev/cpq-simulator/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy
+     `Galaxy-dev-ComponentIdentities`. The entry is inert if unused, so this
+     is only needed for a clean teardown.
+  2. **Explicitly remove the M2M client and its secret.** The provisioner's
+     Delete is a **no-op** (ADR-0004, threat-model T-15) — the client
+     `galaxy-dev-cpq-simulator-m2m` and the secret
+     `galaxy/dev/cpq-simulator/m2m-client-secret` survive every destroy and
+     the secret is **valid credentials** (~$0.40/month). Delete them after
+     the stack destroys (the commands also work if the stacks were already
+     destroyed — look up the user pool id in the Cognito console):
+
+     ```bash
+     USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+       --query "UserPoolClients[?ClientName=='galaxy-dev-cpq-simulator-m2m'].ClientId" --output text)
+     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id "galaxy/dev/cpq-simulator/m2m-client-secret" \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  Then destroy the stacks (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-OrderIntakeStub --profile aws-toolkit
+  npx cdk destroy Galaxy-dev-CpqSimulator --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-OrderIntakeStub \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-CpqSimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/cpq-simulator \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **Change-9 repoint seam (no teardown needed).** When `add-product-ordering`
+  (change 4) lands, the simulator is repointed with **target configuration
+  only** — `PUT /_sim/cpq/config {"targetUrl": "<real product-ordering
+  ApiEndpoint>"}` (the real endpoint uses the same TMF630 base path, so the
+  simulator appends the same resource paths) — no code change, no redeploy.
+  The stub stack is then retired with the destroy commands above.
+
 - **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
   added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**
   `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` (after
   `Galaxy-dev-ProductCatalog`, `Galaxy-dev-ServiceCatalog` and
-  `Galaxy-dev-EventHub`, which consume its client ids). The dedicated M2M
+  `Galaxy-dev-EventHub`, which consume its client ids — and after
+  `Galaxy-dev-CpqSimulator` / `Galaxy-dev-OrderIntakeStub`, which consume the
+  simulator client id). The dedicated M2M
   clients — `galaxy-dev-product-catalog-m2m` + its secret
-  `galaxy/dev/product-catalog/m2m-client-secret`, and (added by
+  `galaxy/dev/product-catalog/m2m-client-secret`, (added by
   `add-service-catalog`) `galaxy-dev-service-catalog-m2m` + its secret
-  `galaxy/dev/service-catalog/m2m-client-secret` — are owned by this stack
-  and are **not** CFN-managed — the provisioner's delete is a no-op
-  (TM-06/T-21), so delete both pairs explicitly after the destroy (each
-  secret is valid credentials, ~$0.40/month):
+  `galaxy/dev/service-catalog/m2m-client-secret`, and (added by
+  `add-cpq-simulator`, `SIMULATOR_REGISTRY`) `galaxy-dev-cpq-simulator-m2m` +
+  its secret `galaxy/dev/cpq-simulator/m2m-client-secret` — are owned by this
+  stack and are **not** CFN-managed — the provisioner's delete is a no-op
+  (TM-06/T-21, T-15), so delete all three pairs explicitly after the destroy
+  (each secret is valid credentials, ~$0.40/month):
 
   ```bash
   USER_POOL_ID=<UserPoolId from the Identity stack outputs>
-  for CLIENT_NAME in galaxy-dev-product-catalog-m2m galaxy-dev-service-catalog-m2m; do
+  for CLIENT_NAME in galaxy-dev-product-catalog-m2m galaxy-dev-service-catalog-m2m \
+                     galaxy-dev-cpq-simulator-m2m; do
     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
       --query "UserPoolClients[?ClientName=='$CLIENT_NAME'].ClientId" --output text)
@@ -717,7 +875,8 @@ It must report **no changes** (idempotent re-deployment).
       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
   done
   for SECRET in galaxy/dev/product-catalog/m2m-client-secret \
-                galaxy/dev/service-catalog/m2m-client-secret; do
+                galaxy/dev/service-catalog/m2m-client-secret \
+                galaxy/dev/cpq-simulator/m2m-client-secret; do
     aws secretsmanager delete-secret \
       --secret-id "$SECRET" \
       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
@@ -739,6 +898,8 @@ It must report **no changes** (idempotent re-deployment).
   aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/product-catalog \
     --profile aws-toolkit --region us-east-2   # expect no matches
   aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/service-catalog \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/cpq-simulator \
     --profile aws-toolkit --region us-east-2   # expect no matches
   ```
 
@@ -841,6 +1002,8 @@ It must report **no changes** (idempotent re-deployment).
   cd infra
   npx cdk destroy Galaxy-dev-ServiceCatalog --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ProductCatalog --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-OrderIntakeStub --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-CpqSimulator --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ComponentIdentities --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit   # + the cleanup above
