@@ -13,3 +13,4 @@ Initiative: order-walking-skeleton (change 3 of 9).
 | 2026-12-06 | build | backend-developer | groups 1-5 (14/15) | CHANGES_REQUESTED - 1.1 blocked: contract ChannelConfig missing additionalProperties:false (m-0179, technical-designer); 205 unit tests, threat minors done |
 | 2026-12-06 | lld | technical-designer | 1.1 contract fix (ce6c550) | PASS - ChannelConfig additionalProperties:false, m-0173/m-0179 answered |
 | 2026-12-06 | docs | tech-writer | README restore (9d4d6d7) + ruff fix | PASS - 305-line README, m-0190 ruff fixed |
+| 2026-12-06 | build | devops-engineer | group 6 (6.1-6.3) | PASS - 3 stacks, infra:check cdk-nag clean; GAP: seed lambda_handler missing (m-0192, backend-developer) |
