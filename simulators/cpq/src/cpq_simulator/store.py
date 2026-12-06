@@ -1,1 +1,353 @@
-"""Placeholder — implemented by add-cpq-simulator tasks (see design.md)."""
+"""The ``cpq-simulator-state`` DynamoDB store (design §2a).
+
+Single on-demand table, PK ``pk`` (S) / SK ``sk`` (S), GSI ``gsi1``
+(``entity`` + ``created_at`` epoch millis), TTL on ``ttl`` (submissions only):
+
+| ``pk``            | ``sk``        | ``entity``    | Contents                          | TTL |
+|-------------------|---------------|---------------|-----------------------------------|-----|
+| ``CONFIG#current``| ``META``      | ``CONFIG``    | run config + ``submissionCounter``| —   |
+| ``TEMPLATE#<id>`` | ``TEMPLATE``  | ``TEMPLATE``  | a seeded order template           | —   |
+| ``SCENARIO#<n>``  | ``SCENARIO``  | ``SCENARIO``  | a seeded scenario script          | —   |
+| ``SUBMISSION#<id>``| ``SUBMISSION``| ``SUBMISSION``| a submission record               | 30 d|
+
+**Atomic partial updates, no OCC:** ``PUT /config`` issues an ``UpdateExpression``
+setting only the config fields (never touching ``submissionCounter``); the
+submission trigger issues ``SET submissionCounter =
+if_not_exists(submissionCounter, :zero) + :one`` with ``ReturnValues = ALL_NEW``
+— an atomic DynamoDB counter that returns the new value, so concurrent triggers
+cannot lose an increment.
+
+``X-Total-Count`` is a second query on the same GSI with ``Select = COUNT`` (an
+indexed count — no drift against a stored counter). ``offset``/``limit`` are
+applied in code after the query (demo-scale volumes, ≤ 10,000 records).
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+__all__ = ["SUBMISSION_TTL_SECONDS", "CpqSimulatorStore"]
+
+#: Submissions expire 30 days after write (design §2a).
+SUBMISSION_TTL_SECONDS = 30 * 24 * 3600
+
+#: The mutable config fields ``PUT /config`` may write (T-7 closed payload).
+CONFIG_MUTABLE_FIELDS = (
+    "scenario",
+    "seed",
+    "latencyMs",
+    "failureRate",
+    "readTimeoutMs",
+    "retryPolicy",
+    "targetUrl",
+    "channel",
+)
+
+#: The submission fields the per-attempt update may write.
+SUBMISSION_MUTABLE_FIELDS = (
+    "externalId",
+    "idempotencyKey",
+    "templateId",
+    "scenario",
+    "channel",
+    "status",
+    "request",
+    "responseStatus",
+    "responseBody",
+    "orderId",
+    "attempts",
+    "attemptLog",
+    "updatedAt",
+)
+
+#: Submission-list filters (exact match, contract parameters).
+SUBMISSION_FILTER_FIELDS = ("scenario", "channel", "status", "externalId")
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+class CpqSimulatorStore:
+    """The simulator's run-state store (one boto3 DynamoDB resource)."""
+
+    def __init__(self, table_name: str, *, resource: Any | None = None) -> None:
+        if resource is None:
+            import boto3
+
+            resource = boto3.resource("dynamodb")
+        self._resource = resource
+        self._table = resource.Table(table_name)
+
+    # -- keys ---------------------------------------------------------------
+
+    @staticmethod
+    def config_key() -> dict[str, str]:
+        return {"pk": "CONFIG#current", "sk": "META"}
+
+    @staticmethod
+    def template_key(template_id: str) -> dict[str, str]:
+        return {"pk": f"TEMPLATE#{template_id}", "sk": "TEMPLATE"}
+
+    @staticmethod
+    def scenario_key(name: str) -> dict[str, str]:
+        return {"pk": f"SCENARIO#{name}", "sk": "SCENARIO"}
+
+    @staticmethod
+    def submission_key(submission_id: str) -> dict[str, str]:
+        return {"pk": f"SUBMISSION#{submission_id}", "sk": "SUBMISSION"}
+
+    # -- config ---------------------------------------------------------------
+
+    def get_config(self) -> dict[str, Any] | None:
+        response: dict[str, Any] = self._table.get_item(Key=self.config_key())
+        item = response.get("Item")
+        return item if isinstance(item, dict) else None
+
+    def put_config(self, fields: dict[str, Any]) -> None:
+        """Atomic partial update: sets only the given config fields.
+
+        Never touches ``submissionCounter`` (T-7); stamps ``updatedAt``.
+        """
+        names: dict[str, str] = {"#updatedAt": "updatedAt"}
+        values: dict[str, Any] = {":updatedAt": _now_iso()}
+        expressions: list[str] = ["#updatedAt = :updatedAt"]
+        for field in CONFIG_MUTABLE_FIELDS:
+            if field in fields:
+                placeholder = f"#{field}"
+                names[placeholder] = field
+                values[f":{field}"] = fields[field]
+                expressions.append(f"{placeholder} = :{field}")
+        self._table.update_item(
+            Key=self.config_key(),
+            UpdateExpression="SET " + ", ".join(expressions),
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+        )
+
+    def increment_submission_counter(self) -> int:
+        """The atomic counter (design §2a): returns the new value.
+
+        ``SET submissionCounter = if_not_exists(submissionCounter, :zero) + :one``
+        with ``ReturnValues = ALL_NEW`` — concurrent triggers cannot lose an
+        increment and no read-modify-write race exists.
+        """
+        response: dict[str, Any] = self._table.update_item(
+            Key=self.config_key(),
+            UpdateExpression=(
+                "SET submissionCounter = if_not_exists(submissionCounter, :zero) + :one"
+            ),
+            ExpressionAttributeValues={":zero": 0, ":one": 1},
+            ReturnValues="ALL_NEW",
+        )
+        item = response.get("Attributes") or {}
+        return int(item.get("submissionCounter", 1))
+
+    def restore_config(self, defaults: dict[str, Any]) -> None:
+        """Put the seeded config item (reset): overwrites, counter back to 0."""
+        item = {
+            **self.config_key(),
+            "entity": "CONFIG",
+            **defaults,
+            "submissionCounter": 0,
+            "updatedAt": _now_iso(),
+        }
+        self._table.put_item(Item=item)
+
+    def put_config_if_absent(self, defaults: dict[str, Any]) -> bool:
+        """Get-or-create the config (seed): False when one already exists."""
+        try:
+            self._table.put_item(
+                Item={
+                    **self.config_key(),
+                    "entity": "CONFIG",
+                    **defaults,
+                    "submissionCounter": 0,
+                    "updatedAt": _now_iso(),
+                },
+                ConditionExpression="attribute_not_exists(pk)",
+            )
+        except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
+    # -- templates and scenarios ----------------------------------------------
+
+    def get_template(self, template_id: str) -> dict[str, Any] | None:
+        response: dict[str, Any] = self._table.get_item(
+            Key=self.template_key(template_id)
+        )
+        item = response.get("Item")
+        return item if isinstance(item, dict) else None
+
+    def put_template_if_absent(self, item: dict[str, Any]) -> bool:
+        """Get-or-create a template (seed): never overwrites an existing row."""
+        try:
+            self._table.put_item(
+                Item={**item, "entity": "TEMPLATE"},
+                ConditionExpression="attribute_not_exists(pk)",
+            )
+        except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
+    def list_templates(self) -> list[dict[str, Any]]:
+        return self._query_entity("TEMPLATE")
+
+    def get_scenario(self, name: str) -> dict[str, Any] | None:
+        response: dict[str, Any] = self._table.get_item(Key=self.scenario_key(name))
+        item = response.get("Item")
+        return item if isinstance(item, dict) else None
+
+    def put_scenario_if_absent(self, item: dict[str, Any]) -> bool:
+        try:
+            self._table.put_item(
+                Item={**item, "entity": "SCENARIO"},
+                ConditionExpression="attribute_not_exists(pk)",
+            )
+        except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
+    def list_scenarios(self) -> list[dict[str, Any]]:
+        return self._query_entity("SCENARIO")
+
+    def _query_entity(
+        self, entity: str, *, newest_first: bool = False
+    ) -> list[dict[str, Any]]:
+        """All items of one entity via the GSI (templates/scenarios: few)."""
+        items: list[dict[str, Any]] = []
+        kwargs: dict[str, Any] = {
+            "IndexName": "gsi1",
+            "KeyConditionExpression": "#entity = :entity",
+            "ExpressionAttributeNames": {"#entity": "entity"},
+            "ExpressionAttributeValues": {":entity": entity},
+            "ScanIndexForward": newest_first,
+        }
+        while True:
+            response: dict[str, Any] = self._table.query(**kwargs)
+            items.extend(response.get("Items", []))
+            if "LastEvaluatedKey" not in response:
+                return items
+            kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+
+    # -- submissions -----------------------------------------------------------
+
+    def write_submission(self, record: dict[str, Any]) -> None:
+        """PutItem the record (``status: pending``) **before** the first attempt.
+
+        Carries the GSI sort key (``created_at``, epoch millis) and the TTL
+        (30 days) — the only items with a TTL.
+        """
+        now_ms = int(time.time() * 1000)
+        item = {
+            **self.submission_key(str(record["id"])),
+            "entity": "SUBMISSION",
+            "created_at": now_ms,
+            "ttl": int(time.time()) + SUBMISSION_TTL_SECONDS,
+            **record,
+        }
+        self._table.put_item(Item=item)
+
+    def update_submission(self, submission_id: str, fields: dict[str, Any]) -> None:
+        """UpdateExpression per attempt / finalisation (single writer)."""
+        names: dict[str, str] = {}
+        values: dict[str, Any] = {}
+        expressions: list[str] = []
+        for field in SUBMISSION_MUTABLE_FIELDS:
+            if field in fields:
+                placeholder = f"#{field}"
+                names[placeholder] = field
+                values[f":{field}"] = fields[field]
+                expressions.append(f"{placeholder} = :{field}")
+        if not expressions:
+            return
+        self._table.update_item(
+            Key=self.submission_key(submission_id),
+            UpdateExpression="SET " + ", ".join(expressions),
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+        )
+
+    def get_submission(self, submission_id: str) -> dict[str, Any] | None:
+        response: dict[str, Any] = self._table.get_item(
+            Key=self.submission_key(submission_id)
+        )
+        item = response.get("Item")
+        return item if isinstance(item, dict) else None
+
+    def list_submissions(
+        self,
+        *,
+        offset: int = 0,
+        limit: int = 50,
+        filters: dict[str, str] | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Newest-first page + the total count (design §2a).
+
+        No filters: ``Select = COUNT`` for ``X-Total-Count`` and a bounded
+        query (``limit = offset + limit``) with the offset skipped in code.
+        With filters: the full collection is queried and filtered in code
+        (demo-scale volumes), so the total reflects the filter.
+        """
+        active = {k: v for k, v in (filters or {}).items() if v is not None}
+        if not active:
+            total = self._count_submissions()
+            response: dict[str, Any] = self._table.query(
+                IndexName="gsi1",
+                KeyConditionExpression="#entity = :entity",
+                ExpressionAttributeNames={"#entity": "entity"},
+                ExpressionAttributeValues={":entity": "SUBMISSION"},
+                ScanIndexForward=False,
+                Limit=offset + limit,
+            )
+            items = list(response.get("Items", []))
+            return items[offset : offset + limit], total
+        items = [
+            item
+            for item in self._query_entity("SUBMISSION", newest_first=True)
+            if all(item.get(field) == value for field, value in active.items())
+        ]
+        return items[offset : offset + limit], len(items)
+
+    def _count_submissions(self) -> int:
+        response: dict[str, Any] = self._table.query(
+            IndexName="gsi1",
+            KeyConditionExpression="#entity = :entity",
+            ExpressionAttributeNames={"#entity": "entity"},
+            ExpressionAttributeValues={":entity": "SUBMISSION"},
+            Select="COUNT",
+        )
+        return int(response.get("Count", 0))
+
+    def latest_submission(self) -> dict[str, Any] | None:
+        """The most recent submission (the ``repeat-last`` identity source)."""
+        response: dict[str, Any] = self._table.query(
+            IndexName="gsi1",
+            KeyConditionExpression="#entity = :entity",
+            ExpressionAttributeNames={"#entity": "entity"},
+            ExpressionAttributeValues={":entity": "SUBMISSION"},
+            ScanIndexForward=False,
+            Limit=1,
+        )
+        items = response.get("Items", [])
+        return items[0] if items else None
+
+    def delete_all_submissions(self) -> int:
+        """Reset: delete every ``SUBMISSION`` item; returns how many."""
+        deleted = 0
+        kwargs: dict[str, Any] = {
+            "IndexName": "gsi1",
+            "KeyConditionExpression": "#entity = :entity",
+            "ExpressionAttributeNames": {"#entity": "entity"},
+            "ExpressionAttributeValues": {":entity": "SUBMISSION"},
+        }
+        while True:
+            response: dict[str, Any] = self._table.query(**kwargs)
+            for item in response.get("Items", []):
+                self._table.delete_item(Key={"pk": item["pk"], "sk": item["sk"]})
+                deleted += 1
+            if "LastEvaluatedKey" not in response:
+                return deleted
+            kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
