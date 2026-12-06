@@ -9,6 +9,6 @@
   "refs": [
     "tests/contract/identity_wsgi.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

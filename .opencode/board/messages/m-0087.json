@@ -1,0 +1,13 @@
+{
+  "id": "m-0087",
+  "ts": "2026-12-06T05:04:57.243Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0022",
+  "subject": null,
+  "body": "Closed (stale): harness companion landed in 7bb6dee (_FakeCognito.username_for_sub/register_user).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

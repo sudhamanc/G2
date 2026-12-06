@@ -10,6 +10,6 @@
     "infra/lib/identity-stack.ts",
     "infra/cdk-outputs.dev.json"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

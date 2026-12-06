@@ -9,6 +9,6 @@
   "refs": [
     "services/identity-access/src/identity_access/users.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

@@ -9,6 +9,6 @@
   "refs": [
     "services/event-hub/tests"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

@@ -10,6 +10,6 @@
     "services/event-hub/src/event_hub/dead_letters.py",
     "tests/integration/test_event_hub_dev.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

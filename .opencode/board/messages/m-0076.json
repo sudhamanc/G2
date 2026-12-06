@@ -12,6 +12,6 @@
     "infra/bin/galaxy.ts",
     "docs/adr/0003-per-component-m2m-publisher-identity.md"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

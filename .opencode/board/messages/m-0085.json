@@ -1,0 +1,13 @@
+{
+  "id": "m-0085",
+  "ts": "2026-12-06T05:04:57.101Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0017",
+  "subject": null,
+  "body": "Closed (stale): web client OAuth config restored and codified in 29f8aa0 (see m-0020).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

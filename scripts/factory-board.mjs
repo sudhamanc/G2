@@ -13,11 +13,12 @@
  *   node scripts/factory-board.mjs post   --author <agent> --kind <kind> --subject <s> [--body <b> | --body-file <f>] [--thread <id>] [--refs <a,b>]
  *   node scripts/factory-board.mjs reply  --id <root-id> --author <agent> [--kind <kind>] [--body <b> | --body-file <f>]
  *   node scripts/factory-board.mjs list   [--kind <kind>] [--thread <id>] [--open] [--limit <n>] [--json]
- *   node scripts/factory-board.mjs threads [--open] [--json]
+ *   node scripts/factory-board.mjs threads [--open] [--to <agent>] [--json]
+ *   (post/reply accept --to <agent[,agent]> to address a message; a subject starting '@<agent>:' also addresses it)
  *   node scripts/factory-board.mjs show   <id> [--json]
  *   node scripts/factory-board.mjs resolve <id> [--by <agent>]
  *
- * Kinds: message | question | challenge | red-flag | answer | decision | status
+ * Kinds: message | question | challenge | red-flag | answer | decision | status | review-request
  */
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -28,10 +29,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOARD_DIR = path.join(ROOT, '.opencode', 'board');
 const MSG_DIR = path.join(BOARD_DIR, 'messages');
 
-const KINDS = ['message', 'question', 'challenge', 'red-flag', 'answer', 'decision', 'status'];
+const KINDS = ['message', 'question', 'challenge', 'red-flag', 'answer', 'decision', 'status', 'review-request'];
 const KIND_ICON = {
   message: '💬', question: '❓', challenge: '⚔️', 'red-flag': '🚩',
-  answer: '✅', decision: '⚖️', status: '📣',
+  answer: '✅', decision: '⚖️', status: '📣', 'review-request': '🔍',
 };
 
 function parseArgs(argv) {
@@ -82,6 +83,19 @@ function resolveThread(msgs, id) {
   return cur.id;
 }
 
+function parseTo(args, subject) {
+  const to = new Set(args.to && args.to !== true ? String(args.to).split(',').map((x) => x.trim().replace(/^@/, '')).filter(Boolean) : []);
+  const m = /^\s*@([\w-]+):/.exec(subject ?? '');
+  if (m) to.add(m[1]);
+  return [...to];
+}
+
+function addressedTo(m, agent) {
+  if ((m.to ?? []).includes(agent)) return true;
+  const sm = /^\s*@([\w-]+):/.exec(m.subject ?? '');
+  return !!sm && sm[1] === agent;
+}
+
 function readBody(args) {
   if (args['body-file']) {
     return readFileSync(args['body-file'], 'utf8');
@@ -120,6 +134,7 @@ async function main() {
         subject: args.subject,
         body: readBody(args),
         refs: args.refs ? String(args.refs).split(',').map((s) => s.trim()).filter(Boolean) : [],
+        to: parseTo(args, args.subject),
         resolved: false,
         resolvedBy: null,
       };
@@ -141,6 +156,7 @@ async function main() {
         subject: null,
         body: readBody(args),
         refs: [],
+        to: parseTo(args, null),
         resolved: false,
         resolvedBy: null,
       };
@@ -157,6 +173,7 @@ async function main() {
         out = out.filter((m) => m.id === root || m.thread === root);
       }
       if (args.open) out = out.filter((m) => !m.resolved);
+      if (args.to && args.to !== true) out = out.filter((m) => addressedTo(m, String(args.to).replace(/^@/, '')));
       const limit = Number.parseInt(args.limit ?? '50', 10);
       out = out.slice(-limit);
       if (args.json) { console.log(JSON.stringify(out, null, 2)); break; }
@@ -177,6 +194,10 @@ async function main() {
       }
       let out = roots;
       if (args.open) out = out.filter((m) => openByRoot.has(m.id) || (!m.resolved && ['question', 'challenge', 'red-flag'].includes(m.kind)));
+      if (args.to && args.to !== true) {
+        const agent = String(args.to).replace(/^@/, '');
+        out = out.filter((m) => addressedTo(m, agent) || msgs.some((r) => r.thread === m.id && addressedTo(r, agent)));
+      }
       if (args.json) {
         console.log(JSON.stringify(out.map((m) => ({ ...m, replies: counts.get(m.id) ?? 0, open: openByRoot.has(m.id) || (!m.resolved && ['question', 'challenge', 'red-flag'].includes(m.kind)) })), null, 2));
         break;

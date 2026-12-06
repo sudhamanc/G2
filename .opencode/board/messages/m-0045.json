@@ -11,6 +11,6 @@
     "infra/lib/event-hub-stack.ts",
     "openspec/changes/add-event-hub/design.md"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }
