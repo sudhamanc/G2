@@ -21,3 +21,4 @@ Initiative: order-walking-skeleton (change 3 of 9).
 | 2026-12-06 | review-code | code-reviewer | dispatched | CHANGES_REQUESTED - RC-1 major (ScanIndexForward inverted, filtered submissions oldest-first) + RC-2/3 minors (backend), RC-4 nit (devops) |
 | 2026-12-06 | build | devops-engineer | RC-4 fix (e667f7e) | PASS - seed IAM narrowed to GetItem+PutItem |
 | 2026-12-06 | build | backend-developer | RC-1/2/3 fixes (4933b96, 9e4d8b3, 4356168) | PASS - ScanIndexForward inverted, bodies projected, 503 mapping; 231 unit + 13 contract + 36 security |
+| 2026-12-06 | review-code | code-reviewer | re-verify (1264a80) | PASS - RC-1/2/3/4 resolved, verdict PASS |
