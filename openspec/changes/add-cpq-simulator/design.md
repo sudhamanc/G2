@@ -1160,9 +1160,9 @@ The simulator authenticates to the target with its **dedicated M2M client**
   replay is deterministic"): as §3.2 — assert on the recorded attempt logs
   (outcome, plannedLatencyMs, injected, final status, attempts), never
   wall-clock.
-- **Traceability:** every one of the **26** spec-delta scenarios maps to at
-  least one test above; the matrix lands in `factory/test-report.md`
-  (test-engineer).
+- **Traceability:** every one of the **27** spec-delta scenarios (across the 8
+  requirements) maps to at least one test above; the matrix lands in
+  `factory/test-report.md` (test-engineer).
 
 ### Workflows, MCP/agents, UI — none in this change (seams noted)
 
