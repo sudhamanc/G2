@@ -229,9 +229,11 @@ describe('CpqSimulatorStack — IAM grants (6.2, least privilege)', () => {
     }
   });
 
-  test('seed role grants get-or-create verbs only (no DeleteItem) on the state table', () => {
-    // The seed function's role is the one with GetItem/PutItem/UpdateItem/Query
-    // but WITHOUT DeleteItem (the seed never deletes).
+  test('seed role grants get-or-create verbs only (GetItem + conditional PutItem) on the state table', () => {
+    // The seed function's role is the one with GetItem/PutItem but WITHOUT
+    // DeleteItem (the seed never deletes) and WITHOUT UpdateItem/Query (the
+    // seed path is get_item + conditional put_item only — RC-4, least
+    // privilege).
     const seedDocs = iamPolicyDocs().filter(
       ({ doc }) =>
         doc.includes('dynamodb:GetItem') &&
@@ -239,9 +241,11 @@ describe('CpqSimulatorStack — IAM grants (6.2, least privilege)', () => {
         !doc.includes('dynamodb:DeleteItem'),
     );
     expect(seedDocs).toHaveLength(1);
-    for (const verb of ['GetItem', 'PutItem', 'UpdateItem', 'Query']) {
+    for (const verb of ['GetItem', 'PutItem']) {
       expect(seedDocs[0].doc).toContain(`dynamodb:${verb}`);
     }
+    expect(seedDocs[0].doc).not.toContain('dynamodb:UpdateItem');
+    expect(seedDocs[0].doc).not.toContain('dynamodb:Query');
   });
 });
 

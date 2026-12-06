@@ -204,17 +204,14 @@ export class CpqSimulatorStack extends cdk.Stack {
         CPQ_STATE_TABLE_NAME: STATE_TABLE,
       },
       policyStatements: [
-        // Get-or-create verbs on the state table only (design › §6b — "DynamoDB
-        // GetItem/PutItem/UpdateItem/Query on the state table only"). The seed
-        // path uses get_item + put_item (conditional) by `pk`; no GSI query, so
-        // no `index/*` wildcard (the seed role stays wildcard-free — no IAM5).
+        // Get-or-create verbs on the state table only (design › §6b). The seed
+        // path (seed_all → put_*_if_absent) uses get_item + put_item
+        // (conditional) by `pk` — nothing else — so the grant is exactly
+        // GetItem + PutItem (RC-4, least privilege §8.6): no UpdateItem, no
+        // Query, and no `index/*` wildcard (the seed role stays
+        // wildcard-free — no IAM5).
         new iam.PolicyStatement({
-          actions: [
-            'dynamodb:GetItem',
-            'dynamodb:PutItem',
-            'dynamodb:UpdateItem',
-            'dynamodb:Query',
-          ],
+          actions: ['dynamodb:GetItem', 'dynamodb:PutItem'],
           resources: [stateTableArn],
         }),
       ],
