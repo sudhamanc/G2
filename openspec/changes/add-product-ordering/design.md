@@ -1104,16 +1104,17 @@ state set; every state mutation goes through it (D5); disallowed → TMF 409
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     # TMF622 v5 ProductOrderStateType (Galaxy subset). Final states have no
     # outgoing transitions; no aging/TTL/expiry exists anywhere (D5).
-    "pending":               {"acknowledged", "rejected", "cancelled"},
+    "pending":               {"acknowledged", "rejected", "cancelled",
+                              "inProgress"},
     "held":                  {"inProgress", "assessingCancellation",
                               "pendingCancellation"},
     "acknowledged":          {"inProgress", "pending", "held", "rejected",
                               "cancelled"},
     "inProgress":            {"completed", "failed", "partial", "held",
-                              "pending", "assessingCancellation",
+                              "pending", "rejected", "assessingCancellation",
                               "pendingCancellation"},
     "assessingCancellation": {"pendingCancellation", "cancelled"},
-    "pendingCancellation":   {"cancelled"},
+    "pendingCancellation":   {"cancelled", "assessingCancellation"},
     "partial":               set(),   # final
     "completed":             set(),   # final
     "failed":                set(),   # final
@@ -1130,6 +1131,15 @@ be cancelled (the hold freezes *reports*, not cancellation); `pending` is
 reachable via `informationRequired` and leaves via `informationProvided`
 (→ `inProgress`), `acknowledged` or `rejected`. `pending` and `held` are
 never initial states — acceptance always yields `acknowledged`.
+
+Three edges complete the map relative to §3.2 and the contract's signal
+table (board m-0285): `pending → inProgress` (`informationProvided`),
+`inProgress → rejected` (`orderRejected`) and
+`pendingCancellation → assessingCancellation` (`workMustStop` — the
+contract's cancel description requires it: when downstream reports that
+fulfillment work must first be stopped, the order moves to
+`assessingCancellation`). The §3.1 map is the superset guard: every signal
+target in §3.2 must appear in it, or the signal is unreachable.
 
 **3.2 Status-signal → state mapping** (the status report's contract, D6):
 
