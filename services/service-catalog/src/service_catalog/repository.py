@@ -27,7 +27,7 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 import psycopg.errors
 from galaxy_common import db
@@ -43,6 +43,7 @@ __all__ = [
     "DRY_RUN_RETENTION",
     "OCC_RETRY",
     "Repository",
+    "UnitListener",
     "activate_rule",
     "attach_pattern",
     "create_pattern",
@@ -89,6 +90,16 @@ type Doc = dict[str, Any]
 # --------------------------------------------------------------------------
 
 
+class UnitListener(Protocol):
+    """Lifecycle callbacks of a unit of work (see :meth:`Repository.add_listener`)."""
+
+    def attempt_started(self) -> None: ...
+
+    def committed(self) -> None: ...
+
+    def aborted(self) -> None: ...
+
+
 class Repository:
     """Unit-of-work wrapper over :func:`galaxy_common.db.transaction`.
 
@@ -107,18 +118,35 @@ class Repository:
         self._provider = provider
         self._retry = retry
         self._sleep = sleep
+        self._listeners: list[UnitListener] = []
+
+    def add_listener(self, listener: UnitListener) -> None:
+        """Observe attempts, commits and aborts (the event sink publishes on commit)."""
+        self._listeners.append(listener)
 
     def run[T](self, work: Callable[[Executor], T]) -> T:
+        def attempt(conn: Executor) -> T:
+            for listener in self._listeners:
+                listener.attempt_started()  # an OCC retry discards the previous attempt's rows
+            return work(conn)
+
         try:
-            return db.transaction(
-                work, provider=self._provider, retry=self._retry, sleep=self._sleep
+            result = db.transaction(
+                attempt, provider=self._provider, retry=self._retry, sleep=self._sleep
             )
-        except OccExhaustedError as exc:
-            raise TmfApiError(
-                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
-                reason="ServiceUnavailable",
-                message="The catalog is busy; retry the request",
-            ) from exc
+        except BaseException as exc:
+            for listener in self._listeners:
+                listener.aborted()
+            if isinstance(exc, OccExhaustedError):
+                raise TmfApiError(
+                    TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                    reason="ServiceUnavailable",
+                    message="The catalog is busy; retry the request",
+                ) from exc
+            raise
+        for listener in self._listeners:
+            listener.committed()  # after commit only; must never raise
+        return result
 
 
 # --------------------------------------------------------------------------

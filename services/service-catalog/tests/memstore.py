@@ -494,11 +494,13 @@ _PATCHED = (
 )  # fmt: skip
 
 
-def install(monkeypatch: pytest.MonkeyPatch, store: MemStore) -> repo.Repository:
+def install(
+    monkeypatch: pytest.MonkeyPatch, store: MemStore, db: ScriptedDB | None = None
+) -> repo.Repository:
     """Patch the repository work functions and return a real ``Repository`` on a stub DB."""
     for name in _PATCHED:
         monkeypatch.setattr(repo, name, getattr(store, name))
-    return repo.Repository(Provider(ScriptedDB()), sleep=lambda _: None)
+    return repo.Repository(Provider(db or ScriptedDB()), sleep=lambda _: None)
 
 
 class RecordingSink(TransitionSink):
