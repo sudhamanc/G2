@@ -25,7 +25,7 @@ applied in code after the query (demo-scale volumes, ≤ 10,000 records).
 from __future__ import annotations
 
 import time
-from decimal import Decimal
+from decimal import Decimal, Overflow, Underflow
 from typing import Any
 
 __all__ = ["SUBMISSION_TTL_SECONDS", "CpqSimulatorStore"]
@@ -79,12 +79,42 @@ def _ddb_value(value: Any) -> Any:
     if isinstance(value, bool):
         return value
     if isinstance(value, float):
-        return Decimal(str(value))
+        return _ddb_decimal(value)
     if isinstance(value, dict):
         return {key: _ddb_value(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_ddb_value(item) for item in value]
     return value
+
+
+#: The largest number DynamoDB can represent (38 significant digits,
+#: ≈ 9.99…×10^125 — the documented maximum).
+_DDB_MAX = Decimal("9." + "9" * 37 + "E+125")
+
+
+def _ddb_decimal(value: float) -> Decimal:
+    """A float as a Decimal DynamoDB can store (TEST-CPQ-2).
+
+    DynamoDB numbers cannot represent denormalized doubles (below ~1e-130) or
+    values above ~1e126: boto3's ``DYNAMODB_CONTEXT`` traps ``Underflow`` /
+    ``Overflow`` when it serializes the Decimal, so a schema-valid
+    ``failureRate`` like ``2.2250738585072014e-308`` would answer 500 on the
+    write. Clamp to the nearest representable boundary instead — a
+    denormalized probability is effectively zero — so valid input is accepted
+    and the write never fails on the number's magnitude.
+    """
+    dec = Decimal(str(value))
+    if dec == 0:
+        return dec
+    from boto3.dynamodb.types import DYNAMODB_CONTEXT
+
+    try:
+        # boto3 ships no type information; create_decimal returns a Decimal.
+        return Decimal(DYNAMODB_CONTEXT.create_decimal(dec))
+    except Underflow:
+        return Decimal(0)
+    except Overflow:
+        return _DDB_MAX
 
 
 def _decode(value: Any) -> Any:
@@ -116,8 +146,9 @@ def _clean(item: dict[str, Any]) -> dict[str, Any]:
             cleaned[key] = value
         elif isinstance(value, float):
             # DynamoDB has no float type — Decimal(str(...)) is the exact
-            # representation (e.g. a retry policy's backoffCoefficient).
-            cleaned[key] = Decimal(str(value))
+            # representation (e.g. a retry policy's backoffCoefficient),
+            # clamped to the representable range (TEST-CPQ-2).
+            cleaned[key] = _ddb_decimal(value)
         elif isinstance(value, dict):
             cleaned[key] = _clean(value)
         elif isinstance(value, list):

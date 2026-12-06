@@ -368,6 +368,33 @@ def test_retry_policy_bounds_are_enforced(field: str, value: Any) -> None:
     assert exc.value.kind.value == 400
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("maxAttempts", []),
+        ("maxAttempts", "3"),
+        ("maxAttempts", True),
+        ("initialIntervalMs", {}),
+        ("backoffCoefficient", "2.0"),
+        ("backoffCoefficient", None),
+        ("maxIntervalMs", [1000]),
+    ],
+)
+def test_retry_policy_from_dict_rejects_non_numeric_with_400(
+    field: str, value: Any
+) -> None:
+    """TEST-CPQ-2 class: a malformed retryPolicy value is a TMF 400, never 500.
+
+    ``from_dict`` must not leak ``TypeError``/``ValueError`` from ``int()`` /
+    ``float()`` — the contract suite's generated case ``maxAttempts: []``
+    answered 500 before the fix.
+    """
+    with pytest.raises(TmfApiError) as exc:
+        RetryPolicy.from_dict({field: value})
+    assert exc.value.kind.value == 400
+    assert field in exc.value.message
+
+
 def test_backoff_formula() -> None:
     policy = RetryPolicy(
         initial_interval_ms=500, backoff_coefficient=2.0, max_interval_ms=5000

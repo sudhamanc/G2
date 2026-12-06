@@ -67,6 +67,25 @@ def test_negative_latency_is_rejected(api: Any) -> None:
     assert "latencyMs" in payload["message"]
 
 
+def test_denormalized_failure_rate_is_accepted(api: Any) -> None:
+    """TEST-CPQ-2: a schema-valid denormalized failureRate never answers 500.
+
+    ``2.2250738585072014e-308`` is a valid contract number (0–100) but a
+    denormalized double DynamoDB cannot represent; the store clamps it to
+    zero (a denormalized probability is effectively zero), so the write
+    succeeds with 200 instead of failing with ``decimal.Underflow``.
+    """
+    client, _target, _sqs, _events, _db = api
+    _point_at_stub(client)
+    status, config, _headers = client.call(
+        "PUT", "/config", {"failureRate": 2.2250738585072014e-308}
+    )
+    assert status == 200
+    assert config["failureRate"] == 0  # clamped: denormalized ≈ zero
+    # the rest of the configuration is untouched
+    assert config["targetUrl"] == PUBLIC_TARGET
+
+
 def test_ssrf_blocked_target_url_is_rejected(api: Any) -> None:
     """The SSRF guard runs on every config write (design §8)."""
     client, _target, _sqs, _events, _db = api

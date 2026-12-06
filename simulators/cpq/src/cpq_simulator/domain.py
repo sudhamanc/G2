@@ -393,11 +393,42 @@ class RetryPolicy:
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> RetryPolicy:
         return cls(
-            max_attempts=int(value.get("maxAttempts", 3)),
-            initial_interval_ms=int(value.get("initialIntervalMs", 500)),
-            backoff_coefficient=float(value.get("backoffCoefficient", 2.0)),
-            max_interval_ms=int(value.get("maxIntervalMs", 5000)),
+            max_attempts=_as_int(value.get("maxAttempts", 3), "maxAttempts"),
+            initial_interval_ms=_as_int(
+                value.get("initialIntervalMs", 500), "initialIntervalMs"
+            ),
+            backoff_coefficient=_as_number(
+                value.get("backoffCoefficient", 2.0), "backoffCoefficient"
+            ),
+            max_interval_ms=_as_int(value.get("maxIntervalMs", 5000), "maxIntervalMs"),
         )
+
+
+def _as_int(value: Any, field: str) -> int:
+    """A contract integer field as an int — anything else is a TMF 400.
+
+    ``from_dict`` must never leak ``TypeError``/``ValueError`` (a 500 on
+    invalid input — the TEST-CPQ-2 defect class); the range check in
+    ``__post_init__`` then enforces the contract's bounds.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{field} must be an integer",
+        )
+    return value
+
+
+def _as_number(value: Any, field: str) -> float:
+    """A contract number field as a float — anything else is a TMF 400."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{field} must be a number",
+        )
+    return float(value)
 
 
 def _check_bounds(

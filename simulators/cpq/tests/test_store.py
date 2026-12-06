@@ -8,13 +8,20 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from typing import Any
 
 import boto3
 import pytest
 from moto import mock_aws
 
-from cpq_simulator.store import SUBMISSION_TTL_SECONDS, CpqSimulatorStore
+from cpq_simulator.store import (
+    _DDB_MAX,
+    SUBMISSION_TTL_SECONDS,
+    CpqSimulatorStore,
+    _ddb_decimal,
+    _ddb_value,
+)
 
 TABLE = "cpq-simulator-state-test"
 
@@ -286,3 +293,34 @@ def test_update_submission_per_attempt(store: CpqSimulatorStore) -> None:
 
 def test_get_missing_submission_is_none(store: CpqSimulatorStore) -> None:
     assert store.get_submission("nope") is None
+
+
+# -- DynamoDB number conversion (TEST-CPQ-2) -----------------------------------
+
+
+def test_ddb_decimal_passes_through_representable_values() -> None:
+    assert _ddb_decimal(0.0) == Decimal(0)
+    assert _ddb_decimal(0.25) == Decimal("0.25")
+    assert _ddb_decimal(1.5) == Decimal("1.5")
+    assert _ddb_decimal(100.0) == Decimal(100)
+
+
+def test_ddb_decimal_clamps_denormalized_values() -> None:
+    """TEST-CPQ-2: a denormalized double clamps to zero, never Underflow.
+
+    ``2.2250738585072014e-308`` (the smallest positive denormalized double)
+    is a schema-valid ``failureRate``; boto3's ``DYNAMODB_CONTEXT`` traps
+    ``Underflow`` for it, so the store clamps to zero instead.
+    """
+    assert _ddb_decimal(2.2250738585072014e-308) == Decimal(0)
+    assert _ddb_decimal(5e-324) == Decimal(0)  # the smallest denormalized double
+
+
+def test_ddb_decimal_clamps_overflow_values() -> None:
+    assert _ddb_decimal(1e308) == _DDB_MAX
+    assert _ddb_decimal(1.7976931348623157e308) == _DDB_MAX  # float max
+
+
+def test_ddb_value_recurses_and_clamps_nested_floats() -> None:
+    nested = {"failureRate": 2.2250738585072014e-308, "keep": 0.5}
+    assert _ddb_value(nested) == {"failureRate": Decimal(0), "keep": Decimal("0.5")}
