@@ -4,9 +4,11 @@ import { AwsSolutionsChecks } from 'cdk-nag';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
 import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
+import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
-import { IdentityStack } from '../lib/identity-stack';
+import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
+import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ServiceCatalogStack } from '../lib/service-catalog-stack';
 
@@ -145,6 +147,35 @@ new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
   m2mClientId: componentIdentities.serviceCatalogClientId,
   productCatalogApiEndpoint: productCatalog.apiEndpoint,
+});
+
+// 4g. The CPQ simulator stack (add-cpq-simulator task 6.2; ADR-0008): the
+// simulator deployed as a standalone external-system unit with its own HTTP API
+// + router Lambda, the `/_sim/cpq` control API (authorizer seam unset —
+// handler-side auth, D7), the `cpq-simulator-state` run-state table and the
+// seed custom resource. The dedicated outbound M2M client is CONSUMED from the
+// ComponentIdentities SIMULATOR_REGISTRY (ADR-0008 decision 4) — the simulator
+// publishes no hub events (HLD D10), so its client id is NOT in the hub
+// audience. Deploy order: ... → ComponentIdentities → CpqSimulator.
+const cpqSimulator = new CpqSimulatorStack(app, 'Galaxy-dev-CpqSimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazonaws.com/oauth2/token`,
+  cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+});
+
+// 4h. The order-intake stub stack (add-cpq-simulator task 6.3; HLD D6,
+// ADR-0008 decision 3): a test-scoped stand-in for the product-ordering intake
+// edge (retired when change 4 lands). The stub's auth audience is the CPQ
+// simulator's client id (T-10); the cross-stack grant imports the simulator's
+// API-function role and grants it sqs:SendMessage on the stub queue ONLY (T-5).
+// Deploy order: ... → CpqSimulator → OrderIntakeStub.
+new OrderIntakeStubStack(app, 'Galaxy-dev-OrderIntakeStub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+  cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

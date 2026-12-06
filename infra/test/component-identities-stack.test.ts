@@ -86,32 +86,69 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.serviceCatalogClientId).not.toBe('');
   });
 
-  test('the stack has exactly two registry entries (product-catalog, service-catalog)', () => {
+  test('the cpq-simulator client is provisioned via the SIMULATOR_REGISTRY (add-cpq-simulator 6.1)', () => {
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-cpq-simulator-m2m',
+      SecretName: 'galaxy/dev/cpq-simulator/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.cpqSimulatorClientId).not.toBe('');
+  });
+
+  test('the stack has exactly three registry entries (product-catalog, service-catalog, cpq-simulator)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(2);
+    expect(Object.keys(resources)).toHaveLength(3);
   });
 
-  test('both client ids join the comma-joined audience list and the PublisherClientIds map', () => {
+  test('all three client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
+    expect(outputs).toContain('cpq-simulator');
     expect(outputs).toContain('M2MClientservicecatalog');
     expect(outputs).toContain('M2MClientproductcatalog');
+    expect(outputs).toContain('M2MClientcpqsimulator');
+    expect(outputs).toContain('SimulatorClientIds');
+  });
+
+  test('the hub audience list does NOT contain the simulator client id (HLD D10)', () => {
+    // The simulator publishes nothing, so its client id must NOT be folded
+    // into the hub's GALAXY_AUTH_AUDIENCE. The ComponentM2mClientIdList
+    // output is an Fn::Join over the PUBLISHER_REGISTRY client ids only;
+    // assert it references neither the cpq-simulator custom resource nor its
+    // client name.
+    const outputs = synthComponentIdentities().template.toJSON().Outputs as Record<
+      string,
+      { Value?: unknown }
+    >;
+    const audienceJson = JSON.stringify(outputs['ComponentM2mClientIdList']?.Value ?? {});
+    // The audience list references the two publisher resources only.
+    expect(audienceJson).toContain('M2MClientproductcatalog');
+    expect(audienceJson).toContain('M2MClientservicecatalog');
+    // ... and NOT the simulator resource.
+    expect(audienceJson).not.toContain('M2MClientcpqsimulator');
+    expect(audienceJson).not.toContain('cpq-simulator');
+    // The public property is derived from PUBLISHER_REGISTRY only: it must
+    // not be the simulator id. (Both are deploy-time tokens; the structural
+    // assertion above is the real guarantee.)
+    const { stack } = synthComponentIdentities();
+    expect(stack.componentM2mClientIdList).not.toBe(stack.cpqSimulatorClientId);
   });
 });
 
 describe('ComponentIdentitiesStack — outputs', () => {
-  test('PublisherClientIds (component→client-id map) and ComponentM2mClientIdList are the outputs', () => {
+  test('PublisherClientIds, ComponentM2mClientIdList and SimulatorClientIds are the outputs', () => {
     const template = synthComponentIdentities().template.toJSON();
     const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
     const keys = Object.keys(outputs);
-    expect(keys).toHaveLength(2);
+    expect(keys).toHaveLength(3);
     const json = JSON.stringify(outputs);
     // The map names the product-catalog component; the list is the comma-joined ids.
     expect(json).toContain('product-catalog');
     expect(json).toContain('PublisherClientIds');
     expect(json).toContain('ComponentM2mClientIdList');
+    expect(json).toContain('SimulatorClientIds');
   });
 
   test('the public properties are deploy-time tokens (resolved by CloudFormation)', () => {
@@ -141,12 +178,15 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     expect(cognito).toContain('cognito-idp:ListUserPoolClients');
   });
 
-  test('the provisioner grants secretsmanager scoped to the registry secret path', () => {
+  test('the provisioner grants secretsmanager scoped to the registry secret paths', () => {
     const docs = iamPolicyDocuments();
     const secrets = docs.find((d) => d.includes('secretsmanager:CreateSecret'));
     expect(secrets).toBeDefined();
     expect(secrets).toContain('secret:galaxy/dev/product-catalog/m2m-client-secret');
     expect(secrets).toContain('secret:galaxy/dev/service-catalog/m2m-client-secret');
+    // add-cpq-simulator 6.1: the provisioner's secret-path grant covers the
+    // simulator registry entry too (same provisioner, both registries).
+    expect(secrets).toContain('secret:galaxy/dev/cpq-simulator/m2m-client-secret');
     expect(secrets).toContain('secretsmanager:PutSecretValue');
     expect(secrets).toContain('secretsmanager:DescribeSecret');
   });

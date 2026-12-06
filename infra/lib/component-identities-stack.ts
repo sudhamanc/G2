@@ -65,6 +65,12 @@ export interface PublisherEntry {
 /**
  * The publisher-identity registry — initially one entry (product-catalog).
  * Future publishers add one entry here; nothing else in this stack changes.
+ *
+ * ONLY publishing components belong here: every entry's client id is folded
+ * into the hub's `GALAXY_AUTH_AUDIENCE` via {@link
+ * ComponentIdentitiesStack.componentM2mClientIdList}. Client-side identities
+ * (simulators acting as M2M *clients*) go in {@link SIMULATOR_REGISTRY}
+ * instead — they publish nothing and must NOT gain the hub publish privilege.
  */
 const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
   {
@@ -82,6 +88,36 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
   },
 ];
 
+/**
+ * The simulator-identity registry (add-cpq-simulator task 6.1; ADR-0008
+ * decision 4, extending ADR-0003/0004 to external-system simulators acting
+ * as M2M *clients*). Deliberately **separate** from {@link
+ * PUBLISHER_REGISTRY}: a simulator emits no hub events (HLD D10), so its
+ * client id must NOT join the hub's `GALAXY_AUTH_AUDIENCE` — folding it in
+ * would grant an unneeded publish privilege. The clients are provisioned by
+ * the SAME `m2m-provisioner` asset + provider (get-or-create by client name;
+ * the secret is written straight to Secrets Manager, only the client id is
+ * returned — ADR-0004), and the provisioner's secret-path grant covers every
+ * entry of both registries.
+ *
+ * Future simulators (change 8: cosmos, oso, nrm, inventories) add one entry
+ * here; nothing else in this stack changes.
+ */
+const SIMULATOR_REGISTRY: readonly PublisherEntry[] = [
+  // add-cpq-simulator (task 6.1; design › §6a): the CPQ simulator's dedicated
+  // outbound M2M client. Consumed by Galaxy-dev-CpqSimulator
+  // (GALAXY_CPQ_M2M_CLIENT_ID) and Galaxy-dev-OrderIntakeStub (the stub's
+  // auth audience) — never by the hub.
+  {
+    component: 'cpq-simulator',
+    clientName: 'galaxy-dev-cpq-simulator-m2m',
+    secretName: 'galaxy/dev/cpq-simulator/m2m-client-secret',
+  },
+];
+
+/** Every registry entry (publishers + simulators) the provisioner covers. */
+const ALL_REGISTRY: readonly PublisherEntry[] = [...PUBLISHER_REGISTRY, ...SIMULATOR_REGISTRY];
+
 export class ComponentIdentitiesStack extends cdk.Stack {
   /**
    * component → client id map (deploy-time tokens; CFN resolves them).
@@ -91,13 +127,21 @@ export class ComponentIdentitiesStack extends cdk.Stack {
   public readonly clientIds: Record<string, string>;
   /**
    * The comma-joined client-id list, folded into the hub's
-   * `GALAXY_AUTH_AUDIENCE` by EventHub (the m-0076 fix).
+   * `GALAXY_AUTH_AUDIENCE` by EventHub (the m-0076 fix). Derived from
+   * {@link PUBLISHER_REGISTRY} ONLY — simulator identities
+   * ({@link SIMULATOR_REGISTRY}) publish nothing (HLD D10) and must never
+   * join the hub audience.
    */
   public readonly componentM2mClientIdList: string;
   /** The product-catalog publisher client id (consumed by ProductCatalog). */
   public readonly productCatalogClientId: string;
   /** The service-catalog publisher client id (consumed by ServiceCatalog). */
   public readonly serviceCatalogClientId: string;
+  /**
+   * The CPQ simulator's outbound M2M client id (consumed by CpqSimulator and
+   * OrderIntakeStub; ADR-0008 decision 4). NOT part of the hub audience.
+   */
+  public readonly cpqSimulatorClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -136,10 +180,10 @@ export class ComponentIdentitiesStack extends cdk.Stack {
             'secretsmanager:PutSecretValue',
             'secretsmanager:DescribeSecret',
           ],
-          // Scoped to the registry's secret paths (the wildcard is confined to
-          // each registry entry's path — Secrets Manager ARNs carry a random
-          // suffix).
-          resources: PUBLISHER_REGISTRY.map(
+          // Scoped to every registry's secret paths (publishers AND
+          // simulators — the wildcard is confined to each entry's path;
+          // Secrets Manager ARNs carry a random suffix).
+          resources: ALL_REGISTRY.map(
             (entry) =>
               `arn:aws:secretsmanager:${region}:${account}:secret:${entry.secretName}*`,
           ),
@@ -151,8 +195,10 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     });
 
     // ------------------------------------------------- registry entries (CRs)
+    // ONE CustomResource per entry across BOTH registries (publishers and
+    // simulators), all sharing the single provisioner function + provider.
     this.clientIds = {};
-    for (const entry of PUBLISHER_REGISTRY) {
+    for (const entry of ALL_REGISTRY) {
       const clientResource = new cdk.CustomResource(
         this,
         `M2MClient-${entry.component}`,
@@ -171,6 +217,10 @@ export class ComponentIdentitiesStack extends cdk.Stack {
 
     this.productCatalogClientId = this.clientIds['product-catalog'];
     this.serviceCatalogClientId = this.clientIds['service-catalog'];
+    this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
+    // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
+    // simulator's client id is deliberately excluded (it publishes nothing,
+    // HLD D10 — adding it would grant an unneeded publish privilege).
     this.componentM2mClientIdList = Fn.join(
       ',',
       PUBLISHER_REGISTRY.map((entry) => this.clientIds[entry.component]),
@@ -192,6 +242,17 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     new CfnOutput(this, 'ComponentM2mClientIdList', {
       value: this.componentM2mClientIdList,
       description: 'Comma-joined component M2M client ids (EventHub GALAXY_AUTH_AUDIENCE)',
+    });
+    // The simulator→client-id map (add-cpq-simulator task 6.1; ADR-0008
+    // decision 4). Rendered like PublisherClientIds (deploy-time tokens
+    // interpolated into the JSON structure). Consumed by the simulator and
+    // stub stacks; NOT folded into the hub audience.
+    const simulatorClientIdsJson = `{${SIMULATOR_REGISTRY.map(
+      (entry) => `"${entry.component}":"${this.clientIds[entry.component]}"`,
+    ).join(',')}}`;
+    new CfnOutput(this, 'SimulatorClientIds', {
+      value: simulatorClientIdsJson,
+      description: 'component → simulator M2M client id map (ADR-0008 decision 4 registry)',
     });
 
     // ---------------------------------------------------------- acknowledgments
