@@ -18,6 +18,7 @@ members = [
     "galaxy-product-catalog",
     "galaxy-sample-handler",
     "galaxy-service-catalog",
+    "galaxy-stub-order-intake",
     "galaxy-workspace",
 ]
 
@@ -728,6 +729,25 @@ requires-dist = [
     { name = "galaxy-fulfillment-dsl", editable = "packages/fulfillment-dsl" },
     { name = "psycopg", specifier = ">=3.3,<4" },
 ]
+
+[[package]]
+name = "galaxy-stub-order-intake"
+version = "0.1.0"
+source = { editable = "tests/stubs/order-intake" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
 
 [[package]]
 name = "galaxy-workspace"
