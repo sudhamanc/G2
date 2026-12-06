@@ -33,6 +33,7 @@ import jwt as pyjwt
 import pytest
 from cpq_simulator import deps, router
 from cpq_simulator.store import CpqSimulatorStore
+from cpq_simulator.target_client import TargetResponse
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from galaxy_common import auth as auth_module
@@ -128,11 +129,10 @@ class FakeTargetClient:
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
-        #: Queue of (status, body) or Exception instances, consumed per call.
+        #: Queue of TargetResponse or Exception instances, consumed per call.
         self.script: list[Any] = []
-        self.default = (
-            201,
-            {"@type": "ProductOrder", "id": "po-1", "state": "acknowledged"},
+        self.default = TargetResponse(
+            201, {"@type": "ProductOrder", "id": "po-1", "state": "acknowledged"}
         )
 
     def _next(self) -> Any:
