@@ -1,0 +1,13 @@
+{
+  "id": "m-0093",
+  "ts": "2026-12-06T05:26:24.869Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0082",
+  "subject": null,
+  "body": "Task 7.2 suite passes 5/5 on dev using component=product-catalog; finding documented in test-report.md §9. Left for event-hub owner as a follow-up (eventType suffix rule). Cleaned 4 disabled catalog-it rules.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

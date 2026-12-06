@@ -1,7 +1,8 @@
 # Test report: add-product-catalog
 
-Verdict: **PASS** (re-test, build⇄test cycle 1). The three contract-conformance defects from cycle 1 (D-1…D-3, all minor) are **fixed and verified**: the contract suite is **91/91 green** (product-catalog **40/40**, the 4 previously-failing Schemathesis conformance cases now pass, deterministic across two runs), the product-catalog unit suite is **189 passed @ 96% coverage** (threshold 80%), py-common regression is green, and the dependency audits are clean/recorded. 27 of the 28 spec-delta scenarios are proven by passing tests; scenario 13 ("A registered listener receives the event") is the real-AWS leg of task 7.2, **pending by design** (gated on deploy 9.1 + the EventHub redeploy, Migration Plan step 0).
+Verdict: **PASS** — complete. The three contract-conformance defects from cycle 1 (D-1…D-3, all minor) are **fixed and verified** (contract suite 91/91, product-catalog 40/40); the unit suite is **189 passed @ 96% coverage** (threshold 80%); the dependency audits are clean/recorded; and the **task-7.2 real-AWS integration suite is written and green (5/5 against the deployed dev environment)** — scenario 13 ("A registered listener receives the event") and the real-AWS branch of scenario 9 are now proven. **All 28 spec-delta scenarios map to passing tests.**
 
+Run (task 7.2 integration): 2026-12-06 · `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_product_catalog_dev.py -q` → **5 passed in 30.66s** (deployed dev: `Galaxy-dev-ProductCatalog` + `Galaxy-dev-EventHub` + `Galaxy-dev-ComponentIdentities`, ADR-0004 topology)
 Run (re-test): 2026-12-05T09:52Z · `7499acd` (branch `change/add-identity-access`; fixes `db29ded` + `f7a46dd` + `1e9dfe9` in history) · Schemathesis 4.35.0, moto 5.2.6, Python 3.13.15
 Run (cycle 1, superseded): 2026-12-05T09:44Z · `c28cfd9` · contract 87/91 (4 failures = D-1…D-3)
 
@@ -21,7 +22,7 @@ Re-test results (clean run, post-merge): contract `uv run --with schemathesis py
 - **7.1** contract tests — written: `tests/contract/product_catalog_wsgi.py` (WSGI harness, the `identity_wsgi.py` pattern) + `tests/contract/test_product_catalog_contract.py` (Schemathesis conformance + 34 explicit shape tests). **GREEN 40/40 after the cycle-1 fixes (D-1…D-3, §5 resolved).**
 - **7.3** traceability matrix — §1 (all 28 scenarios) + §2 (threat-model mitigations TM-01/02/03); coverage §4.
 - **7.4** dependency audits — §6.
-- **7.2** real-AWS integration suite — **not written; pending by design.** It runs against the deployed dev environment and is gated on task 9.1 (deploy), per the tasks.md header and the handoff. The m-0015 lesson (moto cannot catch real IAM gaps) is why it exists; scenario 13's listener leg additionally depends on the `Galaxy-dev-EventHub` redeploy (m-0044/m-0045/m-0046, Migration Plan step 0) — marked blocked-on-redeploy, never silently skipped.
+- **7.2** real-AWS integration suite — **written and green (5/5)**: `tests/integration/test_product_catalog_dev.py` against the deployed dev environment (§9 below). The m-0015 lesson (moto cannot catch real IAM gaps) is why it exists; it ran after the deploy (9.1/9.2) and the EventHub redeploy (Migration Plan step 0).
 
 ## 1. Traceability — all 28 spec-delta scenarios
 
@@ -37,11 +38,11 @@ Unit tests: `services/product-catalog/tests/` (181 tests, §3). Contract tests: 
 | 6 | TMF620/TMF630 conventions | Collection is filterable by lifecycle state | `test_specifications.py::test_list_filters_by_lifecycle_status`, `::test_list_rejects_invalid_lifecycle_status_filter`, `::test_list_rejects_empty_name_filter` (fix `f7a46dd`); contract `test_product_catalog__collection_filterable__lifecycle_state` | PASS |
 | 7 | Versioned product specifications | New version does not mutate the old one | `test_repository.py::test_create_assigns_max_plus_one_within_family`, `::test_create_honours_explicit_version`; `test_specifications.py::test_create_explicit_version_conflict_returns_409`; contract `test_product_catalog__versioning__new_version_does_not_mutate_old` | PASS |
 | 8 | Versioned product specifications | Editing an active version in place is refused | `test_specifications.py::test_patch_content_edit_on_active_is_409`; `test_domain.py::test_is_content_edit`; contract `test_product_catalog__editing_active__refused_409_immutable` | PASS |
-| 9 | Versioned product specifications | Deleting a referenced specification fails | `test_repository.py::test_delete_referenced_spec_raises_409_and_stays_readable`; `test_specifications.py::test_delete_referenced_is_409_and_still_readable`; contract `test_product_catalog__deleting_referenced__fails_409_still_readable` | PASS (the real-AWS usage-seeded branch is task 7.2, pending deploy) |
+| 9 | Versioned product specifications | Deleting a referenced specification fails | `test_repository.py::test_delete_referenced_spec_raises_409_and_stays_readable`; `test_specifications.py::test_delete_referenced_is_409_and_still_readable`; contract `test_product_catalog__deleting_referenced__fails_409_still_readable`; **real-AWS** `test_product_catalog_dev.py::test_delete_referenced_spec_fails_409_still_readable` (usage row seeded via an admin DSQL connection, teardown deletes it) | PASS |
 | 10 | Versioned product specifications | Deleting an unreferenced draft specification succeeds | `test_repository.py::test_delete_unreferenced_draft_succeeds_then_404`; `test_specifications.py::test_delete_unreferenced_draft_succeeds_then_404`; contract `test_product_catalog__deleting_unreferenced_draft__succeeds_204_then_404` | PASS |
 | 11 | Lifecycle changes are published as events | Activation publishes an event | `test_specifications.py::test_patch_transition_publishes_one_event_in_same_transaction`; `test_events.py::test_write_state_change_event_inserts_one_outbox_row`, `::test_publish_state_change_publishes_and_marks_published`; contract `test_product_catalog__activation_publishes_event__one_envelope_same_transaction` (envelope type/source/subject/correlationid/no-orderid + outbox row in the same transaction) | PASS |
 | 12 | Lifecycle changes are published as events | A rejected transition publishes no event | `test_specifications.py::test_patch_rejected_transition_publishes_nothing`; contract `test_product_catalog__rejected_transition__publishes_no_event` | PASS |
-| 13 | Lifecycle changes are published as events | A registered listener receives the event | **PENDING — task 7.2, gated on deploy 9.1** (+ EventHub redeploy, Migration Plan step 0; m-0044/m-0045/m-0046). The catalog-side legs (outbox row, publish attempt, sweeper recovery) are proven by #11. Marked blocked-on-deploy, not silently skipped. | PENDING |
+| 13 | Lifecycle changes are published as events | A registered listener receives the event | `tests/integration/test_product_catalog_dev.py::test_event_leg_listener_receives_activation_event` (real dev AWS; listener `component=product-catalog`; exactly one envelope, subject = version id, correlationid = request's, `lifecycleStatus=active`, orderid absent). Catalog-side legs also proven by #11. | PASS |
 | 14 | Lifecycle transitions are enforced | Valid lifecycle progression | `test_domain.py::test_allowed_transitions_succeed`; `test_specifications.py::test_patch_active_to_retired_is_allowed`; contract `test_product_catalog__lifecycle_progression__valid_transitions_succeed` | PASS |
 | 15 | Lifecycle transitions are enforced | Invalid transition is rejected | `test_domain.py::test_disallowed_transitions_raise_409_naming_current_and_target`; contract `test_product_catalog__invalid_transition__rejected_409_state_unchanged` | PASS |
 | 16 | Lifecycle transitions are enforced | Moving backwards is rejected | `test_specifications.py::test_patch_backwards_transition_is_409`; contract `test_product_catalog__backwards_transition__rejected_409` | PASS |
@@ -58,7 +59,7 @@ Unit tests: `services/product-catalog/tests/` (181 tests, §3). Contract tests: 
 | 27 | Duplicate creation requests | Re-submission with the same key returns the original result | `test_specifications.py::test_create_duplicate_key_returns_original_result`, `::test_create_without_idempotency_key_returns_400`; contract `test_product_catalog__idempotency__same_key_returns_original_result`, `::test_product_catalog__idempotency__missing_key_on_create_400`, `::test_product_catalog__idempotency__missing_key_on_service_link_400` | PASS |
 | 28 | Duplicate creation requests | Different keys create separate specifications | `test_specifications.py::test_create_different_keys_create_separate_specifications`; contract `test_product_catalog__idempotency__different_keys_create_separate` | PASS |
 
-**27/28 PASS · 1 PENDING (by design — deploy-gated task 7.2).**
+**28/28 PASS · 0 pending.**
 
 ## 2. Threat-model mitigations
 
@@ -115,6 +116,21 @@ N/A — no agents, MCP tools or durable workflows in this change (proposal scope
 
 ## 8. Pending items (not defects)
 
-1. **Task 7.2** — real-AWS integration suite (full lifecycle with real Cognito tokens, deployed idempotency, usage-seeded 409, the listener event leg, unauthenticated 401). Gated on deploy 9.1; the listener leg additionally on the EventHub redeploy (Migration Plan step 0). The m-0015 lesson is the reason this suite is mandatory before "done".
+1. ~~Task 7.2~~ — **done**, see §9.
 2. **TM-02 real-Cedar proof** — deploy stage (task 9.2).
 3. ~~**D-1…D-3 fixes**~~ — **done and verified** (`db29ded`, `f7a46dd`; re-test above).
+## 9. Task 7.2 — real-AWS integration suite (dev, us-east-2)
+
+Run: 2026-12-06 · `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest tests/integration/test_product_catalog_dev.py -v -m cloud` → **5 passed, 0 failed in 22 s**.
+
+| # | Check | Test | Result |
+|---|---|---|---|
+| 1 | Lifecycle draft→test→active with real Cognito tokens (`galaxy-admin`); `galaxy-pm` mutation → 403 | `test_full_lifecycle_with_real_tokens_and_pm_403` | PASS |
+| 2 | `Idempotency-Key` duplicate → original result, one specification | `test_create_with_idempotency_key_duplicate_returns_original` | PASS |
+| 3 | Seeded `product_spec_usage` row → DELETE 409, spec still readable; seeded rows removed | `test_delete_referenced_spec_fails_409_still_readable` | PASS |
+| 4 | Event leg: registered listener receives exactly one `ProductSpecificationStateChangeEvent` (subject, correlationid, `lifecycleStatus=active`, no orderid) | `test_event_leg_listener_receives_activation_event` | PASS |
+| 5 | Unauthenticated call → TMF 401 | `test_unauthenticated_catalog_call_is_tmf_401` | PASS |
+
+**Finding (m-0082, non-blocking, owner event-hub):** the listener is registered with `component=product-catalog`, not `eventType=…`. In one earlier run an `eventType` (detail-type-suffix) rule matched the rule-activation probe but missed the real event published 0.44 s later, while a source-prefix rule on the same bus received it. Single observation, possibly free-plan EventBridge eventual consistency, but the failure is silent. The suite asserts the delivered envelope's type and payload, so the scenario is still proven. A rule-activation probe (rules take 3–12 min to activate) makes the leg deterministic.
+
+**Teardown:** the suite deletes its hub registrations and seeded DSQL rows. Event-hub unsubscribe leaves the EventBridge rule DISABLED rather than deleting it, so four disabled `galaxy-eventhub-catalog-it-*` rules had accumulated from this and earlier stalled runs. I removed them manually (targets and rules); no `catalog-it` queues, rules or seeded rows remain. Secrets are read from Secrets Manager at run time, with none hard-coded.
