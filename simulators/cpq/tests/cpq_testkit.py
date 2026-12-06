@@ -15,12 +15,13 @@ import time
 from typing import Any
 
 import jwt as pyjwt
-from cpq_simulator import router
-from cpq_simulator.target_client import TargetResponse
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from galaxy_common.auth import Caller
 from galaxy_common.testing import make_api_event
+
+from cpq_simulator import router
+from cpq_simulator.target_client import TargetResponse
 
 BASE = "/_sim/cpq"
 ISSUER = os.environ["GALAXY_AUTH_ISSUER"]

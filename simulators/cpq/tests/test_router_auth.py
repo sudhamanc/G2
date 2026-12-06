@@ -46,8 +46,9 @@ def test_unknown_route_is_a_tmf_404(api: Any) -> None:
 
 
 def test_outside_base_path_is_a_tmf_404(api: Any) -> None:
-    from cpq_simulator import router
     from galaxy_common.testing import make_api_event
+
+    from cpq_simulator import router
 
     _client, _target, _sqs, _events, _db = api
     event = make_api_event(

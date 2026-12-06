@@ -33,8 +33,6 @@ os.environ.setdefault(
 os.environ.setdefault("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-test")
 
 import pytest
-from cpq_simulator import deps
-from cpq_simulator.store import CpqSimulatorStore
 from cpq_testkit import (
     IDEMPOTENCY_TABLE,
     JWKS_URL,
@@ -46,6 +44,9 @@ from cpq_testkit import (
     FakeTargetClient,
 )
 from galaxy_common import auth as auth_module
+
+from cpq_simulator import deps
+from cpq_simulator.store import CpqSimulatorStore
 
 
 @pytest.fixture(scope="session", autouse=True)

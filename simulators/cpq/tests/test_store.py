@@ -12,8 +12,9 @@ from typing import Any
 
 import boto3
 import pytest
-from cpq_simulator.store import SUBMISSION_TTL_SECONDS, CpqSimulatorStore
 from moto import mock_aws
+
+from cpq_simulator.store import SUBMISSION_TTL_SECONDS, CpqSimulatorStore
 
 TABLE = "cpq-simulator-state-test"
 

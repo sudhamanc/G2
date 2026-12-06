@@ -17,6 +17,7 @@ import time
 from typing import Any, ClassVar, Self
 
 import pytest
+
 from cpq_simulator import deps, m2m, target_client
 from cpq_simulator.target_client import TargetCallError, TargetClient, TargetResponse
 

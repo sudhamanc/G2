@@ -9,6 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from galaxy_common.tmf import TmfApiError
+
 from cpq_simulator.domain import (
     BUDGET_MS,
     SEVEN_SCENARIOS,
@@ -29,7 +31,6 @@ from cpq_simulator.domain import (
     validate_scenario_name,
     worst_case_total_ms,
 )
-from galaxy_common.tmf import TmfApiError
 
 # ---------------------------------------------------------------------------
 # Task 2.1 — scenario scripts, seeded RNG, identity resolution

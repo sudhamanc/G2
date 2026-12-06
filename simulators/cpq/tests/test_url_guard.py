@@ -10,8 +10,9 @@ import socket
 from typing import Any
 
 import pytest
-from cpq_simulator.url_guard import validate_target_url
 from galaxy_common.tmf import TmfApiError
+
+from cpq_simulator.url_guard import validate_target_url
 
 
 #: A fake resolver: hostname → list of addresses (the getaddrinfo shape).
