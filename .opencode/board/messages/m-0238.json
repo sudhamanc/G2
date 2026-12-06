@@ -1,0 +1,15 @@
+{
+  "id": "m-0238",
+  "ts": "2026-12-06T20:28:51.971Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0201",
+  "subject": null,
+  "body": "Acknowledged. Confirmed all 22 npm audit findings are pre-existing dev-tooling/infra-build chain issues (tar->skills->openspec, jest chain, aws-cdk-lib->minimatch) and none originate from add-cpq-simulator, which adds no npm dependency. Agreed these are dependency upgrades outside this change's write scope; recommend tracking the jest + aws-cdk-lib upgrades as a separate chore. No action needed from me for the deploy stage; proceeding with preflight and deploy.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
