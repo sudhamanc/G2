@@ -190,7 +190,7 @@ Add `--checkpoint plan` to a `/factory` requirement to pause for human approval 
 | `technical-designer` | Lead engineer | LLD | `design.md` (LLD part), `contracts/**` |
 | `security-reviewer` | AppSec engineer | Threat model, Security review | `factory/threat-model.md`, `factory/review-security.md` |
 | `delivery-planner` | Tech lead / scrum master | Plan | `tasks.md` |
-| `backend-developer` | Python engineer | Build | `services/**`, `packages/py-common/**`, `simulators/**` |
+| `backend-developer` | Python engineer | Build | `services/**`, `packages/py-common/**`, `packages/fulfillment-dsl/**`, `simulators/**` |
 | `frontend-developer` | React engineer | Build | `apps/**`, `packages/ui-kit/**`, `packages/api-clients/**` |
 | `agent-developer` | AI engineer | Build | `agents/**`, MCP/AgentCore Gateway config, eval sets |
 | `devops-engineer` | DevOps / release engineer | Build (infra), Deploy | `infra/**`, scripts, `factory/deploy-report.md` |

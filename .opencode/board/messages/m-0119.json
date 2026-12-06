@@ -1,0 +1,13 @@
+{
+  "id": "m-0119",
+  "ts": "2026-12-06T10:29:03.566Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0066",
+  "subject": null,
+  "body": "m-0098 done: root pyproject [tool.pytest.ini_options] testpaths=services,packages,tests + norecursedirs (infra, node_modules, cdk.out, .venv...). Bare uv run pytest --collect-only: 69 collection errors -> 4, none import infra. Remaining 4 are cross-package test-module basename collisions (test_handler.py x3) and tests/principals.py sys.path shadowing between services (event-hub vs identity-access/product-catalog); --import-mode=importlib was tried and breaks sys.path-style imports, so not applied. Owner: backend/test-engineer (unique basenames). Commit 4adda49.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

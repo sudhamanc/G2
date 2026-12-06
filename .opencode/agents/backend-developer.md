@@ -13,6 +13,9 @@ permissions:
     resource: "packages/py-common/*"
     effect: allow
   - action: edit
+    resource: "packages/fulfillment-dsl/*"
+    effect: allow
+  - action: edit
     resource: "simulators/*"
     effect: allow
   - action: edit
