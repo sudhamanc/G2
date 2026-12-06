@@ -448,9 +448,10 @@ export class EventHubStack extends cdk.Stack {
         GALAXY_EVENT_BUS_NAME: BUS_NAME,
         // The registered outbox tables (D9: component-prefixed; each name is
         // regex-validated by the sweeper before interpolation). Additive
-        // (add-product-catalog task 6.2): product_catalog_outbox joins the
-        // registry; nothing else in EventHub changes.
-        GALAXY_OUTBOX_TABLES: 'demo_outbox,product_catalog_outbox',
+        // (add-product-catalog task 6.2; add-service-catalog task 6.1):
+        // product_catalog_outbox and service_catalog_outbox join the registry;
+        // nothing else in EventHub changes.
+        GALAXY_OUTBOX_TABLES: 'demo_outbox,product_catalog_outbox,service_catalog_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [

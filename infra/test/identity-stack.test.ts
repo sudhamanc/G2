@@ -279,3 +279,24 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
     expect(found).toBe(true);
   });
 });
+
+describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-SC-5)', () => {
+  test('registers GalaxyIdentity::Action manageServiceCatalog (User principals only)', () => {
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageServiceCatalog;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+});

@@ -72,6 +72,14 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-product-catalog-m2m',
     secretName: 'galaxy/dev/product-catalog/m2m-client-secret',
   },
+  // add-service-catalog (task 6.1; design › D8): one additive registry entry.
+  // Its client id joins the hub's GALAXY_AUTH_AUDIENCE automatically (the
+  // componentM2mClientIdList below is derived from the whole registry).
+  {
+    component: 'service-catalog',
+    clientName: 'galaxy-dev-service-catalog-m2m',
+    secretName: 'galaxy/dev/service-catalog/m2m-client-secret',
+  },
 ];
 
 export class ComponentIdentitiesStack extends cdk.Stack {
@@ -88,6 +96,8 @@ export class ComponentIdentitiesStack extends cdk.Stack {
   public readonly componentM2mClientIdList: string;
   /** The product-catalog publisher client id (consumed by ProductCatalog). */
   public readonly productCatalogClientId: string;
+  /** The service-catalog publisher client id (consumed by ServiceCatalog). */
+  public readonly serviceCatalogClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -160,6 +170,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     }
 
     this.productCatalogClientId = this.clientIds['product-catalog'];
+    this.serviceCatalogClientId = this.clientIds['service-catalog'];
     this.componentM2mClientIdList = Fn.join(
       ',',
       PUBLISHER_REGISTRY.map((entry) => this.clientIds[entry.component]),

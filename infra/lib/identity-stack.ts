@@ -685,6 +685,13 @@ function buildCedarSchema(): Record<string, unknown> {
         publishEvent: {
           appliesTo: { principalTypes: ['Client'], resourceTypes: ['EventEnvelope'] },
         },
+        // add-service-catalog (TM-SC-5): the service-catalog mutation action
+        // (serviceDesigner / admin). Reference-only (validation is OFF);
+        // `manageProductSpecification` is likewise not registered here — the
+        // product-catalog change did not add it (noted in the handoff).
+        manageServiceCatalog: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ServiceCatalogResource'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -698,6 +705,8 @@ function buildCedarSchema(): Record<string, unknown> {
         Hub: entityType(),
         DeadLetterMessage: entityType(),
         EventEnvelope: entityType(),
+        // add-service-catalog: the service-catalog decision resource.
+        ServiceCatalogResource: entityType(),
       },
     },
   };

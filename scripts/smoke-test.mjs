@@ -70,6 +70,12 @@ const HUB_PROBE_PATH = '/tmf-api/event/v4/hub';
 const PRODUCT_CATALOG_STACK = 'Galaxy-dev-ProductCatalog';
 const PRODUCT_CATALOG_OUTPUT_KEY = 'ApiEndpoint';
 const CATALOG_PROBE_PATH = '/tmf-api/productCatalogManagement/v5/productSpecification';
+// add-service-catalog (task 6.4): the service-catalog stack + its API endpoint
+// output, and the collection path the unauthenticated 401 probe targets
+// (contract › servers: /tmf-api/serviceCatalogManagement/v5).
+const SERVICE_CATALOG_STACK = 'Galaxy-dev-ServiceCatalog';
+const SERVICE_CATALOG_OUTPUT_KEY = 'ApiEndpoint';
+const SERVICE_CATALOG_PROBE_PATH = '/tmf-api/serviceCatalogManagement/v5/serviceSpecification';
 const REQUEST_TIMEOUT_MS = 10_000;
 
 const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 5);
@@ -94,6 +100,7 @@ const args = process.argv.slice(2);
 const ALLOW_URL_FLAG = '--allow-url';
 const HUB_URL_FLAG = '--hub-url';
 const CATALOG_URL_FLAG = '--catalog-url';
+const SERVICE_CATALOG_URL_FLAG = '--service-catalog-url';
 const allowUrl = args.includes(ALLOW_URL_FLAG);
 
 /** Read a `--flag <value>` or `--flag=<value>` pair; null when absent. */
@@ -109,13 +116,17 @@ function getFlagValue(name) {
 
 const hubUrlArg = getFlagValue(HUB_URL_FLAG);
 const catalogUrlArg = getFlagValue(CATALOG_URL_FLAG);
+const serviceCatalogUrlArg = getFlagValue(SERVICE_CATALOG_URL_FLAG);
 
 // The positional health URL: the first non-flag argument that is not the value
 // of --hub-url or --catalog-url (so `--hub-url <value> --catalog-url <value>
 // <health-url>` resolves all three correctly).
 const urlArg = args.find(
   (a, i) =>
-    !a.startsWith('--') && args[i - 1] !== HUB_URL_FLAG && args[i - 1] !== CATALOG_URL_FLAG,
+    !a.startsWith('--') &&
+    args[i - 1] !== HUB_URL_FLAG &&
+    args[i - 1] !== CATALOG_URL_FLAG &&
+    args[i - 1] !== SERVICE_CATALOG_URL_FLAG,
 );
 
 /** TM-03 URL guard (threat model §3.4 T1): only us-east-2 API Gateway endpoints. */
@@ -208,6 +219,19 @@ function resolveCatalogUrl() {
   if (catalogUrlArg) return catalogUrlArg;
   if (urlArg !== undefined) return null;
   const url = outputs?.[PRODUCT_CATALOG_STACK]?.[PRODUCT_CATALOG_OUTPUT_KEY];
+  return typeof url === 'string' && url !== '' ? url : null;
+}
+
+/**
+ * The service-catalog API URL for the unauthenticated 401 probe
+ * (add-service-catalog task 6.4): same resolution rules as the product-catalog
+ * probe (`--service-catalog-url`, else the ServiceCatalog stack's `ApiEndpoint`
+ * output when the health URL came from the outputs file, else skipped).
+ */
+function resolveServiceCatalogUrl() {
+  if (serviceCatalogUrlArg) return serviceCatalogUrlArg;
+  if (urlArg !== undefined) return null;
+  const url = outputs?.[SERVICE_CATALOG_STACK]?.[SERVICE_CATALOG_OUTPUT_KEY];
   return typeof url === 'string' && url !== '' ? url : null;
 }
 
@@ -384,6 +408,28 @@ if (catalogUrl) {
 } else {
   console.log(
     'smoke test: skipping product-catalog 401 probe (no catalog URL resolved — pass --catalog-url or deploy Galaxy-dev-ProductCatalog)',
+  );
+}
+
+// --- service-catalog unauthenticated 401 probe (add-service-catalog task 6.4) ---
+// An unauthenticated GET on the service-specification collection must return a
+// TMF-shaped 401 (service-catalog spec: "Unauthenticated caller").
+const serviceCatalogUrl = resolveServiceCatalogUrl();
+if (serviceCatalogUrl) {
+  assertAllowedUrl(serviceCatalogUrl);
+  const probeUrl = `${serviceCatalogUrl.replace(/\/$/, '')}${SERVICE_CATALOG_PROBE_PATH}`;
+  console.log(`smoke test: probing service-catalog unauthenticated 401 at ${probeUrl}`);
+  const result = await checkTmf401(probeUrl);
+  if (!result.ok) {
+    console.error(`smoke test: service-catalog 401 probe failed: ${result.detail}`);
+    process.exit(1);
+  }
+  console.log(
+    `smoke test: service-catalog unauthenticated call → TMF 401 (${result.detail}) ✓`,
+  );
+} else {
+  console.log(
+    'smoke test: skipping service-catalog 401 probe (no service-catalog URL resolved — pass --service-catalog-url or deploy Galaxy-dev-ServiceCatalog)',
   );
 }
 process.exit(0);

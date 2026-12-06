@@ -8,6 +8,7 @@ import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack } from '../lib/identity-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
+import { ServiceCatalogStack } from '../lib/service-catalog-stack';
 
 /**
  * Galaxy CDK app entry point (task 3.4 of add-platform-baseline).
@@ -109,7 +110,7 @@ const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
 // M2M publisher client is CONSUMED from ComponentIdentities (not provisioned
 // here), which breaks the EventHub↔ProductCatalog audience cycle. Deploy order:
 // Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog.
-new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
+const productCatalog = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -124,6 +125,26 @@ new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
   // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
   // productCatalogPublishBinding interpolation).
   m2mClientId: componentIdentities.productCatalogClientId,
+});
+
+// 4f. The service-catalog stack (add-service-catalog): the TMF633 service
+// specification / decomposition rule / fulfillment-pattern API + router Lambda,
+// migration + seed custom resources, the serviceDesigner group + role seed and
+// its two additive Cedar policies. The M2M publisher client is CONSUMED from
+// ComponentIdentities (ADR-0004); the product-catalog API endpoint feeds
+// GALAXY_PRODUCT_CATALOG_URL. Deploy order: ... → ProductCatalog → ServiceCatalog.
+new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  m2mClientId: componentIdentities.serviceCatalogClientId,
+  productCatalogApiEndpoint: productCatalog.apiEndpoint,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

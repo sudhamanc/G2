@@ -23,3 +23,10 @@ dev = [
   "boto3",
   "botocore[crt]",
 ]
+
+# Bare `uv run pytest` from the repo root (board m-0098): collect only the
+# service/package/test trees; never recurse into infra (CDK app + its own
+# Lambda packages with their own venvs/pytest configs) or build output.
+[tool.pytest.ini_options]
+testpaths = ["services", "packages", "tests"]
+norecursedirs = ["infra", "node_modules", "cdk.out", ".venv", "dist", "build", ".git", ".hypothesis", "*.egg-info"]

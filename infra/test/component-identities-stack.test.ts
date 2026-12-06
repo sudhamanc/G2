@@ -77,11 +77,27 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(handlers).toContain('galaxy_m2m_provisioner.handler.lambda_handler');
   });
 
-  test('the stack has exactly one registry entry (product-catalog)', () => {
+  test('the service-catalog publisher client is provisioned (add-service-catalog 6.1)', () => {
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-service-catalog-m2m',
+      SecretName: 'galaxy/dev/service-catalog/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.serviceCatalogClientId).not.toBe('');
+  });
+
+  test('the stack has exactly two registry entries (product-catalog, service-catalog)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(1);
+    expect(Object.keys(resources)).toHaveLength(2);
+  });
+
+  test('both client ids join the comma-joined audience list and the PublisherClientIds map', () => {
+    const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
+    expect(outputs).toContain('service-catalog');
+    expect(outputs).toContain('M2MClientservicecatalog');
+    expect(outputs).toContain('M2MClientproductcatalog');
   });
 });
 
@@ -130,6 +146,7 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     const secrets = docs.find((d) => d.includes('secretsmanager:CreateSecret'));
     expect(secrets).toBeDefined();
     expect(secrets).toContain('secret:galaxy/dev/product-catalog/m2m-client-secret');
+    expect(secrets).toContain('secret:galaxy/dev/service-catalog/m2m-client-secret');
     expect(secrets).toContain('secretsmanager:PutSecretValue');
     expect(secrets).toContain('secretsmanager:DescribeSecret');
   });

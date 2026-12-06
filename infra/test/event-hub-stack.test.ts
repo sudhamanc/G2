@@ -47,7 +47,7 @@ function synthEventHub(): Template {
     userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
     webClientClientId: 'web-client-id-1234',
     m2mClientId: 'm2m-client-id-1234',
-    componentM2mClientIds: 'component-m2m-id-1234',
+    componentM2mClientIds: 'component-m2m-id-1234,service-catalog-m2m-id-5678',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -297,7 +297,7 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
       (functions[sweeperIds[0]].Properties as {
         Environment?: { Variables?: Record<string, unknown> };
       }).Environment?.Variables ?? {};
-    expect(env.GALAXY_OUTBOX_TABLES).toBe('demo_outbox,product_catalog_outbox');
+    expect(env.GALAXY_OUTBOX_TABLES).toBe('demo_outbox,product_catalog_outbox,service_catalog_outbox');
   });
 
   test('the sweeper is scheduled at rate(1 minute) targeting the sweeper Lambda', () => {
@@ -363,5 +363,6 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     expect(audience).toContain('web-client-id-1234');
     expect(audience).toContain('m2m-client-id-1234');
     expect(audience).toContain('component-m2m-id-1234');
+    expect(audience).toContain('service-catalog-m2m-id-5678');
   });
 });

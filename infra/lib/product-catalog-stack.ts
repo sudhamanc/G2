@@ -79,6 +79,9 @@ const API_BASE = '/tmf-api/productCatalogManagement/v5';
 const M2M_SECRET_NAME = 'galaxy/dev/product-catalog/m2m-client-secret';
 
 export class ProductCatalogStack extends cdk.Stack {
+  /** The catalog HTTP API endpoint (consumed by ServiceCatalog — design › Configuration). */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ProductCatalogStackProps) {
     super(scope, id, props);
 
@@ -325,6 +328,8 @@ export class ProductCatalogStack extends cdk.Stack {
       methods: [HttpMethod.ANY],
       integration,
     });
+
+    this.apiEndpoint = catalogApi.api.apiEndpoint;
 
     // ---------------------------------------------------------------- outputs
     // ADR-0004: the M2M client id is NO LONGER an output of this stack — it is
