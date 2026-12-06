@@ -94,7 +94,11 @@ info:
     event-source consumer runs the **same** idempotent accept module. Message
     contract: `MessageBody` = the `ProductOrder` JSON (this contract's
     `ProductOrderCreate` schema); `MessageAttributes` = `externalId` (the CPQ
-    natural key), `Idempotency-Key` and `X-Correlation-Id`. Duplicate
+    natural key — **required**), `Idempotency-Key` and `X-Correlation-Id`. A
+    message missing the `externalId` attribute, or whose attribute disagrees
+    with the body's `externalId`, is a permanent rejection (logged and acked,
+    never redelivered) — every accepted async order carries a natural key, so
+    redelivery always resolves to the original. Duplicate
     submissions on either entry — same `Idempotency-Key` or same `externalId`
     — return the original result and never create a second order.
 servers:

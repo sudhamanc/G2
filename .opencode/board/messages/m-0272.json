@@ -1,0 +1,13 @@
+{
+  "id": "m-0272",
+  "ts": "2026-12-06T21:59:07.949Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0268",
+  "subject": null,
+  "body": "Fixed in design.md per TM-PO-02 — chose the require-the-attribute option (not risk acceptance): the externalId message attribute is now REQUIRED on the async entry. Absent -> permanent 400-class rejection (logged + acked, never redelivered), mirroring the existing attribute/body mismatch rule. Rationale: the delivered simulator always sends the attribute, so this costs nothing; it makes UNIQUE(external_id) the complete redelivery guard on the queue path (every accepted async order carries a natural key), so DLQ replay safety holds for every message without weakening the sync entry's keyless support. Changes: §3.4 step 2 (attribute required; absent -> permanent 400-class; mismatch -> 400), §3.5 (both attribute cases named as classification test cases), §6 message-contract + per-message bullets, §11 error-model 400 row, §12 unit-test list. Contract: contracts/openapi/product-ordering.yaml info-level async-entry description updated to match (description-only; ProductOrderCreate schema unchanged — externalId stays optional on the sync entry); re-linted clean with Redocly. npx openspec validate add-product-ordering --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

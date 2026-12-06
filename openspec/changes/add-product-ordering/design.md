@@ -1195,8 +1195,13 @@ change always additionally publishes its `ProductOrderStateChangeEvent`
 2. **Natural key extraction:** `external_id` = the `id` of the
    `externalId[]` entry whose `externalIdentifierType` is `ProductOrder`,
    else the first entry's `id`; absent → `None` (keyless orders dedupe on the
-   `Idempotency-Key` alone). On the async entry the `externalId` message
-   attribute is authoritative and must agree with the body (mismatch → 400).
+   `Idempotency-Key` alone — **sync entry only**). On the async entry the
+   `externalId` message attribute is **required** and authoritative: absent →
+   permanent 400-class rejection (logged + acked — retrying cannot help, and
+   a keyless async order has no dedupe on redelivery, TM-PO-02); present but
+   disagreeing with the body → 400 (mismatch rule). Every accepted async
+   order therefore carries a natural key, so `UNIQUE(external_id)` is the
+   complete redelivery guard on that path.
 3. **Revision guard** (when `orderRelationship` carries `supplements`): load
    the original order — unknown → 404; **final state → 409**, nothing stored.
 4. **Catalog validation** (§4) — all items, **before any write**
@@ -1244,7 +1249,12 @@ def is_permanent(exc: BaseException) -> bool:
 
 The classification lives on the domain error (the TMF error carries its
 status), is covered by unit tests, and the DLQ + change-9 redrive is the
-safety net either way (HLD Risks).
+safety net either way (HLD Risks). The unit tests cover the async attribute
+rules as classification cases (TM-PO-02): a message **missing the
+`externalId` attribute** and a message whose attribute/body `externalId`
+**mismatch** are both permanent (400-class → logged + acked, never
+redelivered), while 503 catalog/OCC and unexpected 500 are transient (raise
+→ redelivery → DLQ).
 
 ### 4. Catalog client
 
@@ -1397,9 +1407,15 @@ catalog and hub URLs from stack config — no SSRF surface).
   must not redeliver the whole batch.
 - **Message contract** (exactly what the delivered simulator sends):
   `MessageBody` = the `ProductOrder` JSON (the `ProductOrderCreate` schema);
-  `MessageAttributes` = `externalId`, `Idempotency-Key`, `X-Correlation-Id`.
-  A malformed body or attribute → permanent 400-class rejection (logged +
-  acked — retrying cannot help).
+  `MessageAttributes` = `externalId` (**required**), `Idempotency-Key`,
+  `X-Correlation-Id`. A malformed body or attribute, a **missing
+  `externalId` attribute**, or an attribute/body `externalId` mismatch →
+  permanent 400-class rejection (logged + acked — retrying cannot help).
+  The required attribute is what makes redelivery safety universal on this
+  path (TM-PO-02): every accepted async order carries a natural key, so a
+  redelivered message always resolves to the original via
+  `UNIQUE(external_id)` — a keyless async order would create a duplicate on
+  redelivery, and the queue is the only async entry.
 - **Auth:** the queue is the authorization boundary — IAM-only `SendMessage`
   from the CPQ simulator's execution role (§8); messages carry no caller
   token, so the consumer runs **no JWT/Cedar step** (the trust note is in the
@@ -1407,7 +1423,8 @@ catalog and hub URLs from stack config — no SSRF surface).
   `X-Correlation-Id` attribute seeds the request correlation id (validated
   with `resolve_correlation_id`).
 - **Per-message processing:** the same `accept.py` module as the sync entry
-  (§3.4) — no gateway (the `UNIQUE(external_id)` guard is the dedupe),
+  (§3.4) — no gateway (the `UNIQUE(external_id)` guard is the dedupe, and it
+  is complete because the `externalId` attribute is required, §3.4 step 2),
   correlation id from the attribute, principal recorded as the consumer's
   execution role in logs.
 - **Ack/retry decision points:** after each message, classify per §3.5 —
@@ -1499,7 +1516,7 @@ Props from the existing stacks' outputs: `dsqlClusterEndpoint`,
 | Construct | Notes |
 |---|---|
 | `ProductOrderingApiFunction` | `GalaxyPythonFunction` (entry `services/product-ordering`, handler `product_ordering.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + the CPQ simulator client id), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_CATALOG_API_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
-| `ProductOrderingConsumerFunction` | `GalaxyPythonFunction` (handler `product_ordering.consumer.handler`), same env minus the auth vars (no JWT/Cedar on the queue path — §6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
+| `ProductOrderingConsumerFunction` | `GalaxyPythonFunction` (handler `product_ordering.consumer.handler`), same env **minus only the JWT/Cedar/idempotency vars** (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`) — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `GALAXY_CATALOG_API_URL`, because the shared accept module reads the M2M secret from Secrets Manager for catalog validation and post-commit hub publish on the queue path too (TM-PO-01); no JWT/Cedar step on the queue path (§6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
 | `IntakeQueue` + `IntakeDlq` | standard SQS queue `galaxy-dev-product-ordering-intake` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the imported CPQ simulator role (`iam.Role.fromRoleArn(props.cpqSimulatorApiFunctionRoleArn)` + `queue.grantSendMessages(...)` — the stub's T-5 pattern, never a wildcard); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
 | `ProductOrderingApi` | `GalaxyHttpApi` (`galaxy-dev-product-ordering`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/productOrderingManagement/v5/<proxy+>` → the API function, default stage throttle (rate 100 / burst 50) |
 | `MigrationFunction` + `Custom::GalaxyProductOrderingMigrations` | byte-identical bundled copies of `services/product-ordering/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
@@ -1517,8 +1534,12 @@ Props from the existing stacks' outputs: `dsqlClusterEndpoint`,
   m-0015 lesson — the grant list copied verbatim from the identity stack).
   No SQS.
 - *Consumer function:* SQS `ReceiveMessage`/`DeleteMessage` on the intake
-  queue + DLQ only. No DSQL-connect extras beyond the same cluster grants, no
-  VP, no Secrets Manager, no DynamoDB (no gateway on the queue path).
+  queue + DLQ, plus `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/product-ordering/m2m-client-secret*` — the **same scope
+  as the API function**, required because the shared accept module reads the
+  M2M secret for catalog validation and post-commit hub publish on the queue
+  path too (TM-PO-01). No DSQL-connect extras beyond the same cluster grants,
+  no VP, no DynamoDB (no gateway on the queue path), no JWT verification.
 - *Migration function:* `dsql:DbConnect` + `DbConnectAdmin` only.
 - *CPQ simulator role (cross-stack):* `sqs:SendMessage` on the intake queue
   **only** (the scoped grant above).
@@ -1557,8 +1578,10 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
   reads — no Cedar);
 - the secret only in Secrets Manager
   (`galaxy/dev/product-ordering/m2m-client-secret`), written by the
-  ComponentIdentities provisioner, read at run time by `m2m.py`;
-  `assert_no_secrets` on every outbox envelope before the row is written;
+  ComponentIdentities provisioner, read at run time by `m2m.py` — from **both**
+  the API and the consumer function, each with `GetSecretValue` scoped to the
+  secret path (§8); `assert_no_secrets` on every outbox envelope before the
+  row is written;
 - parameterized SQL only; closed Pydantic models at every boundary (mass
   assignment closed by the explicit allowlists — the contract's
   `additionalProperties: false` makes Schemathesis exercise it);
@@ -1576,7 +1599,7 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
 | Variable | Set by | Purpose |
 |---|---|---|
 | `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | this stack (Foundation outputs) | DSQL connection; user `admin` (ICA-12) |
-| `GALAXY_VP_POLICY_STORE_ID` | this stack (Identity output) | Cedar policy store |
+| `GALAXY_VP_POLICY_STORE_ID` | this stack (Identity output) | Cedar policy store (API function only) |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | this stack (Identity outputs) | JWT verification; audience = PKCE + the CPQ simulator client id (API function only) |
 | `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table (API function only) |
 | `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint |
@@ -1597,7 +1620,7 @@ Feature flags: none.
 | Cedar deny (no `manageProductOrder` on a command) | 403 | `403` / `Forbidden` + `denied` audit entry |
 | VP unavailable / timeout on a command | 503 | `503` / `PolicyServiceUnavailable` + `failed` audit entry (fail closed) |
 | Unknown order / cancellation id | 404 | `404` / `NotFound` |
-| Invalid payload: missing required field, unsupported `action`, any key outside a closed payload's allowlist (incl. `state` on create — the message names the offending key), `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, `orderRelationship` type ≠ `supplements`, async attribute/body `externalId` mismatch | 400 | `400` / `InvalidInput` — `message` names the offending field/item/characteristic |
+| Invalid payload: missing required field, unsupported `action`, any key outside a closed payload's allowlist (incl. `state` on create — the message names the offending key), `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, `orderRelationship` type ≠ `supplements`, async message missing the `externalId` message attribute, async attribute/body `externalId` mismatch | 400 | `400` / `InvalidInput` — `message` names the offending field/item/characteristic; on the async entry both attribute cases are **permanent** (logged + acked, §3.5) |
 | Command without `Idempotency-Key` (create, report, cancel, relationship) | 400 | `400` / `MissingIdempotencyKey` |
 | Catalog validation: unknown version, non-active version, version-string mismatch, characteristic-constraint violation | 400 | `400` / `InvalidInput` — names the item and reason; **no order stored** |
 | Item relationship referencing a non-existent (or other-order) item | 400 | `400` / `InvalidInput` — names the item |
@@ -1626,7 +1649,9 @@ unreachable maps to 503 `CatalogUnavailable`; the hub publish failure is
   mapping and its 409 cases (incl. the held-report 409), the cancellation
   record mapping, the accept algorithm's ordering (validation before any
   write; unique-violation → original result), the natural-key extraction
-  rule, the error-classification predicate (§3.5), the catalog validation
+  rule, the error-classification predicate (§3.5 — incl. the two async
+  attribute cases as permanent rejections: missing `externalId` attribute and
+  attribute/body mismatch, TM-PO-02), the catalog validation
   rules (each 400 rule with the offending item/characteristic named), the
   patch allowlist (unknown-key 400 in every state); `repository.py` SQL
   against the in-memory fake executor; router dispatch; the event-spec
