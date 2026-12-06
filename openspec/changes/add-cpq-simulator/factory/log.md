@@ -23,3 +23,4 @@ Initiative: order-walking-skeleton (change 3 of 9).
 | 2026-12-06 | build | backend-developer | RC-1/2/3 fixes (4933b96, 9e4d8b3, 4356168) | PASS - ScanIndexForward inverted, bodies projected, 503 mapping; 231 unit + 13 contract + 36 security |
 | 2026-12-06 | review-code | code-reviewer | re-verify (1264a80) | PASS - RC-1/2/3/4 resolved, verdict PASS |
 | 2026-12-06 | deploy | devops-engineer | 9.1 done, 9.2 blocked | CHANGES_REQUESTED - deploy-1 blocker: get_token_provider returns callable not bearer string -> stub 401 (m-0239, backend-developer); stacks deployed nag-clean |
+| 2026-12-06 | build | backend-developer | deploy-1 token wiring fix (f3fbb34) | PASS - request-time token wrapper, regression tests, 208 pass |
