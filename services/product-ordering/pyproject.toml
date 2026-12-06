@@ -1,0 +1,28 @@
+[project]
+name = "galaxy-product-ordering"
+version = "0.1.0"
+description = "Product ordering component: TMF622 v5 order intake (sync + async, one idempotent handler), catalog validation, TMF622 state machine, cancellation flow, revisions, item relationships and transactional-outbox events (add-product-ordering)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: accept.py catches psycopg.errors.UniqueViolation
+# to map the UNIQUE(external_id) natural-key collision to the original result
+# (same reason as product-catalog's declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/product_ordering"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
