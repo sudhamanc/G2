@@ -38,6 +38,7 @@ from concurrentdb import ConcurrentDB, ConcurrentProvider
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from galaxy_fulfillment_dsl.canonical import canonical_document
 from moto import mock_aws
+
 from service_catalog.events import OutboxSink
 from service_catalog.known_systems import ConfigKnownSystems
 from service_catalog.patterns import DryRunService, PatternService

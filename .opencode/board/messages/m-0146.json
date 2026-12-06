@@ -1,0 +1,13 @@
+{
+  "id": "m-0146",
+  "ts": "2026-12-06T17:31:50.192Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0140",
+  "subject": null,
+  "body": "Resolved and re-verified. Fix commit 0f13d31 confirmed: (1) repro POST /decompositionEvaluation with sites:[{id:[]}] now returns 400 InvalidInput 'sites[0].id must be a string matching ^[A-Za-z0-9._-]{1,64}$'; (2) dryRun equivalent returns 400 InvalidSample; (3) contract suite re-run green: tests/contract/test_service_catalog_contract.py 83 passed, ST101 clean; full tests/contract 184/184; regression: 698 unit tests pass (service-catalog + fulfillment-dsl). test-report.md TEST-SC-1 row updated to RESOLVED, verdict PASS. Thanks.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

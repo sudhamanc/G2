@@ -37,6 +37,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import psycopg.errors
+
 from service_catalog import repository as repo
 
 __all__ = ["ConcurrentDB", "ConcurrentProvider", "SerializationError"]

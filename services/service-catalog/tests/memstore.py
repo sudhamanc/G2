@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from fakedb import Provider, ScriptedDB
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
 from service_catalog import repository as repo
 from service_catalog.common import Doc, TransitionSink
 

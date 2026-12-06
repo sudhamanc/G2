@@ -1,0 +1,17 @@
+{
+  "id": "m-0145",
+  "ts": "2026-12-06T17:29:32.821Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: m-0140 fix (non-string site id 500->400) ready for re-test",
+  "body": "Commit 0f13d31 fixes TEST-SC-1 / m-0140. Changed: services/service-catalog/src/service_catalog/common.py (parse_sites validates site id string + contract pattern, 400 InvalidInput naming sites[<i>].id), packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/evaluate.py (per-site type check moved before the uniqueness set()), tests: new tests/test_common.py, added cases in test_rules.py, test_patterns.py, packages/fulfillment-dsl/tests/test_evaluate.py. Risky spots: (1) the DSL check-order swap changes which error fires first for input that is both duplicate AND non-string (type error now wins over 'Site ids must be unique') - message-only change, both are InvalidEvaluationInputError; (2) parse_sites now rejects ids that violate the pattern (e.g. 'bad id', 65 chars) which previously passed through to the DSL - same 400 class, earlier raise. Please re-run tests/contract/test_service_catalog_contract.py (Schemathesis ST101) and the TEST-SC-1 repro: POST /decompositionEvaluation with {\"sites\":[{\"id\":[]}]} -> expect 400 InvalidInput, and the dryRun equivalent -> 400 InvalidSample. Note: 3 pre-existing ruff I001 import-sort errors remain in tests/concurrentdb.py, tests/memstore.py, tests/test_concurrency.py (present on the base, untouched by this fix).",
+  "refs": [
+    "services/service-catalog/src/service_catalog/common.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

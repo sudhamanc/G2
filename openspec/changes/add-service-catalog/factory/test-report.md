@@ -1,15 +1,17 @@
 # Test report: add-service-catalog
 
-Verdict: **CHANGES_REQUESTED**
-Run: 2026-12-06T17:23Z · git 257a7bf (working tree: group-7 test hardening)
+Verdict: **PASS**
+Run: 2026-12-06T17:35Z · git 0f13d31 (re-test of TEST-SC-1 fix; prior run 257a7bf)
 
 The test hardening for group 7 (tasks 7.1–7.6, 7.8) is complete. Every scenario in
 both spec deltas maps to at least one passing automated test, coverage is 98% / 99%
-on the two changed packages, and the durable/concurrency/security/contract suites are
-green — **except** the Schemathesis contract suite, which surfaces one genuine defect
-(TEST-SC-1: a malformed site id yields a 500 where the design and contract require a
-400). That defect is owned by `backend-developer` and must be fixed before the contract
-suite (exit criterion 7.1) can go green, so the stage verdict is CHANGES_REQUESTED.
+on the two changed packages, and all suites — including the Schemathesis contract
+suite — are green. The one blocking defect from the prior run (TEST-SC-1: a
+malformed site id yielded a 500 where the design and contract require a 400) was
+fixed by `backend-developer` in commit 0f13d31 and re-verified here: the contract
+suite passes (184/184) and both repros return 400 (InvalidInput / InvalidSample)
+naming the offending site. No open blocker or major defects remain (TEST-SC-2 and
+TEST-SC-3 are minor, documented and non-blocking), so the stage verdict is PASS.
 Task 7.7 (real-AWS suite) is deploy-gated and left unticked by design.
 
 ## Traceability
@@ -170,13 +172,17 @@ violated), so the CT-1 assertions would fail without the guard write.
 
 | Suite | Command | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|---|
-| service-catalog unit + concurrency | `uv run pytest services/service-catalog/tests packages/fulfillment-dsl/tests -q` | 687 | 0 | 0 | ~12 s |
-| contract (Schemathesis + explicit) | `uv run --with schemathesis pytest tests/contract -q` | 183 | **1** | 0 | ~94 s |
+| service-catalog unit + concurrency | `uv run pytest services/service-catalog/tests packages/fulfillment-dsl/tests -q` | 698 | 0 | 0 | ~9 s |
+| contract (Schemathesis + explicit) | `uv run --with schemathesis pytest tests/contract -q` | 184 | 0 | 0 | ~53 s |
 | security | `uv run pytest tests/security -q` | 21 | 0 | 2 (cloud) | ~36 s |
 
-The single contract failure is `test_service_catalog_api_conforms_to_contract[POST
-/decompositionEvaluation]` — Schemathesis ST101 (server error), which is defect
-TEST-SC-1 below, not a test defect.
+The contract suite is green: the prior run's single failure
+(`test_service_catalog_api_conforms_to_contract[POST /decompositionEvaluation]`,
+Schemathesis ST101) was defect TEST-SC-1, fixed in 0f13d31 and re-verified —
+`tests/contract/test_service_catalog_contract.py` alone is 83 passed, ST101 clean.
+The unit count rose from 687 to 698 because the fix added regression tests
+(`test_common.py` plus cases in `test_rules.py`, `test_patterns.py` and
+`packages/fulfillment-dsl/tests/test_evaluate.py`).
 
 ## Coverage
 
@@ -193,15 +199,15 @@ merged across the three suite groups (`--cov-append`) because the suites carry c
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
 |---|---|---|---|---|---|---|---|
-| TEST-SC-1 | minor (blocks 7.1) | SC · rules / FP · dry run — malformed sample | `uv run python -c "import sys; sys.path.insert(0,'tests/contract'); from service_catalog_wsgi import call; print(call('POST','/tmf-api/serviceCatalogManagement/v5/decompositionEvaluation', json_body={'productSpecificationVersionId':'e3e70682-c209-1cac-a29f-6fbed82c07cd','sites':[{'id':[]}]}) )"` | 400 (InvalidInput/InvalidSample) naming the site — design.md:777 and the contract `Site.id` (`type: string`, pattern `^[A-Za-z0-9._-]{1,64}$`) require validation | **500** InternalServerError — `parse_sites` appends `site['id']` unvalidated, then `validate_evaluation_input` does `set(site_list)` → `TypeError: unhashable type: 'list'` | `services/service-catalog/src/service_catalog/common.py` (`parse_sites`) and/or `packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/evaluate.py` (`validate_evaluation_input`) | backend-developer |
+| TEST-SC-1 — **RESOLVED** (fix 0f13d31, re-verified 17:35Z) | minor (blocked 7.1) | SC · rules / FP · dry run — malformed sample | `uv run python -c "import sys; sys.path.insert(0,'tests/contract'); from service_catalog_wsgi import call; print(call('POST','/tmf-api/serviceCatalogManagement/v5/decompositionEvaluation', json_body={'productSpecificationVersionId':'e3e70682-c209-1cac-a29f-6fbed82c07cd','sites':[{'id':[]}]}) )"` | 400 (InvalidInput/InvalidSample) naming the site — design.md:777 and the contract `Site.id` (`type: string`, pattern `^[A-Za-z0-9._-]{1,64}$`) require validation | ~~500~~ **fixed**: `parse_sites` now validates each site id is a string matching the contract pattern and raises 400 InvalidInput naming `sites[<i>].id`; `validate_evaluation_input` type-checks each id before the uniqueness `set()`. Re-test: decompositionEvaluation → 400 InvalidInput, dryRun → 400 InvalidSample, contract suite 184/184 green | `services/service-catalog/src/service_catalog/common.py` (`parse_sites`) and/or `packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/evaluate.py` (`validate_evaluation_input`) | backend-developer |
 | TEST-SC-2 | minor | contract conformance (headers) | `uv run --with schemathesis pytest tests/contract/test_service_catalog_contract.py -q` (ST201 on `X-Correlation-Id`/`Idempotency-Key`) | the contract's `maxLength` on the two header parameters is either enforced or not stated | handler substitutes an over-length `X-Correlation-Id` (design rc-3, intended) and accepts an over-length `Idempotency-Key`; ST201 fires | `contracts/openapi/service-catalog.yaml` (header `maxLength`) | technical-designer |
 | TEST-SC-3 | minor | dependency audit (7.6) | `npm audit` | clean or fixed | 22 findings (1 low, 18 moderate, 3 high) in `node-tar` via `@fission-ai/openspec@2.3.0` → `skills@1.9.0` → `tar@7.5.24`; the only auto-fix downgrades the AGENTS.md-pinned OpenSpec CLI (breaking); `tar@7.5.24` is the latest 7.x and the fix is in tar@8.x, outside `skills`' `^7.5.22` range | `package.json` / `package-lock.json` (dev-tool chain) | devops-engineer |
 
-**TEST-SC-1 is the only defect that blocks a stage exit criterion** (7.1 requires the
-contract suite to pass). It is contained (generic 500 body, no secret/stack leak) and on
-a single error path, but it violates the design and the contract on a reachable
-(auth-only, M2M-open) route, so it must be fixed. TEST-SC-2 and TEST-SC-3 are recorded
-with justification and do not block (ST201 is excluded with a documented rationale; the
+**TEST-SC-1 was the only defect that blocked a stage exit criterion** (7.1 requires
+the contract suite to pass). It was fixed by `backend-developer` in commit 0f13d31
+and re-verified in the 17:35Z run: both repros return 400 naming the offending site,
+and the contract suite is green. TEST-SC-2 and TEST-SC-3 are recorded with
+justification and do not block (ST201 is excluded with a documented rationale; the
 npm findings are a justified dev-tool chain with no non-breaking fix).
 
 Board threads: m-0139 (TEST-SC-2 → technical-designer), m-0140 (TEST-SC-1 →
