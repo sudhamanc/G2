@@ -25,6 +25,7 @@ applied in code after the query (demo-scale volumes, ≤ 10,000 records).
 from __future__ import annotations
 
 import time
+from decimal import Decimal
 from typing import Any
 
 __all__ = ["SUBMISSION_TTL_SECONDS", "CpqSimulatorStore"]
@@ -69,6 +70,55 @@ def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _ddb_value(value: Any) -> Any:
+    """One value for DynamoDB: floats become Decimal (no float type there)."""
+    if isinstance(value, float) and not isinstance(value, bool):
+        return Decimal(str(value))
+    return value
+
+
+def _decode(value: Any) -> Any:
+    """The inverse of :func:`_ddb_value` on read: Decimal → int/float.
+
+    boto3 deserializes DynamoDB numbers as ``Decimal``; the API responses are
+    JSON, so every read converts them back (integral values stay ints).
+    """
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {key: _decode(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_decode(item) for item in value]
+    return value
+
+
+def _clean(item: dict[str, Any]) -> dict[str, Any]:
+    """Strip ``None`` values recursively (DynamoDB has no null type).
+
+    A nullable field set to ``null`` is represented by the attribute being
+    absent; readers use ``.get(...)`` and treat absence as ``None``.
+    """
+    cleaned: dict[str, Any] = {}
+    for key, value in item.items():
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            cleaned[key] = value
+        elif isinstance(value, float):
+            # DynamoDB has no float type — Decimal(str(...)) is the exact
+            # representation (e.g. a retry policy's backoffCoefficient).
+            cleaned[key] = Decimal(str(value))
+        elif isinstance(value, dict):
+            cleaned[key] = _clean(value)
+        elif isinstance(value, list):
+            cleaned[key] = [
+                _clean(entry) if isinstance(entry, dict) else entry for entry in value
+            ]
+        else:
+            cleaned[key] = value
+    return cleaned
+
+
 class CpqSimulatorStore:
     """The simulator's run-state store (one boto3 DynamoDB resource)."""
 
@@ -103,25 +153,35 @@ class CpqSimulatorStore:
     def get_config(self) -> dict[str, Any] | None:
         response: dict[str, Any] = self._table.get_item(Key=self.config_key())
         item = response.get("Item")
-        return item if isinstance(item, dict) else None
+        return _decode(item) if isinstance(item, dict) else None
 
     def put_config(self, fields: dict[str, Any]) -> None:
         """Atomic partial update: sets only the given config fields.
 
-        Never touches ``submissionCounter`` (T-7); stamps ``updatedAt``.
+        Never touches ``submissionCounter`` (T-7); stamps ``updatedAt``. A
+        field set to ``None`` is REMOVEd (DynamoDB has no null type — absence
+        is the null representation).
         """
         names: dict[str, str] = {"#updatedAt": "updatedAt"}
         values: dict[str, Any] = {":updatedAt": _now_iso()}
         expressions: list[str] = ["#updatedAt = :updatedAt"]
+        removals: list[str] = []
         for field in CONFIG_MUTABLE_FIELDS:
-            if field in fields:
-                placeholder = f"#{field}"
-                names[placeholder] = field
-                values[f":{field}"] = fields[field]
-                expressions.append(f"{placeholder} = :{field}")
+            if field not in fields:
+                continue
+            placeholder = f"#{field}"
+            names[placeholder] = field
+            if fields[field] is None:
+                removals.append(f"{placeholder}")
+                continue
+            values[f":{field}"] = _ddb_value(fields[field])
+            expressions.append(f"{placeholder} = :{field}")
+        expression = "SET " + ", ".join(expressions)
+        if removals:
+            expression += " REMOVE " + ", ".join(removals)
         self._table.update_item(
             Key=self.config_key(),
-            UpdateExpression="SET " + ", ".join(expressions),
+            UpdateExpression=expression,
             ExpressionAttributeNames=names,
             ExpressionAttributeValues=values,
         )
@@ -146,26 +206,30 @@ class CpqSimulatorStore:
 
     def restore_config(self, defaults: dict[str, Any]) -> None:
         """Put the seeded config item (reset): overwrites, counter back to 0."""
-        item = {
-            **self.config_key(),
-            "entity": "CONFIG",
-            **defaults,
-            "submissionCounter": 0,
-            "updatedAt": _now_iso(),
-        }
+        item = _clean(
+            {
+                **self.config_key(),
+                "entity": "CONFIG",
+                **defaults,
+                "submissionCounter": 0,
+                "updatedAt": _now_iso(),
+            }
+        )
         self._table.put_item(Item=item)
 
     def put_config_if_absent(self, defaults: dict[str, Any]) -> bool:
         """Get-or-create the config (seed): False when one already exists."""
         try:
             self._table.put_item(
-                Item={
-                    **self.config_key(),
-                    "entity": "CONFIG",
-                    **defaults,
-                    "submissionCounter": 0,
-                    "updatedAt": _now_iso(),
-                },
+                Item=_clean(
+                    {
+                        **self.config_key(),
+                        "entity": "CONFIG",
+                        **defaults,
+                        "submissionCounter": 0,
+                        "updatedAt": _now_iso(),
+                    }
+                ),
                 ConditionExpression="attribute_not_exists(pk)",
             )
         except self._table.meta.client.exceptions.ConditionalCheckFailedException:
@@ -179,13 +243,13 @@ class CpqSimulatorStore:
             Key=self.template_key(template_id)
         )
         item = response.get("Item")
-        return item if isinstance(item, dict) else None
+        return _decode(item) if isinstance(item, dict) else None
 
     def put_template_if_absent(self, item: dict[str, Any]) -> bool:
         """Get-or-create a template (seed): never overwrites an existing row."""
         try:
             self._table.put_item(
-                Item={**item, "entity": "TEMPLATE"},
+                Item=_clean({**item, "entity": "TEMPLATE"}),
                 ConditionExpression="attribute_not_exists(pk)",
             )
         except self._table.meta.client.exceptions.ConditionalCheckFailedException:
@@ -198,12 +262,12 @@ class CpqSimulatorStore:
     def get_scenario(self, name: str) -> dict[str, Any] | None:
         response: dict[str, Any] = self._table.get_item(Key=self.scenario_key(name))
         item = response.get("Item")
-        return item if isinstance(item, dict) else None
+        return _decode(item) if isinstance(item, dict) else None
 
     def put_scenario_if_absent(self, item: dict[str, Any]) -> bool:
         try:
             self._table.put_item(
-                Item={**item, "entity": "SCENARIO"},
+                Item=_clean({**item, "entity": "SCENARIO"}),
                 ConditionExpression="attribute_not_exists(pk)",
             )
         except self._table.meta.client.exceptions.ConditionalCheckFailedException:
@@ -227,7 +291,7 @@ class CpqSimulatorStore:
         }
         while True:
             response: dict[str, Any] = self._table.query(**kwargs)
-            items.extend(response.get("Items", []))
+            items.extend(_decode(response.get("Items", [])))
             if "LastEvaluatedKey" not in response:
                 return items
             kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
@@ -241,13 +305,15 @@ class CpqSimulatorStore:
         (30 days) — the only items with a TTL.
         """
         now_ms = int(time.time() * 1000)
-        item = {
-            **self.submission_key(str(record["id"])),
-            "entity": "SUBMISSION",
-            "created_at": now_ms,
-            "ttl": int(time.time()) + SUBMISSION_TTL_SECONDS,
-            **record,
-        }
+        item = _clean(
+            {
+                **self.submission_key(str(record["id"])),
+                "entity": "SUBMISSION",
+                "created_at": now_ms,
+                "ttl": int(time.time()) + SUBMISSION_TTL_SECONDS,
+                **record,
+            }
+        )
         self._table.put_item(Item=item)
 
     def update_submission(self, submission_id: str, fields: dict[str, Any]) -> None:
@@ -256,10 +322,10 @@ class CpqSimulatorStore:
         values: dict[str, Any] = {}
         expressions: list[str] = []
         for field in SUBMISSION_MUTABLE_FIELDS:
-            if field in fields:
+            if field in fields and fields[field] is not None:
                 placeholder = f"#{field}"
                 names[placeholder] = field
-                values[f":{field}"] = fields[field]
+                values[f":{field}"] = _ddb_value(fields[field])
                 expressions.append(f"{placeholder} = :{field}")
         if not expressions:
             return
@@ -275,7 +341,7 @@ class CpqSimulatorStore:
             Key=self.submission_key(submission_id)
         )
         item = response.get("Item")
-        return item if isinstance(item, dict) else None
+        return _decode(item) if isinstance(item, dict) else None
 
     def list_submissions(
         self,
@@ -302,7 +368,7 @@ class CpqSimulatorStore:
                 ScanIndexForward=False,
                 Limit=offset + limit,
             )
-            items = list(response.get("Items", []))
+            items = _decode(list(response.get("Items", [])))
             return items[offset : offset + limit], total
         items = [
             item
@@ -332,7 +398,7 @@ class CpqSimulatorStore:
             Limit=1,
         )
         items = response.get("Items", [])
-        return items[0] if items else None
+        return _decode(items[0]) if items else None
 
     def delete_all_submissions(self) -> int:
         """Reset: delete every ``SUBMISSION`` item; returns how many."""

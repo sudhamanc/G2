@@ -1,1 +1,272 @@
-"""Placeholder — implemented by add-cpq-simulator tasks (see design.md)."""
+"""The seeded simulator state (design §4): templates, scenarios, default config.
+
+Get-or-create by ``pk`` — an existing item is **never overwritten**, so a
+redeploy (or a ``POST /seed``) cannot wipe an operator's configuration.
+``POST /reset`` clears the submission history and restores the config to these
+seeded defaults.
+
+The walking-skeleton template set is the "OTT Security + DIA bundle"
+(design §4): the three-site happy order, the invalid-payload variant (one
+``productOrderItem`` omits ``product`` — trips the stub's minimal validation)
+and the revision shape (``action: modify`` + an ``orderRelationship`` carrying
+``{{relatedOrderId}}``). Cancellation needs no template (built in code from
+``relatedOrderId``, design §3.4).
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from cpq_simulator.domain import SEVEN_SCENARIOS
+from cpq_simulator.store import CpqSimulatorStore
+
+__all__ = [
+    "DEFAULT_CONFIG",
+    "SEED_TEMPLATES",
+    "SeedSummary",
+    "seed_all",
+]
+
+#: The seeded default run configuration (design › Migration Plan step 2:
+#: scenario ``happy``, sync channel, ``targetUrl`` null — the fail-safe
+#: default; submissions are rejected ``TargetNotConfigured`` until an operator
+#: points them).
+DEFAULT_CONFIG: dict[str, Any] = {
+    "scenario": "happy",
+    "seed": "demo-seed-1",
+    "latencyMs": None,
+    "failureRate": None,
+    "readTimeoutMs": 10000,
+    "retryPolicy": {
+        "maxAttempts": 3,
+        "initialIntervalMs": 500,
+        "backoffCoefficient": 2.0,
+        "maxIntervalMs": 5000,
+    },
+    "targetUrl": None,
+    "channel": {"mode": "sync"},
+}
+
+
+def _product(name: str, spec_id: str, bandwidth: int) -> dict[str, Any]:
+    return {
+        "@type": "Product",
+        "name": name,
+        "productSpecification": {
+            "id": spec_id,
+            "version": "1",
+            "@type": "ProductSpecificationRef",
+        },
+        "productCharacteristic": [
+            {"name": "bandwidthMbps", "valueType": "integer", "value": bandwidth},
+            {"name": "ottSecurity", "valueType": "boolean", "value": True},
+        ],
+    }
+
+
+def _place(name: str, code: str) -> dict[str, Any]:
+    return {"@type": "GeographicSite", "name": name, "code": code, "status": "active"}
+
+
+#: The three seeded templates (design §4). ``{{externalId}}`` and
+#: ``{{relatedOrderId}}`` are the builder's placeholders (substituted
+#: structurally at submission time, design §3.4).
+SEED_TEMPLATES: dict[str, dict[str, Any]] = {
+    "tpl-ott-dia-3site": {
+        "id": "tpl-ott-dia-3site",
+        "name": "OTT Security + DIA bundle — three sites",
+        "description": "Happy-path three-site enterprise bundle.",
+        "productOrder": {
+            "@type": "ProductOrder",
+            "category": "enterprise",
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "cpq-simulator",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": "{{externalId}}",
+                }
+            ],
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "add",
+                    "quantity": 3,
+                    "product": _product(
+                        "OTT Security + DIA bundle", "ps-ott-security-dia", 1000
+                    ),
+                }
+            ],
+            "place": [
+                _place("Site A", "site-a"),
+                _place("Site B", "site-b"),
+                _place("Site C", "site-c"),
+            ],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": "party-acme",
+                        "name": "Acme Corp",
+                    },
+                }
+            ],
+            "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+            "requestedStartDate": "2026-12-15T00:00:00Z",
+            "requestedCompletionDate": "2027-01-15T00:00:00Z",
+        },
+    },
+    "tpl-ott-dia-3site-invalid": {
+        "id": "tpl-ott-dia-3site-invalid",
+        "name": "OTT Security + DIA bundle — invalid variant",
+        "description": "Same shape, but one productOrderItem omits product (trips the target's minimal validation).",
+        "productOrder": {
+            "@type": "ProductOrder",
+            "category": "enterprise",
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "cpq-simulator",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": "{{externalId}}",
+                }
+            ],
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "add",
+                    "quantity": 1,
+                    "product": _product("DIA circuit", "ps-dia", 100),
+                },
+                # The offending item: no `product` — the target's minimal
+                # validation rejects it naming productOrderItem[1].product.
+                {"id": "2", "action": "add", "quantity": 1},
+            ],
+            "place": [
+                _place("Site A", "site-a"),
+                _place("Site B", "site-b"),
+                _place("Site C", "site-c"),
+            ],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": "party-acme",
+                        "name": "Acme Corp",
+                    },
+                }
+            ],
+            "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+            "requestedStartDate": "2026-12-15T00:00:00Z",
+            "requestedCompletionDate": "2027-01-15T00:00:00Z",
+        },
+    },
+    "tpl-ott-dia-revision": {
+        "id": "tpl-ott-dia-revision",
+        "name": "OTT Security + DIA bundle — revision",
+        "description": "Amends an in-flight order: action modify, orderRelationship to the related order.",
+        "productOrder": {
+            "@type": "ProductOrder",
+            "category": "enterprise",
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "cpq-simulator",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": "{{externalId}}",
+                }
+            ],
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "modify",
+                    "quantity": 1,
+                    "product": _product("DIA upgrade", "ps-dia", 2000),
+                }
+            ],
+            "orderRelationship": [
+                {"id": "{{relatedOrderId}}", "relationshipType": "supplements"}
+            ],
+            "place": [_place("Site A", "site-a")],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": "party-acme",
+                        "name": "Acme Corp",
+                    },
+                }
+            ],
+            "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+            "requestedStartDate": "2026-12-15T00:00:00Z",
+            "requestedCompletionDate": "2027-01-15T00:00:00Z",
+        },
+    },
+}
+
+
+@dataclass(frozen=True)
+class SeedSummary:
+    """What a seed run (re)created."""
+
+    templates_seeded: int
+    scenarios_seeded: int
+    config_created: bool
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def seed_all(store: CpqSimulatorStore, *, restore_config: bool = False) -> SeedSummary:
+    """Get-or-create the seeded state (design §4).
+
+    ``restore_config=True`` (``POST /reset``) overwrites the config with the
+    seeded defaults (counter back to 0); otherwise the config is created only
+    when absent (``POST /seed`` and the deploy-time seed cannot wipe operator
+    configuration).
+    """
+    templates_seeded = 0
+    for template in SEED_TEMPLATES.values():
+        item = {
+            **CpqSimulatorStore.template_key(template["id"]),
+            "id": template["id"],
+            "name": template["name"],
+            "description": template["description"],
+            "productOrder": template["productOrder"],
+            "createdAt": _now_iso(),
+            "created_at": _now_ms(),
+        }
+        if store.put_template_if_absent(item):
+            templates_seeded += 1
+
+    scenarios_seeded = 0
+    for script in SEVEN_SCENARIOS.values():
+        item = {
+            **CpqSimulatorStore.scenario_key(script.name),
+            **script.to_item(),
+            "created_at": _now_ms(),
+        }
+        if store.put_scenario_if_absent(item):
+            scenarios_seeded += 1
+
+    if restore_config:
+        store.restore_config(DEFAULT_CONFIG)
+        config_created = True
+    else:
+        config_created = store.put_config_if_absent(DEFAULT_CONFIG)
+
+    return SeedSummary(
+        templates_seeded=templates_seeded,
+        scenarios_seeded=scenarios_seeded,
+        config_created=config_created,
+    )
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

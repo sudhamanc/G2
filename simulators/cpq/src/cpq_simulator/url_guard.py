@@ -68,12 +68,15 @@ def _check_ip_literal(host: str) -> None:
         )
 
 
-def validate_target_url(url: str, *, resolver: Resolver = socket.getaddrinfo) -> None:
+def validate_target_url(url: str, *, resolver: Resolver | None = None) -> None:
     """Raise :class:`TmfApiError` (400 ``InvalidInput``) unless *url* is safe.
 
     ``resolver`` is the injectable seam for tests (TM-CPQ-01 unit-test hooks:
-    each blocked range, a public host accepted, a resolution failure rejected).
+    each blocked range, a public host accepted, a resolution failure rejected);
+    it binds at call time so the production default stays ``getaddrinfo``.
     """
+    if resolver is None:
+        resolver = socket.getaddrinfo
     if not isinstance(url, str) or not url:
         raise TmfApiError(
             TmfErrorKind.VALIDATION,
