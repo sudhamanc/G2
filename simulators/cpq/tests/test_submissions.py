@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import mint_token
+from cpq_testkit import mint_token
 from cpq_simulator.target_client import TargetCallError, TargetResponse
 
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
@@ -334,7 +334,7 @@ def test_missing_idempotency_key_is_400(pointed: Any) -> None:
     # no token → 401 first (auth runs before the idempotency gateway)
     assert status == 401
     # an authenticated admin without the control key → 400 MissingIdempotencyKey
-    from conftest import ADMIN_TOKEN
+    from cpq_testkit import ADMIN_TOKEN
 
     status, payload, _headers = client.call(
         "POST", "/submissions", {}, token=ADMIN_TOKEN

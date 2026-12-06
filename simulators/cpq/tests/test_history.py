@@ -11,7 +11,7 @@ import time
 from typing import Any
 
 import pytest
-from conftest import ADMIN_TOKEN, PM_TOKEN
+from cpq_testkit import ADMIN_TOKEN, PM_TOKEN
 
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from conftest import ADMIN_TOKEN, EXPIRED_TOKEN, M2M_TOKEN, PM_TOKEN
+from cpq_testkit import ADMIN_TOKEN, EXPIRED_TOKEN, M2M_TOKEN, PM_TOKEN
 
 #: Every contract route (11 operations) and the status a valid admin call gets.
 #: (POST /submissions is exercised in the submission tests — it needs a
