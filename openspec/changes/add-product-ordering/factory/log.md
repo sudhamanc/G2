@@ -7,3 +7,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | 2026-12-06 | requirements | product-analyst | dispatched | PASS - proposal + spec delta (6 MODIFIED, 1 REMOVED, 6 ADDED), validate --strict green, decisions m-0251/0252/0253 |
 | 2026-12-06 | hld | solution-architect | dispatched | PASS - HLD + ADR-0009 (catalog consumption), m-0251/0252/0253 confirmed, decisions m-0258/0259/0260, validate green |
 | 2026-12-06 | lld | technical-designer | dispatched | PASS - detailed design + OpenAPI/AsyncAPI contracts (lint clean), decisions m-0262..m-0265, validate green |
+| 2026-12-06 | threat-model | security-reviewer | dispatched | CHANGES_REQUESTED - TM-PO-01 major (consumer missing Secrets Manager grant, async entry can't accept) + TM-PO-02 minor (async redelivery dup without externalId), both technical-designer |
