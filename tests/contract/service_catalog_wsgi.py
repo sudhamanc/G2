@@ -58,13 +58,13 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Make the service source AND its test-only fakes importable without `uv sync`
-# in the service (same convention as the other harnesses). ``memstore`` does a
-# plain ``from fakedb import ...``, so the tests directory must be on sys.path;
-# no other harness imports a bare ``fakedb`` (product-catalog's is loaded under
-# a unique module name), so this cannot collide.
+# Make the service source importable without `uv sync` in the service (same
+# convention as the other harnesses). The service's test-only ``fakedb`` and
+# ``memstore`` are loaded below under UNIQUE module names: both this service
+# and event-hub ship a ``tests/fakedb.py``, and whichever harness is imported
+# first caches ``sys.modules["fakedb"]`` — a plain ``import fakedb`` would
+# collide in one pytest process.
 sys.path.insert(0, str(ROOT / "services" / "service-catalog" / "src"))
-sys.path.insert(0, str(ROOT / "services" / "service-catalog" / "tests"))
 
 # Environment the handlers read at import — set BEFORE importing service_catalog.
 os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
@@ -87,22 +87,42 @@ os.environ.setdefault(
 # The fail-closed toggle must never be set in a healthy configuration.
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
-# Load the service's in-memory work-function store under a unique module name
-# (a plain ``import memstore`` could collide with another harness later).
+# Load the service's in-memory DSQL fake and work-function store under unique
+# module names (see the comment above — a plain ``import fakedb`` collides
+# with event-hub's, which an earlier harness may already have cached).
+_fakedb_path = ROOT / "services" / "service-catalog" / "tests" / "fakedb.py"
+_fakedb_spec = importlib.util.spec_from_file_location(
+    "service_catalog_contract_fakedb", _fakedb_path
+)
+assert _fakedb_spec is not None and _fakedb_spec.loader is not None
+_fakedb = importlib.util.module_from_spec(_fakedb_spec)
+sys.modules["service_catalog_contract_fakedb"] = _fakedb
+_fakedb_spec.loader.exec_module(_fakedb)
+
 _memstore_path = ROOT / "services" / "service-catalog" / "tests" / "memstore.py"
 _memstore_spec = importlib.util.spec_from_file_location(
     "service_catalog_contract_memstore", _memstore_path
 )
 assert _memstore_spec is not None and _memstore_spec.loader is not None
 _memstore = importlib.util.module_from_spec(_memstore_spec)
-_memstore_spec.loader.exec_module(_memstore)
+# ``memstore`` does ``from fakedb import Provider, ScriptedDB`` at module
+# level; resolve that to THIS service's fakedb for the duration of the exec
+# (another harness may have cached a different ``fakedb`` in sys.modules).
+_previous_fakedb = sys.modules.get("fakedb")
+sys.modules["fakedb"] = _fakedb
+try:
+    _memstore_spec.loader.exec_module(_memstore)
+finally:
+    if _previous_fakedb is None:
+        sys.modules.pop("fakedb", None)
+    else:
+        sys.modules["fakedb"] = _previous_fakedb
 
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from galaxy_fulfillment_dsl.canonical import canonical_document
 from service_catalog import deps, router
-from service_catalog.events import OutboxSink
 from service_catalog.known_systems import ConfigKnownSystems
 from service_catalog.product_catalog_client import ProductSpecView
 
@@ -468,20 +488,16 @@ def _install_fakes() -> None:
     # patching the service's own test suite does), and give the Repository a
     # stub DB for ``galaxy_common.db.transaction``.
     _memstore.install(patcher, _store)
-    from fakedb import Provider, ScriptedDB
-
-    stub_db = ScriptedDB()
-    deps.set_provider(Provider(stub_db))
+    stub_db = _fakedb.ScriptedDB()
+    deps.set_provider(_fakedb.Provider(stub_db))
     deps.set_vp_client(_policy)
     deps.set_publisher(_publisher)
     deps.set_catalog(_catalog)
     deps.set_known_systems(ConfigKnownSystems(frozenset({"cosmos", "oso", "nrm", "cpq"})))
-    # The REAL outbox sink over the fake publisher: the event leg (envelope
-    # invariants, one row per transition) is asserted from the collected
-    # envelopes; the outbox INSERTs land in the stub DB's recorded statements.
-    deps.set_sink(
-        OutboxSink(publisher=lambda: _publisher, provider=Provider(stub_db))
-    )
+    # No sink injection: ``deps._sink_for`` then builds the REAL OutboxSink per
+    # request and registers it as the unit-of-work listener, so the event leg
+    # (one envelope per transition, published after commit) is exercised end to
+    # end through the fake publisher below.
     deps.set_secrets(_FakeSecrets())
 
 
@@ -542,13 +558,11 @@ def published_envelopes() -> list[dict[str, Any]]:
 
 def executed_sql() -> list[str]:
     """Every SQL statement the repository issued against the stub DB."""
-    from fakedb import ScriptedDB
-
     # The stub DB is reachable through the provider seam.
     provider = deps.get_provider()
-    assert isinstance(provider, Any)
+    assert provider is not None
     db = provider.db  # type: ignore[attr-defined]
-    assert isinstance(db, ScriptedDB)
+    assert isinstance(db, _fakedb.ScriptedDB)
     return db.sql()
 
 

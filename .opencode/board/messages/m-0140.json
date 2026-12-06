@@ -1,0 +1,17 @@
+{
+  "id": "m-0140",
+  "ts": "2026-12-06T17:17:08.488Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: service-catalog evaluate/dry-run returns 500 (not 400) on a non-string site id",
+  "body": "contracts/openapi/service-catalog.yaml Site.id is type:string pattern ^[A-Za-z0-9._-]{1,64}$, and design.md:777 requires sample validation '400 InvalidSample: sites unique ids (^[A-Za-z0-9._-]{1,64}$)'. But service_catalog.common.parse_sites appends site['id'] without validating it is a string, and galaxy_fulfillment_dsl.evaluate.validate_evaluation_input then does set(site_list) which raises TypeError: unhashable type for a list id. Repro: POST /tmf-api/serviceCatalogManagement/v5/decompositionEvaluation with {\"productSpecificationVersionId\": \"<uuid>\", \"sites\": [{\"id\": []}]} -> 500 InternalServerError (should be 400 InvalidInput/InvalidSample naming the site). Same path in POST /fulfillmentPattern/{id}/dryRun via _parse_sample. Found by the task 7.1 Schemathesis suite (ST101). Fix: validate each site id is a string matching the pattern in parse_sites (or validate_evaluation_input) and raise the 400. Minor (contained 500, generic body, no leak) but it blocks the 7.1 contract suite.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/common.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 from fakedb import Provider, ScriptedDB
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-
 from service_catalog import repository as repo
 from service_catalog.common import Doc, TransitionSink
 
@@ -455,11 +454,20 @@ class MemStore:
                 reason="UnknownReference",
                 message="pattern not found",
             )
-        if pattern["spec_id"] != spec_id or pattern["lifecycle_status"] != "published":
+        if pattern["spec_id"] != spec_id:
             raise TmfApiError(
                 TmfErrorKind.VALIDATION,
                 reason="InvalidPatternReference",
-                message="not attachable",
+                message=(
+                    f"Pattern {pattern_id} belongs to service specification "
+                    f"{pattern['spec_id']}, not {spec_id}"
+                ),
+            )
+        if pattern["lifecycle_status"] != "published":
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidPatternReference",
+                message=f"Pattern {pattern_id} is {pattern['lifecycle_status']}, not published",
             )
         if spec["lifecycle_status"] != "active":
             raise _conflict("Specification is not active")

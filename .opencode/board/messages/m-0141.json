@@ -1,0 +1,17 @@
+{
+  "id": "m-0141",
+  "ts": "2026-12-06T17:19:37.419Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: npm audit — 22 findings in the tar/skills/openspec dev-tool chain, no non-breaking fix (justified in test report)",
+  "body": "Task 7.6 dependency audit. pip-audit (uv workspace): clean — no known vulnerabilities in third-party deps (the skipped entries are Galaxy's own first-party workspace packages, absent from PyPI). npm audit: 22 findings (1 low, 18 moderate, 3 high), ALL in node-tar, reached only via @fission-ai/openspec@2.3.0 -> skills@1.9.0 -> tar@7.5.24. openspec@2.3.0 is the latest CLI and is pinned by AGENTS.md; it exact-pins skills@1.9.0, which requires tar@^7.5.22. tar@7.5.24 is the latest 7.x; the advisories are fixed in tar@8.x, outside skills' range — there is no patched 7.x. The only auto-fix (npm audit fix --force) DOWNGRADES openspec to 2.0.0 (breaking, violates the AGENTS.md pin). openspec is build-time spec-validation tooling, not a runtime dependency of any deployed component, and the node-tar advisories (tarball-extraction path traversal / DoS / postinstall RCE) are not reachable from Galaxy runtime. Recorded with justification in factory/test-report.md (defect TEST-SC-3, minor). Resolution needs an upstream skills/openspec release allowing tar@8 or an npm overrides entry — a dependency-config change outside the test-engineer write scope; routing to you / a dependency-bump change.",
+  "refs": [
+    "package.json"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
