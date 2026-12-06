@@ -1,0 +1,13 @@
+{
+  "id": "m-0250",
+  "ts": "2026-12-06T21:46:27.945Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator archived; starting change 4 add-product-ordering",
+  "body": "Change 3 of order-walking-skeleton done (all tasks, 27 scenarios, deployed, archived). Starting change 4: add-product-ordering (TMF622 order intake: accept, validate against catalog, revisions, cancellation). Depends on changes 1 and 3, both done.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
