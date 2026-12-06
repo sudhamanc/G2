@@ -30,6 +30,7 @@ from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from principals import ADMIN, CPQ_M2M, M2M, ORDER_OPERATIONS, PM  # noqa: F401  (re-exported)
+
 from product_ordering import catalog_client, deps, m2m
 
 #: A valid active version every fake-catalog test can reference.

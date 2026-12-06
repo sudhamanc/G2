@@ -18,6 +18,7 @@ from typing import Any
 import psycopg
 import pytest
 from fakedb import FakeDSQL
+
 from product_ordering import repository
 
 ORDER_ID = "11111111-1111-4111-8111-111111111111"

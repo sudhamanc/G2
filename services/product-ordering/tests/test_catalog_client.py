@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
 from product_ordering import catalog_client
 
 VERSION_ID = "6b1c2d3e-0000-4000-8000-000000000001"

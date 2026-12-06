@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
+
 from product_ordering import (
     accept,
     cancellation,

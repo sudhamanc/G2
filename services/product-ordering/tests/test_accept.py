@@ -20,6 +20,7 @@ from conftest import ACTIVE_VERSION_ID, active_version
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from principals import CPQ_M2M, PM
+
 from product_ordering import router
 
 BASE = "/tmf-api/productOrderingManagement/v5"

@@ -12,6 +12,7 @@ import logging
 from typing import Any, Self
 
 import pytest
+
 from product_ordering import deps, m2m
 
 SECRET = "super-secret-client-secret-value"

@@ -14,6 +14,7 @@ from typing import Any
 from fakedb import FakeDSQL
 from galaxy_common.events import HubPublishError, build_envelope
 from galaxy_common.testing import make_api_event
+
 from product_ordering import deps, events, router
 
 ORDER_ID = "a1b2c3d4-0000-4000-8000-000000000001"

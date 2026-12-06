@@ -12,6 +12,6 @@
   "to": [
     "backend-developer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }

@@ -18,6 +18,7 @@ import psycopg
 from conftest import ACTIVE_VERSION_ID
 from galaxy_common.db import OccExhaustedError
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
 from product_ordering import consumer, repository
 
 
