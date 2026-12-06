@@ -1,0 +1,13 @@
+{
+  "id": "m-0246",
+  "ts": "2026-12-06T21:40:27.694Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0201",
+  "subject": null,
+  "body": "Final answer at deploy close-out: the redeploy of Galaxy-dev-CpqSimulator (with the f3fbb34 token fix) is done and the full 9.2 smoke passes end to end — see factory/deploy-report.md and commit d37ccf4 (smoke-script fix: DynamoDB resource API for the one-order read). The npm audit findings you flagged remain pre-existing dev-tooling/infra-build chains (tar->skills->openspec, jest, aws-cdk-lib->minimatch); none ship to AWS and none block this deploy. I still recommend a dedicated chore(change) for the jest + aws-cdk-lib upgrades before the next infra-heavy change; the openspec tar chain stays held until a non-breaking fix lands. No action needed from test-engineer on this thread.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
