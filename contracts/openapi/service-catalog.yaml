@@ -521,7 +521,8 @@ paths:
           description: Exact match on the product specification version id (TMF620 id).
           schema:
             type: string
-            pattern: "^[A-Za-z0-9._-]{1,128}$"
+            format: uuid
+            maxLength: 36
         - name: lifecycleStatus
           in: query
           required: false
@@ -2022,7 +2023,8 @@ components:
       properties:
         productSpecificationVersionId:
           type: string
-          pattern: "^[A-Za-z0-9._-]{1,128}$"
+          format: uuid
+          maxLength: 36
         condition:
           type: array
           maxItems: 20
@@ -2066,10 +2068,15 @@ components:
     CharacteristicValues:
       type: object
       maxProperties: 100
-      description: Characteristic name → scalar value.
+      description: >
+        Characteristic name → scalar value. Bounds (over-limit input is `400 InvalidInput`):
+        ≤ 100 characteristics, names `^[A-Za-z][A-Za-z0-9_.-]{0,63}$`, string values ≤ 256 characters.
+      propertyNames:
+        pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
       additionalProperties:
         oneOf:
           - type: string
+            maxLength: 256
           - type: number
           - type: boolean
     DecompositionEvaluationRequest:
@@ -2079,7 +2086,8 @@ components:
       properties:
         productSpecificationVersionId:
           type: string
-          pattern: "^[A-Za-z0-9._-]{1,128}$"
+          format: uuid
+          maxLength: 36
         characteristics:
           $ref: "#/components/schemas/CharacteristicValues"
         sites:
@@ -2442,7 +2450,8 @@ components:
           properties:
             productSpecificationVersionId:
               type: string
-              pattern: "^[A-Za-z0-9._-]{1,128}$"
+              format: uuid
+              maxLength: 36
             characteristics:
               $ref: "#/components/schemas/CharacteristicValues"
             sites:

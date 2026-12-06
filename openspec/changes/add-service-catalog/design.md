@@ -557,7 +557,7 @@ CREATE TABLE service_catalog_pattern (
   updated_at         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_sc_pattern_spec_version UNIQUE (spec_id, version_number)
 );
--- 0004   one row per (pattern, hash) that dry-ran successfully; upsert bounds growth
+-- 0004   one row per (pattern, hash) that dry-ran successfully; upsert + prune bound growth (TM-SC-4)
 CREATE TABLE service_catalog_dry_run (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   pattern_id     uuid NOT NULL,
@@ -569,7 +569,7 @@ CREATE TABLE service_catalog_dry_run (
 -- 0005
 CREATE TABLE service_catalog_rule (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  product_spec_id    text NOT NULL,               -- TMF620 version id (opaque; validated against product-catalog)
+  product_spec_id    text NOT NULL,               -- TMF620 version id: canonical lower-case UUID string (validated, then checked against product-catalog)
   version_number     integer NOT NULL CHECK (version_number >= 1),
   lifecycle_status   text NOT NULL DEFAULT 'draft'
                        CHECK (lifecycle_status IN ('draft','active','retired')),
@@ -614,6 +614,11 @@ Async indexes (each its own file, `CREATE INDEX ASYNC`): `idx_sc_spec_lifecycle 
 `idx_sc_rule_lifecycle (lifecycle_status)`, `idx_sc_rule_created (created_at, id)`, `idx_sc_target_rule (rule_id)`,
 `idx_sc_target_spec (spec_id)`, `idx_sc_outbox_published_at (published_at)` (py-common shape). **Collection order is
 always `created_at, id`** (rc-7); `X-Total-Count` is `count(*)` of the same filter.
+
+**Dry-run record retention (TM-SC-4).** In the same transaction that upserts a `dry_run` row, delete all but the **3 most recent**
+rows of that `pattern_id` (`DELETE … WHERE pattern_id=$1 AND id NOT IN (SELECT id … ORDER BY created_at DESC, id DESC LIMIT 3)`),
+and delete every `dry_run` row of a pattern when it is deleted. Publication needs only the row for the current hash, so older
+hashes are never required. Test: 10 edit+dry-run cycles leave ≤ 3 rows and publish still works.
 
 **Outbox.** One row per event written in the state-change transaction through py-common's `OutboxWriter(table=
 "service_catalog_outbox")`; `aggregate_id` = resource version id; `event_type` = the three CloudEvents `type`s;
@@ -747,9 +752,15 @@ step itself may not be `ponr`. **Effective graph** (also used by the expander): 
 `fanOut` F: every *root* member (no in-group `dependsOn`) depends on each of F's `dependsOn`, and F depends on every
 *leaf* member (no other non-compensation member depends on it; compensation members never count as leaves).
 
-*Secret-shaped values:* any string in `parameters`, `name`, `operation`, `taskType` is rejected if a key name matches
-`(?i)(secret|password|passwd|token|api[-_]?key|authorization|credential)` or the value matches
-`^(AKIA|ASIA)[A-Z0-9]{16}$`, `-----BEGIN `, `^Bearer\s`, or a JWT (`^eyJ[\w-]+\.[\w-]+\.[\w-]+$`).
+*Secret-shaped values (TM-SC-1; best-effort, not a security boundary — the real control is that auth lives in the
+integration-hub registry and patterns only name systems):* the validator scans **every string in the document**
+(all keys and values: `name`, `description`, `system`, `operation`, `mappingId`, `eventType`, `assigneeRole`,
+`approverRole`, `taskType`, `nonRetryableErrors`, `parameters` keys and values, …). A **key name** matching
+`(?i)(secret|password|passwd|pwd|token|api[-_]?key|private[-_]?key|authorization|bearer|credential)` is rejected, as is
+a **value** that matches `^(AKIA|ASIA)[A-Z0-9]{16}$`, `-----BEGIN `, `^Bearer\s`, a JWT (`^eyJ[\w-]+\.[\w-]+\.[\w-]+$`),
+or a **high-entropy token**: a whitespace-free string of ≥ 32 characters over `[A-Za-z0-9+/_=-]` with Shannon entropy
+≥ 4.0 bits/char (UUIDs, ISO durations, known system ids and `name`/`description` prose containing spaces are exempt by
+shape). Error `SecretShapedValue` names the step and field, never echoes the value.
 
 **Canonicalization and hash (answers #1).** `content_sha256 = hex(SHA-256(canonical_json))` over the validated model of
 `{dslVersion, steps}` **only** (not `name`/`description`; they never affect publishability). Canonical form:
@@ -777,6 +788,12 @@ Sample validation (`400 InvalidSample`): sites unique ids (`^[A-Za-z0-9._-]{1,64
    its `dependsOn` rewritten like any step (it never gates anything).
 4. Every item carries `ponr`, `timeout`, `jeopardyAfter`, `retryPolicy` and the kind attributes; order = topological,
    ties by step id then site order. Example (the demo pattern, 3 sites) is in **Integration**.
+
+**Evaluate / dry-run input bounds (TM-SC-2).** `POST /decompositionEvaluation` and the dry-run sample are bounded in the contract
+and enforced before any work (over-limit → `400 InvalidInput`, or `InvalidSample` for dry run): ≤ 100 characteristics with names
+`^[A-Za-z][A-Za-z0-9._-]{0,63}$` (`propertyNames`), string values ≤ 256 chars, ≤ 100 sites with ids `^[A-Za-z0-9._-]{1,64}$`
+(unique), body ≤ 64 KB (route-level check on the raw body, in addition to the API Gateway limit). Evaluation cost is
+O(predicates + results) with results ≤ targets(20) × sites(100) = 2,000.
 
 Hash/ETag: the pattern GET returns `ETag: W/"<sha256-prefix16>-<lifecycleStatus>"`; published versions are immutable,
 so clients/orchestration may cache them indefinitely per id (and the shared library caches parsed documents per
@@ -867,8 +884,13 @@ absorbed (logged with correlation id) and the sweeper republishes. Publish never
 
 **`ProductCatalogClient` (answers #8).** `get_product_spec(id, bearer, correlation_id) → ProductSpecView{id,
 lifecycle_status, characteristics{name→valueType}, service_links[{spec_id, role}]}`. Base URL `GALAXY_PRODUCT_CATALOG_URL`
-(HTTPS, from the ProductCatalog stack output, fixed — never derived from request data); the `id` is checked against
-`^[A-Za-z0-9._-]{1,128}$` before it is placed in the path. Headers: `Authorization` = caller's bearer verbatim,
+(HTTPS, from the ProductCatalog stack output, fixed — never derived from request data); the `id` must be a
+**canonical UUID** (TM-SC-3: product-catalog ids are UUIDs; this excludes `.`/`..`/`%`/`/` path tricks) and is
+percent-encoded via `urllib.parse.quote(id, safe="")` before it is placed in the path. A non-UUID product spec version id is
+rejected **without** an upstream call as `400 UnknownReference` naming the id (satisfies the spec scenario for an unknown
+product specification version such as `ps-does-not-exist`). The same UUID rule applies to `productSpecificationVersionId` in
+rule create/list filter, evaluate and dry-run samples (contract: `format: uuid`, `maxLength: 36`); `rule.product_spec_id`
+therefore always holds a lower-cased canonical UUID string. Headers: `Authorization` = caller's bearer verbatim,
 `X-Correlation-Id`, `traceparent` when present, `Accept: application/json`. stdlib `http.client`, 1 s connect / 3 s total,
 **no retry, no redirects** (a 3xx is an upstream error), response ≤ 1 MiB. Mapping: `200` → parse; `404` → `400
 UnknownReference` naming the id; `5xx`, timeout, transport/DNS error, 3xx, malformed body, and `401`/`403` (e.g. an M2M
@@ -958,9 +980,15 @@ preview for the dry-run panel, and the three events for AppSync-driven live refr
   clientName:'galaxy-dev-service-catalog-m2m', secretName:'galaxy/dev/service-catalog/m2m-client-secret'}`). The user token
   forwarded to product-catalog is held in memory for the request, excluded from logs by the redaction filter, and
   forwarded only to `GALAXY_PRODUCT_CATALOG_URL`.
+- **Token never logged (TM-SC-3 test):** unit tests assert that the `Authorization` header value (and the M2M secret) appears in
+  no log record, exception message/`__cause__` string, TMF error body or outbox payload — including client failure paths (timeout, 5xx,
+  3xx, malformed body) — using a sentinel token and `caplog`.
+- **Infra hygiene (TM-SC-5, devops at build):** register `GalaxyIdentity::Action::"manageServiceCatalog"` in `buildCedarSchema()`
+  (identity-stack) alongside `manageProductSpecification`; policy-store validation is OFF so it is not functional, but the reference
+  schema must match. Listed with the `ComponentIdentities`/`EventHub` additive infra changes.
 - **Callback authentication:** not applicable (no callback endpoints).
 - **Input hardening:** `extra="forbid"` models, size limits (256 KB body for patterns; API Gateway payload limit), parameterized SQL,
-  id parameters parsed as UUID (non-UUID → 404), `product_spec_id` regex-constrained, no regex with catastrophic backtracking
+  id parameters parsed as UUID (non-UUID → 404), `product_spec_id` UUID-only, no regex with catastrophic backtracking
   (anchored, bounded), pattern content treated as data (never `eval`ed, never rendered unescaped).
 
 ### Configuration
