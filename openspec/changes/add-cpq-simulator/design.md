@@ -944,7 +944,12 @@ The seeded RNG (§3.2) decides each attempt's outcome **before** the real call:
 Config shape (§1 `ChannelConfig`): `{"mode": "sync"}` or
 `{"mode": "async", "kind": "sqs" | "eventbridge", "target": "<queue URL | bus ARN>"}`.
 Validation: `async` requires `kind` + `target`; `sync` forbids them;
-`kind = sqs` → a valid SQS queue URL; `kind = eventbridge` → a valid bus ARN.
+`kind = sqs` → a valid SQS queue URL matching
+`^https://sqs\.[a-z0-9-]+\.amazonaws\.com/\d{12}/[A-Za-z0-9._-]+$`;
+`kind = eventbridge` → a valid bus ARN matching
+`^arn:aws:events:[a-z0-9-]+:\d{12}:event-bus/[A-Za-z0-9._-]+$`. A
+non-matching target is rejected with a TMF `400` at config time (fail-fast;
+the IAM queue-scoped grant is the backstop).
 
 The async message carries the **same** `ProductOrder` body, `externalId` and
 `Idempotency-Key` (HLD D5):
