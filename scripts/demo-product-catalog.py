@@ -594,7 +594,9 @@ def check_event_leg(cfg: dict[str, str], admin_token: str, run_id: str) -> None:
     matching: list[dict[str, Any]] = []
     seen_other = 0
     while time.monotonic() < deadline and not matching:
-        resp = sqs.receive_message(QueueUrl=queue_url, max_number_of_messages=10, wait_time_seconds=5)
+        resp = sqs.receive_message(
+            QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=5
+        )
         for msg in resp.get("Messages", []):
             try:
                 envelope = json.loads(msg["Body"])
