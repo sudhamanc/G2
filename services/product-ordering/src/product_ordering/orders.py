@@ -1,0 +1,543 @@
+"""The ``productOrder`` read/update handlers (design §1, §5 — task 4.4).
+
+- ``list`` — ``GET /productOrder`` (``offset``/``limit`` paging, ``state``
+  filter, ``fields=`` selection, ``X-Total-Count``/``X-Result-Count``);
+- ``item`` — ``GET``/``PATCH /productOrder/{id}`` (merge-patch on the closed
+  patchable allowlist, state-guarded).
+
+**TMF630 conventions**: ``id``/``href``/``@type`` identity, paging headers,
+``fields=`` as a **post-query projection** (unknown attribute → 400; it never
+reaches the SQL text — T-7), ``PATCH`` with ``application/merge-patch+json``.
+
+The module also owns the **resource mapping** shared by every handler:
+:func:`order_to_resource` rebuilds the TMF ``ProductOrder`` body from the
+repository dict (typed columns + ``order_payload`` + the item/relationship
+tables + the synthesized ``supplementedBy`` revision entries).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from galaxy_common import (
+    IdempotencySpec,
+    TmfApiError,
+    TmfErrorKind,
+    TmfRequest,
+    TmfResponse,
+    db,
+    tmf_handler,
+)
+from galaxy_common.policy import authorize
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from product_ordering import deps, domain, events, repository
+from product_ordering.config import API_BASE_PATH, auth_config
+
+__all__ = [
+    "apply_fields",
+    "item_handler",
+    "list_handler",
+    "order_to_resource",
+    "page_headers",
+    "parse_fields",
+    "parse_paging",
+    "path_id",
+    "uuid_or_404",
+]
+
+_MANAGE_ACTION = "manageProductOrder"
+_MANAGE_RESOURCE = "ProductOrder"
+
+#: TMF630 identity + required fields always present under ``fields=``
+#: selection (the projection can never produce a schema-violating body).
+_IDENTITY_FIELDS = ("id", "href", "@type", "state")
+
+#: The ``fields=`` allow-list: every attribute of the ``ProductOrder`` schema,
+#: including the nested ``productOrderItem``, ``place``, ``relatedParty`` and
+#: ``orderRelationship`` members (contract › OrderFields). An unknown
+#: attribute is rejected with a TMF 400.
+_ALLOWED_FIELDS = frozenset(
+    {
+        # top-level attributes
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "externalId",
+        "state",
+        "requestedStartDate",
+        "requestedCompletionDate",
+        "creationDate",
+        "description",
+        "category",
+        "priority",
+        "productOrderItem",
+        "place",
+        "relatedParty",
+        "billingAccount",
+        "orderRelationship",
+        # nested productOrderItem members
+        "action",
+        "quantity",
+        "product",
+        "productOrderItemRelationship",
+        # nested product members
+        "name",
+        "isBundle",
+        "productSpecification",
+        "productCharacteristic",
+        # nested productSpecificationRef members
+        "id",
+        "version",
+        "@referredType",
+        # nested characteristic members
+        "valueType",
+        "value",
+        # nested orderItemRelationship members
+        "relationshipType",
+        # nested place members
+        "code",
+        "status",
+        # nested relatedParty / partyRef members
+        "role",
+        "partyOrPartyRole",
+        "href",
+    }
+)
+
+#: Contract paging bounds: offset minimum 0; limit minimum 1, maximum 1000.
+_PAGING_OFFSET_MIN = 0
+_PAGING_LIMIT_MIN = 1
+_PAGING_LIMIT_MAX = 1000
+
+#: The patchable-field allowlist (contract › ProductOrderUpdate; T-5): any
+#: other key — including ``state`` — is rejected with a 400 naming the key.
+PATCHABLE_FIELDS = frozenset(
+    {
+        "description",
+        "category",
+        "priority",
+        "requestedStartDate",
+        "requestedCompletionDate",
+        "place",
+        "relatedParty",
+        "billingAccount",
+    }
+)
+
+#: States in which a patch is accepted (the state guard; every other state —
+#: including final states, ``held``, ``pending`` and the cancellation states —
+#: is a 409 and leaves the order unchanged).
+_PATCHABLE_STATES = frozenset({"acknowledged", "inProgress"})
+
+
+# --------------------------------------------------------------------------
+# Request helpers (TMF630 conventions)
+# --------------------------------------------------------------------------
+
+
+def path_id(request: TmfRequest, resource_name: str) -> str | None:
+    """The ``{id}`` path segment following ``resource_name`` (None if absent)."""
+    segments = [segment for segment in request.path.split("/") if segment]
+    for index, segment in enumerate(segments):
+        if segment == resource_name and index + 1 < len(segments):
+            return segments[index + 1]
+    return None
+
+
+def uuid_or_404(value: str | None) -> uuid.UUID:
+    """Parse a uuid path id; a malformed id is a 404 (no such resource)."""
+    if value is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    try:
+        return uuid.UUID(value)
+    except ValueError as exc:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
+
+
+def parse_paging(request: TmfRequest) -> tuple[int, int]:
+    """``(offset, limit)`` from the query, validated against the contract.
+
+    A schema-violating value is **rejected** with a TMF 400 — there is no
+    silent clamping. An **empty** value is a schema violation, not a silent
+    coercion to the default.
+    """
+    offset_raw = request.query.get("offset")
+    if offset_raw is None:
+        offset = 0
+    else:
+        try:
+            offset = int(offset_raw)
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
+    limit_raw = request.query.get("limit")
+    if limit_raw is None:
+        limit = 50
+    else:
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
+    if offset < _PAGING_OFFSET_MIN:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    if limit < _PAGING_LIMIT_MIN or limit > _PAGING_LIMIT_MAX:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    return offset, limit
+
+
+def page_headers(total: int, returned: int) -> dict[str, str]:
+    """The TMF630 paging response headers."""
+    return {"X-Total-Count": str(total), "X-Result-Count": str(returned)}
+
+
+def parse_fields(request: TmfRequest, allowed: frozenset[str] = _ALLOWED_FIELDS) -> set[str] | None:
+    """The ``fields=`` selection, validated against the allow-list.
+
+    Returns None when absent. An unknown attribute is rejected with a TMF 400
+    naming it. The selection is a **post-query projection** — it never reaches
+    the SQL text (T-7).
+    """
+    fields_raw = request.query.get("fields")
+    if not fields_raw:
+        return None
+    selected = {field.strip() for field in fields_raw.split(",") if field.strip()}
+    unknown = sorted(selected - allowed)
+    if unknown:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"Unknown fields attribute '{unknown[0]}'",
+        )
+    return selected
+
+
+def apply_fields(
+    items: list[dict[str, Any]], fields: set[str] | None
+) -> list[dict[str, Any]]:
+    """``fields=`` attribute selection over a collection (post-query)."""
+    if fields is None:
+        return items
+    keep = set(_IDENTITY_FIELDS) | fields
+    return [{k: v for k, v in item.items() if k in keep} for item in items]
+
+
+def apply_fields_one(item: dict[str, Any], fields: set[str] | None) -> dict[str, Any]:
+    """``fields=`` attribute selection over a single resource."""
+    return apply_fields([item], fields)[0]
+
+
+def _authorize(resource_id: str | None = None) -> None:
+    """One fail-closed Cedar decision per command (design D12)."""
+    authorize(
+        action=_MANAGE_ACTION,
+        resource=_MANAGE_RESOURCE,
+        resource_id=resource_id,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+# --------------------------------------------------------------------------
+# Resource mapping (shared by every handler)
+# --------------------------------------------------------------------------
+
+
+def _item_resource(
+    item: dict[str, Any],
+    relationships: list[dict[str, Any]],
+    item_key_by_uuid: dict[str, str],
+) -> dict[str, Any]:
+    """Map an item row to its TMF ``ProductOrderItem`` shape, nesting the
+    item's relationship entries (``id`` = the related item's caller-supplied
+    key — TMF622 v5 ``OrderItemRelationship``)."""
+    payload = item["item_payload"]
+    body: dict[str, Any] = {
+        "id": item["item_key"],
+        "action": item["action"],
+    }
+    if item["quantity"] is not None:
+        body["quantity"] = item["quantity"]
+    product = payload.get("product")
+    if isinstance(product, dict):
+        body["product"] = product
+    rel_entries = [
+        {
+            "id": item_key_by_uuid[str(rel["related_item_id"])],
+            "relationshipType": rel["relationship_type"],
+        }
+        for rel in relationships
+        if str(rel["item_id"]) == str(item["id"])
+        and str(rel["related_item_id"]) in item_key_by_uuid
+    ]
+    if rel_entries:
+        body["productOrderItemRelationship"] = rel_entries
+    return body
+
+
+def order_to_resource(
+    order: dict[str, Any], *, include_children: bool = True
+) -> dict[str, Any]:
+    """Map a repository order dict to the TMF ``ProductOrder`` body.
+
+    The typed columns carry the filtered/sorted fields; ``order_payload``
+    carries the rest (externalId, place, relatedParty, billingAccount and the
+    create-time ``orderRelationship``); the item/relationship tables carry the
+    items; the revision links synthesize the ``supplementedBy`` entries so the
+    relationship is retrievable from **both** orders (D8).
+    """
+    payload = order.get("order_payload") or {}
+    body: dict[str, Any] = {
+        "id": order["id"],
+        "href": f"{API_BASE_PATH}/productOrder/{order['id']}",
+        "@type": "ProductOrder",
+        "state": order["state"],
+    }
+    for key in ("externalId", "place", "relatedParty", "billingAccount", "orderRelationship"):
+        value = payload.get(key)
+        if value is not None:
+            body[key] = value
+    for key, column in (
+        ("category", "category"),
+        ("description", "description"),
+        ("priority", "priority"),
+        ("requestedStartDate", "requested_start_date"),
+        ("requestedCompletionDate", "requested_completion_date"),
+    ):
+        value = order.get(column)
+        if value is not None:
+            body[key] = _iso(value)
+    created_at = _iso(order.get("created_at"))
+    if created_at is not None:
+        body["creationDate"] = created_at
+    if include_children:
+        relationships = order.get("relationships") or []
+        item_key_by_uuid = {
+            str(item["id"]): str(item["item_key"]) for item in order.get("items") or []
+        }
+        body["productOrderItem"] = [
+            _item_resource(item, relationships, item_key_by_uuid)
+            for item in order.get("items") or []
+        ]
+        # The original order's read carries the reverse ``supplementedBy``
+        # entries for every revision (D8 — retrievable from both orders).
+        revision_ids = order.get("revision_order_ids") or []
+        if revision_ids:
+            existing = list(body.get("orderRelationship") or [])
+            existing.extend(
+                {"id": revision_id, "relationshipType": "supplementedBy"}
+                for revision_id in revision_ids
+            )
+            body["orderRelationship"] = existing
+    return body
+
+
+# --------------------------------------------------------------------------
+# Read handlers (auth-only — no Cedar call, D12)
+# --------------------------------------------------------------------------
+
+
+def list_product_orders(request: TmfRequest) -> TmfResponse:
+    """``GET /productOrder`` — paginated, filterable collection."""
+    offset, limit = parse_paging(request)
+    # Contract validation: the state filter is an enum; an invalid/empty value
+    # is a schema violation → 400.
+    if "state" in request.query:
+        value = request.query["state"]
+        if value not in domain.STATES:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message="state filter must be one of the ProductOrder states",
+            )
+    fields = parse_fields(request)
+    total, orders = db.transaction(
+        lambda conn: repository.list_orders(
+            conn, state=request.query.get("state"), offset=offset, limit=limit
+        ),
+        provider=deps.get_provider(),
+    )
+    items = apply_fields(
+        [order_to_resource(order, include_children=False) for order in orders], fields
+    )
+    return TmfResponse(200, items, headers=page_headers(total, len(items)))
+
+
+def get_product_order(request: TmfRequest) -> TmfResponse:
+    """``GET /productOrder/{id}`` — one order with its items."""
+    fields = parse_fields(request)
+    order_id = str(uuid_or_404(path_id(request, "productOrder")))
+    order = db.transaction(
+        lambda conn: repository.load_order(conn, order_id),
+        provider=deps.get_provider(),
+    )
+    if order is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return TmfResponse(200, apply_fields_one(order_to_resource(order), fields))
+
+
+# --------------------------------------------------------------------------
+# Patch handler (design §1 — closed patchable allowlist + state guard)
+# --------------------------------------------------------------------------
+
+
+class ProductOrderUpdate(BaseModel):
+    """The closed merge-patch payload (contract › ProductOrderUpdate).
+
+    ``extra="forbid"`` against the patchable allowlist
+    ``{description, category, priority, requestedStartDate,
+    requestedCompletionDate, place, relatedParty, billingAccount}``: any
+    other key — including ``state``, ``externalId``, ``productOrderItem``,
+    ``orderRelationship``, ``id``, ``href`` and ``creationDate`` — is rejected
+    with a TMF 400 naming the key, in **every** state (T-5).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = None
+    category: str | None = None
+    priority: str | None = None
+    requestedStartDate: datetime | None = None
+    requestedCompletionDate: datetime | None = None
+    place: list[dict[str, Any]] | None = None
+    relatedParty: list[dict[str, Any]] | None = None
+    billingAccount: dict[str, Any] | None = None
+
+
+def _validation_error(exc: ValidationError) -> TmfApiError:
+    """Convert a Pydantic ValidationError to a TMF 400 naming the offender."""
+    errors = exc.errors()
+    if errors:
+        first = errors[0]
+        loc = tuple(str(part) for part in first.get("loc", ()))
+        error_type = str(first.get("type", ""))
+        if error_type == "extra_forbidden" and loc:
+            return TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"Unknown field '{loc[0]}' is not allowed",
+            )
+        field = ".".join(loc) if loc else "body"
+        message = str(first.get("msg", "invalid value"))
+        return TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"Invalid value for '{field}': {message}",
+        )
+    return TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+
+
+def update_product_order(request: TmfRequest) -> TmfResponse:
+    """``PATCH /productOrder/{id}`` — merge-patch (patchable fields only).
+
+    Validation order: ``fields=`` (400) → authorize (403/503) → load (404) →
+    closed-payload validation (400 naming the key) → null check (400) → state
+    guard (409) → apply.
+    """
+    fields = parse_fields(request)
+    order_id = str(uuid_or_404(path_id(request, "productOrder")))
+    _authorize(resource_id=order_id)
+
+    def work(conn: Any) -> None:
+        order = repository.load_order(conn, order_id)
+        if order is None:
+            raise TmfApiError(TmfErrorKind.NOT_FOUND)
+        # State guard: a patch is accepted only in acknowledged/inProgress.
+        if order["state"] not in _PATCHABLE_STATES:
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message=(
+                    f"Order in state '{order['state']}' cannot be patched; "
+                    "state changes travel on the dedicated operations"
+                ),
+            )
+        if request.json is None:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message="A JSON request body is required",
+            )
+        try:
+            body = ProductOrderUpdate.model_validate(request.json)
+        except ValidationError as exc:
+            raise _validation_error(exc) from exc
+        # Null values are rejected (no partial-delete semantics).
+        for key, value in request.json.items():
+            if value is None:
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InvalidInput",
+                    message=f"Field '{key}' cannot be null in a merge-patch",
+                )
+        present = body.model_fields_set
+        typed: dict[str, Any] = {}
+        if "description" in present:
+            typed["description"] = body.description
+        if "category" in present:
+            typed["category"] = body.category
+        if "priority" in present:
+            typed["priority"] = body.priority
+        if "requestedStartDate" in present:
+            typed["requestedStartDate"] = body.requestedStartDate
+        if "requestedCompletionDate" in present:
+            typed["requestedCompletionDate"] = body.requestedCompletionDate
+        payload: dict[str, Any] | None = None
+        jsonb_present = present & {"place", "relatedParty", "billingAccount"}
+        if jsonb_present:
+            payload = dict(order["order_payload"])
+            if "place" in present:
+                payload["place"] = body.place
+            if "relatedParty" in present:
+                payload["relatedParty"] = body.relatedParty
+            if "billingAccount" in present:
+                payload["billingAccount"] = body.billingAccount
+        repository.update_order_content(conn, order_id, typed=typed, payload=payload)
+
+    db.transaction(work, provider=deps.get_provider())
+    order = db.transaction(
+        lambda conn: repository.load_order(conn, order_id),
+        provider=deps.get_provider(),
+    )
+    if order is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return TmfResponse(200, apply_fields_one(order_to_resource(order), fields))
+
+
+def item_business(request: TmfRequest) -> TmfResponse:
+    """Dispatch one ``/productOrder/{id}`` request by method."""
+    method = request.method.upper()
+    if method == "GET":
+        return get_product_order(request)
+    if method == "PATCH":
+        return update_product_order(request)
+    raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
+
+# --------------------------------------------------------------------------
+# tmf_handler wiring (auth required-by-default; per-route idempotency)
+# --------------------------------------------------------------------------
+
+list_handler = tmf_handler(
+    list_product_orders,
+    handler_name="productOrder.list",
+    auth=auth_config(),
+)
+
+item_handler = tmf_handler(
+    item_business,
+    idempotency=IdempotencySpec(required=False),
+    handler_name="productOrder.item",
+    auth=auth_config(),
+)

@@ -1,0 +1,250 @@
+"""The ``cancelProductOrder`` handlers (design §1, §3.3, D7 — task 4.5).
+
+- ``cancel`` — ``POST /cancelProductOrder`` (TMF622 v5 published resource):
+  creates the cancellation record and moves the order per the §3.3 mapping —
+  ``acknowledged`` (no fulfillment work) → ``cancelled`` immediately (three
+  outbox rows in one transaction); ``inProgress``/``held`` →
+  ``pendingCancellation``; final state / active cancellation → 409.
+- ``cancel_item`` — ``GET /cancelProductOrder/{id}`` (incl. the
+  ``pastPonrReport`` PONR fact).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from galaxy_common import (
+    IdempotencySpec,
+    TmfApiError,
+    TmfErrorKind,
+    TmfRequest,
+    TmfResponse,
+    db,
+    tmf_handler,
+)
+from galaxy_common.events import OutboxRow
+from galaxy_common.observability import get_correlation
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from product_ordering import deps, domain, events, orders, repository
+from product_ordering.config import API_BASE_PATH, auth_config
+
+__all__ = ["cancel_handler", "cancel_item_handler"]
+
+
+# --------------------------------------------------------------------------
+# Closed create model (contract › CancelProductOrderCreate)
+# --------------------------------------------------------------------------
+
+
+class ProductOrderRef(BaseModel):
+    """A reference to an existing product order (contract › ProductOrderRef)."""
+
+    id: str = Field(min_length=1)
+
+
+class CancelProductOrderCreate(BaseModel):
+    """The closed cancellation payload: any key outside
+    ``{productOrder, cancellationReason, requestedCancellationDate}`` —
+    including ``state``, ``id``, ``href`` and ``creationDate`` — is rejected
+    with a TMF 400 naming the key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    productOrder: ProductOrderRef
+    cancellationReason: str | None = None
+    requestedCancellationDate: datetime | None = None
+
+
+# --------------------------------------------------------------------------
+# Resource mapping
+# --------------------------------------------------------------------------
+
+
+def cancellation_to_resource(cancellation: dict[str, Any]) -> dict[str, Any]:
+    """Map a cancellation record to the TMF ``CancelProductOrder`` body."""
+    body: dict[str, Any] = {
+        "id": cancellation["id"],
+        "href": f"{API_BASE_PATH}/cancelProductOrder/{cancellation['id']}",
+        "@type": "CancelProductOrder",
+        "productOrder": {"@type": "ProductOrderRef", "id": cancellation["order_id"]},
+        "state": cancellation["state"],
+    }
+    if cancellation["cancellation_reason"] is not None:
+        body["cancellationReason"] = cancellation["cancellation_reason"]
+    if cancellation["requested_cancellation_date"] is not None:
+        body["requestedCancellationDate"] = cancellation["requested_cancellation_date"]
+    if cancellation["effective_cancellation_date"] is not None:
+        body["effectiveCancellationDate"] = cancellation["effective_cancellation_date"]
+    created = cancellation.get("created_at")
+    if created is not None:
+        body["creationDate"] = created
+    ponr = cancellation.get("ponr_report")
+    if isinstance(ponr, dict):
+        body["pastPonrReport"] = ponr
+    return body
+
+
+# --------------------------------------------------------------------------
+# POST /cancelProductOrder
+# --------------------------------------------------------------------------
+
+
+def create_cancellation(request: TmfRequest) -> TmfResponse:
+    """Accept a cancellation request (design §3.3 — one transaction)."""
+    if request.json is None:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="A JSON request body is required",
+        )
+    try:
+        body = CancelProductOrderCreate.model_validate(request.json)
+    except ValidationError as exc:
+        raise orders._validation_error(exc) from exc
+
+    # Authorize before any work (the referenced order id comes from the body).
+    orders._authorize(resource_id=body.productOrder.id)
+
+    try:
+        order_uuid = str(uuid.UUID(body.productOrder.id))
+    except ValueError as exc:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
+
+    correlation = get_correlation()
+    correlation_id = correlation.correlation_id if correlation else ""
+
+    def work(conn: Any) -> tuple[OutboxRow, OutboxRow, OutboxRow, str, dict[str, Any]]:
+        order = repository.load_order(conn, order_uuid)
+        if order is None:
+            raise TmfApiError(TmfErrorKind.NOT_FOUND)
+        # One active cancellation per order (re-read inside the transaction —
+        # confirm-vs-new-cancel races resolve to a clean 409).
+        if repository.load_active_cancellation(conn, order_uuid) is not None:
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message="Order already has an active cancellation",
+            )
+        plan = domain.plan_cancellation(str(order["state"]))
+
+        created_at = datetime.now(UTC)
+        cancellation_id = repository.insert_cancellation(
+            conn,
+            order_id=order_uuid,
+            state="acknowledged",
+            cancellation_reason=body.cancellationReason,
+            requested_cancellation_date=body.requestedCancellationDate,
+        )
+        # The record's task state follows the order (§3.3): the immediate case
+        # goes acknowledged → done (+ effective date) in this transaction.
+        effective = created_at if plan.immediate else None
+        repository.update_cancellation_state(
+            conn,
+            cancellation_id,
+            state=plan.record_state,
+            effective_cancellation_date=effective,
+        )
+        repository.update_order_state(conn, order_uuid, plan.order_target)
+
+        # Three outbox rows in one transaction (exactly one per effect).
+        cancellation = {
+            "id": cancellation_id,
+            "order_id": order_uuid,
+            "state": plan.record_state,
+            "cancellation_reason": body.cancellationReason,
+            "requested_cancellation_date": (
+                body.requestedCancellationDate.isoformat()
+                if body.requestedCancellationDate
+                else None
+            ),
+            "ponr_report": None,
+            "effective_cancellation_date": effective.isoformat() if effective else None,
+            "created_at": created_at.isoformat(),
+            "updated_at": created_at.isoformat(),
+        }
+        create_row = events.write_cancel_create_event(
+            conn,
+            order_id=order_uuid,
+            cancellation_id=cancellation_id,
+            creation_date=created_at.isoformat(),
+            correlation_id=correlation_id,
+        )
+        cancel_state_row = events.write_cancel_state_change_event(
+            conn,
+            order_id=order_uuid,
+            cancellation_id=cancellation_id,
+            state=plan.record_state,
+            correlation_id=correlation_id,
+        )
+        order_state_row = events.write_state_change_event(
+            conn, order_id=order_uuid, state=plan.order_target, correlation_id=correlation_id
+        )
+        return create_row, cancel_state_row, order_state_row, plan.order_target, cancellation
+
+    create_row, cancel_state_row, order_state_row, order_target, cancellation = (
+        db.transaction(work, provider=deps.get_provider())
+    )
+    events.publish_rows(
+        [create_row, cancel_state_row, order_state_row],
+        provider=deps.get_provider(),
+    )
+    return TmfResponse(
+        201,
+        cancellation_to_resource(cancellation),
+        headers={
+            "Location": cancellation_to_resource(cancellation)["href"],
+            "X-ProductOrderState": order_target,
+        },
+    )
+
+
+# --------------------------------------------------------------------------
+# GET /cancelProductOrder/{id}
+# --------------------------------------------------------------------------
+
+
+def get_cancellation(request: TmfRequest) -> TmfResponse:
+    """Read one cancellation resource (incl. the ``pastPonrReport``)."""
+    segments = [segment for segment in request.path.split("/") if segment]
+    cancellation_id: str | None = None
+    if "cancelProductOrder" in segments:
+        index = segments.index("cancelProductOrder")
+        if index + 1 < len(segments):
+            cancellation_id = segments[index + 1]
+    if cancellation_id is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    try:
+        uuid.UUID(cancellation_id)
+    except ValueError as exc:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
+    cancellation = db.transaction(
+        lambda conn: repository.load_cancellation(conn, cancellation_id),  # type: ignore[arg-type]
+        provider=deps.get_provider(),
+    )
+    if cancellation is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return TmfResponse(200, cancellation_to_resource(cancellation))
+
+
+def cancel_item_business(request: TmfRequest) -> TmfResponse:
+    method = request.method.upper()
+    if method == "GET":
+        return get_cancellation(request)
+    raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
+
+cancel_handler = tmf_handler(
+    create_cancellation,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="cancelProductOrder.create",
+    auth=auth_config(),
+)
+
+cancel_item_handler = tmf_handler(
+    cancel_item_business,
+    handler_name="cancelProductOrder.item",
+    auth=auth_config(),
+)

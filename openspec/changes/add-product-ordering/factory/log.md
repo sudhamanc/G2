@@ -12,3 +12,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | 2026-12-06 | threat-model | security-reviewer | re-verify (5859749) | PASS - TM-PO-01/02 resolved, verdict PASS |
 | 2026-12-06 | plan | delivery-planner | dispatched | PASS - 10 groups, 27 tasks, 36 scenarios + T-1..T-24 mapped, m-0277 posted, validate green |
 | 2026-12-06 | docs | tech-writer | group 9 (9.1-9.3) | PASS - README, demo, runbook §3i/§5; found m-0280 blocker (simulator body shape) + m-0281 (design §12 wording) |
+| 2026-12-06 | build | backend-developer | m-0280 simulator fix (dce4e9e) | PASS - dropped creationDate/state stamps, 209 tests green |

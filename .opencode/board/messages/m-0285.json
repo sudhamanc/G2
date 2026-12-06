@@ -1,0 +1,19 @@
+{
+  "id": "m-0285",
+  "ts": "2026-12-06T22:09:41.210Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design §3.1 ALLOWED_TRANSITIONS missing pendingCancellation→assessingCancellation (workMustStop unreachable)",
+  "body": "design.md §3.1's ALLOWED_TRANSITIONS map gives pendingCancellation only {cancelled}, but §3.2's SIGNAL_TRANSITIONS (workMustStop: pendingCancellation → assessingCancellation), the contract's signal table (contracts/openapi/product-ordering.yaml reportFulfillmentStatus: workMustStop | pendingCancellation → assessingCancellation) and the cancelProductOrder description ('if downstream reports that fulfillment work must first be stopped (workMustStop), the order moves to assessingCancellation') all require the edge. Since map_signal validates the mapped transition against ALLOWED_TRANSITIONS, workMustStop is unreachable as designed — the spec's cancellation flow breaks. Fix: add 'assessingCancellation' to pendingCancellation's allowed set in §3.1 (one edge; the map stays the superset guard). Proceeding with that one-line resolution in domain.py (test_domain.py pins it) — flag if you disagree; the thread stays open until answered.",
+  "refs": [
+    "openspec/changes/add-product-ordering/design.md",
+    "contracts/openapi/product-ordering.yaml",
+    "services/product-ordering/src/product_ordering/domain.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
