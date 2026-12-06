@@ -1,0 +1,16 @@
+{
+  "id": "m-0263",
+  "ts": "2026-12-06T21:56:23.963Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering LLD: item relationships = TMF622 v5 OrderItemRelationship nested at creation + marked Galaxy-extension sub-resource for standalone create/read",
+  "body": "TMF622 v5 publishes NO standalone item-relationship resource — it models OrderItemRelationship {id, relationshipType} nested on order items (id = related item, 'must be in the same order'; enum ProductOrderItemRelationshipType). The spec scenario requires a standalone '201 with a relationship resource carrying id/href/@type, readable from both items', so the contract supports both: (a) declaration at order creation via productOrderItem[].productOrderItemRelationship[] (pure TMF622 v5, validated same-order -> 400), and (b) POST|GET /productOrder/{id}/productOrderItemRelationship — a Galaxy extension path (marked in the contract) whose resource names both sides explicitly because a standalone resource must carry the order context (item ids are unique only within an order). The list filter productOrderItemId matches from either side ('readable from both items'). TMF679 stays out of scope (m-0251).",
+  "refs": [
+    "contracts/openapi/product-ordering.yaml",
+    "openspec/changes/add-product-ordering/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

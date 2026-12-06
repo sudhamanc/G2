@@ -793,9 +793,950 @@ The security reviewer builds the threat model from this section.
 
 ## Detailed design
 
-*(Owned by the **technical-designer**, LLD stage. Answers the questions above,
-resolves the HLD's contract-stage open questions, and is the buildable source
-for `tasks.md`. Contracts:
+*(Owned by the **technical-designer**, LLD stage. Answers the seven question
+groups the HLD listed, resolves the HLD's contract-stage open questions, and
+is the buildable source for `tasks.md`. Contracts:
 `contracts/openapi/product-ordering.yaml` and
-`contracts/asyncapi/product-ordering.yaml` — both lint clean with the Redocly
-CLI.)*
+`contracts/asyncapi/product-ordering.yaml` — the OpenAPI file lints clean
+with the Redocly CLI (0 errors, 0 warnings); the AsyncAPI file validates
+clean with `@asyncapi/cli` (0 errors, 0 warnings; the single `info` is the
+3.1.0 upgrade suggestion — the platform convention is AsyncAPI 3.0.0 per
+AGENTS.md §5 and every existing event contract).)*
+
+### 1. Contracts
+
+**Files (new):**
+
+| File | Kind | Contents |
+|---|---|---|
+| `contracts/openapi/product-ordering.yaml` | OpenAPI 3.1 | TMF622 v5-shaped `productOrder`, `cancelProductOrder` and item-relationship resources, base path `/tmf-api/productOrderingManagement/v5`, plus the three clearly-marked Galaxy-extension operations |
+| `contracts/asyncapi/product-ordering.yaml` | AsyncAPI 3.0 | Channels for the four event types; envelope referenced from `contracts/asyncapi/event-hub.yaml` (not redefined); concrete `data.event` bodies defined locally (the create event references the OpenAPI `ProductOrder` schema) |
+
+**Operations (11):**
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `listProductOrder` | `GET /productOrder` (`offset`/`limit`, `fields=`, filter `state`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | auth-only |
+| `createProductOrder` | `POST /productOrder` → `201` + `Location` (sync entry; the async SQS entry runs the same accept module — §6) | **required** | `manageProductOrder` |
+| `getProductOrder` | `GET /productOrder/{id}` | n/a (read) | auth-only |
+| `updateProductOrder` | `PATCH /productOrder/{id}` (`application/merge-patch+json`, closed patchable-field allowlist) | optional (state-guarded) | `manageProductOrder` |
+| `reportFulfillmentStatus` | `POST /productOrder/{id}/fulfillmentStatusReport` (**Galaxy extension**) | **required** | `manageProductOrder` |
+| `holdProductOrder` | `POST /productOrder/{id}/hold` (**Galaxy extension**) | optional | `manageProductOrder` |
+| `unholdProductOrder` | `POST /productOrder/{id}/unhold` (**Galaxy extension**) | optional | `manageProductOrder` |
+| `createProductOrderItemRelationship` | `POST /productOrder/{id}/productOrderItemRelationship` (**Galaxy extension path**) | **required** | `manageProductOrder` |
+| `listProductOrderItemRelationship` | `GET /productOrder/{id}/productOrderItemRelationship` (filter `productOrderItemId`, matches from either side) | n/a (read) | auth-only |
+| `createCancelProductOrder` | `POST /cancelProductOrder` → `201` + `Location` + `X-ProductOrderState` | **required** | `manageProductOrder` |
+| `getCancelProductOrder` | `GET /cancelProductOrder/{id}` (includes the `pastPonrReport`) | n/a (read) | auth-only |
+
+**Resource-shape decisions (resolves HLD Open Question 1 — verified against
+the published TMF622 v5.0.0 OAS, `tmforum-apis/TMF622_ProductOrder`):**
+
+- **`cancelProductOrder` is a resource, not an action on the order** —
+  TMF622 v5 publishes `POST /cancelProductOrder` (`createCancelProductOrder`,
+  required field `productOrder`) and `GET /cancelProductOrder/{id}`. The CPQ
+  simulator is the live client and appends exactly these paths to its
+  `targetUrl`, so the contract follows the published shape. The HLD's Flow 3
+  sequence diagram drew `POST /productOrder/{id}/cancelProductOrder` as an
+  illustration; the binding shape is the published resource (no spec change —
+  the spec only requires the observable cancellation flow).
+- **Revision reference field:** `orderRelationship[]` with
+  `relationshipType: "supplements"` (TMF622 v5 `OrderRelationship {id,
+  relationshipType}`) on the create payload — the field the CPQ simulator's
+  `revision` scenario already sends. Only `supplements` is accepted at create
+  (any other type → 400); the original order's read synthesizes the reverse
+  `supplementedBy` entries, so the relationship is retrievable from both
+  orders (spec requirement).
+- **Item-relationship resource path:** TMF622 v5 publishes **no standalone**
+  item-relationship resource — it models `OrderItemRelationship {id,
+  relationshipType}` entries nested on order items (`productOrderItem[].
+  productOrderItemRelationship[]`, `id` = the related item's id, "must be in
+  the same order"; type enum `ProductOrderItemRelationshipType`). The
+  contract supports both: (a) declaration at order creation (pure TMF622 v5),
+  and (b) a standalone sub-resource `POST|GET
+  /productOrder/{id}/productOrderItemRelationship` (a **Galaxy extension
+  path** — marked in the contract) whose resource shape follows
+  `OrderItemRelationship` but names both sides explicitly, because a
+  standalone resource must identify the order context (item ids are unique
+  only within an order). The spec's "created … 201 with a relationship
+  resource carrying `id`/`href`/`@type`, readable from both items" is
+  satisfied by (b): the list operation's `productOrderItemId` filter matches
+  from either side. TMF679 stays out of scope (m-0251).
+- **Status-report endpoint (resolves HLD Open Question 2):**
+  `POST /productOrder/{id}/fulfillmentStatusReport` (Galaxy extension, D6).
+  Payload `{signal, pastPONR?, pastPonrDetails?}`, closed; the signal enum
+  and its state mapping are in §3.2. `pastPONR` is an orthogonal fact
+  (requires an active cancellation; attached to the cancellation record,
+  never a silent `cancelled`).
+- **Hold/unhold shape:** two dedicated Galaxy-extension actions
+  `POST /productOrder/{id}/hold` / `.../unhold` (the spec's "a hold is
+  requested" / "the hold is released" are commands, not patches — `state` is
+  not patchable). No request body.
+- **`fields=` allow-lists:** every attribute of the `ProductOrder` schema
+  (including nested `productOrderItem`, `place`, `relatedParty`,
+  `orderRelationship` members) and of `ProductOrderItemRelationship`; an
+  unknown attribute → 400.
+- **State enum:** Galaxy's 11 states (`pending`, `held`, `acknowledged`,
+  `inProgress`, `assessingCancellation`, `pendingCancellation`, `partial`,
+  `completed`, `failed`, `rejected`, `cancelled`). The published TMF622 v5
+  `ProductOrderStateType` additionally lists `draft` and
+  `inProgress.accepted`; Galaxy does not use them — orders are always
+  accepted in `acknowledged` (TMF622 v5 `InitialProductOrderStateType`
+  defaults to `acknowledged`). Recorded in the contract.
+- **Create payload is closed** (`additionalProperties: false`) against
+  `{externalId, description, category, priority, requestedStartDate,
+  requestedCompletionDate, productOrderItem, place, relatedParty,
+  billingAccount, orderRelationship}` plus the optional identity field
+  `@type` (the simulator sends it): `state`, `id`, `href`, `creationDate` and
+  any other key → 400 naming the key. The PATCH payload is closed against
+  the patchable allowlist `{description, category, priority,
+  requestedStartDate, requestedCompletionDate, place, relatedParty,
+  billingAccount}`.
+- **Header constraints (the m-0139 lesson):** no `maxLength` is declared on
+  `X-Correlation-Id` or `Idempotency-Key` — the delivered
+  `resolve_correlation_id` **substitutes** (never rejects) a malformed
+  correlation id, and the idempotency gateway hashes the key (no bound). The
+  descriptions state the substitution/tolerance behaviour, so Schemathesis
+  ST201 does not fire.
+- **Versioning note:** `info.version: 1.0.0` (Galaxy contract version); the
+  TMF API version is carried by the base path (`/v5`), per the delivered
+  contract convention. Breaking changes require a new OpenSpec change and a
+  base-path version bump.
+
+**Event contract:** four order-scoped event types (§7). All four carry the
+`orderid` and `correlationid` extensions (hub ruling m-0025 — the TMF event
+name contains `Order`), `subject` = the **order** id (including the two
+cancellation events — they are order-scoped), `data.eventId` == envelope
+`id`. `ProductOrderCreateEvent` carries the **full** accepted `ProductOrder`
+resource (so change 5's service-ordering can decompose without a read-back
+hop); `ProductOrderStateChangeEvent` carries `{id, state}`; the cancellation
+events carry `{id, state, productOrder: {id}}`.
+
+### 2. Data model
+
+Six new tables in the shared DSQL cluster (Foundation stack), all owned by
+`product-ordering`, all prefixed `product_order`. Migrations live in
+`services/product-ordering/migrations/NNNN_<name>.sql` (one DDL statement per
+file, DSQL rule 9) plus the outbox DDL in `services/product-ordering/outbox/`,
+applied by the stack's migration custom resource (§8) with
+`galaxy_common.db.migrate` semantics (`schema_migrations` ledger, async-index
+job wait).
+
+**`product_order`** — one row per order. `state` is a typed column (the
+collection filter) with a text + CHECK enum (DSQL has no `CREATE TYPE`);
+`external_id` carries the **cross-entry natural-key guard** (D3); the full
+TMF resource payload is kept as opaque `jsonb` (never filtered on — DSQL rule
+5); **no TTL, no expiry column anywhere** — the 12-month rule is structural
+(D5):
+
+```sql
+CREATE TABLE product_order (
+  id                        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_id               text,
+  state                     text NOT NULL DEFAULT 'acknowledged',
+  category                  text,
+  description               text,
+  priority                  text,
+  requested_start_date      timestamptz,
+  requested_completion_date timestamptz,
+  order_payload             jsonb NOT NULL,
+  created_at                timestamptz NOT NULL DEFAULT now(),
+  updated_at                timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_order_external_id UNIQUE (external_id),
+  CONSTRAINT ck_product_order_state CHECK (state IN (
+    'pending', 'held', 'acknowledged', 'inProgress',
+    'assessingCancellation', 'pendingCancellation',
+    'partial', 'completed', 'failed', 'rejected', 'cancelled'))
+);
+```
+
+`external_id` is nullable (a create without `externalId` has no natural key —
+dedupe then rests on the `Idempotency-Key` alone); `UNIQUE` allows multiple
+NULLs, so keyless orders never collide. Typed columns exist for everything
+filtered or sorted (`state`); the patchable scalars (`category`,
+`requested_*_date`) are typed because they are returned on reads and cheap to
+promote; the rest of the resource (items, places, parties, billing account,
+external identifiers) lives in `order_payload` — items get their own table
+because they are validated, joined and relationship-targeted (§2 items).
+
+**`product_order_item`** — typed columns for the spec reference (validation +
+usage registration); the item payload is opaque `jsonb`:
+
+```sql
+CREATE TABLE product_order_item (
+  id                            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id                      uuid NOT NULL REFERENCES product_order(id),
+  item_key                      text NOT NULL,
+  action                        text NOT NULL,
+  quantity                      integer,
+  product_specification_id      text NOT NULL,
+  product_specification_version text,
+  item_payload                  jsonb NOT NULL,
+  created_at                    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_order_item_key UNIQUE (order_id, item_key),
+  CONSTRAINT ck_product_order_item_action
+    CHECK (action IN ('add', 'modify', 'delete', 'noChange'))
+);
+```
+
+`item_key` is the caller-supplied item `id` (unique within the order — the
+handle item relationships and the spec's "naming the offending item" errors
+use). `product_specification_id` is **text, not a foreign key**: it references
+another component's resource (the catalog's version id), validated over REST
+at acceptance (D4) — no cross-component schema coupling.
+
+**`product_order_item_relationship`** — one row per relationship; the
+same-order constraint is enforced in the domain layer (D9 — both items must
+belong to `order_id`):
+
+```sql
+CREATE TABLE product_order_item_relationship (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id          uuid NOT NULL REFERENCES product_order(id),
+  item_id           uuid NOT NULL REFERENCES product_order_item(id),
+  related_item_id   uuid NOT NULL REFERENCES product_order_item(id),
+  relationship_type text NOT NULL,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_order_item_rel
+    UNIQUE (order_id, item_id, related_item_id, relationship_type),
+  CONSTRAINT ck_product_order_item_rel_self CHECK (item_id <> related_item_id)
+);
+```
+
+`relationship_type` is free text bounded by the contract enum
+(`ProductOrderItemRelationshipType`) — validated at the boundary, not in SQL
+(the published enum is "informative … implementation free to use distinct",
+TMF622 v5).
+
+**`product_order_revision`** — the original↔revision link (D8):
+
+```sql
+CREATE TABLE product_order_revision (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  original_order_id  uuid NOT NULL REFERENCES product_order(id),
+  revision_order_id  uuid NOT NULL REFERENCES product_order(id),
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_order_revision
+    UNIQUE (original_order_id, revision_order_id)
+);
+```
+
+The unique constraint's leading column serves the original→revisions lookup;
+an async index on `revision_order_id` serves the reverse (the revision's own
+read).
+
+**`product_order_cancellation`** — the cancellation record (D7). `state` uses
+the TMF622 v5 `TaskStateType` subset this component produces:
+
+```sql
+CREATE TABLE product_order_cancellation (
+  id                            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id                      uuid NOT NULL REFERENCES product_order(id),
+  state                         text NOT NULL DEFAULT 'acknowledged',
+  cancellation_reason           text,
+  requested_cancellation_date   timestamptz,
+  ponr_report                   jsonb,
+  effective_cancellation_date   timestamptz,
+  created_at                    timestamptz NOT NULL DEFAULT now(),
+  updated_at                    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_product_order_cancellation_state
+    CHECK (state IN ('acknowledged', 'inProgress', 'done'))
+);
+```
+
+`ponr_report` holds the attached PONR fact
+(`{pastPONR, reportedBy?, details?, reportedAt}`) — opaque, never filtered on.
+**One active cancellation per order** is enforced in the domain layer (an
+existing row with `state IN ('acknowledged','inProgress')` → 409), not by a
+partial unique index (DSQL does not document partial-index support).
+
+**`product_ordering_outbox`** — py-common `OUTBOX_DDL` with the table renamed
+(the m-0027/D9 resolution; a parity unit test proves the statement-for-
+statement derivation, exactly as `product_catalog_outbox` does):
+
+```sql
+CREATE TABLE IF NOT EXISTS product_ordering_outbox (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    aggregate_id text NOT NULL,
+    event_type   text NOT NULL,
+    payload      jsonb NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    published_at timestamptz
+);
+CREATE INDEX ASYNC product_ordering_outbox_published_at_idx
+  ON product_ordering_outbox (published_at);
+```
+
+**Async indexes** (one file each, `CREATE INDEX ASYNC` per DSQL rule 6):
+
+- `product_order(state)` — the collection filter;
+- `product_order(created_at)` — newest-first stable paging;
+- `product_order_item(order_id)` — child load on read;
+- `product_order_item_relationship(order_id)` — the list operation;
+- `product_order_item_relationship(related_item_id)` — the "readable from
+  both items" filter (the `uq_…` index covers `item_id` as leading column);
+- `product_order_revision(revision_order_id)` — the reverse lookup;
+- `product_order_cancellation(order_id)` — the active-cancellation check.
+
+**DynamoDB:** no new tables. Idempotency uses the shared `galaxy-idempotency`
+table (Foundation), principal-scoped keys via the delivered
+`IdempotencyGateway`. No callback-correlation table exists — this component
+has no inbound callbacks (status reports are synchronous REST commands, D6).
+
+**OCC hot spots and retry strategy:**
+
+| Hot spot | Conflict source | Strategy |
+|---|---|---|
+| `product_order` row (report vs cancel vs patch vs hold) | concurrent state-changing commands on one order | whole-transaction retry, `galaxy_common.db.transaction` (5 attempts, jittered backoff). The order is **re-loaded inside the transaction** and the transition re-validated against the **fresh** state on every attempt, so a lost race becomes a clean 409, never a double event. Exhaustion → `OccExhaustedError` → TMF 503 |
+| Order creation (`external_id` INSERT) | concurrent duplicates over both entries | `UNIQUE(external_id)` is the guard: one INSERT wins; the loser gets `UniqueViolation` → **non-retryable** by design — load the original order and return the original result (201-shaped). A failed command does **not** consume its `Idempotency-Key` (delivered gateway behavior), so the 503-then-retry scenario holds |
+| `product_order_cancellation` (confirm vs new cancel) | confirmation arriving while a second cancel is attempted | the active-cancellation check re-reads inside the transaction; the second cancel gets 409 `StateConflict` |
+| `product_ordering_outbox` | publisher vs sweeper marking `published_at` | conditional `UPDATE … WHERE id = %s AND published_at IS NULL` — no OCC conflict by construction; double-publish is effect-free (consumers dedupe on `eventId`) |
+| Idempotency records | concurrent duplicate commands | Powertools conditional writes + the gateway's bounded wait (`CommandInProgress` → 503) |
+
+### 3. Domain model
+
+Pure modules (`domain.py`) — no I/O, fully unit-testable.
+
+**3.1 Order state machine.** One `ALLOWED_TRANSITIONS` map over the full
+state set; every state mutation goes through it (D5); disallowed → TMF 409
+`StateConflict`, state unchanged, **no event**:
+
+```python
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    # TMF622 v5 ProductOrderStateType (Galaxy subset). Final states have no
+    # outgoing transitions; no aging/TTL/expiry exists anywhere (D5).
+    "pending":               {"acknowledged", "rejected", "cancelled"},
+    "held":                  {"inProgress", "assessingCancellation",
+                              "pendingCancellation"},
+    "acknowledged":          {"inProgress", "pending", "held", "rejected",
+                              "cancelled"},
+    "inProgress":            {"completed", "failed", "partial", "held",
+                              "pending", "assessingCancellation",
+                              "pendingCancellation"},
+    "assessingCancellation": {"pendingCancellation", "cancelled"},
+    "pendingCancellation":   {"cancelled"},
+    "partial":               set(),   # final
+    "completed":             set(),   # final
+    "failed":                set(),   # final
+    "rejected":              set(),   # final
+    "cancelled":             set(),   # final
+}
+```
+
+Rationale for the non-obvious edges: `acknowledged → cancelled` is direct —
+the spec's "cancellation of an order with no fulfillment work completes
+immediately" (no detour through `pendingCancellation` when no work exists);
+`held` keeps its outgoing cancellation edges because a held order can still
+be cancelled (the hold freezes *reports*, not cancellation); `pending` is
+reachable via `informationRequired` and leaves via `informationProvided`
+(→ `inProgress`), `acknowledged` or `rejected`. `pending` and `held` are
+never initial states — acceptance always yields `acknowledged`.
+
+**3.2 Status-signal → state mapping** (the status report's contract, D6):
+
+```python
+SIGNAL_TRANSITIONS: dict[str, tuple[str, ...]] = {
+    # signal: allowed source states -> target (validated against
+    # ALLOWED_TRANSITIONS as well; a report whose mapped transition is not
+    # allowed -> 409)
+    "firstActivity":        (("acknowledged",), "inProgress"),
+    "workComplete":         (("inProgress",), "completed"),
+    "workFailed":           (("inProgress",), "failed"),
+    "workPartial":          (("inProgress",), "partial"),
+    "informationRequired":  (("acknowledged", "inProgress"), "pending"),
+    "informationProvided":  (("pending",), "inProgress"),
+    "orderRejected":        (("acknowledged", "inProgress"), "rejected"),
+    "workMustStop":         (("pendingCancellation",), "assessingCancellation"),
+    "assessmentComplete":   (("assessingCancellation",), "pendingCancellation"),
+    "cancellationConfirmed": (("pendingCancellation",), "cancelled"),
+}
+```
+
+Rules around the mapping:
+
+- A report whose source state is not in the signal's allowed set — including
+  **any state-changing report while `held`** (no signal lists `held`) — is a
+  409; the order is unchanged and no event is published.
+- `pastPONR` is **orthogonal** to the signal: when `true`, an active
+  cancellation record must exist (else 409) and the fact is attached to it
+  (`ponr_report` column). A `cancellationConfirmed` signal carrying
+  `pastPONR: true` does **not** transition the order — it stays
+  `pendingCancellation` and the fact is reported for follow-on handling
+  (change 6 decides); any other signal with `pastPONR: true` transitions
+  normally **and** attaches the fact.
+- `cancellationConfirmed` additionally moves the cancellation record to
+  `done` (+ `effective_cancellation_date`) and publishes a
+  `CancelProductOrderStateChangeEvent` alongside the order's
+  `ProductOrderStateChangeEvent`.
+
+**3.3 Cancellation-state mapping** (D7 — the cancel command and the record's
+task state):
+
+| Order state at request | Order transition | Cancellation record | Events (same transaction) |
+|---|---|---|---|
+| `acknowledged` | → `cancelled` immediately | INSERT `acknowledged` → UPDATE `done` (+ effective date) | `CancelProductOrderCreateEvent`, `CancelProductOrderStateChangeEvent` (`done`), `ProductOrderStateChangeEvent` |
+| `inProgress` | → `pendingCancellation` | INSERT `acknowledged` → UPDATE `inProgress` | same three, record state `inProgress` |
+| final state | rejected — 409 | none | none |
+| active cancellation exists | rejected — 409 | none | none |
+
+The record's task state follows the order: `acknowledged` (accepted, order
+not yet in a cancellation state — only within the immediate-cancel
+transaction), `inProgress` (order in `assessingCancellation` /
+`pendingCancellation`), `done` (order `cancelled`). The published
+`TaskStateType` values `rejected`, `cancelled`, `terminatedWithError` are not
+produced by this component (recorded in the contract). The order's own state
+change always additionally publishes its `ProductOrderStateChangeEvent`
+(the spec: *every* state change publishes exactly one).
+
+**3.4 Acceptance algorithm** (the shared idempotent handler, D1/D3):
+
+1. **Boundary validation** (Pydantic v2, closed models): the create payload
+   (§1) — an invalid payload is a 400 naming the offending field; nothing
+   stored.
+2. **Natural key extraction:** `external_id` = the `id` of the
+   `externalId[]` entry whose `externalIdentifierType` is `ProductOrder`,
+   else the first entry's `id`; absent → `None` (keyless orders dedupe on the
+   `Idempotency-Key` alone). On the async entry the `externalId` message
+   attribute is authoritative and must agree with the body (mismatch → 400).
+3. **Revision guard** (when `orderRelationship` carries `supplements`): load
+   the original order — unknown → 404; **final state → 409**, nothing stored.
+4. **Catalog validation** (§4) — all items, **before any write**
+   (all-or-nothing): unknown/non-active version, version-string mismatch or
+   characteristic-constraint violation → 400 naming the item and reason;
+   catalog unreachable/5xx → 503 `CatalogUnavailable`, nothing stored.
+5. **Transaction** (`galaxy_common.db.transaction`, OCC retry §2):
+   - INSERT `product_order` (state `acknowledged`, `order_payload` = the
+     accepted resource as returned);
+   - `UniqueViolation` on `external_id` → **rollback, load the original
+     order, return the original result (201-shaped)** — no second order, no
+     second event (the outbox row rolled back with the transaction);
+   - INSERT items (with `item_key` uniqueness per order — a duplicate → 400);
+   - INSERT item relationships declared at creation — each entry's `id` must
+     reference an item **of the same order** (else 400, nothing stored);
+   - INSERT `product_spec_usage` rows — **one per distinct referenced
+     version** (`consumer_component = 'product-ordering'`,
+     `external_ref` = the new order id; D10/ADR-0009 — same transaction,
+     seam columns only, never read or deleted);
+   - INSERT `product_order_revision` when a revision;
+   - `OutboxWriter(table="product_ordering_outbox").write(...)` —
+     `ProductOrderCreateEvent` with the full order resource (§7).
+6. **After commit:** `HubPublisher.publish` (failure absorbed — log +
+   `PublishFailures` metric; the sweeper recovers).
+7. **Response:** 201 + `Location` + the order resource.
+
+The sync entry wraps steps 1–7 in the delivered `IdempotencyGateway`
+(principal-scoped key; hit → replay the original result; failed command does
+not consume the key). The async entry skips the gateway (no caller principal
+on the channel — the queue is the authorization boundary) and relies on the
+`UNIQUE(external_id)` guard; a redelivered message re-runs the handler and
+resolves to the original result by construction.
+
+**3.5 Async error-classification predicate** (D2 — the ack/retry decision):
+
+```python
+PERMANENT_STATUSES = frozenset({400, 401, 403, 404, 409})
+
+def is_permanent(exc: BaseException) -> bool:
+    """True when retrying cannot help: the consumer logs and acks.
+    Everything else (503 catalog/policy/OCC, unexpected 500) is transient:
+    raise -> SQS redelivery -> DLQ after maxReceiveCount 5."""
+    return isinstance(exc, TmfApiError) and exc.status in PERMANENT_STATUSES
+```
+
+The classification lives on the domain error (the TMF error carries its
+status), is covered by unit tests, and the DLQ + change-9 redrive is the
+safety net either way (HLD Risks).
+
+### 4. Catalog client
+
+`catalog_client.py` — the D4/ADR-0009 read path:
+
+- **Transport:** `GET {GALAXY_CATALOG_API_URL}/productSpecification/{id}`
+  with a Bearer token from the component's dedicated M2M identity (the same
+  `m2m.py` token provider used for hub publishing — one client, two
+  audiences: the hub's `GALAXY_AUTH_AUDIENCE` includes it, and the
+  ProductCatalog stack's audience gains it additively). Catalog reads are
+  auth-only — no Cedar call either side.
+- **Cache:** a plain per-warm-environment TTL dict keyed by the referenced
+  **version id** (resolves HLD Open Question 3 — keyed by version id, not
+  family): `{version_id: (fetched_at, resource)}`, TTL **60 s** (a build
+  detail; active versions are immutable in place, so the only staleness risk
+  is a version activated within the last 60 s — an order arriving in that
+  window gets a 400 and retries, which is acceptable at showcase scale and
+  bounded by the TTL). **Negative results are never cached** — a failure must
+  not stick.
+- **Timeouts and retries:** connect 2 s / read 5 s per GET; **no retries in
+  the request path** (retry ownership is layered, AGENTS.md §2.4 — the sender
+  retries with the same key on the sync entry, SQS redelivery covers the
+  async entry; an in-path retry would double the p95 for no gain when the
+  catalog is down).
+- **503 mapping:** connection error, timeout, 5xx, or an unexpected status
+  (including 401/403 — our own token misconfiguration, treated as
+  unavailable) → `TmfApiError(503, reason="CatalogUnavailable")`; **nothing
+  is stored** (validation runs before the transaction, §3.4 step 4). A
+  catalog **404** is *not* an outage: it means the referenced version does
+  not exist → 400 `InvalidInput` naming the item and version (the spec
+  scenario).
+- **Validation rules per item** (against the fetched version):
+  - version exists (else 400 "does not exist in the published catalog");
+  - `lifecycleStatus == "active"` (else 400 naming the version's state);
+  - the reference's `version` string, when present, equals the fetched
+    version's `version` number (else 400 — "at a version that does not
+    exist");
+  - characteristics satisfy the version's typed definitions: `required`
+    present, `valueType` match, cardinality `min ≤ count ≤ max`, value in
+    `allowedValues` when set, `minValue ≤ value ≤ maxValue` when set — each
+    violation → 400 naming the item and characteristic.
+
+### 5. Handlers
+
+**Module layout** (`services/product-ordering`, Python 3.13, `uv` workspace
+member on `galaxy_common`):
+
+```text
+services/product-ordering/
+  pyproject.toml
+  README.md
+  src/product_ordering/
+    __init__.py
+    config.py          # env-var configuration (typed, fail-fast)
+    deps.py            # injectable deps: connection provider, VP client, secrets, publisher, catalog client
+    router.py          # path dispatch → per-route tmf_handlers
+    accept.py          # the shared idempotent accept module (sync + async)
+    orders.py          # list/get/patch handlers
+    cancellation.py    # cancel + get handlers
+    reports.py         # status-report, hold, unhold handlers
+    relationships.py   # item-relationship handlers
+    domain.py          # state machine, signal mapping, validation rules (pure)
+    repository.py      # parameterized SQL work functions for db.transaction
+    events.py          # EventSpec construction + post-commit publish ordering
+    catalog_client.py  # catalog reads (cache, timeouts, 503 mapping)
+    m2m.py             # dedicated M2M token provider (product-catalog pattern)
+    consumer.py        # the SQS event-source entry (imports accept.py)
+  migrations/          # 0001..0007 (six tables + async indexes)
+  outbox/              # 0001..0002 (product_ordering_outbox + async index)
+  tests/               # unit / contract / integration (see §12)
+```
+
+**Router dispatch** (`product_ordering.router.handler`, the Lambda entry
+point wired by the stack): match the first path segment (`productOrder`,
+`cancelProductOrder`), then method + remaining segments:
+
+| Route | Handler | `tmf_handler` configuration |
+|---|---|---|
+| `GET /productOrder` | `list` | `auth=AuthConfig(...)`, no idempotency gateway |
+| `POST /productOrder` | `create` | `auth=AuthConfig(...)`, `IdempotencySpec(required=True)` |
+| `GET|PATCH /productOrder/{id}` | `item` | `auth=AuthConfig(...)`, `IdempotencySpec(required=False)` (GETs bypass the gateway) |
+| `POST /productOrder/{id}/fulfillmentStatusReport` | `report` | `auth=AuthConfig(...)`, `IdempotencySpec(required=True)` |
+| `POST /productOrder/{id}/hold` \| `.../unhold` | `hold` / `unhold` | `auth=AuthConfig(...)`, `IdempotencySpec(required=False)` |
+| `POST|GET /productOrder/{id}/productOrderItemRelationship` | `relationships` | `auth=AuthConfig(...)`, POST `IdempotencySpec(required=True)` |
+| `POST /cancelProductOrder` | `cancel` | `auth=AuthConfig(...)`, `IdempotencySpec(required=True)` |
+| `GET /cancelProductOrder/{id}` | `cancel_item` | `auth=AuthConfig(...)`, no gateway |
+| anything else | TMF-shaped 404 (the router's, like `product_catalog.router`) | — |
+
+`AuthConfig`: `issuer=GALAXY_AUTH_ISSUER`, `audience` = PKCE web client +
+the CPQ simulator's M2M client id (`GALAXY_AUTH_AUDIENCE`, comma-separated),
+`jwks_url` = `GALAXY_AUTH_JWKS_URL` — the delivered handler-side pattern, so
+401s keep the TMF `Error` body (D1/D12).
+
+**Authorization (D12).** Every command handler calls the delivered
+`galaxy_common.policy.authorize()` before any work:
+
+```python
+authorize(
+    action="manageProductOrder",
+    resource="ProductOrder",
+    resource_id=<order id for item-level ops, cancellation id for cancel_item,
+                None for create>,
+    vp_client=deps.get_vp_client(),
+    provider=deps.get_provider(),
+)
+```
+
+Reads (list/get) make **no Cedar call** (auth-only — D12). Fail-closed
+mapping is the delivered one: deny → 403 + `denied` audit entry; VP
+unavailable → 503 `PolicyServiceUnavailable` + `failed` audit entry.
+
+**Cedar policies** (additive `CfnPolicy` resources in the **existing**
+`GalaxyIdentity` store, created by this change's stack; `name/`-prefixed VP
+names per the delivered ICA fix):
+
+```cedar
+// name/orderIntakeProductOrder — the CPQ simulator's M2M client is granted
+// order intake by a policy pinning its client id (the publish-binding
+// pattern — an external-system identity, deliberately NOT a user role).
+// <ClientId> is interpolated by CDK from the ComponentIdentities SIMULATOR_REGISTRY
+// output (deploy-time token), never a literal in source.
+permit(principal == Client::<cpq-simulator client id token>,
+       action == GalaxyIdentity::Action::"manageProductOrder",
+       resource);
+```
+
+Admins are covered by the delivered `adminFullAccess` blanket permit (the
+test harness's `galaxy-admin` token drives status reports and holds in
+integration tests). Cross-kind confusion is default-denied: the command
+policy names exactly one client principal; the publish binding pins the
+publisher client to one source component. **Build verification with real
+Cedar** (the m-0015 lesson): the CPQ simulator client is accepted; a user
+without the action is denied 403; the publisher client claiming another
+source component is rejected at the hub boundary.
+
+**Request-boundary validation:** `X-Correlation-Id` uses the delivered
+`resolve_correlation_id` (substitution, never rejection — no contract
+`maxLength`, §1); every payload is validated at the Pydantic boundary
+(closed models, `extra="forbid"`); SQL is parameterized only; no
+caller-supplied URL is ever fetched (the only outbound calls are the fixed
+catalog and hub URLs from stack config — no SSRF surface).
+
+### 6. Async consumer
+
+`consumer.py` — the SQS event-source entry (D2, the stub's proven topology):
+
+- **Trigger:** SQS event source on `galaxy-dev-product-ordering-intake`
+  (standard queue + DLQ, `maxReceiveCount` 5), batch size 10,
+  **`ReportBatchItemFailures`** function response type — one bad message
+  must not redeliver the whole batch.
+- **Message contract** (exactly what the delivered simulator sends):
+  `MessageBody` = the `ProductOrder` JSON (the `ProductOrderCreate` schema);
+  `MessageAttributes` = `externalId`, `Idempotency-Key`, `X-Correlation-Id`.
+  A malformed body or attribute → permanent 400-class rejection (logged +
+  acked — retrying cannot help).
+- **Auth:** the queue is the authorization boundary — IAM-only `SendMessage`
+  from the CPQ simulator's execution role (§8); messages carry no caller
+  token, so the consumer runs **no JWT/Cedar step** (the trust note is in the
+  HLD Security section and flagged for the threat model). The message's
+  `X-Correlation-Id` attribute seeds the request correlation id (validated
+  with `resolve_correlation_id`).
+- **Per-message processing:** the same `accept.py` module as the sync entry
+  (§3.4) — no gateway (the `UNIQUE(external_id)` guard is the dedupe),
+  correlation id from the attribute, principal recorded as the consumer's
+  execution role in logs.
+- **Ack/retry decision points:** after each message, classify per §3.5 —
+  permanent (400/404/409-class) → log + ack (not reported as a batch
+  failure); transient (503 catalog/policy/OCC, unexpected) → reported as a
+  batch item failure → SQS redelivery → DLQ after 5 attempts, where the
+  change-9 Studio redrive picks them up.
+- **"Receives the result of the original order" for observability:** the
+  consumer emits a structured log line per outcome —
+  `outcome=accepted|duplicate-natural-key|rejected-permanent|failed-transient`
+  with `order_id`, `external_id`, `correlation_id` and the attempt count —
+  plus a `Powertools` metric (`IntakeOutcomes`, dimensions
+  `outcome`/`entry=async`). The duplicate case logs the resolved original
+  order id, which is how the spec's scenario is provable from logs even
+  though the queue has no response channel (the simulator records the
+  channel's acceptance; the original result is observable in the consumer's
+  logs and metrics).
+
+### 7. Event publication
+
+**EventSpec / outbox / publish ordering** (`events.py`), per event:
+
+| Event | `subject` / `orderid` | `data.event` body | Written when |
+|---|---|---|---|
+| `ProductOrderCreateEvent` | order id | `{"productOrder": <full accepted resource>}` | acceptance transaction (§3.4 step 5) |
+| `ProductOrderStateChangeEvent` | order id | `{"productOrder": {"id", "state"}}` | every successful state change (progression, hold/unhold, cancellation states, terminal states) |
+| `CancelProductOrderCreateEvent` | order id | `{"cancelProductOrder": {"id", "state": "acknowledged", "productOrder": {"id"}, "creationDate"}}` | cancellation acceptance transaction |
+| `CancelProductOrderStateChangeEvent` | order id | `{"cancelProductOrder": {"id", "state", "productOrder": {"id"}}}` | every cancellation state change (incl. `done`) |
+
+All four: `component="product-ordering"`, `order_id=<order id>` (the
+`orderid` extension — required, m-0025), `correlation_id` = the acting
+request's. Inside the **same `db.transaction`** as the state change:
+`OutboxWriter(table="product_ordering_outbox").write(conn, spec,
+correlation_id=...)` — `build_envelope` per the platform contract;
+`assert_no_secrets` runs before the row is written; row `id` == envelope
+`eventId`. **After commit:** `HubPublisher.publish(row.envelope)`; on success
+a conditional `UPDATE product_ordering_outbox SET published_at = now() WHERE
+id = %s AND published_at IS NULL`; on `HubPublishError` the handler logs +
+records the `PublishFailures` metric and **moves on** — the response is
+unaffected and the hub sweeper republishes (at-least-once; retry ownership is
+layered, AGENTS.md §2.4). Rejected transitions never reach this code (the
+409 path writes nothing). The immediate-cancel transaction writes **three**
+outbox rows (create + cancellation state change + order state change) in one
+transaction — exactly one event per effect, zero for rejected commands.
+
+**Token provider** (`m2m.py`, the delivered product-catalog pattern,
+parameterized): read the client secret from Secrets Manager
+(`galaxy/dev/product-ordering/m2m-client-secret` — the SecretString IS the
+secret), exchange at `GALAXY_AUTH_TOKEN_ENDPOINT` with `GALAXY_M2M_CLIENT_ID`
+(client-credentials grant), cache the token 55 min per warm environment; the
+secret value is never logged, cached or returned. The **same** token is used
+for the catalog reads (§4) — one client, two audiences.
+
+**Sweeper registry** (the only event-hub touch): the `Galaxy-dev-EventHub`
+stack's sweeper function env `GALAXY_OUTBOX_TABLES` gains
+`product_ordering_outbox` — additive config, regex-validated before
+interpolation (D9/T-7 pattern). No sweeper code change.
+
+### 8. CDK stack and deployment wiring
+
+One new stack plus four additive entries. Deploy order (stack dependency):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog
+           → CpqSimulator → ProductOrdering
+```
+
+(`CpqSimulator` precedes `ProductOrdering` only because the intake-queue
+grant imports the simulator's API-function role ARN — its `ApiFunctionRoleArn`
+output; the two stacks are otherwise independent.)
+
+**Additive entries (exact config keys):**
+
+| Stack | Key | Change |
+|---|---|---|
+| `Galaxy-dev-ComponentIdentities` | `PUBLISHER_REGISTRY` | += `{component: 'product-ordering', clientName: 'galaxy-dev-product-ordering-m2m', secretName: 'galaxy/dev/product-ordering/m2m-client-secret'}`; its client id folds into the hub audience automatically; the CPQ simulator's client id (already in `SIMULATOR_REGISTRY`) is consumed by this change's audience + Cedar config |
+| `Galaxy-dev-Identity` | `buildCedarSchema()` | += `GalaxyIdentity::Action::"manageProductOrder"` (the TM-SC-5 pattern) |
+| `Galaxy-dev-EventHub` | sweeper env `GALAXY_OUTBOX_TABLES` | += `product_ordering_outbox` |
+| `Galaxy-dev-ProductCatalog` | `GALAXY_AUTH_AUDIENCE` | += the product-ordering M2M client id (from ComponentIdentities) so catalog reads pass audience validation (D4/ADR-0009) |
+
+**`Galaxy-dev-ProductOrdering`** (new) — `infra/lib/product-ordering-stack.ts`.
+Props from the existing stacks' outputs: `dsqlClusterEndpoint`,
+`dsqlClusterArn`, `idempotencyTableName`, `policyStoreId`, `policyStoreArn`,
+`userPoolId`, `userPoolArn`, `webClientClientId`, `hubPublishUrl` (EventHub),
+`catalogApiUrl` (ProductCatalog), `authTokenEndpoint` (Identity),
+`m2mClientId` + `cpqSimulatorClientId` (ComponentIdentities),
+`cpqSimulatorApiFunctionRoleArn` (CpqSimulator).
+
+| Construct | Notes |
+|---|---|
+| `ProductOrderingApiFunction` | `GalaxyPythonFunction` (entry `services/product-ordering`, handler `product_ordering.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + the CPQ simulator client id), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_CATALOG_API_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
+| `ProductOrderingConsumerFunction` | `GalaxyPythonFunction` (handler `product_ordering.consumer.handler`), same env minus the auth vars (no JWT/Cedar on the queue path — §6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
+| `IntakeQueue` + `IntakeDlq` | standard SQS queue `galaxy-dev-product-ordering-intake` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the imported CPQ simulator role (`iam.Role.fromRoleArn(props.cpqSimulatorApiFunctionRoleArn)` + `queue.grantSendMessages(...)` — the stub's T-5 pattern, never a wildcard); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
+| `ProductOrderingApi` | `GalaxyHttpApi` (`galaxy-dev-product-ordering`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/productOrderingManagement/v5/<proxy+>` → the API function, default stage throttle (rate 100 / burst 50) |
+| `MigrationFunction` + `Custom::GalaxyProductOrderingMigrations` | byte-identical bundled copies of `services/product-ordering/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
+| `CfnPolicy` ×2 | `name/orderIntakeProductOrder` and `name/productOrderingPublishBinding` (§5) in the existing policy store — CDK `CfnPolicy` constructs interpolating the **consumed** client-id tokens at deploy (the delivered publish-binding precedent) |
+| Outputs | `ApiEndpoint`, `IntakeQueueUrl` (the simulator's async `channel.target`), `IntakeQueueArn` |
+
+**IAM grants — least privilege per function:**
+
+- *API function:* `dsql:DbConnect` + `dsql:DbConnectAdmin` (cluster ARN —
+  ICA-12); `verifiedpermissions:IsAuthorized` (**policy-store ARN**, never a
+  hand-built ARN string); `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/product-ordering/m2m-client-secret*`; DynamoDB **all
+  five idempotency verbs** — `GetItem`, `PutItem`, `UpdateItem`,
+  `ConditionCheckItem`, `DeleteItem` on the shared idempotency table (the
+  m-0015 lesson — the grant list copied verbatim from the identity stack).
+  No SQS.
+- *Consumer function:* SQS `ReceiveMessage`/`DeleteMessage` on the intake
+  queue + DLQ only. No DSQL-connect extras beyond the same cluster grants, no
+  VP, no Secrets Manager, no DynamoDB (no gateway on the queue path).
+- *Migration function:* `dsql:DbConnect` + `DbConnectAdmin` only.
+- *CPQ simulator role (cross-stack):* `sqs:SendMessage` on the intake queue
+  **only** (the scoped grant above).
+- No IAM users, no roles for team members, no VPC anywhere.
+
+**Smoke (deploy verification, per the Migration Plan):** unauthenticated
+create → TMF 401; CPQ-simulator M2M `happy` → 201 `acknowledged` +
+`ProductOrderCreateEvent` on the bus (listener with
+`component=product-ordering`); duplicate `Idempotency-Key` → original result,
+one order; async duplicate with the same `externalId` → no second order; item
+citing a `draft` version → 400 naming the item; cancel an `acknowledged`
+order → `cancelled` + cancellation events; catalog unavailable (simulated) →
+503, then same-key retry → exactly one order; status report advancing
+`acknowledged` → `inProgress` + one state-change event; redelivered report →
+no change, no second event. The m-0015 lesson applies: at least one
+**real-AWS** command check before the change is "done".
+
+### 9. Security and IAM (summary for the threat model)
+
+Trust boundaries and controls are the HLD's Security section, now concrete:
+
+- handler-side JWT auth (no gateway authorizer); audience = PKCE web client +
+  the CPQ simulator's M2M client id;
+- one fail-closed Cedar decision per command (`manageProductOrder`; the CPQ
+  simulator client granted by a policy pinning its client id; admin via the
+  delivered blanket permit); reads auth-only (no scoping dimension exists
+  yet);
+- **the async channel's trust note (flagged for the threat model):** the SQS
+  queue is IAM-only — `SendMessage` from the CPQ simulator's execution role
+  is the authorization boundary for the async entry; messages carry no caller
+  token, so a principal with `sqs:SendMessage` on the queue can submit orders
+  as any `externalId`. Accepted for the showcase (the queue policy is the
+  control); recorded here for the security reviewer;
+- the dedicated M2M publish client bound to `sourceComponent ==
+  "product-ordering"` (ADR-0003); the same client reads the catalog (auth-only
+  reads — no Cedar);
+- the secret only in Secrets Manager
+  (`galaxy/dev/product-ordering/m2m-client-secret`), written by the
+  ComponentIdentities provisioner, read at run time by `m2m.py`;
+  `assert_no_secrets` on every outbox envelope before the row is written;
+- parameterized SQL only; closed Pydantic models at every boundary (mass
+  assignment closed by the explicit allowlists — the contract's
+  `additionalProperties: false` makes Schemathesis exercise it);
+  `X-Correlation-Id` substitution (never echoed, never logged raw);
+- no caller-supplied URL is ever fetched (the only outbound calls are the
+  fixed catalog and hub URLs from stack config — no SSRF surface);
+- no inbound callbacks (no callback authentication needed in this change);
+- data classification: order payloads carry enterprise customer references
+  (`relatedParty`, billing account refs) — business-confidential, not PII in
+  the walking skeleton; logs stay redacted; event payloads carry the TMF
+  resource shape only.
+
+### 10. Configuration
+
+| Variable | Set by | Purpose |
+|---|---|---|
+| `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | this stack (Foundation outputs) | DSQL connection; user `admin` (ICA-12) |
+| `GALAXY_VP_POLICY_STORE_ID` | this stack (Identity output) | Cedar policy store |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | this stack (Identity outputs) | JWT verification; audience = PKCE + the CPQ simulator client id (API function only) |
+| `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table (API function only) |
+| `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint |
+| `GALAXY_CATALOG_API_URL` | this stack (ProductCatalog output) | catalog read base URL (fixed — no SSRF) |
+| `GALAXY_M2M_CLIENT_ID` | this stack (ComponentIdentities output — consumed, not provisioned; ADR-0004) | the dedicated publisher/catalog client |
+| `GALAXY_AUTH_TOKEN_ENDPOINT` | this stack (Identity output) | client-credentials token exchange |
+| `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
+
+Secrets: `galaxy/dev/product-ordering/m2m-client-secret` (Secrets Manager
+only; no SSM parameters, no secret values in config, logs or responses).
+Feature flags: none.
+
+### 11. Error model
+
+| Failure | Status | `code` / `reason` |
+|---|---|---|
+| Missing / malformed / bad-signature / expired token; wrong token type or audience | 401 | `401` / `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` (delivered auth reasons) |
+| Cedar deny (no `manageProductOrder` on a command) | 403 | `403` / `Forbidden` + `denied` audit entry |
+| VP unavailable / timeout on a command | 503 | `503` / `PolicyServiceUnavailable` + `failed` audit entry (fail closed) |
+| Unknown order / cancellation id | 404 | `404` / `NotFound` |
+| Invalid payload: missing required field, unsupported `action`, any key outside a closed payload's allowlist (incl. `state` on create — the message names the offending key), `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, `orderRelationship` type ≠ `supplements`, async attribute/body `externalId` mismatch | 400 | `400` / `InvalidInput` — `message` names the offending field/item/characteristic |
+| Command without `Idempotency-Key` (create, report, cancel, relationship) | 400 | `400` / `MissingIdempotencyKey` |
+| Catalog validation: unknown version, non-active version, version-string mismatch, characteristic-constraint violation | 400 | `400` / `InvalidInput` — names the item and reason; **no order stored** |
+| Item relationship referencing a non-existent (or other-order) item | 400 | `400` / `InvalidInput` — names the item |
+| Invalid state transition (incl. from a final state, a report whose mapped transition is not allowed, any state-changing report while `held`, hold from a non-`inProgress` state, patch outside `acknowledged`/`inProgress`) | 409 | `409` / `StateConflict` — state unchanged, no event |
+| Cancellation on a final-state order, or with an active cancellation | 409 | `409` / `StateConflict` |
+| Revision referencing a final-state original | 409 | `409` / `StateConflict` — no revision created |
+| `pastPONR` report without an active cancellation | 409 | `409` / `StateConflict` |
+| Duplicate item relationship (same pair + type) | 409 | `409` / `AlreadyProcessed` |
+| Catalog unreachable / 5xx / timeout / own-token error at acceptance | 503 | `503` / `CatalogUnavailable` — **nothing stored**, sender retries with the same key |
+| OCC retries exhausted | 503 | `503` / `ServiceUnavailable` |
+| Concurrent duplicate command still in progress | 503 | `503` / `CommandInProgress` |
+| Any unexpected failure | 500 | `500` / `InternalServerError` — contained, no internal detail |
+
+Downstream-error mapping: the catalog is the only downstream dependency — its
+404 maps to a 400 (the referenced version does not exist), everything else
+unreachable maps to 503 `CatalogUnavailable`; the hub publish failure is
+**not** an API error (absorbed post-commit, recovered by the sweeper, §7).
+
+### 12. Test design hooks
+
+**Levels (galaxy-testing conventions):**
+
+- **Unit** (pure, no AWS): `domain.py` — every `ALLOWED_TRANSITIONS` edge
+  (incl. the four 12-month-irrelevant final-state guards and the
+  `acknowledged → cancelled` immediate path), every `SIGNAL_TRANSITIONS`
+  mapping and its 409 cases (incl. the held-report 409), the cancellation
+  record mapping, the accept algorithm's ordering (validation before any
+  write; unique-violation → original result), the natural-key extraction
+  rule, the error-classification predicate (§3.5), the catalog validation
+  rules (each 400 rule with the offending item/characteristic named), the
+  patch allowlist (unknown-key 400 in every state); `repository.py` SQL
+  against the in-memory fake executor; router dispatch; the event-spec
+  construction (subject/orderid/extensions per event type); the outbox DDL
+  parity test.
+- **Contract** (Schemathesis against
+  `contracts/openapi/product-ordering.yaml`): a WSGI harness wrapping the
+  router handler with fakes — fake connection provider, fake VP client
+  (allow/deny/unavailable), fake catalog client (active/draft/unknown/503),
+  moto for the DynamoDB idempotency table — the
+  `tests/contract/identity_wsgi.py` pattern. Covers the 400/401/403/404/409/503
+  response shapes, paging headers and `fields=` for every operation. The
+  closed payloads (`additionalProperties: false`) are pinned by explicit
+  tests; no header-parameter constraints to exclude (m-0139 lesson applied
+  up front).
+- **Integration** (real AWS, `GALAXY_RUN_CLOUD_TESTS=1`): the full flows
+  against the deployed stack with real Cognito tokens (`galaxy-admin` for
+  the admin blanket permit; the CPQ simulator's M2M client for the intake
+  grant; a non-intake caller for the 403 branch). **Seed data:** an active
+  catalog version is created + activated through the product-catalog API in
+  test setup, and the CPQ simulator's seeded template is pointed at it (the
+  simulator's templates are data — `PUT /config` / re-seed, no simulator
+  change; the template's `productSpecification.id` must be the seeded
+  version's id). The catalog-unavailable leg uses a stack-config override in
+  the test harness (point `GALAXY_CATALOG_API_URL` at an unreachable host for
+  one run, or a fault-injection test double) — the 503-then-retry scenario.
+  Teardown deletes seeded orders via admin DSQL access.
+- **Event leg:** register a hub listener (TMF688 `POST /hub` on the
+  event-hub API) with query `eventType=ProductOrderStateChangeEvent` (and
+  `component=product-ordering` per the m-0082 caveat), transition
+  `acknowledged → inProgress` with a known `X-Correlation-Id`, then poll the
+  listener's delivery queue: exactly one envelope with `subject` = the order
+  id, `correlationid` = the request's, `orderid` = the order id,
+  `data.event.productOrder.state = "inProgress"`. **Depends on the EventHub
+  redeploy** (m-0044/m-0045/m-0046 fixes — Migration Plan step 0); until
+  then the component's own legs (outbox row written in the same transaction,
+  publish attempted, sweeper recovery) are provable and the listener leg is
+  marked blocked-on-redeploy, never silently skipped.
+- **Traceability plan** (every one of the 36 spec-delta scenarios maps to at
+  least one automated test; the matrix lands in `factory/test-report.md`):
+
+| Spec scenario | Test |
+|---|---|
+| Sync submission creates the order | integration (simulator `happy` → 201 `acknowledged`, retrievable) + unit (accept algorithm) |
+| Async same-natural-key returns original | integration (async channel with the same `externalId`) + unit (unique-violation path) |
+| Concurrent duplicates execute once | integration (parallel sync + async submissions) + unit |
+| Sync re-submission same key | integration (duplicate `Idempotency-Key`) + contract (gateway replay shape) |
+| Unknown catalog version rejected | unit (catalog client 404 → 400) + integration (invalid-payload scenario) |
+| Invalid characteristic rejects whole order | unit (each constraint rule) + integration |
+| Non-active version rejected | unit + integration (draft version cited) |
+| Progression to inProgress | unit (signal map) + integration (status report + event leg) |
+| Transition from final state rejected | unit (map edges) + contract (409 shape) |
+| Order open > 12 months stays valid | **structural test:** no TTL/expiry column in any migration (schema assertion) + integration (an order seeded with `created_at` > 12 months ago reads back with its state, no expiry/error) |
+| Held order frozen until resumed | unit (held edges, report 409) + integration (hold → report 409 → unhold) |
+| Cancel in-flight order | integration (cancel → `pendingCancellation` → confirm → `cancelled` + events) |
+| Cancel completed order rejected | unit + integration (409, state unchanged) |
+| Immediate cancel (no work) | integration (acknowledged → `cancelled` + both cancellation events) |
+| Cancellation waits for confirmation | integration (pendingCancellation persists until confirm) |
+| Work past PONR reported, not dropped | unit (fact attach, no transition) + integration (GET cancellation shows `pastPonrReport`, order stays `pendingCancellation`) |
+| Revise in-progress order | integration (revision accepted, relationship from both orders) |
+| Revise completed order rejected | unit + integration (409, no revision) |
+| Invalid revision rejected like an order | integration (draft version cited → 400) |
+| State change publishes exactly one event | event leg (exactly one envelope, subject/extensions) |
+| Acceptance publishes create event | event leg (`ProductOrderCreateEvent`, either entry) |
+| Registered listener receives the event | event leg (blocked-on-redeploy caveat above) |
+| Collection paginated with totals | contract (headers) + integration |
+| Collection filterable by state | contract + integration |
+| Read by id / unknown 404 | contract + integration |
+| Merge-patch updates patchable field | integration (date change, others unchanged) |
+| Patch final-state order rejected | unit + integration (409, unchanged) |
+| Create and read item relationship | integration (201 + readable from both items) |
+| Relationship to missing item rejected | unit + integration (400, nothing stored) |
+| Unauthenticated submission rejected | contract (401 shape) + integration |
+| Caller without intake authorization forbidden | integration (non-intake caller → 403) |
+| Authorized machine caller accepted | integration (simulator M2M → 201) |
+| Catalog unavailable fails cleanly + retry | integration (503, nothing stored; same-key retry → exactly one order) |
+| First activity advances to inProgress | unit + integration |
+| Report for unknown order rejected | contract (404) + integration |
+| Redelivered report changes nothing | integration (same key → original result, no second event) |
+
+### Workflows, MCP/agents, UI — none in this change (seams noted)
+
+- **Workflows:** none — product-ordering is plain event-driven Lambdas (no
+  durable executions, no callbacks, no PONR/jeopardy/rollover concerns; those
+  are orchestration's, change 6). The 1-year rollover guard is a plan-item
+  concern and is deliberately **absent** here: no component computes order
+  age (D5 — the 12-month rule is structural). The seam: the status-report
+  endpoint is what change 6's coordinator will call to drive progression.
+- **MCP/agents:** none (proposal scope). The seam:
+  `contracts/openapi/product-ordering.yaml` is kept strictly
+  TMF622/TMF630-conformant (Galaxy extensions clearly marked) so it doubles
+  as the future AgentCore Gateway tool surface for the `order-intake` agent
+  without rework.
+- **UI:** none (Studio ops cockpit and Project Portal status views are
+  change 9). The seam: the contract is the generated-client source for
+  `packages/api-clients`, and the four events are the feed change 9's
+  projections will consume.
+
+### Resolved HLD open questions
+
+1. **Exact TMF622 v5 contract shape** — resolved in §1 and the contract
+   file: `cancelProductOrder` is the published resource
+   (`POST /cancelProductOrder`, required `productOrder`); the revision
+   reference field is `orderRelationship[].relationshipType: "supplements"`;
+   item relationships are TMF622 v5 `OrderItemRelationship` entries (nested
+   at creation + a marked Galaxy-extension standalone sub-resource); the
+   `fields=` allow-lists are the full resource attributes. Verified against
+   the published TMF622 v5.0.0 OAS. Does not change the specs.
+2. **Status-report payload and hold/unhold shape** — resolved: the signal
+   enum and `pastPONR` fact (§3.2), and two dedicated hold/unhold actions
+   (§1). The spec only requires the resulting observable states and events.
+3. **Catalog-read cache** — resolved: a plain per-warm-environment TTL dict
+   keyed by version id, TTL 60 s, negative results never cached (§4).

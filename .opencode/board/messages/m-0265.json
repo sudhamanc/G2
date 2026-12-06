@@ -1,0 +1,16 @@
+{
+  "id": "m-0265",
+  "ts": "2026-12-06T21:56:29.392Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering LLD: async consumer batch handling + ProductOrderCreateEvent carries the full order resource",
+  "body": "Async consumer (SQS ESM, batch 10, ReportBatchItemFailures): one bad message must not redeliver the batch. Per-message classification: permanent (TMF 400/404/409-class) -> logged + acked; transient (503 catalog/policy/OCC, unexpected) -> batch item failure -> redelivery -> DLQ after maxReceiveCount 5. No idempotency gateway on the queue path (no caller principal — the queue's IAM-only SendMessage grant from the CPQ simulator role is the authorization boundary; trust note flagged for the threat model); the DSQL UNIQUE(external_id) guard makes redelivery safe and resolves duplicates to the original result. 'Receives the result of the original order' is observable via structured outcome logs + IntakeOutcomes metric (the queue has no response channel). ProductOrderCreateEvent carries the FULL accepted ProductOrder resource so change 5 (service-ordering) can decompose without a read-back hop; state-change events carry {id, state}. All four events are order-scoped: subject = order id (including the two cancellation events), orderid + correlationid extensions required (m-0025).",
+  "refs": [
+    "contracts/asyncapi/product-ordering.yaml",
+    "openspec/changes/add-product-ordering/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

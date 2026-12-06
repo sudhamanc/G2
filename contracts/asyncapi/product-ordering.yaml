@@ -1,0 +1,669 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Product Ordering — order lifecycle events
+  version: 1.0.0
+  description: |
+    The `product-ordering` component's event contract. It emits exactly four
+    event types, all **order-scoped** (the hub's order-scoped rule: the TMF
+    event name contains `Order`, so the `orderid` extension is required):
+
+    - `ProductOrderCreateEvent` — exactly one per accepted order (either
+      entry: sync REST or the async SQS channel), carrying the accepted
+      `ProductOrder` resource;
+    - `ProductOrderStateChangeEvent` — exactly one per order state change
+      (progression, hold, cancellation states, terminal states); zero for
+      rejected transitions;
+    - `CancelProductOrderCreateEvent` — exactly one per accepted cancellation
+      request;
+    - `CancelProductOrderStateChangeEvent` — one per cancellation state change
+      (including reaching `done`, the order's `cancelled`).
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource bodies.
+
+    **Envelope invariants for all four events:**
+
+    - `type` = `galaxy.product-ordering.<TmfEventType>`;
+    - `source` = `urn:galaxy:product-ordering`;
+    - `subject` = the **order** id (the affected order, not the cancellation
+      id — all four events are order-scoped);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the acting
+      request's correlation id (the `X-Correlation-Id` of the request that
+      caused the event);
+    - the `orderid` extension is present and equals the order id (required on
+      order-scoped events, hub ruling m-0025);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the state
+      change (`product_ordering_outbox`); publication is at-least-once — the
+      hub outbox sweeper republishes anything unpublished past 60 s, so
+      consumers MUST deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events` (us-east-2),
+    written only through the hub-boundary publish endpoint with a dedicated M2M
+    client bound to `sourceComponent == "product-ordering"` (ADR-0003/0004).
+    Any hub-registered listener (TMF688 `POST /hub` on the event-hub API) whose
+    query matches the event type receives the event through its
+    per-registration SQS delivery queue. The planned consumer is
+    `service-ordering` (change 5), which decomposes from
+    `ProductOrderCreateEvent`.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  productOrderCreate:
+    address: galaxy-events
+    title: Product order acceptance
+    description: |
+      One message per accepted order (either entry). Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      ProductOrderCreateEvent:
+        $ref: "#/components/messages/ProductOrderCreateEvent"
+  productOrderStateChange:
+    address: galaxy-events
+    title: Product order state changes
+    description: |
+      One message per order state change. Consumers read the EventBridge
+      event JSON whose `detail` is exactly the CloudEvents envelope below and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      ProductOrderStateChangeEvent:
+        $ref: "#/components/messages/ProductOrderStateChangeEvent"
+  cancelProductOrderCreate:
+    address: galaxy-events
+    title: Cancellation request acceptance
+    description: |
+      One message per accepted cancellation request. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      CancelProductOrderCreateEvent:
+        $ref: "#/components/messages/CancelProductOrderCreateEvent"
+  cancelProductOrderStateChange:
+    address: galaxy-events
+    title: Cancellation state changes
+    description: |
+      One message per cancellation state change (including reaching `done`,
+      the order's `cancelled`). Consumers read the EventBridge event JSON
+      whose `detail` is exactly the CloudEvents envelope below and deduplicate
+      on `detail.data.eventId`.
+    messages:
+      CancelProductOrderStateChangeEvent:
+        $ref: "#/components/messages/CancelProductOrderStateChangeEvent"
+operations:
+  publishProductOrderCreate:
+    action: send
+    channel:
+      $ref: "#/channels/productOrderCreate"
+    title: Publish a product order create event
+    summary: product-ordering publishes one envelope per accepted order
+    description: |
+      Called by the `product-ordering` component after the acceptance
+      transaction commits: the outbox row (written in the same transaction) is
+      published through `galaxy_common.events.HubPublisher` to the hub-boundary
+      publish endpoint with the component's dedicated M2M token (ADR-0003). On
+      publish failure the API response is unaffected (the order already
+      committed) and the hub outbox sweeper republishes the row — at-least-once
+      delivery; consumers deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/channels/productOrderCreate/messages/ProductOrderCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProductOrderStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/productOrderStateChange"
+    title: Publish a product order state-change event
+    summary: product-ordering publishes one envelope per order state change
+    description: |
+      Called after the state-change transaction commits (outbox row in the
+      same transaction). A rejected transition publishes nothing.
+    messages:
+      - $ref: "#/channels/productOrderStateChange/messages/ProductOrderStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishCancelProductOrderCreate:
+    action: send
+    channel:
+      $ref: "#/channels/cancelProductOrderCreate"
+    title: Publish a cancellation create event
+    summary: product-ordering publishes one envelope per accepted cancellation
+    description: |
+      Called after the cancellation-acceptance transaction commits (outbox
+      row in the same transaction). A rejected cancellation (final-state
+      order, active cancellation) publishes nothing.
+    messages:
+      - $ref: "#/channels/cancelProductOrderCreate/messages/CancelProductOrderCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishCancelProductOrderStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/cancelProductOrderStateChange"
+    title: Publish a cancellation state-change event
+    summary: product-ordering publishes one envelope per cancellation state change
+    description: |
+      Called after each cancellation state-change transaction commits (outbox
+      row in the same transaction).
+    messages:
+      - $ref: "#/channels/cancelProductOrderStateChange/messages/CancelProductOrderStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an
+        additive Cedar policy to `context.sourceComponent == "product-ordering"`
+        (ADR-0003/0004).
+  messages:
+    ProductOrderCreateEvent:
+      name: ProductOrderCreateEvent
+      title: Product order acceptance (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One accepted order (either entry). The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
+        carries the accepted `ProductOrder` resource — the full resource, so
+        the planned consumer (service-ordering, change 5) can decompose
+        without a read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-ordering
+          type:
+            type: string
+            const: galaxy.product-ordering.ProductOrderCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the create's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (required on order-scoped events).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProductOrderCreateEventBody"
+        examples:
+          - name: accepted
+            summary: A three-site order accepted over sync REST
+            payload:
+              specversion: "1.0"
+              id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              source: "urn:galaxy:product-ordering"
+              type: "galaxy.product-ordering.ProductOrderCreateEvent"
+              subject: "a1b2c3d4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                eventTime: "2026-12-06T18:00:00Z"
+                eventType: "ProductOrderCreateEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  productOrder:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "cpq-simulator"
+                        externalIdentifierType: "ProductOrder"
+                        id: "ext-1"
+                    state: "acknowledged"
+                    category: "enterprise"
+                    productOrderItem:
+                      - id: "1"
+                        action: "add"
+                        product:
+                          "@type": "Product"
+                          productSpecification:
+                            id: "6b1c2d3e-0000-4000-8000-000000000001"
+                            version: "1"
+                            "@type": "ProductSpecificationRef"
+                    place:
+                      - "@type": "GeographicSite"
+                        name: "Site A"
+                        code: "site-a"
+                    relatedParty:
+                      - role: "customer"
+                        partyOrPartyRole:
+                          "@type": "PartyRef"
+                          id: "party-acme"
+                          name: "Acme Corp"
+                    billingAccount:
+                      "@type": "BillingAccountRef"
+                      id: "ba-acme"
+                    creationDate: "2026-12-06T18:00:00Z"
+    ProductOrderStateChangeEvent:
+      name: ProductOrderStateChangeEvent
+      title: Product order state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One order state change. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        identifying fields plus the new state (a subset of the `ProductOrder`
+        resource in `contracts/openapi/product-ordering.yaml`).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-ordering
+          type:
+            type: string
+            const: galaxy.product-ordering.ProductOrderStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the request that caused the
+              state change), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (required on order-scoped events).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProductOrderStateChangeEventBody"
+        examples:
+          - name: progression
+            summary: acknowledged → inProgress, published with the acting request's correlation id
+            payload:
+              specversion: "1.0"
+              id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              source: "urn:galaxy:product-ordering"
+              type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+              subject: "a1b2c3d4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                eventTime: "2026-12-06T18:10:00Z"
+                eventType: "ProductOrderStateChangeEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  productOrder:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    state: "inProgress"
+    CancelProductOrderCreateEvent:
+      name: CancelProductOrderCreateEvent
+      title: Cancellation request acceptance (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One accepted cancellation request. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
+        carries the cancellation resource's identifying fields. The envelope
+        `subject` and `orderid` are the **order** id (all four events are
+        order-scoped).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-ordering
+          type:
+            type: string
+            const: galaxy.product-ordering.CancelProductOrderCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the cancellation command's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (required on order-scoped events).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CancelProductOrderCreateEventBody"
+        examples:
+          - name: accepted
+            summary: A cancellation accepted on an in-progress order
+            payload:
+              specversion: "1.0"
+              id: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+              source: "urn:galaxy:product-ordering"
+              type: "galaxy.product-ordering.CancelProductOrderCreateEvent"
+              subject: "a1b2c3d4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-def-456"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+                eventTime: "2026-12-06T19:00:00Z"
+                eventType: "CancelProductOrderCreateEvent"
+                correlationId: "corr-def-456"
+                event:
+                  cancelProductOrder:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    state: "acknowledged"
+                    productOrder:
+                      id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    creationDate: "2026-12-06T19:00:00Z"
+    CancelProductOrderStateChangeEvent:
+      name: CancelProductOrderStateChangeEvent
+      title: Cancellation state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One cancellation state change (including reaching `done`, the order's
+        `cancelled`). The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        cancellation resource's identifying fields plus its new state.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-ordering
+          type:
+            type: string
+            const: galaxy.product-ordering.CancelProductOrderStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the request that caused the
+              cancellation state change), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (required on order-scoped events).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CancelProductOrderStateChangeEventBody"
+        examples:
+          - name: cancelled
+            summary: The cancellation reached done — the order is cancelled
+            payload:
+              specversion: "1.0"
+              id: "5b9c1e4a-3d6f-4a0c-9e1b-7f8a9b0c1d2e"
+              source: "urn:galaxy:product-ordering"
+              type: "galaxy.product-ordering.CancelProductOrderStateChangeEvent"
+              subject: "a1b2c3d4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-ghi-789"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "5b9c1e4a-3d6f-4a0c-9e1b-7f8a9b0c1d2e"
+                eventTime: "2026-12-06T19:30:00Z"
+                eventType: "CancelProductOrderStateChangeEvent"
+                correlationId: "corr-ghi-789"
+                event:
+                  cancelProductOrder:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    state: "done"
+                    productOrder:
+                      id: "a1b2c3d4-0000-4000-8000-000000000001"
+  schemas:
+    ProductOrderCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProductOrderCreateEvent`: the accepted
+        `ProductOrder` resource (state `acknowledged`), as returned by the
+        create operation in `contracts/openapi/product-ordering.yaml`.
+        Published exactly once per acceptance, through the transactional
+        outbox.
+      required:
+        - productOrder
+      properties:
+        productOrder:
+          $ref: "../openapi/product-ordering.yaml#/components/schemas/ProductOrder"
+    ProductOrderStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProductOrderStateChangeEvent`: identifies the
+        order and reports its new `state` — a subset of the `ProductOrder`
+        resource in `contracts/openapi/product-ordering.yaml`. Published
+        exactly once per successful state change, through the transactional
+        outbox; zero for rejected transitions.
+      required:
+        - productOrder
+      properties:
+        productOrder:
+          type: object
+          required:
+            - id
+            - state
+          properties:
+            id:
+              type: string
+              description: The order id (also the envelope `subject`).
+            state:
+              type: string
+              enum:
+                - pending
+                - held
+                - acknowledged
+                - inProgress
+                - assessingCancellation
+                - pendingCancellation
+                - partial
+                - completed
+                - failed
+                - rejected
+                - cancelled
+              description: The new order state after the transition.
+    CancelProductOrderCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `CancelProductOrderCreateEvent`: identifies the
+        cancellation resource and the order it cancels, with its initial state
+        (`acknowledged`). A subset of the `CancelProductOrder` resource in
+        `contracts/openapi/product-ordering.yaml`. Published exactly once per
+        accepted cancellation, through the transactional outbox.
+      required:
+        - cancelProductOrder
+      properties:
+        cancelProductOrder:
+          type: object
+          required:
+            - id
+            - state
+            - productOrder
+          properties:
+            id:
+              type: string
+              description: The cancellation resource id.
+            state:
+              type: string
+              enum: [acknowledged, rejected, inProgress, cancelled, done, terminatedWithError]
+              description: The cancellation's state (TMF622 v5 task state).
+            productOrder:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: string
+                  description: The cancelled order's id (also the envelope `subject`).
+            creationDate:
+              type: string
+              format: date-time
+              description: When the cancellation was created.
+    CancelProductOrderStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `CancelProductOrderStateChangeEvent`: identifies
+        the cancellation resource and reports its new state. Published exactly
+        once per cancellation state change, through the transactional outbox.
+      required:
+        - cancelProductOrder
+      properties:
+        cancelProductOrder:
+          type: object
+          required:
+            - id
+            - state
+            - productOrder
+          properties:
+            id:
+              type: string
+              description: The cancellation resource id.
+            state:
+              type: string
+              enum: [acknowledged, rejected, inProgress, cancelled, done, terminatedWithError]
+              description: The new cancellation state after the transition.
+            productOrder:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: string
+                  description: The cancelled order's id (also the envelope `subject`).
