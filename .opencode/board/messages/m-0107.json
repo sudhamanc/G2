@@ -12,6 +12,6 @@
   "to": [
     "product-analyst"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }
