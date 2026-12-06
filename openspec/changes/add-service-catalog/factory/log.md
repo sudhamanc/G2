@@ -7,3 +7,4 @@ Initiative: order-walking-skeleton (change 2 of 9).
 | 2026-12-06 | requirements | product-analyst | dispatched | PASS - proposal + 2 spec deltas, validate --strict green, decision m-0096 |
 | 2026-12-06 | hld | solution-architect | dispatched | PASS - HLD, ADR-0005/0006, m-0096 assumptions confirmed |
 | 2026-12-06 | lld | technical-designer | dispatched | PASS - detailed design + OpenAPI/AsyncAPI contracts (93d8f1a), ADR-0007, validate green; note: two overlapping LLD runs, canonical = 2968002/93d8f1a |
+| 2026-12-06 | docs | tech-writer | group 8 (8.1-8.3) | PASS - READMEs, demo script, runbook extension; commands verified green |

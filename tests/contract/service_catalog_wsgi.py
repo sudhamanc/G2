@@ -1,0 +1,741 @@
+"""WSGI adapter that serves the service-catalog Lambda router over HTTP.
+
+Translates a WSGI request into an API Gateway (HTTP API v2) proxy event,
+invokes ``service_catalog.router.handler`` and translates the proxy result
+back into a WSGI response. This lets Schemathesis exercise the real handler
+code against ``contracts/openapi/service-catalog.yaml`` without AWS or a
+running server (the ``product_catalog_wsgi.py`` pattern).
+
+The harness runs a *healthy service-designer* configuration by default:
+
+- a verified **serviceDesigner** caller is injected in place of JWT verification
+  (the JWT wiring itself is proven in ``packages/py-common/tests/test_auth.py``
+  and ``test_handler.py``). The fake still answers a **missing** bearer token
+  with the TMF 401 ``MissingToken`` (the deployed behaviour), so the contract's
+  401 path is exercised for the missing-token case; tampered/expired/wrong-
+  audience tokens are unreachable here by design (the token content is not
+  verified) — they are covered by the unit suites (see README.md);
+- the policy client is a **scriptable** fake (``set_policy``): it returns
+  ``ALLOW`` by default, and the contract test module scripts ``EXPLICIT_DENY``
+  (→ 403) and a raise (→ 503 fail closed) for the explicit shape tests;
+- DSQL is the service's in-memory work-function store
+  (``services/service-catalog/tests/memstore.py``, loaded under a unique module
+  name so it cannot collide with other harnesses), seeded with a small
+  inventory: an active CFS with a constrained characteristic and an attached
+  published pattern, an active RFS, a draft CFS, a test RFS (the
+  activation/event path), a published pattern v1 (with a matching dry-run
+  record) and a draft pattern v2, plus one active decomposition rule;
+- the product-catalog port is a fake (``set_product`` / ``set_product_error``)
+  serving one product specification version with the ``bandwidthMbps``
+  characteristic and CFS/RFS links;
+- known systems are ``cosmos,oso,nrm,cpq`` (the stack default);
+- the transition sink is the **real** ``OutboxSink`` over a fake hub publisher,
+  so the event leg (envelope invariants, outbox rows) is asserted from the
+  collected envelopes;
+- the Secrets Manager seam is a sentinel fake (never reached — the publisher
+  is faked, so the M2M token path is not exercised here; it is covered by
+  ``services/service-catalog/tests/test_m2m.py``);
+- the idempotency table is a moto-backed DynamoDB created by the contract
+  test module's module-scoped fixture (its own table name, isolated from the
+  other harnesses').
+"""
+
+from __future__ import annotations
+
+import base64
+import http
+import importlib.util
+import io
+import json
+import os
+import sys
+import uuid
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Make the service source AND its test-only fakes importable without `uv sync`
+# in the service (same convention as the other harnesses). ``memstore`` does a
+# plain ``from fakedb import ...``, so the tests directory must be on sys.path;
+# no other harness imports a bare ``fakedb`` (product-catalog's is loaded under
+# a unique module name), so this cannot collide.
+sys.path.insert(0, str(ROOT / "services" / "service-catalog" / "src"))
+sys.path.insert(0, str(ROOT / "services" / "service-catalog" / "tests"))
+
+# Environment the handlers read at import — set BEFORE importing service_catalog.
+os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
+os.environ.setdefault(
+    "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-contract"
+)
+os.environ.setdefault(
+    "GALAXY_AUTH_AUDIENCE", "client-web,client-service-catalog-m2m"
+)
+os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-contract")
+os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
+os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
+os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
+os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-service-catalog-contract")
+# Powertools serializes the metric set once it reaches MAX_METRICS (100) and
+# REQUIRES a namespace (SchemaValidationError otherwise -> a 500).
+os.environ.setdefault(
+    "POWERTOOLS_METRICS_NAMESPACE", "galaxy-service-catalog-contract"
+)
+# The fail-closed toggle must never be set in a healthy configuration.
+os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
+
+# Load the service's in-memory work-function store under a unique module name
+# (a plain ``import memstore`` could collide with another harness later).
+_memstore_path = ROOT / "services" / "service-catalog" / "tests" / "memstore.py"
+_memstore_spec = importlib.util.spec_from_file_location(
+    "service_catalog_contract_memstore", _memstore_path
+)
+assert _memstore_spec is not None and _memstore_spec.loader is not None
+_memstore = importlib.util.module_from_spec(_memstore_spec)
+_memstore_spec.loader.exec_module(_memstore)
+
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
+from galaxy_fulfillment_dsl.canonical import canonical_document
+from service_catalog import deps, router
+from service_catalog.events import OutboxSink
+from service_catalog.known_systems import ConfigKnownSystems
+from service_catalog.product_catalog_client import ProductSpecView
+
+WSGIEnvironment = dict[str, Any]
+StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
+
+#: The verified serviceDesigner caller every contract request runs as by default
+#: (JWT is injected, not verified — see module docstring).
+SERVICE_DESIGNER_CALLER = Caller(
+    kind="user", subject="sd-contract-sub", roles=("serviceDesigner",)
+)
+
+#: A customer project manager (reads are authentication-only).
+PM_CALLER = Caller(kind="user", subject="pm-contract-sub", roles=("customerProjectManager",))
+
+# Fixed seed ids (stable across runs; the contract never asserts specific ids).
+SPEC_CFS_ACTIVE_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000001")
+SPEC_RFS_ACTIVE_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000002")
+SPEC_DRAFT_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000003")
+SPEC_TEST_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000004")
+PATTERN_PUBLISHED_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000001")
+PATTERN_DRAFT_ID = uuid.UUID("7f1c2d3e-0000-4000-8000-000000000002")
+RULE_ACTIVE_ID = uuid.UUID("8c1c2d3e-0000-4000-8000-000000000001")
+PSV_ID = uuid.UUID("6b1c2d3e-0000-4000-8000-000000000001")
+SEED_TS = datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC)
+
+#: The Act-1 pattern from the design (design › seed/demo content): the seeded
+#: pattern content and its canonical hash.
+ACT1_STEPS: list[dict[str, Any]] = [
+    {
+        "id": "design",
+        "kind": "callSystem",
+        "system": "oso",
+        "operation": "createDesign",
+        "completionMode": "callback",
+        "dependsOn": [],
+        "retryPolicy": {
+            "maxAttempts": 3,
+            "initialInterval": "PT5S",
+            "backoffCoefficient": 2,
+            "maxInterval": "PT1M",
+        },
+        "timeout": "P2D",
+        "jeopardyAfter": "P1D",
+        "ponr": False,
+    },
+    {
+        "id": "activated",
+        "kind": "waitForEvent",
+        "eventType": "ServiceActivated",
+        "dependsOn": ["design"],
+        "retryPolicy": {
+            "maxAttempts": 1,
+            "initialInterval": "PT1S",
+            "backoffCoefficient": 1,
+            "maxInterval": "PT1S",
+        },
+        "timeout": "P10D",
+        "jeopardyAfter": "P7D",
+        "ponr": True,
+    },
+    {
+        "id": "notify",
+        "kind": "manualTask",
+        "assigneeRole": "orderOperations",
+        "taskType": "notifyCustomer",
+        "dependsOn": ["activated"],
+        "retryPolicy": {
+            "maxAttempts": 1,
+            "initialInterval": "PT1S",
+            "backoffCoefficient": 1,
+            "maxInterval": "PT1S",
+        },
+        "timeout": "P3D",
+        "ponr": False,
+    },
+]
+_ACT1_CANONICAL, ACT1_SHA256 = canonical_document(
+    {"dslVersion": "1.0", "steps": ACT1_STEPS}
+)
+
+
+class _ScriptedPolicyClient:
+    """Policy client with a scriptable decision (healthy harness: ALLOW).
+
+    ``set_policy(decision=...)`` scripts an ``EXPLICIT_DENY`` (→ 403) and
+    ``set_policy(raises=...)`` scripts an unavailable policy service (→ 503
+    fail closed). The default is an explicit ALLOW.
+    """
+
+    def __init__(self) -> None:
+        self.decision = "ALLOW"
+        self.raises: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        self.calls.append(
+            {
+                "policy_store_id": policy_store_id,
+                "principal": principal,
+                "action": action,
+                "resource": resource,
+                "context": context,
+                "entities": entities,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        return IsAuthorizedResult(decision=self.decision)
+
+
+class _FakePublisher:
+    """Collects published envelopes; satisfies the ``Publisher`` protocol."""
+
+    def __init__(self) -> None:
+        self.published: list[dict[str, Any]] = []
+
+    def publish(self, envelope: dict[str, Any]) -> None:
+        self.published.append(envelope)
+
+
+class _FakeCatalog:
+    """The product-catalog port fake (scriptable views and failures)."""
+
+    def __init__(self) -> None:
+        self.products: dict[str, ProductSpecView] = {}
+        self.error: Exception | None = None
+        self.calls: list[str] = []
+        self.products[str(PSV_ID)] = ProductSpecView(
+            id=str(PSV_ID),
+            lifecycle_status="active",
+            characteristics={"bandwidthMbps": "integer"},
+            service_links=(
+                (str(SPEC_CFS_ACTIVE_ID), "CFS"),
+                (str(SPEC_RFS_ACTIVE_ID), "RFS"),
+            ),
+        )
+
+    def get_product_spec(
+        self,
+        spec_id: str,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> ProductSpecView:
+        self.calls.append(spec_id)
+        if self.error is not None:
+            raise self.error
+        view = self.products.get(spec_id)
+        if view is None:
+            from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="UnknownReference",
+                message=f"product specification version '{spec_id}' does not exist",
+            )
+        return view
+
+    def set_product(self, view: ProductSpecView) -> None:
+        self.products[view.id] = view
+
+    def set_error(self, error: Exception | None) -> None:
+        self.error = error
+
+
+class _FakeSecrets:
+    """Sentinel Secrets Manager client (never reached — the publisher is faked)."""
+
+
+class _Patcher:
+    """A minimal ``monkeypatch`` stand-in (``setattr`` + undo) for the harness."""
+
+    def __init__(self) -> None:
+        self._undo: list[tuple[Any, str, Any]] = []
+
+    def setattr(self, target: Any, name: str, value: Any) -> None:
+        self._undo.append((target, name, getattr(target, name)))
+        setattr(target, name, value)
+
+    def undo_all(self) -> None:
+        for target, name, original in reversed(self._undo):
+            setattr(target, name, original)
+        self._undo.clear()
+
+
+def _seed(store: _memstore.MemStore) -> None:
+    """Seed the small inventory the handlers (and the contract examples) use."""
+    ts = SEED_TS.isoformat()
+    store.specs[str(SPEC_CFS_ACTIVE_ID)] = {
+        "id": str(SPEC_CFS_ACTIVE_ID),
+        "family_key": "managed-sd-wan-site",
+        "family_name": "Managed SD-WAN Site",
+        "version_number": 1,
+        "name": "Managed SD-WAN Site",
+        "description": "Customer-facing managed SD-WAN service per site.",
+        "service_role": "CFS",
+        "lifecycle_status": "active",
+        "fulfillment_pattern_id": str(PATTERN_PUBLISHED_ID),
+        "row_version": 3,
+        "created_at": ts,
+        "updated_at": ts,
+        "characteristics": [
+            {
+                "name": "bandwidthMbps",
+                "value_type": "integer",
+                "required": True,
+                "min_value": 10,
+                "max_value": 1000,
+                "allowed_values": None,
+            }
+        ],
+    }
+    store.specs[str(SPEC_RFS_ACTIVE_ID)] = {
+        "id": str(SPEC_RFS_ACTIVE_ID),
+        "family_key": "edge-activation",
+        "family_name": "Edge Activation",
+        "version_number": 1,
+        "name": "Edge Activation",
+        "description": None,
+        "service_role": "RFS",
+        "lifecycle_status": "active",
+        "fulfillment_pattern_id": None,
+        "row_version": 1,
+        "created_at": ts,
+        "updated_at": ts,
+        "characteristics": [],
+    }
+    store.specs[str(SPEC_DRAFT_ID)] = {
+        "id": str(SPEC_DRAFT_ID),
+        "family_key": "connectivity-dia",
+        "family_name": "Connectivity DIA",
+        "version_number": 1,
+        "name": "Connectivity DIA",
+        "description": "Dedicated internet access, single site.",
+        "service_role": "CFS",
+        "lifecycle_status": "draft",
+        "fulfillment_pattern_id": None,
+        "row_version": 0,
+        "created_at": ts,
+        "updated_at": ts,
+        "characteristics": [],
+    }
+    store.specs[str(SPEC_TEST_ID)] = {
+        "id": str(SPEC_TEST_ID),
+        "family_key": "edge-activation",
+        "family_name": "Edge Activation",
+        "version_number": 2,
+        "name": "Edge Activation",
+        "description": "Dedicated internet access, multi-site.",
+        "service_role": "RFS",
+        "lifecycle_status": "test",
+        "fulfillment_pattern_id": None,
+        "row_version": 1,
+        "created_at": ts,
+        "updated_at": ts,
+        "characteristics": [],
+    }
+    store.patterns[str(PATTERN_PUBLISHED_ID)] = {
+        "id": str(PATTERN_PUBLISHED_ID),
+        "spec_id": str(SPEC_CFS_ACTIVE_ID),
+        "version_number": 1,
+        "name": "SD-WAN site fulfillment",
+        "description": None,
+        "lifecycle_status": "published",
+        "dsl_version": "1.0",
+        "step_count": 3,
+        "content": _ACT1_CANONICAL,
+        "content_sha256": ACT1_SHA256,
+        "row_version": 4,
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    store.patterns[str(PATTERN_DRAFT_ID)] = {
+        "id": str(PATTERN_DRAFT_ID),
+        "spec_id": str(SPEC_CFS_ACTIVE_ID),
+        "version_number": 2,
+        "name": "SD-WAN site fulfillment",
+        "description": None,
+        "lifecycle_status": "draft",
+        "dsl_version": "1.0",
+        "step_count": 3,
+        "content": _ACT1_CANONICAL,
+        "content_sha256": ACT1_SHA256,
+        "row_version": 0,
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    # The published pattern has a dry-run record for its current hash.
+    store.dry_runs.add((str(PATTERN_PUBLISHED_ID), ACT1_SHA256))
+    store.rules.append(
+        {
+            "id": str(RULE_ACTIVE_ID),
+            "lifecycle_status": "active",
+            "product_spec_id": str(PSV_ID),
+            "version_number": 1,
+            "condition_version": "1",
+            "condition": [
+                {
+                    "characteristic": "bandwidthMbps",
+                    "op": "between",
+                    "value": {"min": 100, "max": 1000},
+                }
+            ],
+            "row_version": 2,
+            "created_at": ts,
+            "updated_at": ts,
+            "targets": [
+                {
+                    "spec_id": str(SPEC_CFS_ACTIVE_ID),
+                    "service_role": "CFS",
+                    "multiplicity": "perSite",
+                    "mappings": [{"from": "bandwidthMbps", "to": "bandwidthMbps"}],
+                    "product_link_check": "linked",
+                },
+                {
+                    "spec_id": str(SPEC_RFS_ACTIVE_ID),
+                    "service_role": "RFS",
+                    "multiplicity": "perItem",
+                    "mappings": [],
+                    "product_link_check": "linked",
+                },
+            ],
+        }
+    )
+
+
+# Module-level harness state (recreated by :func:`reset_harness`).
+_store: Any = None
+_policy: _ScriptedPolicyClient | None = None
+_publisher: _FakePublisher | None = None
+_catalog: _FakeCatalog | None = None
+_caller: Caller = SERVICE_DESIGNER_CALLER
+_patchers: list[_Patcher] = []
+
+
+def _install_fakes() -> None:
+    """Wire the in-memory store, policy client, publisher, catalog and secrets
+    into the seams, and seed the inventory."""
+    global _store, _policy, _publisher, _catalog, _caller
+    for patcher in _patchers:
+        patcher.undo_all()
+    _patchers.clear()
+    _store = _memstore.MemStore()
+    _seed(_store)
+    _policy = _ScriptedPolicyClient()
+    _publisher = _FakePublisher()
+    _catalog = _FakeCatalog()
+    _caller = SERVICE_DESIGNER_CALLER
+    patcher = _Patcher()
+    _patchers.append(patcher)
+    # Swap the repository work functions for the in-memory store (the same
+    # patching the service's own test suite does), and give the Repository a
+    # stub DB for ``galaxy_common.db.transaction``.
+    _memstore.install(patcher, _store)
+    from fakedb import Provider, ScriptedDB
+
+    stub_db = ScriptedDB()
+    deps.set_provider(Provider(stub_db))
+    deps.set_vp_client(_policy)
+    deps.set_publisher(_publisher)
+    deps.set_catalog(_catalog)
+    deps.set_known_systems(ConfigKnownSystems(frozenset({"cosmos", "oso", "nrm", "cpq"})))
+    # The REAL outbox sink over the fake publisher: the event leg (envelope
+    # invariants, one row per transition) is asserted from the collected
+    # envelopes; the outbox INSERTs land in the stub DB's recorded statements.
+    deps.set_sink(
+        OutboxSink(publisher=lambda: _publisher, provider=Provider(stub_db))
+    )
+    deps.set_secrets(_FakeSecrets())
+
+
+def reset_harness() -> None:
+    """Recreate the stateful fakes (fresh seeded store, policy, publisher) so
+    every contract test starts from a clean inventory.
+
+    Per-operation isolation: without this, one operation's writes (created
+    specifications, outbox rows, idempotency records) leak into the next
+    operation's generated cases and the suite's result depends on run order.
+    """
+    _install_fakes()
+
+
+def set_policy(decision: str | None = None, raises: Exception | None = None) -> None:
+    """Script the policy fake's next decisions (contract shape tests).
+
+    ``decision="EXPLICIT_DENY"`` → the mutation answers a TMF 403;
+    ``raises=<exception>`` → the policy service is unavailable → TMF 503
+    (fail closed). ``reset_harness()`` restores the default ALLOW.
+    """
+    assert _policy is not None
+    if decision is not None:
+        _policy.decision = decision
+    if raises is not None:
+        _policy.raises = raises
+
+
+def set_caller(caller: Caller | None) -> None:
+    """The verified caller every subsequent request runs as (shape tests)."""
+    global _caller
+    _caller = caller
+
+
+def set_product(view: ProductSpecView) -> None:
+    """Script a product specification version the rule logic can reference."""
+    assert _catalog is not None
+    _catalog.set_product(view)
+
+
+def set_product_error(error: Exception | None) -> None:
+    """Script a product-catalog failure (→ 503 UpstreamUnavailable)."""
+    assert _catalog is not None
+    _catalog.set_error(error)
+
+
+def catalog_calls() -> list[str]:
+    """The product-spec ids the rule logic asked the catalog port for."""
+    assert _catalog is not None
+    return _catalog.calls
+
+
+def published_envelopes() -> list[dict[str, Any]]:
+    """The envelopes the fake hub publisher collected (event-leg assertions)."""
+    assert _publisher is not None
+    return _publisher.published
+
+
+def executed_sql() -> list[str]:
+    """Every SQL statement the repository issued against the stub DB."""
+    from fakedb import ScriptedDB
+
+    # The stub DB is reachable through the provider seam.
+    provider = deps.get_provider()
+    assert isinstance(provider, Any)
+    db = provider.db  # type: ignore[attr-defined]
+    assert isinstance(db, ScriptedDB)
+    return db.sql()
+
+
+def _inject_caller() -> None:
+    """Replace JWT verification with a fixed verified caller.
+
+    ``tmf_handler`` calls ``galaxy_common.handler.authenticate`` after parsing;
+    the fake stages the caller in the verified-caller contextvar exactly like
+    the real one (the wiring is proven in py-common's test_auth/test_handler).
+
+    It still mirrors the deployed behaviour for a **missing** bearer token:
+    no ``Authorization: Bearer …`` header raises the TMF 401 ``MissingToken``
+    (so the contract's 401 path and Schemathesis's negative-auth checks see
+    the deployed behaviour). The token's *content* is not verified here —
+    signature/expiry/audience validation is proven in py-common's unit suites.
+    """
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    def fake_authenticate(event: Any, config: Any) -> Caller:
+        raw = event.get("headers") if isinstance(event, dict) else None
+        lowered = (
+            {str(k).lower(): str(v) for k, v in raw.items()}
+            if isinstance(raw, dict)
+            else {}
+        )
+        authorization = lowered.get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise TmfApiError(TmfErrorKind.AUTHENTICATION, reason="MissingToken")
+        auth_module._current_caller.set(_caller)
+        return _caller
+
+    handler_module = sys.modules["galaxy_common.handler"]
+    handler_module.authenticate = fake_authenticate  # type: ignore[attr-defined]
+
+
+_install_fakes()
+_inject_caller()
+
+# The contract document, served by the harness at /openapi.json so
+# Schemathesis can load the spec through the same app (from_wsgi).
+_SPEC_PATH = ROOT / "contracts" / "openapi" / "service-catalog.yaml"
+_SPEC_BODY = _SPEC_PATH.read_bytes()
+
+
+def _proxy_event(environ: WSGIEnvironment) -> dict[str, Any]:
+    """Build an API Gateway HTTP API v2 proxy event from the WSGI environment."""
+    headers = {
+        key[len("HTTP_") :].replace("_", "-").lower(): value
+        for key, value in environ.items()
+        if key.startswith("HTTP_")
+    }
+    if "CONTENT_TYPE" in environ:
+        headers["content-type"] = environ["CONTENT_TYPE"]
+    body = environ.get("wsgi.input")
+    body_str: str | None = None
+    is_base64 = False
+    if body is not None:
+        try:
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            raw = body.read(length)
+            try:
+                body_str = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                # Mirror API Gateway HTTP API: a request body that is not valid
+                # UTF-8 is delivered base64-encoded with isBase64Encoded=true.
+                body_str = base64.b64encode(raw).decode("ascii")
+                is_base64 = True
+    event: dict[str, Any] = {
+        "requestContext": {
+            "http": {
+                "method": environ.get("REQUEST_METHOD", "GET"),
+                "path": environ.get("PATH_INFO", "/"),
+            }
+        },
+        "headers": headers,
+        "rawQueryString": environ.get("QUERY_STRING", ""),
+        "body": body_str,
+    }
+    if is_base64:
+        event["isBase64Encoded"] = True
+    return event
+
+
+def app(environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[bytes]:
+    """WSGI entrypoint: invoke the Lambda router and return its proxy result.
+
+    Also serves the contract document itself at ``/openapi.json`` so
+    Schemathesis can load the spec through this app.
+    """
+    path = environ.get("PATH_INFO", "/")
+    if path == "/openapi.json":
+        start_response("200 OK", [("content-type", "application/yaml")])
+        return [_SPEC_BODY]
+    result = router.handler(_proxy_event(environ), None)
+    status_code = int(result["statusCode"])
+    try:
+        status_line = f"{status_code} {http.HTTPStatus(status_code).phrase}"
+    except ValueError:
+        status_line = f"{status_code} Status"
+    headers = [
+        (str(key), str(value)) for key, value in (result.get("headers") or {}).items()
+    ]
+    start_response(status_line, headers)
+    body = result.get("body") or ""
+    return [body.encode("utf-8")]
+
+
+# --------------------------------------------------------------------------
+# Direct-call helper for the explicit (non-Schemathesis) shape tests
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CallResult:
+    """The outcome of one harness call: status, headers and parsed body."""
+
+    status: int
+    headers: dict[str, str]
+    body: Any  # parsed JSON (dict/list) or None when the body is empty
+
+    @property
+    def json(self) -> Any:
+        return self.body
+
+
+def call(
+    method: str,
+    path: str,
+    *,
+    headers: dict[str, str] | None = None,
+    json_body: Any = None,
+    raw_body: str | None = None,
+    content_type: str = "application/json",
+) -> CallResult:
+    """Invoke the harness app directly and return the parsed result.
+
+    ``path`` may carry a query string (``/serviceSpecification?limit=2``).
+    ``json_body`` is serialized to JSON; ``raw_body`` sends a literal body
+    (for malformed-JSON cases). The default headers carry a bearer token (the
+    harness injects the caller); pass ``headers={"Authorization": None}`` to
+    exercise the 401 path.
+    """
+    query = ""
+    if "?" in path:
+        path, _, query = path.partition("?")
+
+    if raw_body is not None:
+        payload = raw_body.encode("utf-8")
+    elif json_body is not None:
+        payload = json.dumps(json_body).encode("utf-8")
+    else:
+        payload = b""
+
+    environ: WSGIEnvironment = {
+        "REQUEST_METHOD": method.upper(),
+        "PATH_INFO": path,
+        "QUERY_STRING": query,
+        "wsgi.input": io.BytesIO(payload),
+    }
+    all_headers: dict[str, str | None] = {"Authorization": "Bearer contract-token"}
+    if headers:
+        all_headers.update(headers)
+    for key, value in all_headers.items():
+        if value is None:
+            continue
+        environ["HTTP_" + key.upper().replace("-", "_")] = value
+    if payload:
+        environ["CONTENT_TYPE"] = content_type
+        environ["CONTENT_LENGTH"] = str(len(payload))
+
+    captured: dict[str, Any] = {}
+
+    def start_response(
+        status_line: str, response_headers: Iterable[tuple[str, str]]
+    ) -> None:
+        captured["status_line"] = status_line
+        captured["headers"] = list(response_headers)
+
+    chunks = list(app(environ, start_response))
+    body_bytes = b"".join(chunks)
+    status = int(captured["status_line"].split(" ", 1)[0])
+    response_headers = {str(k).lower(): str(v) for k, v in captured.get("headers", [])}
+    parsed: Any = None
+    if body_bytes:
+        parsed = json.loads(body_bytes.decode("utf-8"))
+    return CallResult(status=status, headers=response_headers, body=parsed)
