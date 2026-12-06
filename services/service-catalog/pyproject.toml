@@ -1,0 +1,26 @@
+[project]
+name = "galaxy-service-catalog"
+version = "0.1.0"
+description = "Service catalog component: TMF633 v5 service specifications, versioned decomposition rules, fulfillment patterns with dry run, deterministic evaluation and transactional-outbox events (add-service-catalog)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: repository.py imports it directly to map
+# unique violations to 409 AlreadyProcessed (rc-6).
+dependencies = ["galaxy-common", "galaxy-fulfillment-dsl", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+galaxy-fulfillment-dsl = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/service_catalog"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true

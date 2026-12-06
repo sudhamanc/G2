@@ -11,10 +11,12 @@ resolution-markers = [
 members = [
     "galaxy-common",
     "galaxy-event-hub",
+    "galaxy-fulfillment-dsl",
     "galaxy-health",
     "galaxy-identity-access",
     "galaxy-product-catalog",
     "galaxy-sample-handler",
+    "galaxy-service-catalog",
     "galaxy-workspace",
 ]
 
@@ -638,6 +640,17 @@ dependencies = [
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 
 [[package]]
+name = "galaxy-fulfillment-dsl"
+version = "0.1.0"
+source = { editable = "packages/fulfillment-dsl" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.9,<3" }]
+
+[[package]]
 name = "galaxy-health"
 version = "0.0.0"
 source = { editable = "services/health" }
@@ -678,6 +691,23 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[[package]]
+name = "galaxy-service-catalog"
+version = "0.1.0"
+source = { editable = "services/service-catalog" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "galaxy-fulfillment-dsl" },
+    { name = "psycopg" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "galaxy-fulfillment-dsl", editable = "packages/fulfillment-dsl" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
 
 [[package]]
 name = "galaxy-workspace"
