@@ -18,6 +18,14 @@ packages = ["src/cpq_simulator"]
 [tool.mypy]
 strict = true
 
+# Pin the isort first-party classification: from the repo root ruff's src
+# detection does not see src/cpq_simulator and treats it as third-party,
+# while from this package it is first-party — the two runs then disagree on
+# the import order of every test file (board m-0190). Config discovery is
+# per-file (ruff walks up from each file), so this applies to both runs.
+[tool.ruff.lint.isort]
+known-first-party = ["cpq_simulator"]
+
 # These ship no py.typed markers; the library wraps them behind small protocols
 # (same overrides as packages/py-common).
 [[tool.mypy.overrides]]
