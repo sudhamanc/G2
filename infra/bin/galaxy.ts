@@ -163,6 +163,10 @@ const cpqSimulator = new CpqSimulatorStack(app, 'Galaxy-dev-CpqSimulator', {
   webClientClientId: identity.webClientClientId,
   authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazonaws.com/oauth2/token`,
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+  // The shared idempotency table the delivered IdempotencyGateway persists the
+  // control command's Idempotency-Key to (design › Two-layer idempotency;
+  // threat model T-11 — the gateway is reused, as in every component stack).
+  idempotencyTableName: foundation.idempotencyTable.tableName,
 });
 
 // 4h. The order-intake stub stack (add-cpq-simulator task 6.3; HLD D6,

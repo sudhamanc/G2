@@ -32,6 +32,7 @@ function synthStack(): CpqSimulatorStack {
     webClientClientId: 'web-client-id-1234',
     authTokenEndpoint: TOKEN_ENDPOINT,
     cpqSimulatorClientId: 'cpq-m2m-id-5678',
+    idempotencyTableName: 'galaxy-idempotency',
   });
   return cachedStack;
 }
@@ -126,6 +127,10 @@ describe('CpqSimulatorStack — Lambda configuration (6.2)', () => {
     expect(env.CPQ_STATE_TABLE_NAME).toBe('cpq-simulator-state');
     expect(env.GALAXY_CPQ_M2M_CLIENT_ID).toBe('cpq-m2m-id-5678');
     expect(env.GALAXY_CPQ_M2M_SECRET_NAME).toBe('galaxy/dev/cpq-simulator/m2m-client-secret');
+    // The shared idempotency table the delivered IdempotencyGateway persists
+    // the control command's Idempotency-Key to (design › Two-layer
+    // idempotency; threat model T-11 — the gateway is reused).
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     // The client SECRET is never an env var (Secrets Manager only).
     expect(env.GALAXY_CPQ_M2M_CLIENT_SECRET).toBeUndefined();
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
@@ -221,11 +226,25 @@ describe('CpqSimulatorStack — IAM grants (6.2, least privilege)', () => {
     }
   });
 
-  test('NO DSQL / Verified Permissions / shared-idempotency grants', () => {
+  test('NO DSQL / Verified Permissions grants (the simulator has neither)', () => {
     for (const { doc } of iamPolicyDocs()) {
       expect(doc).not.toContain('dsql:');
       expect(doc).not.toContain('verifiedpermissions:');
-      expect(doc).not.toContain('table/galaxy-idempotency');
+    }
+  });
+
+  test('API role grants ALL FIVE idempotency verbs on the shared galaxy-idempotency table (T-11)', () => {
+    // The delivered IdempotencyGateway persists the control command's
+    // Idempotency-Key to the shared table (design › Two-layer idempotency;
+    // threat model T-11 — the gateway is reused). ALL FIVE Powertools verbs
+    // (the m-0015 lesson — a missing verb 500s with AccessDenied at deploy
+    // smoke), copied verbatim from the product-catalog / identity grants.
+    const idem = iamPolicyDocs().find(
+      ({ doc }) => doc.includes('dynamodb:GetItem') && doc.includes('table/galaxy-idempotency'),
+    );
+    expect(idem).toBeDefined();
+    for (const verb of ['GetItem', 'PutItem', 'UpdateItem', 'ConditionCheckItem', 'DeleteItem']) {
+      expect(idem!.doc).toContain(`dynamodb:${verb}`);
     }
   });
 

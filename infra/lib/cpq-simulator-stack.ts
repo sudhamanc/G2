@@ -56,6 +56,15 @@ export interface CpqSimulatorStackProps extends cdk.StackProps {
    * token the simulator presents to the order-intake endpoint).
    */
   readonly cpqSimulatorClientId: string;
+  /**
+   * Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME`.
+   * The control command's `Idempotency-Key` is enforced by the delivered
+   * `IdempotencyGateway` (design › Two-layer idempotency; threat model T-11 —
+   * the gateway is REUSED, principal-scoped keys), which persists to this
+   * table exactly like every other component stack (product-catalog,
+   * service-catalog, identity, event-hub).
+   */
+  readonly idempotencyTableName: string;
 }
 
 /** The simulator's run-state table (design › §2a). */
@@ -138,11 +147,15 @@ export class CpqSimulatorStack extends cdk.Stack {
         CPQ_STATE_TABLE_NAME: STATE_TABLE,
         GALAXY_CPQ_M2M_CLIENT_ID: props.cpqSimulatorClientId,
         GALAXY_CPQ_M2M_SECRET_NAME: M2M_SECRET_NAME,
+        // The shared idempotency table the delivered IdempotencyGateway
+        // persists the control command's Idempotency-Key to (design ›
+        // Two-layer idempotency; threat model T-11 — the gateway is reused).
+        IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
       },
       policyStatements: [
-        // DynamoDB on the state table only (design › §6b — no DSQL, no VP, no
-        // shared idempotency table). DeleteItem is included: `POST /reset`
-        // clears the submission history (design › §2a).
+        // DynamoDB on the run-state table (design › §6b — no DSQL, no VP).
+        // DeleteItem is included: `POST /reset` clears the submission history
+        // (design › §2a).
         new iam.PolicyStatement({
           actions: [
             'dynamodb:GetItem',
@@ -152,6 +165,26 @@ export class CpqSimulatorStack extends cdk.Stack {
             'dynamodb:DeleteItem',
           ],
           resources: [stateTableArn, `${stateTableArn}/index/*`],
+        }),
+        // The shared idempotency table (Foundation): the delivered
+        // IdempotencyGateway persists the control command's Idempotency-Key
+        // here (design › Two-layer idempotency; threat model T-11 — the
+        // gateway is REUSED, principal-scoped keys). ALL FIVE Powertools verbs
+        // (the m-0015 lesson — a missing verb 500s with AccessDenied at deploy
+        // smoke): GetItem read, PutItem in-progress, UpdateItem success/
+        // failure, ConditionCheckItem conditional writes, DeleteItem cleanup.
+        // Copied verbatim from the product-catalog / identity grants.
+        new iam.PolicyStatement({
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:ConditionCheckItem',
+            'dynamodb:DeleteItem',
+          ],
+          resources: [
+            `arn:aws:dynamodb:${region}:${account}:table/${props.idempotencyTableName}`,
+          ],
         }),
         // The dedicated M2M client secret (wildcard confined to the
         // cpq-simulator secret path — the ARN carries a random suffix).
