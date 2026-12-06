@@ -1,0 +1,147 @@
+{
+ "dslVersion": "1.0",
+ "steps": [
+  {
+   "id": "design",
+   "kind": "callSystem",
+   "system": "oso",
+   "operation": "createDesign",
+   "completionMode": "callback",
+   "dependsOn": [],
+   "retryPolicy": {
+    "maxAttempts": 3,
+    "initialInterval": "PT5S",
+    "backoffCoefficient": 2,
+    "maxInterval": "PT1M"
+   },
+   "timeout": "P2D",
+   "jeopardyAfter": "P1D",
+   "ponr": false
+  },
+  {
+   "id": "cancel-design",
+   "kind": "compensation",
+   "compensates": "design",
+   "system": "oso",
+   "operation": "cancelDesign",
+   "dependsOn": [
+    "design"
+   ],
+   "retryPolicy": {
+    "maxAttempts": 3,
+    "initialInterval": "PT5S",
+    "backoffCoefficient": 2,
+    "maxInterval": "PT1M"
+   },
+   "timeout": "P1D",
+   "ponr": false
+  },
+  {
+   "id": "activated",
+   "kind": "waitForEvent",
+   "eventType": "ServiceActivated",
+   "dependsOn": [
+    "design"
+   ],
+   "retryPolicy": {
+    "maxAttempts": 1,
+    "initialInterval": "PT1S",
+    "backoffCoefficient": 1,
+    "maxInterval": "PT1S"
+   },
+   "timeout": "P10D",
+   "jeopardyAfter": "P7D",
+   "ponr": false
+  },
+  {
+   "id": "secure-sites",
+   "kind": "fanOut",
+   "repeats": [
+    "secure-site",
+    "unsecure-site"
+   ],
+   "dependsOn": [
+    "activated"
+   ],
+   "retryPolicy": {
+    "maxAttempts": 1,
+    "initialInterval": "PT1S",
+    "backoffCoefficient": 1,
+    "maxInterval": "PT1S"
+   },
+   "timeout": "P10D",
+   "ponr": false
+  },
+  {
+   "id": "secure-site",
+   "kind": "callSystem",
+   "system": "cosmos",
+   "operation": "enableSecurity",
+   "completionMode": "callback",
+   "dependsOn": [],
+   "retryPolicy": {
+    "maxAttempts": 3,
+    "initialInterval": "PT10S",
+    "backoffCoefficient": 2,
+    "maxInterval": "PT2M"
+   },
+   "timeout": "P3D",
+   "jeopardyAfter": "P2D",
+   "ponr": false
+  },
+  {
+   "id": "unsecure-site",
+   "kind": "compensation",
+   "compensates": "secure-site",
+   "system": "cosmos",
+   "operation": "disableSecurity",
+   "dependsOn": [
+    "secure-site"
+   ],
+   "retryPolicy": {
+    "maxAttempts": 3,
+    "initialInterval": "PT10S",
+    "backoffCoefficient": 2,
+    "maxInterval": "PT2M"
+   },
+   "timeout": "P1D",
+   "ponr": false
+  },
+  {
+   "id": "go-live",
+   "kind": "callSystem",
+   "system": "oso",
+   "operation": "activateService",
+   "completionMode": "callback",
+   "dependsOn": [
+    "secure-sites"
+   ],
+   "retryPolicy": {
+    "maxAttempts": 2,
+    "initialInterval": "PT30S",
+    "backoffCoefficient": 2,
+    "maxInterval": "PT5M"
+   },
+   "timeout": "P5D",
+   "jeopardyAfter": "P4D",
+   "ponr": true
+  },
+  {
+   "id": "notify",
+   "kind": "manualTask",
+   "assigneeRole": "orderOperations",
+   "taskType": "notifyCustomer",
+   "dependsOn": [
+    "go-live"
+   ],
+   "retryPolicy": {
+    "maxAttempts": 1,
+    "initialInterval": "PT1S",
+    "backoffCoefficient": 1,
+    "maxInterval": "PT1S"
+   },
+   "timeout": "P3D",
+   "ponr": false
+  }
+ ]
+}

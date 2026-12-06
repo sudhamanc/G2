@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
-from fakedb import StoreDB
+from fakedb import Result, StoreDB
 
 from service_catalog import seed as seed_mod
 
@@ -86,17 +88,113 @@ def test_act1_pattern_has_the_designed_shape() -> None:
     assert [s["id"] for s in steps if s["ponr"]] == ["go-live"]
 
 
-def test_seed_with_group3_library_validates_and_expands() -> None:
-    """Becomes active once group 3 lands (3 sites → 12 items, validator clean)."""
-    import importlib
+def test_seeded_pattern_validates_and_expands_to_twelve_items() -> None:
+    from galaxy_fulfillment_dsl.expand import Sample, expand
+    from galaxy_fulfillment_dsl.validate import validate
 
-    for mod, attr in (
-        ("canonical", "canonical_document"),
-        ("validate", "validate"),
-        ("expand", "expand"),
-    ):
-        m = importlib.import_module(f"galaxy_fulfillment_dsl.{mod}")
-        if not hasattr(m, attr):
-            pytest.skip(
-                "galaxy_fulfillment_dsl group 3 (tasks 3.1-3.5) not delivered yet"
-            )
+    document = copy.deepcopy(seed_mod.ACT1_PATTERN)
+    assert validate(document, lambda s: s in {"cosmos", "oso", "nrm", "cpq"}) == []
+    assert expand(document, Sample.of(["A", "B", "C"])).item_count == 12
+
+
+def test_seed_with_the_real_canonicalizer_stores_the_canonical_hash() -> None:
+    from galaxy_fulfillment_dsl.canonical import canonical_document
+
+    db = StoreDB()
+    seed_mod.seed(db)  # default canonicalizer
+    ids = seed_mod.seed_ids()
+    pattern = db.tables["service_catalog_pattern"][ids["pattern"]]
+    assert pattern["content_sha256"] == canonical_document(seed_mod.ACT1_PATTERN)[1]
+    assert (
+        json.loads(pattern["content"])["steps"][0]["id"] == "activated"
+    )  # canonical order
+
+
+# -- CloudFormation Provider onEvent handler ------------------------------------------
+
+
+class _Conn(StoreDB):
+    autocommit = False
+
+
+def _patch_connect(monkeypatch: pytest.MonkeyPatch, conn: StoreDB) -> None:
+    monkeypatch.setattr(seed_mod, "_connect", lambda: conn)
+
+
+def test_handler_create_seeds_in_one_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = _Conn()
+    _patch_connect(monkeypatch, conn)
+    out = seed_mod.lambda_handler({"RequestType": "Create"}, None)
+    assert out["PhysicalResourceId"] == "service-catalog-content-seed"
+    assert out["Data"] == {"status": "seeded"}
+    assert len(conn.tables["service_catalog_spec"]) == 2
+    assert conn.committed and not conn.rolled_back
+
+
+def test_handler_update_is_idempotent_and_keeps_physical_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = _Conn()
+    _patch_connect(monkeypatch, conn)
+    seed_mod.lambda_handler({"RequestType": "Create"}, None)
+    first = conn.snapshot()
+    out = seed_mod.lambda_handler(
+        {"RequestType": "Update", "PhysicalResourceId": "pid-1"}, None
+    )
+    assert out["PhysicalResourceId"] == "pid-1" and conn.snapshot() == first
+
+
+def test_handler_delete_is_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom() -> object:
+        raise AssertionError("Delete must not connect")
+
+    monkeypatch.setattr(seed_mod, "_connect", boom)
+    out = seed_mod.lambda_handler(
+        {"RequestType": "Delete", "PhysicalResourceId": "pid-9"}, None
+    )
+    assert out == {"PhysicalResourceId": "pid-9"}
+
+
+def test_handler_failure_is_generic_and_rolls_back(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+
+    class Failing(_Conn):
+        def execute(self, sql: str, params: Sequence[Any] | None = None) -> Result:
+            raise RuntimeError("internal detail: db-host-123")
+
+    conn = Failing()
+    _patch_connect(monkeypatch, conn)
+    with pytest.raises(RuntimeError) as ei:
+        seed_mod.lambda_handler({"RequestType": "Create"}, None)
+    assert "db-host-123" not in str(ei.value) and ei.value.__cause__ is None
+    assert "db-host-123" in caplog.text  # full detail only in CloudWatch logs
+    assert conn.committed == []
+
+
+def test_connect_uses_admin_dsql_settings_from_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+
+    calls: dict[str, object] = {}
+
+    class FakeConn:
+        autocommit = False
+
+    def fake_connect(**kw: object) -> FakeConn:
+        calls.update(kw)
+        return FakeConn()
+
+    module = types.ModuleType("aurora_dsql_psycopg")
+    module.connect = fake_connect  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "aurora_dsql_psycopg", module)
+    monkeypatch.setenv("GALAXY_DSQL_HOST", "cluster.example")
+    monkeypatch.delenv("GALAXY_DSQL_REGION", raising=False)
+    monkeypatch.delenv("GALAXY_DSQL_USER", raising=False)
+    conn = seed_mod._connect()
+    assert calls == {"host": "cluster.example", "region": "us-east-2", "user": "admin"}
+    assert conn.autocommit is True

@@ -18,13 +18,15 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+import logging
+import os
 import uuid
 from collections.abc import Callable
 from typing import Any
 
 from galaxy_common.db import Executor
 
-__all__ = ["ACT1_PATTERN", "SEED_NAMESPACE", "seed", "seed_ids"]
+__all__ = ["ACT1_PATTERN", "SEED_NAMESPACE", "lambda_handler", "seed", "seed_ids"]
 
 SEED_NAMESPACE = uuid.UUID("5e1c0de0-0000-5000-8000-5eed5eed5eed")
 
@@ -139,6 +141,47 @@ def _default_canonicalizer() -> Canonicalizer:
     module = importlib.import_module("galaxy_fulfillment_dsl.canonical")
     canon: Canonicalizer = module.canonical_document
     return canon
+
+
+logger = logging.getLogger(__name__)
+
+
+def _connect() -> Any:
+    """Build the DSQL admin connection (lazy import; tests never need the runtime)."""
+    from aurora_dsql_psycopg import connect
+
+    conn = connect(
+        host=os.environ["GALAXY_DSQL_HOST"],
+        region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
+        user=os.environ.get("GALAXY_DSQL_USER", "admin"),
+    )
+    # DSQL has no SAVEPOINT: with autocommit each transaction() is a real BEGIN/COMMIT.
+    conn.autocommit = True
+    return conn
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """CloudFormation Provider ``onEvent`` handler for the ContentSeed resource.
+
+    Create/Update run the idempotent :func:`seed` in one transaction; Delete is a
+    no-op (the rows go with the DSQL cluster). Returns ``{PhysicalResourceId,
+    Data}``; failures are logged in full and re-raised generically so no internal
+    detail reaches the CloudFormation ``Reason``. The handler touches no secret.
+    """
+    physical_id = event.get("PhysicalResourceId") or "service-catalog-content-seed"
+    if event.get("RequestType") == "Delete":
+        return {"PhysicalResourceId": physical_id}
+    try:
+        conn = _connect()
+        with conn.transaction():
+            seed(conn)
+    except Exception:
+        logger.exception("service-catalog content seed failed")
+        raise RuntimeError(
+            "Service-catalog content seed failed (see CloudWatch Logs)"
+        ) from None
+    logger.info("service-catalog content seed completed")
+    return {"PhysicalResourceId": physical_id, "Data": {"status": "seeded"}}
 
 
 def seed(conn: Executor, *, canonicalize: Canonicalizer | None = None) -> None:

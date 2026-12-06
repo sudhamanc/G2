@@ -131,6 +131,8 @@ class StoreDB(ScriptedDB):
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> Result:
         p = tuple(params) if params is not None else ()
         self.executed.append((sql, p))
+        if self._in_tx:
+            self._pending.append((sql, p))
         m = _INSERT.match(sql.strip())
         if m:
             table, cols, vals, _ = m.groups()
