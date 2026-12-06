@@ -1,13 +1,15 @@
 # Test report: add-cpq-simulator
 
 Verdict: **PASS** (re-test after fixes b5239fd, 0220b24, 2862a86 — the contract-conformance
-suite is green, TEST-CPQ-1/2 resolved, no regression on any sibling suite, coverage above threshold)
+suite is green, TEST-CPQ-1/2 resolved, no regression on any sibling suite, coverage above threshold;
+task **7.5** real-AWS integration suite added and green against dev — 13/13)
 Run: 2026-12-06T20:17:24Z · git 2862a86 · branch `change/add-cpq-simulator`
 (First run: 2026-12-06T20:00:43Z · git f1e6dce · verdict FAIL on TEST-CPQ-1/2 — see § Defects.)
+7.5 run: 2026-12-06 · post-deploy (git d37ccf4 + 1eadf64) · `GALAXY_RUN_CLOUD_TESTS=1`.
 
-Scope: build group 7 test hardening — tasks **7.1, 7.2, 7.3, 7.4, 7.6, 7.7**.
-Task **7.5** (real-AWS integration suite `tests/integration/test_cpq_simulator_dev.py`) is
-**deploy-gated** — it runs after deploy 9.1 and is left unticked (see § Defects / Notes).
+Scope: build group 7 test hardening — tasks **7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7**.
+Task **7.5** (real-AWS integration suite `tests/integration/test_cpq_simulator_dev.py`) ran
+after deploy 9.1 / smoke 9.2 and is **ticked** (see § Real-AWS integration).
 
 The specs are the oracle. Every `#### Scenario:` in `specs/simulators/spec.md`
 (8 requirements, **27 scenarios**) is mapped to at least one automated test below.
@@ -65,13 +67,52 @@ consecutive randomized Schemathesis runs.
 | **7.4** Security | `uv run pytest tests/security/test_cpq_simulator_security.py -q` | 36 | 0 | 0 | (a)–(e) all green |
 | **7.6** pip-audit | `uv run --with pip-audit pip-audit --strict --no-deps -r <non-editable>` | — | 0 vulns | — | clean |
 | **7.6** npm audit | `npm audit` | — | 22 (pre-existing) | — | see § Dependency audits |
-| Real-AWS integration (**7.5**) | `tests/integration/test_cpq_simulator_dev.py` | — | — | — | ⏸ deploy-gated (after 9.1) |
+| Real-AWS integration (**7.5**) | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_cpq_simulator_dev.py -q` | 13 | 0 | 0 | ✅ green against dev (post-deploy, git d37ccf4); see § Real-AWS integration |
 
 Combined `tests/contract + tests/security` re-run: **17 failed, 257 passed, 2 skipped** —
 the 17 are the **pre-existing** `test_service_catalog_security.py` failures
 (cross-module interference that exists without any CPQ module present; see
 § Notes); **zero** CPQ tests fail, and no CPQ test breaks any other module.
 (First run: 20 failed / 254 passed — the 3 CPQ-contract failures are now fixed.)
+
+---
+
+## Real-AWS integration (task 7.5)
+
+`tests/integration/test_cpq_simulator_dev.py` — 13 tests, **13 passed** against the
+deployed dev environment (`GALAXY_RUN_CLOUD_TESTS=1`, profile `aws-toolkit`, region
+us-east-2; run after deploy 9.1 / smoke 9.2, git d37ccf4). Secrets (the seeded users'
+passwords) are read from **Secrets Manager at run time** — never hard-coded (TM-06);
+the suite never reads the simulator's own M2M secret (the deployed simulator exchanges
+it internally). The module fixture resets the simulator before/after the run and leaves
+the environment pointed at the stub receiver (ready for the next run and the change-9
+repoint). Re-runnable; stable across consecutive runs (no flakes observed).
+
+| # | Check (task 7.5) | Test | Spec scenario(s) proven on the deployed stack | Result |
+|---|---|---|---|---|
+| 1 | Admin `happy` submission → 201 recorded with the order id at the stub, 3 `place` entries, TMF622 shape, exactly one order | `test_happy_submission_recorded_with_order_id_at_the_stub` | 1 Multi-site order is submitted synchronously · 2 Recorded order carries TMF622 resource shape | ✅ |
+| 2 | Idempotent re-submit (same control key) → original result; `duplicate-submission` scenario repeats the target-facing identity; one order at the stub | `test_idempotent_resubmit_returns_original_result_one_order` | 7 Duplicate submission returns the original result · 11 Duplicate-submission scenario exercises deduplication | ✅ |
+| 3 | `invalid-payload` → recorded `rejected`/400, one attempt, TMF error names the item | `test_invalid_payload_scenario_records_400_no_retry` | 3 Target rejects the order with a validation error · 10 Invalid-payload scenario produces a recorded rejection | ✅ |
+| 4 | `downstream-error` at 100% → `failed`, attempts=3, all injected, stable identity reused | `test_downstream_error_retries_with_same_key_attempt_count_recorded` | 14 Downstream error scenario retries per policy · 8 Retries reuse the idempotency key | ✅ |
+| 5 | Async (SQS) → `channel: async` + `AsyncAcceptance`; queue drains; stub recorder dedupes on `externalId` (no second order) | `test_async_channel_recorded_and_stub_recorder_dedupes` | 5 Asynchronous submission is recorded · 6 Same order over both channels keeps one identity | ✅ |
+| 6 | Config guards: `failureRate: 150` → 400 previous kept; metadata-range `targetUrl` → 400 previous kept | `test_invalid_config_rejected_previous_kept` | 17 Invalid configuration is rejected (deployed SSRF guard, T-4) | ✅ |
+| 7 | `targetUrl` repointed stub → identity API (no code change): next submission answered by the NEW endpoint (4xx), repointed back | `test_target_repoint_no_code_change` | 18 Target endpoint is repointed with no code change | ✅ |
+| 8 | Reset → empty collection, `X-Total-Count: 0`, seeded config restored (`targetUrl` null) | `test_reset_clears_history` | 24 Reset clears the history | ✅ |
+| 9 | Determinism: reset → run → reset → run (seed `det-B`, 50% failure) → identical attempt logs | `test_determinism_reset_run_reset_run_identical_attempt_logs` | 15 Same seed replays identically · 25 Seeded replay is deterministic | ✅ |
+| 10 | Auth: no token → 401 (no submission recorded); `galaxy-pm` → 403 (scenario unchanged); `galaxy-admin` → 200 | `test_unauthenticated_caller_is_rejected_with_no_state_change` · `test_caller_without_the_admin_role_is_forbidden` · `test_admin_is_authorized` | 19 Unauthenticated caller is rejected · 20 Caller without the admin role is forbidden · 21 Admin is authorized | ✅ |
+| — | Environment left pointed at the stub; final happy submission completes | `test_environment_left_pointed_at_the_stub` | (handoff closing requirement) | ✅ |
+
+The real-IAM legs moto cannot catch all passed on the first green run: the simulator's
+DynamoDB/SQS/Secrets Manager grants, the cross-stack `sqs:SendMessage` grant, the stub
+recorder's SQS event source (the queue drained and the recorder deduped — first
+end-to-end proof of the async leg), and the handler-side Cognito admin gate with real
+`galaxy-admin`/`galaxy-pm` tokens.
+
+**One test-side defect found and fixed during the run (not a product defect):** the
+first run failed `test_happy_submission_recorded_with_order_id_at_the_stub` because the
+test compared `record.externalId` against the raw TMF622 `externalId` **array** — the
+field is an array of `ExternalIdentifier` entries, so the test now reads the entry's
+`id`. Fixed in the same commit; the re-run is 13/13 green.
 
 ---
 
@@ -135,10 +176,10 @@ guard are pinned by the unit suites.
 
 ### Notes
 
-- **7.5 (real-AWS integration) is deploy-gated.** `tests/integration/test_cpq_simulator_dev.py`
-  runs against the deployed dev stack (real Cognito tokens, Secrets Manager,
-  the deployed simulator + stub). It is written to run after deploy 9.1 / smoke
-  9.2 and is **left unticked**. moto cannot catch the IAM gaps it verifies.
+- **7.5 (real-AWS integration) ran after deploy 9.1 / smoke 9.2 — green.**
+  `tests/integration/test_cpq_simulator_dev.py` runs against the deployed dev stack
+  (real Cognito tokens, Secrets Manager, the deployed simulator + stub). It is
+  **ticked**; see § Real-AWS integration. moto cannot catch the IAM gaps it verifies.
 - **Pre-existing cross-module interference (not introduced by this change).** In a
   combined `tests/contract + tests/security` run, `test_service_catalog_security.py`
   fails 17 tests although it passes alone (19). Cause: every contract harness
@@ -191,13 +232,16 @@ published control-API contract is the future AgentCore Gateway MCP tool surface
 
 - Every one of the 27 spec-delta scenarios has at least one automated test;
   **27 pass** (scenario 26 went green on re-test after fixes b5239fd / 0220b24).
+  Task **7.5** adds a 13-test real-AWS integration suite that re-proves 18 of those
+  scenarios against the deployed dev stack — all green (§ Real-AWS integration).
 - Coverage: `cpq_simulator` 94.7%, `stub_order_intake` 92.1% — both ≥ 80%
   (re-measured on git 2862a86 after the fixes).
 - pip-audit clean; npm audit findings pre-existing and justified.
 - No open defects (TEST-CPQ-1 major and TEST-CPQ-2 minor both RESOLVED and
   verified). No regression: CPQ unit 201, stub 25, TMF622 conformance 20,
-  security 36, determinism 3, contract 13 — all green; the only failures in a
-  combined contract+security run are the 17 pre-existing service-catalog
-  cross-module interference tests documented in § Notes (unrelated to CPQ).
-- **PASS.** Remaining gate: task 7.5 (real-AWS integration) runs after deploy
-  9.1 / smoke 9.2 — deploy-gated, not a test-stage blocker.
+  security 36, determinism 3, contract 13, real-AWS integration 13 — all green;
+  the only failures in a combined contract+security run are the 17 pre-existing
+  service-catalog cross-module interference tests documented in § Notes (unrelated
+  to CPQ).
+- **PASS.** Task 7.5 (real-AWS integration) ran after deploy 9.1 / smoke 9.2 and is
+  green (13/13); the deploy-gate is cleared. No open test-stage blockers.
