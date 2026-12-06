@@ -1,7 +1,9 @@
 # Test report: add-cpq-simulator
 
-Verdict: **FAIL** (2 open implementation defects — the contract-conformance suite is red until they are fixed; every other suite is green and coverage exceeds the threshold)
-Run: 2026-12-06T20:00:43Z · git f1e6dce · branch `change/add-cpq-simulator`
+Verdict: **PASS** (re-test after fixes b5239fd, 0220b24, 2862a86 — the contract-conformance
+suite is green, TEST-CPQ-1/2 resolved, no regression on any sibling suite, coverage above threshold)
+Run: 2026-12-06T20:17:24Z · git 2862a86 · branch `change/add-cpq-simulator`
+(First run: 2026-12-06T20:00:43Z · git f1e6dce · verdict FAIL on TEST-CPQ-1/2 — see § Defects.)
 
 Scope: build group 7 test hardening — tasks **7.1, 7.2, 7.3, 7.4, 7.6, 7.7**.
 Task **7.5** (real-AWS integration suite `tests/integration/test_cpq_simulator_dev.py`) is
@@ -43,12 +45,12 @@ Result key: ✅ pass · ❌ fail (open defect) · ⏸ pending (deploy-gated).
 | 23 | History is retrievable and resettable | Collection retrieval reports totals | `test_history.py::test_collection_retrieval_reports_totals` | ✅ |
 | 24 | History is retrievable and resettable | Reset clears the history | `test_history.py::test_reset_clears_the_history` | ✅ |
 | 25 | History is retrievable and resettable | Seeded replay is deterministic | `test_determinism.py::test_same_seed_replays_identically__downstream_error` · `::test_seed_change_changes_the_recorded_pattern__downstream_error` | ✅ |
-| 26 | Publishes API description + TMF622 payloads | Deployed control API matches the published description | `tests/contract/test_cpq_simulator_contract.py::test_cpq_simulator_api_conforms_to_contract` (Schemathesis) · `::test_cpq_simulator__fields_selection__submissions_keep_identity_fields` · `::test_cpq_simulator__fields_selection__templates_keep_identity_fields` | ❌ (defects **TEST-CPQ-1**, **TEST-CPQ-2**) |
+| 26 | Publishes API description + TMF622 payloads | Deployed control API matches the published description | `tests/contract/test_cpq_simulator_contract.py::test_cpq_simulator_api_conforms_to_contract` (Schemathesis) · `::test_cpq_simulator__fields_selection__submissions_keep_identity_fields` · `::test_cpq_simulator__fields_selection__templates_keep_identity_fields` | ✅ (re-test; was ❌ on defects **TEST-CPQ-1**, **TEST-CPQ-2** — both RESOLVED) |
 | 27 | Publishes API description + TMF622 payloads | Order payloads conform to the TMF622 schema | `tests/contract/test_cpq_tmf622_conformance.py::test_tmf622__recorded_submissions_conform_to_the_published_schema` · builder + mutation-check tests | ✅ |
 
-**26 / 27 scenarios pass.** Scenario 26 (contract conformance) is red on two
-implementation defects (below); the conformance harness itself is correct and
-the other 10 generated operations conform.
+**27 / 27 scenarios pass.** Scenario 26 (contract conformance) went green on
+re-test after the fixes (b5239fd, 0220b24); the suite is stable across two
+consecutive randomized Schemathesis runs.
 
 ---
 
@@ -56,20 +58,20 @@ the other 10 generated operations conform.
 
 | Suite | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|
-| CPQ simulator unit + determinism | `uv run pytest simulators/cpq/tests -q` | 187 | 0 | 0 | incl. 3 determinism tests (7.3) |
-| Order-intake stub unit | `uv run pytest tests/stubs/order-intake/tests -q` | 22 | 0 | 0 | |
-| **7.1** Contract (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q` | 10 | **3** | 0 | ❌ defects TEST-CPQ-1 / TEST-CPQ-2 |
+| CPQ simulator unit + determinism | `uv run pytest simulators/cpq/tests -q` | 201 | 0 | 0 | incl. 3 determinism tests (7.3); +4 tests from the TEST-CPQ-1/2 fixes |
+| Order-intake stub unit | `uv run pytest tests/stubs/order-intake/tests -q` | 25 | 0 | 0 | |
+| **7.1** Contract (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q` | 13 | 0 | 0 | ✅ re-test green (was 10/3); stable across 2 randomized runs |
 | **7.2** TMF622 conformance | `uv run --with jsonschema pytest tests/contract/test_cpq_tmf622_conformance.py -q` | 20 | 0 | 0 | builder + recorded + mutation checks |
 | **7.4** Security | `uv run pytest tests/security/test_cpq_simulator_security.py -q` | 36 | 0 | 0 | (a)–(e) all green |
 | **7.6** pip-audit | `uv run --with pip-audit pip-audit --strict --no-deps -r <non-editable>` | — | 0 vulns | — | clean |
 | **7.6** npm audit | `npm audit` | — | 22 (pre-existing) | — | see § Dependency audits |
 | Real-AWS integration (**7.5**) | `tests/integration/test_cpq_simulator_dev.py` | — | — | — | ⏸ deploy-gated (after 9.1) |
 
-Combined `tests/contract + tests/security` run: **20 failed, 254 passed** — the
-20 are the 3 CPQ-contract defects above + **17 pre-existing**
-`test_service_catalog_security.py` failures (cross-module interference that
-exists without any CPQ module present; see § Notes). No CPQ test breaks any
-other module.
+Combined `tests/contract + tests/security` re-run: **17 failed, 257 passed, 2 skipped** —
+the 17 are the **pre-existing** `test_service_catalog_security.py` failures
+(cross-module interference that exists without any CPQ module present; see
+§ Notes); **zero** CPQ tests fail, and no CPQ test breaks any other module.
+(First run: 20 failed / 254 passed — the 3 CPQ-contract failures are now fixed.)
 
 ---
 
@@ -79,11 +81,11 @@ Threshold: **80% lines** on changed packages (`cpq_simulator`, `stub_order_intak
 Measured over the unit + determinism suites (`uv run pytest simulators/cpq/tests
 tests/stubs/order-intake/tests --cov=cpq_simulator --cov=stub_order_intake`); the
 contract / conformance / security suites exercise the same packages further in
-their own processes.
+their own processes. Re-measured on re-test (git 2862a86) after the fixes.
 
 | Package | Lines % | Notes |
 |---|---|---|
-| `cpq_simulator` | **94.6%** (1008/1066) | ✅ ≥ 80% |
+| `cpq_simulator` | **94.7%** (1033/1091) | ✅ ≥ 80% |
 | `stub_order_intake` | **92.1%** (245/266) | ✅ ≥ 80% |
 
 Per-module (`cpq_simulator`): `router.py` 94%, `domain.py` 97%, `store.py` 98%,
@@ -101,10 +103,14 @@ Per-module (`stub_order_intake`): `handler.py` 90%, `recorder.py` 93%,
 
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| **TEST-CPQ-1** | **major** | 26 — Deployed control API matches the published description | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q -k fields_selection` | A `fields=` selection still returns every `required` identity field (`id`, `href`, `@type`), so the projection can never violate the declared schema (delivered platform convention: `services/product-catalog/src/product_catalog/specifications.py` `_IDENTITY_FIELDS`/`_REQUIRED_FIELDS` are always kept). | `GET /submissions?fields=status` returns an item with **only** `status`; `GET /templates?fields=name` returns only `name` — `id`/`href`/`@type` are dropped, violating `Submission.required` / `OrderTemplate.required`. A generated API client fails to parse the body. | `simulators/cpq/src/cpq_simulator/router.py` (`_select_fields`) | `backend-developer` |
-| **TEST-CPQ-2** | minor | 26 — Deployed control API matches the published description | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q` (PUT /config, generated case `failureRate: 2.2250738585072014e-308`) | A schema-valid `failureRate` (number 0–100) is accepted (200) or rejected with a TMF 400 — never a 500. | `PUT /config` answers **500** `InternalServerError`: `decimal.Underflow` in `store._ddb_value` → boto3 `DYNAMODB_CONTEXT.create_decimal` cannot represent a denormalized double. Contained (previous config kept), but a 500 on valid input. | `simulators/cpq/src/cpq_simulator/store.py` (`_ddb_value`) / `router.py` (`_put_config` boundary) | `backend-developer` |
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| **TEST-CPQ-1** | **major** | 26 — Deployed control API matches the published description | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q -k fields_selection` | A `fields=` selection still returns every `required` identity field (`id`, `href`, `@type`), so the projection can never violate the declared schema (delivered platform convention: `services/product-catalog/src/product_catalog/specifications.py` `_IDENTITY_FIELDS`/`_REQUIRED_FIELDS` are always kept). | ~~`GET /submissions?fields=status` returns an item with **only** `status`; `GET /templates?fields=name` returns only `name` — `id`/`href`/`@type` are dropped, violating `Submission.required` / `OrderTemplate.required`. A generated API client fails to parse the body.~~ | `simulators/cpq/src/cpq_simulator/router.py` (`_select_fields`) | `backend-developer` | ✅ **RESOLVED** — fix b5239fd: `_select_fields` always keeps the resource's required-field tuple (`TEMPLATE_REQUIRED_FIELDS` = id, href, @type, name; `SUBMISSION_REQUIRED_FIELDS` = id, href, @type) at all four call sites; new unit tests pin the behavior; both `fields_selection` contract tests green on re-test. |
+| **TEST-CPQ-2** | minor | 26 — Deployed control API matches the published description | `uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q` (PUT /config, generated case `failureRate: 2.2250738585072014e-308`) | A schema-valid `failureRate` (number 0–100) is accepted (200) or rejected with a TMF 400 — never a 500. | ~~`PUT /config` answers **500** `InternalServerError`: `decimal.Underflow` in `store._ddb_value` → boto3 `DYNAMODB_CONTEXT.create_decimal` cannot represent a denormalized double. Contained (previous config kept), but a 500 on valid input.~~ | `simulators/cpq/src/cpq_simulator/store.py` (`_ddb_value`) / `router.py` (`_put_config` boundary) | `backend-developer` | ✅ **RESOLVED** — fix 0220b24: `store._ddb_decimal` clamps Underflow → 0 and Overflow → the documented max via boto3's `DYNAMODB_CONTEXT.create_decimal` (the exact serializer check); a same-class 500 from a malformed `retryPolicy` now answers a TMF 400 naming the field; unit tests added; contract suite green and stable across repeated randomized runs. |
+
+No open defects. Both fixes verified on re-test (git 2862a86): contract suite
+13/13, unit suite 201 passed, TMF622 conformance 20 passed, security 36 passed,
+determinism 3 passed.
 
 ### Contract-hygiene findings (not implementation defects — recorded, owner `technical-designer`)
 
@@ -184,13 +190,14 @@ published control-API contract is the future AgentCore Gateway MCP tool surface
 ## Verdict rationale
 
 - Every one of the 27 spec-delta scenarios has at least one automated test;
-  **26 pass**.
-- Coverage: `cpq_simulator` 94.6%, `stub_order_intake` 92.1% — both ≥ 80%.
+  **27 pass** (scenario 26 went green on re-test after fixes b5239fd / 0220b24).
+- Coverage: `cpq_simulator` 94.7%, `stub_order_intake` 92.1% — both ≥ 80%
+  (re-measured on git 2862a86 after the fixes).
 - pip-audit clean; npm audit findings pre-existing and justified.
-- **FAIL** because the contract-conformance suite (scenario 26) is red on two
-  open implementation defects (**TEST-CPQ-1** major, **TEST-CPQ-2** minor), both
-  owned by `backend-developer`. Once TEST-CPQ-1 is fixed (keep the required
-  identity fields under `fields=`, per the product-catalog precedent) and
-  TEST-CPQ-2 is contained (reject or store a denormalized `failureRate` without a
-  500), the contract suite goes green and this report flips to **PASS** on re-test
-  (failing tests + full regression of the affected packages).
+- No open defects (TEST-CPQ-1 major and TEST-CPQ-2 minor both RESOLVED and
+  verified). No regression: CPQ unit 201, stub 25, TMF622 conformance 20,
+  security 36, determinism 3, contract 13 — all green; the only failures in a
+  combined contract+security run are the 17 pre-existing service-catalog
+  cross-module interference tests documented in § Notes (unrelated to CPQ).
+- **PASS.** Remaining gate: task 7.5 (real-AWS integration) runs after deploy
+  9.1 / smoke 9.2 — deploy-gated, not a test-stage blocker.
