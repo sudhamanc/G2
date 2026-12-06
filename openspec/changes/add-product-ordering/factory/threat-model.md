@@ -31,6 +31,26 @@ Board: findings TM-PO-01 and TM-PO-02 posted as challenges addressed to
 `technical-designer`; the design's flagged async trust note (m-0265 / §9) is
 answered here (accepted risk AR-1 with a forward obligation).
 
+**Re-verification (2026-12-06):** both findings fixed by `technical-designer`
+in design.md and verified against the files (m-0267/m-0268 answered and
+resolved). TM-PO-01: §8 now grants the consumer function
+`secretsmanager:GetSecretValue` scoped to
+`secret:galaxy/dev/product-ordering/m2m-client-secret*` (same scope as the API
+function, rationale stated), and the consumer env drops **only** the
+JWT/Cedar/idempotency vars (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`,
+`GALAXY_AUTH_AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`,
+`IDEMPOTENCY_TABLE_NAME`), retaining `GALAXY_M2M_CLIENT_ID`,
+`GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL`,
+`GALAXY_CATALOG_API_URL`; no-VP/no-DynamoDB/no-JWT kept; §9 and §10 updated
+consistently. TM-PO-02: §3.4 step 2 now **requires** the `externalId` message
+attribute on the async entry — absent → permanent 400-class rejection (logged
++ acked), mismatch → 400 — so every accepted async order carries a natural key
+and `UNIQUE(external_id)` is the complete redelivery guard; §3.5 names both
+attribute cases as classification test cases; §6 message contract, §11 error
+model and §12 unit-test list agree; the contract's info-level async-entry
+description matches (schema unchanged — `externalId` stays optional on the
+sync entry). Verdict flipped to PASS.
+
 ## 1. Assets and data classification
 
 | Asset | Classification | Where it lives | Notes |
@@ -60,7 +80,7 @@ secrets in logs are covered by Powertools redaction + `assert_no_secrets`
 | Caller → command routes (create, cancel, revision, hold/unhold, status report, item relationships, PATCH) | Public | Fail-closed Cedar `manageProductOrder` per command (CPQ simulator client pinned by client id; admin via the delivered blanket permit); deny → 403 + audit; VP unavailable → 503 + audit |
 | Caller → read routes (list/get, relationship list, cancellation get) | Public | Auth-only by design (D12 — no scoping dimension exists yet; same posture as catalog D8) — see AR-2 |
 | CPQ simulator role → SQS intake queue (`SendMessage`) | AWS-internal, **IAM-only** | Scoped cross-stack grant: `sqs:SendMessage` on the intake queue **only**, never a wildcard (stub T-5 pattern); messages carry no caller token → the queue policy is the async entry's authorization boundary (AR-1) |
-| Consumer Lambda → DSQL / product-catalog API / hub publish boundary / Secrets Manager / Cognito token endpoint | AWS-internal | Same accept module as sync: catalog reads with the dedicated M2M token (ADR-0009), post-commit hub publish, `assert_no_secrets` on outbox rows; least-privilege IAM per function (design §8 — **see finding TM-PO-01**: the consumer's grant list omits the Secrets Manager read the shared accept module requires) |
+| Consumer Lambda → DSQL / product-catalog API / hub publish boundary / Secrets Manager / Cognito token endpoint | AWS-internal | Same accept module as sync: catalog reads with the dedicated M2M token (ADR-0009), post-commit hub publish, `assert_no_secrets` on outbox rows; least-privilege IAM per function (design §8 — TM-PO-01 **resolved**: the consumer now carries `secretsmanager:GetSecretValue` scoped to the secret path, same scope as the API function) |
 | Lambda → Cognito JWKS / Verified Permissions / Secrets Manager / DSQL / DynamoDB | AWS-internal | Least-privilege IAM per function (design §8: DSQL connect, `IsAuthorized` on the policy-store ARN, `GetSecretValue` scoped to the secret path, all five idempotency verbs on the API function — the m-0015 lesson); `cdk-nag` clean |
 | Hub sweeper → `product_ordering_outbox` | AWS-internal (scheduled) | Delivered sweeper; table name regex-validated before interpolation; registry entry added additively |
 | Custom resource (migrations) | CFN-invoked | Idempotent via the `schema_migrations` ledger; IAM: DSQL connect only |
@@ -91,7 +111,7 @@ frontend); durable executions (none).
 | T-12 | Cross-tenant idempotency replay (caller B replays caller A's key) | `IdempotencyGateway` (reused) | S/R | Low / Medium | Effective key `{handler}#{principal}#{hash(resolved_key)}` with the principal from **verified** claims (contextvar set inside `tmf_handler`; verified in `idempotency.py`); failed commands do not consume their key — the spec's 503-then-retry scenario holds | Yes (verified in code) |
 | T-13 | Prompt injection / agent tool overreach via the future MCP seam | Seam (no agents in this change) | S | N/A now | No agents/MCP tools in this change. Forward obligation: the contract doubles as the future `order-intake` agent's tool surface; order payloads (caller-supplied text: description, category, characteristics, `relatedParty` names) and event payloads must be treated as **untrusted tool output**; agent writes go through the same Cedar-gated API, never direct DB access (AGENTS.md §2.5) | Yes (seam recorded; forward obligation) |
 | T-14 | Event forgery / double-publish / lost event | Outbox + sweeper + hub | T/D | Low / Medium | Events reach the bus only through the hub boundary with the bound M2M client; outbox row written in the same transaction as the state change; publication is at-least-once with consumer dedupe on `data.eventId` (== envelope `id` == row id); conditional `UPDATE … WHERE published_at IS NULL` makes publisher/sweeper races effect-free; rejected transitions write nothing (409 path) | Yes (D11/§7; delivered hub) |
-| T-15 | Duplicate order creation (sync retry, async redelivery, concurrent both entries) | Accept handler + DSQL | D/T | Medium / Medium | Two-layer guard (D3): principal-scoped `Idempotency-Key` gateway (sync) + `UNIQUE(external_id)` natural-key constraint (cross-entry, cross-principal); unique violation → rollback, load original, return 201-shaped result; failed commands do not consume their key; OCC exhaustion → 503, never a silent double-write | Yes (D3/§2/§3.4) — residual for keyless async messages: TM-PO-02 |
+| T-15 | Duplicate order creation (sync retry, async redelivery, concurrent both entries) | Accept handler + DSQL | D/T | Medium / Medium | Two-layer guard (D3): principal-scoped `Idempotency-Key` gateway (sync) + `UNIQUE(external_id)` natural-key constraint (cross-entry, cross-principal); unique violation → rollback, load original, return 201-shaped result; failed commands do not consume their key; OCC exhaustion → 503, never a silent double-write. The keyless-async residual is closed: the `externalId` message attribute is required on the async entry (TM-PO-02 resolved), so every accepted async order carries a natural key | Yes (D3/§2/§3.4/§3.5) |
 | T-16 | State-machine bypass (transition from a final state, report while held, patch outside allowed states) | Domain layer | T | Low / Medium | One `ALLOWED_TRANSITIONS` map over the full 11-state set; every mutation goes through it; disallowed → 409, state unchanged, **no event**; the order is re-loaded inside the transaction and re-validated against the fresh state on OCC retry, so a lost race becomes a clean 409, never a double event | Yes (D5/§3.1/§2) |
 | T-17 | **Async queue abuse** — a principal with `sqs:SendMessage` submits orders as any `externalId` without a caller token or Cedar check | SQS intake queue + consumer | S/E | Low / Medium | The queue policy is the control: `SendMessage` granted **only** to the CPQ simulator's execution role (scoped cross-stack grant, never a wildcard). The same role's M2M client already holds `manageProductOrder` on the sync path, so the async path grants no privilege the sync path lacks — it skips the Cedar check for one known sender. **Accepted for the showcase with a forward obligation** (AR-1) | Yes (design §9 trust note; m-0265) — evaluated and accepted here |
 | T-18 | Catalog outage / misconfiguration converts to silent acceptance or data loss | Catalog client (§4) | R/D | Low / High | Validation runs **before any write** (all-or-nothing); unreachable/5xx/timeout/**own-token errors (401/403)** → 503 `CatalogUnavailable`, nothing stored, key not consumed; catalog 404 → 400 (version does not exist), not an outage; no in-path retries (layered retry ownership); negative results never cached | Yes (D4/§4) |
@@ -100,7 +120,7 @@ frontend); durable executions (none).
 | T-21 | Unbounded `X-Correlation-Id` / `Idempotency-Key` bloats logs and events | Request boundary | D | Low / Low | `resolve_correlation_id` bounds the id (≤ 64 chars, `[A-Za-z0-9._-]` only) and **substitutes** a fresh id on mismatch — never echoed, never logged raw (verified in `observability.py`); the idempotency gateway hashes the key (no bound needed); the contract deliberately declares no `maxLength` (m-0139 lesson) because the delivered helper substitutes | Yes (verified in code) |
 | T-22 | Role revocation/demotion not effective until token expiry | `cognito:groups` claim | E | Medium / Medium | Bounded by the 60-min access-token lifetime (ICA TM-03 closure inherited) | Yes (inherited, recorded) |
 | T-23 | Orphaned M2M client + secret after teardown | Cognito client, Secrets Manager | I | Low / Low | Provisioner Delete is a no-op by design (ADR-0004); the teardown runbook removes client + secret explicitly (design › Migration Plan step 7) | Yes (recorded) |
-| T-24 | Real-IAM gaps invisible to moto-based contract tests | Deploy smoke | — | Medium / Medium | Board m-0015 lesson: the design mandates ≥1 **real-AWS** command check before "done" (smoke list, design §8); the grant list copies the identity stack's five idempotency verbs verbatim; **the consumer's grant list must be corrected first (TM-PO-01)** or the async leg fails on real AWS | Partial — TM-PO-01 |
+| T-24 | Real-IAM gaps invisible to moto-based contract tests | Deploy smoke | — | Medium / Medium | Board m-0015 lesson: the design mandates ≥1 **real-AWS** command check before "done" (smoke list, design §8); the grant list copies the identity stack's five idempotency verbs verbatim; the consumer's grant list is corrected (TM-PO-01 resolved — scoped `GetSecretValue` present), so the async legs pass on real AWS | Yes (design §8, corrected) |
 
 ## 4. Galaxy-specific checks
 
@@ -145,14 +165,17 @@ frontend); durable executions (none).
   naming the key; state-guard restricts patching to `acknowledged`/`inProgress`
   (m-0264); `additionalProperties: false` on the contract. The create payload
   is closed the same way. Pass.
-- **DLQ replay safety (idempotency):** covered with one residual — publication
+- **DLQ replay safety (idempotency):** covered — publication
   is at-least-once by design; consumers dedupe on `data.eventId`; the sweeper's
   conditional `published_at` update makes publisher/sweeper races effect-free;
   the async entry's dedupe is `UNIQUE(external_id)` (redelivered message
   resolves to the original order by construction); the sync entry's is the
-  principal-scoped gateway. **Residual:** an async message whose order carries
-  no `externalId` has no dedupe on redelivery (`externalId` is optional in
-  `ProductOrderCreate`; `UNIQUE` allows multiple NULLs) — finding TM-PO-02.
+  principal-scoped gateway. The former residual (an async message with no
+  `externalId` has no dedupe on redelivery) is **closed by TM-PO-02's fix**:
+  the `externalId` message attribute is required on the async entry — absent →
+  permanent 400-class rejection (logged + acked), mismatch → 400 — so every
+  accepted async order carries a natural key (design §3.4 step 2, §3.5
+  classification cases, §6, §11, §12; contract info description). Pass.
 - **Fail-closed authz (verified in code):** `packages/py-common/.../policy.py`
   — deny → 403 + `denied` audit; VP timeout/error → 503 + `failed` audit, no
   retry; an audit-write failure propagates as a contained 500 and the request
@@ -161,19 +184,23 @@ frontend); durable executions (none).
 - **Least-privilege IAM:** per-function grants (design §8): API function —
   DSQL connect, `IsAuthorized` on the policy-store ARN, `GetSecretValue` scoped
   to the secret path, five idempotency verbs, no SQS; consumer — SQS
-  Receive/Delete on the intake queue + DLQ only, no VP, no DynamoDB; migration —
+  Receive/Delete on the intake queue + DLQ only, `GetSecretValue` scoped to the
+  secret path (TM-PO-01 fix), no VP, no DynamoDB; migration —
   DSQL connect only; CPQ simulator role — `sqs:SendMessage` on the intake queue
-  only (never a wildcard). **Defect:** the consumer's grant list omits the
-  Secrets Manager read the shared accept module requires for catalog validation
-  and hub publishing — finding TM-PO-01. `cdk-nag` clean is a build-stage
-  verification item.
+  only (never a wildcard). The former defect (consumer omitting the Secrets
+  Manager read the shared accept module requires) is **resolved**: design §8
+  now grants the consumer `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/product-ordering/m2m-client-secret*`, the same scope as
+  the API function, and the consumer env retains the M2M/token/hub/catalog vars
+  while dropping only the JWT/Cedar/idempotency vars. `cdk-nag` clean is a
+  build-stage verification item.
 
 ## 5. Findings
 
 | Id | Severity | Area | Owner | Detail and fix guidance |
 |---|---|---|---|---|
-| TM-PO-01 | **major** | Consumer function IAM grants contradict the shared accept module | technical-designer | Design §6 makes the consumer run **the same `accept.py` module** as the sync entry (§3.4), which performs (a) catalog validation via `catalog_client.py` — an M2M token from `m2m.py`, which reads `galaxy/dev/product-ordering/m2m-client-secret` from Secrets Manager — and (b) post-commit `HubPublisher.publish` of `ProductOrderCreateEvent` (Flow 2 shows this explicitly), using the same M2M token. But §8's IAM grant list for the consumer function says "**no Secrets Manager**" (and the env list says "same env minus the auth vars" without confirming the M2M/token-endpoint/hub/catalog vars survive). Built as written, the consumer fails closed on `GetSecretValue` for **every** message → 503 → redelivery → DLQ: the spec-required async entry ("Orders are accepted over sync and async entry") cannot accept a single order, and the smoke list's async legs fail on real AWS. This is an internal inconsistency in the design, not a privilege question — the consumer genuinely needs the secret read. **Fix (LLD):** (1) add `secretsmanager:GetSecretValue` scoped to `secret:galaxy/dev/product-ordering/m2m-client-secret*` (the API function's scope) to the consumer function's grants; (2) state explicitly that the consumer env retains `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_CATALOG_API_URL` (only the JWT/Cedar vars — `GALAXY_AUTH_ISSUER`/`JWKS_URL`/`AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME` — are dropped); (3) keep "no VP, no DynamoDB, no JWT" — the least-privilege posture is otherwise correct. Board: challenge posted to `technical-designer`. |
-| TM-PO-02 | minor | Async redelivery can duplicate keyless orders | technical-designer | The async entry skips the `IdempotencyGateway` (no caller principal) and relies solely on `UNIQUE(external_id)` (D3/§6). But `externalId` is **optional** in `ProductOrderCreate` (contract: only `productOrderItem` is required), and `external_id` is nullable with `UNIQUE` allowing multiple NULLs. A message whose order carries no `externalId` that fails transiently (503/OCC) and is redelivered creates a **second order** — the redelivery-safety guarantee does not hold for keyless orders. Exposure is low (the delivered simulator always sends the `externalId` attribute; the queue is IAM-only), but the design states the attribute "is authoritative and must agree with the body" without requiring its **presence**. **Fix (LLD):** require the `externalId` message attribute on the async entry — absent → permanent 400-class rejection (logged + acked, retrying cannot help), mirroring the attribute/body mismatch rule; alternatively, explicitly accept the risk in §6 with the same IAM-boundary rationale as AR-1. Either way, add the case to the §3.5 classification tests. Board: challenge posted to `technical-designer`. |
+| TM-PO-01 | **major** | Consumer function IAM grants contradict the shared accept module | technical-designer | **RESOLVED (verified 2026-12-06).** Original finding: design §6 made the consumer run **the same `accept.py` module** as the sync entry (§3.4), which performs (a) catalog validation via `catalog_client.py` — an M2M token from `m2m.py`, which reads `galaxy/dev/product-ordering/m2m-client-secret` from Secrets Manager — and (b) post-commit `HubPublisher.publish` of `ProductOrderCreateEvent` (Flow 2 shows this explicitly), using the same M2M token. But §8's IAM grant list for the consumer function said "**no Secrets Manager**" (and the env list said "same env minus the auth vars" without confirming the M2M/token-endpoint/hub/catalog vars survive). Built as written, the consumer fails closed on `GetSecretValue` for **every** message → 503 → redelivery → DLQ: the spec-required async entry ("Orders are accepted over sync and async entry") cannot accept a single order, and the smoke list's async legs fail on real AWS. This is an internal inconsistency in the design, not a privilege question — the consumer genuinely needs the secret read. **Fix applied (verified in design.md):** (1) §8 grants the consumer `secretsmanager:GetSecretValue` scoped to `secret:galaxy/dev/product-ordering/m2m-client-secret*` — the same scope as the API function — with the rationale stated; (2) §8's construct table states the consumer env drops **only** the JWT/Cedar/idempotency vars (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`) and retains `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_CATALOG_API_URL`; (3) no-VP/no-DynamoDB/no-JWT kept; §9 (secret read by both functions, scoped grant) and §10 (`GALAXY_VP_POLICY_STORE_ID` marked API-function-only) updated consistently. Board: m-0267 answered (m-0271) and resolved. |
+| TM-PO-02 | minor | Async redelivery can duplicate keyless orders | technical-designer | **RESOLVED (verified 2026-12-06).** Original finding: the async entry skips the `IdempotencyGateway` (no caller principal) and relies solely on `UNIQUE(external_id)` (D3/§6), but `externalId` is **optional** in `ProductOrderCreate` and `external_id` is nullable with `UNIQUE` allowing multiple NULLs — a redelivered message whose order carries no `externalId` creates a second order. **Fix applied (verified in design.md + contract):** the require-the-attribute option was chosen — §3.4 step 2 now **requires** the `externalId` message attribute on the async entry: absent → permanent 400-class rejection (logged + acked, never redelivered), present-but-mismatching → 400; every accepted async order therefore carries a natural key, so `UNIQUE(external_id)` is the complete redelivery guard on that path. §3.5 names both attribute cases (missing attribute; attribute/body mismatch) as classification test cases alongside the transient 503/OCC and unexpected-500 cases; §6 message contract, §11 error-model 400 row and §12 unit-test list agree; `contracts/openapi/product-ordering.yaml` info-level async-entry description updated to match (description-only — `ProductOrderCreate` schema unchanged, `externalId` stays optional on the sync entry). Board: m-0268 answered (m-0272) and resolved. |
 
 ### Accepted risks (recorded, no action)
 
@@ -226,21 +253,24 @@ frontend); durable executions (none).
 
 ## 6. Verdict
 
-**CHANGES_REQUESTED.** One major finding blocks the plan stage:
+**PASS.** Both findings are resolved and verified against the updated
+design.md and contract (2026-12-06 re-verification):
 
-- **TM-PO-01 (major, owner `technical-designer`):** the consumer function's IAM
-  grant list ("no Secrets Manager") contradicts the design's own shared accept
-  module, which reads the M2M secret from Secrets Manager for catalog
-  validation and hub publishing on the async path. As written, the spec's
-  async entry cannot accept a single order. The fix is a small LLD correction
-  (add the scoped `GetSecretValue` grant; confirm the consumer env retains the
-  M2M/token/hub/catalog vars; keep no-VP/no-DynamoDB/no-JWT).
-
-One minor proceeds with the build after a design clarification:
-
-- **TM-PO-02 (minor, owner `technical-designer`):** require the `externalId`
-  message attribute on the async entry (or explicitly accept the keyless
-  redelivery risk) so DLQ replay safety holds for every message.
+- **TM-PO-01 (major, was owner `technical-designer`) — RESOLVED.** Design §8
+  now grants the consumer function `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/product-ordering/m2m-client-secret*` (the same scope as
+  the API function, rationale stated), and the consumer env drops only the
+  JWT/Cedar/idempotency vars while retaining `GALAXY_M2M_CLIENT_ID`,
+  `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and
+  `GALAXY_CATALOG_API_URL`; no-VP/no-DynamoDB/no-JWT kept. The shared accept
+  module's secret read now works on the queue path, so the spec's async entry
+  can accept orders as designed.
+- **TM-PO-02 (minor, was owner `technical-designer`) — RESOLVED.** The
+  `externalId` message attribute is required on the async entry: absent →
+  permanent 400-class rejection (logged + acked), mismatch → 400; both cases
+  are named as §3.5 classification test cases; §6/§11/§12 and the contract's
+  async-entry description agree. `UNIQUE(external_id)` is now the complete
+  redelivery guard on the queue path.
 
 Everything else AGENTS.md §8.6 requires for this change is present and verified:
 authn on every route (T-1/T-4); fail-closed Cedar authz on every command,
@@ -248,13 +278,14 @@ verified in `policy.py` (T-2/T-11); no SSRF surface (T-8); no callback surface
 (N/A); mass assignment closed on both create and PATCH (T-5/T-6); secrets
 confined to Secrets Manager with `assert_no_secrets` on both event sides
 (T-9/T-10); parameterized SQL only (T-7); two-layer idempotency with the
-cross-entry natural-key guard (T-12/T-15); the flagged async trust note
-evaluated and accepted with a forward obligation (T-17/AR-1). Build-stage
-verification items for code review: real-Cedar checks (simulator client
-accepted; non-intake caller 403; publisher claiming another source component
-403), `cdk-nag` clean on the new stack, the consumer's corrected grants
-exercised by the async smoke legs on real AWS (m-0015 lesson), and the
-TM-PO-02 classification test.
+cross-entry natural-key guard, complete on both entries (T-12/T-15); the
+flagged async trust note evaluated and accepted with a forward obligation
+(T-17/AR-1). Build-stage verification items for code review: real-Cedar checks
+(simulator client accepted; non-intake caller 403; publisher claiming another
+source component 403), `cdk-nag` clean on the new stack, the consumer's
+corrected grants exercised by the async smoke legs on real AWS (m-0015
+lesson), and the TM-PO-02 classification tests (missing attribute and
+mismatch → permanent 400-class; 503/OCC and unexpected 500 → transient).
 
 ```handoff
 status: CHANGES_REQUESTED

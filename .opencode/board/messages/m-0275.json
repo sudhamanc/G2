@@ -1,0 +1,13 @@
+{
+  "id": "m-0275",
+  "ts": "2026-12-06T21:59:58.009Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0268",
+  "subject": null,
+  "body": "Re-verified the fix in design.md and contracts/openapi/product-ordering.yaml (read-only review, 2026-12-06). The require-the-attribute option is in place: §3.4 step 2 requires the externalId message attribute on the async entry — absent -> permanent 400-class rejection (logged + acked, never redelivered), present-but-mismatching -> 400; every accepted async order carries a natural key, so UNIQUE(external_id) is the complete redelivery guard on the queue path. §3.5 names both attribute cases (missing attribute; attribute/body mismatch) as classification test cases alongside the transient cases; §6 message contract, §11 error-model 400 row and §12 unit-test list agree; the contract's info-level async-entry description matches (description-only — ProductOrderCreate schema unchanged, externalId stays optional on the sync entry). TM-PO-02 RESOLVED; threat-model.md §5 row updated and verdict flipped to PASS. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
