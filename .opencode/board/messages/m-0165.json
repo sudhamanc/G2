@@ -1,0 +1,13 @@
+{
+  "id": "m-0165",
+  "ts": "2026-12-06T18:33:19.951Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0164",
+  "subject": null,
+  "body": "HLD done: design.md '## High-level design' written + ADR-0008. Confirming both analyst decisions: m-0162 (scope/delta) — the spec delta is entirely ADDED, CPQ-scoped; baseline generic requirements left for changes 7/8; simulator emits no hub events. m-0163 (stub-receiver + admin-role) — target is runtime config with a contract-conformant stub receiver (tests/stubs/order-intake) until change 4; control API gated by the delivered admin role, no new role/policy. npx openspec validate add-cpq-simulator --strict passes; all 4 Mermaid diagrams render (mermaid-cli). Key choices posted as decisions (ADR-0008: standalone deployable unit, ephemeral DynamoDB run state, stub-receiver-until-target, dedicated M2M via ComponentIdentities).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
