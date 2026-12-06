@@ -1,0 +1,15 @@
+{
+  "id": "m-0253",
+  "ts": "2026-12-06T21:48:12.575Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering: state progression driven by fulfillment status reports; PONR logic stays in orchestration",
+  "body": "Boundary choice for change 4: product-ordering owns the TMF622 state machine and the cancellation flow, but progression past acknowledged is driven by fulfillment status reports from downstream — until orchestration exists (change 6), tests drive those reports through the component's internal status-report path (the design decides its shape; the spec only requires the resulting state + events). PONR-aware cancellation reporting is specified as observable behavior ('work past PONR is reported, not silently dropped'), but the PONR logic itself belongs to orchestration (change 6), not here. Also: catalog-unavailable is a TMF-shaped 503 with no partial order, so the CPQ simulator's same-key retry creates exactly one order. Alternatives rejected: hard-wiring acknowledged->inProgress to decomposition events (couples change 4 to change 5); leaving cancellation semantics unspecified until orchestration (the walking-skeleton demo needs a mid-flight cancellation in change 4). Refs: openspec/changes/add-product-ordering/proposal.md, specs/product-ordering/spec.md",
+  "refs": [
+    "openspec/changes/add-product-ordering/specs/product-ordering/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0251",
+  "ts": "2026-12-06T21:48:09.502Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering: item relationships attributed to TMF622, not TMF679",
+  "body": "The planned-baseline requirement 'Order item relationships are exposed per TMF679' misattributes the resource: TMF679 is Product Offering Qualification (stays in CPQ, out of scope), while productOrderItemRelationship is part of TMF622. The delta removes the TMF679 requirement (Reason + Migration given) and re-adds it as 'Order item relationships are exposed per TMF622' with the same observable behavior. Alternatives rejected: keeping the wrong name (perpetuates the error into the main spec); RENAMED+MODIFIED combo (ambiguous archive semantics vs the explicit REMOVE+ADD pair). Refs: openspec/changes/add-product-ordering/proposal.md, openspec/changes/add-product-ordering/specs/product-ordering/spec.md",
+  "refs": [
+    "openspec/changes/add-product-ordering/specs/product-ordering/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
