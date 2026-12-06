@@ -420,9 +420,13 @@ export class ProductOrderingStack extends cdk.Stack {
     // own stack grants no SQS; the grant lands here, on the target stack,
     // least-privilege via the queue ARN. The queue policy is the authorization
     // boundary for the async entry (design › §9 trust note).
+    // NOTE: the construct id differs from OrderIntakeStub's import of the same
+    // role on purpose — CDK names an imported-role grant policy after its
+    // logical id, so two stacks importing the role under the same id would
+    // collide on the physical policy name (deploy failure, 2026-12-06).
     const simulatorRole = iam.Role.fromRoleArn(
       this,
-      'CpqSimulatorApiFunctionRole',
+      'CpqSimulatorApiFunctionRoleIntake',
       props.cpqSimulatorApiFunctionRoleArn,
     );
     intakeQueue.grantSendMessages(simulatorRole);
