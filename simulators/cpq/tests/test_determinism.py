@@ -19,15 +19,19 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-import pytest
-
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
 
 #: Recorded fields that constitute the deterministic outcome pattern. Timestamps
 #: (``startedAt``, ``createdAt``, ``updatedAt``), the submission ``id`` (a uuid4)
 #: and the correlation id are **excluded** — they are wall-clock / random and
 #: outside the seeded path by design.
-_PATTERN_FIELDS = ("attempt", "outcome", "responseStatus", "plannedLatencyMs", "injected")
+_PATTERN_FIELDS = (
+    "attempt",
+    "outcome",
+    "responseStatus",
+    "plannedLatencyMs",
+    "injected",
+)
 
 
 def _pattern(record: dict[str, Any]) -> dict[str, Any]:
@@ -84,8 +88,12 @@ def test_same_seed_replays_identically__downstream_error(api: Any) -> None:
     meaningful — not a single trivially-successful attempt.
     """
     client = api[0]
-    first = _run_once(client, scenario="downstream-error", seed="det-B", failure_rate=50.0)
-    second = _run_once(client, scenario="downstream-error", seed="det-B", failure_rate=50.0)
+    first = _run_once(
+        client, scenario="downstream-error", seed="det-B", failure_rate=50.0
+    )
+    second = _run_once(
+        client, scenario="downstream-error", seed="det-B", failure_rate=50.0
+    )
     # The pattern is non-trivial: more than one attempt was made.
     assert first["attempts"] > 1, "the chosen seed should exercise retries"
     assert _pattern(first) == _pattern(second), (
