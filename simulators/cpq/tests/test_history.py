@@ -19,7 +19,7 @@ PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
 @pytest.fixture
 def with_submissions(api: Any) -> Any:
     """The api fixture with the target pointed and three submissions recorded."""
-    client, target, _sqs, _events, _db = api
+    client = api[0]
     client.call("PUT", "/config", {"targetUrl": PUBLIC_TARGET})
     for i in range(3):
         status, _record, _headers = client.call(
@@ -107,7 +107,9 @@ def test_collection_filters(with_submissions: Any) -> None:
     )
     assert headers["x-total-count"] == "1"
     # an invalid filter value is a 400
-    status, payload, _headers = client.call("GET", "/submissions", query="status=bogus")
+    status, _payload, _headers = client.call(
+        "GET", "/submissions", query="status=bogus"
+    )
     assert status == 400
 
 
@@ -125,7 +127,9 @@ def test_submission_fields_selection(with_submissions: Any) -> None:
     assert "attemptLog" in page[0]
     assert "outcome" in page[0]["attemptLog"][0]
     # unknown attribute → 400
-    status, payload, _headers = client.call("GET", "/submissions", query="fields=bogus")
+    status, _payload, _headers = client.call(
+        "GET", "/submissions", query="fields=bogus"
+    )
     assert status == 400
 
 
