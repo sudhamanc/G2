@@ -69,3 +69,191 @@ Changing a simulator's configuration or scenario SHALL take effect for subsequen
 - **GIVEN** a system is registered pointing at its simulator
 - **WHEN** the registry entry is repointed to a live URL and saved
 - **THEN** subsequent calls go to the live URL with no deployment, proving the simulator boundary is configuration, not code
+
+### Requirement: The CPQ simulator submits TMF622 product orders
+
+The CPQ simulator SHALL submit TMF622-conformant `ProductOrder` resources to a configurable order-intake endpoint over synchronous REST. Each order MUST be built from a stored order template and MUST carry a unique `externalId`, `productOrderItem[]` with an `action`, product references with characteristics, `place[]` with one entry per site, `relatedParty[]`, `billingAccount` and requested dates. Every submission MUST be recorded with its request payload and the target's response.
+
+#### Scenario: Multi-site order is submitted synchronously
+
+- **GIVEN** the order-intake endpoint returns 201 with a `ProductOrder` carrying id `po-1` and state `acknowledged`
+- **WHEN** the simulator submits the three-site order template
+- **THEN** the recorded submission shows request status 201 and order id `po-1`, and the recorded request payload carries three `place` entries, one per site, and a non-empty `externalId`
+
+#### Scenario: Recorded order carries TMF622 resource shape
+
+- **WHEN** a submission is recorded
+- **THEN** the recorded request body carries `@type` `ProductOrder` and every `productOrderItem` carries an `action` of `add`, `modify`, `delete` or `noChange`
+
+#### Scenario: Target rejects the order with a validation error
+
+- **GIVEN** the order-intake endpoint is configured to reject the submitted order
+- **WHEN** the simulator submits it
+- **THEN** the target responds 400 with a TMF-shaped error body whose `code` and `reason` are non-empty, the simulator records the rejection with the error body, and no retry is attempted
+
+#### Scenario: Submission publishes no hub event
+
+- **GIVEN** a listener registered on the platform event hub
+- **WHEN** the simulator submits an order
+- **THEN** the listener receives no event from the simulator itself; any order-intake events are emitted by the order-intake component, not the simulator
+
+### Requirement: The CPQ simulator supports an asynchronous submission mode
+
+The CPQ simulator SHALL support an asynchronous delivery mode in which the order is posted to a configured asynchronous channel instead of a synchronous REST call. Both modes MUST use the same order template and the same `externalId` and `Idempotency-Key`, and each submission MUST record which channel it used.
+
+#### Scenario: Asynchronous submission is recorded
+
+- **GIVEN** the delivery mode is set to asynchronous
+- **WHEN** the simulator submits the order template
+- **THEN** the order is posted to the configured asynchronous channel and the submission is recorded with the asynchronous channel marker and the acceptance result
+
+#### Scenario: Same order over both channels keeps one identity
+
+- **GIVEN** an order with `externalId` `ext-1` was submitted synchronously
+- **WHEN** the same template is submitted asynchronously with the same `externalId`
+- **THEN** both submissions are recorded with the same `externalId` and the same `Idempotency-Key`, so a target that deduplicates on the natural key sees exactly one order
+
+### Requirement: CPQ submissions are idempotent
+
+Every submission MUST carry a stable `externalId` and an `Idempotency-Key` header. A retry of a failed submission MUST reuse the same `externalId` and `Idempotency-Key` as the failed attempt. Re-submission of the same order MUST return the target's original result rather than creating a second order.
+
+#### Scenario: Duplicate submission returns the original result
+
+- **GIVEN** a submission with `Idempotency-Key` `key-1` returned 201 for order `po-1`
+- **WHEN** the same submission is re-submitted with `key-1`
+- **THEN** the recorded result is the original 201 with order id `po-1`, and no second order is created at the target
+
+#### Scenario: Retries reuse the idempotency key
+
+- **GIVEN** a submission fails with a retryable error
+- **WHEN** the simulator retries per its configured retry policy
+- **THEN** every attempt carries the same `externalId` and `Idempotency-Key` as the first attempt
+
+#### Scenario: Different templates get distinct identities
+
+- **WHEN** two different order templates are submitted
+- **THEN** each submission carries a distinct `externalId`
+
+### Requirement: The CPQ simulator supports scripted scenarios
+
+The CPQ simulator SHALL support selecting a scripted scenario per run: `happy`, `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`, `slow` and `downstream-error`. The selected scenario MUST deterministically control the simulator's submissions for the duration of the run: the same seed and scenario MUST produce the same outcome pattern on replay.
+
+#### Scenario: Invalid-payload scenario produces a recorded rejection
+
+- **GIVEN** scenario `invalid-payload` is selected
+- **WHEN** the simulator submits the order
+- **THEN** the target responds 400 with a TMF-shaped error naming the offending item, the rejection is recorded, and no retry occurs
+
+#### Scenario: Duplicate-submission scenario exercises deduplication
+
+- **GIVEN** scenario `duplicate-submission` is selected
+- **WHEN** the scenario runs
+- **THEN** the same order is submitted twice and the second submission records the target's original result with the original order id
+
+#### Scenario: Revision scenario amends an in-flight order
+
+- **GIVEN** an in-flight order `po-1` and scenario `revision`
+- **WHEN** the scenario runs
+- **THEN** the simulator submits a `ProductOrder` whose item carries `action` `modify` and references order `po-1`, and the submission is recorded
+
+#### Scenario: Cancellation scenario sends the TMF622 cancellation
+
+- **GIVEN** an in-flight order `po-1` and scenario `cancellation`
+- **WHEN** the scenario runs
+- **THEN** the simulator submits a TMF622 cancellation for order `po-1` and records the target's response
+
+#### Scenario: Downstream error scenario retries per policy
+
+- **GIVEN** scenario `downstream-error` and a target that responds 503 or does not respond within the read timeout
+- **WHEN** the simulator submits
+- **THEN** it retries per the configured retry policy with the same idempotency key and records the final outcome and the attempt count
+
+#### Scenario: Same seed replays identically
+
+- **GIVEN** a fixed seed and a selected scenario
+- **WHEN** the scenario is run twice
+- **THEN** both runs produce the same outcome pattern: the same attempts fail, the same latencies apply and the same final state is recorded
+
+### Requirement: CPQ simulator behavior is configurable without redeployment
+
+The CPQ simulator SHALL accept configuration — without redeployment — for scenario, submission latency, failure rate, retry policy (maximum attempts and backoff) and the order-intake target endpoint. Changes MUST take effect for subsequent submissions. Invalid configuration values MUST be rejected with a TMF-shaped 400 error and the previous configuration MUST remain in effect.
+
+#### Scenario: Live scenario switch during a run
+
+- **GIVEN** the simulator is submitting orders on scenario `happy`
+- **WHEN** an operator switches the scenario to `slow` mid-run
+- **THEN** subsequent submissions carry the configured latency and no redeployment occurred
+
+#### Scenario: Invalid configuration is rejected
+
+- **WHEN** an operator sets the failure rate to 150 or a negative latency
+- **THEN** the response is 400 with a TMF-shaped error body and the previous configuration remains in effect for subsequent submissions
+
+#### Scenario: Target endpoint is repointed with no code change
+
+- **GIVEN** the simulator submits to a stub order-intake endpoint
+- **WHEN** an operator repoints the target endpoint to a different order-intake URL
+- **THEN** subsequent submissions are sent to the new endpoint with no code change
+
+### Requirement: The CPQ simulator control API is admin-protected
+
+All control endpoints — scenario selection, configuration, submission triggering, submission history, reset and seed — MUST require an authenticated caller holding the admin role. A missing or invalid token MUST be rejected with status 401 and an authenticated caller without the admin role with status 403, each with a TMF-shaped error and no state change.
+
+#### Scenario: Unauthenticated caller is rejected
+
+- **WHEN** a request without a token triggers a submission
+- **THEN** the response is 401 with a TMF-shaped error and no submission is recorded
+
+#### Scenario: Caller without the admin role is forbidden
+
+- **GIVEN** an authenticated caller holding only the customer-project-manager role
+- **WHEN** the caller changes the scenario
+- **THEN** the response is 403 with a TMF-shaped error and the scenario is unchanged
+
+#### Scenario: Admin is authorized
+
+- **GIVEN** a caller holding the admin role
+- **WHEN** the caller selects scenario `slow`
+- **THEN** the response is 200 and the scenario is changed
+
+### Requirement: CPQ submission history is retrievable and resettable
+
+The CPQ simulator SHALL retain a record of every submission — id, `externalId`, scenario, channel, request payload, response status, returned order id, attempt count and timestamps — for the duration of the run. Records MUST be retrievable by id and as a paginated collection supporting `offset`/`limit` with `X-Total-Count` and `X-Result-Count` headers. Reset MUST clear the history and return the simulator to its seeded state.
+
+#### Scenario: Submission is retrievable by id
+
+- **GIVEN** a submission was recorded with id `sub-1`
+- **WHEN** a client reads `sub-1`
+- **THEN** the record returns with its externalId, scenario, channel, request payload, response status, order id, attempt count and timestamps
+
+#### Scenario: Collection retrieval reports totals
+
+- **GIVEN** more submissions exist than the requested page size
+- **WHEN** a client requests the collection with `offset=0` and `limit=10`
+- **THEN** at most 10 records are returned with `X-Total-Count` and `X-Result-Count` headers consistent with the query
+
+#### Scenario: Reset clears the history
+
+- **GIVEN** submissions exist
+- **WHEN** an admin requests reset
+- **THEN** the history is cleared and a subsequent collection read returns an empty result with `X-Total-Count` 0
+
+#### Scenario: Seeded replay is deterministic
+
+- **GIVEN** a deterministic seed
+- **WHEN** the simulator is reset and a scenario is run again
+- **THEN** the recorded outcome pattern matches the seeded expectation for that scenario
+
+### Requirement: The CPQ simulator publishes its API description and TMF622-conformant payloads
+
+The CPQ simulator SHALL publish a machine-readable description of its control API and submission-history resources. The deployed control endpoints MUST match the published description, and the order payloads the simulator sends MUST conform to the published TMF622 `ProductOrder` schema, so a live CPQ could replace the simulator with no change to the platform.
+
+#### Scenario: Deployed control API matches the published description
+
+- **WHEN** each control endpoint listed in the published description is called with a valid admin request
+- **THEN** the response matches the described status and body shape
+
+#### Scenario: Order payloads conform to the TMF622 schema
+
+- **WHEN** a recorded submission's request body is validated against the published TMF622 `ProductOrder` schema
+- **THEN** validation passes, confirming a live CPQ posting the same payload would be accepted identically
