@@ -1,0 +1,17 @@
+{
+  "id": "m-0249",
+  "ts": "2026-12-06T21:46:15.248Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-cpq-simulator task 7.5: real-AWS integration suite (commit 1e4217e)",
+  "body": "Task 7.5 complete: tests/integration/test_cpq_simulator_dev.py (13 tests) passes against the deployed dev environment with GALAXY_RUN_CLOUD_TESTS=1 — three consecutive green runs (no flakes). Covers the task-7.5 spec: admin happy submission recorded with the order id at the stub (3 place entries, TMF622 shape, one order), idempotent re-submit + duplicate-submission dedupe, invalid-payload recorded 400 no retry, downstream-error retries with the same key, async channel marker + stub-recorder dedupe on externalId (queue-drain proof), config guards (failureRate 150 / SSRF targetUrl -> 400 previous kept), target repoint with no code change, reset, determinism (reset -> run -> reset -> run identical attempt logs), auth 401/403/200, environment left pointed at the stub. Secrets read from Secrets Manager at run time (TM-06); TM-03 URL guard on all endpoints. Please review: (1) the async dedupe proof (queue drain + unchanged EXTERNAL# record) as evidence of 'no second order'; (2) the determinism leg's seed choice (det-B at 50%, proven multi-attempt by the unit suite's identical derivation); (3) the repoint check's 4xx assertion against the identity API as the 'second URL'. Test-report.md updated (verdict PASS stands); task 7.5 ticked. One test-side defect found and fixed during the run (TMF622 externalId is an array of ExternalIdentifier entries — test bug, not product).",
+  "refs": [
+    "tests/integration/test_cpq_simulator_dev.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
