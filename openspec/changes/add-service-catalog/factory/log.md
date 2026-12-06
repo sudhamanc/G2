@@ -12,3 +12,5 @@ Initiative: order-walking-skeleton (change 2 of 9).
 | 2026-12-06 | test | test-engineer | confirm test-1 fix | PASS - 7.1 ticked, contract 83/83 ST101 clean, 698 unit tests, test-report verdict PASS |
 | 2026-12-06 | build | backend-developer | test-1 fix (0f13d31) | PASS - site id validation, 500->400 |
 | 2026-12-06 | deploy | devops-engineer | group 9 (9.1, 9.2) | PASS - ServiceCatalog CREATE_COMPLETE, smoke 401, 9/9 security checks, real-Cedar proof, deploy-report.md, e6db574 |
+| 2026-12-06 | test | test-engineer | task 7.7 real-AWS | PASS - 7/7 checks green, e675a67 |
+| 2026-12-06 | archive | factory | DoD check | PASS - 40/40 tasks, 86/86 scenarios, coverage 98%/99%, reviews PASS, docs done, deployed+smoke, validate green |
