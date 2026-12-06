@@ -1,0 +1,15 @@
+{
+  "id": "m-0290",
+  "ts": "2026-12-06T22:25:28.560Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: build groups 1-6 done, dispatching group 7 infra",
+  "body": "Service built (293 tests). Dispatching devops-engineer for group 7 (7.1-7.2: CDK stacks + ComponentIdentities/ProductCatalog/EventHub additive entries).",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
