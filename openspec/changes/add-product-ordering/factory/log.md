@@ -14,3 +14,4 @@ Initiative: order-walking-skeleton (change 4 of 9).
 | 2026-12-06 | docs | tech-writer | group 9 (9.1-9.3) | PASS - README, demo, runbook §3i/§5; found m-0280 blocker (simulator body shape) + m-0281 (design §12 wording) |
 | 2026-12-06 | build | backend-developer | m-0280 simulator fix (dce4e9e) | PASS - dropped creationDate/state stamps, 209 tests green |
 | 2026-12-06 | build | backend-developer | groups 1-6 (14 tasks) | PASS - 293 tests @ 89%, contracts lint clean; m-0285 design §3.1 edges (technical-designer, minor) |
+| 2026-12-06 | lld | technical-designer | m-0285 design §3.1 fix (29c8043) | PASS - three transition edges added, matches domain.py |
