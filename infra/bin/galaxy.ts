@@ -161,7 +161,12 @@ const cpqSimulator = new CpqSimulatorStack(app, 'Galaxy-dev-CpqSimulator', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
-  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazonaws.com/oauth2/token`,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (`<domain>.auth.<region>.amazoncognito.com`), NOT on `amazonaws.com` — the
+  // latter does not resolve (NXDOMAIN), so the simulator's M2M token exchange
+  // would fail. Same host shape as the product-catalog / service-catalog /
+  // event-hub stacks.
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   // The shared idempotency table the delivered IdempotencyGateway persists the
   // control command's Idempotency-Key to (design › Two-layer idempotency;
