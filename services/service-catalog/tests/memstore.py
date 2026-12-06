@@ -162,7 +162,9 @@ class MemStore:
         self, conn: Any, spec_id: str, *, states: Sequence[str]
     ) -> Doc | None:
         for rule in self.rules:
-            if rule["lifecycle_status"] in states and spec_id in rule["targets"]:
+            if rule["lifecycle_status"] in states and any(
+                t["spec_id"] == spec_id for t in rule["targets"]
+            ):
                 return {
                     k: rule[k]
                     for k in (
@@ -174,18 +176,150 @@ class MemStore:
                 }
         return None
 
-    def add_rule(self, status: str, *targets: str) -> str:
+    def add_rule(self, status: str, *spec_ids: str, psv: str | None = None) -> str:
         rid = str(uuid.uuid4())
         self.rules.append(
             {
-                "id": rid,
-                "lifecycle_status": status,
-                "product_spec_id": str(uuid.uuid4()),
-                "version_number": 1,
-                "targets": list(targets),
+                "id": rid, "lifecycle_status": status, "product_spec_id": psv or str(uuid.uuid4()),
+                "version_number": 1, "condition_version": "1", "condition": [], "row_version": 0,
+                "created_at": self._ts(), "updated_at": self._ts(),
+                "targets": [
+                    {"spec_id": s, "service_role": "CFS", "multiplicity": "perItem", "mappings": [], "product_link_check": "linked"}
+                    for s in spec_ids
+                ],
             }
-        )
+        )  # fmt: skip
         return rid
+
+    # -- rules ----------------------------------------------------------------
+    def _rule(self, rule_id: str) -> Doc:
+        return next(r for r in self.rules if r["id"] == rule_id)
+
+    def load_rule(self, conn: Any, rule_id: str) -> Doc | None:
+        found = next((r for r in self.rules if r["id"] == rule_id), None)
+        return copy.deepcopy(found) if found else None
+
+    def list_rules(
+        self,
+        conn: Any,
+        *,
+        offset: int,
+        limit: int,
+        product_spec_id: str | None = None,
+        lifecycle_status: str | None = None,
+    ) -> tuple[int, list[Doc]]:
+        rows = [
+            r for r in self.rules
+            if (product_spec_id is None or r["product_spec_id"] == product_spec_id)
+            and (lifecycle_status is None or r["lifecycle_status"] == lifecycle_status)
+        ]  # fmt: skip
+        return len(rows), [copy.deepcopy(r) for r in rows[offset : offset + limit]]
+
+    def create_rule(
+        self,
+        conn: Any,
+        *,
+        product_spec_id: str,
+        version: int | None,
+        condition_version: str,
+        condition: Any,
+        targets: Sequence[Doc],
+    ) -> Doc:
+        versions = [
+            r["version_number"]
+            for r in self.rules
+            if r["product_spec_id"] == product_spec_id
+        ]
+        number = version if version is not None else max(versions, default=0) + 1
+        if number in versions:
+            raise _conflict("Rule version already exists", "AlreadyProcessed")
+        rid = self.add_rule("draft", psv=product_spec_id)
+        rule = self._rule(rid)
+        rule.update(
+            version_number=number,
+            condition=copy.deepcopy(condition),
+            targets=copy.deepcopy(list(targets)),
+        )
+        self.writes.append("create_rule")
+        return copy.deepcopy(rule)
+
+    def update_rule_content(
+        self,
+        conn: Any,
+        rule_id: str,
+        *,
+        condition: Any | None,
+        targets: Sequence[Doc] | None,
+    ) -> None:
+        rule = self._rule(rule_id)
+        if rule["lifecycle_status"] != "draft":
+            raise _conflict("Only draft rules can be edited")
+        if condition is not None:
+            rule["condition"] = copy.deepcopy(condition)
+        if targets is not None:
+            rule["targets"] = copy.deepcopy(list(targets))
+        self.writes.append("update_rule_content")
+
+    def delete_rule(self, conn: Any, rule_id: str) -> None:
+        rule = next((r for r in self.rules if r["id"] == rule_id), None)
+        if rule is None:
+            raise TmfApiError(TmfErrorKind.NOT_FOUND)
+        if rule["lifecycle_status"] != "draft":
+            raise _conflict("Only draft rules can be deleted")
+        self.rules.remove(rule)
+        self.writes.append("delete_rule")
+
+    def activate_rule(
+        self,
+        conn: Any,
+        rule_id: str,
+        product_spec_id: str,
+        target_spec_ids: Sequence[str],
+    ) -> str | None:
+        for sid in dict.fromkeys(target_spec_ids):
+            if self.specs.get(sid, {}).get("lifecycle_status") != "active":
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="ReferenceNotActive",
+                    message="target not active",
+                )
+            self.specs[sid]["row_version"] += 1
+        rule = self._rule(rule_id)
+        if rule["lifecycle_status"] != "draft":
+            raise _conflict("Only draft rules can be activated")
+        predecessor = next(
+            (
+                r
+                for r in self.rules
+                if r["product_spec_id"] == product_spec_id
+                and r["lifecycle_status"] == "active"
+            ),
+            None,
+        )
+        if predecessor is not None:
+            predecessor["lifecycle_status"] = "retired"
+        rule["lifecycle_status"] = "active"
+        self.writes.append("activate_rule")
+        return str(predecessor["id"]) if predecessor else None
+
+    def retire_rule(self, conn: Any, rule_id: str, product_spec_id: str) -> None:
+        rule = self._rule(rule_id)
+        if rule["lifecycle_status"] != "active":
+            raise _conflict("Only active rules can be retired")
+        rule["lifecycle_status"] = "retired"
+        self.writes.append("retire_rule")
+
+    def find_active_rule(self, conn: Any, product_spec_id: str) -> Doc | None:
+        found = next(
+            (
+                r
+                for r in self.rules
+                if r["product_spec_id"] == product_spec_id
+                and r["lifecycle_status"] == "active"
+            ),
+            None,
+        )
+        return copy.deepcopy(found) if found else None
 
     # -- patterns -----------------------------------------------------------
     def load_pattern(self, conn: Any, pattern_id: str) -> Doc | None:
@@ -355,7 +489,8 @@ _PATCHED = (
     "set_spec_lifecycle", "delete_spec", "rule_referrer_of_spec", "load_pattern",
     "list_patterns", "create_pattern", "update_pattern_content", "set_pattern_lifecycle",
     "pattern_referrer", "delete_pattern", "attach_pattern", "detach_pattern",
-    "has_dry_run", "record_dry_run",
+    "has_dry_run", "record_dry_run", "load_rule", "list_rules", "create_rule",
+    "update_rule_content", "delete_rule", "activate_rule", "retire_rule", "find_active_rule",
 )  # fmt: skip
 
 

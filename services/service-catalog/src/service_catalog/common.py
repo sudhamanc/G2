@@ -16,6 +16,7 @@ __all__ = [
     "canonical_uuid",
     "invalid_input",
     "not_found",
+    "parse_sites",
     "reject_unknown_keys",
     "require_uuid_or_404",
     "slugify",
@@ -93,3 +94,22 @@ def reject_unknown_keys(
 def slugify(text: str) -> str:
     """Server-derived family key: lower-case, runs of non-alphanumerics → ``-``."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def parse_sites(raw: object) -> list[str]:
+    """Site objects ``[{id, name?}]`` (contract ``Site``) → ordered site ids."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise invalid_input("sites must be an array of {id, name?} objects")
+    ids: list[str] = []
+    for site in raw:
+        if not isinstance(site, dict) or "id" not in site or set(site) - {"id", "name"}:
+            raise invalid_input("A site must be an object {id, name?}")
+        name = site.get("name")
+        if name is not None and (not isinstance(name, str) or len(name) > 200):
+            raise invalid_input(
+                "A site name must be a string of at most 200 characters"
+            )
+        ids.append(site["id"])
+    return ids

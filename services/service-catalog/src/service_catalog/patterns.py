@@ -34,6 +34,7 @@ from service_catalog.common import (
     canonical_uuid,
     invalid_input,
     not_found,
+    parse_sites,
     reject_unknown_keys,
     require_uuid_or_404,
     state_conflict,
@@ -421,7 +422,7 @@ def _parse_sample(raw: object) -> Sample:
         if canonical_uuid(item.get("productSpecificationVersionId")) is None:
             raise InvalidSampleError("productSpecificationVersionId must be a UUID")
         evaluated = validate_evaluation_input(
-            item.get("characteristics"), item.get("sites")
+            item.get("characteristics"), parse_sites(item.get("sites"))
         )
         return Sample(evaluated.sites)
     except (InvalidSampleError, InvalidEvaluationInputError, TmfApiError) as exc:

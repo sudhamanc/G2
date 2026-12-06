@@ -30,7 +30,7 @@ SAMPLE: dict[str, Any] = {
     "sampleOrderItem": {
         "productSpecificationVersionId": str(uuid.uuid4()),
         "characteristics": {"bandwidthMbps": 100},
-        "sites": ["A", "B", "C"],
+        "sites": [{"id": "A"}, {"id": "B", "name": "Site B"}, {"id": "C"}],
     }
 }
 
@@ -483,9 +483,12 @@ def test_dry_run_rejections_record_nothing(env: Env) -> None:
         return {"sampleOrderItem": {**base, **kw}}
 
     for bad in (
-        sample(sites=[]),  # fan-out with an empty site list
-        sample(sites=["a", "a"]),
-        sample(sites=[f"s{i}" for i in range(101)]),
+        sample(sites=[]),
+        sample(
+            sites=["a"]
+        ),  # sites are {id, name?} objects  # fan-out with an empty site list
+        sample(sites=[{"id": "a"}, {"id": "a"}]),
+        sample(sites=[{"id": f"s{i}"} for i in range(101)]),
         sample(productSpecificationVersionId="ps-1"),
         sample(characteristics={"x": [1]}),
         sample(extra=1),
