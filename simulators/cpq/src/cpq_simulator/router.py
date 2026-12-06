@@ -244,6 +244,14 @@ _ATTEMPT_LOG_PROPS = frozenset(
     }
 )
 
+#: The required properties per resource (contract ``Submission.required`` /
+#: ``OrderTemplate.required`` — the TMF630 identity fields ``id``/``href``/
+#: ``@type`` plus ``name`` for templates). A ``fields=`` selection always
+#: keeps them, so a projection can never produce a schema-violating body
+#: (TEST-CPQ-1; the platform convention — product-catalog ``specifications.py``).
+TEMPLATE_REQUIRED_FIELDS: tuple[str, ...] = ("id", "href", "@type", "name")
+SUBMISSION_REQUIRED_FIELDS: tuple[str, ...] = ("id", "href", "@type")
+
 #: The ``fields=`` allow-lists (contract: every attribute incl. nested members;
 #: an unknown attribute is rejected with a TMF 400). ``None`` = whole value.
 TEMPLATE_FIELDS_ALLOWLIST: dict[str, frozenset[str] | None] = {
@@ -284,9 +292,16 @@ SUBMISSION_FIELDS_ALLOWLIST: dict[str, frozenset[str] | None] = {
 
 
 def _select_fields(
-    item: dict[str, Any], fields: list[str], allowlist: dict[str, frozenset[str] | None]
+    item: dict[str, Any],
+    fields: list[str],
+    allowlist: dict[str, frozenset[str] | None],
+    required: tuple[str, ...],
 ) -> dict[str, Any]:
-    """Apply ``fields=`` selection; an unknown attribute → TMF 400."""
+    """Apply ``fields=`` selection; an unknown attribute → TMF 400.
+
+    The schema's ``required`` fields are always kept (TEST-CPQ-1): a
+    projection can never produce a body that violates the declared schema.
+    """
     if not fields:
         return item
     selected: dict[str, Any] = {}
@@ -322,6 +337,10 @@ def _select_fields(
                 else entry
                 for entry in value
             ]
+    # The required identity fields ride along regardless of the selection.
+    for field in required:
+        if field in item and field not in selected:
+            selected[field] = item[field]
     return selected
 
 
@@ -508,7 +527,12 @@ def _list_templates(request: TmfRequest) -> TmfResponse:
     page = items[offset : offset + limit]
     return TmfResponse(
         status=200,
-        body=[_select_fields(item, fields, TEMPLATE_FIELDS_ALLOWLIST) for item in page],
+        body=[
+            _select_fields(
+                item, fields, TEMPLATE_FIELDS_ALLOWLIST, TEMPLATE_REQUIRED_FIELDS
+            )
+            for item in page
+        ],
         headers={
             "x-total-count": str(len(items)),
             "x-result-count": str(len(page)),
@@ -526,7 +550,10 @@ def _get_template(request: TmfRequest, template_id: str) -> TmfResponse:
     return TmfResponse(
         status=200,
         body=_select_fields(
-            _template_resource(item), _fields(request), TEMPLATE_FIELDS_ALLOWLIST
+            _template_resource(item),
+            _fields(request),
+            TEMPLATE_FIELDS_ALLOWLIST,
+            TEMPLATE_REQUIRED_FIELDS,
         ),
     )
 
@@ -1083,7 +1110,10 @@ def _list_submissions(request: TmfRequest) -> TmfResponse:
     return TmfResponse(
         status=200,
         body=[
-            _select_fields(item, fields, SUBMISSION_FIELDS_ALLOWLIST) for item in page
+            _select_fields(
+                item, fields, SUBMISSION_FIELDS_ALLOWLIST, SUBMISSION_REQUIRED_FIELDS
+            )
+            for item in page
         ],
         headers={
             "x-total-count": str(total),
@@ -1101,7 +1131,10 @@ def _get_submission(request: TmfRequest, submission_id: str) -> TmfResponse:
     return TmfResponse(
         status=200,
         body=_select_fields(
-            _submission_resource(item), _fields(request), SUBMISSION_FIELDS_ALLOWLIST
+            _submission_resource(item),
+            _fields(request),
+            SUBMISSION_FIELDS_ALLOWLIST,
+            SUBMISSION_REQUIRED_FIELDS,
         ),
     )
 

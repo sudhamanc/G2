@@ -285,13 +285,15 @@ def test_fields_selection_and_unknown_attribute_400(api: Any) -> None:
         "GET", "/templates", query="fields=id,name"
     )
     assert status == 200
-    assert all(set(t) == {"id", "name"} for t in templates)
+    # The contract's required fields (id, href, @type, name) always ride along
+    # under fields= selection (TEST-CPQ-1).
+    assert all(set(t) == {"id", "href", "@type", "name"} for t in templates)
     # nested productOrder selection
     status, templates, _headers = client.call(
         "GET", "/templates/tpl-ott-dia-3site", query="fields=id,productOrder.place"
     )
     assert status == 200
-    assert set(templates) == {"id", "productOrder"}
+    assert set(templates) == {"id", "href", "@type", "name", "productOrder"}
     assert "place" in templates["productOrder"]
     # unknown attribute → 400
     status, payload, _headers = client.call("GET", "/templates", query="fields=bogus")
@@ -301,6 +303,26 @@ def test_fields_selection_and_unknown_attribute_400(api: Any) -> None:
         "GET", "/templates/tpl-ott-dia-3site", query="fields=productOrder.nope"
     )
     assert status == 400
+
+
+def test_fields_selection_keeps_required_identity_fields(api: Any) -> None:
+    """TEST-CPQ-1: a projection can never violate the declared schema.
+
+    ``OrderTemplate.required = [id, href, @type, name]`` — even a selection
+    naming a single non-identity attribute keeps every required field, so a
+    generated API client can always parse the body.
+    """
+    client, _target, _sqs, _events, _db = api
+    status, templates, _headers = client.call("GET", "/templates", query="fields=name")
+    assert status == 200
+    assert templates
+    for template in templates:
+        assert {"id", "href", "@type", "name"} <= set(template)
+    status, template, _headers = client.call(
+        "GET", "/templates/tpl-ott-dia-3site", query="fields=description"
+    )
+    assert status == 200
+    assert {"id", "href", "@type", "name"} <= set(template)
 
 
 def test_paging_bounds(api: Any) -> None:

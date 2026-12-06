@@ -119,7 +119,11 @@ def test_submission_fields_selection(with_submissions: Any) -> None:
         "GET", "/submissions", query="fields=id,status,orderId"
     )
     assert status == 200
-    assert all(set(record) == {"id", "status", "orderId"} for record in page)
+    # The contract's required identity fields (id, href, @type) always ride
+    # along under fields= selection (TEST-CPQ-1).
+    assert all(
+        set(record) == {"id", "href", "@type", "status", "orderId"} for record in page
+    )
     # nested attemptLog selection
     _status, page, _headers = client.call(
         "GET", "/submissions", query="fields=id,attemptLog.outcome"
@@ -131,6 +135,29 @@ def test_submission_fields_selection(with_submissions: Any) -> None:
         "GET", "/submissions", query="fields=bogus"
     )
     assert status == 400
+
+
+def test_submission_fields_selection_keeps_required_identity_fields(
+    with_submissions: Any,
+) -> None:
+    """TEST-CPQ-1: ``Submission.required = [id, href, @type]`` always survives.
+
+    Even a selection naming a single non-identity attribute keeps every
+    required field, so a generated API client can always parse the body
+    (contract scenario 26; product-catalog ``specifications.py`` precedent).
+    """
+    client, _target, _sqs, _events, _db = with_submissions
+    status, page, _headers = client.call("GET", "/submissions", query="fields=status")
+    assert status == 200
+    assert page
+    for record in page:
+        assert {"id", "href", "@type"} <= set(record)
+    submission_id = page[0]["id"]
+    status, record, _headers = client.call(
+        "GET", f"/submissions/{submission_id}", query="fields=channel"
+    )
+    assert status == 200
+    assert {"id", "href", "@type"} <= set(record)
 
 
 def test_reset_clears_the_history(with_submissions: Any) -> None:
