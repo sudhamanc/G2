@@ -42,7 +42,9 @@ __all__ = [
     "extract_external_id",
     "is_permanent",
     "map_signal",
+    "past_ponr_transitions",
     "plan_cancellation",
+    "require_active_cancellation_for_past_ponr",
     "require_external_id_attribute",
     "validate_characteristics",
     "validate_item_version",
@@ -87,7 +89,9 @@ FINAL_STATES: frozenset[str] = frozenset(
 #: ``informationProvided`` (→ ``inProgress``), ``acknowledged`` or
 #: ``rejected``. ``pending`` and ``held`` are never initial states.
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "pending": {"acknowledged", "rejected", "cancelled"},
+    # ``pending`` leaves via ``informationProvided`` (→ ``inProgress``),
+    # ``acknowledged`` or ``rejected`` (design §3.1 rationale; board m-0285).
+    "pending": {"acknowledged", "rejected", "cancelled", "inProgress"},
     "held": {"inProgress", "assessingCancellation", "pendingCancellation"},
     "acknowledged": {"inProgress", "pending", "held", "rejected", "cancelled"},
     "inProgress": {
@@ -96,11 +100,16 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
         "partial",
         "held",
         "pending",
+        "rejected",
         "assessingCancellation",
         "pendingCancellation",
     },
     "assessingCancellation": {"pendingCancellation", "cancelled"},
-    "pendingCancellation": {"cancelled"},
+    # ``pendingCancellation → assessingCancellation`` is the ``workMustStop``
+    # signal's target (design §3.2 + the contract's signal table — board
+    # m-0285: the §3.1 map omitted this edge, making workMustStop
+    # unreachable; the contract and the spec's cancellation flow require it).
+    "pendingCancellation": {"cancelled", "assessingCancellation"},
     "partial": set(),  # final
     "completed": set(),  # final
     "failed": set(),  # final
@@ -176,9 +185,7 @@ def map_signal(signal: str, current_state: str) -> str:
         raise TmfApiError(
             TmfErrorKind.STATE_CONFLICT,
             reason="StateConflict",
-            message=(
-                f"Signal '{signal}' is not allowed from state '{current_state}'"
-            ),
+            message=(f"Signal '{signal}' is not allowed from state '{current_state}'"),
         )
     validate_transition(current_state, target)
     return target
@@ -200,7 +207,9 @@ class CancellationPlan:
     + order state change) are written together.
     """
 
-    def __init__(self, *, order_target: str, record_state: str, immediate: bool) -> None:
+    def __init__(
+        self, *, order_target: str, record_state: str, immediate: bool
+    ) -> None:
         self.order_target = order_target
         self.record_state = record_state
         self.immediate = immediate
@@ -225,9 +234,15 @@ def plan_cancellation(current_state: str) -> CancellationPlan:
             message=f"Order in state '{current_state}' cannot be cancelled",
         )
     if current_state in ("acknowledged", "pending"):
-        return CancellationPlan(order_target="cancelled", record_state="done", immediate=True)
+        return CancellationPlan(
+            order_target="cancelled", record_state="done", immediate=True
+        )
     if current_state in ("inProgress", "held"):
-        return CancellationPlan(order_target="pendingCancellation", record_state="inProgress", immediate=False)
+        return CancellationPlan(
+            order_target="pendingCancellation",
+            record_state="inProgress",
+            immediate=False,
+        )
     # assessingCancellation / pendingCancellation: an active cancellation
     # record exists — the caller's active-cancellation check 409s first;
     # defensive fallback.
@@ -256,7 +271,10 @@ def extract_external_id(external_ids: Any) -> str | None:
     if not isinstance(external_ids, list) or not external_ids:
         return None
     for entry in external_ids:
-        if isinstance(entry, Mapping) and entry.get("externalIdentifierType") == "ProductOrder":
+        if (
+            isinstance(entry, Mapping)
+            and entry.get("externalIdentifierType") == "ProductOrder"
+        ):
             identifier = entry.get("id")
             if isinstance(identifier, str) and identifier:
                 return identifier
@@ -301,6 +319,38 @@ def require_external_id_attribute(
             ),
         )
     return attribute
+
+
+def past_ponr_transitions(signal: str, past_ponr: bool) -> bool:
+    """Whether a report carrying ``pastPONR`` still moves the order.
+
+    ``pastPONR`` is **orthogonal** to the signal: when ``true``, an active
+    cancellation record must exist (else 409 — the caller checks) and the
+    fact is attached to it. A ``cancellationConfirmed`` signal carrying
+    ``pastPONR: true`` does **not** transition the order — it stays
+    ``pendingCancellation`` and the fact is reported for follow-on handling
+    (change 6 decides); any other signal with ``pastPONR: true`` transitions
+    normally **and** attaches the fact.
+    """
+    if not past_ponr:
+        return True
+    return signal != "cancellationConfirmed"
+
+
+def require_active_cancellation_for_past_ponr(
+    past_ponr: bool, active_cancellation_exists: bool
+) -> None:
+    """A ``pastPONR`` report without an active cancellation is a 409
+    ``StateConflict`` (design §3.2 — the fact requires a cancellation record
+    to attach to)."""
+    if past_ponr and not active_cancellation_exists:
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=(
+                "pastPONR requires an active cancellation on the order; none exists"
+            ),
+        )
 
 
 def validate_revision_target(original_state: str) -> None:

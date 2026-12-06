@@ -15,7 +15,6 @@ import psycopg
 import pytest
 from galaxy_common.db import OccExhaustedError
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-
 from product_ordering import domain
 
 # --------------------------------------------------------------------------
@@ -86,6 +85,17 @@ def test_disallowed_transitions_are_409(current: str, target: str) -> None:
 def test_state_set_is_the_full_11_states() -> None:
     assert len(domain.STATES) == 11
     assert set(domain.ALLOWED_TRANSITIONS) == set(domain.STATES)
+
+
+def test_every_signal_target_is_an_allowed_transition() -> None:
+    """The state machine is the superset guard: every signal's mapped
+    transition must be an allowed edge (board m-0285 — the design's §3.1 map
+    omitted three edges the §3.2 signal table requires)."""
+    for signal, (sources, target) in domain.SIGNAL_TRANSITIONS.items():
+        for source in sources:
+            assert target in domain.ALLOWED_TRANSITIONS[source], (
+                f"signal '{signal}': {source} -> {target} is not an allowed edge"
+            )
 
 
 # --------------------------------------------------------------------------
@@ -245,6 +255,27 @@ def test_revision_on_final_state_is_409() -> None:
 def test_revision_on_in_flight_state_passes() -> None:
     for state in ("acknowledged", "inProgress", "held", "pending"):
         domain.validate_revision_target(state)
+
+
+def test_past_ponr_without_active_cancellation_is_409() -> None:
+    with pytest.raises(TmfApiError) as excinfo:
+        domain.require_active_cancellation_for_past_ponr(True, False)
+    assert excinfo.value.kind is TmfErrorKind.STATE_CONFLICT
+
+
+def test_past_ponr_with_active_cancellation_passes() -> None:
+    domain.require_active_cancellation_for_past_ponr(True, True)
+    domain.require_active_cancellation_for_past_ponr(False, False)
+
+
+def test_cancellation_confirmed_with_past_ponr_does_not_transition() -> None:
+    """The PONR fact is reported, never a silent ``cancelled`` (D7): a
+    ``cancellationConfirmed`` signal carrying ``pastPONR: true`` stays
+    ``pendingCancellation``; any other signal transitions normally."""
+    assert domain.past_ponr_transitions("cancellationConfirmed", True) is False
+    assert domain.past_ponr_transitions("cancellationConfirmed", False) is True
+    assert domain.past_ponr_transitions("firstActivity", True) is True
+    assert domain.past_ponr_transitions("workComplete", False) is True
 
 
 # --------------------------------------------------------------------------
