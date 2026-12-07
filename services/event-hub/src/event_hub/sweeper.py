@@ -28,6 +28,18 @@ parameterized and the value is CDK-maintained, never user input, D9/T-7):
 
 Double-publish (a publish succeeded but the ``published_at`` update was
 delayed) is harmless: consumer dedupe on ``eventId`` makes it effect-free.
+
+Per-TABLE containment (DEF-6.2-2): one table's failure — e.g. an
+``UndefinedTable`` for a registered table that is not (yet) deployed — is
+logged + metriced ``TableSweepFailures`` and the remaining tables, the queue
+reclaim and the D3 reconciliation still run; the invocation never errors
+because of one bad table.
+
+Queue reclaim (DEF-6.2-1): unregistration deliberately leaves the hub-owned
+queues in place (SQS's 60 s queue-name cooldown would block an immediate
+re-registration), so this pass deletes the queues of registrations retired
+longer than a grace period ago whose consumer has no active registration,
+then claims the row. See ``_reclaim_retired_queues``.
 """
 
 from __future__ import annotations
@@ -44,7 +56,7 @@ from galaxy_common.db import _rows_of, transaction
 from galaxy_common.observability import new_correlation_id, use_correlation
 
 from event_hub import config, deps
-from event_hub.provisioning import reconcile_rules_once
+from event_hub.provisioning import delete_hub_queues, reconcile_rules_once
 from event_hub.publish import publish_envelope, validate_envelope
 
 __all__ = ["TABLE_NAME_RE", "handler", "sweep_once"]
@@ -92,6 +104,51 @@ _UPDATE_STATE = (
     "WHERE outbox_table = %s AND row_id = %s"
 )
 _DELETE_STATE = "DELETE FROM event_sweep_state WHERE outbox_table = %s AND row_id = %s"
+
+#: Queue reclaim (DEF-6.2-1): the grace period before a retired
+#: registration's hub-owned queues are deleted. It MUST exceed SQS's 60 s
+#: queue-name cooldown — the whole point is that a re-registration inside
+#: the grace period finds the queue still present and reuses it
+#: (``_ensure_queue`` is ensure-idempotent) instead of hitting the cooldown.
+DEFAULT_QUEUE_RECLAIM_GRACE_S = 300
+
+#: The reclaim candidate query: retired, hub-owned rows whose queues are
+#: still recorded, retired longer than the grace period ago, and whose
+#: consumer has NO active registration (a re-registered consumer's queue is
+#: in use — never reclaimed). The cutoff is parameterized (the outbox
+#: sweep's pattern); the table names are fixed literals, never interpolated.
+_SELECT_RECLAIM_CANDIDATES = (
+    "SELECT s.id, s.queue_name, s.dlq_name FROM event_subscription s "
+    "WHERE s.state = 'retired' AND s.queue_hub_owned "
+    "AND s.queue_name IS NOT NULL AND s.dlq_name IS NOT NULL "
+    "AND s.retired_at < %s "
+    "AND NOT EXISTS (SELECT 1 FROM event_subscription a "
+    "WHERE a.consumer_id = s.consumer_id AND a.state = 'active') "
+    "LIMIT 100"
+)
+
+#: The reclaim claim: clears the queue names so the row is not re-examined
+#: on the next sweep. The queue names are deterministic per consumer
+#: (``galaxy-eventhub-<consumerId>``), so clearing them loses no information.
+_CLAIM_RECLAIMED = (
+    "UPDATE event_subscription SET queue_name = NULL, dlq_name = NULL "
+    "WHERE id = %s AND state = 'retired' AND queue_name IS NOT NULL"
+)
+
+
+def _queue_reclaim_grace_seconds() -> int:
+    """The queue-reclaim grace period (``GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS``).
+
+    The delivered int-guard style (an invalid value falls back to the
+    default), clamped to at least 61 s: SQS enforces a 60 s cooldown on a
+    deleted queue's NAME, and a grace period inside the cooldown would
+    re-create the very problem the deferral fixes (DEF-6.2-1).
+    """
+    raw = os.environ.get("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "")
+    try:
+        return max(int(raw), 61)
+    except ValueError:
+        return DEFAULT_QUEUE_RECLAIM_GRACE_S
 
 
 def _sweep_delay_seconds() -> int:
@@ -236,22 +293,110 @@ def _sweep_table(table: str) -> tuple[int, int, int, int]:
     return swept, republished, failures, quarantined_count
 
 
+def _reclaim_retired_queues() -> dict[str, int]:
+    """Reclaim the hub-owned queues of retired registrations (DEF-6.2-1).
+
+    Unregistration deliberately leaves the queues in place so an immediate
+    re-registration reuses them (SQS's 60 s queue-name cooldown would block
+    a re-create). This pass deletes the queues of registrations retired
+    longer than the grace period ago whose consumer has no active
+    registration, then claims the row (queue names cleared) so the queues
+    are not re-examined. Per-row containment: one row's failure is logged +
+    metriced ``QueueReclaimFailures`` and never aborts the pass — the row
+    is retried on the next sweep.
+
+    Ordering: DELETE first, claim after — a claim whose deletion failed
+    would strand the queues forever (no row points at them any more).
+    ``delete_hub_queues`` tolerates queues that no longer exist.
+
+    Residual race (documented, accepted): a re-registration landing between
+    the candidate SELECT and the queue deletion could have its reused queue
+    deleted. The window is milliseconds and requires the retirement to be
+    older than the grace period; if it happens, the consumer's next
+    registration attempt gets the retryable 503 backstop
+    (``QueueNameInCooldown``) and converges after the cooldown.
+    """
+    cutoff = datetime.now(UTC) - timedelta(seconds=_queue_reclaim_grace_seconds())
+    rows = _rows_of(
+        transaction(
+            lambda conn: conn.execute(_SELECT_RECLAIM_CANDIDATES, (cutoff,)),
+            provider=deps.get_provider(),
+        )
+    )
+    reclaimed = 0
+    errors = 0
+    for row in rows:
+        sub_id, queue_name, dlq_name = row[0], row[1], row[2]
+        try:
+            delete_hub_queues(queue_name=str(queue_name), dlq_name=str(dlq_name))
+        except Exception:
+            errors += 1
+            _metrics.add_metric("QueueReclaimFailures", "Count", 1)
+            _logger.exception(
+                "queue reclaim failed for one retired registration; "
+                "the row is retried next sweep",
+                extra={"subscription_id": str(sub_id)},
+            )
+            continue
+
+        def claim(conn: Any, _id: Any = sub_id) -> None:
+            conn.execute(_CLAIM_RECLAIMED, (_id,))
+
+        try:
+            transaction(claim, provider=deps.get_provider())
+        except Exception:
+            # The queues are gone but the claim failed — the next sweep
+            # re-runs the (now no-op) deletion and re-claims. Harmless.
+            _metrics.add_metric("QueueReclaimFailures", "Count", 1)
+            _logger.exception(
+                "queue reclaim claim failed; the queues are already gone and "
+                "the next sweep re-claims the row"
+            )
+        reclaimed += 1
+    return {"reclaimed": reclaimed, "errors": errors}
+
+
 def sweep_once() -> dict[str, int]:
     """One sweep across every registered outbox table (testable core).
 
-    After the outbox tables loop, the orphaned-rule reconciliation pass
-    (design › D3) runs in its OWN try/except: a reconciliation failure logs +
-    metrics ``ReconcileErrors`` and never affects the republish totals.
+    After the outbox tables loop, the queue reclaim (DEF-6.2-1) and the
+    orphaned-rule reconciliation pass (design › D3) each run in their OWN
+    try/except: a failure logs + metrics and never affects the republish
+    totals.
     """
     totals = {"swept": 0, "republished": 0, "failures": 0, "quarantined": 0}
     for table in _outbox_tables():
-        swept, republished, failures, quarantined = _sweep_table(table)
+        # Per-TABLE containment (DEF-6.2-2): one table's failure — e.g. an
+        # UndefinedTable for a registered table that is not (yet) deployed —
+        # is logged + metriced and the remaining tables, the queue reclaim
+        # and the D3 reconciliation still run. The invocation never errors
+        # because of one bad table.
+        try:
+            swept, republished, failures, quarantined = _sweep_table(table)
+        except Exception:
+            _metrics.add_metric("TableSweepFailures", "Count", 1)
+            _logger.exception(
+                "outbox table sweep failed; the remaining tables are still swept",
+                extra={"table": table},
+            )
+            continue
         totals["swept"] += swept
         totals["republished"] += republished
         totals["failures"] += failures
         totals["quarantined"] += quarantined
     _metrics.add_metric("SweptRows", "Count", totals["swept"])
     _metrics.add_metric("RepublishedRows", "Count", totals["republished"])
+
+    # Queue reclaim (DEF-6.2-1): runs after the outbox sweep (the republish
+    # path is the critical path); its own try/except — a failure never
+    # affects the republish totals or the reconciliation.
+    try:
+        reclaim = _reclaim_retired_queues()
+        totals["queues_reclaimed"] = int(reclaim["reclaimed"])
+    except Exception:
+        _metrics.add_metric("QueueReclaimFailures", "Count", 1)
+        _logger.exception("queue reclaim failed; the outbox sweep is unaffected")
+        totals["queues_reclaimed"] = 0
 
     # Reconciliation (design › D3): runs AFTER the outbox sweep — the
     # republish path is the critical path and must never be blocked by (or

@@ -550,6 +550,86 @@ def test_delete_hub_queues_propagates_unexpected_errors() -> None:
 
 
 # --------------------------------------------------------------------------
+# DEF-6.2-1: _ensure_queue — the SQS queue-name cooldown backstop
+# --------------------------------------------------------------------------
+
+
+class _CooldownSqs(FakeSqs):
+    """FakeSqs whose CreateQueue reports SQS's 60 s post-deletion cooldown
+    (the error moto does NOT simulate — board m-0366)."""
+
+    def create_queue(
+        self,
+        *,
+        queue_name: str,
+        attributes: dict[str, str] | None = None,
+        tags: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        raise ClientError(
+            {
+                "Error": {
+                    # The wire code (botocore's error-factory name strips the
+                    # AWS.SimpleQueueService prefix — the board m-0366 log
+                    # shows both forms).
+                    "Code": "AWS.SimpleQueueService.QueueDeletedRecently",
+                    "Message": (
+                        "You must wait 60 seconds after deleting a queue "
+                        "before you can create another with the same name."
+                    ),
+                }
+            },
+            "CreateQueue",
+        )
+
+
+def test_ensure_queue_maps_queue_deleted_recently_to_a_tmf_503() -> None:
+    """DEF-6.2-1: a re-registration landing inside SQS's 60 s queue-name
+    cooldown must surface as a TMF-shaped RETRYABLE 503 (DOWNSTREAM_UNAVAILABLE,
+    reason QueueNameInCooldown) — never an unhandled 500 (the raw botocore
+    ClientError is not a TmfApiError and used to escape as a 500)."""
+    from event_hub.provisioning import _ensure_queue
+
+    sqs = _CooldownSqs()
+    deps.set_sqs(sqs)
+    with pytest.raises(TmfApiError) as excinfo:
+        _ensure_queue(sqs, "galaxy-eventhub-demo-consumer", 345600)
+    assert excinfo.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert excinfo.value.reason == "QueueNameInCooldown"
+    assert excinfo.value.code == "503"
+
+
+def test_ensure_queue_still_resolves_an_existing_queue() -> None:
+    """The QueueAlreadyExists/QueueNameExists path (a pre-provisioned queue
+    with a different attribute set) still resolves via GetQueueUrl — the
+    cooldown backstop did not break the ensure-idempotent contract."""
+    from event_hub.provisioning import _ensure_queue
+
+    class _NameExistsSqs(FakeSqs):
+        def create_queue(
+            self,
+            *,
+            queue_name: str,
+            attributes: dict[str, str] | None = None,
+            tags: dict[str, str] | None = None,
+        ) -> dict[str, Any]:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "QueueNameExists",
+                        "Message": "Queue already exists with different attributes.",
+                    }
+                },
+                "CreateQueue",
+            )
+
+    sqs = _NameExistsSqs()
+    sqs.seed_queue("galaxy-eventhub-demo-consumer")
+    deps.set_sqs(sqs)
+    url = _ensure_queue(sqs, "galaxy-eventhub-demo-consumer", 345600)
+    assert url.endswith("galaxy-eventhub-demo-consumer")
+
+
+# --------------------------------------------------------------------------
 # Canary synthesis (task 3.2 — table-driven over the five query keys + empty)
 # --------------------------------------------------------------------------
 

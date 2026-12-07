@@ -573,15 +573,15 @@ def test_register_listener_provisions_queue_dlq_and_rule(
     finally:
         unregister_listener(cfg, admin_token, subscription_id)
 
-    # Teardown proof (also check 3's core): the hub-owned queues are deleted.
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            queue_url(aws, f"galaxy-eventhub-{consumer}")
-        except Exception:  # noqa: BLE001 — gone
-            return
-        time.sleep(2)
-    raise IntegrationError("hub-owned delivery queue still exists after unregister")
+    # Teardown proof (DEF-6.2-1): unregister REMOVES the rule (proven in
+    # check 3) but does NOT delete the hub-owned queues — SQS's 60 s
+    # queue-name cooldown would block an immediate re-registration. The
+    # queues stay for re-registration to reuse; the sweeper reclaims them
+    # after the grace period (unit-tested in test_sweeper.py).
+    assert queue_url(aws, f"galaxy-eventhub-{consumer}"), (
+        "the hub-owned queue was deleted on unregister — deletion must be "
+        "deferred to the sweeper's reclaim (DEF-6.2-1)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -657,19 +657,17 @@ def test_unregister_stops_delivery(
     unregister_listener(cfg, admin_token, subscription_id)
 
     # The rule is REMOVED (D2: DeleteRule replaces DisableRule — the rule is
-    # gone, not left disabled) and the queues are gone.
+    # gone, not left disabled). The queues are NOT deleted (DEF-6.2-1):
+    # SQS's 60 s queue-name cooldown would block an immediate re-registration,
+    # so they stay for re-registration to reuse and the sweeper reclaims them
+    # after the grace period (unit-tested in test_sweeper.py).
     assert rule_describe_code(aws, rule_name, cfg["bus_name"]) == (
         "ResourceNotFoundException"
     ), "the bus rule was not removed after unregister"
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            queue_url(aws, queue_name)
-        except Exception:  # noqa: BLE001 — gone
-            break
-        time.sleep(2)
-    else:
-        raise IntegrationError("the hub-owned queue still exists after unregister")
+    assert queue_url(aws, queue_name), (
+        "the hub-owned queue was deleted on unregister — deletion must be "
+        "deferred to the sweeper's reclaim (DEF-6.2-1)"
+    )
 
     # A matching event published after unregister is not delivered (the rule
     # is removed — nothing to receive into anyway).

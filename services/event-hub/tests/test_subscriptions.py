@@ -473,9 +473,14 @@ def test_retrieve_hub_200_and_404(dsql: FakeDSQL) -> None:
 # --------------------------------------------------------------------------
 
 
-def test_unregister_deletes_rule_before_retiring_and_deletes_queues(
+def test_unregister_deletes_rule_before_retiring_and_defers_queue_deletion(
     dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
 ) -> None:
+    """DEF-6.2-1: unregister REMOVES the rule (before retiring the row) but
+    does NOT delete the hub-owned queues — SQS's 60 s queue-name cooldown
+    would block an immediate re-registration. The queues stay for
+    re-registration to reuse; the sweeper reclaims them after the grace
+    period (test_sweeper.py)."""
     timeline: list[str] = []
     events._timeline = timeline  # type: ignore[attr-defined]
     sqs._timeline = timeline  # type: ignore[attr-defined]
@@ -523,11 +528,12 @@ def test_unregister_deletes_rule_before_retiring_and_deletes_queues(
     assert delete_call["event_bus_name"] == "galaxy-events"
     # The row is retired.
     assert dsql.tables["event_subscription"][0]["state"] == "retired"
-    # Hub-owned queues are deleted (delivery queue, then DLQ).
-    assert sqs.deleted == [
-        "galaxy-eventhub-demo-consumer",
-        "galaxy-eventhub-demo-consumer-dlq",
-    ]
+    # DEF-6.2-1: the queues are NOT deleted — no DeleteQueue call at all,
+    # and both queues are still present for an immediate re-registration to
+    # reuse (the sweeper reclaims them after the grace period).
+    assert sqs.deleted == []
+    assert "galaxy-eventhub-demo-consumer" in sqs.queues
+    assert "galaxy-eventhub-demo-consumer-dlq" in sqs.queues
 
 
 def test_unregister_leaves_preprovisioned_queues(
@@ -545,21 +551,6 @@ def test_unregister_leaves_preprovisioned_queues(
     assert resp.status == 204
     assert sqs.deleted == []
     assert "galaxy-eventhub-demo-consumer" in sqs.queues
-
-
-def test_unregister_queue_delete_failure_still_204(
-    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
-) -> None:
-    # Best-effort deletion: a failure is logged + metriced (OrphanQueue) and
-    # never blocks the 204 (the row is already retired).
-    sub_id = _seed_active(dsql)
-    sqs.delete_error = ClientError(
-        {"Error": {"Code": "InternalError", "Message": "boom"}}, "DeleteQueue"
-    )
-    with use_caller(OPERATOR):
-        resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
-    assert resp.status == 204
-    assert dsql.tables["event_subscription"][0]["state"] == "retired"
 
 
 def test_unregister_unknown_or_retired_is_404(dsql: FakeDSQL) -> None:
