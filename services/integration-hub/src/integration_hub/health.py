@@ -30,7 +30,7 @@ from galaxy_common import db
 from integration_hub import deps, repository
 from integration_hub.ssrf import PinnedHttpClient, SsrfBlockedError
 
-__all__ = ["check_entry", "health_sweeper_handler"]
+__all__ = ["check_entry", "handler", "health_sweeper_handler"]
 
 _logger = logging.getLogger(__name__)
 _metrics = Metrics()
@@ -97,3 +97,8 @@ def health_sweeper_handler(event: dict[str, Any], context: Any) -> dict[str, Any
                     extra={"systemId": entry.get("id")},
                 )
         return {"checked": checked, "unhealthy": unhealthy}
+
+
+#: The stack wires ``integration_hub.health.handler`` (design §8.1) — this
+#: alias matches the Lambda handler string (board m-0343).
+handler = health_sweeper_handler

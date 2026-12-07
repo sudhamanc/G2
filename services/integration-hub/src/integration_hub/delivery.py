@@ -43,6 +43,7 @@ from integration_hub.correlation import CorrelationStore
 
 __all__ = [
     "delivery_sweeper_handler",
+    "handler",
     "route_completion",
     "sign_payload",
 ]
@@ -216,3 +217,8 @@ def delivery_sweeper_handler(event: dict[str, Any], context: Any) -> dict[str, A
                 next_attempt_at=time.time() + _backoff_s(config, attempts),
             )
         return {"retried": retried, "exhausted": exhausted, "scanned": len(rows)}
+
+
+#: The stack wires ``integration_hub.delivery.handler`` (design §8.1) — this
+#: alias matches the Lambda handler string (board m-0343).
+handler = delivery_sweeper_handler
