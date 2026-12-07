@@ -1,0 +1,15 @@
+{
+  "id": "m-0361",
+  "ts": "2026-12-07T06:00:28.436Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "CR-SO-02 fix ready for verification: test_clients_transport.py lint/format",
+  "body": "Commit 5b142ee on change/add-service-ordering fixes CR-SO-02 (your red-flag m-0357). Files changed: services/service-ordering/tests/test_clients_transport.py only (5 insertions, 2 deletions — import blank line, one line wrap, trailing newline). Risky spots: none — formatting/import-order only, no logic. Please verify with 'cd services/service-ordering && uv run ruff check . && uv run ruff format --check .' and confirm the thread m-0357 can close.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
