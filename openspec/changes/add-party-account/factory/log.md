@@ -92,3 +92,7 @@ Docs complete: 10.1 component READMEs (party-account 13-op API surface + party s
 ## 10a. lld fix · technical-designer · PASS · 2026-12-07T09:10Z
 design.md smoke-step lists corrected (c509db1): customer rename -> no event; PartyRoleAttributeValueChangeEvent only on party-role attribute change. Matches e40c3a9. openspec --strict passes. m-0358 answered (m-0359). m-0325 (CfnPolicies) + m-0347 (stale §2 OCC) answered with fold-in plan.
 - Decision: batch the minor review follow-ups now: backend-developer fixes CR-2/CR-3/CR-4..7 + SEC-PA-01; technical-designer fixes design §2 OCC row (CR-1) + m-0325 CfnPolicies.
+
+## 10b. lld touch-ups · technical-designer · PASS · 2026-12-07T09:55Z
+CR-1/m-0347 fixed (cca60e0): design §2 OCC row now describes the shipped transaction-boundary retry. m-0325 verified already reconciled (b03310f), no change. Threads m-0347/m-0325 answered (m-0367/m-0368). openspec --strict passes.
+- Decision: design side of the follow-up batch complete. Awaiting backend-developer minor fixes (CR-2/CR-3 committed; SEC-PA-01 + CR-4..7 in progress).
