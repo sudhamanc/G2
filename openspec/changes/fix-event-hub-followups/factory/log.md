@@ -44,3 +44,15 @@ Tasks 6.1/6.3/6.4 complete: contract suite 259 passed/1 skipped (activation-veri
 - Artifacts: openspec/changes/fix-event-hub-followups/factory/test-report.md, tests/contract/test_event_hub_contract.py, services/event-hub/tests/test_deps.py
 - Issues: none
 - Decision: dispatch reviews (code-reviewer + security-reviewer) in parallel.
+
+## 9. review-code · code-reviewer · PASS · 2026-12-07T04:50Z
+Implementation matches specs/design/contracts on all three legs; all suites re-verified independently (192 unit / 28 contract / 1841 root collect / 26 infra jest / lint+mypy+redocly+openspec clean). No blockers/majors: 2 minors (CR-1 unchecked put_events FailedEntryCount → rejected canary burns the 20 s window; CR-2 stale disable-era docstrings) + 3 nits (deadline seam, probe-queue comment, SQL duplication). Board m-0333..m-0336. Commit 716e0b0.
+- Artifacts: openspec/changes/fix-event-hub-followups/factory/review-code.md
+- Issues: review-code-1/2/3 (minor, backend-developer), review-code-4 (nit, devops-engineer)
+- Decision: gate met with security review (below); dispatch docs + minor fixes.
+
+## 10. review-security · security-reviewer · PASS · 2026-12-07T04:50Z
+All threat-model mitigations (T-1..T-16) verified against built code and fresh cdk synth (nag clean): name-derived DeleteRule with no disable_rule caller, three-guard reconciliation, JSON canary with demo-consumer skip before dedupe, single-deadline activation window with full compensation + ICA-03 key-not-consumed, least-privilege IAM deltas, grammar-proof probe-queue name. Audits clean. Two cosmetic minors (SEC-1 stale docstring = CR-2; SEC-2 probe-queue comment = CR-4). Commit fcc99b6.
+- Artifacts: openspec/changes/fix-event-hub-followups/factory/review-security.md
+- Issues: none new (SEC-1/SEC-2 overlap CR-2/CR-4)
+- Decision: review gate PASS. Dispatch docs (tech-writer 7.1) + minor fixes (backend-developer CR-1/2/3, devops-engineer CR-4) in parallel.
