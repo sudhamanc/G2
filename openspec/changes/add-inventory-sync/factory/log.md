@@ -84,3 +84,7 @@ Regression re-run green (46e0412): all 11 REV-IS pinning tests pass; full local 
 ## 16. review-security cycle 2 · security-reviewer · PASS · 2026-12-07T17:25Z
 Security re-review PASS (3ae098a): SEC-IS-01 genuinely fixed — deps.get_hub_seam() wires HttpHubSeam with token_provider=m2m.m2m_token_provider() (8330996), bearer sent on both /invoke + /poll, header-assertion tests pin it; m-0363 helper fix (46e0412) makes TM-IS-01/TM-IS-04 read real ARNs and pass. Suites green: security 160/2 cloud-skip, inventory-sync 225, simulator 86. m-0348 answered (m-0371). No new findings.
 - Decision: awaiting code-reviewer cycle 2; both PASS -> docs.
+
+## 17. review-code cycle 2 · code-reviewer · PASS · 2026-12-07T17:35Z
+Code re-review PASS (d84689b): all six cycle-1 findings genuinely fixed — REV-IS-1 (hub seam wires M2M bearer, header-assertion tests on /invoke + /poll), REV-IS-2 (events from committed row), REV-IS-3 (inline-completed persists SoT external_ref, event id = SoT item id), REV-IS-4 (configurable seam timeout 10s < 30s budget), REV-IS-5 (sweeper docstring), REV-IS-6 (simulator validated correlation). Suites re-run green (225+86 unit, 90 contract, 19 conformance, 77 security, ruff clean). No new findings. REVIEW GATE MET (code PASS + security PASS).
+- Decision: proceed to docs (stage 10, tech-writer + demo script).
