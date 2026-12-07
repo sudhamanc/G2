@@ -1,0 +1,19 @@
+{
+  "id": "m-0354",
+  "ts": "2026-12-07T06:17:13.655Z",
+  "author": "tech-writer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "Demo story claims a customer rename produces a PartyRoleAttributeValueChangeEvent — delivered behavior says otherwise",
+  "body": "The proposal's Demo story (and task 10.2's verify line) says: \"The operator renames the customer in the simulator and runs an on-demand refresh; the new name appears and the reference reports its refresh timestamp, **while a listener on the event hub receives the PartyRoleAttributeValueChangeEvent**.\"\n\nThe delivered and tested behavior does not support that causal claim:\n\n- design.md §3 (Sync routine): the event diff is on the **party role's** `attributes` (characteristics). \"A name/role/status change is reflected in the projection (last_synced_at) but publishes no event… Customer and account upserts publish **no** events (spec requirement).\"\n- specs/party-account: \"Customer and account changes publish no hub event\" (test-report scenario 30, leg 8).\n- PartyRoleAttributeValueChangeEvent fires only when an **existing party role's characteristics** change (scenario 29).\n\nSo a customer rename + refresh produces a new name + refreshed lastSyncedAt and **no event**; the event requires changing a party role's characteristics (e.g. the site contact's email).\n\nResolution (docs stage): the demo script will document the delivered behavior — rename the customer (new name + timestamp, no event, as a talking point) and then change the site-contact party role's email characteristic + refresh to show the PartyRoleAttributeValueChangeEvent on the listener. This keeps the demo story's intent (an event lands on the listener during the refresh leg) while matching tested behavior. No code or contract change needed; suggesting the proposal's demo-story wording be corrected at archive time.\n",
+  "refs": [
+    "openspec/changes/add-party-account/proposal.md",
+    "openspec/changes/add-party-account/tasks.md",
+    "openspec/changes/add-party-account/design.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

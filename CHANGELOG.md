@@ -3,6 +3,100 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-party-account (2026-12-07)
+
+### Added
+
+- **party-account** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): the read-only TMF party reference registry
+  (`services/party-account`, `Galaxy-dev-PartyAccount`: HTTP API
+  `galaxy-dev-party-account`, contracts
+  `contracts/openapi/party-account.yaml` +
+  `contracts/asyncapi/party-account.yaml`).
+  - **13-operation API surface** under TMF630 conventions: six TMF reads over
+    the three TMF base paths (`customerManagement` TMF629 `customer`,
+    `partyManagement` TMF632 `partyRole`, `accountManagement` TMF666
+    `account` — list with paging/totals/`fields=`/filters + get) plus seven
+    marked Galaxy extensions: `resolveReferenceByExternalId` (unknown id →
+    TMF 404 naming the id; no reference invented), `resolvePartyContext`
+    (an order's `relatedParty` + `billingAccount` → `{resolved, unresolvable}`
+    with a reason each; pure read), `createPartyInteraction` /
+    `listPartyInteraction` (idempotent recording, admin + order-operations
+    only), `triggerSyncRun` / `listSyncRun` / `getSyncRun` (admin-only
+    on-demand refresh, synchronous). Closed command payloads; TMF `Error`
+    bodies on every failure.
+  - **Projection sync from the sources of truth**: scheduled sweep
+    (EventBridge Scheduler, deployment-configured interval) + on-demand
+    refresh share one routine — pull all three listings before any upsert,
+    batched idempotent upserts keyed on `(system_of_record, external_id)`,
+    sync-run records (`running` → `completed`/`failed`), and **failure
+    isolation**: a source outage records `SourceOfTruthUnavailable` and
+    touches no projection row (last-known-good intact; next schedule retries).
+  - **PM visibility scoping** on party-account's own collections: collection
+    row-filter + per-item Cedar decisions (`readPartyData`) — an unassigned PM
+    gets a TMF 403 with no item data; `resolvePartyContext` reports
+    out-of-scope references `unresolvable` `notFound` (no existence leak).
+    Assignment management stays with the delivered `identity-access`.
+  - **Events**: `PartyRoleCreateEvent` + `PartyRoleAttributeValueChangeEvent`
+    (TMF632 party-role changes only — customer/account changes publish no hub
+    event by design), written through the transactional outbox
+    (`party_account_outbox`, additive sweeper-registry entry) and published
+    via the hub boundary with the dedicated M2M publisher client bound to
+    `sourceComponent == "party-account"` (ADR-0003/4).
+  - **Async channel**: one SQS queue + DLQ (`maxReceiveCount` 5) carries the
+    three commands (`command` discriminator + required `Idempotency-Key`);
+    the consumer runs the same idempotent handlers as the sync REST entries
+    (queue-path dedupe; permanent 400-class messages logged + acked, transient
+    failures redelivered to the DLQ).
+  - **Data**: five DSQL tables (`party_customer`, `party_role`,
+    `party_account`, `party_interaction`, `party_sync_run`) +
+    `party_account_outbox` + async indexes.
+  - Infrastructure: `Galaxy-dev-PartyAccount` stack (HTTP API + router /
+    consumer / sync Lambdas, commands queue/DLQ, scheduler sweep, migration
+    custom resource, six additive Cedar policies incl. the named-Client
+    resolve permit) plus three **additive** entries (ComponentIdentities
+    `PUBLISHER_REGISTRY`, Identity Cedar-schema actions + `orderOperations`
+    role seed, EventHub outbox registry + audience). No VPC, no
+    hourly-charged service; idle cost ≈ $0 (+ one secret ~$0.40/month).
+  - Docs: `services/party-account/README.md`,
+    `docs/demo/add-party-account.md`,
+    `docs/runbooks/deploy-dev.md` (§3j deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal and the D10 live-swap seam).
+
+- **simulators** (§2.1 capability — second delivered instance): the party
+  simulator (`simulators/party`, `Galaxy-dev-PartySimulator`: contract
+  `contracts/openapi/simulators/party.yaml`) — the **customer source of
+  truth** stand-in the party-account sync pulls from.
+  - **Vendor-style data API** (unauthenticated, by design — it stands in for
+    a real source-of-truth API): customers, party roles and billing accounts
+    with lookup by id and external id, mutation (create, rename incl. party
+    role characteristics), state retention.
+  - **Scripted, deterministic scenarios** switched mid-run with no
+    redeployment: `happy` (live records), `stale-data` (serve-seed — the
+    pre-mutation snapshots), `down` (every data call rejected — the
+    source-outage demo).
+  - **Admin-protected control API** (`/_sim/party/*` — handler-side Cognito
+    JWT + the delivered `admin` role): config (invalid values → TMF 400,
+    previous config retained), scenarios, idempotent seeding, reset.
+  - **Demo-key alignment**: seeded customer external ids match the
+    identity-access demo customer keys (`customer-a`, `customer-b`), so the
+    delivered PM→customer-A assignment scopes party-account's data with no
+    change to identity-access (D7/ADR-0011).
+  - Infrastructure: `Galaxy-dev-PartySimulator` stack (HTTP API + router
+    Lambda, `party-simulator-state` DynamoDB single table, seed custom
+    resource; least-privilege IAM — no M2M, no DSQL, no VP). Swapping the
+    simulator for a live party system is a `PARTY_SYSTEM_BASE_URL`
+    configuration change (D10 — live onboarding).
+
+### Changed
+
+- **party-account** (planned-baseline refinement): two baseline requirements
+  moved out with reason — "Customer-to-project assignment is authoritative
+  for visibility" (owned by the delivered `identity-access` capability) and
+  "Orders carry resolved party context" (acceptance enforcement is
+  `product-ordering`'s obligation; this change re-adds the resolution side
+  with explicit unresolvable reporting).
+
 ## add-product-ordering (2026-12-06)
 
 ### Added
