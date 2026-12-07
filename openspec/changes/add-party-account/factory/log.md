@@ -55,3 +55,9 @@ Build minors fixed (commit b03310f, board record 790d560): m-0324 SyncRunTrigger
 - Artifacts: contracts/openapi/party-account.yaml, openspec/changes/add-party-account/design.md, openspec/changes/add-party-account/tasks.md
 - Issues: none
 - Decision: wait for backend-developer groups 1–7 before the test stage.
+
+## 11. test · test-engineer · CHANGES_REQUESTED · 2026-12-07T07:45Z
+Group 9 suites written and run: contract (Schemathesis, 55/59), security (faithful deployed-policy fake + real Cedar engine cedarpy, 21 pass + 2 xfail), real-AWS integration (9 legs, cloud-marked, post-deploy), audits (pip-audit clean; npm audit justified), traceability (39-scenario matrix, coverage party_account 92% / party_simulator 91%). Contract gate red on genuine defects.
+- Artifacts: factory/test-report.md, tests/contract/*, tests/security/*, tests/integration/test_party_account_dev.py
+- Issues: test-1 major (backend, null-emission), test-2/3/4 minor (backend, empty-filter / admin-403 / upsert-race), test-5 minor (factory arbitration, m-0335 build-2 cross-path idempotency spec-vs-design).
+- Decision: build⇄test cycle 1. Dispatch backend-developer to fix test-1..4; arbitrate m-0335 build-2 (rule: reword spec scenario to queue-path dedupe) and dispatch product-analyst to reword. Re-run test-engineer after.
