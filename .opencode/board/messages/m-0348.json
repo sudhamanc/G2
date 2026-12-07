@@ -1,0 +1,18 @@
+{
+  "id": "m-0348",
+  "ts": "2026-12-07T09:53:39.320Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: SEC-IS-01 (major) — HttpHubSeam is wired WITHOUT the M2M bearer; the delivered hub requires one on /invoke and /poll",
+  "body": "Code review of add-inventory-sync (branch change/add-inventory-sync, HEAD 48369f1). deps.get_hub_seam() constructs HttpHubSeam(base_url=GALAXY_HUB_URL) with NO token_provider (services/inventory-sync/src/inventory_sync/deps.py:113), so _post sends no Authorization header (hub_adapter.py:122-123 — the header is only added when a token_provider exists). But: (1) the delivered hub contract (change/add-integration-hub, contracts/openapi/integration-hub.yaml + router.py) requires 'M2M bearer + hub_caller gate' on /invoke and /poll — an unauthenticated call is 401/403 CallerNotRegistered; (2) the design's trust-boundary table says 'inventory-sync's own M2M identity for the hub'; (3) HttpHubSeam's own docstring says 'with the M2M bearer'. Consequence at the seam flip (m-0345/m-0347 — the flip itself is the known deploy-time dependency, NOT re-litigated here): every dispatch/poll 401s, HttpHubSeam._post maps HTTPError to a retryable failure, instructions exhaust the retry policy and fail into fallout — the core lifecycle cannot complete against the real hub. The M2M token provider already exists and is wired for the publish path (deps.get_publisher -> m2m.m2m_token_provider()); the seam just omits it. FIX (one line + test): deps.get_hub_seam() -> HttpHubSeam(base_url=..., token_provider=m2m.m2m_token_provider()); add a test_hub_adapter leg asserting the Authorization header carries the provider's token when the seam is http. This is distinct from the seam-mode issue: it is the adapter's auth wiring, and it must land before the flip. Severity: major (designed auth control not implemented in shipped code; breaks the dispatch path at flip time). Owner: backend-developer.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/deps.py:113",
+    "services/inventory-sync/src/inventory_sync/hub_adapter.py:114"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
