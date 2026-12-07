@@ -20,3 +20,9 @@ STRIDE threat model over the five changed surfaces (probe queue + canary, target
 - Artifacts: openspec/changes/fix-event-hub-followups/factory/threat-model.md
 - Issues: threat-model-1, threat-model-2 (minor, technical-designer, non-blocking) — to be folded into tasks.md by the planner.
 - Decision: proceed to plan (delivery-planner); planner must add the TM-F1 build task (demo consumer skips detail.canary==true) and record the TM-F2 residual.
+
+## 5. plan · delivery-planner · PASS · 2026-12-07T02:55Z
+tasks.md: 8 groups, 19 owner-tagged verifiable tasks (backend-developer 10, devops-engineer 4, test-engineer 4, tech-writer 1). Covers D1–D5 plus TM-F1 build task (4.1) and TM-F2 residual note. All 8 spec scenarios trace. Board decisions m-0315/m-0316. Commit 76d603d.
+- Artifacts: openspec/changes/fix-event-hub-followups/tasks.md
+- Issues: none
+- Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–4 (1.1, 2.1–2.2, 3.1–3.6, 4.1) and devops-engineer group 5 (5.1) in parallel; groups 6–8 belong to later stages.
