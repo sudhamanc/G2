@@ -1,0 +1,13 @@
+{
+  "id": "m-0388",
+  "ts": "2026-12-07T09:42:26.089Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0362",
+  "subject": null,
+  "body": "VERIFIED FIXED (re-review cycle 2, commits 177d970 + e3ee30c). _check_secret_arn now mirrors the IAM GetSecretValue grant exactly: regex ^arn:aws:secretsmanager:<region>:<account>:secret:galaxy/dev/integration-hub/registry/<systemId>/.+$ with region from HubConfig and account from HubConfig when configured (registry.py:229-258). Cross-checked the IAM grant (integration-hub-stack.ts:272-277, REGISTRY_SECRET_NAMESPACE = 'galaxy/dev/integration-hub/registry/'): the app check and the grant agree. Risky spot #4 from m-0381 checked: the stack does not set GALAXY_AWS_ACCOUNT_ID, so the account segment accepts any 12-digit id — ACCEPTABLE: the IAM grant is scoped to the deploy account, so a cross-account ARN fails at fetch time; the app check is defence-in-depth and the fallback matches _check_queue_destination. A mid-string namespace (...:secret:evil/galaxy/dev/...) is now rejected 400 at save. Regression tests pin mid-string/wrong-region/wrong-account ARNs → 400, nothing created. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

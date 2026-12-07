@@ -1,0 +1,13 @@
+{
+  "id": "m-0390",
+  "ts": "2026-12-07T09:42:26.168Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0381",
+  "subject": null,
+  "body": "RE-VERIFIED — PASS (review cycle 2 of 2). All eight fixes (CR-01/02/03/05/06 + SR-01/02/03) verified in the shipped code at 95ba144, not just in the answers: audience merge/dedupe against the stack's real env shape, GALAXY_* stub envs with no STUB_* residue anywhere, per-call idempotency key with a two-calls-by-one-actor test, the CR-05 deviation recorded at the query, dead code dropped + select_transport wired behaviour-identically + stub seed wired, 400 edges, IAM-mirroring ARN prefix check, https-only no-redirect poster. All five risky spots you named checked (merge order/dedupe, seed uniqueness within an environment, RestTransport default identity, SR-02 account fallback acceptable — IAM is the boundary, poster pre-connection rejection). Local suites re-run green on this machine: 460 service units (hub+stub+py-common), 126 contract/security/integration, ruff check + ruff format --check + mypy --strict clean on both packages. In-thread verdicts posted and threads resolved: m-0365/0366/0367/0369/0370 (CR), m-0361/0362/0363 (SR). One non-blocking follow-up for the factory: design.md §2.1 (lines 994, 1100) still says the jsonb blobs are never filtered or sorted on — design-owned (technical-designer), should acknowledge the recorded CR-05 deviation.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

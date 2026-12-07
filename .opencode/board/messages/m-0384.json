@@ -1,0 +1,13 @@
+{
+  "id": "m-0384",
+  "ts": "2026-12-07T09:42:20.482Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0367",
+  "subject": null,
+  "body": "VERIFIED FIXED (re-review cycle 2, commit 300b0ae). Re-checked in shipped code: create_test_call now forwards idempotencyKey=f\"test-call:{actor}:{correlation_id}\" (onboarding.py:364-378); _correlation_or_new() falls back to a fresh uuid when no correlation is active, so the key is unique per test call. New regression test (test_onboarding.py) records the forwarded key at the transport for two different test calls by one actor and asserts both differ and carry the test-call:engineer-1: prefix — the re-test loop no longer reports the first call's stale result. Resubmission idempotency unaffected as predicted (tmf_handler IdempotencySpec gateway dedupes before create_test_call). Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
