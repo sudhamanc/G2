@@ -12,15 +12,16 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
-from fakedb import FakeDSQL, FakeDSQLProvider
+from event_hub_fakedb import FakeDSQL, FakeDSQLProvider
+from event_hub_principals import ADMIN, M2M_DEMO, M2M_OTHER, OPERATOR  # noqa: F401  (re-exported)
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
-from principals import ADMIN, M2M_DEMO, M2M_OTHER, OPERATOR  # noqa: F401  (re-exported)
 
 from event_hub import deps
 
@@ -73,28 +74,100 @@ class FakePolicyClient:
 
 class FakeEventBridge:
     """In-memory EventBridge: rules + PutEvents recording, with a shared
-    optional ``timeline`` list so tests can assert cross-client ordering."""
+    optional ``timeline`` list so tests can assert cross-client ordering.
+
+    Scriptable behavior (design › Test design hooks): ``enabled_after_polls``
+    (describe_rule reports DISABLED until the Nth poll), ``canary_delivered``
+    + ``canary_sink`` (whether a canary put_events is delivered to the
+    probe-queue sink), ``list_rules_pages`` (rule pagination),
+    ``untagged_rules`` (rules whose tag lookup returns no tags).
+    """
 
     def __init__(self, timeline: list[str] | None = None) -> None:
         self.rules: dict[str, dict[str, Any]] = {}
         self.put_events_calls: list[list[dict[str, Any]]] = []
         self.put_events_error: Exception | None = None
         self.put_events_failed_count = 0
-        self.disabled: list[str] = []
-        #: test-eh-3: every describe/disable call with the bus it targeted.
+        #: Scriptable (CR-1): per-entry ErrorCodes EventBridge reports for a
+        #: rejected canary (the response Entries carry them).
+        self.put_events_entry_error_codes: list[str] = []
+        #: test-eh-3: every describe/delete call with the bus it targeted.
         self.rule_calls: list[dict[str, Any]] = []
+        #: every delete_rule call that succeeded (the rule is GONE).
+        self.deleted_rules: list[str] = []
+        self.delete_rule_error: Exception | None = None
+        self.put_targets_calls: list[dict[str, Any]] = []
+        self.remove_targets_calls: list[dict[str, Any]] = []
+        self.list_rules_calls: list[dict[str, Any]] = []
+        #: Scriptable: describe_rule reports DISABLED until the Nth poll
+        #: (0 = ENABLED immediately, the delivered default).
+        self.enabled_after_polls = 0
+        #: Scriptable: whether a canary put_events is delivered to the sink.
+        self.canary_delivered = True
+        #: Scriptable (m-0353): the rule-propagation delay — the canary is
+        #: delivered only after MORE THAN this many put_events calls
+        #: (0 = delivered on the first publish, the default).
+        self.canary_deliver_after_puts = 0
+        #: Receives the EventBridge→SQS delivery bodies when a canary is
+        #: delivered (the test wires it to the probe queue's messages).
+        self.canary_sink: Callable[[list[dict[str, Any]]], None] | None = None
+        #: Scriptable pagination: a list of pages (each a list of rule
+        #: names); None = every matching rule in one page.
+        self.list_rules_pages: list[list[str]] | None = None
+        #: Scriptable: rules whose list_tags_for_resource returns no tags.
+        self.untagged_rules: set[str] = set()
+        #: Scriptable: list_rules raises (the reconciliation containment test).
+        self.list_rules_error: Exception | None = None
         self._timeline = timeline
+        self._describe_polls: dict[str, int] = {}
 
     def _mark(self, event: str) -> None:
         if self._timeline is not None:
             self._timeline.append(event)
+
+    def _rule_arn(self, name: str, event_bus_name: str) -> str:
+        return f"arn:aws:events:us-east-2:{ACCOUNT_ID}:rule/{event_bus_name}/{name}"
 
     def put_events(self, *, entries: list[dict[str, Any]]) -> dict[str, Any]:
         self._mark("put_events")
         self.put_events_calls.append(entries)
         if self.put_events_error is not None:
             raise self.put_events_error
-        return {"FailedEntryCount": self.put_events_failed_count, "Entries": []}
+        if (
+            self.canary_delivered
+            and self.canary_sink is not None
+            and len(self.put_events_calls) > self.canary_deliver_after_puts
+        ):
+            bodies: list[dict[str, Any]] = []
+            for entry in entries:
+                raw = entry.get("Detail")
+                try:
+                    detail = json.loads(raw) if isinstance(raw, str) else raw
+                except (json.JSONDecodeError, TypeError):
+                    detail = None
+                if not isinstance(detail, dict) or detail.get("canary") is not True:
+                    continue  # not a canary — never delivered to the sink
+                bodies.append(
+                    {
+                        "version": "0",
+                        "id": f"canary-{len(self.put_events_calls)}",
+                        "detail-type": entry.get("DetailType"),
+                        "source": entry.get("Source", ""),
+                        "detail": detail,
+                        "resources": entry.get("Resources") or [],
+                        "time": entry.get("Time", ""),
+                    }
+                )
+            if bodies:
+                self.canary_sink(bodies)
+        entries_out = [
+            {"EventId": f"entry-{i}", "ErrorCode": code}
+            for i, code in enumerate(self.put_events_entry_error_codes)
+        ]
+        return {
+            "FailedEntryCount": self.put_events_failed_count,
+            "Entries": entries_out,
+        }
 
     def create_rule(
         self,
@@ -141,17 +214,182 @@ class FakeEventBridge:
                 },
                 "DescribeRule",
             )
-        return dict(self.rules[name])
+        self._describe_polls[name] = self._describe_polls.get(name, 0) + 1
+        result = dict(self.rules[name])
+        if self._describe_polls[name] <= self.enabled_after_polls:
+            # Scriptable: the rule reports DISABLED until the Nth poll.
+            result["State"] = "DISABLED"
+        return result
 
-    def disable_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
-        self._mark(f"disable_rule:{name}")
+    def delete_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
+        self._mark(f"delete_rule:{name}")
         self.rule_calls.append(
-            {"op": "disable_rule", "name": name, "event_bus_name": event_bus_name}
+            {"op": "delete_rule", "name": name, "event_bus_name": event_bus_name}
         )
-        self.disabled.append(name)
-        if name in self.rules:
-            self.rules[name]["State"] = "DISABLED"
+        if self.delete_rule_error is not None:
+            raise self.delete_rule_error
+        if name not in self.rules:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {name} does not exist on EventBus {event_bus_name}",
+                    }
+                },
+                "DeleteRule",
+            )
+        # m-0346 (the m-0015 adapter<->real-API lesson): real EventBridge
+        # rejects DeleteRule while ANY target remains — the fake enforces the
+        # same constraint so this whole class is a unit-test catch.
+        if self.rules[name].get("Targets"):
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ValidationException",
+                        "Message": "Rule can't be deleted since it has targets.",
+                    }
+                },
+                "DeleteRule",
+            )
+        del self.rules[name]
+        self.deleted_rules.append(name)
         return {}
+
+    def list_targets_by_rule(self, *, rule: str, event_bus_name: str) -> dict[str, Any]:
+        self._mark(f"list_targets_by_rule:{rule}")
+        self.rule_calls.append(
+            {
+                "op": "list_targets_by_rule",
+                "name": rule,
+                "event_bus_name": event_bus_name,
+            }
+        )
+        if rule not in self.rules:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {rule} does not exist on EventBus {event_bus_name}",
+                    }
+                },
+                "ListTargetsByRule",
+            )
+        return {"Targets": list(self.rules[rule].get("Targets") or [])}
+
+    def put_targets(
+        self, *, rule: str, event_bus_name: str, targets: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        self._mark(f"put_targets:{rule}")
+        self.put_targets_calls.append(
+            {"rule": rule, "event_bus_name": event_bus_name, "targets": targets}
+        )
+        if rule not in self.rules:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {rule} does not exist on EventBus {event_bus_name}",
+                    }
+                },
+                "PutTargets",
+            )
+        by_id = {str(t.get("Id")): t for t in self.rules[rule]["Targets"]}
+        for target in targets:
+            by_id[str(target.get("Id"))] = target
+        self.rules[rule]["Targets"] = list(by_id.values())
+        return {}
+
+    def remove_targets(
+        self, *, rule: str, event_bus_name: str, ids: list[str]
+    ) -> dict[str, Any]:
+        self._mark(f"remove_targets:{rule}")
+        self.remove_targets_calls.append(
+            {"rule": rule, "event_bus_name": event_bus_name, "ids": ids}
+        )
+        if rule not in self.rules:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {rule} does not exist on EventBus {event_bus_name}",
+                    }
+                },
+                "RemoveTargets",
+            )
+        removed = {str(item) for item in ids}
+        self.rules[rule]["Targets"] = [
+            t for t in self.rules[rule]["Targets"] if str(t.get("Id")) not in removed
+        ]
+        return {}
+
+    def list_rules(
+        self,
+        *,
+        name_prefix: str,
+        event_bus_name: str,
+        next_token: str | None = None,
+    ) -> dict[str, Any]:
+        self._mark("list_rules")
+        self.list_rules_calls.append(
+            {
+                "name_prefix": name_prefix,
+                "event_bus_name": event_bus_name,
+                "next_token": next_token,
+            }
+        )
+        if self.list_rules_error is not None:
+            raise self.list_rules_error
+        if self.list_rules_pages is not None:
+            # Scriptable pagination: pages are lists of rule names; the
+            # NextToken is the page index as a string.
+            page_index = int(next_token) if next_token is not None else 0
+            if page_index >= len(self.list_rules_pages):
+                return {"Rules": []}
+            names = self.list_rules_pages[page_index]
+            rules = [
+                {
+                    "Name": name,
+                    "EventBusName": event_bus_name,
+                    "Arn": self._rule_arn(name, event_bus_name),
+                }
+                for name in names
+            ]
+            following = str(page_index + 1)
+            if page_index + 1 < len(self.list_rules_pages):
+                return {"Rules": rules, "NextToken": following}
+            return {"Rules": rules}
+        rules = [
+            {
+                "Name": name,
+                "EventBusName": event_bus_name,
+                "Arn": self._rule_arn(name, event_bus_name),
+            }
+            for name, rule in self.rules.items()
+            if name.startswith(name_prefix)
+            and str(rule.get("EventBusName")) == event_bus_name
+        ]
+        return {"Rules": rules}
+
+    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]:
+        name = resource_arn.rsplit("/", 1)[-1]
+        if name in self.untagged_rules:
+            return {"Tags": []}
+        if name not in self.rules:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {name} does not exist",
+                    }
+                },
+                "ListTagsForResource",
+            )
+        tags = self.rules[name].get("Tags") or {}
+        return {
+            "Tags": [
+                {"Key": key, "Value": value} for key, value in sorted(tags.items())
+            ]
+        }
 
 
 class FakeSqs:
@@ -395,8 +633,23 @@ def sqs() -> FakeSqs:
 
 
 @pytest.fixture
-def events() -> FakeEventBridge:
+def events(sqs: FakeSqs) -> FakeEventBridge:
     client = FakeEventBridge()
+    # The shared probe queue (CDK-provisioned in production) and the canary
+    # delivery wiring: a registration's activation check observes the canary
+    # on the probe queue (design › D1).
+    from event_hub import config
+
+    probe = config.probe_queue_name()
+    sqs.seed_queue(probe, tags={"owner": "event-hub", "project": "galaxy"})
+
+    def _canary_sink(bodies: list[dict[str, Any]]) -> None:
+        sqs.seed_messages(
+            probe,
+            [sqs.message(f"canary-{index}", body) for index, body in enumerate(bodies)],
+        )
+
+    client.canary_sink = _canary_sink
     deps.set_events(client)
     return client
 

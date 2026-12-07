@@ -91,7 +91,7 @@ os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 # Load the service's in-memory DSQL fake under a unique module name (see the
 # module docstring — a plain ``import fakedb`` collides with the other
 # harnesses').
-_fakedb_path = ROOT / "services" / "product-ordering" / "tests" / "fakedb.py"
+_fakedb_path = ROOT / "services" / "product-ordering" / "tests" / "product_ordering_fakedb.py"
 _fakedb_spec = importlib.util.spec_from_file_location(
     "product_ordering_contract_fakedb", _fakedb_path
 )

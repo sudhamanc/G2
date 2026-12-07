@@ -96,10 +96,10 @@ _fakes = _load_service_fakes()
 #: contract module swaps in a deny client to prove the 403 fail-closed path).
 FakePolicyClient = _fakes.FakePolicyClient
 
-from fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
+from event_hub_fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
 from galaxy_common import auth as auth_module  # noqa: E402
 from galaxy_common.auth import Caller  # noqa: E402
-from principals import OPERATOR  # noqa: E402
+from event_hub_principals import OPERATOR  # noqa: E402
 
 from event_hub import deps, router  # noqa: E402
 
@@ -156,6 +156,24 @@ def _install_fakes() -> None:
     deps.set_events(_events)
     deps.set_sqs(_sqs)
     deps.set_account_id(ACCOUNT_ID)
+    # The shared probe queue (CDK-provisioned in production) and the canary
+    # delivery wiring: a registration's activation check observes the canary
+    # on the probe queue (design › D1).
+    from event_hub import config as _config
+
+    _probe = _config.probe_queue_name()
+    _sqs.seed_queue(_probe, tags={"owner": "event-hub", "project": "galaxy"})
+
+    def _canary_sink(bodies: list[dict[str, Any]]) -> None:
+        _sqs.seed_messages(
+            _probe,
+            [
+                _sqs.message(f"canary-{index}", body)
+                for index, body in enumerate(bodies)
+            ],
+        )
+
+    _events.canary_sink = _canary_sink
 
 
 def reset_harness() -> None:

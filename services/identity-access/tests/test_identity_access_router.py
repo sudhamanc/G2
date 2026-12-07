@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
-from principals import ADMIN
+from identity_access_principals import ADMIN
 
 from identity_access import router
 

@@ -1,0 +1,18 @@
+{
+  "id": "m-0386",
+  "ts": "2026-12-07T02:49:17.743Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-F1 (minor, non-blocking) — design overstates canary isolation: consumers with identical query filters receive the canary on their own queues",
+  "body": "Threat model of fix-event-hub-followups (factory/threat-model.md T-5/TM-F1). design.md › Events says the canary 'never reaches a consumer queue' and › Security says 'probe-first targeting guarantees' consumers cannot be confused. True only for the REGISTERING consumer's rule (probe-targeted during verification). Any OTHER consumer whose rule pattern matches the canary receives it: the canary detail-type galaxy.eventhub.canary.<X> matches a sibling consumer's eventType=<X> suffix rule, and its Source urn:galaxy:<X> (or urn:galaxy:eventhub-canary) matches component=/empty-query source-prefix rules. Impact is low — synthetic marker only, no PII/secrets, detail.canary==true discriminates — but the claim is inaccurate and the demo consumer processes events it receives. Fix (non-blocking): (1) correct the design wording — the canary MAY be observed by consumers with identical query filters; detail.canary is the discriminator; (2) add a build task: the demo consumer (and future consumers) skip messages with detail.canary == true. Verdict remains PASS with this minor listed.",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "openspec/changes/fix-event-hub-followups/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

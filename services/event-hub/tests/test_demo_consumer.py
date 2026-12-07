@@ -220,6 +220,74 @@ def test_correlation_and_orderid_reach_the_logs(
     assert getattr(record, "orderid", None) == ORDER_ID
 
 
+# --------------------------------------------------------------------------
+# Canary skip (TM-F1 / task 4.1): the activation probe is never processed
+# --------------------------------------------------------------------------
+
+
+def _canary_record(
+    *,
+    subscription_id: str = "sub-1",
+    detail_type: str = "galaxy.eventhub.canary.ProbeEvent",
+) -> dict[str, Any]:
+    """A registration activation canary as EventBridge delivers it to SQS."""
+    body = {
+        "version": "0",
+        "id": "canary-1",
+        "detail-type": detail_type,
+        "source": "urn:galaxy:eventhub-canary",
+        "detail": {"canary": True, "subscriptionId": subscription_id},
+        "resources": [f"canary:{subscription_id}"],
+        "time": "2026-12-06T10:00:00+00:00",
+    }
+    return {"body": json.dumps(body)}
+
+
+def test_canary_message_is_skipped_with_no_dedupe_or_fault_interaction(
+    ddb: FakeDdb, log_capture: LogCapture
+) -> None:
+    """The canary check runs BEFORE the dedupe claim and the fault check:
+    the message is skipped (ack), never claimed, never dead-lettered — even
+    with the fault flag present."""
+    ddb.faults["demo-consumer-poison"] = {"fault_key": "demo-consumer-poison"}
+
+    result = consumer.handler({"Records": [_canary_record()]}, None)
+
+    assert result == {"batchItemFailures": []}
+    assert ddb.put_calls == []  # no dedupe claim
+    assert ddb.deleted_claims == []  # no fault release
+    messages = [r.getMessage() for r in log_capture.records]
+    assert any("canary probe message skipped" in m for m in messages)
+    assert not any("demo event processed" in m for m in messages)
+    assert not any("fault flag present" in m for m in messages)
+
+
+def test_canary_skip_is_logged_with_a_correlation_id(
+    ddb: FakeDdb, log_capture: LogCapture
+) -> None:
+    consumer.handler({"Records": [_canary_record()]}, None)
+    skips = [
+        r
+        for r in log_capture.records
+        if "canary probe message skipped" in r.getMessage()
+    ]
+    assert skips
+    assert getattr(skips[0], "correlation_id", None)  # non-empty, stamped
+
+
+def test_normal_event_still_processed_after_a_canary(
+    ddb: FakeDdb, log_capture: LogCapture
+) -> None:
+    # A canary followed by a normal event in one batch: the canary is
+    # skipped, the normal event is processed as before.
+    result = consumer.handler({"Records": [_canary_record(), _eb_record()]}, None)
+    assert result == {"batchItemFailures": []}
+    assert len(ddb.put_calls) == 1  # only the normal event claimed
+    messages = [r.getMessage() for r in log_capture.records]
+    assert any("canary probe message skipped" in m for m in messages)
+    assert any("demo event processed" in m for m in messages)
+
+
 def test_non_order_event_logs_without_orderid(
     ddb: FakeDdb, log_capture: LogCapture
 ) -> None:

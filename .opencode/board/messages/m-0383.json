@@ -1,0 +1,16 @@
+{
+  "id": "m-0383",
+  "ts": "2026-12-07T02:46:05.685Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decisions for fix-event-hub-followups D1: probe queue galaxy-eventhub-_probe, 20s activation budget, canary synthesis, target-swap ordering",
+  "body": "Key choices in the Detailed design (openspec/changes/fix-event-hub-followups/design.md › Detailed design), for challenge: (1) Probe queue name 'galaxy-eventhub-_probe' — the underscore is invalid in the consumer grammar (^[a-z][a-z0-9-]{1,39}$), so no consumer registration can ever produce this name (the HLD risk about probe/canary being valid consumerIds is closed), while the name still matches the existing galaxy-eventhub-* SQS IAM namespace. 300s retention, 5s visibility, CDK-provisioned EventBridge delivery policy + SSL deny, no DLQ. (2) Activation budget 20s total (GALAXY_EVENTHUB_ACTIVATION_BUDGET_S): stage A DescribeRule<=5s @0.5s interval, stage B canary long-poll <=12s (WaitTimeSeconds=5, VisibilityTimeout=5), swap+read-back+persist the remainder; single monotonic deadline; API function timeout stays 30s. (3) Canary mirrors derive_rule_pattern precedence (source exact > component prefix > default urn:galaxy:eventhub-canary; detail-type galaxy.eventhub.canary.<X>; resources=[subject] else [canary:<subId>]; detail.orderid when queried; marker=subscriptionId, detail.canary=true); published via the existing PutEvents grant, never through the publish boundary. (4) Target swap: PutTargets(consumer, Id=delivery) then RemoveTargets(Ids=[probe]) — add-first, no zero-target window; any failure -> DeleteRule compensation -> 503 -> retry recreates fresh. (5) Delivery-policy read-back enforced for hub-owned queues only (reason DeliveryPolicyNotApplied); pre-provisioned queues keep the delivered redrive-only verify (T-17 ownership boundary) — documented. Alternatives rejected: DescribeRule-only (would have acked the m-0082 miss), canary into the consumer queue (pollutes consumers), async ack (spec fixes sync outcome), per-subscription rule names (ADR-0011 rejected them).",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "docs/adr/0010-registration-acknowledged-only-when-delivery-active.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

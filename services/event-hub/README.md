@@ -7,12 +7,24 @@ path to the `galaxy-events` bus), per-registration delivery provisioning
 the scheduled outbox sweeper. The hub carries every component's TMF events
 unchanged and emits no events of its own (design › D3).
 
+Since change `fix-event-hub-followups` the registration guarantees are:
+**acknowledged (201) only when delivery is verified active** on the bus —
+an `eventType`-filtered listener never silently misses a matching event
+published after acknowledgment (board m-0082); **unregistration removes the
+hub-owned delivery rule** (not disables it), so no orphaned rules accumulate
+and re-registration with a different query converges (ADR-0011); and the
+sweeper **reconciles orphaned hub-owned rules** on every run (ADR-0011).
+
 Contracts: [`contracts/openapi/event-hub.yaml`](../../contracts/openapi/event-hub.yaml)
 (the API) and [`contracts/asyncapi/event-hub.yaml`](../../contracts/asyncapi/event-hub.yaml)
 (the platform envelope — the single reference every component uses).
-Spec: [`openspec/changes/add-event-hub/specs/event-hub/spec.md`](../../openspec/changes/add-event-hub/specs/event-hub/spec.md)
-(9 requirements / 21 scenarios). Design:
-[`openspec/changes/add-event-hub/design.md`](../../openspec/changes/add-event-hub/design.md).
+Spec: [`openspec/specs/event-hub/spec.md`](../../openspec/specs/event-hub/spec.md)
+(main spec; the `fix-event-hub-followups` delta —
+[`openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md`](../../openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md) —
+adds the activation-acknowledgment and failed-registration requirements).
+Delivered baseline: change `add-event-hub`, archived at
+[`openspec/changes/archive/2026-12-05-add-event-hub/`](../../openspec/changes/archive/2026-12-05-add-event-hub/)
+(proposal, design, tasks, threat model, test report).
 
 ## Resources
 
@@ -116,7 +128,7 @@ the pattern). The pattern is stored nowhere; it is re-derivable from `query`.
 integration hub's SSRF guard, so this change has **no SSRF surface** (there is
 no outbound fetch to a caller-supplied URL).
 
-## Provisioning and retirement (ADR-0002)
+## Provisioning and retirement (ADR-0002, ADR-0010/0011)
 
 **Register** (`POST /hub`, idempotent): validate callback + query → DSQL
 transaction (one-active-per-consumer, enforced by a unique guard column —
@@ -129,11 +141,63 @@ provision idempotently, in order:
 - `CreateRule` **`galaxy-eventhub-<consumerId>`** on the bus — the
   deterministic per-consumer rule name (one active registration per consumer
   makes it unique; a retry converges via describe-and-verify, and unregister
-  re-derives the same name even if the row's `rule_name` column is NULL);
+  re-derives the same name even if the row's `rule_name` column is NULL) —
+  targeting **only the shared probe queue** (target `Id="probe"`; the
+  consumer target `Id="delivery"` is attached only by the swap below);
 - tag every hub-created resource `owner=event-hub` (plus the §7 tags).
 
-On provisioning failure the row is compensated to `retired` and the
-idempotency key is **not** consumed (the client retries with the same key).
+**Activation verification** (change `fix-event-hub-followups` — the 201 is
+only sent once delivery is proven): within a bounded activation window
+(`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`, default 20 s, one monotonic deadline
+for the whole check):
+
+1. **Stage A** — poll `DescribeRule` (≤ 5 s, 0.5 s interval) until the rule's
+   `State == ENABLED`;
+2. **Stage B** — publish a synthetic **canary** event matching the derived
+   rule pattern and long-poll the probe queue for it (a message is this
+   registration's iff its body carries `canary == true` and
+   `subscriptionId == <this registration's id>`; on match it is deleted and
+   the check passes);
+3. **Delivery-policy read-back** — for hub-owned queues only: the queue's
+   EventBridge delivery policy must grant `events.amazonaws.com` →
+   `sqs:SendMessage` (missing → 503; pre-provisioned queues are not
+   enforced — the ownership boundary);
+4. **Target swap** — `PutTargets` (consumer, `Id="delivery"`) then
+   `RemoveTargets` (`Ids=["probe"]`): add-first, so there is never a
+   zero-target window.
+
+Only then is the provisioning record persisted and `201` returned — every
+event published **after** acknowledgment is delivered to listeners whose
+filter matches it, `eventType`-filtered ones included (the m-0082 silent
+miss is structurally closed).
+
+**Failure leaves nothing behind:** any timeout or error inside the window
+compensates — `DeleteRule`, hub-owned queues deleted best-effort, row retired
+— and re-raises a TMF-shaped `503` with non-empty `code`/`reason`:
+
+| Reason | Trigger |
+|---|---|
+| `DeliveryActivationTimeout` | rule not `ENABLED`, or canary not seen, within the window |
+| `DeliveryPolicyNotApplied` | hub-owned queue's delivery policy missing on read-back |
+
+The `503` propagates through the idempotency gateway as an exception, so the
+`Idempotency-Key` is **not consumed** — the client retries with the same key
+and the deterministic rule/queue names make the retry converge.
+
+**The canary** is a hub-internal probe, not a platform event: synthesized as
+a JSON structure from validated query values only (never string-concatenated,
+mirroring the rule pattern's derivation field-for-field), in the
+`galaxy.eventhub.canary.*` detail-type namespace, carrying the marker
+(`subscriptionId`) and **no PII or secrets**. During verification the rule
+targets only the probe queue, so the canary never reaches a consumer queue;
+the demo consumer additionally skips any message with `detail.canary == true`
+(TM-F1 — before the dedupe claim and the fault check).
+
+**Probe queue:** `galaxy-eventhub-_probe` — one shared, CDK-provisioned
+queue (300 s retention, 5 s visibility, **no DLQ**, `owner=event-hub`). The
+underscore is invalid in the consumer-id grammar, so no consumer registration
+can ever produce this name, while the name still matches the hub's
+`galaxy-eventhub-*` IAM namespace.
 
 **Queue ownership (the chicken-and-egg resolution).** A consumer's event
 source mapping must exist at deploy time, but the hub provisions queues at
@@ -145,11 +209,15 @@ Ownership is decided by the `owner=event-hub` tag: the hub deletes queues on
 unregister **only if it created them**; pre-provisioned queues are left to
 their owning stack.
 
-**Unregister** (`DELETE /hub/{id}`): `DisableRule` **before** retiring the row
-(delivery stops immediately; every failure mode converges on retry) → set
-`state='retired'` → if hub-owned, delete the queues best-effort (`OrphanQueue`
-metric on failure, never blocks the `204`; in-flight messages are discarded —
-unregister is an explicit operator action).
+**Unregister** (`DELETE /hub/{id}`): `DeleteRule` **before** retiring the row
+(delivery stops immediately; the rule is **removed, not disabled** — ADR-0011,
+so no orphaned rules accumulate and the deterministic rule name is free for a
+re-registration with a different query; `ResourceNotFoundException` = success,
+every failure mode converges on retry) → set `state='retired'` → if hub-owned,
+delete the queues best-effort (`OrphanQueue` metric on failure, never blocks
+the `204`; in-flight messages are discarded — unregister is an explicit
+operator action). The registration compensation path deletes the rule the same
+way (never disables it).
 
 ## Dead letters (list / inspect / redrive)
 
@@ -189,8 +257,25 @@ Failures upsert `event_sweep_state` (attempt tracking, truncated `last_error`
 quarantined and excluded from further sweeps (starvation closed), with a
 CloudWatch alarm (`galaxy-dev-eventhub-sweeper-publish-failures`) on the
 `PublishFailures` metric. A rare double-publish is effect-free: consumers
-dedupe on `eventId`. Metrics: `SweptRows`, `RepublishedRows`,
-`PublishFailures`, `QuarantinedRows`, `OrphanQueue`.
+dedupe on `eventId`.
+
+**Orphan-rule reconciliation** (change `fix-event-hub-followups`, ADR-0011):
+after the outbox tables loop — in its own try/except, so a reconciliation
+failure logs + metrics `ReconcileErrors` and never affects the republish
+totals — the same invocation reconciles the bus: paginated
+`ListRules(NamePrefix="galaxy-eventhub-")` → per rule (per-rule containment):
+the `owner=event-hub` tag is required (foreign rules are kept), the consumer
+id is derived from the rule name minus the prefix (grammar-checked; invalid
+skipped), and a consumer-scoped DSQL lookup for an **active**
+`event_subscription` row decides: active row → keep; no active row →
+`DeleteRule` (`ResourceNotFoundException` = already gone) + metric
+`OrphanRulesDeleted`, correlation-logged. This closes the residual orphan
+path (a compensation whose `DeleteRule` itself failed) on the existing
+1-minute schedule — no new service. The handler's run record gains
+`rules_seen`/`orphans_deleted`.
+
+Metrics: `SweptRows`, `RepublishedRows`, `PublishFailures`,
+`QuarantinedRows`, `OrphanQueue`, `OrphanRulesDeleted`, `ReconcileErrors`.
 
 ## Demo publisher / consumer pair
 
@@ -205,7 +290,11 @@ Sample data owned by this capability (not a simulator):
   immediate publish** so the sweeper recovers the row. Returns
   `{eventId, published}`.
 - **`demo-consumer`** (`event_hub.demo.consumer.handler`): SQS event source
-  mapping (`batchSize: 1`). Dedupe claim via conditional `PutItem` on
+  mapping (`batchSize: 1`). **Canary skip first** (TM-F1): a message whose
+  `detail.canary == true` is a registration activation probe — skipped with a
+  correlation-logged line, before the dedupe claim and the fault check, never
+  processed, dead-lettered or counted as a delivery. Then the dedupe claim via
+  conditional `PutItem` on
   `galaxy-event-dedupe` (`demo-consumer#<eventId>`, TTL 7 days; claim exists →
   skip, "no double effect"); fault check on `galaxy-event-demo-faults`
   (`demo-consumer-poison` present → release the claim and raise, so the ESM
@@ -236,6 +325,8 @@ parameters, no secret values in config):
 |---|---|---|
 | `GALAXY_EVENT_BUS_NAME` | api, sweeper | the bus (`galaxy-events`) |
 | `GALAXY_QUEUE_PREFIX` | api | queue/DLQ/rule naming (`galaxy-eventhub`) |
+| `GALAXY_EVENTHUB_ACTIVATION_BUDGET_S` | api | total registration activation window (default 20; int-guard style — invalid → default) |
+| `GALAXY_EVENTHUB_PROBE_QUEUE` | api | the shared activation probe queue name (default `galaxy-eventhub-_probe`) |
 | `GALAXY_EVENT_RULE_ROLE_ARN` | api | optional IAM role for the bus rule's SQS target |
 | `GALAXY_OUTBOX_TABLES` | sweeper | comma-separated outbox registry (D9; `demo_outbox`) |
 | `GALAXY_OUTBOX_SWEEP_DELAY_SECONDS` | sweeper | bounded republish delay (default 60) |
@@ -258,7 +349,7 @@ the demo publisher's `GetSecretValue` grant is scoped to that path).
 From this directory (the workspace is discovered automatically):
 
 ```bash
-uv run pytest -q                          # unit tests (136 passing)
+uv run pytest -q                          # unit tests (196 passing)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
@@ -267,15 +358,22 @@ Or from the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces).
 
 The demo script that plays Act 4 against a deployed environment:
-`scripts/demo-event-hub.py` — see `docs/demo/add-event-hub.md`.
+`scripts/demo-event-hub.py` — see `docs/demo/add-event-hub.md`. Its
+fix-story legs (registration activation, rule removal, re-registration with a
+different query) are documented in
+`docs/demo/fix-event-hub-followups.md`.
 
 ## Links
 
 - Contracts: `contracts/openapi/event-hub.yaml`, `contracts/asyncapi/event-hub.yaml`
-- Spec: `openspec/changes/add-event-hub/specs/event-hub/spec.md`
-- Change: `openspec/changes/add-event-hub/` (proposal, design, tasks,
-  `factory/threat-model.md`, `factory/test-report.md`)
+- Spec: `openspec/specs/event-hub/spec.md` (main) +
+  `openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md` (delta)
+- Changes: `add-event-hub` (archived:
+  `openspec/changes/archive/2026-12-05-add-event-hub/` — proposal, design,
+  tasks, `factory/threat-model.md`, `factory/test-report.md`) and
+  `fix-event-hub-followups` (`openspec/changes/fix-event-hub-followups/`)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
-- Demo script: `docs/demo/add-event-hub.md`
+- Demo scripts: `docs/demo/add-event-hub.md`,
+  `docs/demo/fix-event-hub-followups.md`
 - Publisher surface in the shared library: `packages/py-common/README.md`
   (`HubPublisher`, the outbox → publish → sweep contract)

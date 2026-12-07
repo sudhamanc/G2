@@ -85,6 +85,50 @@ spec folders (AGENTS.md §2.1).
   `manageServiceOrder` action (additive).
 - **product-ordering / service-catalog** (config only): `GALAXY_AUTH_AUDIENCE`
   gains the service-ordering M2M client id (additive audience entries).
+## fix-event-hub-followups (2026-12-06)
+
+### Changed
+
+- **event-hub** (modified capability — registration guarantees; no new API
+  surface, no new events, no schema change):
+  - **Registration is acknowledged only when delivery is verified active**
+    (ADR-0010; board m-0082): the delivery rule is provisioned targeting a
+    shared probe queue first, then verified in a bounded activation window
+    (`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`, default 20 s — rule `ENABLED` +
+    an end-to-end canary observed on the probe queue) before the consumer
+    target is attached and the `201` is sent. An `eventType`-filtered
+    listener can no longer silently miss a matching event published after
+    acknowledgment. A failed verification leaves nothing behind — TMF-shaped
+    `503` (`DeliveryActivationTimeout` / `DeliveryPolicyNotApplied`), rule
+    deleted, row retired, and the `Idempotency-Key` **not consumed** so the
+    client retry converges.
+  - **Unregistration removes the hub-owned delivery rule** (ADR-0011; board
+    m-0093): `DeleteRule` replaces `DisableRule` — no orphaned rules
+    accumulate, and re-registration with a different query converges.
+  - **Sweeper orphan-rule reconciliation** (ADR-0011): the existing 1-minute
+    sweeper also deletes `galaxy-eventhub-*` rules tagged `owner=event-hub`
+    whose consumer has no active row (`OrphanRulesDeleted` metric;
+    `ReconcileErrors` never affects republish totals).
+  - **Infrastructure (additive):** shared probe queue `galaxy-eventhub-_probe`
+    (CFN-managed, 300 s retention, no DLQ); new API env vars
+    `GALAXY_EVENTHUB_ACTIVATION_BUDGET_S` and `GALAXY_EVENTHUB_PROBE_QUEUE`;
+    `events:DeleteRule`/`events:RemoveTargets` added and
+    `events:DisableRule` removed (least privilege). The demo consumer skips
+    canary probes before the dedupe claim (TM-F1).
+  - Docs: `services/event-hub/README.md` updated; demo
+    `docs/demo/fix-event-hub-followups.md`; teardown runbook
+    `docs/runbooks/deploy-dev.md` (probe queue + orphaned-rule cleanup).
+
+### Changed (repo tooling — dev-only, no runtime impact)
+
+- **Bare root `uv run pytest` collects the full suite with zero collection
+  errors** (board m-0066 remainder; was 31 errors): the root dev group now
+  provides the workspace members' dependencies (uv `workspace = true`
+  sources) and every colliding test-module basename / `fakedb` /
+  `principals` helper is renamed with a service prefix. Per-workspace runs
+  (`uv run pytest services/<c>/tests`) unchanged; combined-run failures from
+  the pre-existing auth-fake interference stay board m-0200, tracked
+  separately (factory arbitration, board m-0309).
 
 ## add-product-ordering (2026-12-06)
 

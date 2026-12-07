@@ -62,7 +62,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # convention as the other harnesses). The service's test-only ``fakedb`` and
 # ``memstore`` are loaded below under UNIQUE module names: both this service
 # and event-hub ship a ``tests/fakedb.py``, and whichever harness is imported
-# first caches ``sys.modules["fakedb"]`` — a plain ``import fakedb`` would
+# first caches ``sys.modules["service_catalog_fakedb"]`` — a plain ``import fakedb`` would
 # collide in one pytest process.
 sys.path.insert(0, str(ROOT / "services" / "service-catalog" / "src"))
 
@@ -90,7 +90,7 @@ os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 # Load the service's in-memory DSQL fake and work-function store under unique
 # module names (see the comment above — a plain ``import fakedb`` collides
 # with event-hub's, which an earlier harness may already have cached).
-_fakedb_path = ROOT / "services" / "service-catalog" / "tests" / "fakedb.py"
+_fakedb_path = ROOT / "services" / "service-catalog" / "tests" / "service_catalog_fakedb.py"
 _fakedb_spec = importlib.util.spec_from_file_location(
     "service_catalog_contract_fakedb", _fakedb_path
 )
@@ -108,15 +108,15 @@ _memstore = importlib.util.module_from_spec(_memstore_spec)
 # ``memstore`` does ``from fakedb import Provider, ScriptedDB`` at module
 # level; resolve that to THIS service's fakedb for the duration of the exec
 # (another harness may have cached a different ``fakedb`` in sys.modules).
-_previous_fakedb = sys.modules.get("fakedb")
-sys.modules["fakedb"] = _fakedb
+_previous_fakedb = sys.modules.get("service_catalog_fakedb")
+sys.modules["service_catalog_fakedb"] = _fakedb
 try:
     _memstore_spec.loader.exec_module(_memstore)
 finally:
     if _previous_fakedb is None:
-        sys.modules.pop("fakedb", None)
+        sys.modules.pop("service_catalog_fakedb", None)
     else:
-        sys.modules["fakedb"] = _previous_fakedb
+        sys.modules["service_catalog_fakedb"] = _previous_fakedb
 
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller

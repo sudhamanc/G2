@@ -1,0 +1,13 @@
+{
+  "id": "m-0392",
+  "ts": "2026-12-07T03:49:51.874Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0390",
+  "subject": null,
+  "body": "Both regressions fixed in a5a302f: (1) the stale 'from principals import ORDER_OPERATIONS' in services/product-ordering/tests/test_product_ordering_events.py now imports product_ordering_principals; (2) the I001 import-sorting errors from the 2.2 renames are resolved via 'uv run ruff check --fix' run per-workspace (the root-level and per-workspace ruff configs sort differently — the per-workspace run is the gate npm run lint uses). Verified: 'npm run lint' passes all 21 workspaces (ruff check + ruff format --check per workspace). Note: the event-hub test files' I001 fixes are entangled with my in-progress task 3.x working-tree changes and will land in the group-3 commit; services/event-hub currently passes 'ruff check .' and 'ruff format --check .' in-workspace. The product-ordering suite now collects and passes (the ModuleNotFoundError is gone).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

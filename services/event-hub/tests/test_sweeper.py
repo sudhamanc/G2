@@ -55,6 +55,9 @@ class FakeSweeperConn:
         self.quarantined: set[tuple[str, str]] = set()
         self.published: list[Any] = []
         self.deleted_state: list[tuple[str, str]] = []
+        #: Consumers with an ACTIVE event_subscription row (the
+        #: reconciliation keeps rules whose consumer has one).
+        self.active_consumers: set[str] = set()
         #: rc-4: when set, the NEXT sweep-state bookkeeping statement raises
         #: (the containment test); the flag clears after the first raise.
         self.fail_first_state_txn = False
@@ -64,6 +67,11 @@ class FakeSweeperConn:
         params = tuple(params or ())
         if "SELECT id, payload FROM" in sql:
             return FakeResult(list(self.eligible_rows))
+        if "FROM event_subscription WHERE consumer_id" in sql:
+            consumer_id = str(params[0])
+            if consumer_id in self.active_consumers:
+                return FakeResult([("row-id",)])
+            return FakeResult([])
         if "published_at = now()" in sql:
             self.published.append(params[0])
             return FakeResult([])
@@ -163,6 +171,17 @@ def metrics(monkeypatch: pytest.MonkeyPatch) -> FakeMetrics:
     return fake
 
 
+@pytest.fixture
+def reconcile_metrics(monkeypatch: pytest.MonkeyPatch) -> FakeMetrics:
+    """The reconciliation's own metric seam (reconcile_rules_once lives in
+    provisioning and emits OrphanRulesDeleted there)."""
+    from event_hub import provisioning
+
+    fake = FakeMetrics()
+    monkeypatch.setattr(provisioning, "_metrics", fake)
+    return fake
+
+
 # --------------------------------------------------------------------------
 # Recovery + success path
 # --------------------------------------------------------------------------
@@ -176,7 +195,14 @@ def test_unpublished_row_is_recovered(
 
     totals = sweeper.sweep_once()
 
-    assert totals == {"swept": 1, "republished": 1, "failures": 0, "quarantined": 0}
+    assert totals == {
+        "swept": 1,
+        "republished": 1,
+        "failures": 0,
+        "quarantined": 0,
+        "rules_seen": 0,
+        "orphans_deleted": 0,
+    }
     # The envelope went to the bus through the shared publish path.
     assert len(events.put_events_calls) == 1
     entry = events.put_events_calls[0][0]
@@ -354,3 +380,140 @@ def test_sweeper_revalidates_before_put(
     assert totals["failures"] == 1
     assert events.put_events_calls == []  # never put
     assert conn.state[("demo_outbox", ROW_ID)] == 1
+
+
+# --------------------------------------------------------------------------
+# Orphaned-rule reconciliation (design › D3 / task 3.6)
+# --------------------------------------------------------------------------
+
+
+def _seed_hub_rule(events: FakeEventBridge, consumer_id: str) -> str:
+    """Create a hub-owned bus rule (the deterministic per-consumer name)."""
+    name = f"galaxy-eventhub-{consumer_id}"
+    events.create_rule(
+        name=name,
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[{"Id": "delivery", "Arn": "arn:aws:sqs:us-east-2:123456789012:q"}],
+        tags={"owner": "event-hub", "project": "galaxy"},
+    )
+    return name
+
+
+def test_reconciliation_runs_after_the_outbox_sweep(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    reconcile_metrics: FakeMetrics,
+) -> None:
+    """The reconciliation runs AFTER the outbox tables loop (the republish
+    path is the critical path) and its totals ride the run record."""
+    timeline: list[str] = []
+    events._timeline = timeline  # type: ignore[attr-defined]
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    _seed_hub_rule(events, "orphan-consumer")
+
+    totals = sweeper.sweep_once()
+
+    # The outbox sweep ran first (put_events before list_rules)...
+    assert timeline.index("put_events") < timeline.index("list_rules")
+    # ...and the orphaned rule (no active row) was deleted.
+    assert totals["republished"] == 1
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 1
+    assert events.deleted_rules == ["galaxy-eventhub-orphan-consumer"]
+    assert reconcile_metrics.count("OrphanRulesDeleted") == 1
+
+
+def test_reconciliation_keeps_rules_with_an_active_row(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.active_consumers.add("demo-consumer")
+    _seed_hub_rule(events, "demo-consumer")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 0
+    assert events.deleted_rules == []
+    assert "galaxy-eventhub-demo-consumer" in events.rules
+
+
+def test_reconciliation_keeps_untagged_and_foreign_rules(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    # The owner=event-hub tag is required — a rule without it (or with a
+    # foreign owner) is kept (T-17 ownership boundary).
+    deps.set_provider(FakeProvider(conn))
+    name = _seed_hub_rule(events, "foreign-consumer")
+    events.untagged_rules.add(name)
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 0
+    assert events.deleted_rules == []
+
+
+def test_reconciliation_skips_invalid_consumer_ids(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    # A rule name whose consumer suffix fails the grammar is skipped — the
+    # hub never deletes what it cannot attribute to a consumer.
+    deps.set_provider(FakeProvider(conn))
+    events.create_rule(
+        name="galaxy-eventhub-BAD_NAME",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[],
+        tags={"owner": "event-hub"},
+    )
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 0
+    assert events.deleted_rules == []
+
+
+def test_reconciliation_paginates_rules(
+    conn: FakeSweeperConn, events: FakeEventBridge, reconcile_metrics: FakeMetrics
+) -> None:
+    # ListRules is paginated (NamePrefix + NextToken): every page is walked.
+    deps.set_provider(FakeProvider(conn))
+    events.list_rules_pages = [
+        ["galaxy-eventhub-consumer-a", "galaxy-eventhub-consumer-b"],
+        ["galaxy-eventhub-consumer-c"],
+    ]
+    for consumer_id in ("consumer-a", "consumer-b", "consumer-c"):
+        _seed_hub_rule(events, consumer_id)
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 3
+    assert totals["orphans_deleted"] == 3
+    assert sorted(events.deleted_rules) == [
+        "galaxy-eventhub-consumer-a",
+        "galaxy-eventhub-consumer-b",
+        "galaxy-eventhub-consumer-c",
+    ]
+    tokens = [call["next_token"] for call in events.list_rules_calls]
+    assert tokens == [None, "1"]  # first page, then the NextToken page
+
+
+def test_reconciliation_failure_does_not_affect_republish_totals(
+    conn: FakeSweeperConn, events: FakeEventBridge, metrics: FakeMetrics
+) -> None:
+    """A reconciliation failure logs + metrics ReconcileErrors and never
+    affects the republish totals (its own try/except in sweep_once)."""
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    events.list_rules_error = RuntimeError("bus listing down")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["republished"] == 1
+    assert totals["rules_seen"] == 0
+    assert totals["orphans_deleted"] == 0
+    assert metrics.count("ReconcileErrors") == 1

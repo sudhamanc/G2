@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common.events import EventSpec, HubPublishError, OutboxWriter
+from product_catalog_fakedb import FakeDSQL, FakeDSQLProvider
 
 from product_catalog import events
 

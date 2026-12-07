@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import pytest
-from fakedb import Result, StoreDB
+from service_catalog_fakedb import Result, StoreDB
 
 from service_catalog import seed as seed_mod
 

@@ -44,6 +44,7 @@ from galaxy_common.db import _rows_of, transaction
 from galaxy_common.observability import new_correlation_id, use_correlation
 
 from event_hub import config, deps
+from event_hub.provisioning import reconcile_rules_once
 from event_hub.publish import publish_envelope, validate_envelope
 
 __all__ = ["TABLE_NAME_RE", "handler", "sweep_once"]
@@ -236,7 +237,12 @@ def _sweep_table(table: str) -> tuple[int, int, int, int]:
 
 
 def sweep_once() -> dict[str, int]:
-    """One sweep across every registered outbox table (testable core)."""
+    """One sweep across every registered outbox table (testable core).
+
+    After the outbox tables loop, the orphaned-rule reconciliation pass
+    (design › D3) runs in its OWN try/except: a reconciliation failure logs +
+    metrics ``ReconcileErrors`` and never affects the republish totals.
+    """
     totals = {"swept": 0, "republished": 0, "failures": 0, "quarantined": 0}
     for table in _outbox_tables():
         swept, republished, failures, quarantined = _sweep_table(table)
@@ -246,6 +252,21 @@ def sweep_once() -> dict[str, int]:
         totals["quarantined"] += quarantined
     _metrics.add_metric("SweptRows", "Count", totals["swept"])
     _metrics.add_metric("RepublishedRows", "Count", totals["republished"])
+
+    # Reconciliation (design › D3): runs AFTER the outbox sweep — the
+    # republish path is the critical path and must never be blocked by (or
+    # affected by) reconciliation.
+    rules_seen = 0
+    orphans_deleted = 0
+    try:
+        reconciliation = reconcile_rules_once()
+        rules_seen = int(reconciliation["rules_seen"])
+        orphans_deleted = int(reconciliation["orphans_deleted"])
+    except Exception:
+        _metrics.add_metric("ReconcileErrors", "Count", 1)
+        _logger.exception("rule reconciliation failed; the outbox sweep is unaffected")
+    totals["rules_seen"] = rules_seen
+    totals["orphans_deleted"] = orphans_deleted
     return totals
 
 
@@ -253,7 +274,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """The scheduled entry point (plain Lambda — no tmf_handler, no auth).
 
     Every run carries its own correlation id (structured logs); the totals
-    are returned for the Scheduler's record.
+    (including the reconciliation's ``rules_seen``/``orphans_deleted``) are
+    returned for the Scheduler's record.
     """
     correlation_id = new_correlation_id()
     with use_correlation(correlation_id):

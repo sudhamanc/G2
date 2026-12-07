@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from conftest import BASE, Api, FakePolicyClient
 from galaxy_common.testing import make_api_event
-from principals import CATALOG_MANAGER, M2M, PM, SERVICE_DESIGNER
+from service_catalog_principals import CATALOG_MANAGER, M2M, PM, SERVICE_DESIGNER
 
 from service_catalog import (
     config,
