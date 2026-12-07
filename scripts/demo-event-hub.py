@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
 """Galaxy Act 4 demo — the event hub (add-event-hub task 6.4).
 
-Plays the demo story from the proposal end to end against a deployed dev
-environment:
+Two stories live in this script:
+
+- the **Act 4 story** (default run) — the delivered add-event-hub demo below;
+- the **fix-story legs** (``--fix-story``) — the fix-event-hub-followups story
+  (docs/demo/fix-event-hub-followups.md, deploy task 8.2): register a listener
+  with an ``eventType`` filter (the m-0082 case) → publish a matching event
+  immediately → delivered; unregister → the bus carries **no** leftover rule;
+  re-register with a different query → delivered. Total runtime ~3 minutes
+  (no dead-letter or sweeper waits); exit 0 means the story passed.
+
+The Act 4 story plays the demo story from the proposal end to end against a
+deployed dev environment:
 
 1. **Register a listener** (operator token) — ``POST /hub`` with
    ``callback=sqs:demo-consumer`` and ``query=component=demo``. Idempotent
@@ -89,6 +99,17 @@ CONSUMER_ID = "demo-consumer"
 FAULT_KEY = "demo-consumer-poison"
 DELIVERY_QUEUE = "galaxy-eventhub-demo-consumer"
 
+#: The hub's deterministic rule-name prefix (provisioning.rule_name_for:
+#: ``galaxy-eventhub-<consumerId>``) — the fix-story rule-gone check targets
+#: ``galaxy-eventhub-demo-consumer``.
+RULE_PREFIX = "galaxy-eventhub-"
+
+#: The fix-story event types (docs/demo/fix-event-hub-followups.md): the
+#: m-0082 shape the registration query filters on, and the *different* query
+#: the re-registration leg uses to prove clean reuse.
+FIX_EVENT_TYPE_ORDER = "ProductOrderStateChangeEvent"
+FIX_EVENT_TYPE_SPEC = "ProductSpecificationStateChangeEvent"
+
 #: The delivered M2M client secret (read at run time for the 403 proof).
 M2M_SECRET_NAME = "galaxy/dev/identity/m2m-client-secret"
 
@@ -167,6 +188,9 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
         domain = f"{domain}.auth.{args.region}.amazoncognito.com"
     return {
         "api_url": api_url.rstrip("/"),
+        # The EventBridge custom bus (the fix-story rule-gone check needs it);
+        # the stack output is authoritative, the default matches config.py.
+        "event_bus": str(hub.get("EventBusName") or "galaxy-events"),
         "publisher_function": pick(
             "publisher_function",
             "DemoPublisherFunctionName",
@@ -499,8 +523,19 @@ def step_register_listener(cfg: dict[str, str], token: str) -> str:
     return ""  # unreachable (fail raises)
 
 
-def step_publish_deliver(cfg: dict[str, str], event_type: str, subject: str) -> str:
-    step("Publish a matching event (mode=normal) and show delivery")
+def publish_and_confirm_delivery(
+    cfg: dict[str, str],
+    event_type: str,
+    subject: str,
+    *,
+    delivery_message: str,
+) -> str:
+    """Publish via the demo publisher and confirm the consumer processed it.
+
+    Returns the event id. ``delivery_message`` completes the consumer's ✓
+    line (Act 4: "delivery confirmed via consumer logs"; the fix-story's
+    re-registration leg: "new query delivers").
+    """
     result = invoke_publisher(cfg, event_type, subject, "normal")
     event_id = str(result["eventId"])
     published = result.get("published")
@@ -514,8 +549,15 @@ def step_publish_deliver(cfg: dict[str, str], event_type: str, subject: str) -> 
             f"consumer did not process event {event_id} within {LOG_POLL_TIMEOUT_S}s "
             f"(no 'demo event processed' log line)"
         )
-    ok(f"consumer processed event {event_id} (delivery confirmed via consumer logs)")
+    ok(f"consumer processed event {event_id} ({delivery_message})")
     return event_id
+
+
+def step_publish_deliver(cfg: dict[str, str], event_type: str, subject: str) -> str:
+    step("Publish a matching event (mode=normal) and show delivery")
+    return publish_and_confirm_delivery(
+        cfg, event_type, subject, delivery_message="delivery confirmed via consumer logs"
+    )
 
 
 def step_poison_dead_letter(
@@ -685,6 +727,155 @@ def step_unbound_source_403(cfg: dict[str, str]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Fix-story legs (fix-event-hub-followups, deploy task 8.2)
+#
+# docs/demo/fix-event-hub-followups.md — the two guarantees the delivered
+# event hub now has: registration is acknowledged only when delivery is
+# verified active (the m-0082 case), and unregistration REMOVES the hub-owned
+# rule (the m-0093 case). Run with --fix-story (~3 min, no dead-letter or
+# sweeper waits).
+# ---------------------------------------------------------------------------
+
+
+def step_fix_clear_existing(cfg: dict[str, str], token: str) -> None:
+    """Idempotency leg (doc › Setup): unregister the consumer's existing
+    registration before registering the story's own, so a previous run's
+    state never breaks a re-run."""
+    status, body, _ = api_call(
+        cfg, "GET", f"{API_BASE}/hub?state=active&limit=50", token=token
+    )
+    if status != 200 or not isinstance(body, list):
+        fail(
+            f"GET /hub?state=active failed (HTTP {status}): {tmf_error_detail(body)}"
+        )
+    for reg in body:
+        if not isinstance(reg, dict) or reg.get("consumerId") != CONSUMER_ID:
+            continue
+        reg_id = str(reg.get("id", "?"))
+        del_status, del_body, _ = api_call(
+            cfg, "DELETE", f"{API_BASE}/hub/{reg_id}", token=token
+        )
+        if del_status not in (204, 404):
+            fail(
+                f"DELETE /hub/{reg_id} failed (HTTP {del_status}): "
+                f"{tmf_error_detail(del_body)}"
+            )
+        ok(f"pre-existing registration {reg_id} unregistered (idempotent re-run)")
+
+
+def step_fix_register(cfg: dict[str, str], token: str, event_type: str) -> str:
+    """Register with an ``eventType`` filter; the 201 now means delivery is
+    verified active (rule ENABLED + canary observed on the probe queue before
+    the consumer target was attached). Returns the registration id."""
+    status, body, _ = api_call(
+        cfg,
+        "POST",
+        f"{API_BASE}/hub",
+        token=token,
+        body={"callback": f"sqs:{CONSUMER_ID}", "query": f"eventType={event_type}"},
+        idempotency_key=str(uuid.uuid4()),
+    )
+    if status != 201:
+        fail(
+            f"POST /hub (query eventType={event_type}) returned HTTP {status} — "
+            f"expected 201 (delivery verified active): {tmf_error_detail(body)}"
+        )
+    reg = body if isinstance(body, dict) else {}
+    return str(reg.get("id", "?"))
+
+
+def step_fix_unregister(cfg: dict[str, str], token: str, reg_id: str) -> None:
+    status, body, _ = api_call(
+        cfg, "DELETE", f"{API_BASE}/hub/{reg_id}", token=token
+    )
+    if status != 204:
+        fail(
+            f"DELETE /hub/{reg_id} returned HTTP {status} — expected 204: "
+            f"{tmf_error_detail(body)}"
+        )
+    ok(f"unregistered listener {reg_id}")
+
+
+def step_fix_rule_gone(cfg: dict[str, str]) -> None:
+    """The bus carries NO rule for the registration — removed, not disabled
+    (the m-0093 case). ``describe_rule`` must raise ResourceNotFoundException."""
+    try:
+        from botocore.exceptions import ClientError
+    except ImportError as exc:
+        raise ConfigError(
+            "boto3 is required for the rule-gone check; run with "
+            "'uv run --with boto3 python scripts/demo-event-hub.py --fix-story'"
+        ) from exc
+    events = _boto("events", cfg)
+    rule_name = f"{RULE_PREFIX}{CONSUMER_ID}"
+    try:
+        events.describe_rule(Name=rule_name, EventBusName=cfg["event_bus"])
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code == "ResourceNotFoundException":
+            ok("no delivery rule left on the bus (ResourceNotFoundException)")
+            return
+        fail(f"describe_rule({rule_name}) failed unexpectedly: {exc}")
+    fail(
+        f"rule {rule_name} still exists on the bus — unregistration must REMOVE "
+        f"the hub-owned rule, not disable it"
+    )
+
+
+def run_fix_story(cfg: dict[str, str], token: str) -> None:
+    """The fix-story legs, end to end (docs/demo/fix-event-hub-followups.md)."""
+    run_id = uuid.uuid4().hex[:8]
+
+    # Idempotency (doc › Setup): clear any previous run's registration first.
+    step_fix_clear_existing(cfg, token)
+
+    # Leg 1 — register with an eventType filter: the m-0082 case.
+    step(
+        "Register with an eventType filter — the m-0082 case "
+        f"(query eventType={FIX_EVENT_TYPE_ORDER})"
+    )
+    reg_id = step_fix_register(cfg, token, FIX_EVENT_TYPE_ORDER)
+    ok(f"registered listener {reg_id} (delivery verified active)")
+
+    # Leg 2 — publish a matching event immediately → delivered.
+    step("Publish immediately → delivered")
+    publish_and_confirm_delivery(
+        cfg,
+        FIX_EVENT_TYPE_ORDER,
+        f"demo-order-{run_id}-fix",
+        delivery_message="delivery confirmed via consumer logs",
+    )
+
+    # Leg 3 — unregister → the bus carries no leftover rule.
+    step(f"Unregister → the bus carries no leftover rule (DELETE /hub/{reg_id})")
+    step_fix_unregister(cfg, token, reg_id)
+    step_fix_rule_gone(cfg)
+
+    # Leg 4 — re-register with a different query → delivered.
+    step(
+        "Re-register with a different query → delivered "
+        f"(query eventType={FIX_EVENT_TYPE_SPEC})"
+    )
+    reg_id_2 = step_fix_register(cfg, token, FIX_EVENT_TYPE_SPEC)
+    ok(f"re-registered listener {reg_id_2} (different query)")
+    publish_and_confirm_delivery(
+        cfg,
+        FIX_EVENT_TYPE_SPEC,
+        f"demo-spec-{run_id}-fix",
+        delivery_message="new query delivers",
+    )
+
+    # Cleanup (doc › Cleanup): the legs leave the consumer unregistered with
+    # no rule on the bus — no cleanup needed between runs.
+    step("Cleanup — unregister the re-registered listener (pristine environment)")
+    step_fix_unregister(cfg, token, reg_id_2)
+    ok(
+        "the consumer is left unregistered with no rule on the bus "
+        "(the probe queue drains itself within its 300 s retention)"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -694,10 +885,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="demo-event-hub.py",
         description="Galaxy Act 4 demo: the event hub — register a listener, publish, "
         "deliver, poison → dead-letter, fix → redrive → dedupe skip, sweeper "
-        "recovery, and the unauthenticated 401 / unbound-source 403 proofs.",
+        "recovery, and the unauthenticated 401 / unbound-source 403 proofs. "
+        "With --fix-story: the fix-event-hub-followups story instead — register "
+        "with an eventType filter → publish immediately → delivered; unregister "
+        "→ no rule left on the bus; re-register with a different query → "
+        "delivered (~3 min, no dead-letter or sweeper waits).",
         epilog="Operator token: GALAXY_DEMO_ADMIN_TOKEN (the delivered admin user; "
         "adminFullAccess covers every hub operation). Config: CLI flags, else "
         "infra/cdk-outputs.dev.json (Galaxy-dev-EventHub + Galaxy-dev-Identity).",
+    )
+    parser.add_argument(
+        "--fix-story",
+        action="store_true",
+        help="play only the fix-event-hub-followups story (docs/demo/"
+        "fix-event-hub-followups.md): eventType-filtered registration → "
+        "immediate delivery → unregister (rule GONE) → re-register with a "
+        "different query → delivery. ~3 min; the default run plays Act 4.",
     )
     parser.add_argument(
         "--api-url", help="event-hub HTTP API URL (else EventHubApiUrl output)"
@@ -733,7 +936,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    print("Galaxy Act 4 demo — the event hub (add-event-hub)")
+    if args.fix_story:
+        print("Galaxy fix-story demo — the event hub (fix-event-hub-followups)")
+    else:
+        print("Galaxy Act 4 demo — the event hub (add-event-hub)")
 
     token = args.admin_token or os.environ.get("GALAXY_DEMO_ADMIN_TOKEN", "")
     if not token:
@@ -753,6 +959,25 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  API:       {cfg['api_url']}")
     print(f"  publisher: {cfg['publisher_function']}")
     print(f"  consumer:  {cfg['consumer_function']}")
+
+    if args.fix_story:
+        try:
+            run_fix_story(cfg, token)
+        except DemoError as exc:
+            print(f"\n✗ fix-story failed: {exc}", file=sys.stderr)
+            return 1
+        except ConfigError as exc:
+            print(f"\nconfig error: {exc}", file=sys.stderr)
+            return 2
+        except (KeyboardInterrupt, EOFError):
+            print("\ninterrupted.", file=sys.stderr)
+            return 2
+        print(
+            "\n══ fix-story complete: register (eventType filter, delivery verified "
+            "active) → publish immediately → delivered → unregister (rule GONE) → "
+            "re-register (different query) → delivered → clean ✓"
+        )
+        return 0
 
     run_id = uuid.uuid4().hex[:8]
     event_type = "ProductOrderStateChangeEvent"
