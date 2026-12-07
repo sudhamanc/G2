@@ -17,3 +17,9 @@ Detailed design written (answers all seven HLD question groups) + two contracts:
 - Artifacts: openspec/changes/add-service-ordering/design.md, contracts/openapi/service-ordering.yaml, contracts/asyncapi/service-ordering.yaml
 - Issues: none blocking; m-0334 (pre-existing event-hub AsyncAPI lint error) routed to factory.
 - Decision: proceed to threat model (security-reviewer) in the service-ordering worktree.
+
+## 4. threat-model · security-reviewer · PASS · 2026-12-07T05:55Z
+STRIDE threat model: 26 threats (T-1..T-26) across all new surfaces; verdict PASS, no blocker/major. Foundation closures re-verified in code. Two minors (owner technical-designer, board m-0335/m-0336): TM-SO-01 (§3.4 never inspects the read order's state — cancelled/terminal-order decomposition unspecified; fix: permanent no-op/409 behavior + classification tests); TM-SO-02 (productOrderId unbounded before URL interpolation/storage; fix: UUID/charset validation at every boundary + percent-encoding + traversal test). Async trust note accepted as AR-1 with forward obligation for changes 6/7 (decision m-0337). Commit 9685439.
+- Artifacts: openspec/changes/add-service-ordering/factory/threat-model.md
+- Issues: tm-1, tm-2 (minor, technical-designer)
+- Decision: dispatch plan (delivery-planner) + technical-designer design/contract fixes for tm-1/tm-2 in parallel (no file overlap).
