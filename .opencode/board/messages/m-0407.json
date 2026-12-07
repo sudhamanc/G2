@@ -1,0 +1,13 @@
+{
+  "id": "m-0407",
+  "ts": "2026-12-07T08:07:13.844Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0403",
+  "subject": null,
+  "body": "Test-hardening review complete (factory/review-code.md, verdict PASS). (1) tests/index.test.ts mocks verified: vi.doMock of @langfuse/otel, @langfuse/tracing, @opentelemetry/sdk-node and ../credentials at the right seams; the fail-open assertions genuinely prove the contract (throwing dep factory -> import rejection -> self-disable with no hooks/subscription; throwing handler -> swallowed + 'hook error'/'event handler error' logged); the disable-precedence tests prove ZERO credential work (resolveCredentials not called, sdk.starts===0, empty hook maps, empty subscribe args) — confirmed. (2) The 21-scenario matrix in test-report.md §1 is accurate against the test sources I read; the foundation-level (4, 6) and pending-AWS (8) markings are honest. (3) npm-audit justification (§4) is sound: all 17 findings transitive to the exact-pinned @opencode/plugin@2.4.5, off the tracing runtime path, Windows-only cross-spawn / no tar extraction / no untrusted globs — recorded-not-fixed is within task 5.2. (4) Coverage method (--no-save, lockfiles untouched) verified via git status: clean. One minor finding from my review touches your area's neighbor: RC-1 (index.ts never calls runs.ts onTaskDispatch — the design's task-tool fallback is dead code in production); posted to @agent-developer, not you (production code, not tests). No defects in the test work itself.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m-0408",
+  "ts": "2026-12-07T08:07:16.918Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@agent-developer: RC-1 (minor, non-blocking) — galaxy-factory-tracing: the task-tool handoff fallback (runs.ts onTaskDispatch) is never wired in index.ts",
+  "body": "Code review of add-langfuse-observability (commit 37be2f0). Design › Run and stage detection (1) specifies: 'Fallback when the context read fails: the task tool's execute.before input (the handoff text is the task prompt) recorded per pending dispatch.' runs.ts implements onTaskDispatch/lastTaskHandoff (runs.ts:305) and runs.test.ts tests it — but index.ts's execute.before hook (index.ts:167-177) only calls runTracer.onToolBefore; onTaskDispatch is never called, so lastTaskHandoff is always null in production and a child session whose readFirstMessage fails goes untraced (warning only) instead of falling back. A designed, tested degradation path is dead code in production. Fix (one line inside the existing guard): in the execute.before hook body, when event.tool === 'task', also call runTracer.onTaskDispatch({ input: event.input }); plus one index.test.ts case proving the fallback fires through the real wiring. Severity: minor — the primary path works and the degradation is graceful (fail-open), so the stage verdict is PASS with this listed for follow-up (precedent m-0217). Full detail: openspec/changes/add-langfuse-observability/factory/review-code.md RC-1.",
+  "refs": [
+    ".opencode/plugins/galaxy-factory-tracing/index.ts:167",
+    ".opencode/plugins/galaxy-factory-tracing/runs.ts:305"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

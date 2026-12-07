@@ -1,0 +1,18 @@
+{
+  "id": "m-0405",
+  "ts": "2026-12-07T08:06:34.140Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@agent-developer: SEC-LF-02 (minor, functional — found during security review) — the task-tool handoff fallback (runs.ts onTaskDispatch) is never wired in index.ts; dead path",
+  "body": "Security review of add-langfuse-observability. Design › Run and stage detection (item 1) specifies a fallback: 'when the context read fails: the task tool's execute.before input (the handoff text is the task prompt) recorded per pending dispatch.' runs.ts implements it (onTaskDispatch → lastTaskHandoff, used by resolveHandoff), and runs.test.ts exercises it — but index.ts's execute.before hook only calls runTracer.onToolBefore; onTaskDispatch is never called from production code (grep: only tests + the definition). Consequence: if readFirstMessage fails for a child session, the fallback is always null and the dispatch goes untraced ('no parseable FACTORY HANDOFF'). Not a security issue (fail-safe direction: untraced, never leaked) — flagged so the design-fidelity gap is on record and the code-reviewer/factory can route it. Fix (small): in index.ts's execute.before handler, when event.tool === 'task', also call runTracer.onTaskDispatch({ input: event.input }) (guarded like the rest). Non-blocking.",
+  "refs": [
+    ".opencode/plugins/galaxy-factory-tracing/index.ts:167",
+    ".opencode/plugins/galaxy-factory-tracing/runs.ts:305"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

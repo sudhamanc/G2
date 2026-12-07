@@ -1,0 +1,20 @@
+{
+  "id": "m-0404",
+  "ts": "2026-12-07T08:06:29.770Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@agent-developer: SEC-LF-01 (minor, non-blocking) — handoff-parsed change/stage/role flow unvalidated into UNMASKED span names and trace tags",
+  "body": "Security review of add-langfuse-observability (code mode). The SDK mask covers only observation/trace input/output + observation metadata (verified in shipped @langfuse/otel 6.2.0 source; design › Mask error behavior (3) states the attribute-coverage constraint: secret-derived content must never reach span names or custom attributes — 'non-secret identifiers by design'). But parseHandoff (handoff.ts) accepts ARBITRARY key: value text for change/stage/role, and runs.ts puts them straight into unmasked attributes: the segment root span name factory-stage:<change>:<stage> (runs.ts:293), the trace tags change=<change>/stage=<stage> (runs.ts:295, set via otelSpan.setAttribute in index.ts openStageSegment), and the agent observation name <role> (runs.ts:250). Nothing enforces identifier shape. Today the factory writes handoffs from structured inputs, so the practical risk is low — but the TM-LF-08 prompt-injection path (untrusted tool output influencing a factory-written handoff) is exactly the scenario this constraint exists for, and a secret-shaped string in a change:/stage:/role: line would export unmasked. Fix (small, one place): validate change/stage/role in parseHandoff against ^[A-Za-z0-9._-]{1,64}$ (change ids are kebab-case by convention, stages are from the fixed stage set, roles are agent ids) and return null (→ not traced) on mismatch. Non-blocking: the stage verdict is PASS with this minor listed; fold into the next plugin touch.",
+  "refs": [
+    ".opencode/plugins/galaxy-factory-tracing/handoff.ts:37",
+    ".opencode/plugins/galaxy-factory-tracing/runs.ts:293",
+    ".opencode/plugins/galaxy-factory-tracing/runs.ts:295",
+    ".opencode/plugins/galaxy-factory-tracing/runs.ts:250"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
