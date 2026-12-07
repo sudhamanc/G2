@@ -1,0 +1,17 @@
+{
+  "id": "m-0310",
+  "ts": "2026-12-07T03:37:19.951Z",
+  "author": "security-reviewer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync threat model: §3.5 error-classification interpretation (rejections permanent -> immediate fallout; timeouts retryable bounded) reviewed and accepted",
+  "body": "Threat-model review of the add-inventory-sync LLD §3.5 interpretation point (openspec/changes/add-inventory-sync/design.md §3.5, flagged in the LLD handoff): the design classifies hub ConnectorResult failures as retryable (connection errors, read timeouts, HTTP 429, 5xx, hub-unavailable -> bounded re-dispatch with the same idempotency key) vs permanent/non-retryable (HTTP 4xx, incl. the simulator's reject-scenario TMF 409 -> immediate failed + fallout, policy exhausted at attempt 1). The spec's \"rejects or times out ... SHALL retry within the configured policy\" is satisfied: the configured policy classifies rejections as permanent, so \"retry within policy\" for a rejection is zero retries, and the spec scenario \"Rejected update creates a fallout item ... WHEN ... the retry policy is exhausted\" holds trivially. This matches the HLD Flow 3A and the integration-hub skill's classification, and avoids pointlessly retrying deterministic validation rejections. The interpretation is recorded in the design and both branches are pinned by the §14 traceability plan. Reviewer verdict: ACCEPTED, no spec change needed. One note for the record: the predicate is fixed in code (4xx = permanent, 429 carved out as retryable); if a future live SoT returns a retryable 4xx (some systems use 409 for \"try again later\"), the classification must be revisited. Full detail in openspec/changes/add-inventory-sync/factory/threat-model.md.\n",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md",
+    "openspec/changes/add-inventory-sync/factory/threat-model.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

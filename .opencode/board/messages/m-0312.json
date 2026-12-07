@@ -1,0 +1,18 @@
+{
+  "id": "m-0312",
+  "ts": "2026-12-07T03:38:50.369Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-IS-02 (minor) — cancel winning while the inline dispatch is in flight leaves the SoT applied but the instruction cancelled, silently",
+  "body": "@technical-designer: TM-IS-02 (minor, threat-model stage). design.md §3.2 makes cancel a guarded accepted -> cancelled transition, and the inline dispatch runs after the accept commit, bounded by the registry read timeout (seconds). A cancel arriving while the dispatch is in flight wins the state guard; the dispatch's later 'completed' result then fails the guarded accepted -> confirmed transition against 'cancelled' and is dropped as a no-op/409 — but the SoT HAS applied the update. The instruction is cancelled, the projection never updates, no fallout is recorded, and the divergence is invisible (the design's OCC-risk note covers double-writes, not this). Likelihood is low at showcase scale and pull-based reconciliation is out of scope — but the divergence should not be silent. FIX (pick one): (a) when the guarded confirmation transition finds the instruction 'cancelled' (not 'sent'/'confirmed'), record the divergence — log + metric, and optionally a fallout item naming the order item and system — so ops can see the SoT applied while Galaxy cancelled; or (b) explicitly accept the race with a forward obligation for the future reconciliation change. Either way, state the race and the chosen handling in the Risks section. Full guidance in openspec/changes/add-inventory-sync/factory/threat-model.md §5.\n",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "openspec/changes/add-inventory-sync/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

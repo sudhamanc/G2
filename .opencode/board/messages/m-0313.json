@@ -1,0 +1,19 @@
+{
+  "id": "m-0313",
+  "ts": "2026-12-07T03:39:18.735Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-IS-03 (minor) — simulator callbackUrl is admin-configurable with no URL guard; apply the CPQ url_guard pattern",
+  "body": "@technical-designer: TM-IS-03 (minor, threat-model stage). PUT /_sim/inventory/config accepts callbackUrl (string|null, closed schema) and the simulator POSTs signed confirmations to it (design.md §9). This is the same SSRF-shaped surface the CPQ simulator's targetUrl had, which the CPQ design guarded with url_guard.py (https-only; reject IP literals and every resolved address in 127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, ::1, fe80::/10; re-checked at config-write AND every send; TM-CPQ-01 residuals: redirects, DNS TOCTOU, fail-closed on resolution failure). The inventory simulator's design (§9) is silent on validation. Admin-only surface and the simulator Lambda has no IMDS, so impact is bounded (a repointed callback leaks the confirmation payload — order-item refs — and a valid signature to an arbitrary HTTPS host), but the established pattern should apply. FIX: state in §9 that callbackUrl is validated with the CPQ url_guard pattern at config-write and at callback-send time (https-only, private/link-local/metadata ranges rejected, redirects not followed or re-validated, resolution failure fails closed). Full guidance in openspec/changes/add-inventory-sync/factory/threat-model.md §5.\n",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "contracts/openapi/simulators/inventory.yaml",
+    "openspec/changes/add-inventory-sync/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
