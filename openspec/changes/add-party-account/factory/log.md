@@ -88,3 +88,7 @@ Code review PASS (fe2b865), no blocker/major. All suites re-ran green on HEAD (u
 Docs complete: 10.1 component READMEs (party-account 13-op API surface + party simulator), 10.2 demo script docs/demo/add-party-account.md (~5 min curl walkthrough), 10.3 deploy/teardown runbook §3j + §5, plus docs/architecture/party-account.md + CHANGELOG. Tasks 10.1-10.3 ticked.
 - Issues: docs-1 minor (factory) — proposal demo story claims a customer rename fires PartyRoleAttributeValueChangeEvent, but delivered/tested behavior is customer/account changes publish NO events (the event requires a party-role attribute change). Tech-writer documented delivered behavior + raised challenge m-0354.
 - Decision: ruling — delivered behavior is correct (the event is party-role-specific); proposal demo-story wording to be corrected. party-account build/test/review/docs all PASS; deploy blocked on AWS login.
+
+## 10a. lld fix · technical-designer · PASS · 2026-12-07T09:10Z
+design.md smoke-step lists corrected (c509db1): customer rename -> no event; PartyRoleAttributeValueChangeEvent only on party-role attribute change. Matches e40c3a9. openspec --strict passes. m-0358 answered (m-0359). m-0325 (CfnPolicies) + m-0347 (stale §2 OCC) answered with fold-in plan.
+- Decision: batch the minor review follow-ups now: backend-developer fixes CR-2/CR-3/CR-4..7 + SEC-PA-01; technical-designer fixes design §2 OCC row (CR-1) + m-0325 CfnPolicies.
