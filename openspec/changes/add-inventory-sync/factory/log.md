@@ -88,3 +88,7 @@ Security re-review PASS (3ae098a): SEC-IS-01 genuinely fixed — deps.get_hub_se
 ## 17. review-code cycle 2 · code-reviewer · PASS · 2026-12-07T17:35Z
 Code re-review PASS (d84689b): all six cycle-1 findings genuinely fixed — REV-IS-1 (hub seam wires M2M bearer, header-assertion tests on /invoke + /poll), REV-IS-2 (events from committed row), REV-IS-3 (inline-completed persists SoT external_ref, event id = SoT item id), REV-IS-4 (configurable seam timeout 10s < 30s budget), REV-IS-5 (sweeper docstring), REV-IS-6 (simulator validated correlation). Suites re-run green (225+86 unit, 90 contract, 19 conformance, 77 security, ruff clean). No new findings. REVIEW GATE MET (code PASS + security PASS).
 - Decision: proceed to docs (stage 10, tech-writer + demo script).
+
+## 18. docs · tech-writer · PASS · 2026-12-07T17:45Z
+Docs complete: 10.1 component READMEs (inventory-sync 13-op API, lifecycle, dual-entry idempotency, hub seam + stub retirement, split callback-secret topology, reconciliation sweeper, events, env vars, forward obligations; inventory simulator README); 10.2 demo script (proposal demo story ~5 min, dispatch legs gated on m-0345 hub-seam dependency); 10.3 runbook §3j deploy/smoke/ops + §5 teardown (explicit M2M client/secret removal, change-7 handover). CHANGELOG added, tasks 10.1-10.3 ticked, review-request m-0379.
+- Decision: inventory-sync build/test/review/docs all PASS. Queued for deploy (stage 11) — AWS-blocked AND sequenced behind integration-hub deploy (seam flip task 10.3 / D16).
