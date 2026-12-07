@@ -14,3 +14,9 @@ Detailed design written, answering all 8 HLD questions: D1 registration activati
 - Artifacts: openspec/changes/fix-event-hub-followups/design.md, contracts/openapi/event-hub.yaml
 - Issues: none
 - Decision: proceed to threat model (security-reviewer) in the event-hub-followups worktree.
+
+## 4. threat-model · security-reviewer · PASS · 2026-12-07T02:49Z
+STRIDE threat model over the five changed surfaces (probe queue + canary, target swap, DeleteRule IAM grant, sweeper reconciliation, 503 path); 16-row table; design claims verified against delivered code. No blocker/major. Five minors: TM-F1 (canary can reach consumers with identical query filters — wording fix + demo-consumer skip task, board m-0313), TM-F2 (stale active row on hard Lambda kill — record residual, m-0314), TM-F3/4/5 acceptances. Commits 2c9acd4, 4958076.
+- Artifacts: openspec/changes/fix-event-hub-followups/factory/threat-model.md
+- Issues: threat-model-1, threat-model-2 (minor, technical-designer, non-blocking) — to be folded into tasks.md by the planner.
+- Decision: proceed to plan (delivery-planner); planner must add the TM-F1 build task (demo consumer skips detail.canary==true) and record the TM-F2 residual.
