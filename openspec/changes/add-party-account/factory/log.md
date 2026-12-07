@@ -65,3 +65,9 @@ Group 9 suites written and run: contract (Schemathesis, 55/59), security (faithf
 ## 11a. spec reword · product-analyst · PASS · 2026-12-07T08:00Z (m-0336 arbitration)
 Cross-path idempotency scenarios reworded to queue-path dedupe + principal-scoped isolation as intended security behavior (a850f32); validate --strict passes; board m-0337 posted. The pinned strict xfail test_f_cross_path_sync_then_queue_same_key_one_interaction is retired on the test re-run.
 - Decision: waiting on backend-developer test-1..4 fixes, then re-run test-engineer.
+
+## 11b. build fix · backend-developer · CHANGES_REQUESTED (scope) · 2026-12-07T08:25Z
+All four test-cycle-1 defects fixed (e837e54): test-1 null-emission (domain.without_none across all resource mappers), test-2 empty-filter (parse_filter rejects present-but-empty -> 400), test-3 admin/M2M filter (guard moved inside row-filter branch, ICA-09), test-4 upsert-race (transaction-boundary rollback + bounded batch retry; party-role outbox rows restructured so aborted attempts never double-publish). Contract gate green 59/59 (ST108+ST201 closed); unit 166; ruff/format/mypy --strict clean. Remaining: remove the strict xfail marker on test_c_admin_collection_filter_by_external_id_allowed (tests/security/** outside backend write scope) + retire the cross-path xfail per the m-0336/m-0337 spec reword — routed to test-engineer (build-5, m-0339).
+- Artifacts: services/party-account/src/party_account/{domain,events,interactions,reads,repository,sync,sync_runs}.py, services/party-account/tests/*
+- Issues: build-5 minor (test-engineer, xfail marker cleanup + re-run)
+- Decision: dispatch test-engineer to clean the xfail markers and re-run contract+security for the updated report.
