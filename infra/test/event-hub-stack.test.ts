@@ -469,6 +469,9 @@ describe('EventHubStack — activation probe queue + IAM deltas (fix-event-hub-f
     // T-13 build-verify: the rule-lifecycle deltas landed exactly.
     expect(all).toContain('events:DeleteRule');
     expect(all).toContain('events:RemoveTargets');
+    // m-0346: the delete path removes a rule's targets before DeleteRule
+    // (ListTargetsByRule → RemoveTargets → DeleteRule).
+    expect(all).toContain('events:ListTargetsByRule');
     // DisableRule is REMOVED — no code path calls it after D2 (least privilege).
     expect(all).not.toContain('events:DisableRule');
     // The unchanged rule-lifecycle grants stay.
@@ -485,7 +488,7 @@ describe('EventHubStack — activation probe queue + IAM deltas (fix-event-hub-f
     expect(all).toContain('galaxy-events/galaxy-eventhub-*');
   });
 
-  test('the sweeper grants exactly ListRules + ListTagsForResource + DeleteRule for reconciliation', () => {
+  test('the sweeper grants ListRules + ListTagsForResource + ListTargetsByRule + RemoveTargets + DeleteRule for reconciliation', () => {
     const stmts = statementsForFunction('event_hub.sweeper.handler');
     const reconciliation = stmts.filter((s) => {
       const actions = actionsOf(s);
@@ -495,8 +498,13 @@ describe('EventHubStack — activation probe queue + IAM deltas (fix-event-hub-f
         actions.includes('events:DeleteRule')
       );
     });
-    // Exactly one new statement carries the three reconciliation actions.
+    // Exactly one new statement carries the reconciliation actions.
     expect(reconciliation).toHaveLength(1);
+    // m-0346: the orphan deletion removes a rule's targets before DeleteRule
+    // (ListTargetsByRule → RemoveTargets → DeleteRule).
+    const reconActions = actionsOf(reconciliation[0]);
+    expect(reconActions).toContain('events:ListTargetsByRule');
+    expect(reconActions).toContain('events:RemoveTargets');
     const doc = JSON.stringify(reconciliation[0]);
     // No DisableRule anywhere in the sweeper policy (D2 deletes, never disables).
     expect(JSON.stringify(stmts)).not.toContain('events:DisableRule');

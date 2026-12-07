@@ -386,6 +386,12 @@ export class EventHubStack extends cdk.Stack {
             // the probe→consumer swap detaches the probe target with
             // RemoveTargets (fix-event-hub-followups D1).
             'events:PutTargets',
+            // m-0346: the delete path removes a rule's targets BEFORE
+            // DeleteRule (EventBridge rejects DeleteRule while any target
+            // remains): ListTargetsByRule → RemoveTargets → DeleteRule. The
+            // unregister and compensation paths call it; the resource forms
+            // below already cover it (rule/<name> and rule/<bus>/<name>).
+            'events:ListTargetsByRule',
             'events:RemoveTargets',
             'events:DescribeRule',
             // D2: unregister and the compensation path delete the rule
@@ -488,14 +494,21 @@ export class EventHubStack extends cdk.Stack {
         // fix-event-hub-followups D3 (reconciliation): the sweeper lists the
         // hub's rules (ListRules — bus ARN), checks each rule's ownership tag
         // (ListTagsForResource — the `rule/<bus>/<name>` tag-check ARN form)
-        // and deletes orphaned hub-owned rules (DeleteRule — both ARN forms,
-        // hub namespace). Exactly these three actions; no DisableRule (D2
-        // deletes, never disables; threat-model T-13). The DSQL grant above is
-        // unchanged — the reconciliation reads `event_subscription` through it.
+        // and deletes orphaned hub-owned rules. The orphan deletion removes a
+        // rule's targets before DeleteRule (m-0346: EventBridge rejects
+        // DeleteRule while any target remains) — ListTargetsByRule →
+        // RemoveTargets → DeleteRule, both rule ARN forms, hub namespace. No
+        // DisableRule (D2 deletes, never disables; threat-model T-13). The
+        // DSQL grant above is unchanged — the reconciliation reads
+        // `event_subscription` through it.
         new iam.PolicyStatement({
           actions: [
             'events:ListRules',
             'events:ListTagsForResource',
+            // m-0346: the orphan deletion removes a rule's targets before
+            // DeleteRule (ListTargetsByRule → RemoveTargets → DeleteRule).
+            'events:ListTargetsByRule',
+            'events:RemoveTargets',
             'events:DeleteRule',
           ],
           resources: [
