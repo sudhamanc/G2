@@ -79,3 +79,7 @@ Test-cycle-1 re-run green on backend fixes (e837e54) + spec reword (a850f32): te
 ## 9a. review-security · security-reviewer · PASS · 2026-12-07T08:45Z
 Security review PASS (9720804), minor-only. All threat-model mitigations verified: TM-PA-01 per-item readPartyData gate + named-Client permit (real-Cedar cedarpy 25/25, no blanket Client grant), TM-PA-02 PM row-filter + no-leak notFound, role gates, principal-scoped idempotency + queue-path dedupe, mass assignment closed, parameterized SQL, secret hygiene, no SSRF, admin-gated simulator control API, cdk-nag clean. One minor SEC-PA-01 (simulator offset/limit bare int() -> 500/negative slice, non-blocking, board m-0344). TM-PA-04 verified fixed (b03310f).
 - Decision: awaiting code-reviewer; both PASS -> docs.
+
+## 9b. review-code · code-reviewer · PASS · 2026-12-07T08:55Z
+Code review PASS (fe2b865), no blocker/major. All suites re-ran green on HEAD (unit 166+38, contract 59/59, security 24+1, ruff/mypy/openspec clean); TMF630/idempotency/DSQL/code standards hold; migration SQL byte-identical. Seven minor/nit follow-ups posted (CR-1 design §2 OCC row stale [technical-designer]; CR-2 non-deterministic cross-source external-id lookup, CR-3 stale running sync-run, CR-4..7 hygiene nits [backend-developer]). SEC-PA-01 already covered by security review (m-0344).
+- Decision: both reviews PASS. Proceed to docs (tech-writer). Minor follow-ups CR-1..CR-7 + SEC-PA-01 to be batched post-docs.
