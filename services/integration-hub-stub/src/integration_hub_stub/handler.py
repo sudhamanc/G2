@@ -1,0 +1,278 @@
+"""The test-scoped stub target (add-integration-hub D15, ADR-0008 pattern 3).
+
+A minimal, contract-conformant **vendor fulfillment system** that stands in
+for the change-8 simulators so the real-AWS integration suite and the demo
+run before the simulators exist. It is test-scoped infrastructure: **retired
+or absorbed when the Cosmos/OSO simulators land — it must never become a
+de-facto simulator.**
+
+Behaviour (the registry entry points at it):
+
+- ``POST /services/activations`` — accept → ``202 {activationId}``, then
+  call back to the hub's receiver with a valid HMAC (the registry callback
+  secret);
+- ``GET /services/activations/{id}`` — status ``pending`` → ``completed``;
+- ``GET /health`` — ``200``.
+
+Scenario controls ride on request headers (the same vocabulary the skill
+fixes for real simulators, so tests port to change 8 unchanged):
+``X-Stub-Scenario: happy|reject|never-callback|slow|flaky``,
+``X-Stub-Callback-Delay-Ms``, ``X-Stub-Latency-Ms`` — plus a deterministic
+seed env (``STUB_SEED``) for the flaky scenario. The stub dedupes on the
+forwarded ``Idempotency-Key`` (the spec scenario's stub target).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+__all__ = ["StubState", "handler", "make_handler"]
+
+#: The scenario vocabulary (the skill's control names — change-8 portable).
+SCENARIOS = frozenset({"happy", "reject", "never-callback", "slow", "flaky"})
+
+
+class CallbackPoster(Protocol):
+    """Posts the signed completion to the hub receiver (injectable)."""
+
+    def __call__(self, url: str, body: bytes, headers: dict[str, str]) -> int: ...
+
+
+def _default_poster(url: str, body: bytes, headers: dict[str, str]) -> int:
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return int(response.status)
+    except urllib.error.HTTPError as exc:
+        return exc.code
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0
+
+
+@dataclass
+class StubState:
+    """The per-warm-environment stub state (activations + idempotency dedupe
+    + the flaky scenario's attempt counter)."""
+
+    activations: dict[str, dict[str, Any]] = field(default_factory=dict)
+    idempotency: dict[str, dict[str, Any]] = field(default_factory=dict)
+    flaky_attempts: dict[str, int] = field(default_factory=dict)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def _sign(secret: str, timestamp: str, body: bytes) -> str:
+    canonical = f"{timestamp}.{body.decode('utf-8')}".encode()
+    return hmac.new(secret.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
+
+
+def _callback_secret() -> str:
+    """The registry callback secret: fetched from Secrets Manager when an ARN
+    is configured (the deployed stub), else the env value (tests)."""
+    arn = os.environ.get("STUB_CALLBACK_SECRET_ARN")
+    if arn:
+        import boto3
+
+        response = boto3.client("secretsmanager").get_secret_value(SecretId=arn)
+        return str(response.get("SecretString", ""))
+    return os.environ.get("STUB_CALLBACK_SECRET", "")
+
+
+def _headers(event: dict[str, Any]) -> dict[str, str]:
+    raw = event.get("headers") or {}
+    return {str(k).lower(): str(v) for k, v in raw.items()}
+
+
+def _scenario(headers: dict[str, str]) -> str:
+    return headers.get("x-stub-scenario", "happy")
+
+
+def _latency_ms(headers: dict[str, str]) -> int:
+    try:
+        return max(0, int(headers.get("x-stub-latency-ms", "0")))
+    except ValueError:
+        return 0
+
+
+def _tmf_error(status: int, reason: str, message: str) -> dict[str, Any]:
+    return {
+        "statusCode": status,
+        "body": json.dumps(
+            {
+                "code": str(status),
+                "reason": reason,
+                "message": message,
+                "status": str(status),
+            }
+        ),
+        "headers": {"content-type": "application/json"},
+    }
+
+
+def _json(status: int, body: Any) -> dict[str, Any]:
+    return {
+        "statusCode": status,
+        "body": json.dumps(body),
+        "headers": {"content-type": "application/json"},
+    }
+
+
+def make_handler(
+    *,
+    state: StubState | None = None,
+    poster: CallbackPoster | None = None,
+    sleep: Any = time.sleep,
+    sync_callback: bool = False,
+) -> Any:
+    """Build the stub handler with injectable state/poster/sleep (tests).
+
+    ``sync_callback=True`` delivers the completion inline (deterministic for
+    tests); the default delivers it in a daemon thread so the 202 returns
+    immediately (the real-vendor behaviour).
+    """
+    shared = state if state is not None else StubState()
+    post: CallbackPoster = poster if poster is not None else _default_poster
+
+    def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+        request_context = event.get("requestContext") or {}
+        http = request_context.get("http") or {}
+        method = str(http.get("method", "")).upper()
+        path = str(http.get("path", ""))
+        headers = _headers(event)
+        scenario = _scenario(headers)
+        if scenario not in SCENARIOS:
+            return _tmf_error(400, "InvalidInput", f"unknown scenario '{scenario}'")
+
+        segments = [segment for segment in path.split("/") if segment]
+
+        # GET /health
+        if segments[-1:] == ["health"] and method == "GET":
+            return _json(200, {"status": "UP"})
+
+        # GET /services/activations/{id}
+        if (
+            len(segments) == 3
+            and segments[0] == "services"
+            and segments[1] == "activations"
+            and method == "GET"
+        ):
+            activation_id = segments[2]
+            with shared.lock:
+                activation = shared.activations.get(activation_id)
+            if activation is None:
+                return _tmf_error(404, "NotFound", f"no activation '{activation_id}'")
+            return _json(
+                200,
+                {
+                    "activationId": activation_id,
+                    "state": activation["state"],
+                },
+            )
+
+        # POST /services/activations
+        if (
+            len(segments) == 2
+            and segments[0] == "services"
+            and segments[1] == "activations"
+            and method == "POST"
+        ):
+            return _accept(event, headers, scenario, shared, post, sleep, sync_callback)
+
+        return _tmf_error(404, "NotFound", "no such route")
+
+    return handler
+
+
+def _accept(
+    event: dict[str, Any],
+    headers: dict[str, str],
+    scenario: str,
+    state: StubState,
+    post: CallbackPoster,
+    sleep: Any,
+    sync_callback: bool,
+) -> dict[str, Any]:
+    latency_ms = _latency_ms(headers)
+    if scenario == "slow" and latency_ms > 0:
+        sleep(latency_ms / 1000.0)
+
+    # The reject scenario: a TMF 409, no activation.
+    if scenario == "reject":
+        return _tmf_error(
+            409, "StateConflict", "the stub target rejected the activation"
+        )
+
+    # Idempotency dedupe on the forwarded key (the spec scenario's stub
+    # target): a resubmission returns the original result, no second work.
+    idempotency_key = headers.get("idempotency-key", "")
+    if idempotency_key:
+        with state.lock:
+            original = state.idempotency.get(idempotency_key)
+        if original is not None:
+            return _json(202, original)
+
+    # The flaky scenario: the first attempt fails (503), a retry succeeds —
+    # deterministic per idempotency key (the caller's retry owns it).
+    if scenario == "flaky" and idempotency_key:
+        with state.lock:
+            attempts = state.flaky_attempts.get(idempotency_key, 0)
+            state.flaky_attempts[idempotency_key] = attempts + 1
+        if attempts == 0:
+            return _tmf_error(503, "ServiceUnavailable", "the stub target is flaky")
+
+    activation_id = f"act-{uuid.uuid4().hex[:12]}"
+    body: dict[str, Any] = {"activationId": activation_id, "state": "pending"}
+    with state.lock:
+        state.activations[activation_id] = {"state": "pending"}
+        if idempotency_key:
+            state.idempotency[idempotency_key] = {"activationId": activation_id}
+
+    # The signed callback (unless never-callback): the completion resolves the
+    # hub's wait; the status flips to completed once it is delivered.
+    if scenario != "never-callback":
+        delay_ms = 0
+        try:
+            delay_ms = max(0, int(headers.get("x-stub-callback-delay-ms", "0")))
+        except ValueError:
+            delay_ms = 0
+        payload = {"activationId": activation_id, "state": "completed"}
+
+        def _deliver() -> None:
+            if delay_ms > 0:
+                sleep(delay_ms / 1000.0)
+            secret = _callback_secret()
+            raw = json.dumps(payload).encode("utf-8")
+            timestamp = str(int(time.time()))
+            signed_headers = {
+                "Content-Type": "application/json",
+                "X-Galaxy-Timestamp": timestamp,
+                "X-Galaxy-Signature": _sign(secret, timestamp, raw),
+            }
+            url = os.environ.get("STUB_HUB_CALLBACK_URL", "")
+            if url:
+                post(url, raw, signed_headers)
+            with state.lock:
+                activation = state.activations.get(activation_id)
+                if activation is not None:
+                    activation["state"] = "completed"
+
+        if sync_callback:
+            _deliver()
+        else:
+            thread = threading.Thread(target=_deliver, daemon=True)
+            thread.start()
+
+    return _json(202, body)
+
+
+handler = make_handler()

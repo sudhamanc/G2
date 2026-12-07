@@ -14,6 +14,7 @@ build-backend = "hatchling.build"
 
 [tool.uv.sources]
 galaxy-common = { workspace = true }
+galaxy-integration-hub-stub = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/integration_hub"]
@@ -31,4 +32,4 @@ ignore_missing_imports = true
 known-first-party = ["integration_hub"]
 
 [dependency-groups]
-dev = ["moto>=5,<6"]
+dev = ["moto>=5,<6", "galaxy-integration-hub-stub"]
