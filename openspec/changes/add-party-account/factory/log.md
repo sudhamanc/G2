@@ -32,3 +32,9 @@ All three fixes verified (commit 04a5073): TM-PA-01 per-item readPartyData gate 
 - Artifacts: openspec/changes/add-party-account/factory/threat-model.md
 - Issues: tm-4 (minor, technical-designer, documentation-only)
 - Decision: proceed to plan (delivery-planner); planner records TM-PA-04 as a follow-up note.
+
+## 7. plan · delivery-planner · PASS · 2026-12-07T05:30Z
+tasks.md: 30 owner-tagged verifiable tasks in 11 dependency-ordered groups (backend-developer 17, devops-engineer 5, test-engineer 5, tech-writer 3). All 39 spec scenarios + every threat-model mitigation mapped; TM-PA-04 recorded as a workflow follow-up. Board decisions m-0321/m-0322. Commit d25af3b.
+- Artifacts: openspec/changes/add-party-account/tasks.md
+- Issues: none
+- Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–7 (17 tasks) and devops-engineer group 8 (3 tasks) in parallel; groups 9–11 belong to later stages.
