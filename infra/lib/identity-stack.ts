@@ -177,6 +177,17 @@ export class IdentityStack extends cdk.Stack {
       groupName: 'customerProjectManager',
       description: 'Galaxy customer project manager role (TMF672 role)',
     });
+    // add-party-account (task 8.1; design › D6): the `orderOperations` group
+    // (additive; the delivered eventOperator pattern). The TMF672 `role`
+    // resource maps 1:1 to these groups; the matching `identity_role` row
+    // (`is_system = true`) is seeded by the OrderOperationsSeed custom
+    // resource below.
+    new cognito.UserPoolGroup(this, 'OrderOperationsGroup', {
+      userPool,
+      groupName: 'orderOperations',
+      description:
+        'Galaxy order-operations role (party interaction recording + fallout operations)',
+    });
 
     // Cognito prefix domain (hosted UI) — required for the token endpoint and
     // the PKCE sign-in flow. The prefix must be globally unique (dev value).
@@ -704,6 +715,31 @@ function buildCedarSchema(): Record<string, unknown> {
         manageProductOrder: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
         },
+        // add-party-account (task 8.1; design › §6): the party-data read
+        // action. Both principal kinds apply — users (PMs via the
+        // partyReadCollection / partyReadAssignedRecord permits, admins via
+        // the delivered blanket permit) AND the product-ordering M2M client
+        // (the named-Client permit `name/partyResolveReferenceClient` —
+        // TM-PA-01: resolveReferenceByExternalId is per-item
+        // readPartyData-gated, and adminFullAccess requires `principal is
+        // User` so it does not cover M2M). Reference-only (validation is
+        // OFF). Resource types match the delivered service's
+        // `resource="PartyCollection"` / `"PartyRecord"` decisions.
+        readPartyData: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['PartyCollection', 'PartyRecord'] },
+        },
+        // add-party-account (task 8.1; design › §6): interaction recording —
+        // order-operations (admin traverses the delivered blanket permit).
+        // User principals only (the async queue path runs no Cedar step —
+        // the queue policy is the authorization boundary, T-12).
+        recordPartyInteraction: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyInteraction'] },
+        },
+        // add-party-account (task 8.1; design › §6): sync trigger — admin
+        // only (the partyTriggerReferenceSync policy is the only grant).
+        triggerReferenceSync: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyReferenceSync'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -723,6 +759,13 @@ function buildCedarSchema(): Record<string, unknown> {
         // delivered service passes `resource="ProductOrder"` — orders.py
         // `_MANAGE_RESOURCE`; the reference schema matches the code).
         ProductOrder: entityType(),
+        // add-party-account (task 8.1; design › §6): the party decision
+        // resources (the delivered service passes `resource="PartyCollection"`
+        // / `"PartyRecord"` / `"PartyInteraction"` / `"PartyReferenceSync"`).
+        PartyCollection: entityType(),
+        PartyRecord: entityType(),
+        PartyInteraction: entityType(),
+        PartyReferenceSync: entityType(),
       },
     },
   };

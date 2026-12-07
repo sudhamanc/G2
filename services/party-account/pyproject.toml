@@ -1,0 +1,28 @@
+[project]
+name = "galaxy-party-account"
+version = "0.1.0"
+description = "Party-account component: read-only TMF629/632/666 reference registry projected from the party system of truth, order party-context resolution, interaction recording, scheduled + on-demand sync with sync-run records, PM customer-scoping and transactional-outbox party-role events (add-party-account)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: repository.py catches psycopg.errors.UniqueViolation
+# to convert the UNIQUE(system_of_record, external_id) upsert race to the UPDATE
+# path (same reason as product-ordering's declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/party_account"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true

@@ -15,6 +15,8 @@ members = [
     "galaxy-fulfillment-dsl",
     "galaxy-health",
     "galaxy-identity-access",
+    "galaxy-party-account",
+    "galaxy-party-simulator",
     "galaxy-product-catalog",
     "galaxy-product-ordering",
     "galaxy-sample-handler",
@@ -681,6 +683,32 @@ source = { editable = "services/health" }
 name = "galaxy-identity-access"
 version = "0.1.0"
 source = { editable = "services/identity-access" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[[package]]
+name = "galaxy-party-account"
+version = "0.1.0"
+source = { editable = "services/party-account" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
+
+[[package]]
+name = "galaxy-party-simulator"
+version = "0.1.0"
+source = { editable = "simulators/party" }
 dependencies = [
     { name = "galaxy-common" },
 ]

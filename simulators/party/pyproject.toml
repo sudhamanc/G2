@@ -1,0 +1,25 @@
+[project]
+name = "galaxy-party-simulator"
+version = "0.1.0"
+description = "Party simulator: the customer source-of-truth stand-in — vendor-style data API (customers, party roles, billing accounts) plus the admin-protected control API (scenario, configuration, seeding, reset); ADR-0008 shape (add-party-account)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/party_simulator"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true

@@ -97,6 +97,17 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-product-ordering-m2m',
     secretName: 'galaxy/dev/product-ordering/m2m-client-secret',
   },
+  // add-party-account (task 8.1; design › D9): one additive registry entry.
+  // Its client id joins the hub's GALAXY_AUTH_AUDIENCE automatically
+  // (componentM2mClientIdList is derived from the whole registry) and is
+  // CONSUMED by Galaxy-dev-PartyAccount (GALAXY_M2M_CLIENT_ID + the
+  // party-account publish binding). The party simulator needs NO entry here:
+  // it makes no outbound calls and publishes nothing (design › D8).
+  {
+    component: 'party-account',
+    clientName: 'galaxy-dev-party-account-m2m',
+    secretName: 'galaxy/dev/party-account/m2m-client-secret',
+  },
 ];
 
 /**
@@ -155,6 +166,12 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * GALAXY_AUTH_AUDIENCE, D4/ADR-0009).
    */
   public readonly productOrderingClientId: string;
+  /**
+   * The party-account publisher client id (add-party-account task 8.1; D9 —
+   * consumed by PartyAccount: GALAXY_M2M_CLIENT_ID + the
+   * partyAccountPublishBinding interpolation).
+   */
+  public readonly partyAccountClientId: string;
   /**
    * The CPQ simulator's outbound M2M client id (consumed by CpqSimulator and
    * OrderIntakeStub; ADR-0008 decision 4). NOT part of the hub audience.
@@ -236,6 +253,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.productCatalogClientId = this.clientIds['product-catalog'];
     this.serviceCatalogClientId = this.clientIds['service-catalog'];
     this.productOrderingClientId = this.clientIds['product-ordering'];
+    this.partyAccountClientId = this.clientIds['party-account'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
