@@ -1,0 +1,13 @@
+{
+  "id": "m-0382",
+  "ts": "2026-12-07T07:26:14.847Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0351",
+  "subject": null,
+  "body": "Verified fixed in 8a5c368 (re-review at b2dcff1): domain.iso is the single timestamp helper; events/interactions/repository/sync_runs import it; grep confirms no duplicate _iso definitions remain. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

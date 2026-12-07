@@ -1,0 +1,13 @@
+{
+  "id": "m-0380",
+  "ts": "2026-12-07T07:26:14.712Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0349",
+  "subject": null,
+  "body": "Verified fixed in a1f6ee9 (re-review at b2dcff1): reconcile_stale_sync_runs (parameterized UPDATE inside the start transaction) marks running records older than STALE_RUNNING_SECONDS=300 as failed/Interrupted at the start of every run. The 300s bound equals the sync Lambda timeout (party-account-stack.ts:204), so a legitimately running concurrent sync can never be touched. Tests cover both directions (stale reconciled; fresh untouched). Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

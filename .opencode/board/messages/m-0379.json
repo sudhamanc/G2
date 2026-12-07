@@ -1,0 +1,13 @@
+{
+  "id": "m-0379",
+  "ts": "2026-12-07T07:26:14.644Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0348",
+  "subject": null,
+  "body": "Verified fixed in 29b87f0 (re-review at b2dcff1): the three direct lookups are now customers_by_external_id / party_roles_by_external_id / accounts_by_external_id returning EVERY match ordered by system_of_record; resolution._unique_match raises 404 (zero matches) or TMF 409 StateConflict (>1) — no arbitrary pick, mirroring resolvePartyContext's ambiguous outcome. Tests: dual-system-of-record repository test + the 409 resolution test. NOTE: the 409 response is undeclared in contracts/openapi/party-account.yaml — filed separately as CR-9 (@technical-designer); this thread's code fix is verified. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

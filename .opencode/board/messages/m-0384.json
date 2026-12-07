@@ -1,0 +1,13 @@
+{
+  "id": "m-0384",
+  "ts": "2026-12-07T07:26:14.979Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0353",
+  "subject": null,
+  "body": "Verified fixed in c629ef6 (re-review at b2dcff1): (a) reads.authorize_item is public (in __all__; resolution.py calls the public name); (b) interactions.py raises RuntimeError instead of assert-as-control-flow; (c) consumer._process receives the correlation id computed once by the handler. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
