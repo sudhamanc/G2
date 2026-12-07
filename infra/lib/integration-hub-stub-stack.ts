@@ -30,11 +30,12 @@ import type { Construct } from 'constructs';
  * **Retirement:** test-scoped infrastructure — retired or absorbed when the
  * change-8 Cosmos/OSO simulators land (design › Migration Plan step 6).
  *
- * **Wiring status:** the stub target service `services/integration-hub-stub`
- * is backend-developer's task 6.1 and does not exist on this branch yet (it is
- * outside devops-engineer's write scope), so this stack is NOT wired into
- * `bin/galaxy.ts` and cannot synth until 6.1 lands — see the TODO there. The
- * jest stack test is gated on the service directory existing.
+ * **Wiring status:** WIRED (task 7.3 completion). The stub target service
+ * `services/integration-hub-stub` (backend-developer's task 6.1) has landed,
+ * so this stack is wired into `bin/galaxy.ts` after IntegrationHubStack
+ * (`hubApiEndpoint` = the hub's API endpoint; deploy order IntegrationHub →
+ * IntegrationHubStub). The jest stack test auto-activated with the service
+ * landing.
  */
 export interface IntegrationHubStubStackProps extends cdk.StackProps {
   /**
@@ -160,6 +161,22 @@ export class IntegrationHubStubStack extends cdk.Stack {
         'the hub with the registry entry auth config; the gateway authorizer seam is ' +
         'deliberately unset. Unauthenticated requests are throttled at the stage (rateLimit 100 ' +
         '/ burstLimit 50) and carry no data.',
+    });
+
+    // SMG4 — automatic rotation is not scheduled on the stub's callback
+    // secret. It is a test-scoped placeholder (created EMPTY per the
+    // galaxy-aws-deploy skill; an operator sets the real value through
+    // Studio or the console), and the whole stub stack is retired or
+    // absorbed when the change-8 Cosmos/OSO simulators land — a rotation
+    // Lambda + its schedule would be permanent infrastructure for a
+    // temporary secret.
+    Validations.of(callbackSecret).acknowledge({
+      id: 'AwsSolutions-SMG4',
+      reason:
+        'Test-scoped placeholder secret (created empty; an operator sets the real value through ' +
+        'Studio or the console — galaxy-aws-deploy skill). The stub stack is retired or absorbed ' +
+        'when the change-8 Cosmos/OSO simulators land (design › Migration Plan step 6), so a ' +
+        'rotation Lambda + schedule would be permanent infrastructure for a temporary secret.',
     });
 
     // L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5); AwsSolutions-L1

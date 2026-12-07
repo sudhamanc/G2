@@ -189,6 +189,16 @@ describe('IntegrationHubStack — router configuration (7.2, design §8.4)', () 
     expect(env.GALAXY_DELIVERY_BACKOFF_MAX_S).toBe('1800');
     expect(env.GALAXY_DELIVERY_MAX_ATTEMPTS).toBe('10');
   });
+
+  test('the delivery sweeper receives the DSQL connection env (§8.4; m-0343 item 1)', () => {
+    // The http-mode retry resolves the caller's `hub_caller` row via the
+    // default DSQL provider (design › §4.4), which requires these three vars
+    // (galaxy_common db.py raises without GALAXY_DSQL_HOST).
+    const env = envOfHandler('integration_hub.delivery.handler');
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+  });
 });
 
 describe('IntegrationHubStack — IAM grants (7.2, design §8.2)', () => {

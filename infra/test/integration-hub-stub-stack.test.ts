@@ -8,12 +8,11 @@ import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 /**
  * Integration-hub STUB stack tests (add-integration-hub task 7.3; design D15).
  *
- * GATED: the stub stack's Lambda bundles the stub target service
- * `services/integration-hub-stub` (backend-developer's task 6.1), which does
- * not exist on this branch yet and is outside devops-engineer's write scope.
- * While that service is absent the whole suite is SKIPPED (synth would fail on
- * the missing asset path); it activates automatically once task 6.1 lands, so
- * the stack is verified the moment its dependency exists.
+ * GATED (auto-activated): the stub stack's Lambda bundles the stub target
+ * service `services/integration-hub-stub` (backend-developer's task 6.1).
+ * While that service is absent the whole suite is SKIPPED (synth would fail
+ * on the missing asset path); it activated when task 6.1 landed, so the stack
+ * is verified the moment its dependency exists.
  *
  * Coverage (task 7.3's verify clause):
  *  - one Lambda + HTTP API with the three D15 endpoints;

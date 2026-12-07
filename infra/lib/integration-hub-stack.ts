@@ -363,11 +363,14 @@ export class IntegrationHubStack extends cdk.Stack {
     // (initial 60 s, coefficient 2, cap 30 min, max 10 attempts), then emits
     // `HubDeliveryExhausted` and leaves the row for audit (TTL bounds it).
     //
-    // NOTE (design gap, board challenge raised): resolving the caller's
-    // `hub_caller` row (callback URL + receiver-secret ARN) for each retry
-    // requires a DSQL read (design › §4.4), which design › §8.2's grant list
-    // for this function omits. The DSQL connect grant below is therefore
-    // included; the design owner should reconcile §8.2.
+    // Resolving the caller's `hub_caller` row (callback URL +
+    // receiver-secret ARN) for each retry requires a DSQL read (design ›
+    // §4.4) — the design now documents both the DSQL grant (§8.2) and the
+    // `GALAXY_DSQL_HOST`/`GALAXY_DSQL_REGION`/`GALAXY_DSQL_USER` env below
+    // (§8.4, commit cb4c075; board m-0343 item 1 fixed here). Without the
+    // three env vars the default DSQL provider raises
+    // 'GALAXY_DSQL_HOST is required for default DSQL access' and the
+    // http-mode retry path fails.
     const deliverySweeperFunction = new GalaxyPythonFunction(this, 'DeliverySweeperFunction', {
       component: 'integration-hub',
       entry: path.join(__dirname, '..', '..', 'services', 'integration-hub'),
@@ -376,6 +379,12 @@ export class IntegrationHubStack extends cdk.Stack {
       timeout: Duration.minutes(5),
       environment: {
         GALAXY_HUB_CORRELATION_TABLE: CORRELATION_TABLE,
+        // DSQL IAM-auth connection (design › §8.4; the delivered pattern —
+        // user `admin`, ICA-12): the http-mode retry resolves the caller's
+        // `hub_caller` row via the default provider (design › §4.4).
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
         // Delivery backoff bounds (design › §4.4).
         GALAXY_DELIVERY_BACKOFF_INITIAL_S: '60',
         GALAXY_DELIVERY_BACKOFF_MAX_S: '1800',
@@ -395,8 +404,8 @@ export class IntegrationHubStack extends cdk.Stack {
           resources: [correlationTable.tableArn],
         }),
         // DSQL read to resolve the caller's `hub_caller` row (callback URL +
-        // receiver-secret ARN) for each retry (design › §4.4). See the NOTE
-        // above — §8.2 omits this grant; flagged on the board.
+        // receiver-secret ARN) for each retry (design › §4.4; grant documented
+        // in §8.2, env in §8.4 — board m-0343 item 1).
         new iam.PolicyStatement({
           actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
           resources: [props.dsqlClusterArn],

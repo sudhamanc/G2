@@ -9,6 +9,7 @@ import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
 import { IntegrationHubStack } from '../lib/integration-hub-stack';
+import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
@@ -236,19 +237,11 @@ new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
 // tables and the OpenAPI S3 bucket. Deploy order: Foundation → Identity →
 // ComponentIdentities → EventHub → … → IntegrationHub → IntegrationHubStub.
 //
-// The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is NOT wired
-// here yet: its Lambda is the stub target service `services/integration-hub-stub`
-// (backend-developer's task 6.1), which does not exist on this branch and is
-// outside devops-engineer's write scope, so the stack cannot synth (its Lambda
-// asset path is absent). Once task 6.1 lands, capture this stack's endpoint
-// (`const integrationHub = new IntegrationHubStack(...)`) and wire:
-//   new IntegrationHubStubStack(app, 'Galaxy-dev-IntegrationHubStub', {
-//     env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
-//     hubApiEndpoint: integrationHub.apiEndpoint,
-//   });
-// (deploy order: IntegrationHub → IntegrationHubStub). The stack itself is
-// built at infra/lib/integration-hub-stub-stack.ts with a gated jest test.
-new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
+// The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
+// below once the hub stack exists: it consumes this stack's API endpoint as
+// `hubApiEndpoint` (the stub signs its callbacks to the hub receiver), so the
+// deploy order is IntegrationHub → IntegrationHubStub.
+const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -272,6 +265,20 @@ new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
   // (`galaxy/dev/inventory-sync/callback-hmac`, resolved from the
   // InventorySync stack). See the seed TODO in integration-hub-stack.ts.
   receiverSecretArns: [],
+});
+
+// 4j-bis. The integration-hub STUB stack (add-integration-hub task 7.3;
+// design D15, ADR-0008 pattern 3 — test-scoped): a minimal contract-conformant
+// vendor-like target (`services/integration-hub-stub`, backend task 6.1) so the
+// real-AWS integration suite and the demo run before the change-8 simulators
+// land. It consumes the hub's API endpoint (the stub signs its callbacks to
+// `${hubApiEndpoint}/callbacks/integration-hub-stub`); its registry callback
+// secret lives in the hub-managed namespace, so no cross-component IAM grants.
+// Retired or absorbed when the change-8 Cosmos/OSO simulators land. Deploy
+// order: IntegrationHub → IntegrationHubStub.
+new IntegrationHubStubStack(app, 'Galaxy-dev-IntegrationHubStub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  hubApiEndpoint: integrationHub.apiEndpoint,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one
