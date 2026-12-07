@@ -8,3 +8,9 @@ HLD written: read-only TMF629/632/666 reference registry projected by pull-sync 
 - Artifacts: openspec/changes/add-party-account/design.md, docs/adr/0010-party-reference-projection-sync-pattern.md, docs/adr/0011-pm-scoping-keys-on-system-of-record-external-id.md
 - Issues: none
 - Decision: proceed to LLD (technical-designer) in the party-account worktree.
+
+## 3. lld · technical-designer · PASS · 2026-12-07T04:15Z
+Detailed design appended (answers all eight HLD question groups, resolves its three open questions) + three contracts: party-account OpenAPI (TMF629/632/666 v5 read-only references + marked Galaxy extensions), party-simulator OpenAPI (vendor data API + admin-protected control API), party-account AsyncAPI (two party-role events). All lint clean. Board: m-0297 resolved; decisions m-0306 (resource shapes), m-0307 (stale-data serve-seed — correction: only serve-seed satisfies the scenario), m-0308 (plain sync Lambda + auth-only reads, flagged for security). Commit ed89b80.
+- Artifacts: openspec/changes/add-party-account/design.md, contracts/openapi/party-account.yaml, contracts/openapi/simulators/party.yaml, contracts/asyncapi/party-account.yaml
+- Issues: none
+- Decision: proceed to threat model (security-reviewer) in the party-account worktree.
