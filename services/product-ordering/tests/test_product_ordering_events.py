@@ -11,9 +11,9 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from product_ordering_fakedb import FakeDSQL
 from galaxy_common.events import HubPublishError, build_envelope
 from galaxy_common.testing import make_api_event
+from product_ordering_fakedb import FakeDSQL
 
 from product_ordering import deps, events, router
 
@@ -188,7 +188,7 @@ def test_no_event_on_a_rejected_transition(
 ) -> None:
     """The 409 path writes nothing: a report from a final state produces no
     outbox row and no publish."""
-    from principals import ORDER_OPERATIONS
+    from product_ordering_principals import ORDER_OPERATIONS
 
     as_caller(ORDER_OPERATIONS)
     order_id = str(uuid.uuid4())

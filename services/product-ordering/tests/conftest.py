@@ -25,10 +25,10 @@ os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
 # serializes (the stack sets it in production).
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-test")
 
-from product_ordering_fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
+from product_ordering_fakedb import FakeDSQL, FakeDSQLProvider
 from product_ordering_principals import ADMIN, CPQ_M2M, M2M, ORDER_OPERATIONS, PM  # noqa: F401  (re-exported)
 
 from product_ordering import catalog_client, deps, m2m

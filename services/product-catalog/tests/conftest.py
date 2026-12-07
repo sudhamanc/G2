@@ -21,10 +21,10 @@ os.environ.setdefault(
 os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-product-catalog-m2m")
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
 
-from product_catalog_fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
+from product_catalog_fakedb import FakeDSQL, FakeDSQLProvider
 from product_catalog_principals import ADMIN, CATALOG_MANAGER, M2M, PM  # noqa: F401  (re-exported)
 
 from product_catalog import deps, m2m

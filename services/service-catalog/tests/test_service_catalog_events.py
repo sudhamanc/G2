@@ -9,11 +9,11 @@ from typing import Any
 
 import psycopg.errors
 import pytest
-from service_catalog_fakedb import Provider, ScriptedDB
 from galaxy_common.events import HubPublishError
 from galaxy_common.observability import use_correlation
 from galaxy_common.tmf import TmfApiError
 from memstore import MemStore, install
+from service_catalog_fakedb import Provider, ScriptedDB
 from test_rules import FakeCatalog
 
 from service_catalog import events

@@ -23,12 +23,12 @@ os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-service-catalog
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-service-catalog-test")
 
-from service_catalog_fakedb import Provider, ScriptedDB
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from memstore import MemStore, RecordingSink, install
+from service_catalog_fakedb import Provider, ScriptedDB
 from service_catalog_principals import SERVICE_DESIGNER
 
 from service_catalog import deps, router

@@ -19,8 +19,8 @@ import uuid
 
 import psycopg
 import pytest
-from product_catalog_fakedb import FakeDSQL
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from product_catalog_fakedb import FakeDSQL
 
 from product_catalog import repository
 
