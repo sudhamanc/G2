@@ -1,0 +1,21 @@
+{
+  "id": "m-0310",
+  "ts": "2026-12-07T04:08:57.342Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-PA-01 (major) — resolveReferenceByExternalId authZ contradiction: §6 per-item readPartyData vs §1/§10/contract/m-0308 auth-only; auth-only is a PM-scoping IDOR on the full resource",
+  "body": "Threat model (add-party-account, factory/threat-model.md §6) found a major IDOR/PM-scoping gap compounded by an internal design contradiction.\n\nTHE CONTRADICTION: design.md §6 (~line 1180) lists resolveReferenceByExternalId among the operations making a per-item readPartyData decision (resource=PartyRecord, target_customer = the item's customer external id). But §1's operations table (line 764), §10, contracts/openapi/party-account.yaml (lines 91 and 548: \"authentication-only (no customer-scoping decision)\") and board decision m-0308 all say it is authentication-only. The build cannot implement both.\n\nWHY IT MATTERS: resolveReferenceByExternalId returns the FULL resource (oneOf Customer/PartyRole/Account, incl. partyRole characteristic[]) — more than m-0308's \"name + system of record\" justification. Auth-only means any authenticated caller, including a PM, can resolve any customer/partyRole/account by external id and read its full record — bypassing the per-item scoping getCustomer enforces on the same resource, and violating the spec requirement \"a direct request for an item of an unassigned customer MUST be rejected with a TMF-shaped 403 carrying no item data\". Demo external ids (customer-a, customer-b, ba-77) are enumerable, so this is trivially exploitable in the showcase.\n\nFIX (design/contract reconciliation, no code yet): adopt the §6 reading — resolveReferenceByExternalId makes the per-item readPartyData decision for User principals; admins and M2M clients pass through (confirm the delivered Client-principal/adminFullAccess grant covers M2M, since the §6 PM permits require principal is User). Correct §1's operations table, §10, the contract's resolveReferenceByExternalId description, and m-0308. Add an integration test: PM resolveReferenceByExternalId for an unassigned customer → 403, no item data.\n\nSeverity: major → the threat-model stage verdict is CHANGES_REQUESTED until reconciled.\n",
+  "refs": [
+    "openspec/changes/add-party-account/design.md:764",
+    "openspec/changes/add-party-account/design.md:1180",
+    "contracts/openapi/party-account.yaml:91",
+    "contracts/openapi/party-account.yaml:548",
+    "openspec/changes/add-party-account/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

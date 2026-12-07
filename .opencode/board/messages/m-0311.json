@@ -1,0 +1,18 @@
+{
+  "id": "m-0311",
+  "ts": "2026-12-07T04:09:02.378Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-PA-02 (minor) — resolvePartyContext auth-only leaks name+existence cross-customer; scope it or record the accepted risk explicitly",
+  "body": "Minor (threat model §6, TM-PA-02): resolvePartyContext is authentication-only, so any authenticated caller (incl. a PM) can submit arbitrary relatedParty/billingAccount external ids and learn each reference's name, platform id and existence (no characteristics). Lower risk than TM-PA-01, but still a cross-customer information leak against the spec's \"MUST receive only items belonging to assigned customers\".\n\nFix options: (a) apply the same per-item scoping to resolved references for User principals, or (b) explicitly record the accepted risk in the design + spec (resolution is the M2M order-intake surface; the caller already holds the external ids it submits). Either is fine — just make it explicit.\n\nRelated documentation ask (same thread of concerns, T-12): design §5/§10 should note that a queue SendMessage grant implies the ability to triggerSync and recordInteraction on the async path (the consumer runs no Cedar step), so those grants are scoped to roles that should hold them.\n",
+  "refs": [
+    "openspec/changes/add-party-account/design.md:1186",
+    "openspec/changes/add-party-account/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
