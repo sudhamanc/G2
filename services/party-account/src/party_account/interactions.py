@@ -153,7 +153,11 @@ def record_interaction(request: TmfRequest) -> TmfResponse:
         lambda conn: repository.get_interaction_by_id(conn, interaction_id),
         provider=deps.get_provider(),
     )
-    assert row is not None  # read-your-write within the same connection
+    if row is None:
+        # Defensive: the row was just inserted (read-your-write within the
+        # same connection); its absence is an internal inconsistency, not a
+        # client error — the handler factory contains it as a 500.
+        raise RuntimeError(f"interaction {interaction_id} vanished after insert")
     return TmfResponse(201, _interaction_resource(row))
 
 

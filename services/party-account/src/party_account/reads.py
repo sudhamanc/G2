@@ -52,6 +52,7 @@ from party_account.config import (
 __all__ = [
     "apply_fields",
     "apply_fields_one",
+    "authorize_item",
     "get_account_handler",
     "get_customer_handler",
     "get_party_role_handler",
@@ -303,7 +304,7 @@ def _authorize_collection() -> None:
     )
 
 
-def _authorize_item(item_id: str, target_customer: str) -> None:
+def authorize_item(item_id: str, target_customer: str) -> None:
     """The per-item decision (``resource=PartyRecord``, the item's customer)."""
     authorize(
         action=_READ_ACTION,
@@ -366,7 +367,7 @@ def get_customer(request: TmfRequest) -> TmfResponse:
         )
     # Per-item decision: for a customer the item's customer key is its own
     # external_id (design §6).
-    _authorize_item(customer_id, str(row["external_id"]))
+    authorize_item(customer_id, str(row["external_id"]))
     resource = events.customer_to_resource(row, CUSTOMER_BASE_PATH)
     return TmfResponse(200, apply_fields_one(resource, fields))
 
@@ -419,7 +420,7 @@ def get_party_role(request: TmfRequest) -> TmfResponse:
         raise TmfApiError(
             TmfErrorKind.NOT_FOUND, message=f"No party role with id '{role_id}'"
         )
-    _authorize_item(role_id, str(row["customer_external_id"]))
+    authorize_item(role_id, str(row["customer_external_id"]))
     resource = events.party_role_to_resource(row, PARTY_ROLE_BASE_PATH)
     return TmfResponse(200, apply_fields_one(resource, fields))
 
@@ -472,7 +473,7 @@ def get_account(request: TmfRequest) -> TmfResponse:
         raise TmfApiError(
             TmfErrorKind.NOT_FOUND, message=f"No account with id '{account_id}'"
         )
-    _authorize_item(account_id, str(row["customer_external_id"]))
+    authorize_item(account_id, str(row["customer_external_id"]))
     resource = events.account_to_resource(row, ACCOUNT_BASE_PATH)
     return TmfResponse(200, apply_fields_one(resource, fields))
 
