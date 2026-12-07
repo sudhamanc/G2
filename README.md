@@ -26,6 +26,7 @@ state as of this writing:
 | `galaxy_common` shared library (`packages/py-common`) + sample handler (`services/sample-handler`) | **Built, tested, archived** — correlation-aware logging, TMF base models, DSQL access with OCC retry, transactional outbox, idempotency, secret hygiene |
 | Identity & access (`services/identity-access`: Cognito PKCE + M2M, Verified Permissions/Cedar, PM-to-customer assignment) | **Built, tested, reviewed** — deploy to dev in progress |
 | Event hub (TMF688: EventBridge bus, SQS+DLQ, outbox sweeper, DLQ redrive) | **Planned** — next change |
+| Agent observability (Langfuse tracing foundation + factory tracing plugin) | **Built** — `packages/agent-tracing` (shared foundation, zero per-agent tracing code) + `.opencode/plugins/galaxy-factory-tracing/` (factory-run traces); the agents themselves are not built yet — the reference adoption example proves the contract |
 | Order-walking skeleton (CPQ simulator → product ordering → orchestration → simulated fulfillment → status in UI) | **Planned** — the next initiative, riding on the four foundation changes |
 | Remaining §2.1 components (catalog, ordering, orchestration, integration hub, …) | **Not built** — components not yet built carry planned-baseline specs in [`openspec/specs/`](openspec/specs/); each is delivered by its own factory run, and delivered behavior is specified there as changes archive |
 
@@ -71,6 +72,19 @@ catalog data and patterns, not code.
 envelopes written transactionally via an outbox, one SQS queue + DLQ per
 consumer, idempotent consumers, and layered retry ownership (durable step
 retries, SQS redrive, fallout tasks — never two at once).
+
+**Agent observability** traces every AI execution to Langfuse Cloud US:
+product agents adopt one shared foundation (`packages/agent-tracing` — one
+`setup_tracing` call at startup, `run_agent` as the only entry point, zero
+per-agent tracing code: correlation-seeded trace ids, token usage/cost,
+session and user attribution, fail-closed secret masking, fail-open export),
+and the software factory's own subagent runs are traced process-side by the
+local opencode plugin `.opencode/plugins/galaxy-factory-tracing/` (one tagged
+trace per change+stage, subagents as distinctly named observations). Both
+halves share one secret (`galaxy/langfuse` in Secrets Manager, resolved at
+runtime, in memory only) and one Langfuse project, tag-distinguished. See
+[`packages/agent-tracing/README.md`](packages/agent-tracing/README.md) and
+[`docs/demo/add-langfuse-observability.md`](docs/demo/add-langfuse-observability.md).
 
 ## Repository tooling
 
