@@ -1355,18 +1355,34 @@ At dispatch, inventory-sync builds the outbound body from the instruction's
 `inventory` reference (§1) and stamps:
 
 - **TMF637 `Product`:** `{"@type":"Product", "status": <active|terminated>,
-  "productSpecification": {...}, "productCharacteristic": [...],
+  "productSpecification": {...}, "productCharacteristic": [...,
+  {"name":"galaxyOrderId","valueType":"string","value":<orderId>}],
   "productOrderItem": [{"id": <orderItemId>}], "place": [{"id": <siteId>,
   "role": "install"}], "startDate"|"terminationDate": <now>}`.
 - **TMF638 `Service`:** `{"@type":"Service", "state": <active|terminated>,
-  "serviceSpecification": {...}, "serviceCharacteristic": [...],
+  "serviceSpecification": {...}, "serviceCharacteristic": [...,
+  {"name":"galaxyOrderId","valueType":"string","value":<orderId>}],
   "serviceOrderItem": [{"id": <orderItemId>}], "place": [{"id": <siteId>,
   "role": "install"}], "startDate"|"endDate": <now>}`.
 - **TMF639 `Resource`:** `{"@type":"Resource", "administrativeState"/
   "operationalState"/"usageState": <mapped per §1>, "resourceSpecification":
   {...}, "resourceCharacteristic": [..., {"name":"galaxyOrderItemRef",
-  "valueType":"string","value":<orderItemId>}], "place": {"id": <siteId>,
+  "valueType":"string","value":<orderItemId>}, {"name":"galaxyOrderId",
+  "valueType":"string","value":<orderId>}], "place": {"id": <siteId>,
   "role":"install"}, "startOperatingDate"|"endOperatingDate": <now>}`.
+
+**The order reference rides characteristics (the `galaxyOrderId` convention).**
+The simulator's item index and its deterministic item-id derivation key on
+`(inventoryType, orderId, orderItemId, siteId)` (§9), and the contract's
+`InventoryUpdate` requires `orderId` (the `orderid` extension source for every
+event). But TMF637/638/639 v4 publish **no order field** (TMF637/638 carry the
+order *item* reference only; TMF639 carries neither), and the hub's mapping is
+**identity** — the body is forwarded unchanged — so the order id must travel
+*inside* the body. The vehicle is a stamped characteristic named
+`galaxyOrderId` on all three families (the same Galaxy convention as
+`galaxyOrderItemRef` for TMF639, recorded in the simulator contract); the
+simulator parses it back out (`domain.py`'s body parsers). The caller's own
+characteristics pass through unchanged; the stamp is appended.
 
 The hub's mapping for these systems is **identity** (the sources of truth are
 TMF-conformant by assumption — the proposal's assumption), so the hub forwards
@@ -1656,8 +1672,11 @@ simulator/live target).
 
 `sweeper.py` — the ADR-0010 lifecycle driver. **Trigger:** EventBridge
 Scheduler rule, `rate(1 minute)` (`sweeper_interval`, §3.3), invoking the
-sweeper Lambda (qualified ARN, alias `live`). It is a **plain Lambda** (not a
-durable execution).
+sweeper Lambda by its **function ARN directly — no alias** (the `live` alias is
+a durable-functions convention, AGENTS.md §8.3; the sweeper is a **plain
+Lambda**, not a durable execution, per ADR-0010, and `GalaxyPythonFunction`
+creates no alias — the event-hub outbox-sweeper is the identical delivered
+precedent).
 
 **Scan:** one parameterized query per run:
 
@@ -1846,7 +1865,15 @@ Props from the existing stacks' outputs: `dsqlClusterEndpoint`,
 `dsqlClusterArn`, `idempotencyTableName`, `policyStoreId`, `policyStoreArn`,
 `userPoolId`, `userPoolArn`, `webClientClientId`, `hubPublishUrl` (EventHub),
 `authTokenEndpoint` (Identity), `m2mClientId` (ComponentIdentities),
-`submitterClientId` (the future orchestration M2M client, or a test client).
+`submitterClientId` (the future orchestration M2M client, or a test client —
+for this change wired from the ComponentIdentities `inventory-sync` entry, the
+only deploy-time client token; it doubles as the sync leg's submitter client
+until change 6 supplies the orchestration client). **No `submitterRoleArn`
+prop:** no existing stack owns a submitter role (the orchestration stack is
+change 6), so this stack **creates** the dedicated submitter execution role
+(`galaxy-dev-inventory-sync-submitter`, trust = account root — the dev test
+harness assumes it, change 6's orchestration imports the output) and grants it
+`SendMessage` on the intake queue only (board m-0329).
 
 | Construct | Notes |
 |---|---|
@@ -1855,8 +1882,8 @@ function only** — TM-IS-04: the consumer and sweeper do not get this var),
 retry-policy vars (§3.3). `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
 | `InventorySyncConsumerFunction` | `GalaxyPythonFunction` (handler `inventory_sync.consumer.handler`), same env **minus the JWT/Cedar/idempotency vars and minus `GALAXY_CALLBACK_HMAC_SECRET_ARN`** (TM-IS-04: the consumer never verifies a callback — only the API function's callback route does) — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `GALAXY_HUB_SEAM`/`GALAXY_HUB_URL`, because the shared accept module reads the M2M secret and dispatches on the queue path too; no JWT/Cedar step on the queue path (§6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
 | `InventorySyncSweeperFunction` | `GalaxyPythonFunction` (handler `inventory_sync.sweeper.handler`), same env as the consumer **minus the SQS-specific vars and minus `GALAXY_CALLBACK_HMAC_SECRET_ARN`** (TM-IS-04 — the sweeper never verifies a callback either); invoked by the Scheduler rule; **no** SQS, **no** VP (the sweeper acts on committed state, no Cedar) |
-| `IntakeQueue` + `IntakeDlq` | standard SQS queue `galaxy-dev-inventory-sync-intake` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the submitter's role (`iam.Role.fromRoleArn(props.submitterRoleArn)` + `queue.grantSendMessages(...)` — the scoped cross-stack grant, never a wildcard); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
-| `SweeperSchedule` | EventBridge Scheduler rule `rate(1 minute)` targeting the sweeper function (qualified ARN, alias `live`) |
+| `IntakeQueue` + `IntakeDlq` | standard SQS queue `galaxy-dev-inventory-sync-intake` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the **dedicated submitter execution role this stack creates** (`galaxy-dev-inventory-sync-submitter`, trust = account root; `queue.grantSendMessages(submitterRole)` — scoped to the queue ARN, never a wildcard; board m-0329); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
+| `SweeperSchedule` | EventBridge Scheduler rule `rate(1 minute)` targeting the sweeper function **by function ARN directly — no alias** (plain Lambda per ADR-0010; the event-hub outbox-sweeper precedent; board m-0330) |
 | `InventorySyncApi` | `GalaxyHttpApi` (`galaxy-dev-inventory-sync`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/inventorySyncManagement/v5/<proxy+>` → the API function, default stage throttle |
 | `MigrationFunction` + `Custom::GalaxyInventorySyncMigrations` | byte-identical bundled copies of `services/inventory-sync/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger; **seeds the three assignments** (product/service → the simulator registry entry, resource → NULL) |
 | `CfnPolicy` ×3 | `name/inventorySubmitUpdate`, `name/inventoryManageAssignment`, `name/inventorySyncPublishBinding` (§5) in the existing policy store — CDK `CfnPolicy` constructs interpolating the **consumed** client-id tokens at deploy |
@@ -1893,8 +1920,11 @@ Independent of InventorySync.
   `secret:galaxy/dev/inventory-sync/m2m-client-secret*` **only** (TM-IS-04);
   **no** SQS, **no** VP, **no** DynamoDB.
 - *Migration function:* `dsql:DbConnect` + `DbConnectAdmin` only.
-- *Submitter role (cross-stack):* `sqs:SendMessage` on the intake queue
-  **only** (the scoped grant above).
+- *Submitter role (created by this stack):* `sqs:SendMessage` on the intake
+  queue **only** (the scoped grant above; trust = account root so the dev test
+  harness and the future orchestration can assume it — change 6 revisits the
+  trust scope when its execution role exists, tasks.md forward obligation
+  (b)).
 - *Simulator function:* DynamoDB CRUD + TTL on `inventory-simulator-state`;
   `secretsmanager:GetSecretValue` scoped to its API key
   (`secret:galaxy/dev/inventory-simulator/api-key*`) and the **registry
@@ -2003,7 +2033,8 @@ post-commit, recovered by the sweeper, §8).
   PONR cancel 409s, the operator-retry re-entry, the guarded-transition
   no-op/409 outcomes), the error-classification predicate (§3.5 — retryable vs
   permanent), the outbound TMF body construction for all three families (§3.4,
-  incl. the TMF639 state mapping and the `galaxyOrderItemRef` characteristic),
+  incl. the TMF639 state mapping and the `galaxyOrderItemRef` +
+  `galaxyOrderId` characteristics),
   the assignment-resolution rule (unassigned → 400), the accept algorithm's
   ordering (validation before any write; unique-violation → original result);
   `repository.py` SQL against the in-memory fake executor; router dispatch; the
@@ -2131,7 +2162,7 @@ post-commit, recovered by the sweeper, §8).
    instruction carries a compact inventory reference and inventory-sync builds
    the TMF v4 outbound bodies at dispatch (§3.4, verified against the published
    TMF637/638/639 v4.0.0 swagger, incl. the TMF639 state mapping and the
-   `galaxyOrderItemRef` characteristic); the simulator contract carries the TMF
+   `galaxyOrderItemRef` + `galaxyOrderId` characteristics); the simulator contract carries the TMF
    paths verbatim + the `/_sim/inventory` control API; the AsyncAPI channels are
    the four event types. Does not change the specs.
 2. **Default retry policy values and the confirmation deadline** — resolved in

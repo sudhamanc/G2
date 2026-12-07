@@ -129,7 +129,9 @@ paths:
         applies + confirms after `callbackDelayMs`. The inventory item id
         is **deterministic** — derived from `(seed, inventoryType, orderId,
         orderItemId, siteId)` — so polling resolves it and replays are
-        identical. Requires the `X-Api-Key` header (the registry entry's
+        identical. The order id rides the body's `galaxyOrderId`
+        characteristic (TMF637 v4 publishes no order field; the order item
+        reference rides `productOrderItem[]`). Requires the `X-Api-Key` header (the registry entry's
         auth); a missing or wrong key is a TMF-shaped `401`.
       tags: [productInventory]
       security:
@@ -1388,6 +1390,11 @@ components:
           $ref: "#/components/schemas/SpecificationRef"
         productCharacteristic:
           type: array
+          description: >
+            Product characteristics — including the Galaxy convention
+            `galaxyOrderId` carrying the originating order id (TMF637 v4
+            publishes no order field; the simulator keys its item index and
+            deterministic item id on it).
           items:
             $ref: "#/components/schemas/Characteristic"
         productOrderItem:
@@ -1467,6 +1474,11 @@ components:
           $ref: "#/components/schemas/SpecificationRef"
         serviceCharacteristic:
           type: array
+          description: >
+            Service characteristics — including the Galaxy convention
+            `galaxyOrderId` carrying the originating order id (TMF638 v4
+            publishes no order field; the simulator keys its item index and
+            deterministic item id on it).
           items:
             $ref: "#/components/schemas/Characteristic"
         serviceOrderItem:
@@ -1563,8 +1575,11 @@ components:
         resourceCharacteristic:
           type: array
           description: >
-            Resource characteristics — including the Galaxy convention
-            `galaxyOrderItemRef` carrying the originating order item id.
+            Resource characteristics — including the Galaxy conventions
+            `galaxyOrderItemRef` carrying the originating order item id and
+            `galaxyOrderId` carrying the originating order id (TMF639 v4
+            publishes no order field; the simulator keys its item index and
+            deterministic item id on them).
           items:
             $ref: "#/components/schemas/Characteristic"
         place:
