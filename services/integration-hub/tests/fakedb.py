@@ -78,6 +78,11 @@ _PK: dict[str, tuple[str, ...]] = {
     "hub_mapping": ("id", "version"),
     "hub_openapi": ("id",),
     "hub_caller": ("component",),
+    # The identity-access tables the delivered policy helper writes/reads
+    # (Cedar deny/503 audit + the caller's assigned customers) — the hub's
+    # management routes authorize through galaxy_common.policy.
+    "identity_audit_entry": ("actor", "action", "target", "outcome", "correlation_id"),
+    "identity_customer_assignment": ("user_id", "customer_key"),
 }
 
 #: Unique constraints beyond the PK (enforced at commit).

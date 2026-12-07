@@ -50,6 +50,7 @@ __all__ = [
     "list_systems",
     "load_active_mapping",
     "load_caller_by_client_id",
+    "load_caller_by_component",
     "load_mapping",
     "load_openapi",
     "load_system",
@@ -187,6 +188,8 @@ _SELECT_MAPPINGS_BASE = f"SELECT {_MAPPING_COLUMNS} FROM hub_mapping"
 _MAPPING_LIST_CONDITIONS: dict[str, str] = {
     "system_id": "system_id = %s",
     "status": "status = %s",
+    "id": "id = %s",
+    "direction": "direction = %s",
 }
 _MAPPING_LIST_ORDER = " ORDER BY id, version"
 _SELECT_MAX_MAPPING_VERSION = (
@@ -235,6 +238,11 @@ _SELECT_CALLER_BY_CLIENT_ID = (
     "SELECT component, client_id, mode, callback_url, receiver_secret_arn, "
     "function_arn, enabled, created_at, updated_at FROM hub_caller "
     "WHERE client_id = %s AND enabled = %s"
+)
+_SELECT_CALLER_BY_COMPONENT = (
+    "SELECT component, client_id, mode, callback_url, receiver_secret_arn, "
+    "function_arn, enabled, created_at, updated_at FROM hub_caller "
+    "WHERE component = %s"
 )
 
 #: The health sweeper's due-query (design §6): live entries whose
@@ -666,6 +674,8 @@ def list_mappings(
     *,
     system_id: str | None = None,
     status: str | None = None,
+    mapping_id: str | None = None,
+    direction: str | None = None,
     offset: int = 0,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
@@ -674,6 +684,10 @@ def list_mappings(
         filters["system_id"] = system_id
     if status is not None:
         filters["status"] = status
+    if mapping_id is not None:
+        filters["id"] = mapping_id
+    if direction is not None:
+        filters["direction"] = direction
     clauses, params = _filter_clauses(filters, _MAPPING_LIST_CONDITIONS)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     sql = _SELECT_MAPPINGS_BASE + where + _MAPPING_LIST_ORDER + _LIST_LIMIT_OFFSET
@@ -682,13 +696,22 @@ def list_mappings(
 
 
 def count_mappings(
-    conn: Executor, *, system_id: str | None = None, status: str | None = None
+    conn: Executor,
+    *,
+    system_id: str | None = None,
+    status: str | None = None,
+    mapping_id: str | None = None,
+    direction: str | None = None,
 ) -> int:
     filters: dict[str, str] = {}
     if system_id is not None:
         filters["system_id"] = system_id
     if status is not None:
         filters["status"] = status
+    if mapping_id is not None:
+        filters["id"] = mapping_id
+    if direction is not None:
+        filters["direction"] = direction
     clauses, params = _filter_clauses(filters, _MAPPING_LIST_CONDITIONS)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     sql = _COUNT_MAPPINGS_BASE + where
@@ -806,6 +829,13 @@ def load_caller_by_client_id(conn: Executor, client_id: str) -> dict[str, Any] |
     """The seam's ``hub_caller`` gate: the **enabled** caller row for a
     verified M2M ``client_id`` (None → ``403 CallerNotRegistered``)."""
     rows = _rows_of(conn.execute(_SELECT_CALLER_BY_CLIENT_ID, (client_id, True)))
+    return _caller_from_row(rows[0]) if rows else None
+
+
+def load_caller_by_component(conn: Executor, component: str) -> dict[str, Any] | None:
+    """The caller row by component (the delivery path resolves the caller's
+    registered callback URL + receiver-secret ARN)."""
+    rows = _rows_of(conn.execute(_SELECT_CALLER_BY_COMPONENT, (component,)))
     return _caller_from_row(rows[0]) if rows else None
 
 

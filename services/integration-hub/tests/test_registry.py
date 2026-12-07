@@ -1,0 +1,318 @@
+"""Registry service tests (task 4.2, design §1; threat-model F-02/F-04/TM-IH-25).
+
+The spec scenarios: "Register a system", "Read a registry entry without the
+secret", "An entry with an invalid enum is rejected", "An entry carrying a
+raw secret value is rejected", "Invalid registration payload is rejected",
+"Collection retrieval is paginated with totals" — plus the mass-assignment
+keys, off-pattern queue destination, off-host tokenUrl and off-namespace
+secret ARN rejections.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from galaxy_common import TmfApiError, TmfErrorKind
+
+from integration_hub import registry
+from tests.conftest import ACCOUNT, FakeDSQL
+
+BASE = "https://cosmos-sim.test"
+
+VALID_CREATE: dict[str, Any] = {
+    "id": "cosmos",
+    "name": "Cosmos",
+    "kind": "fulfillment",
+    "mode": "simulator",
+    "baseUrl": BASE,
+    "auth": {
+        "type": "oauth2-client-credentials",
+        "tokenUrl": f"{BASE}/oauth/token",
+        "scopes": ["fulfillment"],
+        "secretArn": f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-AbCdEf",
+    },
+    "callback": {
+        "mode": "webhook",
+        "verification": "hmac-sha256",
+        "secretArn": f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf",
+    },
+    "timeouts": {"connectMs": 3000, "readMs": 15000},
+    "retry": {
+        "maxAttempts": 5,
+        "initialInterval": "PT2S",
+        "backoffCoefficient": 2.0,
+        "maxInterval": "PT5M",
+    },
+    "rateLimit": {"requestsPerSecond": 10, "burst": 20},
+    "operations": [
+        {
+            "name": "activateService",
+            "method": "POST",
+            "path": "/services/activations",
+            "completion": "callback",
+            "requestMapping": "cosmos/activate-req",
+            "responseMapping": "cosmos/activate-resp",
+            "externalRefPath": "$.activationId",
+        }
+    ],
+    "health": {"path": "/health", "intervalMinutes": 5},
+}
+
+
+@pytest.fixture
+def provider(hub_env: dict[str, Any]) -> FakeDSQL:
+    return hub_env["db"]
+
+
+def _create_with_id(system_id: str) -> dict[str, Any]:
+    """A valid create payload whose secret ARNs and mapping refs match the
+    entry's id."""
+    payload = dict(VALID_CREATE)
+    payload["id"] = system_id
+    payload["auth"] = dict(
+        VALID_CREATE["auth"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/{system_id}/oauth2-AbCdEf",
+    )
+    payload["callback"] = dict(
+        VALID_CREATE["callback"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/{system_id}/callback-hmac-AbCdEf",
+    )
+    payload["operations"] = [
+        dict(
+            op,
+            requestMapping=f"{system_id}/activate-req",
+            responseMapping=f"{system_id}/activate-resp",
+        )
+        for op in VALID_CREATE["operations"]
+    ]
+    return payload
+
+
+def test_register_a_system(provider: FakeDSQL) -> None:
+    """Spec: 201 with id/href/@type; the secret value is not present."""
+    resource = registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    assert resource["id"] == "cosmos"
+    assert resource["href"].endswith("/integrationSystem/cosmos")
+    assert resource["@type"] == "IntegrationSystem"
+    assert resource["version"] == 1
+    # The secret reference is present; no secret value anywhere.
+    assert "secretArn" in resource["auth"]
+    serialized = repr(resource)
+    assert "oauth2-AbCdEf" in serialized  # the ARN reference only
+    # The audit row was written with the actor.
+    versions = provider.tables["hub_system_version"]
+    assert any(row["actor"] == "engineer-1" for row in versions.values())
+
+
+def test_duplicate_id_is_a_state_conflict(provider: FakeDSQL) -> None:
+    registry.create_system(_create_with_id("cosmos"), actor="engineer-1")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(_create_with_id("cosmos"), actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.STATE_CONFLICT
+
+
+def test_read_a_registry_entry_without_the_secret(provider: FakeDSQL) -> None:
+    """Spec: the response shows the secret reference, never the value."""
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    resource = registry.get_system("cosmos")
+    assert resource["auth"]["secretArn"].endswith("oauth2-AbCdEf")
+    # No value-shaped field exists in the entry.
+    for key in resource["auth"]:
+        assert key not in ("secretValue", "value", "password", "token")
+
+
+def test_invalid_enum_is_rejected(provider: FakeDSQL) -> None:
+    """Spec: kind `telepathy` → 400 naming the field; nothing created."""
+    payload = dict(VALID_CREATE, kind="telepathy")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "kind" in (excinfo.value.message or "")
+    assert not provider.tables["hub_system"]
+
+
+def test_invalid_operation_completion_is_rejected(provider: FakeDSQL) -> None:
+    operations = [
+        {
+            "name": "activateService",
+            "method": "POST",
+            "path": "/services/activations",
+            "completion": "teleport",
+            "externalRefPath": "$.activationId",
+        }
+    ]
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(
+            dict(VALID_CREATE, operations=operations), actor="engineer-1"
+        )
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+
+
+def test_inline_secret_value_is_rejected(provider: FakeDSQL) -> None:
+    """Spec: an auth config carrying a raw secret value → 400 InlineSecretValue;
+    nothing stored, logged or echoed."""
+    auth = dict(VALID_CREATE["auth"])
+    auth.pop("secretArn")
+    auth["clientSecret"] = "super-secret-value"
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(dict(VALID_CREATE, auth=auth), actor="engineer-1")
+    assert excinfo.value.reason == "InlineSecretValue"
+    assert "super-secret-value" not in (excinfo.value.message or "")
+    assert not provider.tables["hub_system"]
+
+
+def test_invalid_registration_payload_is_rejected(provider: FakeDSQL) -> None:
+    """Spec: no base endpoint → 400 TMF-shaped; no entry created."""
+    payload = dict(VALID_CREATE)
+    payload.pop("baseUrl")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert not provider.tables["hub_system"]
+
+
+def test_collection_is_paginated_with_totals(provider: FakeDSQL) -> None:
+    for index in range(3):
+        registry.create_system(_create_with_id(f"sys-{index}"), actor="engineer-1")
+    items, total = registry.list_systems(offset=0, limit=2)
+    assert total == 3
+    assert len(items) == 2
+
+
+def test_mass_assignment_keys_are_rejected(provider: FakeDSQL) -> None:
+    """TM-IH-25: version/healthStatus/id are read-only — unknown keys → 400."""
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    for key in ("version", "healthStatus", "id", "createdAt"):
+        with pytest.raises(TmfApiError) as excinfo:
+            registry.patch_system("cosmos", {key: "x"}, actor="engineer-1")
+        assert excinfo.value.kind == TmfErrorKind.VALIDATION
+
+
+def test_null_patch_value_is_rejected(provider: FakeDSQL) -> None:
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    with pytest.raises(TmfApiError):
+        registry.patch_system("cosmos", {"description": None}, actor="engineer-1")
+
+
+def test_off_pattern_queue_destination_is_rejected(provider: FakeDSQL) -> None:
+    """F-02: SQS URL, foreign-account ARN and non-galaxy bus name → 400."""
+    operations = [
+        {
+            "name": "dispatch",
+            "transport": "queue",
+            "completion": "callback",
+            "externalRefPath": "$.messageId",
+        }
+    ]
+    queue_cases = [
+        {
+            "type": "sqs",
+            "destination": "https://sqs.us-east-2.amazonaws.com/123456789012/other-queue",
+        },
+        {"type": "sqs", "destination": "arn:aws:sqs:us-east-2:999999999999:galaxy-x"},
+        {"type": "sqs", "destination": f"arn:aws:sqs:us-east-2:{ACCOUNT}:other-queue"},
+        {"type": "eventbridge", "destination": "not-galaxy-bus", "detailType": "x"},
+    ]
+    for queue in queue_cases:
+        with pytest.raises(TmfApiError) as excinfo:
+            registry.create_system(
+                _create_with_id("q-sys") | {"operations": operations, "queue": queue},
+                actor="engineer-1",
+            )
+        assert excinfo.value.kind == TmfErrorKind.VALIDATION
+        assert "queue" in (excinfo.value.message or "")
+    # The valid patterns pass.
+    for queue in (
+        {
+            "type": "sqs",
+            "destination": f"arn:aws:sqs:us-east-2:{ACCOUNT}:galaxy-hub-jobs",
+        },
+        {"type": "eventbridge", "destination": "galaxy-jobs", "detailType": "dispatch"},
+    ):
+        registry.create_system(
+            _create_with_id(f"q-{queue['type']}")
+            | {"operations": operations, "queue": queue},
+            actor="engineer-1",
+        )
+
+
+def test_off_host_token_url_is_rejected(provider: FakeDSQL) -> None:
+    """F-04: auth.tokenUrl on another origin → 400 at save time."""
+    auth = dict(VALID_CREATE["auth"], tokenUrl="https://evil.test/oauth/token")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(dict(VALID_CREATE, auth=auth), actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    # The callback tokenUrl is pinned too.
+    callback = dict(
+        VALID_CREATE["callback"],
+        verification="oauth-bearer",
+        tokenUrl="https://evil.test/introspect",
+    )
+    with pytest.raises(TmfApiError):
+        registry.create_system(
+            _create_with_id("c2") | {"callback": callback}, actor="engineer-1"
+        )
+
+
+def test_secret_arn_outside_the_namespace_is_rejected(provider: FakeDSQL) -> None:
+    """D12: the ARN must live in galaxy/dev/integration-hub/registry/<systemId>/."""
+    auth = dict(
+        VALID_CREATE["auth"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/other-system/oauth2-x",
+    )
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(dict(VALID_CREATE, auth=auth), actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+
+
+def test_http_base_url_is_rejected(provider: FakeDSQL) -> None:
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(
+            dict(VALID_CREATE, baseUrl="http://cosmos-sim.test"), actor="engineer-1"
+        )
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+
+
+def test_patch_writes_a_new_version(provider: FakeDSQL) -> None:
+    """Spec: an update creates a new version without mutating the old one.
+    The endpoint change re-points the pinned tokenUrl too (F-04)."""
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    updated = registry.patch_system(
+        "cosmos",
+        {
+            "mode": "live",
+            "baseUrl": "https://cosmos.vendor.test",
+            "auth": dict(
+                VALID_CREATE["auth"], tokenUrl="https://cosmos.vendor.test/oauth/token"
+            ),
+        },
+        actor="engineer-2",
+    )
+    assert updated["version"] == 2
+    assert updated["mode"] == "live"
+    versions = registry.list_system_versions(system_id="cosmos")
+    assert versions[0][0]["version"] == 2
+    assert versions[0][0]["action"] == "updated"
+    assert versions[0][1]["version"] == 1
+    assert versions[0][1]["action"] == "created"
+    assert versions[0][0]["changedFields"] == ["auth", "baseUrl", "mode"]
+    assert versions[0][0]["actor"] == "engineer-2"
+
+
+def test_delete_is_soft(provider: FakeDSQL) -> None:
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    registry.delete_system("cosmos", actor="engineer-1")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.get_system("cosmos")
+    assert excinfo.value.kind == TmfErrorKind.NOT_FOUND
+    # The version history stays readable.
+    versions, total = registry.list_system_versions(system_id="cosmos")
+    assert total == 2
+    assert versions[0]["action"] == "deleted"
+
+
+def test_fields_selection(provider: FakeDSQL) -> None:
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    resource = registry.get_system("cosmos", fields="name,mode")
+    assert set(resource) == {"id", "href", "@type", "name", "mode"}

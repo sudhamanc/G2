@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 # jsonata-python is pinned exactly (design D7/§3.6): the mapping engine's
 # guardrails (timeout/stack/sequence) are the security boundary for
 # untrusted mapping expressions; a version bump re-verifies the guardrails.
-dependencies = ["galaxy-common", "jsonata-python==0.7.2"]
+dependencies = ["galaxy-common", "jsonata-python==0.7.2", "pyyaml>=6,<7"]
 
 [build-system]
 requires = ["hatchling"]
@@ -24,7 +24,7 @@ strict = true
 # These ship no py.typed markers; the library wraps them behind small protocols
 # (same overrides as packages/py-common).
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*", "jsonata", "jsonata.*"]
+module = ["boto3.*", "botocore.*", "jsonata", "jsonata.*", "yaml.*"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]
