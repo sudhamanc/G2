@@ -177,6 +177,19 @@ export class IdentityStack extends cdk.Stack {
       groupName: 'customerProjectManager',
       description: 'Galaxy customer project manager role (TMF672 role)',
     });
+    // add-integration-hub (task 7.1; design › D11 / Migration Plan step 1):
+    // the `integrationEngineer` group — additive to the delivered
+    // admin + customerProjectManager set. The integration-engineer persona
+    // (AGENTS.md §1.2) registers/onboards fulfillment, billing and inventory
+    // systems and manages mappings. Group membership populates the
+    // `cognito:groups` claim that the role-keyed Cedar policies read
+    // (`principal.roles.contains("integrationEngineer")`).
+    new cognito.UserPoolGroup(this, 'IntegrationEngineerGroup', {
+      userPool,
+      groupName: 'integrationEngineer',
+      description:
+        'Galaxy integration engineer role (TMF652/TMF640 system registry, mappings and onboarding; add-integration-hub)',
+    });
 
     // Cognito prefix domain (hosted UI) — required for the token endpoint and
     // the PKCE sign-in flow. The prefix must be globally unique (dev value).
@@ -239,6 +252,24 @@ export class IdentityStack extends cdk.Stack {
       // applies to PMs only — recorded for the security reviewer).
       m2mReadDemoCollection:
         'permit(principal is Client, action == GalaxyIdentity::Action::"readDemoCollection", resource);',
+      // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
+      // the integrationEngineer blanket on the four integration-hub management
+      // actions — commands (`manageIntegrationSystem`, `manageMapping`) AND
+      // reads (`viewIntegrationSystem`, `viewMapping`). `admin` is covered by
+      // the delivered `adminFullAccess` blanket permit above. The read actions
+      // are deliberately NOT granted to `customerProjectManager` (F-01): the
+      // registry exposes internal system topology, so a role-based read gate is
+      // the precise instrument (the audience-restriction alternative was
+      // rejected — invoke/poll share the API). Same ICA-08 principal-type guard
+      // as the other role-keyed policies.
+      integrationEngineerIntegrationHubAccess:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"manageIntegrationSystem",\n' +
+        '    GalaxyIdentity::Action::"manageMapping",\n' +
+        '    GalaxyIdentity::Action::"viewIntegrationSystem",\n' +
+        '    GalaxyIdentity::Action::"viewMapping"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -704,6 +735,31 @@ function buildCedarSchema(): Record<string, unknown> {
         manageProductOrder: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
         },
+        // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
+        // the four integration-hub management actions. `manageIntegrationSystem`
+        // (registry CRUD, mode switch, OpenAPI upload, test call) and
+        // `manageMapping` (mapping CRUD + activation) are the command actions;
+        // `viewIntegrationSystem` (registry entries, version history, uploaded
+        // OpenAPI descriptions) and `viewMapping` are the READ actions — granted
+        // to integrationEngineer + admin and deliberately NOT to
+        // customerProjectManager (F-01: the registry exposes internal system
+        // topology — endpoints, auth config, secret ARNs, operation paths — so
+        // auth-only reads would be reconnaissance for an external persona).
+        // User principals only (the seam/invoke path is M2M-gated by the
+        // `hub_caller` registry, not Cedar). Reference-only (validation OFF);
+        // the resource types match the router's Cedar `resource=` strings.
+        manageIntegrationSystem: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IntegrationSystem'] },
+        },
+        manageMapping: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
+        },
+        viewIntegrationSystem: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IntegrationSystem'] },
+        },
+        viewMapping: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -723,6 +779,13 @@ function buildCedarSchema(): Record<string, unknown> {
         // delivered service passes `resource="ProductOrder"` — orders.py
         // `_MANAGE_RESOURCE`; the reference schema matches the code).
         ProductOrder: entityType(),
+        // add-integration-hub (task 7.1; design › D11 / §8.1): the two
+        // integration-hub decision resources. The router passes
+        // `resource="IntegrationSystem"` (registry entries, version history,
+        // OpenAPI descriptions, test call) and `resource="Mapping"` (mapping
+        // CRUD + activation). Reference-only (validation is OFF).
+        IntegrationSystem: entityType(),
+        Mapping: entityType(),
       },
     },
   };

@@ -70,7 +70,7 @@ describe('IdentityStack — Cognito (5.2)', () => {
     expect(new Set(scopes)).toEqual(new Set(['openid', 'email', 'profile']));
   });
 
-  test('seeded groups admin and customerProjectManager exist', () => {
+  test('seeded groups admin, customerProjectManager and integrationEngineer exist', () => {
     const template = synthIdentity();
     const groups = template.findResources('AWS::Cognito::UserPoolGroup');
     const names = Object.values(groups).map(
@@ -78,6 +78,8 @@ describe('IdentityStack — Cognito (5.2)', () => {
     );
     expect(names).toContain('admin');
     expect(names).toContain('customerProjectManager');
+    // add-integration-hub (task 7.1): additive to the delivered set.
+    expect(names).toContain('integrationEngineer');
   });
 });
 
@@ -89,10 +91,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the four Cedar policies are created', () => {
+  test('the five Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(4);
+    expect(Object.keys(policies)).toHaveLength(5);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -106,7 +108,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
-    expect(roleKeyed.length).toBe(3);
+    expect(roleKeyed.length).toBe(4);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -322,6 +324,76 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     expect(action.appliesTo.resourceTypes).toEqual(['ProductOrder']);
     for (const r of action.appliesTo.resourceTypes) {
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers the four integration-hub actions (add-integration-hub 7.1, F-01)', () => {
+    // design › D11 / §8.1: manageIntegrationSystem + manageMapping (commands)
+    // and viewIntegrationSystem + viewMapping (reads — F-01). User principals
+    // only; the resource types match the router's Cedar `resource=` strings.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Array<[string, string]> = [
+      ['manageIntegrationSystem', 'IntegrationSystem'],
+      ['manageMapping', 'Mapping'],
+      ['viewIntegrationSystem', 'IntegrationSystem'],
+      ['viewMapping', 'Mapping'],
+    ];
+    for (const [name, resourceType] of expected) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(['User']);
+      expect(action.appliesTo.resourceTypes).toEqual([resourceType]);
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(resourceType);
+    }
+  });
+});
+
+describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1, F-01)', () => {
+  test('integrationEngineer is granted all four integration-hub actions', () => {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const policy = Object.values(policies).find(
+      (p) => (p.Properties as { Name?: string }).Name === 'name/integrationEngineerIntegrationHubAccess',
+    );
+    expect(policy).toBeDefined();
+    const statement =
+      (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+        ?.Static?.Statement ?? '';
+    for (const action of [
+      'manageIntegrationSystem',
+      'manageMapping',
+      'viewIntegrationSystem',
+      'viewMapping',
+    ]) {
+      expect(statement).toContain(`GalaxyIdentity::Action::"${action}"`);
+    }
+    expect(statement).toContain('principal.roles.contains("integrationEngineer")');
+    // ICA-08 principal-type guard (a Client principal must not error on roles).
+    expect(statement).toContain('principal is User');
+  });
+
+  test('F-01: no policy grants the integration-hub read actions to customerProjectManager', () => {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    for (const policy of Object.values(policies)) {
+      const statement =
+        (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+      if (statement.includes('customerProjectManager')) {
+        // The delivered PM policies may only touch the demo actions — never an
+        // integration-hub action (the registry is internal platform config).
+        expect(statement).not.toContain('viewIntegrationSystem');
+        expect(statement).not.toContain('viewMapping');
+        expect(statement).not.toContain('manageIntegrationSystem');
+        expect(statement).not.toContain('manageMapping');
+      }
     }
   });
 });
