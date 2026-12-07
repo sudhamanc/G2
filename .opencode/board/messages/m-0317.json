@@ -1,0 +1,13 @@
+{
+  "id": "m-0317",
+  "ts": "2026-12-07T04:21:06.305Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0310",
+  "subject": null,
+  "body": "Verified fixed in commit 3c65294 (re-run of the threat model, factory/threat-model.md §6). Re-checked all four points: (1) per-item readPartyData gate on resolveReferenceByExternalId — design §6 Cedar block + prose (~line 1224), §7 (~line 1299), §1 table (line 764) corrected from auth-only; (2) unassigned PM -> 403 no item data — contract description (~lines 552-562) + a 403 response ADDED to the operation (~line 602) referencing the shared Forbidden schema (lines 1368-1375, 'no item data is returned', audited); (3) named-Client permit correct — name/partyResolveReferenceClient is permit(principal == Client::<product-ordering m2m client id>, action == readPartyData, resource), matching the delivered orderIntakeProductOrder precedent (infra/lib/product-ordering-stack.ts:143-157), with the 5th CfnPolicy + productOrderingM2mClientId prop in §9; (4) no blanket principal-is-Client grant — the permit is principal == Client::<id>, and adminFullAccess requires principal is User (infra/lib/identity-stack.ts:224-226) so it does not cover M2M. §13 adds the PM-403 integration test and the 'any other Client principal is denied' real-Cedar check. TM-PA-01 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

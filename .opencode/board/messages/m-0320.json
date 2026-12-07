@@ -1,0 +1,18 @@
+{
+  "id": "m-0320",
+  "ts": "2026-12-07T04:21:26.680Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-PA-04 (minor) — stale HLD Flow 1 diagram shows IsAuthorized resolvePartyContext + no PM row-filter, contradicting the reconciled auth-only + row-filter LLD/contract",
+  "body": "Minor (threat-model re-run, factory/threat-model.md §6, TM-PA-04): the HLD Flow 1 sequence diagram (design.md ~lines 455-490, unchanged since HLD commit 2b5bd67) is stale relative to the reconciled LLD/contract.\n\nIt still shows `FN->>VP: IsAuthorized resolvePartyContext (fail closed)` with a \"Cedar denies -> 403\" branch, and its resolution `SELECT party_role / party_account WHERE external_id = ANY(refs)` step has no PM row-filter. Both contradict the reconciled LLD (§4 ~line 1068, §6 ~line 1233, §7 ~line 1302) and the contract (resolvePartyContext description ~lines 641-655), which specify resolvePartyContext as authentication-only + PM row-filter (no Cedar decision on this operation).\n\nImpact is documentation-only and fail-closed in direction: implemented literally the diagram would call IsAuthorized for an action with no policy (deny-all -> the feature breaks immediately, caught in tests) and would omit the row-filter; it cannot create an access-control hole because the authoritative LLD + contract are correct and §13 (~line 1620) now pins the row-filter with an integration test.\n\nFix (diagram only, no design/contract change): update Flow 1 to (a) drop the `IsAuthorized resolvePartyContext` / \"Cedar denies\" step (or relabel it as the JWT-auth + row-filter step) and (b) show the PM row-filter on the resolution SELECT. Severity: minor — does not block the threat-model stage verdict (PASS); fold into the next design touch.\n",
+  "refs": [
+    "openspec/changes/add-party-account/design.md:472",
+    "openspec/changes/add-party-account/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
