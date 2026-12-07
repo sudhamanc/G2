@@ -1,0 +1,15 @@
+{
+  "id": "m-0334",
+  "ts": "2026-12-07T04:22:26.532Z",
+  "author": "technical-designer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "delivered contracts/asyncapi/event-hub.yaml fails @asyncapi/cli validate (1 error) — contract-lint DoD gap",
+  "body": "Found while linting the new service-ordering contracts (add-service-ordering LLD). contracts/asyncapi/event-hub.yaml — a DELIVERED contract (commits 443b72c/22db621, untouched by this change; git status shows only my two new files) — currently fails @asyncapi/cli validate with 1 error: 'asyncapi3-operation-messages-from-referred-channel: Operation message does not belong to the specified channel' at operations.publishPlatformEvent.messages[0] (108:9). The other delivered async contracts (product-ordering, service-catalog, product-catalog) and my new service-ordering.yaml validate clean (0 errors, 0 warnings; only the known 3.1.0-upgrade info). Impact: AGENTS.md §8.7 Definition of Done requires 'contract lint ... pass'; a delivered event contract that fails lint undermines that gate and could confuse future agents copying the event-hub contract as a template. Likely a newer @asyncapi/cli rule than when event-hub was delivered (the operation references a message via a channel ref that the rule now rejects). Minor, non-blocking for add-service-ordering (my contracts are clean and the schema refs I use resolve). Suggest a small follow-up for the event-hub owner to align operations.publishPlatformEvent.messages with the channel (or confirm the rule is a false positive and pin the CLI version). Refs: contracts/asyncapi/event-hub.yaml:108.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
