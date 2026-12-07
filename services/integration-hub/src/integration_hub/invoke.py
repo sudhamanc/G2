@@ -372,4 +372,3 @@ def _as_dict(value: Any) -> dict[str, Any] | None:
     if value is None:
         return None
     return {"value": value}
-

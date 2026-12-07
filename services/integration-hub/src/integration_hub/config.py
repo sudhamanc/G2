@@ -103,6 +103,4 @@ def auth_config() -> AuthConfig:
             candidate = part.strip()
             if candidate and candidate not in audience:
                 audience.append(candidate)
-    return AuthConfig(
-        issuer=issuer, audience=tuple(audience), jwks_url=jwks_url or ""
-    )
+    return AuthConfig(issuer=issuer, audience=tuple(audience), jwks_url=jwks_url or "")
