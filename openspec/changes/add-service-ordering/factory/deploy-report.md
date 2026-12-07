@@ -244,7 +244,7 @@ ServiceOrdering ≈ 23 s, a Lambda code update carrying the m-0437 fix — no mi
 | Galaxy-dev-ServiceOrdering | UPDATE_COMPLETE | m-0437 fix (decomposition reads `place[].code`) |
 
 Endpoints unchanged (API ids stable): ServiceOrdering `https://byzjsihj56.execute-api.us-east-2.amazonaws.com`.
-`infra/cdk-outputs.dev.json` merged (11 stacks) and backed up to `cdk-outputs.dev.json.bak-pre-redeploy`.
+`infra/cdk-outputs.dev.json` merged (11 stacks; the temporary pre-redeploy backup was removed after the merge was verified).
 
 ## R5. Smoke
 
