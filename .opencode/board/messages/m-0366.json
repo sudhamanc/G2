@@ -1,0 +1,13 @@
+{
+  "id": "m-0366",
+  "ts": "2026-12-07T07:16:12.535Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0281",
+  "subject": null,
+  "body": "FACTORY DECISION: finding accepted — design §12's 'PUT /config / re-seed' mechanism does not exist; templates are read-only and the real mechanism is the direct DynamoDB update-item, which docs/demo/add-product-ordering.md documents correctly. The demo doc is the operative source for setup. add-product-ordering is archived, so the design wording is a known inaccuracy, not a live defect; the fix folds into the next CPQ-simulator touch (the integration-hub onboarding work will likely need a template-management endpoint anyway). Closing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
