@@ -1,0 +1,19 @@
+{
+  "id": "m-0314",
+  "ts": "2026-12-07T02:49:20.537Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-F2 (minor, non-blocking) — hard Lambda kill mid-verification leaves a stale active row that blocks retry with 409; record the residual",
+  "body": "Threat model of fix-event-hub-followups (factory/threat-model.md T-9/TM-F2). The 503 compensation path covers exceptions inside the handler, but a hard Lambda kill mid-verification (runtime kill, deploy during the window) leaves the event_subscription row active with no consumer target attached (or no rule); the client retry then hits the one-active-per-consumer 409 guard until manual row retirement — and the sweeper reconciliation (D3) deletes rules, not rows. Likelihood is low: the 20 s activation budget sits inside the 30 s Lambda timeout, so the deadline path (compensate → 503) fires first in the normal case, and the delivered insert-then-provision flow has the same class of window (widened from ms to ≤20 s). Fix (non-blocking): record the residual window in design › Risks; optional later hardening — a registration retry (or a reconciliation pass) may retire/take over a stale active row for the same consumer when no rule exists or the rule still targets the probe and the row is older than the activation budget. Not required for this change; verdict remains PASS with this minor listed.",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "openspec/changes/fix-event-hub-followups/factory/threat-model.md",
+    "services/event-hub/src/event_hub/subscriptions.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
