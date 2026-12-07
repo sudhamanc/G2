@@ -15,6 +15,7 @@ members = [
   "packages/py-common",
   "packages/fulfillment-dsl",
   "packages/agent-tracing",
+  "packages/agent-tracing-example",
   "tests/stubs/order-intake",
 ]
 

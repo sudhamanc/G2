@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "galaxy-agent-tracing",
+    "galaxy-agent-tracing-example",
     "galaxy-common",
     "galaxy-cpq-simulator",
     "galaxy-event-hub",
@@ -656,6 +657,17 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "ruff" },
 ]
+
+[[package]]
+name = "galaxy-agent-tracing-example"
+version = "0.1.0"
+source = { editable = "packages/agent-tracing-example" }
+dependencies = [
+    { name = "galaxy-agent-tracing" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-agent-tracing", editable = "packages/agent-tracing" }]
 
 [[package]]
 name = "galaxy-common"

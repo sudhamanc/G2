@@ -29,12 +29,12 @@ secret (in memory only, never in env/config/logs); tracing **fails open**
    request = AgentRequestContext(
        agent_name="order-intake",
        operation="chat",
-       correlation_id=correlation_id,   # X-Correlation-Id → deterministic trace id
-       user_id=cognito_sub,             # Cognito sub claim
-       session_id=adk_session_id,       # conversation grouping
-       order_id=order_id,               # optional
-       model_profile=profile_name,      # resolved profile NAME, never a model id
-       user_input=user_text,            # the user's request → trace input
+       correlation_id=correlation_id,  # X-Correlation-Id → deterministic trace id
+       user_id=cognito_sub,  # Cognito sub claim
+       session_id=adk_session_id,  # conversation grouping
+       order_id=order_id,  # optional
+       model_profile=profile_name,  # resolved profile NAME, never a model id
+       user_input=user_text,  # the user's request → trace input
    )
    async for event in run_agent(handle, request, runner, new_message):
        ...

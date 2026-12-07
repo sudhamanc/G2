@@ -1,0 +1,19 @@
+[project]
+name = "galaxy-agent-tracing-example"
+version = "0.1.0"
+description = "Reference adoption example for the galaxy-agent-tracing foundation (add-langfuse-observability task 2.6): a minimal stub order-intake agent adopted with zero tracing code of its own."
+requires-python = ">=3.13"
+dependencies = ["galaxy-agent-tracing"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-agent-tracing = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_agent_tracing_example"]
+
+[tool.mypy]
+strict = true
