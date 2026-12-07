@@ -28,6 +28,7 @@ from fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
+
 from party_account import deps, m2m
 
 #: The standard principals the handler tests inject.

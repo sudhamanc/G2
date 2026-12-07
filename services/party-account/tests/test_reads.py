@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from conftest import ADMIN, PM, PRODUCT_ORDERING_M2M
 from galaxy_common.testing import make_api_event
+
 from party_account import deps, reads, router
 
 SYSTEM = "party-simulator"

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from fakedb import FakeDSQL, FakeDSQLProvider
+
 from party_account import deps, events, sync
 from party_account.source_client import SourceUnavailableError
 

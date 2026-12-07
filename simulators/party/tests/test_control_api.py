@@ -15,6 +15,7 @@ import pytest
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.testing import make_api_event
+
 from party_simulator import deps, router, seed
 from party_simulator.store import PartySimulatorStore
 
