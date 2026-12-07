@@ -17,3 +17,9 @@ Detailed design written (answers all seven HLD question groups) + three contract
 - Artifacts: openspec/changes/add-inventory-sync/design.md, contracts/openapi/inventory-sync.yaml, contracts/openapi/simulators/inventory.yaml, contracts/asyncapi/inventory-sync.yaml
 - Issues: none
 - Decision: proceed to threat model (security-reviewer) in the inventory-sync worktree; include the §3.5 interpretation point in its inputs.
+
+## 4. threat-model · security-reviewer · CHANGES_REQUESTED · 2026-12-07T03:25Z
+STRIDE threat model written (31-row table, commit 62d25ba). §3.5 interpretation point reviewed and accepted (board m-0310). One major: TM-IS-01 — callback-HMAC secret shared across both confirmation legs and readable by the simulator's role → an external system can forge signed confirmations and flip the projection (owner technical-designer, board m-0311). Four minors: TM-IS-02 cancel-vs-inflight divergence (m-0312), TM-IS-03 unguarded simulator callbackUrl (m-0313), TM-IS-04 over-granted callback secret (m-0314), TM-IS-05 constant-time API-key compare (build-stage, backend-developer, m-0315).
+- Artifacts: openspec/changes/add-inventory-sync/factory/threat-model.md
+- Issues: tm-1 (major, technical-designer), tm-2/tm-3/tm-4 (minor, technical-designer), tm-5 (minor, backend-developer — build stage)
+- Decision: send tm-1..tm-4 to technical-designer for design fixes, then re-run the threat model (cycle 1 of 2). tm-5 recorded for the build phase.
