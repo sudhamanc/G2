@@ -92,3 +92,8 @@ Deploy complete + healthy (six stacks, ServiceOrdering CREATE_COMPLETE, smoke gr
 ## 12. build (m-0437 fix) · backend-developer · PASS · 2026-12-07T18:50Z
 m-0437 fixed (d657c52) per arbitration m-0440: _bounded_sites reads place[].code as the canonical site id (id fallback; drop-with-warning for neither preserved). CPQ-shaped orders fan out to per-site CFS + RFS again. Two regression tests added. Unit 391, security 57, ruff/format/mypy --strict green. product-ordering contract + CPQ simulator untouched. m-0437 answered (m-0441), review-request m-0442.
 - Decision: service-ordering re-deploy + demo re-run deferred until the event-hub IAM re-deploy lands (this branch carries an older event-hub snapshot; a concurrent deploy risks reverting the event-hub fixes).
+
+## 13. deploy (re-deploy) · devops-engineer · PASS · 2026-12-07T19:20Z
+Merged fix-event-hub-followups (9d98f2b) first so EventHub carries d21cee7/4be7462. Deployed Identity+EventHub+ServiceOrdering (all UPDATE_COMPLETE); restored shared-dev drift (Identity manageServiceOrder, EventHub sweeper IAM grants). Smoke green. Demo leg 2 (CPQ per-site: 3 CFS + 1 RFS) and leg 7 (PONR blocks cancel) both PASS — m-0437 fix confirmed on real AWS.
+- New defect m-0443 (major, backend): event-hub deps.py:244 list_tags_for_resource(ResourceArn=) should be ResourceARN; D3 reconciliation ParamValidationError every run. Fold into fix-event-hub-followups as DEF-6.2-4.
+- Decision: dispatch DEF-6.2-4 fix, then EventHub re-deploy, then task-6.2 re-run.
