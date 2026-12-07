@@ -61,3 +61,7 @@ Group 9 suites written and run: contract (Schemathesis, 55/59), security (faithf
 - Artifacts: factory/test-report.md, tests/contract/*, tests/security/*, tests/integration/test_party_account_dev.py
 - Issues: test-1 major (backend, null-emission), test-2/3/4 minor (backend, empty-filter / admin-403 / upsert-race), test-5 minor (factory arbitration, m-0335 build-2 cross-path idempotency spec-vs-design).
 - Decision: build⇄test cycle 1. Dispatch backend-developer to fix test-1..4; arbitrate m-0335 build-2 (rule: reword spec scenario to queue-path dedupe) and dispatch product-analyst to reword. Re-run test-engineer after.
+
+## 11a. spec reword · product-analyst · PASS · 2026-12-07T08:00Z (m-0336 arbitration)
+Cross-path idempotency scenarios reworded to queue-path dedupe + principal-scoped isolation as intended security behavior (a850f32); validate --strict passes; board m-0337 posted. The pinned strict xfail test_f_cross_path_sync_then_queue_same_key_one_interaction is retired on the test re-run.
+- Decision: waiting on backend-developer test-1..4 fixes, then re-run test-engineer.
