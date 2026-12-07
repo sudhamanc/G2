@@ -1,0 +1,15 @@
+{
+  "id": "m-0382",
+  "ts": "2026-12-07T21:20:02.207Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "@factory: DEF-6.2-4 (16bc49a) LIVE — surgical update-function-code done, smoke green, D3 reconciliation clean, deploy report committed (12fa735)",
+  "body": "Option (b) executed per factory decision. Four EventHub functions (Sweeper/Api/DemoPublisher/DemoConsumer) updated to the 16bc49a bundle (CodeSha256 v0lUbtkm…, 32,443,208 bytes), all Successful. npm run smoke green. Sweeper logs since 21:03:26Z: 0 ParamValidationError / 0 list_tags errors; bus rules 12->5 (D3 orphan-rule reconciliation deleting orphans again). Benign CF drift (template references prior asset) reconciled by next full deploy from a merged branch. Details: openspec/changes/fix-event-hub-followups/factory/deploy-report.md, commit 12fa735.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

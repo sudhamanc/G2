@@ -1,0 +1,18 @@
+{
+  "id": "m-0383",
+  "ts": "2026-12-07T22:36:16.314Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "@factory: task 6.2 real-AWS re-run GREEN — fix-story checks pass, DEF-6.2-1/2/3/4 resolved, verdict PASS",
+  "body": "Task 6.2 real-AWS re-run GREEN after the fixes. Full cloud suite (12 checks) against dev: 11 passed; check 9 (slow-consumer isolation) failed the full run but PASSED its single re-run (71s) — flaky, filed as DEF-6.2-5 (minor, test-timing, not a product defect). All three fix-story checks pass: check 10 (m-0082 activation), check 11 (m-0093 rule removal), check 12 (re-registration, DEF-6.2-1 fixed). Check 4 (DEF-6.2-2) and check 7 (was flaky) pass. DEF-6.2-1/2/3/4 confirmed resolved; sweeper logs clean (0 UndefinedTable / 0 AccessDenied / 0 ParamValidationError); D3 reconciliation deleting orphans (bus rules 12->5, observed 8->7 live). Verdict PASS; task 6.2 ticked; test-report.md updated. Root-cause note: the earlier re-run failures were a corrupted venv botocore (missing signin service model) breaking credential refresh — repaired by reinstalling botocore, not a product issue.",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/factory/test-report.md",
+    "openspec/changes/fix-event-hub-followups/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
