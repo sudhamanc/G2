@@ -94,13 +94,27 @@ covered by the explicit tests).
 | Spec validation | `npx openspec validate add-service-ordering --strict` | valid | — | — | — |
 | Lint (new files) | `uv run ruff check` on the new suites | clean | — | — | — |
 
-**No cross-module interference introduced.** The combined `tests/contract tests/security` run shows
-**17 failures, all in the pre-existing `tests/security/test_service_catalog_security.py`** (the m-0200
-interference — the last-imported contract harness's caller fake wins process-wide). That suite **passes
-alone (19/19)** and the failures are **unchanged by this change** (the service-ordering harness follows
-the m-0200 `caller_injection()` scoping pattern). The service-ordering contract + security suites pass
-together (126/126). m-0200 remains open and owned by `@factory` (test-infra fix); this change neither
-causes nor worsens it.
+**No cross-module interference introduced (two pre-existing instances, both owned by `@factory`).**
+
+1. **Caller-fake interference (m-0200).** The combined `tests/contract tests/security` run shows
+   **17 failures, all in the pre-existing `tests/security/test_service_catalog_security.py`** (the
+   last-imported contract harness's caller fake wins process-wide). That suite **passes alone (19/19)**
+   and the failures are **unchanged by this change** (the service-ordering harness follows the m-0200
+   `caller_injection()` scoping pattern). The service-ordering contract + security suites pass together
+   (126/126).
+2. **Idempotency-table cache interference (new instance, replied in the m-0200 thread as m-0353).**
+   Running a service's contract harness and its unit suite in **one** pytest process fails (~91 errors,
+   `IdempotencyPersistenceLayerError: ResourceNotFoundException`): `IdempotencyGateway` caches its
+   `DynamoDBPersistenceLayer` (fixed table name + boto3 client) on first use with no reset, so the unit
+   suites' `galaxy-<service>-test` table and a same-module harness's `<service>-contract` table collide.
+   **Pre-existing** — the archived product-ordering change fails the identical mix (48 failed / 310
+   passed); different service modules do not collide (separate gateway caches). The per-workspace
+   invocations this report uses are each green and unaffected; a bare root `uv run pytest`
+   (testpaths = services+packages+tests) mixes them and fails until the test-infra fix lands.
+
+Both are test-infra fixes owned by `@factory` (m-0200); this change neither causes nor worsens either.
+The exit-criteria invocations — contract (69/69), security (57/57), contract+security together (126/126)
+and the unit suite (383/383) — are all green.
 
 **Real-AWS run (task 8.3).** The suite is **written and ready**; it runs after the deploy stage
 (task 10.1) with `GALAXY_RUN_CLOUD_TESTS=1`. It is marked `@pytest.mark.cloud` and skips by default
