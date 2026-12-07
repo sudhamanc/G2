@@ -23,3 +23,7 @@ All eight findings closed (e3cd85d): F-01 Cedar read gates (viewIntegrationSyste
 ## 5. threat-model re-run · security-reviewer · PASS · 2026-12-07T12:25Z
 All eight cycle-1 findings verified genuinely fixed in design.md + contract @ e3cd85d (20c7df0), each with line citations. Ruled ACCEPT on the three m-0323 challengeable choices (Cedar read gate, ARN-only queue destinations, ignore-vs-400 for http-mode callbackId). All eight threads verified + resolved (m-0324..m-0331). Implementation carry-forwards pinned by §10 traceability hooks (backend: SSRF hardening, upload guards, queue validation; devops: §8.5 throttling).
 - Decision: threat-model gate PASS. Proceed to plan (delivery-planner). No --checkpoint plan requested, so continue automatically.
+
+## 6. plan · delivery-planner · PASS · 2026-12-07T12:35Z
+tasks.md written (7fe691c): 34 owner-tagged tasks in 10 dependency-ordered groups. backend-developer 19 (groups 1-6: contracts/scaffolding, data, domain logic, management API, seam, integration/stub target), devops 6 (group 7 infra parallel + group 10 deploy), test-engineer 6 (group 8), tech-writer 3 (group 9 parallel). All 43 spec scenarios traced (task 8.5); all eight threat-model carry-forwards F-01..F-08 explicit tasks pinned to §10 hooks. Inventory-sync seam flip (D16) = task 10.3, factory-scheduled, gated on add-inventory-sync merging. openspec --strict passes. Plan decision m-0333 posted.
+- Decision: plan gate met (no --checkpoint plan requested). Proceed to build group 1 (contracts and scaffolding, backend).
