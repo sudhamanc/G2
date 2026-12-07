@@ -871,5 +871,914 @@ The security reviewer builds the threat model from this section.
 
 *(Owned by the **technical-designer**, LLD stage. Answers the seven question
 groups the HLD listed above and is the buildable source for `tasks.md`.
-Contracts: `contracts/openapi/integration-hub.yaml` (no AsyncAPI file — the
-hub emits no events, D13).)*
+Contracts: `contracts/openapi/integration-hub.yaml` — no AsyncAPI file, the
+hub emits no events (D13).)*
+
+Owned by the **technical-designer** (LLD). This section answers the seven
+question groups the HLD listed under *For detailed design* (§1 Contracts,
+§2 Data model, §3 Domain model / error classification, §4 Seam mechanics,
+§5 SSRF transport, §6 IAM/stack, §7 Tests) and resolves the three HLD open
+questions (§14). It is the buildable source for `tasks.md`.
+
+The hub runs **no durable executions** (plain Lambdas + EventBridge
+Scheduler, HLD D10/Non-Goals) and emits **no bus events** (D13 — confirmed:
+the proposal's Impact section states "No AsyncAPI contract: the hub emits no
+bus events", so no `contracts/asyncapi/integration-hub.yaml` exists and the
+event-hub's `GALAXY_OUTBOX_TABLES` registry is untouched). The only durable
+interaction is the **completion primitive change 6 reuses** (§4.5): the hub
+completes a caller's Durable Functions wait by `callbackId`. No MCP tools,
+no ADK agent and no UI ship in this change (proposal scope); the management
+contract is kept strictly TMF630-conformant so it doubles as the future
+AgentCore Gateway tool surface without rework (HLD "Agents and MCP").
+
+### 1. Contracts
+
+**File:** `contracts/openapi/integration-hub.yaml` (OpenAPI 3.1,
+`info.version: 1.0.0`, Redocly-lint clean with the recommended ruleset —
+zero errors, zero warnings). One HTTP API, three path families (the seam
+commands and the callback receiver live at the API **root** because the
+delivered adapter posts to `{GALAXY_HUB_URL}/invoke` / `/poll` directly; the
+management API lives under `/tmf-api/integrationHubManagement/v5`).
+
+| Family | Operations (operationId) | Auth |
+|---|---|---|
+| Management — `integrationSystem` | `listIntegrationSystem`, `createIntegrationSystem`, `getIntegrationSystem`, `patchIntegrationSystem`, `deleteIntegrationSystem`, `listIntegrationSystemVersions` | Cognito JWT; mutations + `manageIntegrationSystem` Cedar |
+| Management — `mapping` | `listMapping`, `createMapping`, `getMapping`, `createMappingVersion`, `activateMapping`, `retireMapping` | Cognito JWT; mutations + `manageMapping` Cedar |
+| Management — `openApiDescription` | `listOpenApiDescription`, `createOpenApiDescription`, `getOpenApiDescription`, `getOpenApiDescriptionContent` | Cognito JWT; upload + `manageIntegrationSystem` Cedar |
+| Management — `testCall` | `createTestCall` | Cognito JWT + `manageIntegrationSystem` Cedar |
+| Seam (Galaxy extensions) | `invoke` (`POST /invoke`), `poll` (`POST /poll`) | M2M bearer + `hub_caller` gate |
+| Callback receiver | `receiveCallback` (`POST /callbacks/{systemId}`) | Per-entry HMAC (`X-Galaxy-Signature` + `X-Galaxy-Timestamp`) **or** OAuth bearer |
+
+**Pinned wire details (the contract is the source of truth):**
+
+- **Seam shapes (ADR-0011, fixed by the delivered adapter).** `POST /invoke`
+  body `{systemId, operation, payload, idempotencyKey, correlationId,
+  callbackId?}` → `200 {status: completed|accepted|failed, externalRef?,
+  data?, error?: {retryable, code, message}}` for **every** business outcome;
+  `POST /poll` body `{systemId, operation, externalRef, correlationId}` →
+  `200 {status: confirmed|pending|failed, data?, confirmedAt?, error?}`.
+  Non-200 on the seam is reserved for transport-level faults: `400` schema,
+  `401` token, `403 CallerNotRegistered`, `500`, `503`. Unknown
+  system/operation is a `200 {failed, unknown-system}` business outcome —
+  never a 404 on the seam (the seam maps any HTTPError to retryable, so a
+  permanent failure must not surface as one).
+- **Callback receiver.** `X-Galaxy-Signature` = HMAC-SHA256 over
+  `"<X-Galaxy-Timestamp>.<raw body>"` (hex), constant-time compare;
+  `X-Galaxy-Timestamp` = Unix epoch seconds; 5-minute replay window.
+  Responses: `200 {result: completed|duplicate}`, `202 {result:
+  stored-for-audit}`, `400` (`InvalidCallbackPayload` / `MissingExternalRef`),
+  `401` (`InvalidSignature`), `404` (unregistered system).
+- **Registry resource fields.** `id` (caller-chosen kebab-case, immutable),
+  `name`, `description`, `kind`, `mode`, `baseUrl` (https only), `auth`,
+  `callback`, `timeouts`, `retry`, `rateLimit`, `operations[]`, `health`,
+  optional `queue` (queue-transport config), read-only `version`,
+  `healthStatus`, `healthCheckedAt`, `createdAt`, `updatedAt`. Operation
+  fields: `name`, `transport` (`rest`|`queue`, default `rest`), `method`,
+  `path`, `completion` (`sync`|`callback`|`poll`), `requestMapping`,
+  `responseMapping`, `externalRefPath`, `status` (poll status-query config).
+  Conditional requirements (runtime-enforced, `400 InvalidInput`): `rest`
+  requires `method`+`path`; `callback`/`poll` require `externalRefPath`;
+  `poll` requires `status`; `queue` requires the entry's `queue` config;
+  auth type `api-key` requires `headerName`+`secretArn`, `basic` requires
+  `secretArn`, `oauth2-client-credentials` requires `tokenUrl`+`secretArn`;
+  `verification: hmac-sha256` requires `secretArn`.
+- **Mapping resource fields.** `id` (caller-chosen kebab-case, globally
+  unique), `systemId`, `direction` (`request`|`response`), `version`,
+  `status` (`proposed`|`active`|`retired`), `expression` (JSONata),
+  `description`, actors/timestamps. Operation mapping refs accept a bare
+  mapping id or `<systemId>/<mappingId>` (the skill's registry shape); both
+  resolve to the **active** version at call time.
+- **TMF630 conventions** on every management resource: `id`/`href`/`@type`;
+  `offset`/`limit` + `X-Total-Count`/`X-Result-Count`; top-level-only
+  `fields=`; `PATCH application/merge-patch+json` against a closed
+  allow-list (unknown key → `400`, arrays replaced wholesale, `null`
+  rejected); TMF `Error`; `Idempotency-Key` required on creation commands
+  (`createIntegrationSystem`, `createMapping`, `createMappingVersion`,
+  `createOpenApiDescription`, `createTestCall`) and optional on
+  state-idempotent commands (`patchIntegrationSystem`, `activateMapping`,
+  `retireMapping`); `X-Correlation-Id` on every request/response.
+
+**Versioning notes.** `info.version` follows semver; the TMF base path is
+`v5`. Evolution rules: additive optional fields and new enum values are
+minor bumps; **breaking** changes (field removal/rename, semantic change,
+new required field) require a new major TMF path version
+(`/v6`) plus an OpenSpec change and an ADR. The seam shapes are frozen by
+ADR-0011 — any change to them is a change-6-scale decision, not a contract
+edit. Generated clients: `packages/api-clients` (TS) generates from this
+contract in the change-9 Studio work; the hub's Python request/response
+models are hand-written Pydantic v2 models **mirroring this contract**
+(§8.1: contract-first; drift is a defect — the Schemathesis suite in §13
+guards it).
+
+### 2. Data model
+
+#### 2.1 DSQL tables (shared cluster, `hub_` prefix, migrations in `services/integration-hub/migrations/`)
+
+All enums are `text` + `CHECK` (DSQL has no `CREATE TYPE`); every field
+filtered or sorted is a **typed column** (jsonb is never filtered or sorted
+on); indexes are `CREATE INDEX ASYNC`; no `CASCADE` reliance (the registry
+soft-deletes); all SQL parameterized.
+
+```sql
+-- 0001_hub_system.sql — the current registry entry (the version that
+-- determines call behavior, D6). Soft delete: deleted_at.
+CREATE TABLE hub_system (
+  id                text PRIMARY KEY,              -- caller-chosen kebab-case
+  name              text NOT NULL,
+  description       text,
+  kind              text NOT NULL CHECK (kind IN ('fulfillment','billing','inventory','party','cpq')),
+  mode              text NOT NULL CHECK (mode IN ('simulator','live')),
+  base_url          text NOT NULL,
+  auth              jsonb NOT NULL,                -- {type, headerName?, tokenUrl?, scopes?, secretArn?}
+  callback          jsonb NOT NULL,                -- {mode, verification, secretArn?}
+  timeouts          jsonb NOT NULL,                -- {connectMs, readMs}
+  retry             jsonb NOT NULL,                -- {maxAttempts, initialInterval, backoffCoefficient, maxInterval}
+  rate_limit        jsonb NOT NULL,                -- {requestsPerSecond, burst}
+  operations        jsonb NOT NULL,                -- [ {name, transport?, method?, path?, completion, requestMapping?, responseMapping?, externalRefPath?, status?} ]
+  health            jsonb NOT NULL,                -- {path, intervalMinutes}
+  queue             jsonb,                         -- {type, destination, detailType?} — required when any operation uses transport=queue
+  health_status     text NOT NULL DEFAULT 'unknown' CHECK (health_status IN ('healthy','unhealthy','unknown')),
+  health_checked_at timestamptz,
+  current_version   integer NOT NULL DEFAULT 1,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  updated_at        timestamptz NOT NULL DEFAULT now(),
+  deleted_at        timestamptz
+);
+CREATE INDEX ASYNC hub_system_kind_mode_idx ON hub_system (kind, mode);
+CREATE INDEX ASYNC hub_system_health_due_idx ON hub_system (health_checked_at) WHERE deleted_at IS NULL;
+
+-- 0002_hub_system_version.sql — immutable version rows; doubles as the
+-- audit trail (D6). Append-only; never updated or deleted.
+CREATE TABLE hub_system_version (
+  system_id      text NOT NULL REFERENCES hub_system (id),
+  version        integer NOT NULL,
+  action         text NOT NULL CHECK (action IN ('created','updated','deleted')),
+  snapshot       jsonb NOT NULL,                   -- full entry content at this version (no secret values)
+  changed_fields jsonb NOT NULL,                   -- [field names the update touched]
+  actor          text NOT NULL,                    -- user sub or client id
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (system_id, version)
+);
+CREATE INDEX ASYNC hub_system_version_created_idx ON hub_system_version (system_id, created_at DESC);
+
+-- 0003_hub_mapping.sql — versioned JSONata mappings (ADR-0006 pattern).
+-- At most one ACTIVE version per mapping id, enforced transactionally
+-- (§2.5), not by a partial unique index.
+CREATE TABLE hub_mapping (
+  id           text NOT NULL,                      -- caller-chosen kebab-case, globally unique
+  version      integer NOT NULL,
+  system_id    text NOT NULL REFERENCES hub_system (id),
+  direction    text NOT NULL CHECK (direction IN ('request','response')),
+  status       text NOT NULL CHECK (status IN ('proposed','active','retired')),
+  expression   text NOT NULL,                      -- the JSONata source (text, not jsonb)
+  description  text,
+  created_by   text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  activated_at timestamptz,
+  retired_at   timestamptz,
+  PRIMARY KEY (id, version)
+);
+CREATE INDEX ASYNC hub_mapping_active_idx ON hub_mapping (id, status);
+CREATE INDEX ASYNC hub_mapping_system_idx ON hub_mapping (system_id, status);
+
+-- 0004_hub_openapi.sql — upload metadata; the document lives in S3.
+CREATE TABLE hub_openapi (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  system_id   text NOT NULL REFERENCES hub_system (id),
+  version     integer NOT NULL,                    -- per-system upload sequence
+  format      text NOT NULL CHECK (format IN ('json','yaml')),
+  s3_key      text NOT NULL,
+  checksum    text NOT NULL,                       -- sha256:<hex> of the stored bytes
+  size_bytes  integer NOT NULL,
+  uploaded_by text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (system_id, version)
+);
+CREATE INDEX ASYNC hub_openapi_system_idx ON hub_openapi (system_id, created_at DESC);
+
+-- 0005_hub_caller.sql — CDK-seeded caller registry (D3/ADR-0012): caller
+-- component → completion mode + delivery target. Deploy-time configuration,
+-- never runtime data (a runtime caller registry would be an unauthenticated
+-- redirect surface).
+CREATE TABLE hub_caller (
+  component           text PRIMARY KEY,            -- 'inventory-sync', 'orchestration' (change 6)
+  client_id           text NOT NULL,               -- Cognito M2M client id (audience gate + principal)
+  mode                text NOT NULL CHECK (mode IN ('durable','http')),
+  callback_url        text,                        -- http mode: the caller's receiver URL (e.g. .../callbacks/inventory-sync)
+  receiver_secret_arn text,                        -- http mode: ARN of galaxy/dev/<caller>/callback-hmac
+  function_arn        text,                        -- durable mode: the caller's durable function ARN (change 6 seeds it)
+  enabled             boolean NOT NULL DEFAULT true,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at          timestamptz NOT NULL DEFAULT now()
+);
+```
+
+Notes:
+
+- **Soft delete** (`deleted_at`) keeps the FK from `hub_system_version`
+  valid and the audit trail complete; live reads/invokes filter
+  `deleted_at IS NULL`. `DELETE` sets it and writes a `deleted` version row.
+- **Typed filter columns:** `kind`, `mode`, `health_status` (collection
+  filters + the health sweeper's due-query), mapping `status`/`direction`/
+  `system_id`. The jsonb blobs (`auth`, `callback`, `operations`, …) are
+  opaque config payloads — never filtered or sorted on.
+- **`hub_system_version` has no update path** — the audit trail is a query
+  on an append-only table (spec: "prior versions remain readable").
+- **No `TRUNCATE`, no temp tables, no `CREATE TYPE`** anywhere in the
+  migrations; one DDL statement per migration section; the runner
+  (`galaxy_common.db.migrate`) waits for the async index jobs.
+
+#### 2.2 DynamoDB tables (hub-owned, on-demand, TTL where noted)
+
+**`galaxy-hub-callback-correlation`** — the completion/correlation store
+(D3/ADR-0012). One item per `(systemId, externalRef)`:
+
+| Attribute | Type | Notes |
+|---|---|---|
+| `pk` | S | `<systemId>#<externalRef>` — the only key |
+| `state` | S | `pending` \| `completed` \| `audit-only` |
+| `caller` | S | caller component (absent on `audit-only` rows) |
+| `mode` | S | `durable` \| `http` (from `hub_caller` at invoke time) |
+| `operation` | S | the operation the invoke targeted |
+| `callbackId` | S | durable callers only (change 6) |
+| `confirmationId` | S | UUIDv4 generated **at completion time**, stored, stable across redeliveries (§4.4) |
+| `result` | M | the mapped completion result `{data?, error?}` (business-confidential; TTL-bounded; never logged in full) |
+| `confirmedAt` | S | ISO 8601 |
+| `delivered` | BOOL | http-mode delivery flag (durable rows: set after the wait is completed) |
+| `deliveryAttempts` | N | sweeper counter |
+| `nextAttemptAt` | N | epoch seconds — the sweeper's backoff cursor |
+| `createdAt` | S | ISO 8601 |
+| `ttl` | N | epoch seconds — `now + GALAXY_CORRELATION_TTL_DAYS` (default **7 days**) |
+
+Access patterns: point read/write by `pk` (receiver, poll, invoke
+registration); the delivery sweeper's **scan** with filter
+`state='completed' AND delivered=false AND nextAttemptAt<=now` — at showcase
+volumes (≤ 1,000 live rows) a 1-minute-cadence scan is trivial, so **no GSI**
+is created (documented trade-off; add a GSI only if volumes grow). The
+exactly-once invariant is the conditional write in §4.3.
+
+**`galaxy-hub-rate-limit`** — per-system token bucket (D9):
+
+| Attribute | Type | Notes |
+|---|---|---|
+| `pk` | S | `<systemId>` |
+| `tokens` | N | current bucket level (float) |
+| `lastRefill` | N | epoch seconds of the last refill |
+| `version` | N | OCC counter for the conditional update (§3.4) |
+
+No TTL (the bucket is configuration-shaped state; a stale bucket refills
+from `lastRefill` on the next call).
+
+**Shared `galaxy-idempotency`** (platform/Foundation) — the delivered
+`IdempotencyGateway` persistence; principal-scoped effective keys
+(`{handler}#{principal}#{hash(key)}`), 24 h expiry. The hub adds **one
+wrapper** around the delivered gateway for invoke (§3.3): a persistence
+layer that deletes the record instead of saving it when the stored result is
+a `failed` business outcome, so a failure does not consume the key (D5).
+
+#### 2.3 S3
+
+`galaxy-dev-integration-hub-openapi` — SSE-S3/AWS-managed key, public access
+blocked, versioning **off** (object keys are immutable per upload:
+`openapi/<systemId>/<version>.<json|yaml>`; a re-upload of the same version
+key is rejected by the `UNIQUE (system_id, version)` constraint). Bucket
+policy: the router Lambda's execution role only (`s3:PutObject`,
+`s3:GetObject` on the bucket ARN + `/*`).
+
+#### 2.4 OCC analysis (DSQL rule §8.4)
+
+- **Registry writes vs concurrent invokes:** invokes only **read**
+  `hub_system`/`hub_mapping` (single-row point reads, no transaction writes
+  on the invoke path) — a registry write and an invoke never contend.
+  Registry writes (create/patch/delete) are admin-frequency; the
+  entry-row update + version-row insert run in one short transaction with
+  the delivered `galaxy_common.db.transaction()` OCC retry (jittered
+  backoff, ≤ 5 attempts on `40001`/`OC000`).
+- **Mapping activation** is the one multi-row write transaction:
+  `UPDATE … SET status='retired'` on the previous active version +
+  `UPDATE … SET status='active', activated_at=now()` on the target version,
+  in one transaction — an OCC conflict retries the whole transaction (two
+  concurrent activations serialize; the loser re-reads and re-evaluates).
+- **Correlation-store writes are DynamoDB conditional writes** (§4.3), not
+  DSQL OCC — the exactly-once point is a single `UpdateItem` with
+  `ConditionExpression state = :pending`.
+- **Health-status updates** are single-row `UPDATE … WHERE id = :id` from
+  the health sweeper; conflicts with an admin patch retry via the OCC
+  wrapper (last writer wins on disjoint columns; `health_status`/
+  `health_checked_at` are only written by the sweeper).
+
+### 3. Domain model: the invoke pipeline, transports and error classification
+
+#### 3.1 Router Lambda routes and per-route auth
+
+One router Lambda (`GalaxyPythonFunction`) behind the `GalaxyHttpApi`
+(handler-side auth — the delivered pattern, so 401s keep the TMF `Error`
+body). Route table:
+
+| Route | Handler | Auth |
+|---|---|---|
+| `GET/POST /tmf-api/integrationHubManagement/v5/integrationSystem[/{id}[/versions]]`, `PATCH`, `DELETE` | registry service | Cognito JWT; mutations → Cedar `manageIntegrationSystem` (fail closed) |
+| `GET/POST …/mapping`, `…/mapping/{id}[/versions\|/activate\|/retire]` | mapping service | Cognito JWT; mutations → Cedar `manageMapping` |
+| `GET/POST …/openApiDescription[/{id}[/content]]` | onboarding service | Cognito JWT; upload → Cedar `manageIntegrationSystem` |
+| `POST …/testCall` | test-call service → invoke pipeline | Cognito JWT + Cedar `manageIntegrationSystem` |
+| `POST /invoke`, `POST /poll` | seam service | M2M bearer (JWKS RS256, audience = hub client ids + caller client ids) → `hub_caller` lookup by `client_id` (`enabled=true`) → `403 CallerNotRegistered` otherwise |
+| `POST /callbacks/{systemId}` | callback receiver | per-entry HMAC or OAuth bearer (§4.2) — never user tokens |
+
+JWT verification: cached JWKS (in-memory per warm environment),
+`token_use=access`, audience check against the hub API's client ids
+(imported from ComponentIdentities at deploy time — the hub stack depends on
+ComponentIdentities, which deploys first; no cycle).
+
+#### 3.2 Invoke pipeline (ordered — the single path for `/invoke` and `testCall`)
+
+1. **Parse + validate** the request (Pydantic v2; invalid → `400` naming the
+   field). Seam: `400` is a transport-level fault (documented); unknown
+   system/operation is **not** validated here.
+2. **M2M auth + `hub_caller` gate** (seam only): resolve the caller
+   component from the verified `client_id`; unknown/disabled → `403`.
+3. **Idempotency wrap** (§3.3) — the key is the caller's `idempotencyKey`
+   (seam) or the `Idempotency-Key` header (test call); principal = the
+   verified M2M client id / user sub.
+4. **Registry read** — `hub_system` point read (`deleted_at IS NULL`) + the
+   operation lookup by name; unknown system or operation → `200 {failed,
+   unknown-system|unknown-operation, retryable: false}` (seam) / `404`
+   (test call — management semantics). **No invoke-path cache** (D6): a DSQL
+   point read is single-digit ms on the shared cluster and showcase volumes
+   are ≤ 100 invokes/min, so the registry is always current — a mode switch
+   or endpoint change takes effect on the very next call with no deploy and
+   no cache invalidation.
+5. **Active mapping resolution** — resolve each referenced mapping to its
+   **active** version (`hub_mapping` point read by `(id, status='active')`);
+   a referenced mapping with no active version → `200 {failed,
+   mapping-not-active, retryable: false}`.
+6. **SSRF guard** (§5) — https + registered host + resolve-validate-pin;
+   blocked → `200 {failed, ssrf-blocked, retryable: false}` (seam) / `400
+   SsrfBlocked` (save-time paths). **No network request is made.**
+7. **Rate limit** (§3.4) — token-bucket conditional update; over limit →
+   `200 {failed, rate-limited, retryable: true}`; the endpoint is never
+   called beyond the limit.
+8. **Request mapping** — evaluate the operation's `requestMapping` (active
+   version) against the payload, data-only with the §3.6 limits; evaluation
+   error/timeout → `200 {failed, mapping-error|mapping-timeout, retryable:
+   true}`; **no partially transformed payload is ever sent**.
+9. **Target call** — the transport (§3.5) with the entry's `timeouts`
+   (`connectMs`/`readMs`), registry credentials (secret fetched from Secrets
+   Manager inside the call, never logged), forwarded headers `Idempotency-Key:
+   <caller key>` and `X-Correlation-Id: <correlationId>`, and **at most one
+   immediate connection retry** (connect-phase failures only; D1/§2.4 — the
+   caller's durable step owns all further retries).
+10. **Response handling** — success (2xx): response mapping → `data`;
+    `externalRefPath` (JSONata, same limits) → `externalRef`. `sync` →
+    `completed`; `callback`/`poll`/`queue` → step 11. Failure: classify
+    (§3.5) → `failed`.
+11. **Correlation registration** (callback/poll/queue, race close — §4.3):
+    `PutItem` the correlation row with `ConditionExpression
+    attribute_not_exists(pk)` **before** the invoke response is returned (the
+    target only learns the external ref from that response, so the
+    correlation exists before any callback can arrive). Condition failure →
+    the late-completion / duplicate-ref handling of §4.3.
+12. **Result envelope** — `200 {status, externalRef?, data?, error?}`; the
+    idempotency gateway stores it unless it is `failed` (§3.3).
+
+The **test call** runs steps 1, 4–10 through this identical pipeline (same
+SSRF guard, rate limit, mappings, forwarded key) and reports the target's
+response or a TMF-shaped error; steps 2–3 differ (Cognito principal;
+`Idempotency-Key` header). Unknown system/operation → `404` (management
+semantics, per the contract).
+
+#### 3.3 Idempotency (D5) — the delivered gateway plus one wrapper
+
+The delivered `IdempotencyGateway` (principal-scoped keys, shared
+`galaxy-idempotency` table, secret guard, bounded duplicate wait) wraps
+`invoke` and `testCall`. One addition is required: Powertools persists any
+response with `statusCode < 400`, but on the seam a `failed` **business**
+outcome is a `200` — and D5 requires that a failed result **not** consume
+the key (the caller's retry re-invokes). The hub therefore injects a custom
+persistence layer into the gateway (its constructor accepts one): a
+`BasePersistenceLayer` subclass whose `save()` inspects the stored body and,
+when `body.status == "failed"`, calls `delete(record)` instead — the key is
+released and the next submission re-invokes. `completed`/`accepted` results
+persist normally (a duplicate returns the original result without a second
+target call). The key is additionally **forwarded to the target** as the
+`Idempotency-Key` header so the target deduplicates too (the spec scenario's
+stub target dedupes on it).
+
+#### 3.4 Rate limiter — token bucket with conditional updates (D9)
+
+Per-system bucket in `galaxy-hub-rate-limit`; policy (`requestsPerSecond`,
+`burst`) is registry data. Algorithm (read-modify-write with OCC):
+
+1. `GetItem` → `tokens`, `lastRefill`, `version` (missing row → initialize
+   `tokens = burst`, `lastRefill = now`).
+2. `refilled = min(burst, tokens + (now - lastRefill) * requestsPerSecond)`.
+3. If `refilled < 1` → reject: `200 {failed, rate-limited, retryable: true}`
+   (the spec allows "held or rejected"; holding a Lambda is wasteful — the
+   caller's durable step or the delivery sweeper retries).
+4. Else `UpdateItem SET tokens = refilled - 1, lastRefill = now, version =
+   version + 1` with `ConditionExpression version = :read` — on
+   `ConditionalCheckFailedException`, retry steps 1–4 **once**; a second
+   conflict rejects as `rate-limited` (retryable). At showcase volumes
+   (≤ 10 systems, trivial call rates) contention is negligible.
+
+The endpoint is never called beyond the limit (the check precedes the call);
+health checks are **exempt** from the bucket (§7) but pass the SSRF guard.
+
+#### 3.5 Transports — the plug-in interface and the four implementations
+
+One interface, four plug-ins (AGENTS.md §2.3; new transports are future
+changes):
+
+```python
+class Transport(Protocol):
+    """One outbound call. Implementations never retry beyond the shared
+    one-immediate-connection-retry rule; they classify, not decide."""
+    name: str  # "rest-sync" | "rest-callback" | "rest-poll" | "queue"
+    def execute(self, req: TransportRequest) -> TransportOutcome: ...
+    # TransportRequest:  url/method/headers/body, timeouts, auth (resolved
+    #                    credential reference), correlation_id, idempotency_key
+    # TransportOutcome:  status (completed|accepted|failed), http_status?,
+    #                    body?, external_ref?, error? (classified)
+```
+
+Transport selection is **data**: `operation.transport` (`rest`|`queue`) and
+`operation.completion` (`sync`|`callback`|`poll`) pick the implementation —
+no code change per system:
+
+- **`rest-sync`** (`completion: sync`): call → map response → `completed`.
+- **`rest-callback`** (`completion: callback`): call → target returns the
+  external ref (`externalRefPath`) → `accepted`; completion arrives at the
+  receiver (§4).
+- **`rest-poll`** (`completion: poll`): dispatch is a `rest-callback`-style
+  call returning `accepted`; the **status query** (the operation's `status`
+  config) is executed by the `/poll` handler (§4.6), not by the invoke.
+- **`queue`** (`operation.transport: queue`): the mapped payload (with
+  `systemId`, `operation`, `correlationId`, `idempotencyKey`) is delivered to
+  the entry's `queue` destination — SQS `SendMessage` (externalRef =
+  `MessageId`) or EventBridge `PutEvents` on the configured bus (externalRef
+  = event id; `detailType` from the queue config) — result `accepted`.
+  Completion arrives later through the callback receiver; the system echoes
+  the transport message id and `externalRefPath` locates it in the callback
+  payload. (This is outbound integration with a system's channel — not a
+  Galaxy bus event; D13 is unaffected.)
+
+All transports run through the **SSRF pinning transport** (§5) for `rest-*`
+(the queue destinations are AWS SDK calls — SQS/EventBridge endpoints are
+AWS-owned and not user-registered hosts, so the pinning transport does not
+apply; the destination comes from audited registry data).
+
+**Error classification predicate (the §3 domain-model answer).** Applied to
+every `TransportOutcome` and hub-side failure:
+
+| Condition | `code` | `retryable` |
+|---|---|---|
+| Connect-phase failure (DNS/connect refused/TLS), after the one immediate retry | `connection-error` | **true** |
+| Read/connect timeout (`connectMs`/`readMs` exceeded) | `target-timeout` | **true** |
+| HTTP 429 (incl. `Retry-After` ignored — the caller's backoff owns it) | `target-429` | **true** |
+| HTTP 5xx | `target-5xx` | **true** |
+| Throttling from an AWS SDK call (queue transport) | `target-429` | **true** |
+| Rate-limit rejection (§3.4) | `rate-limited` | **true** |
+| Mapping evaluation timeout (D1012/D1011/D2015) | `mapping-timeout` | **true** |
+| Mapping evaluation error (valid expression, failing data) | `mapping-error` | **true** (HLD flow 1; bounded by the caller's retry policy) |
+| Hub-side dependency unavailable (DSQL down on the seam) | `hub-unavailable` | **true** (surfaced as `503` on the seam — transport-level) |
+| HTTP 4xx (validation/auth; incl. a target's TMF 409 reject) | `target-4xx` | **false** |
+| HTTP 3xx (redirects are **not** followed — a redirect to a new host would bypass the SSRF guard) | `target-redirect` | **false** |
+| Unknown system / operation | `unknown-system` / `unknown-operation` | **false** |
+| SSRF rejection | `ssrf-blocked` | **false** |
+| Referenced mapping has no active version | `mapping-not-active` | **false** |
+| Duplicate external ref at correlation registration | `duplicate-external-ref` | **false** |
+
+The hub **never retries on its own beyond one immediate connection retry**
+(connect phase only) — durable steps own retries (AGENTS.md §2.4 layering).
+
+#### 3.6 Mappings: JSONata package, compile validation, evaluation limits (D7)
+
+**Package decision (resolves HLD open question 1):** adopt
+**`jsonata-python`** (PyPI `jsonata-python`, Apache-2.0, rayokota — a pure
+Python port of the JSONata reference implementation): 100% of the language,
+**zero external dependencies**, and — decisively — **built-in guardrails**:
+`timeout` (ms; raises `D1012` on overrun), `stack` (eval-apply depth cap;
+`D1011`), `sequence` (sequence-length cap; `D2015`) and a pluggable
+linear-time regex engine. It has no network or file access **by
+construction** (pure evaluation — no I/O functions exist in the language),
+satisfying "never access network or files". Pin the exact version in
+`pyproject.toml` at build time and re-verify maintenance status then; the
+fallback (a restricted JSONata-subset evaluator) is **not** pre-built — the
+spec fixes the language, not the package, so a swap never changes specs.
+
+**Compile validation at save time:** `createMapping` / `createMappingVersion`
+compile the expression (`jsonata.Jsonata(expr)`); a parse/compile failure →
+`400 InvalidMappingExpression`, nothing stored, the previous active version
+stays active (spec scenario).
+
+**Evaluation at call time:** every evaluation (request mapping, response
+mapping, `externalRefPath`, status mapping) runs with
+`timeout=GALAXY_MAPPING_TIMEOUT_MS` (default **2000**), `stack=500`,
+`sequence=100000`. A guardrail trip fails the call as `mapping-timeout`
+(retryable) **before** any transformed payload is sent (the evaluation
+completes fully or not at all — the mapped payload is built in memory and
+only sent after successful evaluation).
+
+**Lifecycle:** `proposed → active → retired`. At most one active version per
+mapping id, enforced in one transaction (§2.5). Calls resolve the active
+version at call time (no cache). `proposed` mappings (the agent-proposal
+write path — `POST /mapping` with `status: proposed`, the endpoint the
+future onboarding agent writes to) are **not** used by calls until a human
+integration-engineer activates them (spec scenario). Operation mapping refs
+resolve to the active version; a ref with no active version →
+`mapping-not-active` (non-retryable).
+
+### 4. Seam mechanics: callbacks, correlation, completion routing
+
+#### 4.1 The correlation store state machine
+
+`galaxy-hub-callback-correlation` rows move through exactly one path:
+
+```
+(invoke, callback/poll/queue op)
+   PutItem pk, state=pending, caller, mode, operation, callbackId?, ttl
+        │
+        ▼
+   state=pending ──(verified callback matches)──► state=completed
+        │            UpdateItem WHERE state='pending'      │
+        │            {result, confirmedAt, confirmationId, │
+        │             delivered=false, nextAttemptAt=now}  │
+        │                                                  ▼
+        │                                        routed: http → signed POST
+        │                                        durable → SendDurable…Success
+        │                                                  │
+        │                                        delivered=true (or sweeper retries)
+        │
+        └──(callback arrives with NO row yet — late)──► state=audit-only
+                 PutItem pk, state=audit-only, result, confirmedAt, ttl
+                 (answered 202; a later correlation registration
+                  completes it immediately — §4.3)
+```
+
+`completed` is terminal; a second callback for a `completed` ref is a
+`200 {result: duplicate}` no-op (exactly-once, D3). `audit-only` rows are
+completed by the **late registration** path (§4.3) or expire via TTL.
+
+#### 4.2 Callback receiver pipeline (ordered)
+
+1. **System lookup** — `hub_system` by `systemId` (`deleted_at IS NULL`);
+   unknown/deleted → `404 NotFound`, not processed (spec scenario).
+2. **Authentication** — per the entry's `callback` config:
+   - `hmac-sha256`: fetch the registry callback secret
+     (`galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`),
+     compute HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw body>"`, compare
+     with `hmac.compare_digest`; reject missing/malformed headers, mismatch
+     and `|now - timestamp| > 300 s` → `401 InvalidSignature`, logged with
+     the correlation id, **no state change** (spec scenarios).
+   - `oauth-bearer`: verify the bearer against the entry's configured token
+     endpoint; invalid → `401`.
+3. **Operation match + external ref extraction** — evaluate each
+   `callback`-mode operation's `externalRefPath` (declaration order); the
+   first non-null extraction wins → `externalRef`. No operation yields a
+   ref → `400 MissingExternalRef`, wait not resolved, rejection recorded.
+4. **Payload validation** — evaluate the matched operation's `responseMapping`
+   (active version) against the payload; failure → `400
+   InvalidCallbackPayload`, wait not resolved, rejection recorded (spec
+   scenario). The mapped result is what gets stored/routed.
+5. **Correlate + complete** — `GetItem pk = <systemId>#<externalRef>` and
+   apply the state machine (§4.1/§4.3): matched `pending` → conditional
+   completion + routing → `200 {result: completed}`; `completed` → `200
+   {result: duplicate}`; missing → `PutItem audit-only` → `202 {result:
+   stored-for-audit}`.
+
+#### 4.3 Race close — the exact check ordering (HLD Risks; ADR-0012 §4)
+
+The invariant: **exactly one completion per `(systemId, externalRef)`,
+regardless of arrival order.** The two orderings:
+
+- **Normal order** (invoke returns, then the callback arrives): the invoke
+  handler's step 11 `PutItem` (`attribute_not_exists(pk)`) has already
+  created the `pending` row — the target only learns the external ref from
+  the invoke response, so the correlation exists before any callback can
+  arrive. The receiver's conditional completion (`WHERE state='pending'`)
+  is the single completion point.
+- **Late callback** (a callback arrives before the correlation row exists —
+  e.g. a target that reuses a ref, or a retried invoke): the receiver's
+  `GetItem` finds no row → `PutItem state=audit-only` (with the mapped
+  result) → `202`. When the invoke's registration then runs, its `PutItem`
+  hits `ConditionalCheckFailedException`; the handler **reads the existing
+  row**: `state=audit-only` → it adopts the stored completion — routes it to
+  the caller now (http: signed POST; durable: `SendDurableExecution…`) and
+  updates the row to `completed` with caller/mode/callbackId — and returns
+  the invoke result normally. `state=completed` (a ref reused across two
+  invokes) → `200 {failed, duplicate-external-ref, retryable: false}`.
+  `state=pending` (a concurrent invoke registered the same ref first) →
+  same non-retryable `duplicate-external-ref`.
+
+The conditional write in the receiver (`UpdateItem … ConditionExpression
+state = 'pending'`) is the exactly-once point: duplicates, sweeper retries
+and late registrations are all no-ops after the first.
+
+#### 4.4 Completion delivery (http-mode callers) and the delivery sweeper
+
+- **Fast path** (from the receiver, same Lambda invocation): resolve the
+  caller's `hub_caller` row → signed `POST {callback_url}` with body
+  `{externalRef, confirmationId, result}`; headers `X-Galaxy-Signature` =
+  HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw body>"` with the caller's
+  **receiver secret** (`galaxy/dev/<caller>/callback-hmac` — the caller's
+  stack owns it; the hub's grant covers the registered ARNs explicitly,
+  D12) and `X-Galaxy-Timestamp` = epoch seconds; the caller verifies with
+  its 5-minute replay window (the delivered inventory-sync receiver does
+  exactly this). 2xx → `delivered=true`. Non-2xx/timeout → leave
+  `delivered=false`, `nextAttemptAt = now + backoff` — the sweeper retries.
+- **`confirmationId`**: UUIDv4 generated **at completion time**, stored on
+  the row, and **stable across redeliveries** (the sweeper re-sends the same
+  body). The caller's dedupe contract is on `externalRef` (its guarded
+  transition — the delivered inventory-sync receiver no-ops a redelivery);
+  `confirmationId` is informational for audit correlation.
+- **Delivery sweeper** (Scheduler rule, 1-minute cadence): scan
+  `state='completed' AND delivered=false AND nextAttemptAt<=now` (§2.2);
+  retry the delivery (http: signed POST; durable: §4.5). Backoff: initial
+  **60 s**, coefficient **2**, cap **30 min**, max **10 attempts**
+  (`GALAXY_DELIVERY_*` env). After the cap: stop retrying, emit the
+  `HubDeliveryExhausted` metric + structured log, leave the row for audit
+  (TTL bounds it). A caller that missed a delivery reconciles through its
+  own poll path — poll returns `confirmed` from the store — so the design is
+  self-healing (HLD Risks).
+
+#### 4.5 Durable completion primitive (change 6 — HLD open question 2)
+
+For a correlation row with `mode='durable'`, the hub completes the caller's
+Durable Functions wait by calling the Lambda API directly (verified against
+the current AWS docs — Durable Execution SDK callback reference):
+
+- success: `lambda.send_durable_execution_callback_success(CallbackId=<callbackId>,
+  Result=<bytes of {"kind": "result", "externalRef": …, "data": …}>)`;
+- failure: `send_durable_execution_callback_failure(CallbackId=…,
+  ErrorType=…, ErrorMessage=…)` for a classified target failure.
+
+The `{kind: "result", …}` envelope lets the caller distinguish a result from
+**control commands** — the same primitive carries `{kind: "control", …}`
+payloads from the coordinator/Studio (cancel, amend, retry, skip); change
+6's LLD owns the SDK-side `wait_for_callback` mechanics, the callback-id
+plumbing and the control-command schema. The hub's contract is the
+primitive: *"complete the wait identified by `callbackId` with this JSON
+payload"*. **IAM and seeding:** the `lambda:SendDurableExecutionCallbackSuccess`
+/ `…CallbackFailure` grants on the caller's function ARNs, and the
+`hub_caller` `mode='durable'` row with `function_arn`, arrive **with change
+6** (additive seed + grant edit — the hub stack imports the orchestration
+function ARN from the Orchestration stack's outputs). Until then no
+`durable` row exists and the code path is inert; this change delivers and
+tests it against a moto-mocked Lambda client plus a real-AWS check with a
+throwaway durable function.
+
+#### 4.6 Poll pipeline (`POST /poll`)
+
+1. Validate + M2M auth + `hub_caller` gate (as invoke).
+2. `GetItem pk = <systemId>#<externalRef>`:
+   - `state='completed'` (or `audit-only` — a late callback already holds
+     the result) → `200 {status: confirmed, data, confirmedAt}` — no target
+     call.
+   - `state='pending'` or missing → query the operation's **status path**:
+     `GET baseUrl + status.path` (`{id}` → externalRef) through the SSRF
+     guard + rate limit, mapped by `status.responseMapping` to the canonical
+     `{state: pending|completed|failed, data?}` (without a mapping, the raw
+     response's top-level `state` field is read):
+     - `completed` → record the completion (same conditional write as §4.3,
+       `confirmedAt=now`; **no routing** — the caller is polling and gets
+       the answer directly; `delivered=true` so the sweeper skips it) →
+       `200 {status: confirmed, data, confirmedAt}`.
+     - `failed` → `200 {status: failed, error: <classified>}` (the target's
+       terminal failure is recorded in the row for audit).
+     - `pending` / target unreachable / non-terminal → `200 {status:
+       pending}` (a target fault during poll is `pending`, not `failed` —
+       the caller's next poll retries; this keeps poll non-destructive).
+3. Unknown system/operation → `200 {status: failed, error:
+   {retryable: false, code: unknown-system|unknown-operation}}` (seam
+   semantics — business outcome, never HTTP error).
+
+### 5. SSRF guard — the resolve-validate-pin transport (D8)
+
+Every outbound `rest-*` call (and every save-time `baseUrl` validation):
+
+1. **Scheme:** https only — `http://` → rejected `400 SsrfBlocked` /
+   `ssrf-blocked` before any network request (spec scenario).
+2. **Registered host:** the host must equal the host of the entry's
+   registered `baseUrl` — the entry **is** the registration; operations can
+   vary the path only, never the host. This is the `live`-mode allow-list
+   mechanics, applied in **both** modes (an unregistered host is rejected in
+   any mode; `live` adds no extra restriction beyond the mode-gated behavior
+   the spec names — in `simulator` mode the same rule applies, so a
+   simulator→live switch is an explicit, audited registry change).
+3. **Resolve:** `socket.getaddrinfo(hostname, port)` — every resolved IP is
+   validated (one bad IP rejects the whole call; no partial pinning).
+4. **Validate** each IP with Python's `ipaddress` module — reject if
+   `is_private` (covers 10/8, 172.16/12, 192.168/16, fc00::/7),
+   `is_loopback` (127/8, ::1), `is_link_local` (169.254/16 — **includes the
+   cloud-metadata address 169.254.169.254** — and fe80::/10),
+   `is_reserved`, `is_multicast` or `is_unspecified` (0.0.0.0/8, ::).
+5. **Pin:** open the socket to the **validated IP** (not a re-resolved
+   hostname) and wrap it with `ssl.create_default_context().wrap_socket(
+   sock, server_hostname=<hostname>)` — TLS SNI and the `Host` header carry
+   the original hostname, so the certificate validates correctly. This
+   closes the DNS-rebinding TOCTOU: the OS cannot re-resolve between check
+   and connect (the rejected alternative — plain `urllib` with a post-hoc IP
+   check — leaves that window open).
+6. **Re-check on every DNS resolution:** resolution happens **per call**
+   (no DNS cache in the hub), so every call re-runs steps 3–5; a hostname
+   that starts resolving to a private address is rejected on the next call
+   (spec's re-resolution scenario). Redirects are never followed (3xx →
+   `target-redirect`, non-retryable) — a redirect to a new host would
+   otherwise bypass the guard.
+
+Save-time validation (create/patch `baseUrl`) runs steps 1–4 (resolve +
+validate; no request is made) — a blocked target is `400 SsrfBlocked`.
+
+### 6. Health checks (D10)
+
+One EventBridge Scheduler rule at a **fixed 1-minute cadence** invokes the
+health-sweeper Lambda (registry entries are runtime data, so CDK cannot
+create one rule per entry). Per invocation:
+
+1. List live entries due for a check: `health_checked_at IS NULL OR
+   health_checked_at + (intervalMinutes || ' minutes') <= now()` (the
+   `hub_system_health_due_idx` async index serves this; default interval
+   **5 minutes**, per-entry data).
+2. Per due entry: `GET baseUrl + health.path` through the SSRF guard (§5)
+   with the entry's timeouts — **exempt from the rate-limit bucket** (health
+   traffic must not starve invokes; it is still SSRF-guarded).
+3. 2xx → `health_status='healthy'`; anything else (including timeout/SSRF
+   rejection) → `health_status='unhealthy'` + the `HubSystemUnhealthy`
+   metric + a structured warning log. `health_checked_at=now()` either way.
+   Single-row updates with the OCC wrapper.
+4. An unhealthy system **never blocks calls** (spec scenario — invokes are
+   still attempted; the status is a warning surfaced through the registry
+   API). Interval changes take effect on the next scheduler tick with no
+   deploy (the interval is registry data).
+
+### 7. Onboarding-wizard backend (D14)
+
+- **OpenAPI upload** (`POST /openApiDescription`): parse the content
+  (`yaml.safe_load` / `json.loads` — never a full OpenAPI validation library;
+  the check is "parsable OpenAPI 3.x": the `openapi` field matches `^3\.`
+  and a `paths` object exists) → invalid: `400 InvalidOpenApiDescription`,
+  nothing stored → valid: `PutObject` to
+  `openapi/<systemId>/<version>.<ext>` (version = `max+1` per system,
+  assigned in the same transaction as the `hub_openapi` insert) → `201`
+  metadata. The stored document is retrievable (`GET …/{id}/content`) and is
+  the input the future onboarding agent reads for mapping proposals.
+- **Mapping proposals:** `POST /mapping` with `status: proposed` **is** the
+  proposal endpoint (the future agent writes here; a human activates via
+  `POST /mapping/{id}/activate`). No separate proposal resource — the
+  mapping lifecycle already models it (D7).
+- **Test call** (`POST /testCall`): the invoke pipeline (§3.2) with the
+  engineer's principal; `Idempotency-Key` required; resubmission returns the
+  original result and the target is not called twice (spec scenario —
+  guaranteed by §3.3 for every outcome except `failed`, which re-invokes by
+  design; the test-call idempotency scenario uses a successful call).
+- **Binding a system to a fulfillment-pattern step** is
+  service-catalog/orchestration territory — the hub only guarantees the
+  registry `id` is stable (D14).
+
+### 8. CDK stack layout, security and IAM (HLD question group 6)
+
+#### 8.1 Stacks
+
+| Stack | Contents |
+|---|---|
+| `Galaxy-dev-Identity` (additive) | Cedar actions `manageIntegrationSystem`, `manageMapping`; `integrationEngineer` Cognito group + role attribute seed; the two Cedar grants (integrationEngineer + admin blanket via the delivered permit) |
+| `Galaxy-dev-IntegrationHub` (new) | `GalaxyHttpApi` (handler-side auth); router Lambda; health-sweeper + delivery-sweeper Lambdas + two Scheduler rules (1-min cadence); DSQL migrations (5 tables) + seed custom resource (`hub_caller`: inventory-sync — http mode, callback URL from the InventorySync stack output, receiver-secret ARN `galaxy/dev/inventory-sync/callback-hmac`); DynamoDB `galaxy-hub-callback-correlation` (TTL attribute `ttl`) + `galaxy-hub-rate-limit`; S3 bucket; outputs: `apiUrl` (the consumers' `GALAXY_HUB_URL`), bucket name |
+| `Galaxy-dev-IntegrationHubStub` (new, test-scoped, D15) | One Lambda + HTTP API behaving like a vendor fulfillment system: `POST /services/activations` (accept → `202 {activationId}`, then callback to the hub's receiver with a valid HMAC), `GET /services/activations/{id}` (status: `pending` → `completed`), `GET /health`; scenario controls via request headers (`X-Stub-Scenario: happy\|reject\|never-callback\|slow\|flaky`, `X-Stub-Callback-Delay-Ms`, `X-Stub-Latency-Ms`) and a deterministic seed env — retired or absorbed when the change-8 simulators land |
+| `Galaxy-dev-InventorySync` (additive edit, D16, factory-scheduled) | `GALAXY_HUB_SEAM='http'` + `GALAXY_HUB_URL` from the IntegrationHub stack output; delete the test-scoped hub stub; resolves board red-flag m-0345 |
+
+Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
+IntegrationHub (→ IntegrationHubStub). All `us-east-2`, profile
+`aws-toolkit`, tagged `project=galaxy`/`env=dev`/`component=<stack>`,
+`cdk-nag` clean, shared `GalaxyPythonFunction`/`GalaxyHttpApi` constructs,
+no VPC anywhere.
+
+#### 8.2 Per-function IAM (least privilege)
+
+| Function | Grants |
+|---|---|
+| Router | DSQL connect (shared cluster endpoint — the delivered IAM-auth pattern); DynamoDB `Get/Put/Update/Scan/Query` on `galaxy-hub-callback-correlation` + `galaxy-hub-rate-limit` + shared `galaxy-idempotency`; S3 `PutObject`/`GetObject` on the openapi bucket; `secretsmanager:GetSecretValue` on `arn:aws:secretsmanager:us-east-2:<acct>:secret:galaxy/dev/integration-hub/registry/*` **plus** the explicitly registered receiver-secret ARNs (CDK resolves inventory-sync's secret from its stack output — a cross-stack reference, D12); `verifiedpermissions:IsAuthorized`; CloudWatch Logs |
+| Health sweeper | DSQL read + single-row update on `hub_system`; `secretsmanager:GetSecretValue` (registry namespace only — health checks use the entry's auth config); Logs |
+| Delivery sweeper | DynamoDB scan/update on `galaxy-hub-callback-correlation`; `secretsmanager:GetSecretValue` (receiver-secret ARNs only); Logs; (change 6 adds `lambda:SendDurableExecutionCallbackSuccess`/`…Failure` scoped to the registered durable function ARNs) |
+| Stub target | its own registry callback secret (created by its stack in the hub-managed namespace for the test entry); no cross-component grants |
+
+No IAM users, no roles assigned to team members; `cdk-nag` clean.
+
+#### 8.3 Secrets and callback authentication (D12)
+
+- **Two namespaces, two legs.** Registry auth + inbound callback secrets:
+  `galaxy/dev/integration-hub/registry/<systemId>/*` (the hub's grant is
+  scoped to that pattern; an entry referencing an ARN outside it → `400
+  InvalidInput` — this keeps the grant expressible in IAM for runtime-data
+  entries). Receiver secrets: `galaxy/dev/<caller>/callback-hmac`, owned by
+  the caller's stack; the hub's grant covers the registered ARNs explicitly.
+- Secret values are written straight to Secrets Manager by the operator or
+  Studio and **never displayed back**; a registration carrying an inline
+  secret value → `400 InlineSecretValue` (spec scenario); `assert_no_secrets`
+  guards every log line and every idempotency-stored response; full payloads
+  are never logged (redacted summaries + payload hashes, per the
+  integration-hub skill).
+- **Inbound** (system → hub): the receiver verifies the system's HMAC with
+  the registry secret (§4.2). **Outbound** (hub → caller): the hub signs
+  completions with the caller's receiver secret (§4.4). The two legs use
+  distinct secrets — a compromised registry secret cannot forge caller
+  completions and vice versa.
+
+#### 8.4 Configuration
+
+Environment variables (router unless noted; the delivered naming pattern):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GALAXY_DSQL_CLUSTER_ENDPOINT` / `GALAXY_DSQL_SECRET_ARN` | stack | DSQL IAM-auth connection (galaxy_common) |
+| `GALAXY_HUB_CORRELATION_TABLE` | `galaxy-hub-callback-correlation` | correlation store |
+| `GALAXY_HUB_RATE_LIMIT_TABLE` | `galaxy-hub-rate-limit` | token buckets |
+| `IDEMPOTENCY_TABLE_NAME` | `galaxy-idempotency` | shared idempotency gateway |
+| `GALAXY_OPENAPI_BUCKET` | `galaxy-dev-integration-hub-openapi` | upload store |
+| `GALAXY_MAPPING_TIMEOUT_MS` | `2000` | JSONata evaluation guardrail (§3.6) |
+| `GALAXY_CORRELATION_TTL_DAYS` | `7` | correlation-store TTL |
+| `GALAXY_DELIVERY_BACKOFF_INITIAL_S` / `_MAX_S` / `_MAX_ATTEMPTS` | `60` / `1800` / `10` | delivery sweeper bounds (§4.4) |
+| `GALAXY_HUB_AUDIENCE_CLIENT_IDS` | ComponentIdentities output | M2M audience gate |
+| `COGNITO_USER_POOL_ID` / `COGNITO_API_CLIENT_ID` / `VP_POLICY_STORE_ID` | Identity stack | authN/authZ (delivered pattern) |
+| Sweepers: `GALAXY_HUB_CORRELATION_TABLE`, receiver-secret ARNs, Logs | — | as granted |
+
+No new SSM parameters (configuration is env + registry data; secrets are
+Secrets Manager only). **No feature flags** — the hub has no toggles; the
+`GALAXY_HUB_SEAM` toggle is consumer-side (ADR-0011).
+
+### 9. Error model (HLD question group 1, TMF mapping)
+
+**Management API** — TMF `Error` (`code`/`reason`/`message`/`status`), the
+delivered `TmfApiError` kinds:
+
+| Status | Reasons (hub catalogue) |
+|---|---|
+| `400` | `InvalidInput` (names the field), `MissingIdempotencyKey`, `InlineSecretValue`, `InvalidMappingExpression`, `InvalidOpenApiDescription`, `InvalidCallbackPayload`, `MissingExternalRef`, `SsrfBlocked`, `UnknownReference` |
+| `401` | `Unauthorized`; `InvalidSignature` (callback receiver) |
+| `403` | `Forbidden` (missing integration-engineer role); `CallerNotRegistered` (seam: unregistered/disabled M2M caller) |
+| `404` | `NotFound` (unknown/deleted resource; unknown system on test call; callback for an unregistered system) |
+| `409` | `StateConflict` (duplicate id; activating a non-`proposed` version; retiring with no active version) |
+| `500` | `InternalServerError` (no secret/payload content in the message) |
+| `503` | `PolicyServiceUnavailable` (Cedar fail-closed); `ServiceUnavailable` (DSQL unavailable) |
+
+**Seam (`/invoke`, `/poll`)** — business outcomes are `200` envelopes; the
+`ConnectorError` classification is the §3.5 table (codes: `target-timeout`,
+`target-4xx`, `target-5xx`, `target-429`, `rate-limited`, `mapping-timeout`,
+`mapping-error`, `mapping-not-active`, `unknown-system`, `unknown-operation`,
+`ssrf-blocked`, `connection-error`, `duplicate-external-ref`,
+`target-redirect`). **Downstream → seam mapping:** every target HTTP status
+maps through the §3.5 predicate; DSQL/dependency faults on the seam surface
+as `503` (transport-level — the seam classifies any HTTPError retryable, so
+a hub outage is retried by the caller, which is correct: the hub being down
+is transient). **Downstream → management mapping:** a target fault during a
+test call is a `200` envelope (the engineer sees the classified error); a
+save-time SSRF block is `400 SsrfBlocked`.
+
+### 10. Test design hooks (HLD question group 7)
+
+**Stub target controls (D15)** — the stub stands in for the change-8
+simulators and exposes, per request: scenario selection (`happy`, `reject`
+→ TMF 409, `never-callback`, `slow`, `flaky`), latency and callback-delay
+overrides, and a deterministic seed — the same control vocabulary the skill
+fixes for real simulators, so tests written against the stub port to the
+change-8 simulators unchanged. Seed data: the CDK-seeded `hub_caller`
+(inventory-sync, http mode); a test registry entry pointing at the stub with
+active request/response mappings; the stub's registry callback secret in the
+hub-managed namespace.
+
+**Traceability plan** — every spec scenario maps to at least one automated
+test (the `factory/test-report.md` matrix):
+
+| Spec scenario group | Tests |
+|---|---|
+| Registry management (register/read-without-secret/401/403/404/400/pagination) | Schemathesis contract suite against the OpenAPI (management paths) + unit tests for the Cedar gate and the secret-ARN namespace check |
+| Entry shape (complete entry, invalid enum, inline secret) | contract suite (schema `400`s) + unit (save-time validation) |
+| Versioning + audit (update creates version, audit retrievable) | integration tests against the dev DSQL cluster (version rows, changed fields, actor) |
+| Transports (sync/callback/poll/queue, error classification, one-connection-retry, rate limit, idempotency forward, correlation propagation) | unit tests per transport (moto for SQS/EventBridge) + integration tests against the stub target (scenarios `happy`/`reject`/`flaky`) |
+| Mappings (edit without deploy, proposal activation, version immutability, invalid expression, timeout) | unit (compile validation, guardrail trip with a deliberately slow expression) + integration (activate → next call uses it) |
+| Onboarding (simulator→live no deploy, test call, test-call idempotency, OpenAPI upload) | integration against the stub (patch mode+baseUrl → next invoke hits the new URL) + contract suite |
+| SSRF (metadata address, unregistered host, plain http, re-resolution) | unit tests of the pinning transport with a resolver stub (public → private re-resolution); integration: an entry whose host resolves to 169.254.169.254 is rejected with **no** network request (asserted via a mock that fails the test if called) |
+| Callbacks (exactly-once, unsigned, stale, unknown ref 202, mapping failure, unregistered system 404) | integration against the stub's signed callbacks (replay, tamper, stale timestamp legs) + unit for the state machine |
+| Health (healthy visible, unhealthy warns but calls attempted, interval change) | unit (due-query, status update) + integration (stub `/health` failure → entry unhealthy, invoke still attempted) |
+
+**Real-AWS checks (HLD Risks — the m-0015 lesson: moto passes, real grant
+missing):** before "done", at least one real-dev check each for (1) the
+invoke path (DSQL IAM auth + Secrets Manager scoped grant + the SSRF
+transport to the stub), (2) the callback receiver (a real signed callback
+from the stub completing a real correlation row), (3) the delivery sweeper
+(a fast-path delivery failure retried by the real schedule). Plus the smoke
+tests: the health endpoint and one invoke round-trip against the stub target
+(migration plan step 5).
+
+### 11. Resolved HLD open questions
+
+1. **JSONata package** → `jsonata-python` with its built-in guardrails
+   (`timeout`/`stack`/`sequence`), pinned at build time; fallback documented
+   but not pre-built (§3.6). The spec fixes the language, not the package.
+2. **Durable completion mechanism for change 6** → the hub calls
+   `SendDurableExecutionCallbackSuccess`/`…Failure` with the `callbackId`
+   and a `{kind: "result", …}` payload (§4.5); change 6 owns the SDK-side
+   wait mechanics, the control-command schema and the IAM grants/seeds.
+3. **Correlation fallback via forwarded `correlationId`** → **none.** The
+   spec requires systemId + externalRef correlation only; `externalRef` is
+   mandatory on callbacks (`400 MissingExternalRef` otherwise) and
+   `correlationId` is logged for tracing but never used to correlate — the
+   exactly-once invariant stays deterministic on one key.
