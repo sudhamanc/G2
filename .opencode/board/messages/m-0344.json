@@ -1,0 +1,18 @@
+{
+  "id": "m-0344",
+  "ts": "2026-12-07T06:14:45.234Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SEC-PA-01 (minor, non-blocking) — party simulator data API offset/limit parsing: non-integer query values 500 on an unauthenticated endpoint; negative values slice unexpectedly",
+  "body": "Code review of add-party-account (security mode, commits 767606c..f6efa6d). simulators/party/src/party_simulator/router.py _list_data (lines ~200-202): offset = int(request.query.get('offset', '0') or '0') and limit = int(limit_raw) if limit_raw else len(records) — a non-integer offset/limit (e.g. ?offset=abc, ?limit=-5) raises an unhandled ValueError, which tmf_handler contains as a TMF 500 on the UNAUTHENTICATED public data API (noise/error-rate only; no data exposure, no state change, stage-throttled 100/50). Negative values also slice unexpectedly (a negative limit truncates from the end of the page; a negative offset counts from the end). Impact is robustness/hygiene, NOT a security hole — the data API is unauthenticated by design (D8, accepted) and holds only seeded demo records. Fix (small): validate offset/limit as integers >= 0 (limit >= 1 optional) and answer a vendor-style 400 invalid_request otherwise — mirroring the service's reads.parse_paging discipline. Non-blocking: the stage verdict is PASS with this minor listed; fold into the next simulator touch or a follow-up. refs: simulators/party/src/party_simulator/router.py:200, simulators/party/src/party_simulator/router.py:202",
+  "refs": [
+    "simulators/party/src/party_simulator/router.py:200",
+    "simulators/party/src/party_simulator/router.py:202"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

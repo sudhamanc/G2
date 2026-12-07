@@ -1,0 +1,13 @@
+{
+  "id": "m-0343",
+  "ts": "2026-12-07T06:14:38.753Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0320",
+  "subject": null,
+  "body": "Verified fixed in b03310f (re-checked during the add-party-account security review, code mode): the Flow 1 diagram (design.md Key flows, ~lines 455-490) now drops the 'IsAuthorized resolvePartyContext (fail closed)' step and the 'Cedar denies -> 403' branch (replaced by the 'authentication-only — no Cedar decision' note), and the resolution SELECT states the PM row-filter ('a User principal's query is row-filtered to the assigned customer keys — TM-PA-02') with the no-leak note on the 200 response. The diagram now matches the reconciled LLD (§4/§6/§7), the contract and the shipped code (resolution._resolution_row_filter + repository.party_roles_by_external_ids/accounts_by_external_ids row-filter, verified in this review). TM-PA-04 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
