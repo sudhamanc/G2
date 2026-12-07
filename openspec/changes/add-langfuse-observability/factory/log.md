@@ -43,3 +43,8 @@ galaxy-factory-tracing opencode plugin complete (1.2, 3.1-3.5): self-contained n
 ## 10. docs · tech-writer · CHANGES_REQUESTED -> factory applied · 2026-12-07T13:05Z
 Docs delivered (edb6782): both component READMEs (shared masking pattern list 1-10), architecture-brief Agent Observability section, root README observability story, demo script (step-1 dry-run verified — fail-opened correctly on expired AWS login), CHANGELOG. Tasks 6.1/6.3 ticked. AGENTS.md §2.5/§4.5 (task 6.2) outside tech-writer scope — challenge m-0398/m-0399.
 - Decision: factory applied both AGENTS.md edits verbatim (process file, factory-owned). Task 6.2 complete. Review-request m-0400 to code-reviewer stands.
+
+## 11. test (local 5.1/5.2) · test-engineer · PASS · 2026-12-07T13:25Z
+Local test portions complete (db2576b, 30eb2f3): 21/21 scenario matrix in test-report.md (19 green locally, 2 foundation-level forward obligations, 1 = the pending 4.2 gate); new tests/index.test.ts (12 cases) closes the index.ts coverage gap; pytest 82 + vitest 79 green, tsc clean, openspec strict valid, coverage 96%/91.26%. pip-audit clean; npm audit 17 findings all transitive to exact-pinned @opencode/plugin@2.4.5 (off the tracing path), recorded with justification.
+- Issues: test-1 major (devops) — 4.1/4.2 + live legs pending-AWS (task 1.3 secret + expired login); test-2 minor (agent-developer) — npm audit forward obligation on pin bump.
+- Decision: local test surface green. Dispatch stage 9 review (code-reviewer + security-reviewer, parallel) — local work, independent of the AWS-blocked live legs.
