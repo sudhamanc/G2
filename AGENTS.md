@@ -114,6 +114,7 @@ Each component is a deployable unit with **REST API (OpenAPI) + events + MCP too
 - **BYO model:** agents reference a **model profile name** (for example `reasoning` or `fast`), never a provider or model ID. Profiles live in `model-registry`. Each holds provider, base URL, model ID, auth type, secret ARN, timeouts and fallback, and is resolved at runtime through ADK's LiteLLM wrapper. **API keys live only in AWS Secrets Manager.**
 - **Agents:** one per component (for example catalog-design, order-intake, orchestration/fallout, integration-onboarding, project-status) plus a `galaxy-copilot` supervisor that routes over A2A. Every agent ships with evaluation cases.
 - **Treat tool output and documents as untrusted input** (prompt-injection safe). Agents never execute side-effecting tools without the permission model in `identity-access`.
+- **Observability (delivered by `add-langfuse-observability`, ADR-0016/0017):** every agent execution emits a trace to **Langfuse Cloud US** — trace name, model-profile name, token usage and cost, latency, the request's correlation id (and order id) as metadata, session grouping and user attribution; supervisor→component routing nests automatically (no duplicate dispatch nodes). One shared foundation, `packages/agent-tracing`: `setup_tracing` at startup, `run_agent` as the only ADK entry point, **zero per-agent tracing code**. The factory's own subagent runs are traced process-side by the local opencode plugin `.opencode/plugins/galaxy-factory-tracing/` (one tagged trace per change+stage, subagents as distinctly named agent observations). Both halves share one Langfuse project (tags `source=product-agent` | `source=factory`), one secret (`galaxy/langfuse` in Secrets Manager, resolved at runtime, in memory only — rotation is a secret update only), export-stage masking with a shared fail-closed pattern list, and a **fail-open** guarantee: tracing outages never fail, block or slow an agent or a factory run. Non-agent components stay on CloudWatch/X-Ray.
 
 ### 2.6 User interfaces
 
@@ -268,6 +269,7 @@ Load these with the `skill` tool when the work touches their area. They live in 
 | `galaxy-ui` | Project Portal or Galaxy Studio work |
 | `galaxy-testing` | Writing tests, traceability, test reports |
 | `galaxy-aws-deploy` | CDK infrastructure, deploys, smoke tests, cleanup |
+| `langfuse` | Any Langfuse work: agent tracing, fetching/auditing traces, prompt management, datasets, experiments, evaluators. Docs-first — re-fetch current docs, never code from memory |
 
 AWS skills installed on this machine (for example `aws-cdk`, `aws-serverless`, `amazon-bedrock`, `aws-iam`, `aws-observability`) are also available. Prefer their guidance for AWS service specifics.
 
