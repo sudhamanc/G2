@@ -114,6 +114,13 @@ export class EventHubStack extends cdk.Stack {
    * ADR-0001). A code-level exposure only: it adds no resource to the template.
    */
   public readonly apiEndpoint: string;
+  /**
+   * The shared dedupe table name (add-service-ordering task 7.2: the
+   * ServiceOrdering consumer's `GALAXY_DEDUPE_TABLE` — the claim/release
+   * dedupe on `galaxy-event-dedupe`). A code-level exposure only: it adds no
+   * resource to the template.
+   */
+  public readonly dedupeTableName: string;
 
   constructor(scope: Construct, id: string, props: EventHubStackProps) {
     super(scope, id, props);
@@ -123,6 +130,7 @@ export class EventHubStack extends cdk.Stack {
 
     const region = this.region;
     const account = this.account;
+    this.dedupeTableName = DEDUPE_TABLE;
 
     // ------------------------------------------------------------------ bus
     // The EventBridge custom bus that IS the TMF688 hub (design › Contracts;
@@ -449,11 +457,12 @@ export class EventHubStack extends cdk.Stack {
         // The registered outbox tables (D9: component-prefixed; each name is
         // regex-validated by the sweeper before interpolation). Additive
         // (add-product-catalog task 6.2; add-service-catalog task 6.1;
-        // add-product-ordering task 7.1): product_catalog_outbox,
-        // service_catalog_outbox and product_ordering_outbox join the registry;
-        // nothing else in EventHub changes.
+        // add-product-ordering task 7.1; add-service-ordering task 7.1):
+        // product_catalog_outbox, service_catalog_outbox,
+        // product_ordering_outbox and service_ordering_outbox join the
+        // registry; nothing else in EventHub changes.
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [

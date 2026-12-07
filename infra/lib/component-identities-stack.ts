@@ -97,6 +97,19 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-product-ordering-m2m',
     secretName: 'galaxy/dev/product-ordering/m2m-client-secret',
   },
+  // add-service-ordering (task 7.1; design › Migration Plan 1): one additive
+  // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-ServiceOrdering
+  // (GALAXY_M2M_CLIENT_ID + the serviceOrderingCommand /
+  // serviceOrderingRegisterHub / serviceOrderingPublishBinding interpolations)
+  // and by Galaxy-dev-ProductOrdering + Galaxy-dev-ServiceCatalog (their
+  // GALAXY_AUTH_AUDIENCE entries — D3/D4/ADR-0010: service-ordering reads
+  // product orders and the service catalog with its OWN dedicated M2M token).
+  {
+    component: 'service-ordering',
+    clientName: 'galaxy-dev-service-ordering-m2m',
+    secretName: 'galaxy/dev/service-ordering/m2m-client-secret',
+  },
 ];
 
 /**
@@ -155,6 +168,13 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * GALAXY_AUTH_AUDIENCE, D4/ADR-0009).
    */
   public readonly productOrderingClientId: string;
+  /**
+   * The service-ordering publisher client id (add-service-ordering task 7.1;
+   * consumed by ServiceOrdering — GALAXY_M2M_CLIENT_ID + the three Cedar
+   * policy interpolations — and by ProductOrdering's and ServiceCatalog's
+   * GALAXY_AUTH_AUDIENCE, D3/D4/ADR-0010).
+   */
+  public readonly serviceOrderingClientId: string;
   /**
    * The CPQ simulator's outbound M2M client id (consumed by CpqSimulator and
    * OrderIntakeStub; ADR-0008 decision 4). NOT part of the hub audience.
@@ -236,6 +256,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.productCatalogClientId = this.clientIds['product-catalog'];
     this.serviceCatalogClientId = this.clientIds['service-catalog'];
     this.productOrderingClientId = this.clientIds['product-ordering'];
+    this.serviceOrderingClientId = this.clientIds['service-ordering'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,

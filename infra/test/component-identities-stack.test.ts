@@ -98,6 +98,20 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.productOrderingClientId).not.toBe('');
   });
 
+  test('the service-ordering publisher client is provisioned (add-service-ordering 7.1)', () => {
+    // Additive registry entry (design › Migration Plan 1): its client id joins
+    // the hub's GALAXY_AUTH_AUDIENCE automatically and is consumed by
+    // Galaxy-dev-ServiceOrdering (GALAXY_M2M_CLIENT_ID + the three Cedar
+    // policy interpolations) and by Galaxy-dev-ProductOrdering +
+    // Galaxy-dev-ServiceCatalog's audience (D3/D4/ADR-0010).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-service-ordering-m2m',
+      SecretName: 'galaxy/dev/service-ordering/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.serviceOrderingClientId).not.toBe('');
+  });
+
   test('the cpq-simulator client is provisioned via the SIMULATOR_REGISTRY (add-cpq-simulator 6.1)', () => {
     synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
       ClientName: 'galaxy-dev-cpq-simulator-m2m',
@@ -107,21 +121,23 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.cpqSimulatorClientId).not.toBe('');
   });
 
-  test('the stack has exactly four registry entries (product-catalog, service-catalog, product-ordering, cpq-simulator)', () => {
+  test('the stack has exactly five registry entries (product-catalog, service-catalog, product-ordering, service-ordering, cpq-simulator)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(4);
+    expect(Object.keys(resources)).toHaveLength(5);
   });
 
-  test('all four client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
+  test('all five client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
     expect(outputs).toContain('product-ordering');
+    expect(outputs).toContain('service-ordering');
     expect(outputs).toContain('cpq-simulator');
     expect(outputs).toContain('M2MClientservicecatalog');
     expect(outputs).toContain('M2MClientproductcatalog');
     expect(outputs).toContain('M2MClientproductordering');
+    expect(outputs).toContain('M2MClientserviceordering');
     expect(outputs).toContain('M2MClientcpqsimulator');
     expect(outputs).toContain('SimulatorClientIds');
   });
@@ -137,10 +153,11 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
       { Value?: unknown }
     >;
     const audienceJson = JSON.stringify(outputs['ComponentM2mClientIdList']?.Value ?? {});
-    // The audience list references the three publisher resources only.
+    // The audience list references the four publisher resources only.
     expect(audienceJson).toContain('M2MClientproductcatalog');
     expect(audienceJson).toContain('M2MClientservicecatalog');
     expect(audienceJson).toContain('M2MClientproductordering');
+    expect(audienceJson).toContain('M2MClientserviceordering');
     // ... and NOT the simulator resource.
     expect(audienceJson).not.toContain('M2MClientcpqsimulator');
     expect(audienceJson).not.toContain('cpq-simulator');
@@ -203,6 +220,9 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     // add-product-ordering 7.1: the product-ordering publisher's secret path
     // joins the provisioner's scoped grant (same provisioner, whole registry).
     expect(secrets).toContain('secret:galaxy/dev/product-ordering/m2m-client-secret');
+    // add-service-ordering 7.1: the service-ordering publisher's secret path
+    // joins the provisioner's scoped grant (same provisioner, whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/service-ordering/m2m-client-secret');
     // add-cpq-simulator 6.1: the provisioner's secret-path grant covers the
     // simulator registry entry too (same provisioner, both registries).
     expect(secrets).toContain('secret:galaxy/dev/cpq-simulator/m2m-client-secret');

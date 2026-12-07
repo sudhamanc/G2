@@ -704,6 +704,16 @@ function buildCedarSchema(): Record<string, unknown> {
         manageProductOrder: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
         },
+        // add-service-ordering (task 7.1; design › §5, TM-SC-5 pattern): the
+        // service-order mutation action. The service-ordering M2M client is
+        // granted it by the ServiceOrdering stack's `serviceOrderingCommand`
+        // policy (client-id-pinned); admins traverse the delivered blanket
+        // permit. Both principal kinds apply, hence ['User', 'Client']. The
+        // resource type matches the delivered service's `resource="ServiceOrder"`
+        // (design › §5). Reference-only (validation is OFF).
+        manageServiceOrder: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ServiceOrder'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -723,6 +733,10 @@ function buildCedarSchema(): Record<string, unknown> {
         // delivered service passes `resource="ProductOrder"` — orders.py
         // `_MANAGE_RESOURCE`; the reference schema matches the code).
         ProductOrder: entityType(),
+        // add-service-ordering: the service-order decision resource (the
+        // delivered service passes `resource="ServiceOrder"` — design › §5;
+        // the reference schema matches the code).
+        ServiceOrder: entityType(),
       },
     },
   };

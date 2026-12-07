@@ -12,6 +12,7 @@ import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
 import { ServiceCatalogStack } from '../lib/service-catalog-stack';
+import { ServiceOrderingStack } from '../lib/service-ordering-stack';
 
 /**
  * Galaxy CDK app entry point (task 3.4 of add-platform-baseline).
@@ -141,7 +142,7 @@ const productCatalog = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog',
 // its two additive Cedar policies. The M2M publisher client is CONSUMED from
 // ComponentIdentities (ADR-0004); the product-catalog API endpoint feeds
 // GALAXY_PRODUCT_CATALOG_URL. Deploy order: ... → ProductCatalog → ServiceCatalog.
-new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
+const serviceCatalog = new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -153,6 +154,12 @@ new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
   m2mClientId: componentIdentities.serviceCatalogClientId,
   productCatalogApiEndpoint: productCatalog.apiEndpoint,
+  // add-service-ordering task 7.1 (D4/ADR-0010): the service-ordering M2M
+  // client id joins the catalog's GALAXY_AUTH_AUDIENCE — service-ordering
+  // reads/evaluates the catalog with its OWN dedicated M2M token
+  // (forward-caller-token), so its client id must pass audience validation.
+  // Additive.
+  serviceOrderingM2mClientId: componentIdentities.serviceOrderingClientId,
 });
 
 // 4g. The CPQ simulator stack (add-cpq-simulator task 6.2; ADR-0008): the
@@ -201,7 +208,7 @@ new OrderIntakeStubStack(app, 'Galaxy-dev-OrderIntakeStub', {
 // intake-queue grant imports the CpqSimulator API-function role (T-17/AR-1).
 // Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
 // ProductCatalog → CpqSimulator → ProductOrdering.
-new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
+const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -225,6 +232,51 @@ new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
   // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+  // add-service-ordering task 7.1 (D3/ADR-0010): the service-ordering M2M
+  // client id joins the audience — service-ordering reads product orders with
+  // its OWN dedicated M2M token (forward-caller-token), so its client id must
+  // pass audience validation. Additive.
+  serviceOrderingM2mClientId: componentIdentities.serviceOrderingClientId,
+});
+
+// 4j. The service-ordering stack (add-service-ordering task 7.2; design › §8):
+// the TMF641 decomposition edge — HTTP API + router Lambda, SQS delivery queue
+// + DLQ + consumer Lambda (one idempotent decomposition module on both
+// entries), the DSQL migration + deploy-time hub listener registration custom
+// resources and its three additive Cedar policies. The dedicated M2M publisher
+// client is CONSUMED from ComponentIdentities (ADR-0004); the delivery queue
+// policy is the async authorization boundary (T-17/AR-1 — the bus registration
+// is the trust boundary). Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → ProductCatalog → ProductOrdering →
+// ServiceCatalog → ServiceOrdering.
+new ServiceOrderingStack(app, 'Galaxy-dev-ServiceOrdering', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  // The shared dedupe table (EventHub) — the consumer's claim/release dedupe.
+  dedupeTableName: eventHub.dedupeTableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus; the
+  // hub API endpoint is the deploy-time listener registration's target.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  hubApiUrl: eventHub.apiEndpoint,
+  // D3/ADR-0010: the product-order read base URL (endpoint; the order-read
+  // client appends /productOrder/{id}).
+  productOrderingApiUrl: productOrdering.apiEndpoint,
+  // D4/ADR-0010: the service-catalog read/evaluation base URL (endpoint; the
+  // catalog client appends /decompositionEvaluation, /serviceSpecification/{id}).
+  serviceCatalogApiUrl: serviceCatalog.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated service-ordering M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the three
+  // Cedar policy interpolations).
+  m2mClientId: componentIdentities.serviceOrderingClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

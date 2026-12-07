@@ -40,6 +40,9 @@ function synth(): Template {
     hubPublishUrl: HUB_PUBLISH_URL,
     m2mClientId: 'service-m2m-id-5678',
     productCatalogApiEndpoint: PRODUCT_CATALOG_ENDPOINT,
+    // add-service-ordering task 7.1 (D4/ADR-0010): the service-ordering M2M
+    // client id joins the audience (additive).
+    serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -138,7 +141,12 @@ describe('ServiceCatalogStack — Lambda configuration (6.2)', () => {
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
     expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
-    expect(env.GALAXY_AUTH_AUDIENCE).toBe('web-client-id-1234,service-m2m-id-5678');
+    // add-service-ordering task 7.1 (D4/ADR-0010): the service-ordering M2M
+    // client id joins the audience (additive) — service-ordering reads/
+    // evaluates the catalog with its own dedicated M2M token.
+    expect(env.GALAXY_AUTH_AUDIENCE).toBe(
+      'web-client-id-1234,service-m2m-id-5678,service-ordering-m2m-id-9012',
+    );
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('service-m2m-id-5678');
