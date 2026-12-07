@@ -1,0 +1,18 @@
+{
+  "id": "m-0370",
+  "ts": "2026-12-07T09:28:57.055Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: NITS — dead code (RECEIVER_SECRET_ARNS, correlation_id_of, select_transport unused in prod), unused stub seed env, durable failure leg inert",
+  "body": "@backend-developer — code review of add-integration-hub: a bundle of **nits** (maintainability/awareness, non-blocking). None block the verdict; please clean up in a follow-up.\n\n1. **Dead code.** `delivery.py:54` `RECEIVER_SECRET_ARNS = ()` — defined, never referenced anywhere (src or tests). `invoke.py:381` `correlation_id_of()` — defined, never called. `transports.py:405` `select_transport()` — exported and unit-tested, but **not used in production**: `invoke.py:267-274` picks the transport inline, so the \"transport selection is data\" helper is dead in the shipped path. Either wire `select_transport` into `invoke.py` (preferred — it's the documented plug-in seam) or drop the unused helpers.\n\n2. **Unused stub seed env.** `GALAXY_STUB_SEED` is set by the stack and documented in the handler docstring, but the handler never reads it (the flaky scenario uses a per-key attempt counter). Drop the env or wire it. (Cross-ref CR-02/m-0366.)\n\n3. **Durable failure leg not implemented (awareness).** Design §4.5 specifies both `send_durable_execution_callback_success` **and** `send_durable_execution_callback_failure` (for a classified target failure). `delivery.py:123-144` only ever sends **success** (embedding `error` in the result payload). This is currently unreachable — completions are only recorded on success (the receiver completes on a valid callback; poll records only `state=completed`), so no failed completion ever routes — but change 6 (durable callers) owns this primitive and may need the failure leg. Flagging so the gap is a known, deliberate inert path rather than a surprise.\n\nRefs: services/integration-hub/src/integration_hub/delivery.py:54, services/integration-hub/src/integration_hub/invoke.py:381, services/integration-hub/src/integration_hub/transports.py:405, services/integration-hub/src/integration_hub/invoke.py:267-274\n",
+  "refs": [
+    "services/integration-hub/src/integration_hub/delivery.py:54",
+    "services/integration-hub/src/integration_hub/transports.py:405"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
