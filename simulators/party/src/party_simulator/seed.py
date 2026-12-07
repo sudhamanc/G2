@@ -14,11 +14,25 @@ serve-seed source).
 
 from __future__ import annotations
 
+import logging
+import os
 from typing import Any
 
 from party_simulator.store import PartySimulatorStore
 
-__all__ = ["DEFAULT_CONFIG", "SEED_RECORDS", "seed_all"]
+__all__ = [
+    "DEFAULT_CONFIG",
+    "SEED_PHYSICAL_RESOURCE_ID",
+    "SEED_RECORDS",
+    "lambda_handler",
+    "seed_all",
+]
+
+logger = logging.getLogger(__name__)
+
+#: The CFN physical id for the seed custom resource (stable across
+#: Create/Update; Delete echoes it back).
+SEED_PHYSICAL_RESOURCE_ID = "party-simulator-seed"
 
 #: The default run configuration (contract › SimulatorConfig).
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -96,3 +110,42 @@ def seed_all(store: PartySimulatorStore, *, force: bool = False) -> dict[str, in
     else:
         store.put_config_if_absent(DEFAULT_CONFIG)
     return seeded
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """CloudFormation Provider ``onEvent`` handler for the seed resource.
+
+    Create/Update run the idempotent :func:`seed_all` (get-or-create; an
+    existing item — including the operator's config — is never overwritten);
+    Delete is a no-op (the seeded items go with the state table on teardown).
+    Returns ``{PhysicalResourceId, Data}``; failures are logged in full and
+    re-raised generically so no internal detail reaches the CloudFormation
+    ``Reason``. The handler touches no secret.
+    """
+    physical_id = event.get("PhysicalResourceId") or SEED_PHYSICAL_RESOURCE_ID
+    if event.get("RequestType") == "Delete":
+        return {"PhysicalResourceId": physical_id}
+    try:
+        store = PartySimulatorStore(os.environ["PARTY_STATE_TABLE_NAME"])
+        seeded = seed_all(store, force=False)
+    except Exception:
+        logger.exception("party-simulator seed failed")
+        raise RuntimeError(
+            "Party simulator seed failed (see CloudWatch Logs)"
+        ) from None
+    logger.info(
+        "party-simulator seed completed",
+        extra={
+            "customersSeeded": seeded.get("customers", 0),
+            "partyRolesSeeded": seeded.get("partyRoles", 0),
+            "billingAccountsSeeded": seeded.get("billingAccounts", 0),
+        },
+    )
+    return {
+        "PhysicalResourceId": physical_id,
+        "Data": {
+            "customersSeeded": seeded.get("customers", 0),
+            "partyRolesSeeded": seeded.get("partyRoles", 0),
+            "billingAccountsSeeded": seeded.get("billingAccounts", 0),
+        },
+    }

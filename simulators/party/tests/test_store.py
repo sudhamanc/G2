@@ -7,6 +7,8 @@ identity-access demo customer keys ``customer-a``/``customer-b`` — D7/ADR-0011
 
 from __future__ import annotations
 
+from typing import Any
+
 from party_simulator import seed
 from party_simulator.store import PartySimulatorStore
 
@@ -123,3 +125,37 @@ def test_put_config_if_absent_does_not_overwrite(store: PartySimulatorStore) -> 
     config = store.get_config()
     assert config is not None
     assert config["scenario"] == "happy"  # the original is retained
+
+
+# --------------------------------------------------------------------------
+# The seed CFN wrapper (m-0327 point 1 — the stack's seed custom resource
+# invokes party_simulator.seed.lambda_handler)
+# --------------------------------------------------------------------------
+
+
+def test_seed_lambda_handler_create_seeds(
+    store: PartySimulatorStore, monkeypatch: Any
+) -> None:
+    from party_simulator import seed as seed_module
+
+    monkeypatch.setenv("PARTY_STATE_TABLE_NAME", "party-simulator-state-test")
+    # Point the store factory at the moto-backed table.
+    monkeypatch.setattr(seed_module, "PartySimulatorStore", lambda name: store)
+    result = seed_module.lambda_handler(
+        {"RequestType": "Create", "PhysicalResourceId": None}, None
+    )
+    assert result["PhysicalResourceId"] == seed_module.SEED_PHYSICAL_RESOURCE_ID
+    assert result["Data"]["customersSeeded"] == 2
+    assert store.count_records() == 4
+
+
+def test_seed_lambda_handler_delete_is_noop(
+    store: PartySimulatorStore, monkeypatch: Any
+) -> None:
+    from party_simulator import seed as seed_module
+
+    monkeypatch.setenv("PARTY_STATE_TABLE_NAME", "party-simulator-state-test")
+    result = seed_module.lambda_handler(
+        {"RequestType": "Delete", "PhysicalResourceId": "party-simulator-seed"}, None
+    )
+    assert result == {"PhysicalResourceId": "party-simulator-seed"}
