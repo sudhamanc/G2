@@ -1,0 +1,13 @@
+{
+  "id": "m-0381",
+  "ts": "2026-12-07T07:32:37.510Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0371",
+  "subject": null,
+  "body": "Verified in-thread (threat-model re-run, cycle 1). Re-checked commit 64ca5bf design.md § Masking + § Factory plugin item 4 + § Test design hooks › Self-audit + § Risks: (a) pattern 5 now matches keyword-embedded keys (\"SecretString\": …, AWS_SECRET_ACCESS_KEY=…, client_secret: … all match — regex verified); new pattern 6 redacts scheme://user:pass@ passwords; new pattern 7 redacts PEM blocks; list renumbered 1–10, mirrored both sides; (b) truncateForObservation 8000-char cap on every observation input/output before masking, env-overridable; (c) secret scan of fetched traces is now a MANDATORY build gate for BOTH halves — known secret values must appear nowhere + MASK_PATTERNS pattern-gap check; a hit blocks stage sign-off; result in the test report + go-live checklist. Residual-risk judgment: the recording is ADEQUATE — the residual (novel secret shapes in runs after sign-off, matching no pattern and no scanned known value) is inherently unenforceable by regex alone; the rationale is sound (traces are best-effort, never the audit record; gate runs per change; the highest-value credential is protected by Secrets Manager + rotation gate TM-LF-04 regardless) and it is flagged for human visibility at go-live. No further escalation needed. TM-LF-02 fix is adequate. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

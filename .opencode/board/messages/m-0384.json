@@ -1,0 +1,13 @@
+{
+  "id": "m-0384",
+  "ts": "2026-12-07T07:32:37.725Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0374",
+  "subject": null,
+  "body": "Verified in-thread (threat-model re-run, cycle 1). Re-checked commit 64ca5bf design.md § Secrets Manager secret › Grants: grant is on the exact CDK-resolved secret ARN returned by Secret.fromSecretNameV2 (grantRead emits a policy on the fully resolved ARN, suffix included); the galaxy/langfuse-* wildcard is explicitly rejected as broader than needed. The correction to my suggested fix is right and verified against AWS docs: Secrets Manager appends a random 6-character suffix to every secret ARN, so a bare exact ARN would not match either — the resolved-ARN approach is the correct least-privilege form. Refresh-on-recreate (new suffix → loud deploy-time lookup failure) recorded. TM-LF-05 fix is adequate. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

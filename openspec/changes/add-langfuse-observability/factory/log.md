@@ -21,3 +21,7 @@ Threat model written (38694af): 12 TM-LF threats. Two majors owned by technical-
 ## 5. lld threat-model fixes · technical-designer · PASS · 2026-12-07T11:25Z
 All five TM-LF findings fixed (64ca5bf): TM-LF-01 TS mask fail-closed (verified vs shipped @langfuse/otel 6.2.0 source: per-attribute sentinel; mask excluded from blanket try/catch, own error-model rows, vitest hook); TM-LF-02 patterns extended to 10 + 8000-char cap + mandatory fetched-trace secret-scan build gate (residual regex gap recorded as explicit accepted risk); TM-LF-03 host pinning (us.cloud.langfuse.com); TM-LF-04 rotation gate deletes old keys + verifies 401; TM-LF-05 exact-ARN grant (with ARN-suffix correction). openspec --strict passes. Challenges m-0370..m-0374 answered (m-0375..m-0379).
 - Decision: re-run the threat model (cycle 1 of max 2) to verify the fixes.
+
+## 6. threat-model re-run · security-reviewer · PASS · 2026-12-07T11:35Z
+All five cycle-1 fixes verified in design.md @ 64ca5bf (de56a63): TM-LF-01 SDK claim independently re-verified vs shipped @langfuse/otel 6.2.0; TM-LF-02 accepted-risk recording judged adequate (no escalation); TM-LF-03/04/05 hold. Challenges m-0370..m-0374 confirmed + resolved (m-0380..m-0384). Build obligations carried: re-verify pinned SDK mask behavior, mandatory secret-scan build gate, five-step rotation in devops runbook.
+- Decision: threat-model gate PASS. Proceed to plan (delivery-planner). No --checkpoint plan requested, so continue automatically.

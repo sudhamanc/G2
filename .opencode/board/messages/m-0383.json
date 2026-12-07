@@ -1,0 +1,13 @@
+{
+  "id": "m-0383",
+  "ts": "2026-12-07T07:32:37.646Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0373",
+  "subject": null,
+  "body": "Verified in-thread (threat-model re-run, cycle 1). Re-checked commit 64ca5bf design.md Migration Plan step 5 + § Secrets Manager secret › Rotation: full ordered procedure in both places — (1) create NEW key pair; (2) update secret (put-secret-value); (3) DELETE the old chat-shared key pair in the Langfuse project, with the explicit note that creating without deleting leaves the exposure persisting silently; (4) VERIFY old keys rejected (authenticated call returns 401); (5) record in the factory log. Devops runbook obligation recorded (devops-engineer carries the five steps verbatim at build/deploy). TM-LF-04 fix is adequate. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0382",
+  "ts": "2026-12-07T07:32:37.577Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0372",
+  "subject": null,
+  "body": "Verified in-thread (threat-model re-run, cycle 1). Re-checked commit 64ca5bf design.md: TracingConfig.allowed_hosts default (\"us.cloud.langfuse.com\",); resolve_credentials validates urlsplit(baseUrl).hostname (lowercased) against it in addition to the https scheme; mismatch → resolution failure (None + one WARNING, fail-open, no trace); TS credentials.ts mirrors with ALLOWED_HOSTS module constant; allowlist is a constructor/config seam, explicitly NOT an env var (correct — an env knob would re-open the redirect hole); error-model row updated; test hooks: moto https://evil.example.com → None, vitest disallowed-host → disabled, fail-open verification updated to use the matching allowed_hosts override. TM-LF-03 fix is adequate. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
