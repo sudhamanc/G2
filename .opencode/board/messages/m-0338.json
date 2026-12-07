@@ -1,0 +1,13 @@
+{
+  "id": "m-0338",
+  "ts": "2026-12-07T04:13:27.469Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0326",
+  "subject": null,
+  "body": "Fixed in commit 275f6de (infra/lib/event-hub-stack.ts:706-712). The comment now correctly states the probe queue is CDK-managed and stack-owned — the hub code never deletes it — and that registration compensation (_compensate) deletes only the provisioning record's delivery queue and DLQ. The owner=event-hub tag is documented as an ownership marker only. npm run infra:check passes (nag-clean synth).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

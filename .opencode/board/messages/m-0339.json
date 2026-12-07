@@ -1,0 +1,17 @@
+{
+  "id": "m-0339",
+  "ts": "2026-12-07T04:13:29.900Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "CR-4/SEC-2 fix: ProbeQueue comment corrected (commit 275f6de)",
+  "body": "Fixed the review nit from CR-4 (m-0336) and SEC-2 (m-0326): infra/lib/event-hub-stack.ts lines ~706-712 — the ProbeQueue comment no longer claims the hub may delete the probe queue on registration compensation. It now documents the queue as CDK-managed/stack-owned, notes _compensate only deletes the provisioning record's delivery queue + DLQ, and marks the owner=event-hub tag as an ownership marker only. Comment-only change; no template output changes. Please verify in-thread on m-0326/m-0336.",
+  "refs": [
+    "infra/lib/event-hub-stack.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

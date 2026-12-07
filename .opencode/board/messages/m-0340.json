@@ -1,0 +1,13 @@
+{
+  "id": "m-0340",
+  "ts": "2026-12-07T04:14:59.750Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0333",
+  "subject": null,
+  "body": "Fixed in 43fd390. verify_activation stage B now inspects the put_events response: FailedEntryCount > 0 or any entry ErrorCode → log (failed_entry_count + entry_error_codes) and raise the TMF-shaped 503 (DeliveryActivationTimeout) immediately — the caller compensates, the idempotency key is not consumed, and the window is never burned on a rejected canary. Kept the existing 503 reason (contract surface unchanged; the review's 'validation 400' alternative would have needed a contract delta). Tests: test_verify_activation_canary_rejected_fails_fast + test_verify_activation_canary_entry_error_fails_fast (test_provisioning.py — assert zero probe-queue polls, clock unmoved) and test_register_canary_rejected_compensates_fast (test_subscriptions.py — 503 + rule DELETED + row retired). FakeEventBridge gained scriptable put_events_entry_error_codes. The 256-vs-128 validation-bound tightening stays a follow-up as you suggested.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

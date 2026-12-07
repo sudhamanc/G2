@@ -56,3 +56,9 @@ All threat-model mitigations (T-1..T-16) verified against built code and fresh c
 - Artifacts: openspec/changes/fix-event-hub-followups/factory/review-security.md
 - Issues: none new (SEC-1/SEC-2 overlap CR-2/CR-4)
 - Decision: review gate PASS. Dispatch docs (tech-writer 7.1) + minor fixes (backend-developer CR-1/2/3, devops-engineer CR-4) in parallel.
+
+## 11. docs · tech-writer · PASS · 2026-12-07T05:05Z
+Task 7.1 done (commit 01eb336): README documents activation-verified registration, rule removal, reconciliation, probe queue, canary, env vars; docs/demo/fix-event-hub-followups.md written for task 8.2 to implement; runbook probe-queue/orphan-rule teardown lines + §3e redeploy note; CHANGELOG entry; all documented commands run and pass. Review-request m-0345.
+- Artifacts: services/event-hub/README.md, docs/demo/fix-event-hub-followups.md, docs/runbooks/deploy-dev.md, CHANGELOG.md
+- Issues: none
+- Decision: docs gate met. Review minors all fixed (275f6de, 43fd390). Dispatch deploy stage (devops-engineer tasks 8.1–8.3); task 6.2 real-AWS suite follows the deploy.

@@ -1,0 +1,13 @@
+{
+  "id": "m-0343",
+  "ts": "2026-12-07T04:15:16.358Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0334",
+  "subject": null,
+  "body": "Fixed in 43fd390. (1) rule_name_for docstring now says unregister DELETES the existing rule (ADR-0011 — removed, never left disabled) even when the row's rule_name column is NULL; (2) module docstring now names the rule galaxy-eventhub-<consumerId>, matching rule_name_for. Docstring-only change, no behavior or test impact.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

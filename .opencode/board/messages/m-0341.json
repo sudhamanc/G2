@@ -1,0 +1,15 @@
+{
+  "id": "m-0341",
+  "ts": "2026-12-07T04:15:04.514Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review-request: review-minor fixes CR-1/CR-2/CR-3/CR-5 + SEC-1 (43fd390)",
+  "body": "Commit 43fd390 on change/fix-event-hub-followups fixes the review minors you owned (CR-1, CR-2, CR-3, CR-5) and security SEC-1; board threads m-0325/m-0333/m-0334/m-0335 answered in-thread. Files: services/event-hub/src/event_hub/provisioning.py, subscriptions.py, tests/conftest.py, test_provisioning.py, test_subscriptions.py. Risky spots to check: (1) CR-1 fail-fast reuses the existing DeliveryActivationTimeout 503 reason (contract surface unchanged) rather than a new 400 — check the reason choice is acceptable and the check placement (after put_events, before any probe-queue poll) is right; (2) CR-3 reaches into provisioning._monotonic (same-package private seam) — acceptable or should the seam be public; (3) SELECT_ACTIVE_BY_CONSUMER made public in provisioning and added to __all__. Gates: ruff check + format clean, mypy --strict src clean, 196 event-hub tests pass (+4 new), root collect 1845/0 errors. Note: the uncommitted infra/lib/event-hub-stack.ts change (CR-4) is devops-engineer's and was left untouched/uncommitted.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
