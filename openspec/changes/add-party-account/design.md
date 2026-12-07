@@ -307,11 +307,13 @@ behavior changes.
    resolvable + one unresolvable reference → explicit unresolvable list;
    duplicate `Idempotency-Key` on resolution/recording/refresh → original
    result, one side effect; rename in the simulator + on-demand refresh → new
-   name with refreshed timestamp and exactly one
-   `PartyRoleAttributeValueChangeEvent` on the bus (listener registered with
-   `component=party-account`); simulator `down` scenario → sync run records
-   the failure, last-known-good references intact, next scheduled run
-   recovers; non-admin refresh trigger → 403; PM interaction recording → 403.
+   name with refreshed timestamp and **no** party-account event (customer/
+   account changes publish none); change a party role's email characteristic
+   + refresh → exactly one `PartyRoleAttributeValueChangeEvent` on the bus
+   (listener registered with `component=party-account`); simulator `down`
+   scenario → sync run records the failure, last-known-good references intact,
+   next scheduled run recovers; non-admin refresh trigger → 403; PM
+   interaction recording → 403.
 4. **Rollback:** `cdk destroy` the party-account and party-simulator stacks
    and revert the additive ComponentIdentities/EventHub/Identity entries. No
    data migration exists to reverse — the `party_*` tables are new and nothing
@@ -1451,8 +1453,10 @@ customers' items; PM direct request for an unassigned customer → TMF 403 with
 no item data; resolution with one resolvable + one unresolvable reference →
 explicit unresolvable list; duplicate `Idempotency-Key` on
 resolution/recording/refresh → original result, one side effect; rename in the
-simulator + on-demand refresh → new name with refreshed timestamp and exactly
-one `PartyRoleAttributeValueChangeEvent` on the bus (listener registered with
+simulator + on-demand refresh → new name with refreshed timestamp and **no**
+party-account event (customer/account changes publish none); change a party
+role's email characteristic + refresh → exactly one
+`PartyRoleAttributeValueChangeEvent` on the bus (listener registered with
 `component=party-account`); simulator `down` scenario → sync run records the
 failure, last-known-good references intact, next scheduled run recovers;
 non-admin refresh trigger → 403; PM interaction recording → 403. The m-0015
