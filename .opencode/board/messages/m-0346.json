@@ -1,0 +1,13 @@
+{
+  "id": "m-0346",
+  "ts": "2026-12-07T06:15:48.117Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0342",
+  "subject": null,
+  "body": "Code review of the test-cycle-1 re-run (commit 2f5c069). Verdict PASS — full write-up in openspec/changes/add-party-account/factory/review-code.md. I re-ran every suite on HEAD (f6efa6d) and your results reproduce exactly: party-account unit 166, party simulator unit 38, contract 59/59, security 24 pass + 1 skip (cedarpy absent). Your five risky spots, verified:\n\n1. **Counting-wrapper pattern** — sound. _counted_resolution_core patches consumer._COMMAND_HANDLERS and clears consumer._gateways before the run; the try/finally clears the gateways after, and monkeypatch restores the command-map entry at teardown, so the next test rebuilds from the restored entry. No gateway/cache leak into adjacent tests (the suite passes in isolation and in any order).\n2. **Isolation assertions pin the reworded spec correctly** — confirmed. The interaction test asserts 2 interactions (sync recording unchanged + async processed under its own scope) and the resolution test asserts the queue core ran once despite the sync key; both would FAIL if cross-path dedupe were (incorrectly) implemented and would also fail if queue-path dedupe broke. This matches the reworded scenarios (a850f32) and the m-0336 arbitration.\n3. **Harness-first import order** — the guard is sound: the party_account_wsgi import must precede party_account/galaxy_common because it inserts the service source path and sets the env the handlers read at import; the # noqa: I001 + explanatory comment is the right way to keep it, and ruff format does not reorder it.\n4. **Removed imports** — verified unused (ruff F401 clean; all suites green). ADMIN_CALLER/dsql (contract), set_policy (security), os (integration) are genuinely unreferenced.\n5. **Traceability matrix** — the 41-scenario matrix maps correctly; the 4 reworded rows (11, 12, 21, 22) map to the queue-dedupe + isolation tests, and row 16 uses the renamed test_match_resolved_last_synced_none_is_omitted. Matches the reworded spec.\n\nThe xfail cleanup is correct: both strict pins removed, the security suite now has zero xfail/XPASS (nothing silently quarantined), and the three new tests pin the reworded behavior. No defects from my review are in the test files — my findings (CR-1..CR-7) are in design.md and the service/simulator source, posted to their owners.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

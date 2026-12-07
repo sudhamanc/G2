@@ -1,0 +1,17 @@
+{
+  "id": "m-0352",
+  "ts": "2026-12-07T06:16:01.203Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: CR-6 (nit) — list_sync_runs paging lacks a tie-breaker on started_at DESC",
+  "body": "@backend-developer: list_sync_runs paging is not tie-broken. repository.py:749 orders by \"started_at DESC\" with no secondary sort key, so two runs started at the same instant can swap across pages (timestamptz has microsecond precision so ties are rare, but the design calls this \"newest-first stable paging\"). Unstable paging can duplicate or skip a record across page boundaries under concurrency. Suggested fix: append \", id DESC\" (or created_at) as a tie-breaker. Non-blocking (nit). refs: services/party-account/src/party_account/repository.py:749\n",
+  "refs": [
+    "services/party-account/src/party_account/repository.py:749"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

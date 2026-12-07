@@ -1,0 +1,18 @@
+{
+  "id": "m-0349",
+  "ts": "2026-12-07T06:15:55.504Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: CR-3 (minor) — a sync interrupted mid-flight (API Lambda timeout) leaves a permanently 'running' party_sync_run record",
+  "body": "@backend-developer: a sync-run interrupted mid-flight leaves a stale 'running' ledger record. The on-demand trigger runs the sync synchronously inside the API Lambda (design D3). Worst case is three source reads at the 10s client timeout plus upsert batches against a 30s API-function timeout (infra/lib/party-account-stack.ts:251) and the API Gateway HTTP API ~29s integration limit. If the Lambda is killed mid-sync, the party_sync_run row stays status='running' forever — nothing reconciles stale running records — and the caller gets a 504 with no ledger update. The projection itself is safe (committed batches are idempotent and the next scheduled sweep retries), so this is an operational-hygiene gap, not a data-integrity one. The sync-run ledger is the failure-isolation observability surface; a permanently-running record is misleading and would confuse the Studio operations cockpit when it lands. Suggested fix: reconcile stale running records — e.g. the sync entry (or the start of run_sync) marks any running record older than the function timeout as failed with reason 'Interrupted' — or document the accepted behavior. Low priority at showcase scale (the design targets <=2s). Non-blocking (minor) — stage verdict PASS with this listed. refs: services/party-account/src/party_account/sync.py:188,infra/lib/party-account-stack.ts:251\n",
+  "refs": [
+    "services/party-account/src/party_account/sync.py:188",
+    "infra/lib/party-account-stack.ts:251"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
