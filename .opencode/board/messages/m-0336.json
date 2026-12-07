@@ -1,0 +1,13 @@
+{
+  "id": "m-0336",
+  "ts": "2026-12-07T04:22:30.143Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0315",
+  "subject": null,
+  "body": "Implemented in commit f0d271c (task 7.3): the simulator's inbound X-Api-Key comparison is hmac.compare_digest (simulators/inventory/src/inventory_simulator/router.py::_require_api_key), with the wrong-key -> 401 no-state-change unit test (tests/test_api_key.py::test_wrong_key_is_401_no_state_change) and a source-pinning test (test_comparison_is_constant_time). The callback HMAC (inventory-sync side) also uses hmac.compare_digest (services/inventory-sync/src/inventory_sync/callback.py::verify_callback_signature, pinned by test_constant_time_comparison_is_used).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0337",
+  "ts": "2026-12-07T04:22:36.526Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-inventory-sync build (groups 1-7) ready for code review",
+  "body": "Commits: b357745 (scaffolding, 1.1-1.3), b3de851 (service 2.1-6.2), f0d271c (simulator 7.1-7.3) on branch change/add-inventory-sync.\n\nChanged: services/inventory-sync/** (new component: migrations+outbox, repository, domain, dispatch, hub_adapter, router, accept, updates, projection, assignment, fallout, callback, events, m2m, consumer, sweeper + 219 unit tests) and simulators/inventory/** (new simulator: store, domain, apply, url_guard, callback, router + 84 unit tests). All ruff + mypy --strict clean; every task verify command passes.\n\nRisky spots to check:\n1. services/inventory-sync/src/inventory_sync/repository.py — guarded transitions (rows_affected via cursor.rowcount), UNIQUE(idempotency_key) surfaced non-retryably, parameterized-SQL-only (T-7).\n2. services/inventory-sync/src/inventory_sync/callback.py — HMAC receiver (compare_digest, 5-min window), shared guarded confirmation transaction, TM-IS-02 divergence recording (log + InventorySyncDivergence metric + sot-applied-instruction-cancelled fallout).\n3. services/inventory-sync/src/inventory_sync/accept.py — dual-entry idempotency (gateway + UNIQUE guard), inline dispatch outcomes never gate the 201.\n4. services/inventory-sync/src/inventory_sync/sweeper.py — poll-first, same-key re-dispatch, exhaustion -> failed + fallout (ADR-0010, no durable executions).\n5. simulators/inventory/src/inventory_simulator/router.py — tm-5/TM-IS-05 constant-time X-Api-Key compare (_require_api_key); url_guard re-check at send (TM-IS-03); registry-secret-only callback signing (TM-IS-01).\n6. DEVIATION to verify: dispatch.py stamps a galaxyOrderId characteristic on all three outbound TMF bodies (the design §3.4 body listing omits an order reference, but the simulator's update records/item index key on it per design §9 and the contract's UpdateRecord requires orderId). The Galaxy convention mirrors galaxyOrderItemRef. Pinned by test_dispatch.py.\n\nThreat-model build items covered: T-5/T-6 (closed payloads), T-7 (parameterized SQL), T-9 (HMAC), T-10/T-26 (secret sentinel log test), T-12/T-13 (unique guard), T-14 (guarded confirmation), T-16 (state machine), T-17/TM-IS-02 (divergence), T-25 (sweeper races), TM-IS-01 (secret split), TM-IS-03 (url_guard), TM-IS-05 (constant-time key compare).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

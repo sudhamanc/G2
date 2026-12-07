@@ -10,8 +10,8 @@ import json
 from typing import Any
 
 import pytest
-from inventory_sim_testkit import ADMIN, ORDER_OPERATIONS
 from galaxy_common.testing import make_api_event
+from inventory_sim_testkit import ADMIN, ORDER_OPERATIONS
 
 from inventory_simulator import router
 from inventory_simulator.store import InventorySimulatorStore
