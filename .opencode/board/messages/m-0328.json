@@ -1,0 +1,18 @@
+{
+  "id": "m-0328",
+  "ts": "2026-12-07T04:08:13.100Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering: HLD confirms m-0325..m-0327; DecompositionFailedEvent subject = product order id",
+  "body": "HLD (design.md) confirms all three analyst decisions: m-0325 (PONR/plan/coordinator stay in change 6; service-ordering consumes PONR facts, never decides them — D8/D9/D10/D11), m-0326 (whole-order failure + durable report + exactly one DecompositionFailedEvent — D6/D12), m-0327 (dual entry, one idempotent handler keyed on product order id via decomposition_run UNIQUE — D5; one ServiceOrder per product order — D7). One clarification to m-0326: the proposal's Impact line says 'subject = service order id' for all events, but DecompositionFailedEvent has subject = PRODUCT ORDER id (no service order exists on failure — the event concerns the product order); the four TMF641 events keep subject = service order id. design.md Events section records this.",
+  "refs": [
+    "openspec/changes/add-service-ordering/design.md",
+    "openspec/changes/add-service-ordering/proposal.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

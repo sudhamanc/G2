@@ -1,0 +1,15 @@
+{
+  "id": "m-0330",
+  "ts": "2026-12-07T04:08:19.403Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering: async entry = hub-registered listener with pre-provisioned delivery queue; cancellation-confirmation loop stays with the test harness until change 6",
+  "body": "D2: the async entry consumes galaxy.product-ordering.ProductOrderCreateEvent / CancelProductOrderCreateEvent via a hub-registered listener (query component=product-ordering); the ServiceOrdering stack owns its delivery queue + DLQ (maxReceiveCount 5) + ESM at deploy time (the demo-consumer chicken-and-egg pattern); registration is ensured idempotently at deploy time via the hub API using the component M2M client granted the existing registerHub action by an additive Cedar policy (no new Cedar action). D11: service-ordering does NOT call product-ordering's fulfillmentStatusReport in this change — product-ordering's own order stays pendingCancellation until a downstream confirmation arrives on its D6 path, delivered by the test harness today and owned by change 6's coordinator (the natural roll-up owner). Rationale: minimal trust graph, no pre-emption of change 6's roll-up design. Flagged for the security threat model (bus registration is the async entry's authorization boundary) and for change 6.",
+  "refs": [
+    "openspec/changes/add-service-ordering/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
