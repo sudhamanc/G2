@@ -23,3 +23,9 @@ STRIDE threat model written (31-row table, commit 62d25ba). §3.5 interpretation
 - Artifacts: openspec/changes/add-inventory-sync/factory/threat-model.md
 - Issues: tm-1 (major, technical-designer), tm-2/tm-3/tm-4 (minor, technical-designer), tm-5 (minor, backend-developer — build stage)
 - Decision: send tm-1..tm-4 to technical-designer for design fixes, then re-run the threat model (cycle 1 of 2). tm-5 recorded for the build phase.
+
+## 5. threat-model fix · technical-designer · PASS · 2026-12-07T03:35Z
+All four findings fixed (commit 4b9825f): tm-1 callback-HMAC split into two legs (registry secret for simulator→hub-receiver; distinct receiver secret held only by hub/stub + API function); tm-2 divergence recorded (log + InventorySyncDivergence metric + fallout item); tm-3 CPQ url_guard on simulator callbackUrl at config-write and send; tm-4 callback-secret dropped from consumer/sweeper. Contracts updated, Redocly clean, validate --strict passes; board m-0311..m-0314 answered, decision m-0320.
+- Artifacts: openspec/changes/add-inventory-sync/design.md, contracts/openapi/inventory-sync.yaml, contracts/openapi/simulators/inventory.yaml
+- Issues: none
+- Decision: re-run the threat model (security-reviewer), cycle 1 of 2.
