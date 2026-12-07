@@ -13,6 +13,6 @@
   "to": [
     "test-engineer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "test-engineer"
 }
