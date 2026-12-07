@@ -32,3 +32,9 @@ Task 5.1 delivered (commit 393905f): probe queue galaxy-eventhub-<env>-probe, AP
 - Artifacts: infra/lib/event-hub-stack.ts, infra/test/event-hub-stack.test.ts
 - Issues: build-1 (major, backend-developer): m-0317 regressions — routed to the running backend-developer.
 - Decision: wait for backend-developer groups 1–4 + m-0317 fix before the test stage.
+
+## 7. build · backend-developer · PASS · 2026-12-07T04:05Z (groups 1–4)
+All ten tasks (1.1, 2.1–2.2, 3.1–3.6, 4.1) implemented, tested, committed (e0f2e75…2bb5297). Registration acknowledged only after bounded two-stage activation verification; unregister/compensation delete the hub-owned rule; sweeper reconciles orphan rules; demo consumer skips canaries. Root pytest: 1827 collected, zero collection errors; per-workspace runs, npm lint, mypy --strict green; combined-run failures byte-identical to pre-change baseline (m-0200 accepted per m-0309). m-0317 fixed in a5a302f and resolved; m-0217 answered/resolved; review-request m-0321 posted.
+- Artifacts: services/event-hub/src/event_hub/{provisioning,subscriptions,sweeper,deps,config}.py, demo/consumer.py, services/event-hub/tests/, pyproject.toml, uv.lock, tests/contract/*_wsgi.py
+- Issues: none
+- Decision: build gate met (groups 1–5 all PASS). Dispatch test stage: test-engineer tasks 6.1, 6.3, 6.4 now; 6.2 (real-AWS) deferred until after deploy task 8.2.
