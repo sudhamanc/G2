@@ -1,0 +1,16 @@
+{
+  "id": "m-0303",
+  "ts": "2026-12-07T02:03:44.399Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "fix-event-hub-followups scope: eventType activation guarantee + rule removal on unregister (m-0082); root pytest collection completion (m-0066 remainder); no spec for the pytest part",
+  "body": "Scope decisions for change fix-event-hub-followups (roadmap full-platform change 1): (1) m-0082 is covered HERE, superseding m-0100's scheduling into change 7 (integration-hub) — the roadmap places it in change 1. Two observable guarantees: registration acknowledged only after the delivery rule is verified active (bounded window; failure = TMF 503, no active registration, no orphan rule), and unregistration removes the hub-owned rule instead of leaving it disabled. Rejected alternative: documenting the eventType caveat only (m-0100's first option) — a silent-miss failure mode on the event backbone is not acceptable for the showcase. (2) m-0066's original cause (cdk.out recursion) was fixed in 4adda49; the change covers the REMAINDER (root venv missing workspace deps, fakedb shadowing, basename collisions) so bare root 'uv run pytest' passes. (3) Only event-hub carries a spec delta; the pytest fix is tooling with no observable platform behavior, per the roadmap assumption that hygiene changes carry specs only where behavior changes. Alternatives rejected: skip_specs for the whole change (event-hub behavior does change); splitting the two fixes into two changes (both are small, same-owner hygiene on the same component, one factory run).",
+  "refs": [
+    "docs/roadmap/full-platform.md",
+    "openspec/specs/event-hub/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

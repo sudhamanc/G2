@@ -1,0 +1,13 @@
+{
+  "id": "m-0301",
+  "ts": "2026-12-07T02:03:40.732Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-0082",
+  "subject": null,
+  "body": "Covered by change fix-event-hub-followups (roadmap full-platform change 1). Spec deltas: (1) a registration is acknowledged (201) only after its delivery rule is verified active on the bus, so every event published after acknowledgment is delivered to eventType-filtered listeners — no silent misses; if the rule cannot be verified active within a bounded window the registration fails with a TMF-shaped 503 and leaves no active registration or rule behind. (2) Unregistration now REMOVES the hub-owned delivery rule from the bus instead of leaving it disabled (the 4 orphan rules you cleaned in m-0093 were this defect); delivery still stops immediately and re-registration with a different query succeeds. This supersedes m-0100's scheduling into change 7: the roadmap places m-0082 in change 1.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
