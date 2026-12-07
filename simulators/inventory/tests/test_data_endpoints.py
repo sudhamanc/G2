@@ -154,3 +154,80 @@ def test_apply_without_idempotency_key_is_400(
 def test_unknown_route_is_404(store: InventorySimulatorStore) -> None:
     result = router.handler(make_api_event(method="GET", path="/tmf-api/nope"), None)
     assert result["statusCode"] == 404
+
+
+# ---------------------------------------------------------------------------
+# Correlation id on the apply path (REV-IS-6 — m-0217 class)
+# ---------------------------------------------------------------------------
+
+
+def _capture_apply_correlations(
+    monkeypatch: Any,
+) -> list[str]:
+    """Patch ``apply.apply_update`` to record the correlation id the router
+    passes (the apply itself is irrelevant to this assertion)."""
+    from inventory_simulator import apply
+
+    captured: list[str] = []
+
+    def fake_apply_update(
+        inventory_type: str,
+        body: dict[str, Any],
+        *,
+        idempotency_key: str,
+        correlation_id: str,
+        callback_sender: Any,
+    ) -> Any:
+        captured.append(correlation_id)
+        return apply.ApplyOutcome(status=201, body={"id": "inv-captured"})
+
+    monkeypatch.setattr(apply, "apply_update", fake_apply_update)
+    return captured
+
+
+def _apply_request(headers: dict[str, str]) -> dict[str, Any]:
+    return make_api_event(
+        method="POST",
+        path=PRODUCT_PATH,
+        headers={**HEADERS, **headers},
+        body={
+            "status": "active",
+            "productOrderItem": [{"id": "1"}],
+            "productCharacteristic": [
+                {"name": "galaxyOrderId", "valueType": "string", "value": "order-1"}
+            ],
+        },
+    )
+
+
+def test_apply_uses_validated_correlation_not_raw_header(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    monkeypatch: Any,
+) -> None:
+    """REV-IS-6 (m-0217 class): the apply path uses the correlation id the
+    ``tmf_handler`` factory resolved and validated — a malformed inbound
+    ``x-correlation-id`` is substituted, never echoed raw."""
+    import re
+
+    captured = _capture_apply_correlations(monkeypatch)
+    raw = "bad id\nwith junk!"
+    result = router.handler(_apply_request({"X-Correlation-Id": raw}), None)
+    assert result["statusCode"] == 201
+    assert captured[0] != raw
+    assert re.fullmatch(r"[A-Za-z0-9._-]{1,64}", captured[0])
+
+
+def test_apply_passes_valid_correlation_header_through(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    monkeypatch: Any,
+) -> None:
+    """A well-formed inbound correlation id rides the apply path unchanged
+    (the factory validated it — the raw header and the scope agree)."""
+    captured = _capture_apply_correlations(monkeypatch)
+    result = router.handler(
+        _apply_request({"X-Correlation-Id": "corr-abc-123"}), None
+    )
+    assert result["statusCode"] == 201
+    assert captured[0] == "corr-abc-123"

@@ -31,7 +31,11 @@ from typing import Any
 
 from galaxy_common.auth import Caller, current_caller
 from galaxy_common.handler import TmfRequest, TmfResponse, tmf_handler
-from galaxy_common.observability import new_correlation_id, resolve_correlation_id
+from galaxy_common.observability import (
+    get_correlation,
+    new_correlation_id,
+    resolve_correlation_id,
+)
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from inventory_simulator import apply, callback, deps, domain, url_guard
@@ -246,11 +250,17 @@ def _apply_core(inventory_type: str) -> Callable[[TmfRequest], TmfResponse]:
         if not idempotency_key:
             raise TmfApiError(TmfErrorKind.VALIDATION, reason="MissingIdempotencyKey")
         body = _body(request)
+        # REV-IS-6 (m-0217 class): use the correlation id the tmf_handler
+        # factory resolved and validated for this request (a malformed
+        # inbound header is substituted, never echoed) — never the raw
+        # header value.
+        correlation = get_correlation()
+        correlation_id = correlation.correlation_id if correlation else ""
         outcome = apply.apply_update(
             inventory_type,
             body,
             idempotency_key=idempotency_key,
-            correlation_id=request.headers.get("x-correlation-id", ""),
+            correlation_id=correlation_id,
             callback_sender=_callback_sender,
         )
         return TmfResponse(outcome.status, outcome.body)
