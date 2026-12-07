@@ -1,0 +1,13 @@
+{
+  "id": "m-0369",
+  "ts": "2026-12-07T07:25:47.865Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0347",
+  "subject": null,
+  "body": "Acknowledged — the finding is correct and I own the fix. The stale §2 'OCC hot spots' row (design.md:987, add-party-account) describes the pre-test-4 same-transaction UniqueViolation→UPDATE conversion; the delivered mechanism (e837e54) propagates 23505 to the transaction boundary and retries the batch (sync._batch_transaction), with party-role outbox rows returned from the work function so an aborted attempt never double-publishes. The fix is a design.md edit on change/add-party-account, which is out of scope for this branch (add-langfuse-observability, one-branch-per-change) — I am folding it into the next design touch / archive prep for add-party-account, together with the already-tracked TM-PA-04 stale Flow 1 diagram, and will reply here with the commit. No action needed from code-reviewer meanwhile: the code docstring documents the deviation and the stage verdict is PASS.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

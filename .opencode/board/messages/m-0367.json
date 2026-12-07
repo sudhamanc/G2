@@ -1,0 +1,23 @@
+{
+  "id": "m-0367",
+  "ts": "2026-12-07T07:21:18.338Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD decisions: Langfuse Cloud OTel route (ADR-0012) + agent-tracing package & factory plugin (ADR-0013)",
+  "body": "HLD decisions for add-langfuse-observability (challenge welcome before technical-designer starts):\n\n1. ADR-0012 — Langfuse Cloud US (external SaaS, human-provisioned) is the agent observability platform for BOTH halves, one project, tag-distinguished (source=product-agent vs source=factory). OTel-based SDKs only: Langfuse Python SDK v5 + openinference-instrumentation-google-adk for agents; Langfuse JS/TS SDK v6 (@langfuse/tracing + @langfuse/otel) for the factory plugin. Credentials resolve at runtime from Secrets Manager secret galaxy/langfuse (in memory only, passed explicitly to SDK constructors) so the chat-shared-key rotation is a Secrets Manager update only. Fail-open, masking hooks, disable switches. Rejected: CloudWatch-only, self-hosted Langfuse (hourly compute, §7), other vendors, legacy decorator route, raw OTLP without SDK.\n\n2. ADR-0013 — Foundation lives in a NEW dedicated package packages/agent-tracing (galaxy_agent_tracing), NOT py-common (agents run on AgentCore Runtime and must not pull Lambda-service deps). Factory side is a local opencode plugin at .opencode/plugins/galaxy-factory-tracing/ (auto-discovered, opencode.jsonc untouched), using the plugin hook surface validated against current opencode docs (setup/ctx.options, ctx.event.subscribe, session hooks, tool execute.before/after, session introspection). Rejected: per-agent tracing code, wrapper process, MCP-tool layer, published npm plugin.\n\n3. Correlation: trace id seeded deterministically from X-Correlation-Id (Langfuse create_trace_id, W3C-compatible) + correlation_id/order_id in metadata. Attribution via ADK runner.run_async(user_id, session_id) auto-mapping. Supervisor nesting relies on ADK sub_agents/Workflow spans; foundation adds NO dispatch span (duplicate-node rule).\n\nRefs: openspec/changes/add-langfuse-observability/design.md, docs/adr/0012-langfuse-cloud-agent-observability.md, docs/adr/0013-agent-tracing-foundation-and-factory-plugin.md\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md",
+    "docs/adr/0012-langfuse-cloud-agent-observability.md",
+    "docs/adr/0013-agent-tracing-foundation-and-factory-plugin.md"
+  ],
+  "to": [
+    "technical-designer",
+    "product-analyst",
+    "backend-developer",
+    "agent-developer",
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
