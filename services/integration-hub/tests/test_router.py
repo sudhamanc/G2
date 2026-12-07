@@ -192,3 +192,96 @@ def test_engineer_with_allow_passes(hub_env: dict[str, Any]) -> None:
     with use_caller(engineer):
         response = router._registry_list(_request("GET", f"{BASE}/integrationSystem"))
     assert response.status == 200
+
+
+# --------------------------------------------------------------------------
+# IH-03/04/05: query-filter validation against the contract enums / bounds
+# --------------------------------------------------------------------------
+
+
+def _query_request(path: str, query: dict[str, str]) -> TmfRequest:
+    return TmfRequest(
+        method="GET", path=path, headers={}, query=query, json=None, raw_body=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler_name", "path", "query"),
+    [
+        ("_registry_list", f"{BASE}/integrationSystem", {"kind": "telepathy"}),
+        ("_registry_list", f"{BASE}/integrationSystem", {"mode": "quantum"}),
+        ("_registry_list", f"{BASE}/integrationSystem", {"kind": ""}),
+        ("_mapping_list", f"{BASE}/mapping", {"status": "nope"}),
+        ("_mapping_list", f"{BASE}/mapping", {"direction": "sideways"}),
+    ],
+)
+def test_out_of_enum_filter_is_400(
+    hub_env: dict[str, Any], handler_name: str, path: str, query: dict[str, str]
+) -> None:
+    """IH-03: an out-of-contract enum filter is a 400, not a silent 200."""
+    hub_env["vp"].decision = "ALLOW"
+    engineer = Caller(kind="user", subject="eng-1", roles=("integrationEngineer",))
+    with use_caller(engineer), pytest.raises(TmfApiError) as excinfo:
+        getattr(router, handler_name)(_query_request(path, query))
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+
+
+@pytest.mark.parametrize(
+    ("handler_name", "path", "query"),
+    [
+        ("_registry_list", f"{BASE}/integrationSystem", {"limit": "1001"}),
+        ("_mapping_list", f"{BASE}/mapping", {"limit": "1001"}),
+        ("_registry_list", f"{BASE}/integrationSystem", {"limit": "0"}),
+    ],
+)
+def test_limit_out_of_bounds_is_400(
+    hub_env: dict[str, Any], handler_name: str, path: str, query: dict[str, str]
+) -> None:
+    """IH-04: ``limit`` above the contract maximum (1000) or below the minimum
+    is a 400."""
+    hub_env["vp"].decision = "ALLOW"
+    engineer = Caller(kind="user", subject="eng-1", roles=("integrationEngineer",))
+    with use_caller(engineer), pytest.raises(TmfApiError) as excinfo:
+        getattr(router, handler_name)(_query_request(path, query))
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+
+
+@pytest.mark.parametrize(
+    ("query",),
+    [
+        ({"systemId": ""},),
+        ({"id": ""},),
+    ],
+)
+def test_empty_min_length_filter_is_400(
+    hub_env: dict[str, Any], query: dict[str, str]
+) -> None:
+    """IH-05: an empty ``systemId``/``id`` filter (contract minLength 1) is a
+    400."""
+    hub_env["vp"].decision = "ALLOW"
+    engineer = Caller(kind="user", subject="eng-1", roles=("integrationEngineer",))
+    with use_caller(engineer), pytest.raises(TmfApiError) as excinfo:
+        router._mapping_list(_query_request(f"{BASE}/mapping", query))
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+
+
+def test_in_contract_filters_pass(hub_env: dict[str, Any]) -> None:
+    """In-contract filter values reach the service unchanged (200)."""
+    hub_env["vp"].decision = "ALLOW"
+    engineer = Caller(kind="user", subject="eng-1", roles=("integrationEngineer",))
+    with use_caller(engineer):
+        systems = router._registry_list(
+            _query_request(
+                f"{BASE}/integrationSystem",
+                {"kind": "fulfillment", "mode": "simulator", "limit": "1000"},
+            )
+        )
+        mappings = router._mapping_list(
+            _query_request(
+                f"{BASE}/mapping",
+                {"status": "active", "direction": "request", "systemId": "cosmos"},
+            )
+        )
+    assert systems.status == 200
+    assert mappings.status == 200

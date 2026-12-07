@@ -82,8 +82,24 @@ _FAMILIES = ("integrationSystem", "mapping", "openApiDescription", "testCall")
 # --------------------------------------------------------------------------
 
 
+#: The contract's query-filter enums (contracts/openapi/integration-hub.yaml ›
+#: KindFilter/ModeFilter/MappingStatusFilter/MappingDirectionFilter) and the
+#: ``limit`` maximum. Out-of-contract filter values are a 400 (IH-03/04), not a
+#: silently-accepted 200.
+_KIND_FILTER_VALUES = frozenset({"fulfillment", "billing", "inventory", "party", "cpq"})
+_MODE_FILTER_VALUES = frozenset({"simulator", "live"})
+_MAPPING_STATUS_FILTER_VALUES = frozenset({"proposed", "active", "retired"})
+_MAPPING_DIRECTION_FILTER_VALUES = frozenset({"request", "response"})
+_LIMIT_MAX = 1000
+
+
 def _int_param(
-    query: dict[str, str], name: str, *, default: int, minimum: int = 0
+    query: dict[str, str],
+    name: str,
+    *,
+    default: int,
+    minimum: int = 0,
+    maximum: int | None = None,
 ) -> int:
     raw = query.get(name)
     if raw is None or raw == "":
@@ -102,7 +118,46 @@ def _int_param(
             reason="InvalidInput",
             message=f"{name}: must be >= {minimum}",
         )
+    if maximum is not None and value > maximum:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name}: must be <= {maximum}",
+        )
     return value
+
+
+def _enum_param(
+    query: dict[str, str], name: str, allowed: frozenset[str]
+) -> str | None:
+    """A contract-enum query filter: absent → None; present-but-out-of-enum →
+    400 (IH-03). An empty value is out-of-enum (the enums carry no empty
+    member), so it is a 400 too."""
+    raw = query.get(name)
+    if raw is None:
+        return None
+    if raw not in allowed:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name}: must be one of {', '.join(sorted(allowed))}",
+        )
+    return raw
+
+
+def _min_length_param(query: dict[str, str], name: str, min_length: int) -> str | None:
+    """A contract string filter with ``minLength``: absent → None; present but
+    too short → 400 (IH-05)."""
+    raw = query.get(name)
+    if raw is None:
+        return None
+    if len(raw) < min_length:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name}: must be at least {min_length} characters",
+        )
+    return raw
 
 
 def _paging_headers(total: int, count: int) -> dict[str, str]:
@@ -128,10 +183,12 @@ def _authorize(action: str, resource: str, resource_id: str | None = None) -> No
 def _registry_list(request: TmfRequest) -> TmfResponse:
     _authorize(_VIEW_SYSTEM, _RESOURCE_SYSTEM)
     items, total = registry.list_systems(
-        kind=request.query.get("kind"),
-        mode=request.query.get("mode"),
+        kind=_enum_param(request.query, "kind", _KIND_FILTER_VALUES),
+        mode=_enum_param(request.query, "mode", _MODE_FILTER_VALUES),
         offset=_int_param(request.query, "offset", default=0),
-        limit=_int_param(request.query, "limit", default=50, minimum=1),
+        limit=_int_param(
+            request.query, "limit", default=50, minimum=1, maximum=_LIMIT_MAX
+        ),
         fields=request.query.get("fields"),
     )
     return TmfResponse(
@@ -191,7 +248,9 @@ def _registry_versions(request: TmfRequest, system_id: str) -> TmfResponse:
     items, total = registry.list_system_versions(
         system_id=system_id,
         offset=_int_param(request.query, "offset", default=0),
-        limit=_int_param(request.query, "limit", default=50, minimum=1),
+        limit=_int_param(
+            request.query, "limit", default=50, minimum=1, maximum=_LIMIT_MAX
+        ),
     )
     return TmfResponse(
         status=200,
@@ -213,12 +272,16 @@ def _actor() -> str:
 def _mapping_list(request: TmfRequest) -> TmfResponse:
     _authorize(_VIEW_MAPPING, _RESOURCE_MAPPING)
     items, total = mapping_service.list_mappings(
-        system_id=request.query.get("systemId"),
-        mapping_id=request.query.get("id"),
-        status=request.query.get("status"),
-        direction=request.query.get("direction"),
+        system_id=_min_length_param(request.query, "systemId", 1),
+        mapping_id=_min_length_param(request.query, "id", 1),
+        status=_enum_param(request.query, "status", _MAPPING_STATUS_FILTER_VALUES),
+        direction=_enum_param(
+            request.query, "direction", _MAPPING_DIRECTION_FILTER_VALUES
+        ),
         offset=_int_param(request.query, "offset", default=0),
-        limit=_int_param(request.query, "limit", default=50, minimum=1),
+        limit=_int_param(
+            request.query, "limit", default=50, minimum=1, maximum=_LIMIT_MAX
+        ),
     )
     return TmfResponse(
         status=200, body={"mapping": items}, headers=_paging_headers(total, len(items))
@@ -307,7 +370,9 @@ def _openapi_list(request: TmfRequest) -> TmfResponse:
     items, total = onboarding.list_openapi(
         system_id=system_id,
         offset=_int_param(request.query, "offset", default=0),
-        limit=_int_param(request.query, "limit", default=50, minimum=1),
+        limit=_int_param(
+            request.query, "limit", default=50, minimum=1, maximum=_LIMIT_MAX
+        ),
     )
     return TmfResponse(
         status=200,
