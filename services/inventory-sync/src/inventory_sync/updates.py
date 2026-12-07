@@ -376,9 +376,13 @@ def _retry_core(request: TmfRequest) -> TmfResponse:
         )
         if not applied:
             return False, []
+        # The event is built from the COMMITTED row (REV-IS-2): the retry
+        # resets attempts to 0 and clears lastError — the in-hand dict is
+        # the pre-retry snapshot (stale attempts). Reload in-transaction.
+        committed = repository.load_update(conn, update_id) or update
         row = events.write_state_change_event(
             conn,
-            update=update,
+            update=committed,
             state=domain.SENT,
             correlation_id=correlation_id,
         )

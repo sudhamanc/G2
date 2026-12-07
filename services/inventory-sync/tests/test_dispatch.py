@@ -327,6 +327,19 @@ def test_accepted_outcome_marks_sent(
     assert fresh["state"] == "sent"
     assert fresh["external_ref"] == "inv-1"
     assert fresh["attempts"] == 1
+    # REV-IS-2: the sent event reflects the COMMITTED row — the bumped
+    # attempts and the external reference (the in-hand dict was the
+    # pre-transition snapshot: attempts=0, no externalRef).
+    sent_events = [
+        env
+        for env in publisher.published
+        if env["type"].endswith("InventoryUpdateStateChangeEvent")
+    ]
+    assert len(sent_events) == 1
+    body = sent_events[0]["data"]["event"]["inventoryUpdate"]
+    assert body["state"] == "sent"
+    assert body["attempts"] == 1
+    assert body["externalRef"] == "inv-1"
 
 
 def _accepted_result() -> Any:

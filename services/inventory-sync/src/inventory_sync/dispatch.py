@@ -290,9 +290,14 @@ def apply_dispatch_result(
                     )
                     if not applied:
                         return []
+                    # The event is built from the COMMITTED row (REV-IS-2):
+                    # the in-hand dict is the pre-transition snapshot (it
+                    # lacks externalRef and carries the pre-increment
+                    # attempts) — reload inside the transaction.
+                    committed = repository.load_update(conn, update_id) or update
                     row = events.write_state_change_event(
                         conn,
-                        update=update,
+                        update=committed,
                         state=domain.SENT,
                         correlation_id=correlation_id,
                     )
