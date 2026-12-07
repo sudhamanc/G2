@@ -459,7 +459,6 @@ sequenceDiagram
     participant PO as 📦 Caller (product-ordering later; harness today)
     participant API as 🌐 galaxy-dev-party-account
     participant FN as 🧩 router Lambda
-    participant VP as 🛡️ Verified Permissions
     participant DB as 🗄️ DSQL (shared cluster)
     participant IDEM as ⚡ galaxy-idempotency
 
@@ -469,18 +468,15 @@ sequenceDiagram
     alt token missing/invalid/expired
         FN-->>PO: 401 TMF Error
     end
-    FN->>VP: IsAuthorized resolvePartyContext (fail closed)
-    alt Cedar denies
-        FN-->>PO: 403 TMF Error + denied audit entry
-    end
+    Note over FN: resolvePartyContext is authentication-only —<br/>no Cedar decision on this operation (§6/§7)
     FN->>IDEM: idempotency check (principal-scoped key)
     alt duplicate key, original succeeded
         FN-->>PO: original result (no second resolution)
     end
     FN->>FN: validate references (malformed → 400 naming the offending ref)
-    FN->>DB: SELECT party_role / party_account WHERE external_id = ANY(refs)<br/>(one read transaction; no writes)
+    FN->>DB: SELECT party_role / party_account WHERE external_id = ANY(refs)<br/>(one read transaction; no writes; a User principal's query is<br/>row-filtered to the assigned customer keys — TM-PA-02)
     DB-->>FN: projection rows (or none)
-    FN-->>PO: 200 {resolved: [...with system of record + lastSyncedAt],<br/>unresolvable: [{ref, reason}]} — atomic, nothing stored
+    FN-->>PO: 200 {resolved: [...with system of record + lastSyncedAt],<br/>unresolvable: [{ref, reason}]} — atomic, nothing stored;<br/>unassigned-customer refs reported unresolvable (notFound),<br/>indistinguishable from unknown — no name/existence leak
 ```
 
 The resolution is a pure read: "leaves no partial context behind" is
@@ -1419,7 +1415,7 @@ from the existing stacks' outputs: `dsqlClusterEndpoint`, `dsqlClusterArn`,
 | `SweepSchedule` | `aws-cdk-lib/aws-scheduler` `Schedule` with a `LambdaInvoke` target on `PartyAccountSyncFunction`, rate = the deployment-configured sweep interval (HLD: interval = deployment configuration) |
 | `PartyAccountApi` | `GalaxyHttpApi` (`galaxy-dev-party-account`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /<proxy+>` → the API function (the four base paths), default stage throttle |
 | `MigrationFunction` + `Custom::GalaxyPartyAccountMigrations` | byte-identical bundled copies of `services/party-account/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
-| `CfnPolicy` ×5 | `name/partyReadCollection`, `name/partyReadAssignedRecord`, `name/partyRecordInteraction`, `name/partyTriggerReferenceSync`, and `name/partyResolveReferenceClient` (the named-Client M2M grant pinning `productOrderingM2mClientId`, §6/TM-PA-01) in the existing policy store |
+| `CfnPolicy` ×6 | `name/partyReadCollection`, `name/partyReadAssignedRecord`, `name/partyRecordInteraction`, `name/partyTriggerReferenceSync`, `name/partyResolveReferenceClient` (the named-Client M2M grant pinning `productOrderingM2mClientId`, §6/TM-PA-01), and `name/partyAccountPublishBinding` (the D9 publish binding pinning the consumed ComponentIdentities `party-account` client id to `context.sourceComponent == "party-account"` — required by D9/§10/HLD; without it the hub denies `publishEvent` for the party-account publisher client and the party-role event leg fails) in the existing policy store |
 | Outputs | `ApiEndpoint`, `CommandsQueueUrl`, `CommandsQueueArn` |
 
 **IAM grants — least privilege per function:**

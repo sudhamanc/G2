@@ -1980,7 +1980,11 @@ components:
           description: When the run finished.
     SyncRunTrigger:
       type: object
-      description: The payload to trigger an on-demand reference sync.
+      description: >
+        The payload to trigger an on-demand reference sync. Closed payload
+        (T-9): unknown properties are rejected — the handler-side Pydantic
+        model is `extra="forbid"`.
+      additionalProperties: false
       properties:
         scope:
           type: string
