@@ -29,13 +29,15 @@ the unit level:
 * **(e) T-8 — the M2M secret never leaks.** A sentinel client secret appears
   in no log record, exception message or response on the token-exchange
   failure path; ``assert_no_secrets`` guards the outbox write.
-* **(f) TM-PA-03 — async idempotency on the queue path.** The same
-  ``Idempotency-Key`` submitted twice **on the queue path** → the original
-  result, one side effect. The **cross-path** (sync-then-queue) dedupe the
-  spec scenario literally describes is **not** provided by the delivered
-  principal-scoped keys (the queue-path principal is ``"anonymous"``) — that
-  spec-vs-design conflict is raised on the board (m-0331) and pinned here as
-  an ``xfail`` pending the factory's arbitration.
+* **(f) TM-PA-03 — async idempotency on the queue path + principal-scoped
+  key isolation.** The same ``Idempotency-Key`` submitted twice **on the
+  queue path** → the original result, one side effect (the reworded spec
+  scenarios "Duplicate async recording with the same key produces one
+  interaction" / "Duplicate async resolution with the same key returns the
+  original result"). Sync-REST and async keys are **principal-scoped per
+  entry path** and never collide across paths — the isolation is the
+  **intended** security behavior (threat-model TM-PA-03 / T-11; factory
+  arbitration m-0336, spec reword m-0337), pinned here as passing tests.
 
 Run (from the repository root)::
 
@@ -62,7 +64,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # harness installs the caller injection and the fakes at import.
 sys.path.insert(0, str(ROOT / "tests" / "contract"))
 
-from party_account_wsgi import (  # noqa: E402
+# The harness import MUST come first: it inserts the service source path and
+# sets the env the handlers read at import (its module docstring) — so the
+# block is deliberately NOT isort-ordered (I001 suppressed).
+from party_account_wsgi import (  # noqa: I001
     ADMIN_CALLER,
     CUSTOMER_B_ID,
     IDEMPOTENCY_TABLE,
@@ -75,10 +80,9 @@ from party_account_wsgi import (  # noqa: E402
     idempotency_table_env,
     reset_harness,
     set_caller,
-    set_policy,
 )
-from party_account import deps  # noqa: E402
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
+from party_account import deps
+from galaxy_common.policy import IsAuthorizedResult
 
 #: The product-ordering M2M client id the named-Client permit
 #: (``name/partyResolveReferenceClient``) pins — ``principal == Client::<id>``.
@@ -255,7 +259,9 @@ def _isolate_operation_state() -> None:
 
 
 def _assert_tmf_error(result: Any, status: int) -> None:
-    assert result.status == status, f"expected {status}, got {result.status}: {result.body}"
+    assert result.status == status, (
+        f"expected {status}, got {result.status}: {result.body}"
+    )
     assert isinstance(result.body, dict)
     assert result.body.get("code"), "TMF Error.code must be non-empty"
     assert result.body.get("reason"), "TMF Error.reason must be non-empty"
@@ -266,7 +272,9 @@ def _assert_tmf_error(result: Any, status: int) -> None:
 # ===========================================================================
 
 
-def test_a_assigned_pm_resolve_reference_allowed(deployed_cedar: DeployedCedarSemantics) -> None:
+def test_a_assigned_pm_resolve_reference_allowed(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
     """TM-PA-01: an assigned PM resolves a reference of their customer."""
     set_caller(PM_CALLER)  # assigned to customer-a only
     result = call("GET", "/galaxy/party-account/v1/reference/customer/customer-a")
@@ -299,7 +307,9 @@ def test_a_product_ordering_m2m_resolve_reference_allowed(
     assert result.body["@type"] == "Customer"
 
 
-def test_a_any_other_client_principal_denied(deployed_cedar: DeployedCedarSemantics) -> None:
+def test_a_any_other_client_principal_denied(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
     """TM-PA-01: **any other Client principal is denied** — the named-Client
     permit is never a blanket ``principal is Client`` grant."""
     set_caller(OTHER_CLIENT_CALLER)  # a different M2M client id
@@ -425,29 +435,23 @@ def test_c_pm_filtering_by_unassigned_customer_is_403(
 ) -> None:
     """A PM filtering by an unassigned customer is rejected 403."""
     set_caller(PM_CALLER)
-    result = call("GET", "/tmf-api/customerManagement/v5/customer?externalId=customer-b")
+    result = call(
+        "GET", "/tmf-api/customerManagement/v5/customer?externalId=customer-b"
+    )
     _assert_tmf_error(result, 403)
 
 
-@pytest.mark.xfail(
-    reason=(
-        "DEFECT (test-1, owner backend-developer): reads.py calls "
-        "_reject_unassigned_filter(external_id, assigned or []) UNCONDITIONALLY, "
-        "so for an admin/M2M caller (row-filter does not apply -> assigned=None "
-        "-> []) ANY externalId/customerExternalId filter wrongly 403s. The "
-        "delivered ICA-09 pattern (identity-access demo.py) guards the check "
-        "inside the `if _row_filter_applies():` branch, so admins/M2M may filter "
-        "by any customer. Expected: admin filters by externalId -> 200."
-    ),
-    strict=True,
-)
 def test_c_admin_collection_filter_by_external_id_allowed(
     deployed_cedar: DeployedCedarSemantics,
 ) -> None:
     """An admin (and the M2M client) may filter a collection by any customer's
-    external id — the unassigned-filter 403 applies to PMs only (ICA-09)."""
+    external id — the unassigned-filter 403 applies to PMs only (ICA-09).
+    (Defect test-3 fixed in e837e54 — the check moved inside the
+    ``if assigned is not None`` row-filter branch; the xfail pin is removed.)"""
     set_caller(ADMIN_CALLER)
-    result = call("GET", "/tmf-api/customerManagement/v5/customer?externalId=customer-b")
+    result = call(
+        "GET", "/tmf-api/customerManagement/v5/customer?externalId=customer-b"
+    )
     assert result.status == 200
     assert {item["name"] for item in result.body} == {"Globex Corporation"}
 
@@ -509,7 +513,9 @@ def test_d_order_operations_recording_allowed(
     assert result.status == 201
 
 
-def test_d_non_admin_trigger_is_403_no_run(deployed_cedar: DeployedCedarSemantics) -> None:
+def test_d_non_admin_trigger_is_403_no_run(
+    deployed_cedar: DeployedCedarSemantics,
+) -> None:
     """A non-admin (a PM) triggering a sync is 403 and no sync run starts."""
     set_caller(PM_CALLER)
     result = call(
@@ -564,9 +570,8 @@ def test_e_sentinel_secret_never_leaks_on_token_exchange_failure(
         raise OSError("connection refused")
 
     monkeypatch.setattr("urllib.request.urlopen", failing_urlopen)
-    with caplog.at_level(logging.DEBUG):
-        with pytest.raises(Exception) as exc_info:
-            m2m.m2m_token_provider()()
+    with caplog.at_level(logging.DEBUG), pytest.raises(Exception) as exc_info:
+        m2m.m2m_token_provider()()
     assert SENTINEL_SECRET not in str(exc_info.value)
     for record in caplog.records:
         assert SENTINEL_SECRET not in record.getMessage()
@@ -579,7 +584,6 @@ def test_e_outbox_write_guards_against_secrets() -> None:
     """T-8: ``assert_no_secrets`` guards the outbox path — an event payload
     carrying a secret-shaped value is rejected before the row is written."""
     from galaxy_common.secrets import SecretLeakError
-
     from party_account import events
 
     row = {
@@ -624,8 +628,10 @@ def _queue_message(command: str, key: str, body: dict[str, Any]) -> dict[str, An
 
 
 def test_f_duplicate_queue_key_records_one_interaction() -> None:
-    """TM-PA-03 (queue-path dedupe): the same ``Idempotency-Key`` submitted
-    twice **on the queue path** records exactly one interaction."""
+    """Spec: 'Duplicate async recording with the same key produces one
+    interaction' (reworded per m-0336/m-0337) — the same ``Idempotency-Key``
+    submitted twice **on the queue path** records exactly one interaction
+    (the queue-path dedupe the reworded spec specifies)."""
     from party_account import consumer
 
     message = _queue_message(
@@ -635,26 +641,83 @@ def test_f_duplicate_queue_key_records_one_interaction() -> None:
     )
     consumer.handler({"Records": [message, dict(message, messageId="msg-2")]}, None)
     set_caller(ADMIN_CALLER)
-    listed = call("GET", "/galaxy/party-account/v1/partyInteraction?partyExternalId=ext-party-3")
+    listed = call(
+        "GET", "/galaxy/party-account/v1/partyInteraction?partyExternalId=ext-party-3"
+    )
     assert len(listed.body) == 1, "exactly one interaction exists"
 
 
-@pytest.mark.xfail(
-    reason=(
-        "TM-PA-03 cross-path dedupe: the spec scenario 'Async recording shares "
-        "the idempotent handler' (sync-then-queue, same key -> one interaction) "
-        "is NOT provided by the delivered principal-scoped keys — the queue-path "
-        "principal is 'anonymous' while the sync-REST principal is the real "
-        "caller, so a sync key and a queue key never collide (threat-model "
-        "TM-PA-03 / design §5). Spec-vs-design conflict raised on the board "
-        "(m-0331); pending the factory's arbitration."
-    ),
-    strict=True,
-)
-def test_f_cross_path_sync_then_queue_same_key_one_interaction() -> None:
-    """Spec scenario (literal): an interaction recorded synchronously with
-    key-4, then the same recording over the async channel with key-4, yields
-    the original result and exactly one interaction."""
+def _counted_resolution_core(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Wrap the queue-path resolution core with a call counter and return the
+    counter list (``calls[0]`` = how many times the shared resolution core
+    actually ran).
+
+    The consumer caches the gateway (and the function reference) per command,
+    so the command map must be patched **and** the cached gateways cleared —
+    both before and after the wrapped runs (the
+    ``test_unexpected_error_is_a_batch_item_failure`` pattern). ``monkeypatch``
+    restores the command-map entry at teardown; the ``finally`` clears the
+    gateways so the next test rebuilds from the restored entry.
+    """
+    from party_account import consumer
+
+    real_core = consumer._COMMAND_HANDLERS["resolvePartyContext"][0]
+    calls: list[int] = [0]
+
+    def counting_core(request: Any) -> Any:
+        calls[0] += 1
+        return real_core(request)
+
+    monkeypatch.setitem(
+        consumer._COMMAND_HANDLERS,  # type: ignore[index]
+        "resolvePartyContext",
+        (counting_core, "partyContext.resolve"),
+    )
+    consumer._gateways.clear()
+    return calls
+
+
+def test_f_duplicate_queue_key_resolution_returns_original_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec: 'Duplicate async resolution with the same key returns the
+    original result' (reworded per m-0336/m-0337) — the same resolution
+    request arriving twice over the async channel with the same key performs
+    **no second resolution** (the gateway replays the original result)."""
+    from party_account import consumer
+
+    calls = _counted_resolution_core(monkeypatch)
+    message = _queue_message(
+        "resolvePartyContext",
+        "key-queue-resolve-dup",
+        {"billingAccount": {"externalId": "ba-77"}},
+    )
+    try:
+        first = consumer.handler({"Records": [dict(message, messageId="msg-a")]}, None)
+        second = consumer.handler({"Records": [dict(message, messageId="msg-b")]}, None)
+    finally:
+        consumer._gateways.clear()
+    assert first == {"batchItemFailures": []}, "the first message is processed"
+    assert second == {"batchItemFailures": []}, (
+        "the duplicate is acked (original result)"
+    )
+    assert calls[0] == 1, "no second resolution is performed"
+
+
+def test_f_sync_and_queue_interaction_keys_are_scoped_per_entry_path() -> None:
+    """Spec: 'Sync and async idempotency keys are scoped per entry path'
+    (reworded per m-0336/m-0337) — an interaction recorded synchronously with
+    key-4, then the same recording over the async channel with key-4: the
+    async recording is processed under its own key scope (the queue-path
+    principal is ``anonymous``, the sync principal the verified caller), so
+    it is **not** deduplicated by the synchronous recording's key, and the
+    synchronous recording remains unchanged. Keys never collide across entry
+    paths — this isolation is the intended security behavior (TM-PA-03/T-11).
+
+    (Replaces the retired cross-path xfail: the literal sync-then-queue
+    dedupe reading was ruled out by the factory arbitration m-0336 and the
+    spec reword m-0337.)
+    """
     from party_account import consumer
 
     set_caller(ADMIN_CALLER)
@@ -664,15 +727,59 @@ def test_f_cross_path_sync_then_queue_same_key_one_interaction() -> None:
         headers={"Idempotency-Key": "key-4"},
         json_body={"partyExternalId": "ext-party-3", "type": "query", "content": "x"},
     )
-    assert sync.status == 201
+    assert sync.status == 201, "the synchronous recording succeeds"
     message = _queue_message(
         "recordInteraction",
         "key-4",
         {"partyExternalId": "ext-party-3", "type": "query", "content": "x"},
     )
-    consumer.handler({"Records": [message]}, None)
-    listed = call("GET", "/galaxy/party-account/v1/partyInteraction?partyExternalId=ext-party-3")
-    assert len(listed.body) == 1, "exactly one interaction exists"
+    response = consumer.handler({"Records": [message]}, None)
+    assert response == {"batchItemFailures": []}, "the async recording is processed"
+    listed = call(
+        "GET", "/galaxy/party-account/v1/partyInteraction?partyExternalId=ext-party-3"
+    )
+    assert len(listed.body) == 2, (
+        "the async recording ran under its own key scope — the sync recording "
+        "remains unchanged and one async interaction was added (no cross-path "
+        "dedupe, by design)"
+    )
+
+
+def test_f_sync_and_queue_resolution_keys_are_scoped_per_entry_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec: 'Sync and async resolution keys are scoped per entry path'
+    (reworded per m-0336/m-0337) — an order's party context resolved
+    synchronously with key-1, then the same resolution over the async channel
+    with key-1: the async request is processed under its own key scope and is
+    **not** deduplicated by the synchronous resolution's key — keys never
+    collide across entry paths (the intended security behavior, TM-PA-03/T-11).
+    """
+    from party_account import consumer
+
+    calls = _counted_resolution_core(monkeypatch)
+    set_caller(ADMIN_CALLER)
+    sync = call(
+        "POST",
+        "/galaxy/party-account/v1/resolvePartyContext",
+        headers={"Idempotency-Key": "key-1"},
+        json_body={"billingAccount": {"externalId": "ba-77"}},
+    )
+    assert sync.status == 200, "the synchronous resolution succeeds"
+    message = _queue_message(
+        "resolvePartyContext",
+        "key-1",
+        {"billingAccount": {"externalId": "ba-77"}},
+    )
+    try:
+        response = consumer.handler({"Records": [message]}, None)
+    finally:
+        consumer._gateways.clear()
+    assert response == {"batchItemFailures": []}, "the async request is processed"
+    assert calls[0] == 1, (
+        "the async resolution ran under its own key scope — it was not "
+        "deduplicated by the synchronous resolution's key"
+    )
 
 
 # ===========================================================================
@@ -763,7 +870,7 @@ _CEDAR_SCHEMA = {
 def _cedarpy():
     """Import cedarpy (the Rust Cedar engine) or None when absent."""
     try:
-        import cedarpy  # noqa: F401
+        import cedarpy
 
         return cedarpy
     except ImportError:
@@ -796,8 +903,8 @@ def _build_cedar_engine():
     # (2) Rewrite the two entity-type resource scopes to the wildcard form.
     pattern = re.compile(
         r'permit\(principal,\s*(action == GalaxyIdentity::Action::"\w+",\s*)'
-        r'GalaxyIdentity::(PartyCollection|PartyRecord)\)\s*'
-        r'when\s*\{(.+?)\}\s*;',
+        r"GalaxyIdentity::(PartyCollection|PartyRecord)\)\s*"
+        r"when\s*\{(.+?)\}\s*;",
         re.DOTALL,
     )
 
@@ -835,7 +942,10 @@ def _build_cedar_engine():
         },
         {
             "uid": {
-                "__entity": {"type": "GalaxyIdentity::Client", "id": "client-someone-else-m2m"}
+                "__entity": {
+                    "type": "GalaxyIdentity::Client",
+                    "id": "client-someone-else-m2m",
+                }
             },
             "attrs": {},
             "parents": [],
@@ -888,32 +998,52 @@ def test_real_cedar_named_client_permit_and_pm_scoping() -> None:
     # TM-PA-01 — the named-Client permit.
     assert (
         _cedar_decide(
-            policy_set, schema, entities,
-            principal_type="Client", principal_id=PRODUCT_ORDERING_M2M_CLIENT_ID,
-            action="readPartyData", resource_type="PartyRecord", resource_id="record-a",
+            policy_set,
+            schema,
+            entities,
+            principal_type="Client",
+            principal_id=PRODUCT_ORDERING_M2M_CLIENT_ID,
+            action="readPartyData",
+            resource_type="PartyRecord",
+            resource_id="record-a",
         )
         == "Allow"
     )
     assert (
         _cedar_decide(
-            policy_set, schema, entities,
-            principal_type="Client", principal_id="client-someone-else-m2m",
-            action="readPartyData", resource_type="PartyRecord", resource_id="record-a",
+            policy_set,
+            schema,
+            entities,
+            principal_type="Client",
+            principal_id="client-someone-else-m2m",
+            action="readPartyData",
+            resource_type="PartyRecord",
+            resource_id="record-a",
         )
         == "Deny"
     )
 
     # TM-PA-02 — the PM record permit is scoped to assigned customers.
     assigned = _cedar_decide(
-        policy_set, schema, entities,
-        principal_type="User", principal_id="pm-1",
-        action="readPartyData", resource_type="PartyRecord", resource_id="record-a",
+        policy_set,
+        schema,
+        entities,
+        principal_type="User",
+        principal_id="pm-1",
+        action="readPartyData",
+        resource_type="PartyRecord",
+        resource_id="record-a",
         context={"assignedCustomers": ["customer-a"], "targetCustomer": "customer-a"},
     )
     unassigned = _cedar_decide(
-        policy_set, schema, entities,
-        principal_type="User", principal_id="pm-1",
-        action="readPartyData", resource_type="PartyRecord", resource_id="record-a",
+        policy_set,
+        schema,
+        entities,
+        principal_type="User",
+        principal_id="pm-1",
+        action="readPartyData",
+        resource_type="PartyRecord",
+        resource_id="record-a",
         context={"assignedCustomers": ["customer-a"], "targetCustomer": "customer-b"},
     )
     assert assigned == "Allow"
@@ -922,9 +1052,13 @@ def test_real_cedar_named_client_permit_and_pm_scoping() -> None:
     # The admin permit covers everything.
     assert (
         _cedar_decide(
-            policy_set, schema, entities,
-            principal_type="User", principal_id="admin-1",
-            action="triggerReferenceSync", resource_type="PartyReferenceSync",
+            policy_set,
+            schema,
+            entities,
+            principal_type="User",
+            principal_id="admin-1",
+            action="triggerReferenceSync",
+            resource_type="PartyReferenceSync",
         )
         == "Allow"
     )
@@ -939,7 +1073,7 @@ def test_cedar_policy_text_matches_the_stack() -> None:
     # stack source (the mirror is a faithful copy, modulo whitespace).
     fragments = [
         'principal.roles.contains("customerProjectManager")',
-        'context.assignedCustomers.contains(context.targetCustomer)',
+        "context.assignedCustomers.contains(context.targetCustomer)",
         'principal.roles.contains("orderOperations")',
         'principal.roles.contains("admin")',
         'principal == Client::"${props.productOrderingM2mClientId}"',

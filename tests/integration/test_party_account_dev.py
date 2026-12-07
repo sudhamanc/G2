@@ -58,7 +58,6 @@ the same seeded references idempotently.
 from __future__ import annotations
 
 import json
-import os
 import time
 import urllib.error
 import urllib.parse
@@ -199,7 +198,9 @@ def party_m2m_token(party_config: dict[str, str], aws: dict[str, Any]) -> str:
     the secret is read from Secrets Manager at run time). Used only to publish
     the event leg's rule-activation probe."""
     secret = str(
-        aws["secretsmanager"].get_secret_value(SecretId=PARTY_M2M_SECRET)["SecretString"]
+        aws["secretsmanager"].get_secret_value(SecretId=PARTY_M2M_SECRET)[
+            "SecretString"
+        ]
     )
     body = urllib.parse.urlencode(
         {
@@ -267,7 +268,10 @@ def pa_call(
     correlation_id: str | None = None,
 ) -> tuple[int, Any, dict[str, str]]:
     """Call the deployed party-account API; return (status, parsed-body, headers)."""
-    headers = {"Accept": "application/json", "X-Correlation-Id": correlation_id or str(uuid.uuid4())}
+    headers = {
+        "Accept": "application/json",
+        "X-Correlation-Id": correlation_id or str(uuid.uuid4()),
+    }
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if idempotency_key:
@@ -276,7 +280,9 @@ def pa_call(
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    status, resp_headers, raw = _http_request(method, cfg["api_url"] + path, headers=headers, data=data)
+    status, resp_headers, raw = _http_request(
+        method, cfg["api_url"] + path, headers=headers, data=data
+    )
     return status, _parse(raw), resp_headers
 
 
@@ -297,7 +303,9 @@ def sim_call(
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    status, resp_headers, raw = _http_request(method, cfg["sim_url"] + path, headers=headers, data=data)
+    status, resp_headers, raw = _http_request(
+        method, cfg["sim_url"] + path, headers=headers, data=data
+    )
     return status, _parse(raw), resp_headers
 
 
@@ -320,7 +328,9 @@ def hub_call(
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    status, resp_headers, raw = _http_request(method, cfg["hub_url"] + path, headers=headers, data=data)
+    status, resp_headers, raw = _http_request(
+        method, cfg["hub_url"] + path, headers=headers, data=data
+    )
     return status, _parse(raw), resp_headers
 
 
@@ -348,7 +358,9 @@ def _unwrap_envelope(message_body: str) -> dict[str, Any] | None:
     return detail if isinstance(detail, dict) else wrapped
 
 
-def _register_listener(cfg: dict[str, str], token: str, consumer_id: str, query: str) -> str:
+def _register_listener(
+    cfg: dict[str, str], token: str, consumer_id: str, query: str
+) -> str:
     """Register a hub listener; returns the subscription id."""
     status, body, _ = hub_call(
         cfg,
@@ -364,16 +376,24 @@ def _register_listener(cfg: dict[str, str], token: str, consumer_id: str, query:
 
 
 def _unregister_listener(cfg: dict[str, str], token: str, subscription_id: str) -> None:
-    status, body, _ = hub_call(cfg, "DELETE", f"{HUB_API_BASE}/hub/{subscription_id}", token=token)
+    status, body, _ = hub_call(
+        cfg, "DELETE", f"{HUB_API_BASE}/hub/{subscription_id}", token=token
+    )
     if status != 204:
-        raise IntegrationError(f"DELETE /hub/{subscription_id} returned HTTP {status}: {body!r}")
+        raise IntegrationError(
+            f"DELETE /hub/{subscription_id} returned HTTP {status}: {body!r}"
+        )
 
 
 def _queue_url(aws: dict[str, Any], region: str, consumer_id: str) -> str:
     """The listener's delivery queue URL (``galaxy-eventhub-<consumerId>``)."""
     sqs = aws["sqs"]
     # The queue name follows the event-hub convention; resolve its URL.
-    return f"https://sqs.{region}.amazonaws.com/" + _account_id(sqs) + f":{queue_name(consumer_id)}"
+    return (
+        f"https://sqs.{region}.amazonaws.com/"
+        + _account_id(sqs)
+        + f":{queue_name(consumer_id)}"
+    )
 
 
 def queue_name(consumer_id: str) -> str:
@@ -386,7 +406,9 @@ def _account_id(sqs: Any) -> str:
     return boto3.client("sts").get_caller_identity()["Account"]
 
 
-def _publish_probe(cfg: dict[str, str], m2m_token: str, run_id: str, attempt: int) -> str:
+def _publish_probe(
+    cfg: dict[str, str], m2m_token: str, run_id: str, attempt: int
+) -> str:
     """Publish a rule-activation probe (distinct subject; source
     ``urn:galaxy:party-account`` so the ``component=party-account`` listener
     query matches it). Returns the probe's subject."""
@@ -406,10 +428,14 @@ def _publish_probe(cfg: dict[str, str], m2m_token: str, run_id: str, attempt: in
             "eventTime": datetime.now(UTC).isoformat(),
             "eventType": "PartyRoleCreateEvent",
             "correlationId": probe_correlation,
-            "event": {"partyRole": {"id": probe_subject, "name": "Rule Activation Probe"}},
+            "event": {
+                "partyRole": {"id": probe_subject, "name": "Rule Activation Probe"}
+            },
         },
     }
-    status, body, _ = hub_call(cfg, "POST", f"{HUB_API_BASE}/publish", token=m2m_token, body=envelope)
+    status, body, _ = hub_call(
+        cfg, "POST", f"{HUB_API_BASE}/publish", token=m2m_token, body=envelope
+    )
     if status != 202:
         raise IntegrationError(
             f"rule-activation probe publish returned HTTP {status} — expected 202: "
@@ -418,12 +444,16 @@ def _publish_probe(cfg: dict[str, str], m2m_token: str, run_id: str, attempt: in
     return probe_subject
 
 
-def _wait_for_probe(aws: dict[str, Any], q_url: str, probe_subject: str, window_s: int) -> bool:
+def _wait_for_probe(
+    aws: dict[str, Any], q_url: str, probe_subject: str, window_s: int
+) -> bool:
     """Poll the queue for the probe's delivery within one window."""
     sqs = aws["sqs"]
     deadline = time.monotonic() + window_s
     while time.monotonic() < deadline:
-        resp = sqs.receive_message(QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=5)
+        resp = sqs.receive_message(
+            QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=5
+        )
         for msg in resp.get("Messages", []):
             envelope = _unwrap_envelope(msg["Body"])
             if envelope and envelope.get("subject") == probe_subject:
@@ -440,13 +470,18 @@ def _poll_for_event(
     sqs = aws["sqs"]
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        resp = sqs.receive_message(QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=5)
+        resp = sqs.receive_message(
+            QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=5
+        )
         for msg in resp.get("Messages", []):
             envelope = _unwrap_envelope(msg["Body"])
             if not envelope:
                 continue
             data = envelope.get("data") or {}
-            if envelope.get("subject") == subject and data.get("eventType") == event_type:
+            if (
+                envelope.get("subject") == subject
+                and data.get("eventType") == event_type
+            ):
                 sqs.delete_message(QueueUrl=q_url, ReceiptHandle=msg["ReceiptHandle"])
                 return envelope
             # Not the event under test — ack it so it does not block the queue.
@@ -455,7 +490,9 @@ def _poll_for_event(
     return None
 
 
-def _trigger_sync(cfg: dict[str, str], admin_token: str, scope: str = "all") -> tuple[int, Any]:
+def _trigger_sync(
+    cfg: dict[str, str], admin_token: str, scope: str = "all"
+) -> tuple[int, Any]:
     """Trigger an on-demand refresh (admin); returns (status, sync-run record)."""
     return pa_call(
         cfg,
@@ -472,7 +509,9 @@ def _trigger_sync(cfg: dict[str, str], admin_token: str, scope: str = "all") -> 
 # ---------------------------------------------------------------------------
 
 
-def test_leg1_admin_lookup_by_external_id(party_config: dict[str, str], admin_token: str) -> None:
+def test_leg1_admin_lookup_by_external_id(
+    party_config: dict[str, str], admin_token: str
+) -> None:
     """Leg 1: admin resolves the seeded customer, billing account and party role
     by external id (200, with system of record); an unknown external id is a
     TMF 404 naming the id. Spec: *Resolve a customer / billing account / party
@@ -484,17 +523,26 @@ def test_leg1_admin_lookup_by_external_id(party_config: dict[str, str], admin_to
         ("partyRole", SEEDED_PARTY_ROLE, "PartyRole"),
     ):
         status, body, _ = pa_call(
-            cfg, "GET", f"/galaxy/party-account/v1/reference/{resource_type}/{external_id}",
+            cfg,
+            "GET",
+            f"/galaxy/party-account/v1/reference/{resource_type}/{external_id}",
             token=admin_token,
         )
-        assert status == 200, f"{resource_type} {external_id} → HTTP {status}: {tmf_error_detail(body)}"
+        assert status == 200, (
+            f"{resource_type} {external_id} → HTTP {status}: {tmf_error_detail(body)}"
+        )
         assert body["@type"] == expected_type
-        assert body["externalId"][0]["owner"], "the reference identifies its system of record"
+        assert body["externalId"][0]["owner"], (
+            "the reference identifies its system of record"
+        )
         assert body.get("lastSyncedAt"), "staleness is detectable (lastSyncedAt)"
 
     # Unknown external id → 404 naming the id; nothing invented.
     status, body, _ = pa_call(
-        cfg, "GET", "/galaxy/party-account/v1/reference/account/ba-does-not-exist", token=admin_token
+        cfg,
+        "GET",
+        "/galaxy/party-account/v1/reference/account/ba-does-not-exist",
+        token=admin_token,
     )
     assert status == 404, f"unknown external id → HTTP {status}"
     assert "ba-does-not-exist" in tmf_error_detail(body), "the 404 names the id"
@@ -515,28 +563,40 @@ def test_leg2_pm_sees_only_assigned_and_unassigned_is_403(
     assigned customers' party data*."""
     cfg = party_config
     # Admin sees both customers.
-    status, body, _ = pa_call(cfg, "GET", "/tmf-api/customerManagement/v5/customer", token=admin_token)
+    status, body, _ = pa_call(
+        cfg, "GET", "/tmf-api/customerManagement/v5/customer", token=admin_token
+    )
     assert status == 200
     admin_names = {item["name"] for item in body}
     assert len(admin_names) >= 2, "the admin sees all customers"
 
     # The PM (assigned to customer-a only) sees only customer-a.
-    status, body, _ = pa_call(cfg, "GET", "/tmf-api/customerManagement/v5/customer", token=pm_token)
+    status, body, _ = pa_call(
+        cfg, "GET", "/tmf-api/customerManagement/v5/customer", token=pm_token
+    )
     assert status == 200
     pm_names = {item["name"] for item in body}
-    assert "Globex Corporation" not in pm_names, "the PM does not see the unassigned customer"
+    assert "Globex Corporation" not in pm_names, (
+        "the PM does not see the unassigned customer"
+    )
 
     # The PM's resolveReferenceByExternalId for the UNASSIGNED customer → 403,
     # no item data (TM-PA-01, real Cedar named-Client/per-item gate).
     status, body, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_B}", token=pm_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_B}",
+        token=pm_token,
     )
     assert status == 403, f"PM unassigned reference → HTTP {status}, expected 403"
     assert "Globex" not in json.dumps(body), "no item data leaks on a denial"
 
     # The PM's resolveReferenceByExternalId for the ASSIGNED customer → 200.
     status, body, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}", token=pm_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}",
+        token=pm_token,
     )
     assert status == 200, f"PM assigned reference → HTTP {status}, expected 200"
 
@@ -546,7 +606,9 @@ def test_leg2_pm_sees_only_assigned_and_unassigned_is_403(
 # ---------------------------------------------------------------------------
 
 
-def test_leg3_resolution_reports_unresolvable(party_config: dict[str, str], admin_token: str) -> None:
+def test_leg3_resolution_reports_unresolvable(
+    party_config: dict[str, str], admin_token: str
+) -> None:
     """Leg 3: resolving one resolvable + one unresolvable reference returns the
     resolved reference and an explicit unresolvable list (with a reason); no
     reference is invented. Spec: *Order intake resolves billing account* +
@@ -558,7 +620,9 @@ def test_leg3_resolution_reports_unresolvable(party_config: dict[str, str], admi
         "/galaxy/party-account/v1/resolvePartyContext",
         token=admin_token,
         body={
-            "relatedParty": [{"role": "siteContact", "externalId": "ext-party-missing"}],
+            "relatedParty": [
+                {"role": "siteContact", "externalId": "ext-party-missing"}
+            ],
             "billingAccount": {"externalId": SEEDED_BILLING_ACCOUNT},
         },
         idempotency_key=str(uuid.uuid4()),
@@ -575,24 +639,35 @@ def test_leg3_resolution_reports_unresolvable(party_config: dict[str, str], admi
 # ---------------------------------------------------------------------------
 
 
-def test_leg4_duplicate_idempotency_key(party_config: dict[str, str], admin_token: str) -> None:
+def test_leg4_duplicate_idempotency_key(
+    party_config: dict[str, str], admin_token: str
+) -> None:
     """Leg 4: a duplicate ``Idempotency-Key`` on resolution / recording /
     refresh returns the original result and performs one side effect. Spec:
     *Duplicate interaction submission is idempotent* + *Duplicate refresh
-    trigger is idempotent* + *Async resolution with the same key returns the
-    original result* (the sync-REST leg)."""
+    trigger is idempotent* + *Duplicate async resolution with the same key
+    returns the original result* (the sync-REST leg; reworded per
+    m-0336/m-0337)."""
     cfg = party_config
     key = str(uuid.uuid4())
 
     # Resolution: duplicate key → identical result.
     body = {"billingAccount": {"externalId": SEEDED_BILLING_ACCOUNT}}
     s1, b1, _ = pa_call(
-        cfg, "POST", "/galaxy/party-account/v1/resolvePartyContext",
-        token=admin_token, body=body, idempotency_key=key,
+        cfg,
+        "POST",
+        "/galaxy/party-account/v1/resolvePartyContext",
+        token=admin_token,
+        body=body,
+        idempotency_key=key,
     )
     s2, b2, _ = pa_call(
-        cfg, "POST", "/galaxy/party-account/v1/resolvePartyContext",
-        token=admin_token, body=body, idempotency_key=key,
+        cfg,
+        "POST",
+        "/galaxy/party-account/v1/resolvePartyContext",
+        token=admin_token,
+        body=body,
+        idempotency_key=key,
     )
     assert s1 == s2 == 200
     assert b1 == b2, "the duplicate resolution returns the original result"
@@ -606,12 +681,20 @@ def test_leg4_duplicate_idempotency_key(party_config: dict[str, str], admin_toke
         "content": "idempotency check",
     }
     s1, b1, _ = pa_call(
-        cfg, "POST", "/galaxy/party-account/v1/partyInteraction",
-        token=admin_token, body=rec_body, idempotency_key=rec_key,
+        cfg,
+        "POST",
+        "/galaxy/party-account/v1/partyInteraction",
+        token=admin_token,
+        body=rec_body,
+        idempotency_key=rec_key,
     )
     s2, b2, _ = pa_call(
-        cfg, "POST", "/galaxy/party-account/v1/partyInteraction",
-        token=admin_token, body=rec_body, idempotency_key=rec_key,
+        cfg,
+        "POST",
+        "/galaxy/party-account/v1/partyInteraction",
+        token=admin_token,
+        body=rec_body,
+        idempotency_key=rec_key,
     )
     assert s1 == s2 == 201
     assert b1 == b2, "the duplicate recording returns the original result"
@@ -620,12 +703,20 @@ def test_leg4_duplicate_idempotency_key(party_config: dict[str, str], admin_toke
     # Refresh: duplicate key → identical sync-run record, one run.
     sync_key = str(uuid.uuid4())
     s1, b1, _ = pa_call(
-        cfg, "POST", "/galaxy/party-account/v1/syncRun",
-        token=admin_token, body={"scope": "all"}, idempotency_key=sync_key,
+        cfg,
+        "POST",
+        "/galaxy/party-account/v1/syncRun",
+        token=admin_token,
+        body={"scope": "all"},
+        idempotency_key=sync_key,
     )
     s2, b2, _ = pa_call(
-        cfg, "POST", "/galaxy/party-account/v1/syncRun",
-        token=admin_token, body={"scope": "all"}, idempotency_key=sync_key,
+        cfg,
+        "POST",
+        "/galaxy/party-account/v1/syncRun",
+        token=admin_token,
+        body={"scope": "all"},
+        idempotency_key=sync_key,
     )
     assert s1 == s2 == 200
     assert b1 == b2, "the duplicate trigger returns the original sync-run record"
@@ -663,13 +754,18 @@ def test_leg5_interaction_linked_and_pm_forbidden(
 
     # Retrievable by party and by order.
     s_by_party, by_party, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/partyInteraction?partyExternalId={SEEDED_PARTY_ROLE}",
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/partyInteraction?partyExternalId={SEEDED_PARTY_ROLE}",
         token=admin_token,
     )
     assert s_by_party == 200
     assert any(item["orderId"] == order_id for item in by_party), "retrievable by party"
     s_by_order, by_order, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/partyInteraction?orderId={order_id}", token=admin_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/partyInteraction?orderId={order_id}",
+        token=admin_token,
     )
     assert s_by_order == 200
     assert len(by_order) >= 1, "retrievable by order"
@@ -680,7 +776,11 @@ def test_leg5_interaction_linked_and_pm_forbidden(
         "POST",
         "/galaxy/party-account/v1/partyInteraction",
         token=pm_token,
-        body={"partyExternalId": SEEDED_PARTY_ROLE, "type": "note", "content": "pm attempt"},
+        body={
+            "partyExternalId": SEEDED_PARTY_ROLE,
+            "type": "note",
+            "content": "pm attempt",
+        },
         idempotency_key=str(uuid.uuid4()),
     )
     assert s_pm == 403, f"PM recording → HTTP {s_pm}, expected 403"
@@ -706,14 +806,19 @@ def test_leg6_rename_and_create_picked_up(
     assert s == 200
     cust_a = next(c for c in customers if c["externalId"] == SEEDED_CUSTOMER_A)
     new_name = f"Acme Enterprises Renamed {uuid.uuid4().hex[:6]}"
-    s, _, _ = sim_call(cfg, "PUT", f"/customers/{cust_a['id']}", body={"name": new_name})
+    s, _, _ = sim_call(
+        cfg, "PUT", f"/customers/{cust_a['id']}", body={"name": new_name}
+    )
     assert s == 200, f"simulator rename → HTTP {s}"
 
     # On-demand refresh → the new name + a refreshed timestamp.
     s, run, _ = _trigger_sync(cfg, admin_token, scope=SEEDED_CUSTOMER_A)
     assert s == 200 and run["status"] == "completed"
     s, body, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}", token=admin_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}",
+        token=admin_token,
     )
     assert s == 200
     assert body["name"] == new_name, "the refresh picked up the rename"
@@ -721,14 +826,23 @@ def test_leg6_rename_and_create_picked_up(
 
     # A created customer is picked up by a sync.
     new_ext = f"customer-it-{uuid.uuid4().hex[:8]}"
-    s, created, _ = sim_call(
-        cfg, "POST", "/customers",
-        body={"externalId": new_ext, "name": f"Integration Test Customer {new_ext}", "status": "active"},
+    s, _created, _ = sim_call(
+        cfg,
+        "POST",
+        "/customers",
+        body={
+            "externalId": new_ext,
+            "name": f"Integration Test Customer {new_ext}",
+            "status": "active",
+        },
     )
     assert s == 201, f"simulator create → HTTP {s}"
     _trigger_sync(cfg, admin_token)
     s, body, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{new_ext}", token=admin_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/reference/customer/{new_ext}",
+        token=admin_token,
     )
     assert s == 200, f"created customer not picked up → HTTP {s}"
     assert body["lastSyncedAt"], "the new reference carries the sync timestamp"
@@ -753,13 +867,18 @@ def test_leg7_down_scenario_failure_isolation(
     # Ensure a known-good projection first.
     _trigger_sync(cfg, admin_token)
     s, before, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}", token=admin_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}",
+        token=admin_token,
     )
     assert s == 200
     known_good_name = before["name"]
 
     # Select the down scenario (control API, admin).
-    s, _, _ = sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "down"})
+    s, _, _ = sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "down"}
+    )
     assert s == 200, f"select down → HTTP {s}"
 
     # A sync now fails — the failed record is returned (200), last-known-good intact.
@@ -770,13 +889,18 @@ def test_leg7_down_scenario_failure_isolation(
 
     # Last-known-good intact.
     s, after, _ = pa_call(
-        cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}", token=admin_token
+        cfg,
+        "GET",
+        f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}",
+        token=admin_token,
     )
     assert s == 200
     assert after["name"] == known_good_name, "last-known-good reference intact"
 
     # Switch back to happy → recovery.
-    s, _, _ = sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "happy"})
+    s, _, _ = sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "happy"}
+    )
     assert s == 200
     s, run, _ = _trigger_sync(cfg, admin_token)
     assert s == 200 and run["status"] == "completed", "the next run recovers"
@@ -788,7 +912,10 @@ def test_leg7_down_scenario_failure_isolation(
 
 
 def test_leg8_party_role_events_and_customer_rename_silent(
-    party_config: dict[str, str], admin_token: str, aws: dict[str, Any], party_m2m_token: str
+    party_config: dict[str, str],
+    admin_token: str,
+    aws: dict[str, Any],
+    party_m2m_token: str,
 ) -> None:
     """Leg 8: a hub listener registered with ``component=party-account`` (the
     reliable source-prefix filter — never ``eventType``, m-0082) receives exactly
@@ -800,7 +927,9 @@ def test_leg8_party_role_events_and_customer_rename_silent(
     cfg = party_config
     run_id = uuid.uuid4().hex[:8]
     consumer_id = f"{LISTENER_CONSUMER_PREFIX}-{run_id}"
-    subscription_id = _register_listener(cfg, admin_token, consumer_id, "component=party-account")
+    subscription_id = _register_listener(
+        cfg, admin_token, consumer_id, "component=party-account"
+    )
     q_url = _queue_url(aws, cfg["region"], consumer_id)
     try:
         # Prove the rule is active (EventBridge activation is slow) with a probe.
@@ -812,7 +941,9 @@ def test_leg8_party_role_events_and_customer_rename_silent(
             if _wait_for_probe(aws, q_url, probe_subject, RULE_PROBE_POLL_S):
                 break
         else:
-            raise IntegrationError("the listener's EventBridge rule never activated (probe never landed)")
+            raise IntegrationError(
+                "the listener's EventBridge rule never activated (probe never landed)"
+            )
 
         # Introduce a NEW party role in the simulator, then sync → exactly one
         # PartyRoleCreateEvent.
@@ -836,21 +967,29 @@ def test_leg8_party_role_events_and_customer_rename_silent(
 
         # The new party role's platform id (subject of the create event).
         s, role_ref, _ = pa_call(
-            cfg, "GET", f"/galaxy/party-account/v1/reference/partyRole/{new_role_ext}", token=admin_token
+            cfg,
+            "GET",
+            f"/galaxy/party-account/v1/reference/partyRole/{new_role_ext}",
+            token=admin_token,
         )
         assert s == 200
         role_id = role_ref["id"]
 
-        envelope = _poll_for_event(aws, q_url, role_id, "PartyRoleCreateEvent", EVENT_POLL_TIMEOUT_S)
-        assert envelope is not None, "no PartyRoleCreateEvent delivered for the new party role"
+        envelope = _poll_for_event(
+            aws, q_url, role_id, "PartyRoleCreateEvent", EVENT_POLL_TIMEOUT_S
+        )
+        assert envelope is not None, (
+            "no PartyRoleCreateEvent delivered for the new party role"
+        )
         assert envelope.get("source") == "urn:galaxy:party-account"
-        assert "orderid" not in envelope and (envelope.get("data") or {}).get("orderid") is None, (
-            "a non-order event carries no orderid"
-        )
+        assert (
+            "orderid" not in envelope
+            and (envelope.get("data") or {}).get("orderid") is None
+        ), "a non-order event carries no orderid"
         data = envelope.get("data") or {}
-        assert data.get("correlationId") == sync_correlation or envelope.get("correlationid"), (
-            "the correlationid extension is populated"
-        )
+        assert data.get("correlationId") == sync_correlation or envelope.get(
+            "correlationid"
+        ), "the correlationid extension is populated"
 
         # Change the party role's attributes, then sync → exactly one
         # PartyRoleAttributeValueChangeEvent.
@@ -863,13 +1002,19 @@ def test_leg8_party_role_events_and_customer_rename_silent(
         assert s == 200
         _trigger_sync(cfg, admin_token)
         change_env = _poll_for_event(
-            aws, q_url, role_id, "PartyRoleAttributeValueChangeEvent", EVENT_POLL_TIMEOUT_S
+            aws,
+            q_url,
+            role_id,
+            "PartyRoleAttributeValueChangeEvent",
+            EVENT_POLL_TIMEOUT_S,
         )
         assert change_env is not None, "no PartyRoleAttributeValueChangeEvent delivered"
         change_data = change_env.get("data") or {}
         party_role = change_data.get("event", {}).get("partyRole", {})
         assert party_role.get("id") == role_id
-        assert party_role.get("characteristic"), "the event carries the changed attributes"
+        assert party_role.get("characteristic"), (
+            "the event carries the changed attributes"
+        )
 
         # A customer rename publishes NO party-account event (and updates
         # lastSyncedAt). Drain the queue, rename, sync, then assert no event.
@@ -877,26 +1022,40 @@ def test_leg8_party_role_events_and_customer_rename_silent(
         s, customers, _ = sim_call(cfg, "GET", "/customers")
         cust_a = next(c for c in customers if c["externalId"] == SEEDED_CUSTOMER_A)
         s, _, _ = sim_call(
-            cfg, "PUT", f"/customers/{cust_a['id']}", body={"name": f"Renamed Silent {run_id}"}
+            cfg,
+            "PUT",
+            f"/customers/{cust_a['id']}",
+            body={"name": f"Renamed Silent {run_id}"},
         )
         assert s == 200
         _trigger_sync(cfg, admin_token)
         # Give any (unexpected) event a window to land, then assert silence.
         time.sleep(EVENT_POLL_INTERVAL_S * 2)
-        resp = aws["sqs"].receive_message(QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=10)
+        resp = aws["sqs"].receive_message(
+            QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=10
+        )
         for msg in resp.get("Messages", []):
             envelope = _unwrap_envelope(msg["Body"])
-            aws["sqs"].delete_message(QueueUrl=q_url, ReceiptHandle=msg["ReceiptHandle"])
-            assert envelope is None or (envelope.get("data") or {}).get("eventType") not in (
+            aws["sqs"].delete_message(
+                QueueUrl=q_url, ReceiptHandle=msg["ReceiptHandle"]
+            )
+            assert envelope is None or (envelope.get("data") or {}).get(
+                "eventType"
+            ) not in (
                 "PartyRoleCreateEvent",
                 "PartyRoleAttributeValueChangeEvent",
             ), "a customer rename must publish no party-role event"
             # (any delivered message is a probe/other; the assertion above is the
             # spec check — no party-role event for the customer change)
         s, cust, _ = pa_call(
-            cfg, "GET", f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}", token=admin_token
+            cfg,
+            "GET",
+            f"/galaxy/party-account/v1/reference/customer/{SEEDED_CUSTOMER_A}",
+            token=admin_token,
         )
-        assert s == 200 and cust["lastSyncedAt"], "the customer reference reports the updated timestamp"
+        assert s == 200 and cust["lastSyncedAt"], (
+            "the customer reference reports the updated timestamp"
+        )
     finally:
         _unregister_listener(cfg, admin_token, subscription_id)
         sim_call(cfg, "POST", "/_sim/party/reset", token=admin_token)
@@ -905,7 +1064,9 @@ def test_leg8_party_role_events_and_customer_rename_silent(
 def _drain_queue(aws: dict[str, Any], q_url: str) -> None:
     sqs = aws["sqs"]
     while True:
-        resp = sqs.receive_message(QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=2)
+        resp = sqs.receive_message(
+            QueueUrl=q_url, MaxNumberOfMessages=10, WaitTimeSeconds=2
+        )
         messages = resp.get("Messages", [])
         if not messages:
             return
@@ -918,7 +1079,9 @@ def _drain_queue(aws: dict[str, Any], q_url: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_leg9_simulator_data_and_control_api(party_config: dict[str, str], admin_token: str, pm_token: str) -> None:
+def test_leg9_simulator_data_and_control_api(
+    party_config: dict[str, str], admin_token: str, pm_token: str
+) -> None:
     """Leg 9: the simulator's seeded lookup, rename, create, ``down``,
     ``stale-data`` (pre-rename record), mid-run scenario switch, invalid config
     400, and control-API 401/403/200. Spec: *The party simulator is the customer
@@ -933,7 +1096,9 @@ def test_leg9_simulator_data_and_control_api(party_config: dict[str, str], admin
 
     # Rename is reflected in subsequent lookups (id + externalId unchanged).
     original_id = cust_a["id"]
-    s, renamed, _ = sim_call(cfg, "PUT", f"/customers/{original_id}", body={"name": "Renamed Lookup"})
+    s, _renamed, _ = sim_call(
+        cfg, "PUT", f"/customers/{original_id}", body={"name": "Renamed Lookup"}
+    )
     assert s == 200
     s, fetched, _ = sim_call(cfg, "GET", f"/customers/{original_id}")
     assert s == 200 and fetched["name"] == "Renamed Lookup"
@@ -942,42 +1107,67 @@ def test_leg9_simulator_data_and_control_api(party_config: dict[str, str], admin
     # Created customer is retrievable by id and external id.
     new_ext = f"customer-sim-{uuid.uuid4().hex[:8]}"
     s, created, _ = sim_call(
-        cfg, "POST", "/customers", body={"externalId": new_ext, "name": "Sim Created", "status": "active"}
+        cfg,
+        "POST",
+        "/customers",
+        body={"externalId": new_ext, "name": "Sim Created", "status": "active"},
     )
     assert s == 201
     s, by_id, _ = sim_call(cfg, "GET", f"/customers/{created['id']}")
     assert s == 200 and by_id["externalId"] == new_ext
 
     # Invalid configuration is rejected (400), previous config retained.
-    s, _, _ = sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"failureRate": 150})
+    s, _, _ = sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"failureRate": 150}
+    )
     assert s == 400, f"failureRate 150 → HTTP {s}, expected 400"
     s, cfg_body, _ = sim_call(cfg, "GET", "/_sim/party/config", token=admin_token)
-    assert s == 200 and cfg_body.get("failureRate") != 150, "the previous config is retained"
+    assert s == 200 and cfg_body.get("failureRate") != 150, (
+        "the previous config is retained"
+    )
 
     # Control API auth: 401 (no token), 403 (PM), 200 (admin).
     s, _, _ = sim_call(cfg, "PUT", "/_sim/party/config", body={"scenario": "happy"})
     assert s == 401, f"unauthenticated control → HTTP {s}, expected 401"
-    s, _, _ = sim_call(cfg, "PUT", "/_sim/party/config", token=pm_token, body={"scenario": "happy"})
+    s, _, _ = sim_call(
+        cfg, "PUT", "/_sim/party/config", token=pm_token, body={"scenario": "happy"}
+    )
     assert s == 403, f"PM control → HTTP {s}, expected 403"
-    s, _, _ = sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "happy"})
+    s, _, _ = sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "happy"}
+    )
     assert s == 200, f"admin control → HTTP {s}, expected 200"
 
     # down scenario makes lookups fail (vendor-style error, no data).
-    sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "down"})
-    s, body, _ = sim_call(cfg, "GET", f"/customers/{original_id}")
+    sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "down"}
+    )
+    s, _body, _ = sim_call(cfg, "GET", f"/customers/{original_id}")
     assert s >= 400, f"down scenario lookup → HTTP {s}, expected a vendor-style error"
 
     # stale-data serves the pre-rename record (the seed snapshot).
-    sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "stale-data"})
+    sim_call(
+        cfg,
+        "PUT",
+        "/_sim/party/config",
+        token=admin_token,
+        body={"scenario": "stale-data"},
+    )
     s, stale, _ = sim_call(cfg, "GET", f"/customers/{original_id}")
     assert s == 200
-    assert stale["name"] != "Renamed Lookup", "stale-data serves the pre-rename (seed) record"
+    assert stale["name"] != "Renamed Lookup", (
+        "stale-data serves the pre-rename (seed) record"
+    )
 
     # Live scenario switch during a run: happy → down, subsequent lookups fail.
-    sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "happy"})
+    sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "happy"}
+    )
     s, _, _ = sim_call(cfg, "GET", f"/customers/{original_id}")
     assert s == 200
-    sim_call(cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "down"})
+    sim_call(
+        cfg, "PUT", "/_sim/party/config", token=admin_token, body={"scenario": "down"}
+    )
     s, _, _ = sim_call(cfg, "GET", f"/customers/{original_id}")
     assert s >= 400, "mid-run switch to down makes lookups fail"
 
@@ -985,4 +1175,6 @@ def test_leg9_simulator_data_and_control_api(party_config: dict[str, str], admin
     sim_call(cfg, "POST", "/_sim/party/reset", token=admin_token)
     s, customers, _ = sim_call(cfg, "GET", "/customers")
     assert s == 200
-    assert any(c["externalId"] == SEEDED_CUSTOMER_A for c in customers), "reset restores the seed"
+    assert any(c["externalId"] == SEEDED_CUSTOMER_A for c in customers), (
+        "reset restores the seed"
+    )

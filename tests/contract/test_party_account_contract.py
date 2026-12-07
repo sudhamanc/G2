@@ -68,11 +68,9 @@ schemathesis = pytest.importorskip(
 
 from hypothesis import settings as _hypothesis_settings
 from party_account_wsgi import (
-    ADMIN_CALLER,
     IDEMPOTENCY_TABLE,
     app,
     call,
-    dsql,
     idempotency_table_env,
     reset_harness,
     set_caller,
@@ -214,6 +212,7 @@ def before_call(ctx: object, case: object, **_kwargs: object) -> None:
 # from_wsgi loads the spec through the app itself.
 schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
 
+
 @parametrize(party_account=schema)
 def test_party_account_api_conforms_to_contract(case) -> None:
     """Every generated request must answer per the contract.
@@ -268,7 +267,9 @@ def test_party_account_api_conforms_to_contract(case) -> None:
 
 
 def _assert_tmf_error(result: object, status: int) -> None:
-    assert result.status == status, f"expected {status}, got {result.status}: {result.body}"
+    assert result.status == status, (
+        f"expected {status}, got {result.status}: {result.body}"
+    )
     assert isinstance(result.body, dict)
     assert result.body.get("code"), "TMF Error.code must be non-empty"
     assert result.body.get("reason"), "TMF Error.reason must be non-empty"
@@ -333,7 +334,10 @@ def test_unknown_sync_run_id_is_404_naming_the_id() -> None:
 @pytest.mark.parametrize(
     "path,body",
     [
-        (RESOLVE_CONTEXT, {"billingAccount": {"externalId": "ba-77"}, "injected": True}),
+        (
+            RESOLVE_CONTEXT,
+            {"billingAccount": {"externalId": "ba-77"}, "injected": True},
+        ),
         (RESOLVE_CONTEXT, {"relatedParty": [{"externalId": "x", "injected": 1}]}),
         (
             INTERACTIONS,
@@ -346,7 +350,9 @@ def test_closed_payload_unknown_key_is_400_naming_it(path: str, body: dict) -> N
     """T-9: the three command payloads are closed
     (``additionalProperties: false``) — an unknown key is rejected 400 naming
     the key, and nothing is stored."""
-    result = call("POST", path, headers={"Idempotency-Key": "key-closed-1"}, json_body=body)
+    result = call(
+        "POST", path, headers={"Idempotency-Key": "key-closed-1"}, json_body=body
+    )
     _assert_tmf_error(result, 400)
     assert "injected" in result.body["message"], "the message names the offending key"
 
@@ -416,11 +422,17 @@ def test_command_without_idempotency_key_is_400(path: str) -> None:
     "method,path,body",
     [
         ("GET", f"{REFERENCE}/customer/customer-a", None),
-        ("POST", INTERACTIONS, {"partyExternalId": "p-3", "type": "query", "content": "x"}),
+        (
+            "POST",
+            INTERACTIONS,
+            {"partyExternalId": "p-3", "type": "query", "content": "x"},
+        ),
         ("POST", SYNC_RUNS, {"scope": "all"}),
     ],
 )
-def test_policy_deny_is_403_tmf_shape(method: str, path: str, body: dict | None) -> None:
+def test_policy_deny_is_403_tmf_shape(
+    method: str, path: str, body: dict | None
+) -> None:
     """The contract's 403 ``Forbidden`` shape on the gated operations (the
     real-Cedar decisions are the security suite's job)."""
     set_policy(decision="EXPLICIT_DENY")
@@ -519,10 +531,19 @@ def test_sync_run_list_and_get_shapes() -> None:
 def test_duplicate_interaction_key_returns_the_original_result() -> None:
     """Spec: 'Duplicate interaction submission is idempotent' — the second
     submission receives the same status and body; exactly one interaction."""
-    body = {"partyExternalId": "p-3", "orderId": "po-5", "type": "query", "content": "x"}
-    first = call("POST", INTERACTIONS, headers={"Idempotency-Key": "key-dup-1"}, json_body=body)
+    body = {
+        "partyExternalId": "p-3",
+        "orderId": "po-5",
+        "type": "query",
+        "content": "x",
+    }
+    first = call(
+        "POST", INTERACTIONS, headers={"Idempotency-Key": "key-dup-1"}, json_body=body
+    )
     assert first.status == 201
-    second = call("POST", INTERACTIONS, headers={"Idempotency-Key": "key-dup-1"}, json_body=body)
+    second = call(
+        "POST", INTERACTIONS, headers={"Idempotency-Key": "key-dup-1"}, json_body=body
+    )
     assert second.status == 201
     assert second.body == first.body, "the original result is returned"
     listed = call("GET", f"{INTERACTIONS}?partyExternalId=p-3")
@@ -530,13 +551,25 @@ def test_duplicate_interaction_key_returns_the_original_result() -> None:
 
 
 def test_duplicate_resolution_key_returns_the_original_result() -> None:
-    """Spec: 'Async resolution with the same key returns the original result'
-    (the sync-REST leg of the shared handler) — the duplicate receives the
-    original result and performs no second resolution."""
+    """Spec: 'Duplicate async resolution with the same key returns the
+    original result' (reworded per m-0336/m-0337) — the sync-REST leg of the
+    shared handler: the duplicate receives the original result and performs
+    no second resolution. The queue-path leg is pinned in
+    ``tests/security/test_party_account_security.py::test_f_duplicate_queue_key_resolution_returns_original_result``."""
     body = {"billingAccount": {"externalId": "ba-77"}}
-    first = call("POST", RESOLVE_CONTEXT, headers={"Idempotency-Key": "key-dup-2"}, json_body=body)
+    first = call(
+        "POST",
+        RESOLVE_CONTEXT,
+        headers={"Idempotency-Key": "key-dup-2"},
+        json_body=body,
+    )
     assert first.status == 200
-    second = call("POST", RESOLVE_CONTEXT, headers={"Idempotency-Key": "key-dup-2"}, json_body=body)
+    second = call(
+        "POST",
+        RESOLVE_CONTEXT,
+        headers={"Idempotency-Key": "key-dup-2"},
+        json_body=body,
+    )
     assert second.status == 200
     assert second.body == first.body
 
@@ -545,11 +578,17 @@ def test_duplicate_trigger_key_runs_one_sync() -> None:
     """Spec: 'Duplicate refresh trigger is idempotent' — the duplicate
     receives the original record and exactly one sync run is performed."""
     first = call(
-        "POST", SYNC_RUNS, headers={"Idempotency-Key": "key-dup-3"}, json_body={"scope": "all"}
+        "POST",
+        SYNC_RUNS,
+        headers={"Idempotency-Key": "key-dup-3"},
+        json_body={"scope": "all"},
     )
     assert first.status == 200
     second = call(
-        "POST", SYNC_RUNS, headers={"Idempotency-Key": "key-dup-3"}, json_body={"scope": "all"}
+        "POST",
+        SYNC_RUNS,
+        headers={"Idempotency-Key": "key-dup-3"},
+        json_body={"scope": "all"},
     )
     assert second.status == 200
     assert second.body == first.body, "the original sync-run record is returned"
@@ -777,7 +816,9 @@ def test_unresolved_references_reported_not_guessed() -> None:
         RESOLVE_CONTEXT,
         headers={"Idempotency-Key": "key-unresolvable"},
         json_body={
-            "relatedParty": [{"role": "siteContact", "externalId": "ext-party-missing"}],
+            "relatedParty": [
+                {"role": "siteContact", "externalId": "ext-party-missing"}
+            ],
             "billingAccount": {"externalId": "ba-missing"},
         },
     )
