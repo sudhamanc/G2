@@ -1,0 +1,17 @@
+{
+  "id": "m-0301",
+  "ts": "2026-12-07T01:51:23.883Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-party-account scope: read-only reference projections, assignment stays with identity-access, acceptance enforcement stays with product-ordering",
+  "body": "Requirements stage for change add-party-account (full-platform roadmap change 2). Key scope decisions, all reflected in the proposal and spec deltas: (1) party-account is a READ-ONLY reference/projection component — Customer (TMF629), PartyRole (TMF632), Account (TMF666) resources are projected from registered systems of truth, every reference identifies its system of record, and Galaxy never authors party data (sync only, scheduled + on-demand). (2) PM-to-customer assignment ownership stays with the delivered identity-access capability; the baseline requirement 'Customer-to-project assignment is authoritative for visibility' is REMOVED from party-account (identity-access already specifies assignment management and PM visibility), and party-account instead applies PM customer-scoping to its own collections (new ADDED requirement). (3) Order party-context resolution is exposed as a sync+async idempotent operation returning resolved references plus an explicit unresolvable list; the baseline scenario 'unresolvable billing account blocks acceptance' is acceptance enforcement owned by product-ordering (the in-flight add-product-ordering stores relatedParty/billingAccount refs as-is), so 'Orders carry resolved party context' is REMOVED+re-added as 'Order party references are resolved with explicit reporting'; acceptance enforcement will be baselined under product-ordering when it integrates resolution. (4) Events: only TMF632 party-role events (PartyRoleCreateEvent, PartyRoleAttributeValueChangeEvent) are emitted, via the transactional outbox; TMF629/TMF666 publish no standard event names in the versions used, so customer/account changes are observable via last-synced timestamp + sync-run record (explicit ADDED requirement). (5) New party simulator under simulators: seeded mutable customer source of truth (create/rename/lookup), scenarios happy/stale-data/down, admin-protected control API, published vendor-style description. Alternatives rejected: full TMF629/666 CRUD ownership (contradicts 'Galaxy does not own sources of truth'); wiring party resolution into order acceptance in this change (would conflict with in-flight add-product-ordering). Challenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/add-party-account/proposal.md",
+    "openspec/changes/add-party-account/specs/party-account/spec.md",
+    "openspec/changes/add-party-account/specs/simulators/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
