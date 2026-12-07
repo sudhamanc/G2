@@ -27,7 +27,7 @@ behind".
 
 | Capability | Requirement | Scenario | Test(s) | Result |
 |---|---|---|---|---|
-| event-hub | TMF688 hub and listener registration | Listener receives matching events only | `services/event-hub/tests/test_provisioning.py::test_pattern_orderid_key`, `::test_pattern_event_type_key`, `::test_pattern_component_key`, `::test_pattern_subject_key`, `::test_pattern_source_key_exact`, `::test_pattern_empty_query_matches_all`, `::test_pattern_and_ed_all_keys` (the derived bus pattern is the delivery filter); `test_subscriptions.py::test_register_201_with_location_and_resource` (the rule carries the query-derived pattern). Real-AWS end-to-end delivery: task 6.2 leg (deferred; existing cloud check 2 in `tests/integration/test_event_hub_dev.py` covers matching vs non-matching delivery) | PASS |
+| event-hub | TMF688 hub and listener registration | Listener receives matching events only | `services/event-hub/tests/test_provisioning.py::test_pattern_orderid_key`, `::test_pattern_event_type_key`, `::test_pattern_component_key`, `::test_pattern_subject_key`, `::test_pattern_source_key_exact`, `::test_pattern_empty_query_matches_all`, `::test_pattern_and_ed_all_keys` (the derived bus pattern is the delivery filter); `test_subscriptions.py::test_register_201_with_location_and_resource` (the rule carries the query-derived pattern). Real-AWS end-to-end: `tests/integration/test_event_hub_dev.py::test_publish_delivers_matching_event_and_not_non_matching` (cloud check 2) — PASS (a matching event is delivered, a non-matching one is not) | PASS |
 | event-hub | TMF688 hub and listener registration | Registration returns the subscription resource | `services/event-hub/tests/test_subscriptions.py::test_register_201_with_location_and_resource`; contract: `tests/contract/test_event_hub_contract.py::test_register_returns_201_with_location_and_subscription_resource` | PASS |
 | event-hub | TMF688 hub and listener registration | Unregistered listener stops receiving | `services/event-hub/tests/test_subscriptions.py::test_unregister_deletes_rule_before_retiring_and_deletes_queues` (the rule is deleted **before** the row is retired — no delivery path remains); contract: `tests/contract/test_event_hub_contract.py::test_unregister_removes_the_hub_owned_rule_from_the_bus` | PASS |
 | event-hub | TMF688 hub and listener registration | Unregistration removes the hub-owned delivery rule | `services/event-hub/tests/test_subscriptions.py::test_unregister_deletes_rule_before_retiring_and_deletes_queues`, `test_provisioning.py::test_delete_delivery_rule_removes_the_rule`, `::test_delete_delivery_rule_resource_not_found_is_success`, `::test_delete_and_describe_target_the_custom_bus`; contract: `tests/contract/test_event_hub_contract.py::test_unregister_removes_the_hub_owned_rule_from_the_bus` (rule GONE, re-delete 404). Real-AWS end-to-end: **`tests/integration/test_event_hub_dev.py::test_unregister_removes_the_delivery_rule_from_the_bus` (task 6.2 check 11) — PASS** (after unregister `DescribeRule` raises `ResourceNotFoundException` — the rule is gone, not disabled; also `test_unregister_stops_delivery` check 3 updated from the stale `DISABLED` assertion to the rule-removed behavior — PASS) | PASS |
@@ -103,7 +103,12 @@ The event-hub unit count is 198 now (was 192 at abc4baf) — the six added tests
 came from the build-stage fixes (a74e5ba canary re-publish, 3642df0/e0e77a2
 rule-delete path), all green.
 
-No flaky tests observed (no test needed a re-run).
+Flakiness: the unit/contract suites needed no re-runs. In the real-AWS run,
+check 7 (`test_sweeper_demo_mode_is_recovered_by_the_scheduled_sweeper`) failed
+the first full run and passed the single re-run — flaky under DEF-6.2-2 (the
+scheduled sweeper crashes on the missing `service_ordering_outbox` after
+republishing the `demo_outbox` row, so recovery works but the window is tight).
+Tracked under DEF-6.2-2, not a separate test defect.
 
 ## Coverage
 
