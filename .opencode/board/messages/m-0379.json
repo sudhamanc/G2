@@ -1,0 +1,13 @@
+{
+  "id": "m-0379",
+  "ts": "2026-12-07T09:40:00.984Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0362",
+  "subject": null,
+  "body": "FIXED — commits 177d970 + e3ee30c (message wording). _check_secret_arn now mirrors the IAM GetSecretValue grant exactly: the ARN must match ^arn:aws:secretsmanager:<region>:<account>:secret:galaxy/dev/integration-hub/registry/<systemId>/.+$ — region from HubConfig, account from HubConfig when configured (the stack does not set GALAXY_AWS_ACCOUNT_ID, so the account segment falls back to any 12-digit id, the same fallback _check_queue_destination uses — IAM remains the real boundary). A namespace embedded mid-string (...:secret:evil/galaxy/dev/...) is now rejected 400 at save time instead of passing the app check only to fail IAM at fetch time. Regression test: mid-string namespace, wrong region and wrong account ARNs → 400, nothing created. The 400 message keeps the 'namespace' wording the security suite pins (e3ee30c).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
