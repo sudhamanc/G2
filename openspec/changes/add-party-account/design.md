@@ -761,8 +761,8 @@ AGENTS.md §5 and every existing event contract).)*
 | `getPartyRole` | `GET /tmf-api/partyManagement/v5/partyRole/{id}` | n/a (read) | `readPartyData` (per item) |
 | `listAccount` | `GET /tmf-api/accountManagement/v5/account` (filters `externalId`/`name`/`customerExternalId`) | n/a (read) | `readPartyData` (collection) + PM row-filter |
 | `getAccount` | `GET /tmf-api/accountManagement/v5/account/{id}` | n/a (read) | `readPartyData` (per item) |
-| `resolveReferenceByExternalId` | `GET /galaxy/party-account/v1/reference/{resourceType}/{externalId}` (**Galaxy extension**) | n/a (read) | auth-only |
-| `resolvePartyContext` | `POST /galaxy/party-account/v1/resolvePartyContext` (**Galaxy extension**; sync + async) | **required** | auth-only |
+| `resolveReferenceByExternalId` | `GET /galaxy/party-account/v1/reference/{resourceType}/{externalId}` (**Galaxy extension**) | n/a (read) | `readPartyData` (per item) for User principals; named-Client M2M + admin pass (§6) |
+| `resolvePartyContext` | `POST /galaxy/party-account/v1/resolvePartyContext` (**Galaxy extension**; sync + async) | **required** | auth-only; PM row-filter on the sync REST path (§4/§6) |
 | `listPartyInteraction` | `GET /galaxy/party-account/v1/partyInteraction` (filters `partyExternalId`/`orderId`) | n/a (read) | auth-only |
 | `createPartyInteraction` | `POST /galaxy/party-account/v1/partyInteraction` (**Galaxy extension**; sync + async) | **required** | `recordPartyInteraction` |
 | `listSyncRun` | `GET /galaxy/party-account/v1/syncRun` (filters `trigger`/`status`) | n/a (read) | auth-only |
@@ -1068,11 +1068,18 @@ nothing, so "leaves no partial context behind" is structural. The handler:
    the offending reference; no result produced.
 2. **One read transaction:** `SELECT … FROM party_role WHERE external_id =
    ANY(<relatedParty external ids>)` and `SELECT … FROM party_account WHERE
-   external_id = ANY(<billingAccount external id>)` (parameterized). For each
-   reference: exactly one match → `resolved` (with `systemOfRecord` +
-   `lastSyncedAt`); no match → `unresolvable` with `reason='notFound'`; more
-   than one match (across systems of record) → `unresolvable` with
-   `reason='ambiguous'`. **Nothing is invented.**
+   external_id = ANY(<billingAccount external id>)` (parameterized). For a
+   **User principal** on the sync REST path the query is additionally
+   **row-filtered** to the caller's assigned customer keys —
+   `AND customer_external_id = ANY(<assigned>)` (the delivered ICA-09 pattern,
+   the same mechanism as the collection row-filter; the assigned keys come from
+   `identity_customer_assignment`, ADR-0011) — so a PM resolves only references
+   of assigned customers (TM-PA-02). Admins and the async/M2M path are not
+   row-filtered. For each reference: exactly one match → `resolved` (with
+   `systemOfRecord` + `lastSyncedAt`); no match (including a match outside a PM's
+   assigned scope) → `unresolvable` with `reason='notFound'`; more than one
+   match (across systems of record) → `unresolvable` with `reason='ambiguous'`.
+   **Nothing is invented.**
 3. **Response:** 200 `{resolved, unresolvable}`.
 
 The sync REST entry wraps steps 1–3 in the delivered `IdempotencyGateway`
@@ -1110,6 +1117,28 @@ no caller token, so the consumer runs **no JWT/Cedar step** — the queue itself
 is the authorization boundary (the product-ordering intake pattern; flagged for
 the threat model). The consumer runs the **same idempotent handlers** as the
 sync REST entries.
+
+> **`SendMessage` implies the commands (TM-PA-02 note).** Because the consumer
+> runs no per-message Cedar step, a principal holding `sqs:SendMessage` on this
+> queue can submit **all three** async commands — `resolvePartyContext`,
+> `recordInteraction` (bypassing `recordPartyInteraction`) and `triggerSync`
+> (bypassing `triggerReferenceSync`). The `SendMessage` grants must therefore be
+> scoped to roles that should hold those capabilities (the queue policy is the
+> control); they are never wildcarded. This is the recorded, accepted async
+> trust boundary (§10).
+
+**Queue-path idempotency (TM-PA-03).** The consumer runs the same
+`IdempotencyGateway`-wrapped handlers, so it **retains `IDEMPOTENCY_TABLE_NAME`
+and the five idempotency verbs** on the shared table (§9) — without them the
+gateway cannot dedupe and a replayed/DLQ-redriven message could duplicate a
+side effect. On the queue path there is no verified caller, so the delivered
+`resolve_principal` falls back to `"anonymous"`: queue-path records are scoped
+to the queue's single IAM trust domain, and cross-sender key collisions are
+bounded by the scoped `SendMessage` grants above. Sync-REST records are
+principal-scoped by the real caller, so a sync key and a queue key never collide
+— the spec's async scenarios ("Async recording shares the idempotent handler",
+"Async resolution with the same key returns the original result") hold on the
+queue path.
 
 **Ack/redelivery/DLQ rules.** The consumer uses `ReportBatchItemFailures`
 (batch size 10). After each message it classifies: **permanent** (400/401/403/
@@ -1157,14 +1186,29 @@ when { principal is User && principal.roles.contains("orderOperations") };
 permit(principal, action == GalaxyIdentity::Action::"triggerReferenceSync",
         resource)
 when { principal is User && principal.roles.contains("admin") };
+
+// M2M order-intake surface: the product-ordering client may resolve party
+// references (resolveReferenceByExternalId's per-item readPartyData decision).
+// Named-Client permit — the orderIntakeProductOrder precedent (the client id is
+// a deploy-time ComponentIdentities token, never a literal, never a blanket
+// `principal is Client` grant). adminFullAccess requires `principal is User`
+// and therefore does NOT cover M2M; this is the explicit M2M grant. Future M2M
+// consumers (billing-bridge, project-management) add their own named-Client
+// permits additively.
+permit(principal == Client::<product-ordering m2m client id>,
+       action == GalaxyIdentity::Action::"readPartyData",
+       resource);
 ```
 
 Admins are covered by the delivered `adminFullAccess` blanket permit. The
 `principal is User` guard (ICA-08) short-circuits the roles lookup for Client
-(M2M) principals. **Build verification with real Cedar** (the m-0015 lesson):
-an assigned PM is allowed; an unassigned PM is denied 403; a non-order-operations
-caller recording an interaction is denied; a non-admin triggering a sync is
-denied.
+(M2M) principals — and `adminFullAccess` itself requires `principal is User`,
+so it does **not** cover M2M; the named-Client permit above is the explicit
+M2M grant (TM-PA-01). **Build verification with real Cedar** (the m-0015
+lesson): an assigned PM is allowed; an unassigned PM is denied 403; a
+non-order-operations caller recording an interaction is denied; a non-admin
+triggering a sync is denied; the product-ordering M2M client is allowed on
+`resolveReferenceByExternalId`; any other Client principal is denied.
 
 **Collection row-filtering query.** A collection read makes **one**
 `readPartyData` decision (`resource="PartyCollection"`, no `targetCustomer`),
@@ -1181,12 +1225,22 @@ pattern — typed column + async index, no full-table scan). A PM filtering by a
 **per-item** `readPartyData` decision (`resource="PartyRecord"`,
 `resource_id=<id>`, `target_customer=<the item's customer external id>`). An
 unassigned PM gets a 403 with **no item data**. (For `party_customer` the
-item's customer key is its own `external_id`.)
+item's customer key is its own `external_id`.) Admins pass via
+`adminFullAccess`; the product-ordering M2M client passes via the named-Client
+permit above (TM-PA-01 — `resolveReferenceByExternalId` returns the **full**
+resource incl. `characteristic[]`, so it is **not** authentication-only).
 
-**Resolution and the interaction/sync-run reads are authentication-only** (no
-Cedar decision): they resolve/return the specific records a caller already
-holds, with no collection-scoping dimension. Flagged for the security reviewer
-(§10).
+**Resolution and the interaction/sync-run reads.** `resolvePartyContext` and
+the interaction/sync-run reads make **no Cedar decision** (authentication-only,
+as m-0308/m-0309 recorded). But `resolvePartyContext` is **not** an unscoped
+cross-customer surface: on the sync REST path a **User principal** (PM) has its
+resolution query **row-filtered** to the assigned customer keys (§4, the
+delivered ICA-09 pattern — the same mechanism as the collection row-filter), so
+a PM can resolve only references of assigned customers; references outside the
+assigned scope are reported `unresolvable` (`reason='notFound'`), indistinguishable
+from a genuinely unknown id, so no name/existence leak (TM-PA-02). Admins and
+the async/M2M path are not row-filtered (they see all). The interaction list and
+sync-run reads remain authentication-only operational records (accepted, §10).
 ### 7. Handlers
 
 **Module layout** (`services/party-account`, Python 3.13, `uv` workspace member
@@ -1240,11 +1294,15 @@ future consumer clients (`GALAXY_AUTH_AUDIENCE`, comma-separated), `jwks_url` =
 `GALAXY_AUTH_JWKS_URL` — the delivered handler-side pattern, so 401s keep the
 TMF `Error` body (D1/D12).
 
-**Authorization per operation class** (§6): reads → `readPartyData`
-(collection decision + row-filter, or per-item decision); interaction recording
-→ `recordPartyInteraction`; sync trigger → `triggerReferenceSync`; resolution
-and the interaction/sync-run reads → authentication-only. Fail-closed mapping
-is the delivered one: deny → 403 + `denied` audit entry; VP unavailable → 503
+**Authorization per operation class** (§6): collection reads → `readPartyData`
+(collection decision + row-filter); direct-item reads (`getCustomer` /
+`getPartyRole` / `getAccount`) **and `resolveReferenceByExternalId`** →
+`readPartyData` (per-item decision; named-Client M2M + admin pass); interaction
+recording → `recordPartyInteraction`; sync trigger → `triggerReferenceSync`;
+`resolvePartyContext` and the interaction/sync-run reads → authentication-only
+(`resolvePartyContext` additionally row-filters a User principal's resolution
+query to the assigned customers, §4/§6). Fail-closed mapping is the delivered
+one: deny → 403 + `denied` audit entry; VP unavailable → 503
 `PolicyServiceUnavailable` + `failed` audit entry.
 
 **Idempotency:** `resolvePartyContext`, `createPartyInteraction`,
@@ -1347,19 +1405,21 @@ client (D8). Outputs `ApiEndpoint`.
 from the existing stacks' outputs: `dsqlClusterEndpoint`, `dsqlClusterArn`,
 `idempotencyTableName`, `policyStoreId`, `policyStoreArn`, `userPoolId`,
 `userPoolArn`, `webClientClientId`, `hubPublishUrl` (EventHub), `m2mClientId`
-(ComponentIdentities), `authTokenEndpoint` (Identity), `partySimulatorApiUrl`
-(PartySimulator — the `PARTY_SYSTEM_BASE_URL`, D10).
+(ComponentIdentities — this component's publisher), `productOrderingM2mClientId`
+(ComponentIdentities — the named-Client pin for `readPartyData`, §6/TM-PA-01),
+`authTokenEndpoint` (Identity), `partySimulatorApiUrl` (PartySimulator — the
+`PARTY_SYSTEM_BASE_URL`, D10).
 
 | Construct | Notes |
 |---|---|
 | `PartyAccountApiFunction` | `GalaxyPythonFunction` (entry `services/party-account`, handler `party_account.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `PARTY_SYSTEM_BASE_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
-| `PartyAccountConsumerFunction` | `GalaxyPythonFunction` (handler `party_account.consumer.handler`), same env **minus only the JWT/Cedar/idempotency vars** (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`) — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `PARTY_SYSTEM_BASE_URL` (the shared handlers read the M2M secret for post-commit hub publish and the source URL on the queue path); no JWT/Cedar step on the queue path (§5); SQS event source on the commands queue, `ReportBatchItemFailures`, batch size 10 |
+| `PartyAccountConsumerFunction` | `GalaxyPythonFunction` (handler `party_account.consumer.handler`), same env **minus only the JWT/Cedar vars** (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`) — it **retains `IDEMPOTENCY_TABLE_NAME`** (TM-PA-03: the shared idempotent handlers run the delivered `IdempotencyGateway` on the queue path too, so the gateway table is required) and retains `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `PARTY_SYSTEM_BASE_URL` (the shared handlers read the M2M secret for post-commit hub publish and the source URL on the queue path); no JWT/Cedar step on the queue path (§5); SQS event source on the commands queue, `ReportBatchItemFailures`, batch size 10 |
 | `PartyAccountSyncFunction` | `GalaxyPythonFunction` (handler `party_account.sync_entry.handler`) — **plain Lambda** (no `tmf_handler`, no HTTP surface — the event-hub sweeper pattern); env as the API function **minus the JWT/Cedar vars** (the scheduled sweep is not a user request); invoked by the scheduler |
 | `CommandsQueue` + `CommandsDlq` | standard SQS queue `galaxy-dev-party-account-commands` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the granted roles (deploy/test today; product-ordering / order-operations backends when they land — scoped grants, never a wildcard); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
 | `SweepSchedule` | `aws-cdk-lib/aws-scheduler` `Schedule` with a `LambdaInvoke` target on `PartyAccountSyncFunction`, rate = the deployment-configured sweep interval (HLD: interval = deployment configuration) |
 | `PartyAccountApi` | `GalaxyHttpApi` (`galaxy-dev-party-account`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /<proxy+>` → the API function (the four base paths), default stage throttle |
 | `MigrationFunction` + `Custom::GalaxyPartyAccountMigrations` | byte-identical bundled copies of `services/party-account/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
-| `CfnPolicy` ×4 | `name/partyReadCollection`, `name/partyReadAssignedRecord`, `name/partyRecordInteraction`, `name/partyTriggerReferenceSync` (§6) in the existing policy store |
+| `CfnPolicy` ×5 | `name/partyReadCollection`, `name/partyReadAssignedRecord`, `name/partyRecordInteraction`, `name/partyTriggerReferenceSync`, and `name/partyResolveReferenceClient` (the named-Client M2M grant pinning `productOrderingM2mClientId`, §6/TM-PA-01) in the existing policy store |
 | Outputs | `ApiEndpoint`, `CommandsQueueUrl`, `CommandsQueueArn` |
 
 **IAM grants — least privilege per function:**
@@ -1374,8 +1434,12 @@ from the existing stacks' outputs: `dsqlClusterEndpoint`, `dsqlClusterArn`,
 - *Consumer function:* SQS `ReceiveMessage`/`DeleteMessage` on the commands
   queue + DLQ, plus `secretsmanager:GetSecretValue` scoped to the same secret
   path, plus the same DSQL cluster grants and egress (the shared handlers read
-  the M2M secret and the source URL on the queue path). No VP, no DynamoDB
-  (no gateway on the queue path), no JWT verification.
+  the M2M secret and the source URL on the queue path), plus DynamoDB **all five
+  idempotency verbs** — `GetItem`, `PutItem`, `UpdateItem`, `ConditionCheckItem`,
+  `DeleteItem` on the shared idempotency table (TM-PA-03: the shared
+  `IdempotencyGateway` runs on the queue path, so the consumer needs the same
+  five verbs as the API function). No VP (no Cedar step on the queue path), no
+  JWT verification.
 - *Sync function:* the same DSQL cluster grants, `secretsmanager:GetSecretValue`
   (scoped), and egress to the party-simulator URL and the hub publish URL (the
   sweep publishes party-role events). No VP, no DynamoDB, no JWT.
@@ -1407,19 +1471,22 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
   future consumer clients;
 - fail-closed Cedar decisions per operation class (§6): `readPartyData`
   (collection + row-filter / per-item), `recordPartyInteraction` (admin +
-  order-operations), `triggerReferenceSync` (admin); **resolution and the
-  interaction/sync-run reads are authentication-only** — they resolve/return
-  the specific records a caller already holds, with no collection-scoping
-  dimension. **Flagged for the threat model:** an authenticated caller (incl. a
-  PM) can resolve any reference by external id and list interactions / sync
-  runs; the resolved data is a name + system of record (not PII beyond the
-  reference the caller already holds), and the interaction list is operational
-  records. Recommend the security reviewer confirm or tighten;
-- **the async channel's trust note (flagged for the threat model):** the SQS
-  queue is IAM-only — `SendMessage` from the granted roles is the authorization
-  boundary for the async entries; messages carry no caller token, so a principal
-  with `sqs:SendMessage` on the queue can submit commands. Accepted for the
-  showcase (the queue policy is the control); recorded here;
+  order-operations), `triggerReferenceSync` (admin). **`resolveReferenceByExternalId`
+  is per-item `readPartyData`-gated, not authentication-only** (TM-PA-01): it
+  returns the full resource, so a User principal is scoped to assigned customers
+  (unassigned PM → 403, no item data); admins pass via `adminFullAccess` and the
+  product-ordering M2M client via the explicit named-Client permit
+  (`name/partyResolveReferenceClient`) — `adminFullAccess` requires
+  `principal is User` and does **not** cover M2M. **`resolvePartyContext` and the
+  interaction/sync-run reads are authentication-only** (no Cedar decision), but
+  `resolvePartyContext` **row-filters a User principal's resolution query** to the
+  assigned customers (TM-PA-02), so a PM cannot learn cross-customer names or
+  existence; the interaction list and sync-run reads are operational records
+  (accepted). **Async trust boundary (TM-PA-02 note):** the SQS queue is IAM-only
+  — a principal with `sqs:SendMessage` can submit all three async commands
+  (resolution, recording, refresh), bypassing the per-operation Cedar gates, so
+  the `SendMessage` grants are scoped to roles that should hold them (never
+  wildcarded); recorded and accepted (the queue policy is the control);
 - **the party simulator's data endpoints are unauthenticated and mutable**
   (D8) — demo infrastructure standing in for a vendor API; the spec explicitly
   scopes admin protection to the control endpoints. Flagged for the security
@@ -1450,7 +1517,7 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
 | `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | this stack (Foundation outputs) | DSQL connection; user `admin` (ICA-12) |
 | `GALAXY_VP_POLICY_STORE_ID` | this stack (Identity output) | Cedar policy store (API function only) |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | this stack (Identity outputs) | JWT verification; audience = PKCE + future consumer clients (API function only) |
-| `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table (API function only) |
+| `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table (API **and** consumer functions — the shared idempotent handlers run the gateway on the queue path too, TM-PA-03) |
 | `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint |
 | `PARTY_SYSTEM_BASE_URL` | this stack (PartySimulator output — the D10 environment configuration) | the source-of-truth base URL the sync pulls from (fixed — no SSRF); swapping the simulator for a live system is a config change |
 | `GALAXY_M2M_CLIENT_ID` | this stack (ComponentIdentities output — consumed, not provisioned; ADR-0004) | the dedicated publisher client |
@@ -1549,7 +1616,9 @@ sweeper, §3).
 | Invalid resolution request is rejected | unit (malformed reference) + contract (400) |
 | Unauthenticated resolution is rejected | contract (401 shape) + integration |
 | PM collection query returns only assigned customers | integration (PM query → only assigned) |
-| PM direct request for an unassigned customer is forbidden | integration (PM direct → 403, no item data) |
+| PM direct request for an unassigned customer is forbidden | integration (PM direct `getCustomer` → 403, no item data; **PM `resolveReferenceByExternalId` for an unassigned customer → 403, no item data** — TM-PA-01) |
+| *(threat-model)* `resolvePartyContext` row-filters a PM to assigned customers | integration (PM resolves a reference of an unassigned customer → reported `unresolvable` `notFound`, no name/existence leak — TM-PA-02) |
+| *(threat-model)* async idempotency holds on the queue path | integration (same `Idempotency-Key` submitted sync then via the queue → original result, one side effect — TM-PA-03) |
 | Admin sees all customers | integration (admin query → all) |
 | New party role publishes a create event | event leg (`PartyRoleCreateEvent`, subject + `correlationid`, no `orderid`) |
 | Changed party role attributes publish an attribute-change event | event leg (`PartyRoleAttributeValueChangeEvent`, changed attributes) |

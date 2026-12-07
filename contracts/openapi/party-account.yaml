@@ -64,11 +64,14 @@ info:
       schedule retries.
     - **PM visibility scoping.** A customer-project-manager caller sees only
       assigned customers' references: collections are decided once and then
-      **row-filtered** on the assigned customer keys; direct item requests are
-      decided per item with the item's customer in the policy context; a direct
-      request for an unassigned customer's reference is rejected with a TMF
-      `403` carrying no item data. Assignment management stays with the
-      delivered `identity-access` capability.
+      **row-filtered** on the assigned customer keys; direct item requests —
+      **including the single-reference lookup `resolveReferenceByExternalId`** —
+      are decided per item with the item's customer in the policy context; a
+      direct request for an unassigned customer's reference is rejected with a
+      TMF `403` carrying no item data. Batch resolution
+      (`resolvePartyContext`) row-filters a user principal to the assigned
+      customers. Assignment management stays with the delivered `identity-access`
+      capability.
     - **Events.** A sync that introduces a new party role publishes
       `PartyRoleCreateEvent`; a sync that changes an existing party role's
       attributes publishes `PartyRoleAttributeValueChangeEvent` — contracted in
@@ -83,14 +86,18 @@ info:
     Authentication is enforced platform-wide: every operation requires a valid
     access token and is rejected with a TMF-shaped `401` when the token is
     missing, expired, malformed or tampered. **Reads** of the party
-    collections/records require the `readPartyData` authorization (fail closed —
-    an unavailable policy service yields a TMF-shaped `503`, never access) with
-    PM customer-scoping. **Interaction recording** requires
+    collections/records — **and the single-reference lookup**
+    (`resolveReferenceByExternalId`) — require the `readPartyData` authorization
+    (fail closed — an unavailable policy service yields a TMF-shaped `503`,
+    never access) with PM customer-scoping: a direct request for an unassigned
+    customer's reference is a TMF-shaped `403` carrying no item data; admins and
+    the order-intake M2M client pass. **Interaction recording** requires
     `recordPartyInteraction` (admin, order-operations). **The sync trigger**
-    requires `triggerReferenceSync` (admin). **Order party-context resolution
-    and the single-reference lookup are authentication-only** — they resolve
-    the specific references a caller already holds (no collection-scoping
-    dimension); flagged for the security reviewer.
+    requires `triggerReferenceSync` (admin). **Order party-context resolution**
+    (`resolvePartyContext`) and the interaction/sync-run reads are
+    authentication-only, but resolution **row-filters a user principal to their
+    assigned customers** (a reference outside the caller's assigned scope is
+    reported `unresolvable`, indistinguishable from an unknown id).
 
     **Async entries (not HTTP operations):** resolution, interaction recording
     and the refresh trigger are each available over the platform's asynchronous
@@ -545,9 +552,14 @@ paths:
         TMF `404` **naming the id** when the external id exists in no registered
         system of record. **No reference is ever invented.**
 
-        This is authentication-only (no customer-scoping decision): it resolves
-        the specific reference a caller already holds. The collection
-        list/get operations above are the PM-scoped surface.
+        **Authorization:** this returns the **full** resource (including a
+        party role's `characteristic[]`), so it is **not** authentication-only —
+        it makes the same per-item `readPartyData` decision as the direct-item
+        `getCustomer` / `getPartyRole` / `getAccount` reads (the item's customer
+        is named in the policy context). A customer-project-manager caller is
+        scoped to assigned customers: a request for an unassigned customer's
+        reference is rejected with a TMF `403` carrying **no item data**. Admins
+        and the order-intake M2M client pass.
       tags: [resolution]
       parameters:
         - $ref: "#/components/parameters/ResourceType"
@@ -587,6 +599,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: >
             The external id exists in no registered system of record. TMF-shaped
@@ -627,10 +641,15 @@ paths:
         Available over sync REST and the async SQS channel sharing one
         idempotent handler; the `Idempotency-Key` header is **required** — a
         duplicate submission with the same key returns the original result and
-        performs no second resolution. Authentication-only (no
-        customer-scoping decision): it resolves the specific references the
-        order names. A malformed reference fails validation with a TMF `400`
-        naming the offending reference and produces no result.
+        performs no second resolution. Authentication-only (no customer-scoping
+        decision), but on the sync REST path a **user principal** (customer
+        project manager) has its resolution **row-filtered to the assigned
+        customers**: a reference outside the caller's assigned scope is reported
+        `unresolvable` (`reason: notFound`), indistinguishable from an unknown
+        id, so no cross-customer name or existence is disclosed. Admins and the
+        order-intake M2M path are not row-filtered. A malformed reference fails
+        validation with a TMF `400` naming the offending reference and produces
+        no result.
       tags: [resolution]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
