@@ -58,3 +58,9 @@ Security review PASS, zero findings (b8deab4). All threat-model mitigations veri
 - Artifacts: factory/review-security.md
 - Issues: none
 - Decision: awaiting code-reviewer; both PASS -> docs stage.
+
+## 9b. review-code · code-reviewer · CHANGES_REQUESTED · 2026-12-07T08:10Z
+Code review: suites re-run green (unit 383, contract 69, security 57, mypy --strict, openspec valid), all 8 risky spots checked. One MAJOR: CR-SO-01 — propagate_cancellation plans from a service-order state read in a separate earlier transaction and applies an unconditional UPDATE, so a concurrent state change can be silently overwritten with a disallowed transition (violates design §2 OCC + threat-model T-16). Minors: CR-SO-02 (test-engineer, ruff on test_clients_transport.py), CR-SO-03 (backend, _bounded_sites silent drop), CR-SO-04 (backend, N+1 collection load, design-accepted follow-up). DEF-SO-01/02 confirmed. Review committed 4276f3d; findings m-0356..m-0359.
+- Artifacts: factory/review-code.md
+- Issues: CR-SO-01 major (backend), CR-SO-02 minor (test), CR-SO-03 minor (backend), CR-SO-04 minor (backend, follow-up), DEF-SO-01 (technical-designer), DEF-SO-02 (backend).
+- Decision: build⇄review cycle 1. Dispatch backend-developer (CR-SO-01, CR-SO-03, DEF-SO-02), technical-designer (DEF-SO-01), test-engineer (CR-SO-02). Then regression re-run + code-reviewer re-run. CR-SO-04 noted as design-accepted follow-up.
