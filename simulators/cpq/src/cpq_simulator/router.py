@@ -43,7 +43,11 @@ from typing import Any
 from galaxy_common.auth import Caller, current_caller
 from galaxy_common.handler import TmfRequest, TmfResponse, tmf_handler
 from galaxy_common.idempotency import IdempotencySpec
-from galaxy_common.observability import new_correlation_id, resolve_correlation_id
+from galaxy_common.observability import (
+    get_correlation,
+    new_correlation_id,
+    resolve_correlation_id,
+)
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from cpq_simulator import config, deps, seed
@@ -595,6 +599,19 @@ def _get_template(request: TmfRequest, template_id: str) -> TmfResponse:
 # ---------------------------------------------------------------------------
 
 
+def _request_correlation_id() -> str:
+    """The validated correlation id for the current request (SEC-CPQ-01).
+
+    The ``tmf_handler`` factory resolves and validates the inbound
+    ``X-Correlation-Id`` (``^[A-Za-z0-9._-]{1,64}$``, else generated) and
+    activates it via ``use_correlation`` before the handler runs, so the
+    request-scope value — never the raw header — is what outbound calls,
+    SQS message attributes and EventBridge details carry.
+    """
+    ctx = get_correlation()
+    return ctx.correlation_id if ctx else ""
+
+
 def _create_submission(request: TmfRequest) -> TmfResponse:
     _require_admin()
     store = deps.get_store()
@@ -732,7 +749,7 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
             counter=counter,
             order=order,
             identity=identity,
-            correlation_id=request.headers.get("x-correlation-id", ""),
+            correlation_id=_request_correlation_id(),
             latency=latency,
             failure_rate=failure_rate,
             sleep=sleep,
@@ -747,7 +764,7 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
             counter=counter,
             order=order,
             identity=identity,
-            correlation_id=request.headers.get("x-correlation-id", ""),
+            correlation_id=_request_correlation_id(),
             latency=latency,
             failure_rate=failure_rate,
             policy=policy,
