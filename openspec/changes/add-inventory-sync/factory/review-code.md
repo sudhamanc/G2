@@ -1,8 +1,8 @@
 # Code review: add-inventory-sync
 
-Verdict: **CHANGES_REQUESTED** (1 major, 3 minor, 2 nit — all owned by backend-developer)
-Reviewer: code-reviewer · Date: 2026-12-07 · Branch `change/add-inventory-sync` · HEAD `48369f1`
-Board: findings m-0349…m-0354 (one message per finding, `@backend-developer:`); review-request m-0346 answered in-thread (m-0355).
+Verdict: **PASS** (re-review, cycle 2 — all six cycle-1 findings verified fixed; see § Re-review verification at the end)
+Reviewer: code-reviewer · Date: 2026-12-07 · Branch `change/add-inventory-sync` · HEAD `48369f1` (cycle 1) → `52c4ac5` (cycle 2)
+Board: findings m-0349…m-0354 (one message per finding, `@backend-developer:`); review-request m-0346 answered in-thread (m-0355). Fix-batch review-request m-0364 answered; all six finding threads verified and resolved in-thread.
 
 ---
 
@@ -245,5 +245,65 @@ issues:
     severity: nit
     owner: backend-developer
     detail: REV-IS-6 (board m-0354) — the simulator apply path passes the raw inbound x-correlation-id header (same class as m-0217); use the validated correlation from the request scope.
+next: factory
+```
+
+---
+
+## Re-review verification (cycle 2, 2026-12-07, HEAD `52c4ac5`)
+
+Scope: the review-cycle-1 fix batch only (commits 8330996, fc82a02, ee4b102,
+d0e81ba, 159e65f, 75d0f8d + style 13198d9) plus what it touches, per the
+re-review rules. Inputs read first: board threads m-0349…m-0354 (all answered
+by backend-developer in m-0357…m-0362), the fix-batch review-request m-0364
+(its four named risky spots all covered below), and the test-engineer's
+regression answer m-0369.
+
+### Per-finding verification
+
+| Finding | Fix commit | Verified in shipped code | Verdict |
+|---|---|---|---|
+| REV-IS-1 (major) — seam never sent the M2M bearer | 8330996 | `deps.get_hub_seam()` now builds `HttpHubSeam(base_url=…, token_provider=m2m.m2m_token_provider())` (deps.py:113-120). Header-assertion tests: `test_http_seam_sends_m2m_bearer_on_invoke_and_poll` (asserts `Authorization: Bearer` on BOTH /invoke and /poll requests), `test_http_seam_without_token_provider_sends_no_bearer`, `test_deps_get_hub_seam_wires_m2m_token_provider` (the deps wiring leg, via `m2m._get_token`). | **FIXED** |
+| REV-IS-2 (minor) — stale pre-transition event bodies | fc82a02 | Both sites reload the committed row inside the transaction after the guarded update before `write_state_change_event`: `dispatch.apply_dispatch_result` (accepted→sent, `committed = repository.load_update(conn, update_id) or update`) and `updates._retry_core` (failed→sent). Tests assert the committed facts in the event bodies: sent event `attempts=1` + `externalRef=inv-1` (test_dispatch), retry sent event `attempts=0` (test_updates). | **FIXED** |
+| REV-IS-3 (minor) — inline-completed path dropped `external_ref` | ee4b102 | `apply_confirmation` takes `external_ref`; the guarded confirm UPDATE stamps it via new fixed statement literals `_CONFIRM_FROM_ACCEPTED_WITH_REF` / `_CONFIRM_FROM_SENT_WITH_REF` (parameterized, guard clauses unchanged — checked parameter order against the placeholders). `callback.apply_confirmation` merges the ref into the event input only when the in-hand row lacks it, so the callback/poll paths (which call `apply_confirmation` without `external_ref` — verified at callback.py:367 and sweeper.py:87) are unchanged. `events.py:140` keeps its projection-id fallback but the merge means the inline path never reaches it. Tests: `test_completed_outcome_confirms_inline` asserts the persisted `external_ref`, the `ProductStateChangeEvent` id == `inv-1` and the instruction event's `externalRef`; `test_operator_retries_a_failed_update` covers the retry-of-a-never-established leg. | **FIXED** |
+| REV-IS-4 (minor) — timeout budgets left no headroom | d0e81ba | Seam read timeout is now configurable (`GALAXY_HUB_TIMEOUT_S`) with `DEFAULT_HUB_TIMEOUT_S = 10.0`, documented at the constant with the full budget (API 30 s inline; consumer 60 s vs batch 10, redelivery-safe via the UNIQUE guard). Malformed env raises `RuntimeError` at construction. Tests: default-below-30 assertion, env override (7.5), invalid-env raise. No infra change needed — the default applies as-is. | **FIXED** |
+| REV-IS-5 (nit) — stale "alias live" sweeper docstring | 159e65f | Docstring now reads "by its function ARN directly — no alias (design §7; board m-0330)". Docstring-only, as scoped. | **FIXED** |
+| REV-IS-6 (nit) — simulator apply path echoed the raw correlation header | 75d0f8d | `_apply_core` uses `get_correlation()` from the request scope (the id the `tmf_handler` factory resolved and validated — `handler.py:235-239` confirms the factory wraps the handler in `use_correlation`), falling back to `""` only when no context exists. Regression tests: malformed header substituted, valid header passed through (`test_data_endpoints.py:203,221`). | **FIXED** |
+
+### Suites re-run (this re-review, green)
+
+| Suite | Command | Result |
+|---|---|---|
+| inventory-sync unit | `uv run pytest services/inventory-sync/tests -q` | 225 passed |
+| inventory-simulator unit | `uv run pytest simulators/inventory/tests -q` | 86 passed |
+| contract (both) | `uv run --with schemathesis pytest tests/contract/test_inventory_sync_contract.py tests/contract/test_inventory_simulator_contract.py -q` | 90 passed |
+| TMF637/638/639 conformance | `uv run --with jsonschema pytest tests/contract/test_inventory_tmf_conformance.py -q` | 19 passed |
+| security (both files) | `uv run pytest tests/security/test_inventory_sync_security.py tests/security/test_inventory_simulator_security.py -q` | 77 passed |
+| lint + format | `uv run ruff check` / `ruff format --check` (both workspaces) | clean |
+
+The 2 red security tests named in m-0364 were the pre-existing `Fn::Join`
+helper defect (m-0363), fixed by test-engineer in 46e0412 — the suite is now
+fully green here, confirming that.
+
+### Verdict
+
+All six cycle-1 findings are genuinely fixed in the shipped code, each with a
+behavior-asserting regression test; the fix batch introduces no new findings
+(the new SQL literals are fixed statements with bound parameters, the
+in-transaction reloads keep transactions small, and the timeout default is
+below every calling function's budget). No blocker or major remains.
+
+**Verdict: PASS.** All six board threads (m-0349…m-0354) verified and resolved
+in-thread; review-request m-0364 answered.
+
+```handoff
+status: PASS
+change: add-inventory-sync
+stage: review-code
+agent: code-reviewer
+summary: Re-review of the review-cycle-1 fix batch: all six findings (REV-IS-1 major, REV-IS-2/3/4 minor, REV-IS-5/6 nit) are genuinely fixed in the shipped code — the hub seam now wires the M2M bearer with header-assertion tests on both seam routes, sent/retry events are built from the committed row, the inline-completed path persists the SoT external_ref with the event id carrying the SoT item id, the seam read timeout is configurable with a 10 s default below the function budget, the sweeper docstring is corrected, and the simulator apply path uses the validated correlation id. All local suites re-run green (225+86 unit, 90 contract, 19 conformance, 77 security, ruff clean). No new findings in the fix batch.
+artifacts:
+  - openspec/changes/add-inventory-sync/factory/review-code.md
+issues: []
 next: factory
 ```
