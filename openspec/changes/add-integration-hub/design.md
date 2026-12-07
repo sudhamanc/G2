@@ -992,8 +992,9 @@ guards it).
 
 All enums are `text` + `CHECK` (DSQL has no `CREATE TYPE`); every field
 filtered or sorted is a **typed column** (jsonb is never filtered or sorted
-on); indexes are `CREATE INDEX ASYNC`; no `CASCADE` reliance (the registry
-soft-deletes); all SQL parameterized.
+on — one recorded exception, the health-interval filter, see the Notes
+below); indexes are `CREATE INDEX ASYNC`; no `CASCADE` reliance (the
+registry soft-deletes); all SQL parameterized.
 
 ```sql
 -- 0001_hub_system.sql — the current registry entry (the version that
@@ -1098,6 +1099,18 @@ Notes:
   filters + the health sweeper's due-query), mapping `status`/`direction`/
   `system_id`. The jsonb blobs (`auth`, `callback`, `operations`, …) are
   opaque config payloads — never filtered or sorted on.
+- **Recorded exception (CR-05, board m-0369):** the health sweeper's
+  due-query (§6 step 1, `_SELECT_HEALTH_DUE` in `repository.py`) reads
+  `health ->> 'intervalMinutes'` from jsonb, so the "never filtered" rule
+  has one accepted, documented deviation. Rationale: harmless at showcase
+  volumes (≤10 registry entries, 1-minute sweeper, cheap per-row jsonb
+  read; `hub_system_health_due_idx` still serves the `deleted_at IS NULL` +
+  `health_checked_at` leg). Promoting it to a typed
+  `health_interval_minutes` column is the rule-conformant fix but needs a
+  coordinated follow-up — a backend migration plus re-sync of the
+  devops-owned, parity-tested migration bundle copy — offered, not yet
+  scheduled. The deviation is recorded in code at `_SELECT_HEALTH_DUE` /
+  `list_health_due`.
 - **`hub_system_version` has no update path** — the audit trail is a query
   on an append-only table (spec: "prior versions remain readable").
 - **No `TRUNCATE`, no temp tables, no `CREATE TYPE`** anywhere in the
