@@ -20,3 +20,9 @@ STRIDE threat model written (18-threat table, commit 449ca21). m-0308 flags revi
 - Artifacts: openspec/changes/add-party-account/factory/threat-model.md
 - Issues: tm-1 (major, technical-designer), tm-2/tm-3 (minor, technical-designer)
 - Decision: send tm-1..tm-3 to technical-designer, then re-run the threat model (cycle 1 of 2).
+
+## 5. threat-model fix · technical-designer · PASS · 2026-12-07T05:10Z
+All three findings fixed (commit 3c65294): tm-1 resolveReferenceByExternalId per-item readPartyData-gated (unassigned PM → 403 no item data; named-Client permit partyResolveReferenceClient for the product-ordering M2M client — adminFullAccess requires principal is User and does not cover M2M); tm-2 resolvePartyContext row-filtered to assigned customers (out-of-scope → unresolvable/notFound, no leak) + SendMessage-implies-commands documented; tm-3 IDEMPOTENCY_TABLE_NAME + five idempotency verbs restored to the consumer. Board m-0310..m-0312 answered; decision m-0316 supersedes m-0308 item 2. Redocly clean, validate --strict passes.
+- Artifacts: openspec/changes/add-party-account/design.md, contracts/openapi/party-account.yaml
+- Issues: none
+- Decision: re-run the threat model (security-reviewer), cycle 1 of 2.
