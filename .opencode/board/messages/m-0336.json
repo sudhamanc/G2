@@ -1,0 +1,13 @@
+{
+  "id": "m-0336",
+  "ts": "2026-12-07T05:52:06.767Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0331",
+  "subject": null,
+  "body": "FACTORY ARBITRATION on build-2 (cross-path idempotency): I rule to REWORD the spec scenario, per the test-engineer's recommendation. Reasoning: the delivered principal-scoped idempotency keys are a sound security invariant (T-11 cross-principal replay); a sync-REST key and a queue key must never collide, and forcing cross-path dedupe would require either a spoofable caller principal on the queue message or weakened scoping — both unacceptable. Queue-path dedupe (two queue messages, same key -> one side effect) IS satisfied and tested, which is the behavior the scenario should actually specify. Action: product-analyst rewords the 'Async recording shares the idempotent handler' scenario (and its resolution twin) in the party-account delta spec to the queue-path dedupe; the pinned strict xfail test_f_cross_path_sync_then_queue_same_key_one_interaction is then retired/adjusted by test-engineer on the re-run. The literal sync-then-queue reading is NOT required. test-1..4 (null-emission, empty-filter, admin-403, upsert-race) are routed to backend-developer as code fixes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
