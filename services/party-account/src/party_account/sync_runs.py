@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 from galaxy_common import (
@@ -112,18 +111,10 @@ def _sync_run_resource(row: dict[str, Any]) -> dict[str, Any]:
         "reason": row.get("reason"),
         "counts": counts or None,
         "correlationId": row.get("correlation_id"),
-        "startedAt": _iso(row["started_at"]),
-        "finishedAt": _iso(row.get("finished_at")),
+        "startedAt": domain.iso(row["started_at"]),
+        "finishedAt": domain.iso(row.get("finished_at")),
     }
     return domain.without_none(resource)
-
-
-def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
 
 
 def trigger_reference_sync(request: TmfRequest) -> TmfResponse:

@@ -25,7 +25,6 @@ urn:galaxy:party-account``, ``subject`` = the **party role id**,
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Any
 
 from galaxy_common import db
@@ -74,14 +73,6 @@ PARTY_ROLE_ATTRIBUTE_VALUE_CHANGE = "PartyRoleAttributeValueChangeEvent"
 _writer = OutboxWriter(OUTBOX_TABLE)
 
 
-def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
-
-
 # --------------------------------------------------------------------------
 # Resource mapping (shared by the event bodies and the read handlers)
 # --------------------------------------------------------------------------
@@ -120,7 +111,7 @@ def customer_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "name": row["name"],
             "description": row.get("description"),
             "status": row.get("status"),
-            "lastSyncedAt": _iso(row.get("last_synced_at")),
+            "lastSyncedAt": domain.iso(row.get("last_synced_at")),
         }
     )
 
@@ -147,7 +138,7 @@ def party_role_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any
             "customerExternalId": row.get("customer_external_id"),
             "characteristic": domain.characteristic_entries(attributes),
             "status": row.get("status"),
-            "lastSyncedAt": _iso(row.get("last_synced_at")),
+            "lastSyncedAt": domain.iso(row.get("last_synced_at")),
         }
     )
 
@@ -172,7 +163,7 @@ def account_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "accountType": row.get("account_type"),
             "state": row.get("state"),
             "customerExternalId": row.get("customer_external_id"),
-            "lastSyncedAt": _iso(row.get("last_synced_at")),
+            "lastSyncedAt": domain.iso(row.get("last_synced_at")),
         }
     )
 

@@ -97,20 +97,12 @@ def _interaction_resource(row: dict[str, Any]) -> dict[str, Any]:
             "partyExternalId": row["party_external_id"],
             "orderId": row.get("order_id"),
             "type": row["type"],
-            "timestamp": _iso(row["timestamp"]),
+            "timestamp": domain.iso(row["timestamp"]),
             "content": row["content"],
             "recordedBy": row.get("recorded_by"),
-            "createdAt": _iso(row.get("created_at")),
+            "createdAt": domain.iso(row.get("created_at")),
         }
     )
-
-
-def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
 
 
 def _recorded_by() -> str:

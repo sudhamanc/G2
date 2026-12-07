@@ -63,14 +63,6 @@ __all__ = [
 # --------------------------------------------------------------------------
 
 
-def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
-
-
 def _row_to_dict(columns: tuple[str, ...], row: tuple[Any, ...]) -> dict[str, Any]:
     return dict(zip(columns, row, strict=True))
 
@@ -354,9 +346,7 @@ def get_customer_by_id(conn: Executor, customer_id: str) -> dict[str, Any] | Non
     return _row_to_dict(_CUSTOMER_COLUMNS, rows[0]) if rows else None
 
 
-def customers_by_external_id(
-    conn: Executor, external_id: str
-) -> list[dict[str, Any]]:
+def customers_by_external_id(conn: Executor, external_id: str) -> list[dict[str, Any]]:
     """All customers with this external id, ordered by ``system_of_record``.
 
     The design allows the same external id under two systems of record
@@ -397,9 +387,7 @@ def get_account_by_id(conn: Executor, account_id: str) -> dict[str, Any] | None:
     return _row_to_dict(_ACCOUNT_COLUMNS, rows[0]) if rows else None
 
 
-def accounts_by_external_id(
-    conn: Executor, external_id: str
-) -> list[dict[str, Any]]:
+def accounts_by_external_id(conn: Executor, external_id: str) -> list[dict[str, Any]]:
     """All accounts with this external id, ordered by ``system_of_record``
     (ambiguity is the caller's decision — CR-2, see
     :func:`customers_by_external_id`)."""
