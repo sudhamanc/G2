@@ -80,3 +80,7 @@ CR-SO-01 (major) verified genuinely fixed in ddc5fa0: apply_cancellation re-load
 ## 9e. review stage complete · 2026-12-07T08:35Z
 Regression re-run PASS (8b1a3fc): unit 389 (cov 92%), CR-SO-01 race tests 3/3, contract 69, security 57, combined 126, ruff/format/mypy --strict clean, openspec --strict valid. Code re-review PASS (d95f543) + security PASS (b8deab4). Review stage complete.
 - Decision: proceed to docs (tech-writer). Deploy + 22 real-AWS legs blocked on expired aws-toolkit credentials (escalated).
+
+## 10. docs · tech-writer · PASS · 2026-12-07T08:50Z
+Docs complete (4e037cf): 9.1 component README (API surface, events, idempotency model, change-6 seams, T-13/AR-1), 9.2 Act-5 demo script (decomposition, idempotency, failure leg, status report/hold, PONR-aware cancellation; event legs marked blocked-on-redeploy per m-0082), 9.3 runbook §3j deploy + smoke + teardown + change-6 seam. CHANGELOG added, tasks 9.1-9.3 ticked.
+- Decision: docs gate met. service-ordering build/test/review/docs all PASS; deploy + 22 real-AWS legs blocked on expired aws-toolkit credentials (escalated to human).
