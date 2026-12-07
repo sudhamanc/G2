@@ -47,3 +47,9 @@ Tasks 8.1–8.3 done (commits 2c04a2a, f347157): additive platform entries (Comp
 - Artifacts: infra/lib/inventory-sync-stack.ts, infra/lib/inventory-simulator-stack.ts, infra/lambda/inventory-sync-migrations/, infra/bin/galaxy.ts, + platform stack edits and tests
 - Issues: two build resolutions await technical-designer confirmation before deploy: m-0329 (submitter role created by the stack vs design §10 props) and m-0330 (sweeper built alias-free per event-hub precedent). Full npm run infra:check red only in services/inventory-sync (backend in-flight ruff, transient, m-0335).
 - Decision: wait for backend-developer groups 1–7; then route m-0329/m-0330 to technical-designer for confirmation before the plan/test stages.
+
+## 9. build · backend-developer · PASS · 2026-12-07T05:40Z (groups 1–7)
+All 20 tasks done (commits b357745, b3de851, f0d271c, 0369622): services/inventory-sync (13 migrations, repository, domain state machine with §3.5 classification, dispatch TMF637/638/639 bodies, hub seam + test stub, 13 routes, dual-entry accept, updates/cancel/retry, projection/assignment/fallout, HMAC callback receiver with divergence recording, four outbox events, SQS consumer, reconciliation sweeper) + simulators/inventory (TMF target endpoints, idempotent apply, four scenarios, url_guard, admin control API, tm-5 constant-time API-key compare). 303 unit tests pass; ruff + mypy --strict clean. Review-request m-0337; red-flag m-0338 (pre-existing root pytest collection breakage). One recorded deviation: galaxyOrderId characteristic on outbound bodies (flagged for verification).
+- Artifacts: services/inventory-sync/, simulators/inventory/
+- Issues: none blocking; m-0329/m-0330 (devops build resolutions) still await technical-designer confirmation before deploy.
+- Decision: build gate met. Dispatch test stage (test-engineer group 9) + technical-designer confirmation of m-0329/m-0330 in parallel.
