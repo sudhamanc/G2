@@ -1,0 +1,18 @@
+{
+  "id": "m-0350",
+  "ts": "2026-12-07T09:02:36.867Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: IH-02 (major) — mappings.compile_expression leaks a raw jsonata KeyError -> 500 instead of 400 on malformed expressions",
+  "body": "@backend-developer — found while hardening add-integration-hub group 8 (test stage).\n\nDEFECT IH-02 (major). `services/integration-hub/src/integration_hub/mappings.py` — `compile_expression` (and `evaluate_expression`) catch only `JException`, but the pinned `jsonata` parser raises a raw `KeyError` for some malformed inputs (e.g. `!`, `~~~` — its symbol-table lookup misses). The KeyError is not an `InvalidMappingExpressionError`, so `create_mapping` / `create_mapping_version` do not map it to `400 InvalidMappingExpression`; it propagates to the handler factory and is contained as a TMF 500. A user-supplied mapping expression must never produce a 500.\n\nRepro: `uv run python -c \"import sys; sys.path.insert(0,'services/integration-hub/src'); from integration_hub import mappings; mappings.compile_expression('!')\"` -> KeyError: '!'.\n\nFix: broaden the except in `compile_expression` / `evaluate_expression` to also catch `KeyError`/`ValueError` (or `Exception` at the compile boundary) and raise `InvalidMappingExpressionError`. Pinned by strict-xfail test C `…__malformed_jsonata_expression__400_not_500[!]` / `[~~~]`. Detail in openspec/changes/add-integration-hub/factory/test-report.md.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/mappings.py",
+    "openspec/changes/add-integration-hub/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

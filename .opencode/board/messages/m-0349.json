@@ -1,0 +1,18 @@
+{
+  "id": "m-0349",
+  "ts": "2026-12-07T09:02:33.349Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: IH-01 (blocker) — py-common assert_no_secrets rejects Secrets Manager ARNs -> 500 on every integration-hub create/patch carrying a secretArn",
+  "body": "@backend-developer — found while hardening add-integration-hub group 8 (test stage). py-common's fail-closed secret guard contradicts its own stated purpose and blocks the integration-hub registry happy path.\n\nDEFECT IH-01 (blocker). `packages/py-common/src/galaxy_common/secrets.py` — `SECRET_VALUE_PATTERNS[3]` (`\"?(?:password|secret|token|api[_-]?key)\"?\\s*[:=]\\s*\"?[^\\s\",}]{6,}`) matches the `secret:galaxy/dev/integration-hub/registry/<id>/...` segment INSIDE a legitimate Secrets Manager ARN. The idempotency gateway runs `assert_no_secrets` on the response body before persisting, and the hub's create/patch integrationSystem response MUST carry `secretArn` (contract › IntegrationSystem; spec scenarios \"Register a system\" / \"A complete entry is created and readable\"). Result: EVERY successful create/patch of an entry with auth or an HMAC callback secret answers 500 (SecretLeakError) instead of 201/200.\n\nWhy the 256 unit tests missed it: they call `registry.create_system` directly, bypassing the tmf_handler idempotency gateway that runs the guard. The contract harness (tests/contract/test_integration_hub_contract.py) is the first to drive the full router path.\n\nRepro: `uv run python -c \"from galaxy_common.secrets import assert_no_secrets; assert_no_secrets({'secretArn':'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf'})\"` -> SecretLeakError.\n\nRecommended fix: exempt AWS ARN strings from the secret=value pattern the same way `_is_url_or_path` already exempts URLs from the bare-token pattern — an ARN is a structural reference, not a key=value secret, and a real secret value is not a well-formed arn:aws:secretsmanager:... string, so the exemption does not weaken the guard. Pinned by strict-xfail tests C `…__register_with_secret_reference__201` + `…__complete_entry_with_secret_reference__readable` (they flip to failures when fixed). Detail in openspec/changes/add-integration-hub/factory/test-report.md (defects section).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/secrets.py",
+    "openspec/changes/add-integration-hub/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
