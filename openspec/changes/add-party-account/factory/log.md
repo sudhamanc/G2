@@ -71,3 +71,7 @@ All four test-cycle-1 defects fixed (e837e54): test-1 null-emission (domain.with
 - Artifacts: services/party-account/src/party_account/{domain,events,interactions,reads,repository,sync,sync_runs}.py, services/party-account/tests/*
 - Issues: build-5 minor (test-engineer, xfail marker cleanup + re-run)
 - Decision: dispatch test-engineer to clean the xfail markers and re-run contract+security for the updated report.
+
+## 11c. test re-run · test-engineer · PASS · 2026-12-07T08:40Z
+Test-cycle-1 re-run green on backend fixes (e837e54) + spec reword (a850f32): test-3 xfail removed (verified), cross-path xfail retired per m-0336/m-0337 (3 new tests pin queue-path dedupe + principal-scoped isolation), traceability synced (41 scenarios). Contract 59/59, security 24+1 skip (25/25 cedarpy, zero xfail), unit 166+38, coverage 92%/91%, ruff/format/mypy/openspec clean. Commits 2f5c069 + d60a92f.
+- Decision: test gate met. Proceed to review (code-reviewer + security-reviewer in parallel).
