@@ -104,13 +104,20 @@ def set_publisher(publisher: Publisher | None) -> None:
 def get_hub_seam() -> HubSeam:
     """The integration-hub seam (design §4/D5 — the only code path to external
     systems). ``GALAXY_HUB_SEAM=http`` builds the :class:`HttpHubSeam` against
-    the fixed ``GALAXY_HUB_URL``; tests inject a fake (the test-scoped stub
-    lives under ``tests/`` and is never deployed)."""
+    the fixed ``GALAXY_HUB_URL`` **with the dedicated M2M bearer** — the hub's
+    ``/invoke``//poll routes require it (ADR-0011; design §11 trust boundary 4;
+    SEC-IS-01/REV-IS-1); tests inject a fake (the test-scoped stub lives under
+    ``tests/`` and is never deployed)."""
     global _hub_seam
     if _hub_seam is None:
         seam_mode = os.environ.get("GALAXY_HUB_SEAM", "http")
         if seam_mode == "http":
-            _hub_seam = HttpHubSeam(base_url=os.environ.get("GALAXY_HUB_URL", ""))
+            from inventory_sync import m2m
+
+            _hub_seam = HttpHubSeam(
+                base_url=os.environ.get("GALAXY_HUB_URL", ""),
+                token_provider=m2m.m2m_token_provider(),
+            )
         else:
             raise RuntimeError(
                 "GALAXY_HUB_SEAM must be 'http' in production — the test-scoped "

@@ -307,6 +307,71 @@ def test_http_seam_requires_base_url() -> None:
         )
 
 
+# ==========================================================================
+# M2M bearer on the seam routes (SEC-IS-01 / REV-IS-1 — ADR-0011: the hub's
+# /invoke and /poll require the M2M bearer; an unauthenticated call is 401)
+# ==========================================================================
+
+
+def _capture_urlopen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[Any]:
+    """Patch ``urllib.request.urlopen`` to record the outgoing request (and
+    fail the call — the tests assert the request, not the response)."""
+    captured: list[Any] = []
+
+    def fake_urlopen(request: Any, timeout: float) -> Any:
+        captured.append(request)
+        raise urllib.error.URLError("captured")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return captured
+
+
+def test_http_seam_sends_m2m_bearer_on_invoke_and_poll(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The seam carries the M2M bearer on BOTH seam routes (the hub's
+    /invoke//poll gate — SEC-IS-01/REV-IS-1)."""
+    captured = _capture_urlopen(monkeypatch)
+    seam = HttpHubSeam(
+        base_url="https://hub.example.com", token_provider=lambda: "tok-123"
+    )
+    seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    seam.poll_status(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        external_ref="inv-1",
+        correlation_id="corr-1",
+    )
+    assert len(captured) == 2
+    for request in captured:
+        assert request.get_header("Authorization") == "Bearer tok-123"
+
+
+def test_http_seam_without_token_provider_sends_no_bearer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The header is added only when a token provider was wired — the
+    production wiring (deps.get_hub_seam) always provides one."""
+    captured = _capture_urlopen(monkeypatch)
+    seam = HttpHubSeam(base_url="https://hub.example.com")
+    seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert captured[0].get_header("Authorization") is None
+
+
 def test_stub_is_test_scoped() -> None:
     """The stub module lives under tests/ — it is never deployed (the
     production seam is HttpHubSeam, wired via GALAXY_HUB_SEAM=http)."""
@@ -329,6 +394,29 @@ def test_deps_get_hub_seam_http_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GALAXY_HUB_URL", "https://hub.example.com")
     seam = deps.get_hub_seam()
     assert isinstance(seam, HttpHubSeam)
+
+
+def test_deps_get_hub_seam_wires_m2m_token_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production seam is wired WITH the dedicated M2M bearer (ADR-0011;
+    SEC-IS-01/REV-IS-1): the outgoing invoke/poll requests carry
+    ``Authorization: Bearer <token>`` from ``m2m.m2m_token_provider()``."""
+    from inventory_sync import deps, m2m
+
+    monkeypatch.setattr(m2m, "_get_token", lambda: "tok-deps")
+    monkeypatch.setenv("GALAXY_HUB_SEAM", "http")
+    monkeypatch.setenv("GALAXY_HUB_URL", "https://hub.example.com")
+    captured = _capture_urlopen(monkeypatch)
+    seam = deps.get_hub_seam()
+    seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert captured[0].get_header("Authorization") == "Bearer tok-deps"
 
 
 def test_deps_get_hub_seam_stub_mode_is_test_only(
