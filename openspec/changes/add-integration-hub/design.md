@@ -1532,7 +1532,8 @@ and late registrations are all no-ops after the first.
   `confirmationId` is informational for audit correlation.
 - **Delivery sweeper** (Scheduler rule, 1-minute cadence): scan
   `state='completed' AND delivered=false AND nextAttemptAt<=now` (§2.2);
-  retry the delivery (http: signed POST; durable: §4.5). Backoff: initial
+  retry the delivery (http: resolve the caller's `hub_caller` row — a DSQL
+  read, granted in §8.2 — then signed POST; durable: §4.5). Backoff: initial
   **60 s**, coefficient **2**, cap **30 min**, max **10 attempts**
   (`GALAXY_DELIVERY_*` env). After the cap: stop retrying, emit the
   `HubDeliveryExhausted` metric + structured log, leave the row for audit
@@ -1745,7 +1746,7 @@ no VPC anywhere.
 exactly the destinations save-time validation accepts, so the grant is
 bounded to the `galaxy-*` namespace in this account/region; CloudWatch Logs |
 | Health sweeper | DSQL read + single-row update on `hub_system`; `secretsmanager:GetSecretValue` (registry namespace only — health checks use the entry's auth config); Logs |
-| Delivery sweeper | DynamoDB scan/update on `galaxy-hub-callback-correlation`; `secretsmanager:GetSecretValue` (receiver-secret ARNs only); Logs; (change 6 adds `lambda:SendDurableExecutionCallbackSuccess`/`…Failure` scoped to the registered durable function ARNs) |
+| Delivery sweeper | DSQL read (shared cluster endpoint — the delivered IAM-auth pattern; cluster-scoped `dsql:DbConnect` + `dsql:DbConnectAdmin`, the ICA-12 admin-role pattern) to resolve the caller's `hub_caller` row (callback URL + receiver-secret ARN) for each retry (§4.4); DynamoDB scan/update on `galaxy-hub-callback-correlation`; `secretsmanager:GetSecretValue` (receiver-secret ARNs only); Logs; (change 6 adds `lambda:SendDurableExecutionCallbackSuccess`/`…Failure` scoped to the registered durable function ARNs) |
 | Stub target | its own registry callback secret (created by its stack in the hub-managed namespace for the test entry); no cross-component grants |
 
 No IAM users, no roles assigned to team members; `cdk-nag` clean.
@@ -1776,7 +1777,7 @@ Environment variables (router unless noted; the delivered naming pattern):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GALAXY_DSQL_CLUSTER_ENDPOINT` / `GALAXY_DSQL_SECRET_ARN` | stack | DSQL IAM-auth connection (galaxy_common) |
+| `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | stack | DSQL IAM-auth connection (galaxy_common; the delivered pattern — user `admin`, ICA-12) |
 | `GALAXY_HUB_CORRELATION_TABLE` | `galaxy-hub-callback-correlation` | correlation store |
 | `GALAXY_HUB_RATE_LIMIT_TABLE` | `galaxy-hub-rate-limit` | token buckets |
 | `IDEMPOTENCY_TABLE_NAME` | `galaxy-idempotency` | shared idempotency gateway |
@@ -1786,7 +1787,7 @@ Environment variables (router unless noted; the delivered naming pattern):
 | `GALAXY_DELIVERY_BACKOFF_INITIAL_S` / `_MAX_S` / `_MAX_ATTEMPTS` | `60` / `1800` / `10` | delivery sweeper bounds (§4.4) |
 | `GALAXY_HUB_AUDIENCE_CLIENT_IDS` | ComponentIdentities output | M2M audience gate |
 | `COGNITO_USER_POOL_ID` / `COGNITO_API_CLIENT_ID` / `VP_POLICY_STORE_ID` | Identity stack | authN/authZ (delivered pattern) |
-| Sweepers: `GALAXY_HUB_CORRELATION_TABLE`, receiver-secret ARNs, Logs | — | as granted |
+| Sweepers: `GALAXY_HUB_CORRELATION_TABLE`, receiver-secret ARNs, Logs; the delivery sweeper also `GALAXY_DSQL_HOST`/`GALAXY_DSQL_REGION`/`GALAXY_DSQL_USER` (it reads `hub_caller`, §4.4/§8.2) | — | as granted |
 
 No new SSM parameters (configuration is env + registry data; secrets are
 Secrets Manager only). **No feature flags** — the hub has no toggles; the
