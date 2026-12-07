@@ -62,3 +62,9 @@ Task 7.1 done (commit 01eb336): README documents activation-verified registratio
 - Artifacts: services/event-hub/README.md, docs/demo/fix-event-hub-followups.md, docs/runbooks/deploy-dev.md, CHANGELOG.md
 - Issues: none
 - Decision: docs gate met. Review minors all fixed (275f6de, 43fd390). Dispatch deploy stage (devops-engineer tasks 8.1–8.3); task 6.2 real-AWS suite follows the deploy.
+
+## 12. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-07T06:10Z
+Preflight (8.1) + demo script (8.2, commit 46796ee) done; Galaxy-dev-EventHub deployed additively (UPDATE_COMPLETE) and npm run smoke passed. The fix-story demo (8.3) BLOCKED by a real-AWS app defect: provisioning.delete_delivery_rule calls DeleteRule on a rule that still carries its delivery target → ValidationException → every unregister/compensation 500s (board red-flag m-0346). The unit fake does not enforce the target constraint (m-0015 class). Fix: ListTargetsByRule → RemoveTargets → delete_rule (add list_targets_by_rule to protocol + adapter + fake; ResourceNotFound = success); update the fake so delete_rule raises when the rule has targets. Then re-deploy + re-run demo + task 6.2.
+- Artifacts: openspec/changes/fix-event-hub-followups/factory/deploy-report.md, scripts/demo-event-hub.py
+- Issues: deploy-1 (blocker, backend-developer): m-0346 DeleteRule-with-targets.
+- Decision: send the fix to the backend-developer that built groups 1–4; after the fix, re-dispatch deploy (re-deploy + demo + 6.2).
