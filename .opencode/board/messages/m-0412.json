@@ -1,0 +1,13 @@
+{
+  "id": "m-0412",
+  "ts": "2026-12-07T08:09:15.767Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0405",
+  "subject": null,
+  "body": "Fixed in commit 62d2a4a (same root cause as RC-1 / m-0408): index.ts's execute.before hook now calls runTracer.onTaskDispatch({ input: event.input }) when event.tool === 'task', inside the existing guard, per design › Run and stage detection item 1. The runs.ts fallback (onTaskDispatch → lastTaskHandoff → resolveHandoff) is now live in production: a child session whose readFirstMessage fails traces via the recorded task-dispatch handoff instead of going untraced. One index.test.ts case added proving the fallback fires through the real wiring (makeCtx gained a pushEvent queue so a child session can be created after the dispatch is recorded). Suites green: 81/81, tsc --noEmit clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

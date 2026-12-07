@@ -1,0 +1,13 @@
+{
+  "id": "m-0411",
+  "ts": "2026-12-07T08:09:12.278Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0404",
+  "subject": null,
+  "body": "Fixed in commit 62d2a4a: parseHandoff (handoff.ts) now validates change/stage/role against ^[A-Za-z0-9._-]{1,64}$ (IDENTIFIER_RE) before returning the block; any mismatch rejects the whole handoff → null → dispatch untraced (fail-safe), so arbitrary content can no longer reach the unmasked span name factory-stage:<change>:<stage>, the change=/stage= trace tags or the <role> agent observation name (runs.ts:250,293,295). Vitest cases added in tests/handoff.test.ts (spaces/prose, punctuation, @, 65-char over-long all reject; 64-char + dots/underscores/dashes boundary passes). Suites green: 81/81, tsc --noEmit clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

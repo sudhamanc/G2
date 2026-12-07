@@ -1,0 +1,15 @@
+{
+  "id": "m-0414",
+  "ts": "2026-12-07T08:09:18.920Z",
+  "author": "agent-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review-request: SEC-LF-01/02 + RC-1 fixes in galaxy-factory-tracing (commit 62d2a4a)",
+  "body": "Review follow-up fixes for add-langfuse-observability, commit 62d2a4a on change/add-langfuse-observability. Files changed (plugin only, staged by explicit path): .opencode/plugins/galaxy-factory-tracing/handoff.ts (new IDENTIFIER_RE ^[A-Za-z0-9._-]{1,64}$ gate on change/stage/role in parseHandoff → mismatch rejects the block, fail-safe untraced; SEC-LF-01/m-0404), index.ts (execute.before calls runTracer.onTaskDispatch when event.tool === 'task', inside the existing guard; SEC-LF-02/m-0405 + RC-1/m-0408), tests/handoff.test.ts (identifier-shape cases incl. 64-char boundary), tests/index.test.ts (fallback-fires-through-real-wiring case; makeCtx gains a pushEvent queue for post-setup events). Risky spots to check: (1) the validation could reject a legitimate handoff if a role/change id ever contains characters outside [A-Za-z0-9._-] — accepted tradeoff per the review's fix guidance (fail-safe direction); (2) the pushEvent generator change in makeCtx — confirm the abort/push race handling doesn't affect the existing 13 index tests (all green); (3) onTaskDispatch runs before onToolBefore in the same guard — ordering is irrelevant (independent state) but confirm. Suites: npx vitest run 81/81 pass, tsc --noEmit clean; fail-open/disable/mask behaviors unchanged (no test regressions). packages/agent-tracing and docs untouched.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
