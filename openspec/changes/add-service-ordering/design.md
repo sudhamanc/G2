@@ -959,7 +959,7 @@ per AGENTS.md §5 and every existing event contract).)*
 | `reportFulfillmentStatus` | `POST /serviceOrder/{id}/fulfillmentStatusReport` (**Galaxy extension**) | **required** | `manageServiceOrder` |
 | `holdServiceOrder` | `POST /serviceOrder/{id}/hold` (**Galaxy extension**) | optional | `manageServiceOrder` |
 | `unholdServiceOrder` | `POST /serviceOrder/{id}/unhold` (**Galaxy extension**) | optional | `manageServiceOrder` |
-| `runDecomposition` | `POST /decomposition` → `201` + `Location` (create path) or `200` (revision path — updates the existing service order) (**Galaxy extension**; the sync entry — the async entry runs the same module, §6) | **required** | `manageServiceOrder` |
+| `runDecomposition` | `POST /decomposition` → `201` + `Location` (create path) or `200` (revision path — updates the existing service order); `409` when the order is in a cancellation/final state (the state gate, §3.4 step 3) (**Galaxy extension**; the sync entry — the async entry runs the same module, §6) | **required** | `manageServiceOrder` |
 | `getDecomposition` | `GET /decomposition/{productOrderId}` (**Galaxy extension** — the durable run record / failure report) | n/a (read) | auth-only |
 | `createCancelServiceOrder` | `POST /cancelServiceOrder` → `201` + `Location` + `X-ServiceOrderState` | **required** | `manageServiceOrder` |
 | `getCancelServiceOrder` | `GET /cancelServiceOrder/{id}` (includes the `pastPonrReport`) | n/a (read) | auth-only |
@@ -1040,6 +1040,14 @@ published artifact):**
   `additionalProperties: false`; any other key → 400 naming the key. The PATCH
   payload is closed against the patchable allowlist `{description, category,
   priority, requestedStartDate, requestedCompletionDate, relatedParty}`.
+- **`productOrderId` format (TM-SO-02):** every boundary carrying a product
+  order id — the decomposition command body, the
+  `GET /decomposition/{productOrderId}` path parameter, the `productOrderId`
+  collection filter and the async `orderid` extension — declares
+  `format: uuid` (product-ordering ids are server-assigned UUIDs); a
+  non-UUID value is rejected with a TMF 400 naming the field before any
+  outbound call or storage, and the outbound product-order URL segment is
+  percent-encoded (§4).
 - **Header constraints (the m-0139 lesson):** no `maxLength` is declared on
   `X-Correlation-Id` or `Idempotency-Key` — the delivered
   `resolve_correlation_id` **substitutes** (never rejects) a malformed
@@ -1406,17 +1414,44 @@ exactly one).
 
 1. **Boundary validation** (Pydantic v2, closed models): the trigger resolves
    to a product order id (sync: the command body; async: the event's
-   `orderid`/`subject`). An invalid payload is a 400 naming the offending
-   field; nothing stored.
+   `orderid`/`subject`). **The id is validated as a UUID at every boundary**
+   (TM-SO-02): the sync command body, the `GET /decomposition/{productOrderId}`
+   path parameter, the `productOrderId` collection filter and the async
+   `detail.orderid` extension — product-ordering ids are server-assigned
+   UUIDs, so anything outside UUID form (including `/`, `..` or any other
+   path-significant characters) is rejected **before any outbound call or
+   storage** with a TMF 400 naming the field (async: permanent — log + ack,
+   no redelivery; §3.6). Any other invalid payload is likewise a 400 naming
+   the offending field; nothing stored.
 2. **Read the current order** (D3/ADR-0010): `GET
    {GALAXY_PRODUCT_ORDERING_API_URL}/productOrder/{id}` with the component's
-   own M2M token. Unreachable/5xx → 503 `DependencyUnavailable`, **nothing
-   stored** (retryable). 404 → 404 (the referenced product order does not
-   exist).
-3. **Branch:** the order carries an `orderRelationship` entry with
-   `relationshipType: "supplements"` → **revision path** (step 7); else
-   **create path** (step 4).
-4. **Evaluate every item** (D4, no writes): for each product order item,
+   own M2M token; the id segment is **percent-encoded** when the URL is built
+   (§4 — defense in depth on top of the UUID validation). Unreachable/5xx →
+   503 `DependencyUnavailable`, **nothing stored** (retryable). 404 → 404
+   (the referenced product order does not exist).
+3. **State gate** (TM-SO-01 — the stale-event guarantee, D3): inspect the
+   read order's `state`. If it is a **cancellation state**
+   (`assessingCancellation`, `pendingCancellation`) or a **final state**
+   (`completed`, `failed`, `partial`, `rejected`, `cancelled`), decomposition
+   is a **permanent no-op**: no run row, no service orders, no events. Async
+   entry → log + ack (a redelivery re-reads and no-ops; classified
+   permanent, §3.6). Sync entry → 409 `StateConflict` naming the order state.
+   The gate sits **before** the create/revision branch, so it covers both
+   paths (a revision of a cancelled order is likewise a no-op). This closes
+   the two races the HLD's stale-event risk describes: (a) a delayed or
+   redelivered `ProductOrderCreateEvent` arriving after cancellation finds
+   the order in a cancellation/final state and creates nothing; (b) a
+   cancellation committed before this read is seen by the read itself.
+   *Residual (accepted, bounded):* a cancellation committed **after** this
+   read but before the success transaction still creates a service order for
+   an already-cancelled order — closing that window would require
+   cross-service atomicity that D3 deliberately avoids; the service order is
+   visible and cancellable via the cancel command (whose propagation
+   re-reads current state), and the spec does not cover the case.
+4. **Branch:** the order carries an `orderRelationship` entry with
+   `relationshipType: "supplements"` → **revision path** (step 8); else
+   **create path** (step 5).
+5. **Evaluate every item** (D4, no writes): for each product order item,
    `POST {GALAXY_SERVICE_CATALOG_API_URL}/decompositionEvaluation` with the
    item's cited product specification version id, characteristics and ordered
    sites. Outcomes: `MATCHED` → collect the ordered results; `NO_ACTIVE_RULE`
@@ -1425,12 +1460,12 @@ exactly one).
    /serviceSpecification/{id}` per distinct target (cached, §4) and check
    `fulfillable` — `false` → business failure naming the spec. Any
    dependency 5xx/timeout → 503, nothing stored.
-5. **Business failure** (any item): **failure transaction** — INSERT
+6. **Business failure** (any item): **failure transaction** — INSERT
    `decomposition_run(status='failed', failure_report=…)` +
    `OutboxWriter(DecompositionFailedEvent)` in **one** transaction; respond
    400 naming the item + reason. No service orders. Exactly one
    `DecompositionFailedEvent`.
-6. **Success (create path):** **success transaction** — INSERT
+7. **Success (create path):** **success transaction** — INSERT
    `service_order` (state `acknowledged`, `order_payload` = the order-level
    TMF fields) + one `service_order_item` per result (typed columns + mapped
    characteristics) + `decomposition_run(status='succeeded',
@@ -1438,8 +1473,8 @@ exactly one).
    transaction. `UniqueViolation` on `decomposition_run.product_order_id` →
    **rollback, load the original run, return the original result (201-shaped)**
    — no second set, no second event.
-7. **Revision path:** evaluate the revision's items (step 4 — a revision whose
-   decomposition fails is reported like any decomposition failure, step 5);
+8. **Revision path:** evaluate the revision's items (step 5 — a revision whose
+   decomposition fails is reported like any decomposition failure, step 6);
    then **diff** the desired results against the current service order items
    (matched by `product_order_item_id` + `service_specification_id` +
    `site_id`): unchanged items untouched; new items added; changed/removed
@@ -1450,14 +1485,14 @@ exactly one).
    'revision', status='succeeded')` + outbox rows for any state change, in one
    transaction. An order whose items are all reported past PONR is reported as
    **not amendable in place** (outcome `reported`), nothing modified.
-8. **After commit:** `HubPublisher.publish` (failure absorbed — log +
+9. **After commit:** `HubPublisher.publish` (failure absorbed — log +
    `PublishFailures` metric; the sweeper recovers).
-9. **Response:** create path → `201` + `Location` + the service order
+10. **Response:** create path → `201` + `Location` + the service order
    resource; revision path → `200` + the **updated** service order (no
    `Location` — the resource already exists). A duplicate trigger returns the
    original result (same status and body as the original run).
 
-The sync entry wraps steps 1–9 in the delivered `IdempotencyGateway`
+The sync entry wraps steps 1–10 in the delivered `IdempotencyGateway`
 (principal-scoped key; hit → replay the original result; failed command does
 not consume the key). The async entry skips the gateway (no caller principal
 on the channel — the queue is the authorization boundary) and relies on the
@@ -1496,7 +1531,12 @@ A **business decomposition failure** (400-class) is a **committed result** (the
 **acks** it — redelivery cannot help and would re-publish nothing (the run row
 already exists). A **transient** failure (503 product-order/catalog/OCC,
 unexpected 500) **raises** → SQS redelivery → DLQ after 5 attempts, where the
-change-9 Studio redrive picks them up. The classification lives on the domain
+change-9 Studio redrive picks them up. Two further **permanent** (ack) cases,
+covered by the same classification unit tests: the **state-gate no-op**
+(§3.4 step 3 — the order is in a cancellation/final state; no run row exists,
+so a redelivery re-reads and no-ops) and a **non-UUID `orderid` extension**
+(§3.4 step 1 / §6 — the message can never become valid by redelivery). The
+classification lives on the domain
 error (the TMF error carries its status), is covered by unit tests, and the DLQ
 + change-9 redrive is the safety net either way (HLD Risks).
 
@@ -1508,7 +1548,12 @@ client, three audiences: the hub's, ProductOrdering's and ServiceCatalog's
 `GALAXY_AUTH_AUDIENCE` each include it):
 
 - **`product_order_client.py`** — `GET
-  {GALAXY_PRODUCT_ORDERING_API_URL}/productOrder/{id}` (auth-only read).
+  {GALAXY_PRODUCT_ORDERING_API_URL}/productOrder/{id}` (auth-only read). The
+  id segment is **percent-encoded** when the URL is built
+  (`urllib.parse.quote(product_order_id, safe='')`, TM-SO-02) — defense in
+  depth on top of the boundary UUID validation (§3.4 step 1), so the outbound
+  URL can only ever address the `/productOrder/{uuid}` route even if a
+  malformed value ever reached the client.
 - **`service_catalog_client.py`** — `POST
   {GALAXY_SERVICE_CATALOG_API_URL}/decompositionEvaluation` and `GET
   /serviceSpecification/{id}` (auth-only reads/evaluation).
@@ -1529,7 +1574,7 @@ Shared policy (both clients):
 - **503 mapping:** connection error, timeout, 5xx, or an unexpected status
   (including 401/403 — our own token misconfiguration, treated as unavailable)
   → `TmfApiError(503, reason="DependencyUnavailable")`; **nothing is stored**
-  (evaluation runs before the transaction, §3.4 step 4). A dependency **404**
+  (evaluation runs before the transaction, §3.4 step 5). A dependency **404**
   is *not* an outage: it means the referenced product order / service
   specification does not exist → 404/400 as appropriate.
 - **Evaluation-outcome → failure-reason mapping** (D4, the spec's failure
@@ -1648,8 +1693,14 @@ at the hub boundary.
 **Request-boundary validation:** `X-Correlation-Id` uses the delivered
 `resolve_correlation_id` (substitution, never rejection — no contract
 `maxLength`, §1); every payload is validated at the Pydantic boundary (closed
-models, `extra="forbid"`); SQL is parameterized only; no caller-supplied URL is
-ever fetched (the only outbound calls are the fixed product-ordering,
+models, `extra="forbid"`); **every `productOrderId` boundary** (sync command
+body, `GET /decomposition/{productOrderId}` path, `productOrderId` collection
+filter, async `orderid` extension) is validated as a **UUID** — product-ordering
+ids are server-assigned UUIDs, so a non-UUID value (including `/`, `..` or any
+other path-significant characters) is a TMF 400 naming the field, before any
+outbound call or storage (TM-SO-02; the outbound order-read URL segment is
+percent-encoded regardless, §4); SQL is parameterized only; no caller-supplied
+URL is ever fetched (the only outbound calls are the fixed product-ordering,
 service-catalog and hub URLs from stack config — no SSRF surface).
 
 ### 6. Async consumer
@@ -1673,7 +1724,9 @@ service-catalog and hub URLs from stack config — no SSRF surface).
   (the demo-consumer pattern).
 - **Branch on `detail.type`:**
   - `galaxy.product-ordering.ProductOrderCreateEvent` → resolve the product
-    order id (`detail.orderid`), run the **same** `decomposition.py` module as
+    order id (`detail.orderid`), **validated as a UUID at this boundary**
+    (TM-SO-02 — a non-UUID value is permanent: log + ack, no redelivery),
+    run the **same** `decomposition.py` module as
     the sync entry (§3.4) — the event is a trigger, not a data source (D3);
   - `galaxy.product-ordering.CancelProductOrderCreateEvent` → cancellation
     propagation (§3.5);
@@ -1712,11 +1765,11 @@ service-catalog and hub URLs from stack config — no SSRF surface).
 
 | Event | `subject` / `orderid` | `data.event` body | Written when |
 |---|---|---|---|
-| `ServiceOrderCreateEvent` | service order id / product order id | `{"serviceOrder": <full created resource>}` | decomposition success transaction (§3.4 step 6) |
+| `ServiceOrderCreateEvent` | service order id / product order id | `{"serviceOrder": <full created resource>}` | decomposition success transaction (§3.4 step 7) |
 | `ServiceOrderStateChangeEvent` | service order id / product order id | `{"serviceOrder": {"id", "state"}}` | every successful state change (progression, hold/unhold, cancellation states, terminal states) |
 | `CancelServiceOrderCreateEvent` | service order id / product order id | `{"cancelServiceOrder": {"id", "state": "accepted", "serviceOrder": {"id"}, "creationDate"}}` | cancellation acceptance transaction |
 | `CancelServiceOrderStateChangeEvent` | service order id / product order id | `{"cancelServiceOrder": {"id", "state", "serviceOrder": {"id"}}}` | every cancellation state change (incl. `done`) |
-| `DecompositionFailedEvent` | **product order id** / product order id | `{"decompositionFailed": {"productOrderId", "productOrderItemId", "reasonCode", "reason", "productSpecificationVersionId", "failedAt"}}` | decomposition failure transaction (§3.4 step 5) |
+| `DecompositionFailedEvent` | **product order id** / product order id | `{"decompositionFailed": {"productOrderId", "productOrderItemId", "reasonCode", "reason", "productSpecificationVersionId", "failedAt"}}` | decomposition failure transaction (§3.4 step 6) |
 
 All five: `component="service-ordering"`, `order_id=<product order id>` (the
 `orderid` extension — the root order), `correlation_id` = the acting request's
@@ -1850,6 +1903,14 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
   assignment closed by the explicit allowlists — the contract's
   `additionalProperties: false` makes Schemathesis exercise it);
   `X-Correlation-Id` substitution (never echoed, never logged raw);
+  **`productOrderId` is UUID-validated at every boundary** (sync body, path
+  parameter, collection filter, async `orderid`) with a TMF 400 naming the
+  field, and the outbound order-read URL segment is percent-encoded
+  (TM-SO-02 — no path-significant character can reach the product-ordering
+  route); **the decomposition state gate** (§3.4 step 3) makes a
+  cancellation/final-state order a permanent no-op on both entries
+  (TM-SO-01 — a delayed or redelivered create event cannot decompose a
+  cancelled order);
 - no caller-supplied URL is ever fetched (the only outbound calls are the
   fixed product-ordering, service-catalog and hub URLs from stack config — no
   SSRF surface);
@@ -1888,9 +1949,11 @@ Feature flags: none.
 | VP unavailable / timeout on a command | 503 | `503` / `PolicyServiceUnavailable` + `failed` audit entry (fail closed) |
 | Unknown service order / cancellation / decomposition-run id | 404 | `404` / `NotFound` |
 | Invalid payload: missing required field, unknown `signal`, a status-report `items[].itemId` that is not an item of the service order, any key outside a closed payload's allowlist (incl. `state` on a create — the message names the offending key), `null` in a merge-patch, unknown `fields=` attribute | 400 | `400` / `InvalidInput` — `message` names the offending field/item/characteristic |
+| `productOrderId` that is not a UUID at any boundary — sync command body, `GET /decomposition/{productOrderId}` path, `productOrderId` collection filter, async `orderid` extension (TM-SO-02) | 400 | `400` / `InvalidInput` — names the field; **no outbound call, nothing stored** (async: permanent — log + ack, §3.6) |
 | Command without `Idempotency-Key` (decomposition, report, cancel) | 400 | `400` / `MissingIdempotencyKey` |
 | Decomposition business failure: `NO_ACTIVE_RULE`, `NO_APPLICABLE_RULE`, `NOT_FULFILLABLE` | 400 | `400` / `InvalidInput` — names the item and reason; **no service orders stored**, a durable failure report is recorded, one `DecompositionFailedEvent` published; on the async entry this is **permanent** (logged + acked, §3.6) |
 | Invalid state transition (incl. from a final state, a report whose mapped transition is not allowed, any state-changing report while `held`, hold from a non-`inProgress` state, patch outside `acknowledged`/`inProgress`) | 409 | `409` / `StateConflict` — state unchanged, no event |
+| Decomposition trigger for a product order in a cancellation or final state — the §3.4 step 3 state gate (TM-SO-01) | 409 (sync) | `409` / `StateConflict` — names the order state; **nothing stored, no event**. Async entry: permanent no-op — log + ack, no run row (a redelivery re-reads and no-ops) |
 | Cancellation on a final-state service order, or with an active cancellation | 409 | `409` / `StateConflict` |
 | Product order or service catalog unreachable / 5xx / timeout / own-token error at decomposition | 503 | `503` / `DependencyUnavailable` — **nothing stored**, sender retries with the same key |
 | OCC retries exhausted | 503 | `503` / `ServiceUnavailable` |
@@ -1915,7 +1978,14 @@ does not exist), everything else unreachable maps to 503
   write; unique-violation → original result), the revision-diff matching rule
   (source item + spec + site; pre/post PONR), the error-classification
   predicate (§3.6 — a committed business failure is permanent/ack, a 503 is
-  transient/raise), the evaluation-outcome → failure-reason mapping, the patch
+  transient/raise, the state-gate no-op is permanent/ack), the state gate
+  (§3.4 step 3 — for **each** cancellation/final product-order state: no run
+  row, no service orders, no events; sync → 409 naming the state; async →
+  ack), `productOrderId` UUID validation at every boundary incl.
+  traversal-shaped values (`../../admin`, `a/b`, `..%2F`, empty) → 400 naming
+  the field with **no outbound call and nothing stored**, and the outbound
+  URL builder percent-encoding the segment (TM-SO-01/TM-SO-02), the
+  evaluation-outcome → failure-reason mapping, the patch
   allowlist (unknown-key 400 in every state); `repository.py` SQL against the
   in-memory fake executor; router dispatch; the event-spec construction
   (subject/orderid/extensions per event type); the outbox DDL parity test.
@@ -1989,6 +2059,13 @@ does not exist), everything else unreachable maps to 503
 | Caller without service-ordering authorization is forbidden | integration (non-authorized caller → 403) |
 | Authorized machine caller is accepted | integration (M2M client → 201) |
 | Any authenticated caller can read | integration (CPM-role caller → 200) |
+
+**Hardening tests (threat model — beyond the spec scenarios):**
+
+| Finding | Test |
+|---|---|
+| TM-SO-01 (stale-event decomposition of a cancelled/terminal order) | unit: the §3.4 step 3 state gate — for each cancellation/final product-order state (`assessingCancellation`, `pendingCancellation`, `completed`, `failed`, `partial`, `rejected`, `cancelled`) the handler is a permanent no-op (no run row, no service orders, no events); sync → 409 `StateConflict` naming the order state; async → ack; the §3.6 classification unit test covers the ack (no redelivery) |
+| TM-SO-02 (`productOrderId` format) | unit: traversal-shaped and non-UUID `productOrderId` values (`../../admin`, `a/b`, `..%2F`, empty, over-length) at every boundary — sync command body, `GET /decomposition/{productOrderId}` path, `productOrderId` collection filter, async `orderid` extension — each → TMF 400 naming the field, **no outbound call, nothing stored** (async: permanent ack); the outbound order-read URL builder percent-encodes the segment (`quote(id, safe='')`) |
 
 ### Workflows, MCP/agents, UI — none in this change (seams noted)
 

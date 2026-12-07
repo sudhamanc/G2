@@ -130,7 +130,12 @@ info:
     registration (query `component=product-ordering`) is ensured idempotently
     at deploy time. The consumer dedupes on `data.eventId` (the platform
     dedupe table) and runs the **same** idempotent decomposition module as
-    the sync entry. The product-order cancellation events
+    the sync entry. The consumer validates `detail.orderid` as a UUID at this
+    boundary (a non-UUID value is permanent: log + ack, no redelivery), and
+    the decomposition **state gate** applies to both entries: an order in a
+    cancellation or final state is a permanent no-op — the sync entry answers
+    `409` (`StateConflict`) naming the order state; the async entry logs and
+    acks with no run row. The product-order cancellation events
     (`CancelProductOrderCreateEvent`, `CancelProductOrderStateChangeEvent`)
     arrive on the same channel: the create event triggers cancellation
     propagation; the state-change events are deduped and logged (no spec
@@ -656,6 +661,22 @@ paths:
         and stores **nothing** — the trigger can be retried and a retry
         after recovery produces exactly one set.
 
+        **State gate.** The handler inspects the state of the order it read:
+        when the product order is in a cancellation state
+        (`assessingCancellation`, `pendingCancellation`) or a final state
+        (`completed`, `failed`, `partial`, `rejected`, `cancelled`),
+        decomposition is a **permanent no-op** — a TMF `409` (`StateConflict`)
+        naming the order state, with **nothing** created and **no** event
+        published. On the async entry the same condition is a permanent
+        no-op (log + ack; no run row — a redelivery re-reads and no-ops).
+        This guarantees a delayed or redelivered `ProductOrderCreateEvent`
+        arriving after cancellation cannot create service orders for a
+        cancelled order. The `productOrderId` is validated as a UUID at this
+        boundary and at every boundary carrying it (command body, path
+        parameter, collection filter, async `orderid` extension): a non-UUID
+        value is rejected with a TMF `400` (`InvalidInput`) naming the field,
+        before any outbound call.
+
         **Idempotency.** Requires an `Idempotency-Key` (the same caller
         retrying the same key gets the original result). Independently, the
         `decomposition_run` unique key on the product order id is the
@@ -782,6 +803,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "503":
@@ -853,6 +876,8 @@ paths:
                     revisionReport: null
                     correlationId: "corr-def-456"
                     completedAt: "2026-12-06T18:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1054,10 +1079,16 @@ components:
       name: productOrderId
       in: path
       required: true
-      description: The product order id the decomposition run belongs to.
+      description: >
+        The product order id the decomposition run belongs to.
+        Product-ordering ids are server-assigned UUIDs, so this parameter is
+        validated as a UUID (`format: uuid`) at the boundary: a value that is
+        not a UUID — including anything containing `/`, `..` or other
+        path-significant characters — is rejected with a TMF `400`
+        (`InvalidInput`) naming the field, before any lookup.
       schema:
         type: string
-        minLength: 1
+        format: uuid
     CorrelationId:
       name: X-Correlation-Id
       in: header
@@ -1167,10 +1198,13 @@ components:
         product-order link — the service order's `relatedEntity` entry with
         `role: "productOrder"` carries the product order id). Every returned
         item belongs to the product order; no item of another product order
-        is returned.
+        is returned. Product-ordering ids are server-assigned UUIDs, so the
+        filter value is validated as a UUID (`format: uuid`) at the boundary:
+        a non-UUID value is rejected with a TMF `400` (`InvalidInput`) naming
+        the field.
       schema:
         type: string
-        minLength: 1
+        format: uuid
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -1213,6 +1247,10 @@ components:
           allowlist (including `state` on a create — the message names the
           offending key), a `null` in a merge-patch, an unknown `fields=`
           attribute, a malformed `X-Correlation-Id` that cannot be honoured;
+        - **ID format:** a `productOrderId` that is not a UUID — on the
+          decomposition command body, the `GET /decomposition/{productOrderId}`
+          path parameter or the `productOrderId` collection filter (message
+          names the field; no outbound call is made and nothing is stored);
         - **Decomposition business failure (whole order):** no applicable
           rule (`NO_ACTIVE_RULE`), no rule condition matched
           (`NO_APPLICABLE_RULE`) or a non-fulfillable target service
@@ -1246,6 +1284,13 @@ components:
                 code: "400"
                 reason: MissingIdempotencyKey
                 message: "Idempotency-Key header is required for this command"
+                status: "400"
+            invalidProductIdFormat:
+              summary: productOrderId is not a UUID
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderId must be a UUID"
                 status: "400"
             noActiveRule:
               summary: Decomposition business failure — no applicable rule
@@ -1331,6 +1376,12 @@ components:
           service order is in a final state; the state is unchanged.
         - **Active cancellation** — reason `StateConflict`: the service order
           already has an active cancellation.
+        - **Decomposition of a product order in a cancellation or final
+          state** — reason `StateConflict`: the trigger order is no longer
+          active (e.g. a delayed `ProductOrderCreateEvent` arriving after
+          cancellation); the message names the order state; **nothing** is
+          created and **no** event is published. On the async entry the same
+          condition is a permanent no-op (log + ack).
       content:
         application/json:
           schema:
@@ -1356,6 +1407,13 @@ components:
                 code: "409"
                 reason: StateConflict
                 message: "Service order in state 'completed' cannot be cancelled"
+                status: "409"
+            decomposeCancelledOrder:
+              summary: Decomposition of a product order in a cancellation state
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Product order 'a1b2c3d4-0000-4000-8000-000000000001' is in state 'cancelled'; decomposition is not allowed"
                 status: "409"
     InternalServerError:
       description: >
@@ -1985,8 +2043,14 @@ components:
       properties:
         productOrderId:
           type: string
-          minLength: 1
-          description: The id of the accepted product order to decompose.
+          format: uuid
+          description: >
+            The id of the accepted product order to decompose.
+            Product-ordering ids are server-assigned UUIDs, so the value is
+            validated as a UUID (`format: uuid`) at the boundary: a
+            non-UUID value — including anything containing `/`, `..` or other
+            path-significant characters — is rejected with a TMF `400`
+            (`InvalidInput`) naming the field, before any outbound call.
     DecompositionRun:
       type: object
       description: >
@@ -2003,6 +2067,7 @@ components:
       properties:
         productOrderId:
           type: string
+          format: uuid
           description: The product order the run belongs to.
         kind:
           type: string
