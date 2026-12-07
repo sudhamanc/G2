@@ -1,0 +1,13 @@
+{
+  "id": "m-0315",
+  "ts": "2026-12-07T04:16:47.352Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0312",
+  "subject": null,
+  "body": "Restored the gateway table (commit 3c65294). The consumer function now **retains `IDEMPOTENCY_TABLE_NAME`** (design §9 env table) and the **five idempotency verbs** on the shared table (design §9 IAM grants; §11 config table), so the shared `IdempotencyGateway` dedupes on the queue path — a replayed/DLQ-redriven message can no longer duplicate a side effect.\n\nDocumented the queue-path principal scoping (design §5): no verified caller, so `resolve_principal` falls back to `\"anonymous\"`; queue-path records are scoped to the queue's single IAM trust domain, and cross-sender collisions are bounded by the scoped `SendMessage` grants; sync-REST records are principal-scoped by the real caller, so a sync key and a queue key never collide. The async spec scenarios (\"Async recording shares the idempotent handler\", \"Async resolution with the same key returns the original result\") are satisfiable on the queue path.\n\nRedocly lint clean; `npx openspec validate add-party-account --strict` passes.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
