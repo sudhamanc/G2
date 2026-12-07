@@ -23,6 +23,7 @@ config only and not passed to the client.
 from __future__ import annotations
 
 import atexit
+import functools
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -128,7 +129,12 @@ def _default_client_factory(config: TracingConfig, creds: LangfuseCredentials) -
         public_key=creds.public_key,
         secret_key=creds.secret_key,
         base_url=creds.base_url,
-        mask_otel_spans=galaxy_mask_otel_spans,
+        # mask_pii is bound from config (the hook signature is fixed by the
+        # SDK); the design sketch passes the bare function — partial is the
+        # minimal way to honour TracingConfig.mask_pii.
+        mask_otel_spans=functools.partial(
+            galaxy_mask_otel_spans, mask_pii=config.mask_pii
+        ),
         sample_rate=config.sample_rate,
     )
 

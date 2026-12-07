@@ -5,6 +5,7 @@ instrumentor), credential-failure path, instrumentor-failure path, client-
 failure path, the once-flag, and idempotent catch-everything flush/shutdown.
 """
 
+import functools
 import logging
 from collections.abc import Iterator
 from typing import Any
@@ -259,7 +260,10 @@ def test_default_client_factory_passes_credentials_explicitly(
     assert captured["secret_key"] == CREDS.secret_key
     assert captured["base_url"] == CREDS.base_url
     assert captured["sample_rate"] == 0.5
-    assert captured["mask_otel_spans"] is galaxy_mask_otel_spans
+    mask_hook = captured["mask_otel_spans"]
+    assert isinstance(mask_hook, functools.partial)
+    assert mask_hook.func is galaxy_mask_otel_spans
+    assert mask_hook.keywords == {"mask_pii": config.mask_pii}
 
 
 def test_flush_and_shutdown_idempotent_and_catch_everything() -> None:
