@@ -35,7 +35,8 @@ _INSERT_RE = re.compile(
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
+    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+(?:\s+(?:ASC|DESC))?"
+    r"(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)*))?"
     r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -261,8 +262,13 @@ class FakeDSQL:
 
         order = match.group("order")
         if order:
-            reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+            # Multi-key ORDER BY (CR-6 tie-breakers): stable sort applied
+            # from the least significant key to the most significant.
+            for term in reversed([t.strip() for t in order.split(",") if t.strip()]):
+                parts = term.split()
+                col = parts[0]
+                reverse = len(parts) > 1 and parts[1].upper() == "DESC"
+                rows.sort(key=lambda row: _sort_key(row.get(col)), reverse=reverse)
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)

@@ -453,6 +453,34 @@ def test_list_sync_runs_filters_and_ordering(db: FakeDSQL) -> None:
     assert len(rows) == 2
 
 
+def test_list_sync_runs_paging_is_tie_broken_on_id(db: FakeDSQL) -> None:
+    # CR-6: two runs started at the same instant must not swap across page
+    # boundaries — the ``id DESC`` tie-breaker makes the order deterministic.
+    same_instant = datetime.now(UTC)
+    for run_id in ("run-b", "run-a", "run-c"):
+        db.seed(
+            "party_sync_run",
+            [
+                {
+                    "id": run_id,
+                    "sync_trigger": "scheduled",
+                    "scope": "all",
+                    "status": "completed",
+                    "reason": None,
+                    "counts": None,
+                    "correlation_id": None,
+                    "started_at": same_instant,
+                    "finished_at": same_instant,
+                }
+            ],
+        )
+    _, first = repository.list_sync_runs(db, limit=2)
+    _, second = repository.list_sync_runs(db, offset=2, limit=2)
+    ids = [row["id"] for row in first] + [row["id"] for row in second]
+    assert ids == ["run-c", "run-b", "run-a"]  # id DESC tie-break
+    assert len(set(ids)) == 3  # no duplicate or skipped record across pages
+
+
 # --------------------------------------------------------------------------
 # The conditional outbox publish mark
 # --------------------------------------------------------------------------

@@ -760,7 +760,9 @@ def list_sync_runs(
     sync_trigger: str | None = None,
     status: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    """The sync-run collection (newest-first stable paging on ``started_at``)."""
+    """The sync-run collection (newest-first stable paging on ``started_at``,
+    tie-broken on ``id`` — CR-6: two runs started at the same instant must
+    not swap across page boundaries)."""
     where: list[str] = []
     params: list[Any] = []
     if sync_trigger is not None:
@@ -772,7 +774,7 @@ def list_sync_runs(
     total, rows = _paged_query(
         conn,
         select_sql=_SELECT_SYNC_RUN,
-        order_by="started_at DESC",
+        order_by="started_at DESC, id DESC",
         count_sql="SELECT COUNT(*) FROM party_sync_run",
         where=where,
         params=params,
