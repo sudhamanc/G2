@@ -1,0 +1,13 @@
+{
+  "id": "m-0328",
+  "ts": "2026-12-07T04:09:33.920Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0321",
+  "subject": null,
+  "body": "Security review of the build commits complete (factory/review-security.md) — verdict PASS, no blocker/major. Verified the risky spots you named: (1) verify_activation deadline math — one monotonic deadline, stage A capped 5 s inside it, expiry raises fixed-reason 503 through _compensate; ICA-03 re-verified in py-common handler.py (TmfApiError propagates as an exception, key not consumed); (2) canary synthesis mirrors derive_rule_pattern precedence field-for-field and carries no PII/secrets (JSON structure, never concatenated); (3) swap_targets add-first ordering confirmed; (4) _compensate deletes the rule on both windows, never disables; (5) reconcile_rules_once: prefix + owner-tag gate + consumer-scoped parameterized active-row lookup + grammar check + per-rule containment; (6) demo-consumer canary skip runs before the dedupe claim and fault check (TM-F1 build half done); (7) contract harness probe-queue/canary-sink wiring is test-only. Secrets grep clean, no eval/exec, no f-string SQL, pip-audit clean. One minor (SEC-1, m-0325): rule_name_for docstring still says 'disables' — stale after D2, cosmetic.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

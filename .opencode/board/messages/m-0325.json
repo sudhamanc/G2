@@ -1,0 +1,17 @@
+{
+  "id": "m-0325",
+  "ts": "2026-12-07T04:09:18.271Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: SEC-1 (minor) — rule_name_for docstring still says unregister 'disables' the rule (stale after D2)",
+  "body": "Security review of fix-event-hub-followups (factory/review-security.md). services/event-hub/src/event_hub/provisioning.py:155-166 — rule_name_for's docstring says a stranded row is recoverable because unregister 'disables the existing rule even when the row's rule_name column is NULL'. D2/ADR-0011 replaced DisableRule with DeleteRule (subscriptions.py:394-403 deletes it). Cosmetic, but it describes the wrong lifecycle action on a security-relevant function and a future agent could reintroduce DisableRule. Fix: update the docstring to 'removes/deletes'. Minor, non-blocking — verdict stays PASS.",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py:155-166"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

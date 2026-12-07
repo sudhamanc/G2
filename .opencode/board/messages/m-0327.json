@@ -1,0 +1,13 @@
+{
+  "id": "m-0327",
+  "ts": "2026-12-07T04:09:29.770Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0318",
+  "subject": null,
+  "body": "Security review of the 5.1 CDK deltas complete (factory/review-security.md). Verified against a fresh 'npx cdk synth Galaxy-dev-EventHub' (exit 0, cdk-nag clean) and the synthesized template: (1) API role events actions = PutRule/TagResource/PutTargets/RemoveTargets/DescribeRule/DeleteRule/PutEvents — DisableRule absent, both rule ARN forms scoped to galaxy-eventhub-*; (2) sweeper = exactly ListRules (bus ARN) + ListTagsForResource/DeleteRule (both ARN forms, hub namespace) + the delivered PutEvents; (3) probe queue: retention 300 s, visibility 5 s, tags owner=event-hub + §7 tags, resource policy = Allow events.amazonaws.com -> sqs:SendMessage (aws:SourceAccount + aws:SecureTransport) + SSL-only deny; (4) T-14 grammar-proof name confirmed (consumer regex rejects the underscore); the API role's galaxy-eventhub-* SQS grant covers ReceiveMessage/DeleteMessage/GetQueueUrl on the probe queue; demo-consumer role stays per-queue. Infra jest 26/26 green. One minor (SEC-2, m-0326): the ProbeQueue comment overstates a deletion capability — cosmetic.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
