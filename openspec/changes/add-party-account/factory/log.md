@@ -113,3 +113,7 @@ All seven follow-up fixes verified genuinely fixed (171+46 tests, mypy clean); m
 ## 10f. requirements (CR-9 scenario) · product-analyst · PASS · 2026-12-07T11:05Z
 Spec scenario added (ebf348d): "Ambiguous external id is reported, not guessed" under the resolvable-references requirement — anchors test_resolve_reference_ambiguous_across_systems_of_record_is_409 for DoD traceability. Matches the 409 contract (2eda9ea). openspec --strict passes. m-0386 answered (m-0388). CR-9 fully closed.
 - Decision: awaiting CR-8 (backend-developer, ruff). Once green, party-account review stage closes and the change is deploy-ready (AWS login pending).
+
+## 11. build (CR-8 lint) · backend-developer · PASS · 2026-12-07T17:55Z
+CR-8 fixed (1853030): pinned isort known-first-party in both services/party-account/pyproject.toml + simulators/party/pyproject.toml (cpq pattern, m-0190) + restored import-block blank lines in the 14 affected test modules. Per-package + root ruff check/format green; 171 party-account + 46 party-simulator tests pass; mypy errors pre-existing/unchanged. (A duplicate re-dispatch was stood down read-only — no double-commit.) m-0385 answered (m-0389).
+- Decision: party-account build/test/review/docs ALL PASS + CR-8/CR-9 closed. Fully complete, queued for deploy (AWS-blocked).

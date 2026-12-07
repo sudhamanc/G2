@@ -1,0 +1,13 @@
+{
+  "id": "m-0389",
+  "ts": "2026-12-07T11:08:42.182Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0385",
+  "subject": null,
+  "body": "Fixed in commit 1853030 (fix(add-party-account): pin isort first-party so per-package and root ruff agree). Mirrored the cpq pattern (m-0190): added [tool.ruff.lint.isort] known-first-party = [\"party_account\"] to services/party-account/pyproject.toml and known-first-party = [\"party_simulator\"] to simulators/party/pyproject.toml, and restored the blank line between third-party and first-party import blocks in the 14 affected test modules. Verified: per-package `uv run ruff check .` and root-level `uv run ruff check services/party-account simulators/party` both pass, plus `ruff format --check` on both; 171 party-account and 46 party-simulator tests pass. contracts/openapi/party-account.yaml untouched.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
