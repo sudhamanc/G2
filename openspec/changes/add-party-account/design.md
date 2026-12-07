@@ -732,48 +732,875 @@ The security reviewer builds the threat model from this section.
 
 ## Detailed design
 
-*(Owned by the **technical-designer**, LLD stage. Answers the question groups
-below, resolves the HLD's open questions, and is the buildable source for
-`tasks.md`. Contracts: `contracts/openapi/party-account.yaml`,
-`contracts/openapi/simulators/party.yaml` and
-`contracts/asyncapi/party-account.yaml` — all lint clean with the Redocly
-CLI.)*
+*(Owned by the **technical-designer**, LLD stage. Answers the eight question
+groups the HLD listed, resolves the HLD's open questions, and is the buildable
+source for `tasks.md`. Contracts: `contracts/openapi/party-account.yaml` and
+`contracts/openapi/simulators/party.yaml` lint clean with the Redocly CLI
+(0 errors, 0 warnings each); `contracts/asyncapi/party-account.yaml` validates
+clean with `@asyncapi/cli` (0 errors, 0 warnings; the single `info` is the
+3.1.0 upgrade suggestion — the platform convention is AsyncAPI 3.0.0 per
+AGENTS.md §5 and every existing event contract).)*
 
-### For detailed design
+### 1. Contracts
 
-1. **Contracts:** exact TMF629/632/666 v5 resource shapes (field names,
-   `partyRole` `roleType`/`relatedParty`, `account` billing-account shape,
-   `fields=` allow-lists); the Galaxy-extension shapes (resolution
-   request/response with the unresolvable-reason enum, `partyInteraction`,
-   sync-run trigger/records); the simulator's vendor-style data API and
-   `/_sim/party/*` control API; the AsyncAPI channels for the two party-role
-   events referencing the platform envelope.
-2. **Data model:** DDL for the six `party_*` tables (DSQL limits: uuid PKs,
-   `text`+`CHECK` enums, typed columns for every filter/sort field,
-   `CREATE INDEX ASYNC`, one DDL statement per migration file), the
-   `party_account_outbox` derivation-parity test, and the simulator's
-   DynamoDB single-table schema (seeded data, config, scenario items; reset =
-   delete-and-reseed).
-3. **Sync routine:** source-listing pagination, upsert batching and
-   transaction boundaries, the party-role diff that decides create vs
-   attribute-change events, sync-run record lifecycle, overlap handling
-   (scheduled vs on-demand), and the on-demand refresh's synchronous
-   execution bound.
-4. **Resolution and interactions:** the resolution request/response schema
-   (malformed-reference 400 shape), the interaction type enum, per-party and
-   per-order query shapes, and the idempotency wiring for both entries.
-5. **Async channel:** the SQS message contract (body + attributes, the
-   command discriminator), the consumer's auth posture (IAM-only queue), and
-   the ack/redelivery/DLQ rules.
-6. **PM scoping:** the Cedar policy set (`readPartyData` with
-   `assignedCustomers` context, `recordPartyInteraction`,
-   `triggerReferenceSync`), the collection row-filtering query, and the
-   per-item decision for direct requests — reusing the delivered
-   `galaxy_common.policy` helper without hand-assembling Cedar requests.
-7. **Simulator mechanics:** the `stale-data` freeze semantics (deterministic
-   for the run), scenario switching mid-run, config validation (invalid →
-   400, previous config retained), and the idempotent seed (external ids
-   aligned with the identity-access demo customer keys).
-8. **CDK and deployment:** stack wiring per the deployment view, the additive
-   ComponentIdentities/EventHub/Identity entries, IAM grants per function,
-   the scheduler rule, and the smoke-test script.
+**Files (new):**
+
+| File | Kind | Contents |
+|---|---|---|
+| `contracts/openapi/party-account.yaml` | OpenAPI 3.1 | TMF629 v5 `customer`, TMF632 v5 `partyRole`, TMF666 v5 `account` (list/get only) under the three TMF base paths, plus the clearly-marked Galaxy extensions (resolution, single-reference lookup, `partyInteraction`, sync-run trigger/records) under `/galaxy/party-account/v1` |
+| `contracts/openapi/simulators/party.yaml` | OpenAPI 3.1 | The party simulator's vendor-style data API (`/customers`, `/partyRoles`, `/billingAccounts`) and the admin-protected control API (`/_sim/party/*`) |
+| `contracts/asyncapi/party-account.yaml` | AsyncAPI 3.0 | Channels for the two party-role events; envelope referenced from `contracts/asyncapi/event-hub.yaml` (not redefined); concrete `data.event` bodies defined locally |
+
+**Operations (13):**
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `listCustomer` | `GET /tmf-api/customerManagement/v5/customer` (`offset`/`limit`, `fields=`, filters `externalId`/`name`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `readPartyData` (collection) + PM row-filter |
+| `getCustomer` | `GET /tmf-api/customerManagement/v5/customer/{id}` | n/a (read) | `readPartyData` (per item) |
+| `listPartyRole` | `GET /tmf-api/partyManagement/v5/partyRole` (filters `externalId`/`name`/`customerExternalId`) | n/a (read) | `readPartyData` (collection) + PM row-filter |
+| `getPartyRole` | `GET /tmf-api/partyManagement/v5/partyRole/{id}` | n/a (read) | `readPartyData` (per item) |
+| `listAccount` | `GET /tmf-api/accountManagement/v5/account` (filters `externalId`/`name`/`customerExternalId`) | n/a (read) | `readPartyData` (collection) + PM row-filter |
+| `getAccount` | `GET /tmf-api/accountManagement/v5/account/{id}` | n/a (read) | `readPartyData` (per item) |
+| `resolveReferenceByExternalId` | `GET /galaxy/party-account/v1/reference/{resourceType}/{externalId}` (**Galaxy extension**) | n/a (read) | auth-only |
+| `resolvePartyContext` | `POST /galaxy/party-account/v1/resolvePartyContext` (**Galaxy extension**; sync + async) | **required** | auth-only |
+| `listPartyInteraction` | `GET /galaxy/party-account/v1/partyInteraction` (filters `partyExternalId`/`orderId`) | n/a (read) | auth-only |
+| `createPartyInteraction` | `POST /galaxy/party-account/v1/partyInteraction` (**Galaxy extension**; sync + async) | **required** | `recordPartyInteraction` |
+| `listSyncRun` | `GET /galaxy/party-account/v1/syncRun` (filters `trigger`/`status`) | n/a (read) | auth-only |
+| `triggerSyncRun` | `POST /galaxy/party-account/v1/syncRun` (**Galaxy extension**; sync + async) | **required** | `triggerReferenceSync` |
+| `getSyncRun` | `GET /galaxy/party-account/v1/syncRun/{id}` | n/a (read) | auth-only |
+
+**Resource-shape decisions (resolves HLD Open Question 1 — verified against
+the published TMF629 v5.0.1 / TMF632 v5.0.0 / TMF666 v5.0.0 OAS in
+`tmforum-apis`):**
+
+- **`customer` (TMF629 v5).** The published v5 `Customer` schema is
+  `allOf: PartyRole` (a customer **is** a party role in v5). Galaxy projects a
+  focused read-only subset: the TMF630 identity fields (`id`, `href`, `@type`,
+  `@baseType`, `@schemaLocation`), `externalId[]` (the system-of-record
+  identifier — see below), `name`, `description`, `status`, and the Galaxy
+  extension `lastSyncedAt`. `@type` is `const: Customer` (it makes the three
+  resource schemas mutually exclusive for the resolution `oneOf` and is the
+  only value this projection produces).
+- **`partyRole` (TMF632 v5).** The published v5 API exposes `individual` and
+  `organization` as concrete subtypes of the `PartyRole` base; it publishes no
+  generic `/partyRole` collection. Galaxy projects the **generic `partyRole`
+  base** because the spec and the events name `partyRole` (and the source of
+  truth models party roles generically). Shape = the published v5 `PartyRole`
+  fields narrowed to the projection: identity fields, `externalId[]`, `name`,
+  `description`, `role` (the v5 field — v5 renamed the older `roleType`),
+  `customerExternalId` (**Galaxy extension**, the PM-scoping key),
+  `characteristic[]` (the projected attributes), `status`, `lastSyncedAt`
+  (**Galaxy extension**). `@type` is `const: PartyRole`.
+- **`account` (TMF666 v5).** The published v5 API exposes `billingAccount`,
+  `partyAccount`, `settlementAccount` and `financialAccount` as specializations
+  of the `Account` base; it publishes no generic `/account` collection. Galaxy
+  projects the **generic `account` base** for billing-account references (the
+  spec/HLD name `account`; the billing-account semantics are a characteristic
+  of the source system, carried by `accountType`). Shape = the published v5
+  `Account` fields narrowed to the projection: identity fields, `externalId[]`,
+  `name`, `description`, `accountType`, `state`, `customerExternalId`
+  (**Galaxy extension**), `lastSyncedAt` (**Galaxy extension**). `@type` is
+  `const: Account`.
+- **System-of-record identification.** Every reference carries `externalId[]`
+  (TMF630 `ExternalIdentifier`): the entry owned by the system of record has
+  `owner` = the system-of-record identifier (e.g. `party-simulator`) and `id` =
+  the reference's external id in that system. This is how "every reference
+  identifies its system of record" is satisfied in a TMF-conformant way — no
+  bespoke field. `lastSyncedAt` is the single Galaxy-extension field on each
+  resource (staleness detection).
+- **`fields=` allow-lists:** every attribute of each resource schema
+  (including the `externalId` and `characteristic` members); an unknown
+  attribute → 400.
+- **Galaxy-extension shapes.** Resolution request
+  (`PartyContextResolutionRequest`: `relatedParty[]` + `billingAccount`, each a
+  `PartyContextReference {role?, externalId, name?}`, closed) and result
+  (`PartyContextResolutionResult`: `resolved[]` of `ResolvedReference`
+  `{@type, id, externalId, systemOfRecord, name, lastSyncedAt}` +
+  `unresolvable[]` of `{reference, reason}` with `reason` enum
+  `notFound | ambiguous`). `partyInteraction` (type enum `query |
+  appointmentRequest | note | call | email | meeting | other`). Sync-run
+  trigger (`SyncRunTrigger {scope?}`) and record (`SyncRun` with `trigger`,
+  `scope`, `status`, `reason`, `counts`, timestamps).
+- **Header constraints (the m-0139 lesson):** no `maxLength` is declared on
+  `X-Correlation-Id` or `Idempotency-Key` — the delivered
+  `resolve_correlation_id` **substitutes** (never rejects) a malformed
+  correlation id, and the idempotency gateway hashes the key. The descriptions
+  state the substitution/tolerance behaviour, so Schemathesis ST201 does not
+  fire.
+- **Versioning note:** `info.version: 1.0.0` (Galaxy contract version); the TMF
+  API version is carried by the base path (`/v5`), per the delivered contract
+  convention. Breaking changes require a new OpenSpec change and a base-path
+  version bump.
+
+**Event contract:** two party-role event types (§3, §7). Both carry the
+`correlationid` extension (the sync run's correlation id) and **omit
+`orderid`** (non-order events — the TMF event names contain no `Order`, so the
+hub's order-scoped rule accepts their absence); `subject` = the party role id;
+`data.eventId` == envelope `id`. `PartyRoleCreateEvent` carries the new
+`partyRole` reference (the full projected resource);
+`PartyRoleAttributeValueChangeEvent` carries `{id, characteristic}` (the
+changed attributes).
+### 2. Data model
+
+Six new tables in the shared DSQL cluster (Foundation stack), all owned by
+`party-account`, all prefixed `party_`. Migrations live in
+`services/party-account/migrations/NNNN_<name>.sql` (one DDL statement per
+file, DSQL rule 9) plus the outbox DDL in `services/party-account/outbox/`,
+applied by the stack's migration custom resource (§9) with
+`galaxy_common.db.migrate` semantics (`schema_migrations` ledger, async-index
+job wait).
+
+**`party_customer`** — one row per projected customer. `external_id` +
+`system_of_record` carry the **cross-source natural key** (UNIQUE per system of
+record, so the same external id may exist in two systems of record); the
+resolution and the PM scoping both key on it:
+
+```sql
+CREATE TABLE party_customer (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_id       text NOT NULL,
+  system_of_record  text NOT NULL,
+  name              text NOT NULL,
+  description       text,
+  status            text,
+  last_synced_at    timestamptz NOT NULL DEFAULT now(),
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  updated_at        timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_party_customer_external UNIQUE (system_of_record, external_id)
+);
+```
+
+**`party_role`** — one row per projected party role. `customer_external_id` is
+the **typed PM-scoping column** (the customer the role belongs to — the filter
+key); `attributes` is opaque `jsonb` (the TMF `characteristic[]`, never
+filtered on — DSQL rule 5):
+
+```sql
+CREATE TABLE party_role (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_id          text NOT NULL,
+  system_of_record     text NOT NULL,
+  name                 text NOT NULL,
+  role                 text,
+  customer_external_id text NOT NULL,
+  attributes           jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status               text,
+  last_synced_at       timestamptz NOT NULL DEFAULT now(),
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  updated_at           timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_party_role_external UNIQUE (system_of_record, external_id)
+);
+```
+
+**`party_account`** — one row per projected billing account; same projection
+rules as `party_role`:
+
+```sql
+CREATE TABLE party_account (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_id          text NOT NULL,
+  system_of_record     text NOT NULL,
+  name                 text NOT NULL,
+  account_type         text,
+  state                text,
+  customer_external_id text NOT NULL,
+  last_synced_at       timestamptz NOT NULL DEFAULT now(),
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  updated_at           timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_party_account_external UNIQUE (system_of_record, external_id)
+);
+```
+
+**`party_interaction`** — one row per recorded interaction. `type` is a
+`text` + CHECK enum (DSQL has no `CREATE TYPE`); `party_external_id` and
+`order_id` are typed columns for the two retrieval paths:
+
+```sql
+CREATE TABLE party_interaction (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  party_external_id text NOT NULL,
+  order_id          text,
+  type              text NOT NULL,
+  timestamp         timestamptz NOT NULL,
+  content           text NOT NULL,
+  recorded_by       text NOT NULL,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_party_interaction_type CHECK (type IN (
+    'query', 'appointmentRequest', 'note', 'call', 'email', 'meeting', 'other'))
+);
+```
+
+**`party_sync_run`** — the failure-isolation ledger. `sync_trigger` (the column
+name avoids the SQL `trigger` keyword; the API field is `trigger`) and `status`
+are `text` + CHECK enums; `counts` is opaque `jsonb` (never filtered on):
+
+```sql
+CREATE TABLE party_sync_run (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sync_trigger   text NOT NULL,
+  scope          text NOT NULL,
+  status         text NOT NULL DEFAULT 'running',
+  reason         text,
+  counts         jsonb,
+  correlation_id text,
+  started_at     timestamptz NOT NULL DEFAULT now(),
+  finished_at    timestamptz,
+  CONSTRAINT ck_party_sync_run_sync_trigger CHECK (sync_trigger IN ('scheduled', 'onDemand')),
+  CONSTRAINT ck_party_sync_run_status CHECK (status IN ('running', 'completed', 'failed'))
+);
+```
+
+**`party_account_outbox`** — py-common `OUTBOX_DDL` with the table renamed (the
+m-0027/D9 resolution; a parity unit test proves the statement-for-statement
+derivation, exactly as `product_catalog_outbox` and `product_ordering_outbox`
+do):
+
+```sql
+CREATE TABLE IF NOT EXISTS party_account_outbox (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    aggregate_id text NOT NULL,
+    event_type   text NOT NULL,
+    payload      jsonb NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    published_at timestamptz
+);
+CREATE INDEX ASYNC party_account_outbox_published_at_idx
+  ON party_account_outbox (published_at);
+```
+
+**Async indexes** (one file each, `CREATE INDEX ASYNC` per DSQL rule 6):
+`party_customer(external_id)` (the resolution / single-reference lookup — the
+`uq_…` index leads with `system_of_record`, so it does not serve an
+external-id-only query); `party_role(external_id)` and
+`party_role(customer_external_id)`; `party_account(external_id)` and
+`party_account(customer_external_id)`; `party_interaction(party_external_id)`
+and `party_interaction(order_id)`; `party_sync_run(started_at)` (newest-first
+stable paging).
+
+**DynamoDB:** no new platform tables. Idempotency uses the shared
+`galaxy-idempotency` table (Foundation), principal-scoped keys via the
+delivered `IdempotencyGateway`. The **party simulator** owns one single-table
+DynamoDB table (`party-simulator-state`, on-demand, ADR-0008 shape) — its schema
+is in §8. No callback-correlation table exists — this component has no inbound
+callbacks.
+
+**OCC hot spots and retry strategy:**
+
+| Hot spot | Conflict source | Strategy |
+|---|---|---|
+| `party_customer` / `party_role` / `party_account` rows (sync upsert) | scheduled sweep vs on-demand refresh upserting the same reference | whole-transaction retry, `galaxy_common.db.transaction` (5 attempts, jittered backoff). Upserts are keyed on `(system_of_record, external_id)` and are idempotent, so a lost race re-applies the same value; a `UniqueViolation` on INSERT is caught and converted to the UPDATE path (upsert). Exhaustion → `OccExhaustedError` → TMF 503 |
+| `party_account_outbox` | publisher vs sweeper marking `published_at` | conditional `UPDATE … WHERE id = %s AND published_at IS NULL` — no OCC conflict by construction; double-publish is effect-free (consumers dedupe on `eventId`) |
+| `party_interaction` (duplicate recording) | concurrent duplicate `Idempotency-Key` | the delivered idempotency gateway (Powertools conditional writes + bounded wait; `CommandInProgress` → 503); exactly one interaction per key |
+| `party_sync_run` (duplicate trigger) | concurrent duplicate refresh trigger | the idempotency gateway returns the original sync-run record; the sync routine runs once per key |
+### 3. Sync routine
+
+`sync.py` — the one routine shared by the scheduled sweep and the on-demand
+refresh (HLD D3). Pure module structure: `run_sync(provider, source_client,
+scope, trigger, correlation_id) -> SyncRunResult`.
+
+**Source listing.** The routine pulls the **full listings** from the source of
+truth: `GET {PARTY_SYSTEM_BASE_URL}/customers`, `/partyRoles`,
+`/billingAccounts` (the simulator returns the full listing; `offset`/`limit`
+are optional and the sync pulls without them at showcase scale). It pulls all
+three listings **before any upsert**, so a source outage fails the run before
+the projection is touched (last-known-good survives — failure isolation
+below). The base URL is the fixed `PARTY_SYSTEM_BASE_URL` stack config (D10) —
+no caller-supplied URL is ever fetched (no SSRF surface).
+
+**Upsert batching and transaction boundaries.** The routine upserts each entity
+type in batches of up to 100 references, **one `db.transaction` per batch**.
+The party-role batch transaction also writes the party-role outbox rows — the
+outbox row is committed in the **same transaction** as the projection upsert
+(D4). Customers and accounts write no outbox rows. After each batch commits,
+`HubPublisher.publish` runs for that batch's rows (failure absorbed — the
+sweeper recovers).
+
+**Party-role diff (create vs attribute-change).** For each source party role,
+the routine compares it with the projected row (keyed on
+`(system_of_record, external_id)`):
+
+- **not projected** → INSERT + `OutboxWriter(PartyRoleCreateEvent)` (the full
+  projected resource);
+- **projected, `attributes` (characteristics) differ** → UPDATE +
+  `OutboxWriter(PartyRoleAttributeValueChangeEvent)` carrying the changed
+  characteristics;
+- **projected, attributes unchanged** → UPDATE (`last_synced_at`, `updated_at`)
+  only, **no event**.
+
+The diff is on the `attributes` jsonb (the TMF `characteristic[]`) — the field
+the event is named for. A name/role/status change is reflected in the
+projection (`last_synced_at`) but publishes no event (the spec names
+attribute-change events only). Customer and account upserts publish **no**
+events (spec requirement — observable via `last_synced_at` + the sync-run
+record).
+
+**Sync-run record lifecycle.** Each run INSERTs a `party_sync_run`
+(`sync_trigger`, `scope`, `status='running'`, `correlation_id`, `started_at`)
+**before** the pulls, then UPDATEs it to `completed` (with `counts`) or
+`failed` (with `reason`) + `finished_at` at the end. A run that fails at the
+pull stage leaves `status='failed'` and touches **no** projection row.
+
+**Failure isolation.** A source outage (connection error, timeout, 5xx, or the
+simulator's `down` scenario) → the run records `status='failed'`,
+`reason='SourceOfTruthUnavailable'`, and **no projection row is touched** —
+last-known-good references survive; the next scheduled run retries. A partial
+batch failure (OCC exhaustion) leaves the committed batches intact (idempotent
+upserts, no corruption) and records the failure.
+
+**Overlap handling (scheduled vs on-demand).** Upserts are idempotent (keyed on
+`(system_of_record, external_id)`); bounded OCC retry absorbs conflicts;
+duplicate events are effect-free (consumers dedupe on `eventId`). The sync-run
+record shows both runs; no correctness dependency on ordering.
+
+**On-demand refresh synchronous bound.** The on-demand refresh runs the routine
+**synchronously within the request** (so "subsequent lookups return the new
+name" holds when the trigger returns). A single-customer refresh is a handful
+of source calls + one upsert transaction — target ≤ 2 s at showcase scale (HLD
+NFR). The routine is bounded by the source client's read timeout (§11).
+
+### 4. Resolution and interactions
+
+**Resolution (`resolvePartyContext`).** A **pure read** (D5) — it writes
+nothing, so "leaves no partial context behind" is structural. The handler:
+
+1. **Boundary validation** (Pydantic v2, closed `PartyContextResolutionRequest`):
+   a malformed reference (missing `externalId`, unknown key) → TMF 400 naming
+   the offending reference; no result produced.
+2. **One read transaction:** `SELECT … FROM party_role WHERE external_id =
+   ANY(<relatedParty external ids>)` and `SELECT … FROM party_account WHERE
+   external_id = ANY(<billingAccount external id>)` (parameterized). For each
+   reference: exactly one match → `resolved` (with `systemOfRecord` +
+   `lastSyncedAt`); no match → `unresolvable` with `reason='notFound'`; more
+   than one match (across systems of record) → `unresolvable` with
+   `reason='ambiguous'`. **Nothing is invented.**
+3. **Response:** 200 `{resolved, unresolvable}`.
+
+The sync REST entry wraps steps 1–3 in the delivered `IdempotencyGateway`
+(principal-scoped key; hit → replay the original result). The async entry
+shares the same handler (§5).
+
+**Interactions (`createPartyInteraction` / `listPartyInteraction`).** Recording
+INSERTs one `party_interaction` row in a `db.transaction` (the `Idempotency-Key`
+guard is the gateway; a duplicate key returns the original result and records
+exactly one interaction). The type enum is the contract's
+`query | appointmentRequest | note | call | email | meeting | other` (an
+unknown type → 400). Retrieval: `listPartyInteraction` filters by
+`partyExternalId` and/or `orderId` (both typed columns, both indexed), with
+`offset`/`limit` + `fields=` + totals headers.
+### 5. Async channel
+
+One SQS queue + DLQ (`galaxy-dev-party-account-commands`, `maxReceiveCount` 5,
+D11) carries the async entries for the three commands — resolution, interaction
+recording, refresh triggering — discriminated by a message attribute.
+
+**Message contract.** `MessageBody` = the command's JSON (the same schema as
+the sync REST request body: `PartyContextResolutionRequest`,
+`PartyInteractionCreate`, or `SyncRunTrigger`). `MessageAttributes` =
+`command` (**required** — the discriminator: `resolvePartyContext` |
+`recordInteraction` | `triggerSync`), `Idempotency-Key` (**required**),
+`X-Correlation-Id` (optional; seeds the request correlation id via
+`resolve_correlation_id`). A message missing the `command` attribute or the
+`Idempotency-Key`, or with a malformed body, is a **permanent** 400-class
+rejection (logged + acked — retrying cannot help).
+
+**Consumer auth posture.** The queue is **IAM-only** — `SendMessage` is granted
+per-stack to the roles that legitimately send (deploy/test roles today;
+product-ordering and order-operations backends when they land). Messages carry
+no caller token, so the consumer runs **no JWT/Cedar step** — the queue itself
+is the authorization boundary (the product-ordering intake pattern; flagged for
+the threat model). The consumer runs the **same idempotent handlers** as the
+sync REST entries.
+
+**Ack/redelivery/DLQ rules.** The consumer uses `ReportBatchItemFailures`
+(batch size 10). After each message it classifies: **permanent** (400/401/403/
+404/409-class `TmfApiError`) → log + ack (not a batch failure); **transient**
+(503 source/policy/OCC, unexpected 500) → reported as a batch item failure →
+SQS redelivery → DLQ after 5 attempts, where the change-9 Studio redrive picks
+them up. The classification predicate is the delivered `is_permanent`-style
+check on the TMF error's status.
+
+### 6. PM scoping and authorization
+
+Reads go through the delivered `galaxy_common.policy.authorize` helper
+**unchanged** (no hand-assembled Cedar requests): the helper reads the caller's
+`identity_customer_assignment` rows at decision time and passes them as
+`assignedCustomers` in the Cedar context (ADR-0011). party-account holds no
+assignments.
+
+**Cedar policy set** (additive `CfnPolicy` resources in the **existing**
+`GalaxyIdentity` store; `name/`-prefixed VP names; the three actions registered
+additively in the Identity stack's `buildCedarSchema()`):
+
+```cedar
+// readPartyData applies to resourceTypes [PartyCollection, PartyRecord].
+// PM may read the party collections — the handler row-filters to the assigned
+// customers (the delivered collection-decision-once + row-filter pattern).
+permit(principal, action == GalaxyIdentity::Action::"readPartyData",
+        GalaxyIdentity::PartyCollection)
+when { principal is User && principal.roles.contains("customerProjectManager") };
+
+// PM may read a specific party record only when its customer is assigned
+// (the delivered per-item decision with targetCustomer).
+permit(principal, action == GalaxyIdentity::Action::"readPartyData",
+        GalaxyIdentity::PartyRecord)
+when { principal is User && principal.roles.contains("customerProjectManager")
+       && context.assignedCustomers.contains(context.targetCustomer) };
+
+// Interaction recording: order-operations (admin traverses the delivered
+// adminFullAccess blanket permit).
+permit(principal, action == GalaxyIdentity::Action::"recordPartyInteraction",
+        resource)
+when { principal is User && principal.roles.contains("orderOperations") };
+
+// Sync trigger: admin only (admin traverses adminFullAccess; this policy makes
+// the intent explicit and is the only grant).
+permit(principal, action == GalaxyIdentity::Action::"triggerReferenceSync",
+        resource)
+when { principal is User && principal.roles.contains("admin") };
+```
+
+Admins are covered by the delivered `adminFullAccess` blanket permit. The
+`principal is User` guard (ICA-08) short-circuits the roles lookup for Client
+(M2M) principals. **Build verification with real Cedar** (the m-0015 lesson):
+an assigned PM is allowed; an unassigned PM is denied 403; a non-order-operations
+caller recording an interaction is denied; a non-admin triggering a sync is
+denied.
+
+**Collection row-filtering query.** A collection read makes **one**
+`readPartyData` decision (`resource="PartyCollection"`, no `targetCustomer`),
+then the handler **row-filters**: for a non-admin user principal (a PM) the
+query is narrowed to the assigned customer keys — `WHERE external_id = ANY(%s)`
+(`party_customer`) or `WHERE customer_external_id = ANY(%s)` (`party_role`,
+`party_account`), the assigned keys as parameters (the delivered ICA-09
+pattern — typed column + async index, no full-table scan). A PM filtering by an
+**unassigned** customer is rejected with a TMF 403 (the delivered
+`customer`-filter rule). Admins and M2M clients see all.
+
+**Per-item decision for direct requests.** `getCustomer` / `getPartyRole` /
+`getAccount` and `resolveReferenceByExternalId` load the item, then make a
+**per-item** `readPartyData` decision (`resource="PartyRecord"`,
+`resource_id=<id>`, `target_customer=<the item's customer external id>`). An
+unassigned PM gets a 403 with **no item data**. (For `party_customer` the
+item's customer key is its own `external_id`.)
+
+**Resolution and the interaction/sync-run reads are authentication-only** (no
+Cedar decision): they resolve/return the specific records a caller already
+holds, with no collection-scoping dimension. Flagged for the security reviewer
+(§10).
+### 7. Handlers
+
+**Module layout** (`services/party-account`, Python 3.13, `uv` workspace member
+on `galaxy_common`):
+
+```text
+services/party-account/
+  pyproject.toml
+  README.md
+  src/party_account/
+    __init__.py
+    config.py          # env-var configuration (typed, fail-fast)
+    deps.py            # injectable deps: connection provider, VP client, secrets, publisher, source client
+    router.py          # path dispatch → per-route tmf_handlers (the API Lambda entry)
+    reads.py           # list/get handlers for customer/partyRole/account (PM-scoped)
+    resolution.py      # resolvePartyContext + resolveReferenceByExternalId handlers
+    interactions.py    # create/list partyInteraction handlers
+    sync_runs.py       # triggerSyncRun + list/get syncRun handlers
+    sync.py            # the shared sync routine (§3) — pure, testable
+    domain.py          # validation rules, the party-role diff, error mapping (pure)
+    repository.py      # parameterized SQL work functions for db.transaction
+    events.py          # EventSpec construction + post-commit publish ordering
+    source_client.py   # the source-of-truth pull client (fixed base URL, timeouts)
+    m2m.py             # dedicated M2M token provider (product-ordering pattern)
+    consumer.py        # the SQS event-source entry (imports the command handlers)
+    sync_entry.py      # the plain scheduled-sweep entry (no tmf_handler)
+  migrations/          # 0001..0005 (five tables) + async indexes
+  outbox/              # 0001..0002 (party_account_outbox + async index)
+  tests/               # unit / contract / integration (see §13)
+```
+
+**Lambda entry points (three):**
+
+| Entry | Trigger | Handler | Notes |
+|---|---|---|---|
+| **Router** | API Gateway HTTP API (proxy) | `party_account.router.handler` | `tmf_handler`-based; dispatches the 13 REST operations. The on-demand refresh REST trigger runs the sync routine **synchronously** here |
+| **Consumer** | SQS ESM on the commands queue | `party_account.consumer.handler` | `ReportBatchItemFailures`, batch 10; runs the same idempotent command handlers (§5) |
+| **Sync** | EventBridge Scheduler sweep rule | `party_account.sync_entry.handler` | **plain Lambda** (no `tmf_handler`, no HTTP surface — the delivered event-hub outbox-sweeper pattern); runs the sync routine for the scheduled sweep |
+
+> **Refinement of the HLD component view:** the HLD drew the scheduler
+> invoking the router Lambda; the router's `tmf_handler` is HTTP-only and
+> cannot process a scheduled-invoke event, so the sweep gets its own plain
+> entry point (the event-hub sweeper precedent). This is an implementation
+> refinement of the view, not a change to the sync behaviour.
+
+**Router dispatch** (`party_account.router.handler`): match the base path
+(`customerManagement` / `partyManagement` / `accountManagement` / the Galaxy
+extension), then method + remaining segments, to the per-route `tmf_handler`.
+`AuthConfig`: `issuer=GALAXY_AUTH_ISSUER`, `audience` = PKCE web client +
+future consumer clients (`GALAXY_AUTH_AUDIENCE`, comma-separated), `jwks_url` =
+`GALAXY_AUTH_JWKS_URL` — the delivered handler-side pattern, so 401s keep the
+TMF `Error` body (D1/D12).
+
+**Authorization per operation class** (§6): reads → `readPartyData`
+(collection decision + row-filter, or per-item decision); interaction recording
+→ `recordPartyInteraction`; sync trigger → `triggerReferenceSync`; resolution
+and the interaction/sync-run reads → authentication-only. Fail-closed mapping
+is the delivered one: deny → 403 + `denied` audit entry; VP unavailable → 503
+`PolicyServiceUnavailable` + `failed` audit entry.
+
+**Idempotency:** `resolvePartyContext`, `createPartyInteraction`,
+`triggerSyncRun` use `IdempotencySpec(required=True)`; the reads use no
+gateway. Commands require `Idempotency-Key` (missing → 400
+`MissingIdempotencyKey`); a failed command does not consume its key.
+
+**Events emitted:** only the sync routine emits (the two party-role events).
+No REST operation emits an event directly.
+
+### 8. Simulator mechanics
+
+`simulators/party` (ADR-0008 shape): standalone stack `Galaxy-dev-PartySimulator`
+with its own HTTP API and router Lambda; run state in a simulator-owned
+DynamoDB single table (`party-simulator-state`, on-demand); reset =
+delete-and-reseed.
+
+**DynamoDB single-table schema** (PK `pk` (S) / SK `sk` (S), GSI `gsi1` on
+`entity` + `created_at` epoch millis — the CPQ-simulator store pattern):
+
+| `pk` | `sk` | `entity` | Contents | TTL |
+|---|---|---|---|---|
+| `CONFIG#current` | `META` | `CONFIG` | run config (`scenario`, `latencyMs`, `failureRate`, `seed`) | — |
+| `SEED#customers` | `SEED` | `SEED` | the seeded customer snapshot (serve-seed source) | — |
+| `SEED#partyRoles` | `SEED` | `SEED` | the seeded party-role snapshot | — |
+| `SEED#billingAccounts` | `SEED` | `SEED` | the seeded billing-account snapshot | — |
+| `CUSTOMER#<id>` | `CUSTOMER` | `CUSTOMER` | a live customer record | — |
+| `PARTY_ROLE#<id>` | `PARTY_ROLE` | `PARTY_ROLE` | a live party-role record | — |
+| `BILLING_ACCOUNT#<id>` | `BILLING_ACCOUNT` | `BILLING_ACCOUNT` | a live billing-account record | — |
+
+Listing (`GET /customers` etc.) queries `gsi1` for the entity type; `offset`/
+`limit` are applied in code (demo-scale volumes). **Reset** deletes all
+`CUSTOMER`/`PARTY_ROLE`/`BILLING_ACCOUNT` items and re-creates the seed
+snapshots + live records (delete-and-reseed).
+
+**`stale-data` freeze semantics (serve-seed — resolves HLD Open Question 3).**
+The `stale-data` scenario serves the **seed snapshots** (`SEED#*`), not the
+live records. Mutations (create/rename) update the live records only; the seed
+snapshots are never mutated. So a customer renamed **before** the scenario was
+selected still returns its **pre-rename (seeded)** record under `stale-data` —
+exactly the spec scenario. (The snapshot-at-selection alternative would return
+the *renamed* record — the state at selection — which does **not** match the
+spec scenario; serve-seed is chosen.) The scenario is deterministic for the
+duration of the run: while `stale-data` is selected, every data read serves the
+seed snapshots.
+
+**Scenario switching mid-run.** The scenario is run state in the `CONFIG` item;
+`PUT /_sim/party/config` updates it and subsequent data calls read the new
+scenario — no redeployment of the platform or the simulator (the spec's
+live-switch scenario).
+
+**Config validation.** `PUT /_sim/party/config` validates every value before
+writing: `failureRate` outside 0–100, a negative `latencyMs`, or an unknown
+`scenario` → TMF-shaped `400` (`InvalidInput`) naming the offending field, and
+the **previous configuration remains in effect** (the write is rejected before
+it is applied).
+
+**Idempotent seed.** `POST /_sim/party/seed` (and the deploy-time seed) is
+get-or-create: it (re)creates the seed snapshots and the default config **if
+absent** and never overwrites an existing config or clears live records (reset
+is the explicit clear). The seeded customers' external ids are **aligned with
+the identity-access demo customer keys** (`customer-a`, `customer-b`) so the
+delivered PM→customer-A assignment scopes party-account's data with no change
+to identity-access (D7/ADR-0011).
+
+**Data endpoints unauthenticated, control admin-protected (D8).** The vendor
+data API is unauthenticated (it stands in for a real source-of-truth API
+reachable over the public internet); the `/_sim/party/*` control API is
+handler-side Cognito JWT + the delivered `admin` role (the CPQ-simulator D7
+pattern — no new role, no new Cedar policy). **No M2M client** — the simulator
+makes no outbound calls (party-account pulls from it). Flagged for the security
+reviewer (§10).
+### 9. CDK stack and deployment wiring
+
+Two new stacks plus three additive platform entries. Deploy order (stack
+dependency):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → PartyAccount
+PartySimulator (independent; after Identity)
+```
+
+**Additive entries (exact config keys):**
+
+| Stack | Key | Change |
+|---|---|---|
+| `Galaxy-dev-ComponentIdentities` | `PUBLISHER_REGISTRY` | += `{component: 'party-account', clientName: 'galaxy-dev-party-account-m2m', secretName: 'galaxy/dev/party-account/m2m-client-secret'}` (D9); its client id folds into the hub audience automatically |
+| `Galaxy-dev-Identity` | `buildCedarSchema()` | += actions `readPartyData` (resourceTypes `PartyCollection`, `PartyRecord`), `recordPartyInteraction` (`PartyInteraction`), `triggerReferenceSync` (`PartyReferenceSync`); += entity types `PartyCollection`, `PartyRecord`, `PartyInteraction`, `PartyReferenceSync` |
+| `Galaxy-dev-Identity` | role/group seed | += the `orderOperations` Cognito group + `identity_role` row (`is_system=true`) — the delivered `eventOperator` pattern (additive seed custom resource) |
+| `Galaxy-dev-EventHub` | sweeper env `GALAXY_OUTBOX_TABLES` | += `party_account_outbox` |
+| `Galaxy-dev-EventHub` | `GALAXY_AUTH_AUDIENCE` | += the party-account M2M client id (from ComponentIdentities) |
+
+**`Galaxy-dev-PartySimulator`** (new, ADR-0008 shape) —
+`infra/lib/party-simulator-stack.ts`. HTTP API (`galaxy-dev-party-simulator`),
+simulator router Lambda, the `party-simulator-state` DynamoDB single table
+(on-demand), and a seed custom resource (idempotent get-or-create seed). No M2M
+client (D8). Outputs `ApiEndpoint`.
+
+**`Galaxy-dev-PartyAccount`** (new) — `infra/lib/party-account-stack.ts`. Props
+from the existing stacks' outputs: `dsqlClusterEndpoint`, `dsqlClusterArn`,
+`idempotencyTableName`, `policyStoreId`, `policyStoreArn`, `userPoolId`,
+`userPoolArn`, `webClientClientId`, `hubPublishUrl` (EventHub), `m2mClientId`
+(ComponentIdentities), `authTokenEndpoint` (Identity), `partySimulatorApiUrl`
+(PartySimulator — the `PARTY_SYSTEM_BASE_URL`, D10).
+
+| Construct | Notes |
+|---|---|
+| `PartyAccountApiFunction` | `GalaxyPythonFunction` (entry `services/party-account`, handler `party_account.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `PARTY_SYSTEM_BASE_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`. `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
+| `PartyAccountConsumerFunction` | `GalaxyPythonFunction` (handler `party_account.consumer.handler`), same env **minus only the JWT/Cedar/idempotency vars** (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`, `GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`) — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `PARTY_SYSTEM_BASE_URL` (the shared handlers read the M2M secret for post-commit hub publish and the source URL on the queue path); no JWT/Cedar step on the queue path (§5); SQS event source on the commands queue, `ReportBatchItemFailures`, batch size 10 |
+| `PartyAccountSyncFunction` | `GalaxyPythonFunction` (handler `party_account.sync_entry.handler`) — **plain Lambda** (no `tmf_handler`, no HTTP surface — the event-hub sweeper pattern); env as the API function **minus the JWT/Cedar vars** (the scheduled sweep is not a user request); invoked by the scheduler |
+| `CommandsQueue` + `CommandsDlq` | standard SQS queue `galaxy-dev-party-account-commands` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the granted roles (deploy/test today; product-ordering / order-operations backends when they land — scoped grants, never a wildcard); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
+| `SweepSchedule` | `aws-cdk-lib/aws-scheduler` `Schedule` with a `LambdaInvoke` target on `PartyAccountSyncFunction`, rate = the deployment-configured sweep interval (HLD: interval = deployment configuration) |
+| `PartyAccountApi` | `GalaxyHttpApi` (`galaxy-dev-party-account`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /<proxy+>` → the API function (the four base paths), default stage throttle |
+| `MigrationFunction` + `Custom::GalaxyPartyAccountMigrations` | byte-identical bundled copies of `services/party-account/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger |
+| `CfnPolicy` ×4 | `name/partyReadCollection`, `name/partyReadAssignedRecord`, `name/partyRecordInteraction`, `name/partyTriggerReferenceSync` (§6) in the existing policy store |
+| Outputs | `ApiEndpoint`, `CommandsQueueUrl`, `CommandsQueueArn` |
+
+**IAM grants — least privilege per function:**
+
+- *API function:* `dsql:DbConnect` + `dsql:DbConnectAdmin` (cluster ARN —
+  ICA-12); `verifiedpermissions:IsAuthorized` (**policy-store ARN**, never a
+  hand-built ARN string); `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/party-account/m2m-client-secret*`; DynamoDB **all five
+  idempotency verbs** — `GetItem`, `PutItem`, `UpdateItem`, `ConditionCheckItem`,
+  `DeleteItem` on the shared idempotency table (the m-0015 lesson); egress to
+  the hub publish URL and the party-simulator URL. No SQS.
+- *Consumer function:* SQS `ReceiveMessage`/`DeleteMessage` on the commands
+  queue + DLQ, plus `secretsmanager:GetSecretValue` scoped to the same secret
+  path, plus the same DSQL cluster grants and egress (the shared handlers read
+  the M2M secret and the source URL on the queue path). No VP, no DynamoDB
+  (no gateway on the queue path), no JWT verification.
+- *Sync function:* the same DSQL cluster grants, `secretsmanager:GetSecretValue`
+  (scoped), and egress to the party-simulator URL and the hub publish URL (the
+  sweep publishes party-role events). No VP, no DynamoDB, no JWT.
+- *Migration function:* `dsql:DbConnect` + `DbConnectAdmin` only.
+- *Scheduler:* `lambda:InvokeFunction` on `PartyAccountSyncFunction` (the
+  `LambdaInvoke` target grant).
+- No IAM users, no roles for team members, no VPC anywhere.
+
+**Smoke (deploy verification, per the Migration Plan):** unauthenticated lookup
+→ TMF 401; admin lookup by external id → 200 with system of record; unknown
+external id → TMF 404 naming the id; PM collection query → only assigned
+customers' items; PM direct request for an unassigned customer → TMF 403 with
+no item data; resolution with one resolvable + one unresolvable reference →
+explicit unresolvable list; duplicate `Idempotency-Key` on
+resolution/recording/refresh → original result, one side effect; rename in the
+simulator + on-demand refresh → new name with refreshed timestamp and exactly
+one `PartyRoleAttributeValueChangeEvent` on the bus (listener registered with
+`component=party-account`); simulator `down` scenario → sync run records the
+failure, last-known-good references intact, next scheduled run recovers;
+non-admin refresh trigger → 403; PM interaction recording → 403. The m-0015
+lesson applies: at least one **real-AWS** command check before the change is
+"done".
+
+### 10. Security and IAM (summary for the threat model)
+
+Trust boundaries and controls are the HLD's Security section, now concrete:
+
+- handler-side JWT auth (no gateway authorizer); audience = PKCE web client +
+  future consumer clients;
+- fail-closed Cedar decisions per operation class (§6): `readPartyData`
+  (collection + row-filter / per-item), `recordPartyInteraction` (admin +
+  order-operations), `triggerReferenceSync` (admin); **resolution and the
+  interaction/sync-run reads are authentication-only** — they resolve/return
+  the specific records a caller already holds, with no collection-scoping
+  dimension. **Flagged for the threat model:** an authenticated caller (incl. a
+  PM) can resolve any reference by external id and list interactions / sync
+  runs; the resolved data is a name + system of record (not PII beyond the
+  reference the caller already holds), and the interaction list is operational
+  records. Recommend the security reviewer confirm or tighten;
+- **the async channel's trust note (flagged for the threat model):** the SQS
+  queue is IAM-only — `SendMessage` from the granted roles is the authorization
+  boundary for the async entries; messages carry no caller token, so a principal
+  with `sqs:SendMessage` on the queue can submit commands. Accepted for the
+  showcase (the queue policy is the control); recorded here;
+- **the party simulator's data endpoints are unauthenticated and mutable**
+  (D8) — demo infrastructure standing in for a vendor API; the spec explicitly
+  scopes admin protection to the control endpoints. Flagged for the security
+  reviewer; when a live system is swapped in, the registry's auth configuration
+  governs (D10). The simulator holds only seeded demo records;
+- the dedicated M2M publish client bound to `sourceComponent == "party-account"`
+  (ADR-0003); the secret only in Secrets Manager
+  (`galaxy/dev/party-account/m2m-client-secret`), written by the
+  ComponentIdentities provisioner, read at run time by `m2m.py` — from the API,
+  consumer **and** sync functions, each with `GetSecretValue` scoped to the
+  secret path (§9); `assert_no_secrets` on every outbox envelope before the row
+  is written;
+- parameterized SQL only; closed Pydantic models at every boundary;
+  `X-Correlation-Id` substitution (never echoed, never logged raw);
+- **no caller-supplied URL is ever fetched** (the only outbound calls are the
+  fixed `PARTY_SYSTEM_BASE_URL` and the hub publish URL from stack config — no
+  SSRF surface);
+- no inbound callbacks (no callback authentication needed in this change);
+- data classification: party data is **internal/confidential** — customer names,
+  party contact details and interaction content can be PII-adjacent. Interaction
+  content is stored as provided (showcase scope) but never logged in full;
+  sync-run records carry counts and reasons, never payloads.
+
+### 11. Configuration
+
+| Variable | Set by | Purpose |
+|---|---|---|
+| `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | this stack (Foundation outputs) | DSQL connection; user `admin` (ICA-12) |
+| `GALAXY_VP_POLICY_STORE_ID` | this stack (Identity output) | Cedar policy store (API function only) |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | this stack (Identity outputs) | JWT verification; audience = PKCE + future consumer clients (API function only) |
+| `IDEMPOTENCY_TABLE_NAME` | this stack (Foundation output) | shared idempotency table (API function only) |
+| `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint |
+| `PARTY_SYSTEM_BASE_URL` | this stack (PartySimulator output — the D10 environment configuration) | the source-of-truth base URL the sync pulls from (fixed — no SSRF); swapping the simulator for a live system is a config change |
+| `GALAXY_M2M_CLIENT_ID` | this stack (ComponentIdentities output — consumed, not provisioned; ADR-0004) | the dedicated publisher client |
+| `GALAXY_AUTH_TOKEN_ENDPOINT` | this stack (Identity output) | client-credentials token exchange |
+| `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
+
+The scheduled sweep **interval** is a CDK parameter on the `SweepSchedule`
+(HLD: interval = deployment configuration), not an env var. Secrets:
+`galaxy/dev/party-account/m2m-client-secret` (Secrets Manager only; no SSM
+parameters, no secret values in config, logs or responses). Feature flags:
+none.
+
+### 12. Error model
+
+| Failure | Status | `code` / `reason` |
+|---|---|---|
+| Missing / malformed / bad-signature / expired token; wrong token type or audience | 401 | `401` / `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` (delivered auth reasons) |
+| Cedar deny (a read of an unassigned customer, a non-order-operations interaction recording, a non-admin sync trigger) | 403 | `403` / `Forbidden` + `denied` audit entry; **no item data** |
+| VP unavailable / timeout on a gated operation | 503 | `503` / `PolicyServiceUnavailable` + `failed` audit entry (fail closed) |
+| Unknown platform id / sync-run id | 404 | `404` / `NotFound` |
+| Unknown external id (single-reference resolve) | 404 | `404` / `NotFound` — the message **names the id**; no reference invented |
+| Invalid payload: missing required field, unknown `fields=` attribute, malformed resolution reference, unknown interaction type, async message missing the `command`/`Idempotency-Key` attribute | 400 | `400` / `InvalidInput` — `message` names the offending field/reference; on the async entry these are **permanent** (logged + acked, §5) |
+| Command without `Idempotency-Key` (resolution, recording, refresh) | 400 | `400` / `MissingIdempotencyKey` |
+| Source of truth unavailable / timeout / 5xx during a sync | (sync run) | the sync-run record `status='failed'`, `reason='SourceOfTruthUnavailable'`; last-known-good references intact; the on-demand trigger returns the failed sync-run record (200) |
+| OCC retries exhausted | 503 | `503` / `ServiceUnavailable` |
+| Concurrent duplicate command still in progress | 503 | `503` / `CommandInProgress` |
+| Any unexpected failure | 500 | `500` / `InternalServerError` — contained, no internal detail |
+
+Downstream-error mapping: the source of truth is the only downstream dependency
+— its unavailability maps to a **failed sync-run record** (not an API error for
+the scheduled sweep; the on-demand trigger returns the failed record); the hub
+publish failure is **not** an API error (absorbed post-commit, recovered by the
+sweeper, §3).
+
+### 13. Test design hooks
+
+**Levels (galaxy-testing conventions):**
+
+- **Unit** (pure, no AWS): `domain.py` — the party-role diff (create vs
+  attribute-change vs unchanged), the resolution matching (resolved / notFound /
+  ambiguous), the interaction type validation, the error-mapping rules;
+  `sync.py` against fake source clients and an in-memory fake executor (the
+  pull-before-upsert ordering, the batch transactions, the failure-isolation
+  path); `repository.py` SQL against the in-memory fake executor; router
+  dispatch; the event-spec construction (subject / extensions per event type);
+  the outbox DDL parity test; the async error-classification predicate (§5).
+- **Contract** (Schemathesis against `contracts/openapi/party-account.yaml`): a
+  WSGI harness wrapping the router handler with fakes — fake connection
+  provider, fake VP client (allow/deny/unavailable), fake source client, moto
+  for the DynamoDB idempotency table — the `tests/contract/identity_wsgi.py`
+  pattern. Covers the 400/401/403/404/503 response shapes, paging headers and
+  `fields=` for every operation. The closed payloads (`additionalProperties:
+  false`) are pinned by explicit tests; no header-parameter constraints to
+  exclude (m-0139 lesson applied up front). The simulator contract is linted
+  but not Schemathesis-tested here (it is exercised by the integration tests).
+- **Integration** (real AWS, `GALAXY_RUN_CLOUD_TESTS=1`): the full flows against
+  the deployed stack with real Cognito tokens (`galaxy-admin` for the admin
+  paths; a PM user with a delivered assignment for the scoping paths; a
+  non-order-operations caller for the 403 branch). **Seed data:** the party
+  simulator is seeded through its control API (external ids aligned with the
+  identity-access demo customer keys); the PM→customer-A assignment is the
+  delivered one. The `down`-scenario leg uses the simulator's control API
+  (select `down`, trigger a sync, assert the failed run + intact references,
+  switch back to `happy`, assert recovery).
+- **Event leg:** register a hub listener (TMF688 `POST /hub` on the event-hub
+  API) with query `component=party-account` (the reliable source-prefix filter
+  per the m-0082 caveat), introduce/change a party role via a sync, then poll
+  the listener's delivery queue: exactly one envelope with `subject` = the party
+  role id, `correlationid` = the sync run's, **no `orderid`**, and the expected
+  `data.event.partyRole` body.
+- **Traceability plan** (every one of the spec-delta scenarios maps to at least
+  one automated test; the matrix lands in `factory/test-report.md`):
+
+| Spec scenario | Test |
+|---|---|
+| Resolve a customer by external id | integration (admin lookup by external id → 200 with system of record) + unit (resolution matching) |
+| Resolve a billing account by external id | integration + unit |
+| Resolve a party role by external id | integration + unit |
+| Unknown reference is reported, not guessed | contract (404 naming the id) + integration |
+| Collection retrieval reports totals and honors field selection | contract (headers + `fields=`) + integration |
+| Unauthenticated lookup is rejected | contract (401 shape) + integration |
+| Interaction is linked to an order | integration (record with `orderId`, retrieve by party and by order) |
+| Duplicate interaction submission is idempotent | integration (duplicate `Idempotency-Key`) + contract (gateway replay) |
+| Invalid interaction payload is rejected | unit (type validation) + contract (400) |
+| Caller without recording permission is forbidden | integration (PM recording → 403) |
+| Async recording shares the idempotent handler | integration (async entry with the same key) |
+| On-demand refresh picks up a renamed customer | integration (rename in simulator + refresh → new name + timestamp) |
+| Scheduled sync picks up a new customer | integration (create in simulator + scheduled/refresh → resolvable) |
+| Source-of-truth failure keeps last-known-good and records the failure | integration (`down` scenario → failed run, intact refs, recovery) |
+| Staleness is detectable | integration (reference reports `lastSyncedAt`) |
+| Duplicate refresh trigger is idempotent | integration (duplicate key → one sync run) |
+| Non-admin cannot trigger a refresh | integration (PM trigger → 403) |
+| Order intake resolves billing account | unit (resolution) + integration |
+| Unresolvable references are reported, not guessed | unit (notFound/ambiguous) + integration |
+| Async resolution with the same key returns the original result | integration (async entry with the same key) |
+| Invalid resolution request is rejected | unit (malformed reference) + contract (400) |
+| Unauthenticated resolution is rejected | contract (401 shape) + integration |
+| PM collection query returns only assigned customers | integration (PM query → only assigned) |
+| PM direct request for an unassigned customer is forbidden | integration (PM direct → 403, no item data) |
+| Admin sees all customers | integration (admin query → all) |
+| New party role publishes a create event | event leg (`PartyRoleCreateEvent`, subject + `correlationid`, no `orderid`) |
+| Changed party role attributes publish an attribute-change event | event leg (`PartyRoleAttributeValueChangeEvent`, changed attributes) |
+| Customer rename publishes no hub event | event leg (listener receives no party-account event for the customer change) + integration (customer reference reports updated `lastSyncedAt`) |
+| Simulator: seeded customer resolvable by external id | integration (simulator data API lookup) |
+| Simulator: rename reflected in subsequent lookups | integration (rename + re-lookup) |
+| Simulator: created customer retrievable | integration (create + retrieve by id and external id) |
+| Simulator: deployed API matches the published description | contract (the simulator contract is the published description; integration exercises each endpoint) |
+| Simulator: down scenario makes lookups fail | integration (`down` → vendor-style error, no data) |
+| Simulator: stale-data serves outdated records | integration (rename + select `stale-data` → pre-rename record) |
+| Simulator: live scenario switch during a run | integration (switch `happy`→`down` mid-run → subsequent lookups fail) |
+| Simulator: invalid configuration rejected | integration (`failureRate` 150 / negative latency → 400, previous config retained) |
+| Simulator control: unauthenticated rejected / non-admin forbidden / admin authorized | integration (401 / 403 / 200) |
+
+### Workflows, MCP/agents, UI — none in this change (seams noted)
+
+- **Workflows:** none — party-account is plain event-driven Lambdas plus one
+  scheduled sync (no durable executions, no callbacks, no PONR/jeopardy/
+  rollover concerns; those are orchestration's). The 1-year rollover guard is a
+  plan-item concern and is deliberately **absent** here. The seam: the sync
+  routine and the resolution operation are what future consumers (billing-bridge,
+  project-management) call.
+- **MCP/agents:** none (proposal scope; the party/account agent is roadmap
+  change 12). The seam: `contracts/openapi/party-account.yaml` is kept strictly
+  TMF629/632/666/630-conformant (Galaxy extensions clearly marked) so it doubles
+  as the future AgentCore Gateway tool surface without rework.
+- **UI:** none (the Studio party screens and Project Portal customer views are
+  later changes). The seam: the contract is the generated-client source for
+  `packages/api-clients`, and the two events are the feed later projections
+  will consume.
+
+### Resolved HLD open questions
+
+1. **Exact TMF629/632/666 v5 resource shapes** — resolved in §1 and the
+   contract files: `customer` follows the TMF629 v5 `Customer` schema (a
+   PartyRole specialization); `partyRole` projects the generic TMF632 v5
+   `PartyRole` base (the published API exposes `individual`/`organization`
+   subtypes); `account` projects the generic TMF666 v5 `Account` base (the
+   published API exposes `billingAccount`/`partyAccount`/… specializations).
+   The system-of-record identifier is carried by TMF630 `externalId[]`
+   (`owner` = system of record, `id` = external id); `lastSyncedAt` is the one
+   Galaxy-extension field. The `fields=` allow-lists are the full resource
+   attributes. Verified against the published TMF v5 OAS. Does not change the
+   specs.
+2. **Scheduled sweep: one run or per-entity runs** — resolved in §3: **one run
+   pulls all three listings** (customers, party roles, accounts) before any
+   upsert, so a source outage fails the run before the projection is touched;
+   the sync-run record's per-entity counts cover all three. The on-demand
+   refresh runs the same routine scoped to one customer (or all).
+3. **`stale-data` freeze mechanics** — resolved in §8: **serve-seed** (the
+   scenario serves the seed snapshots, never mutated). This satisfies the spec
+   scenario (a customer renamed before the scenario was selected returns its
+   pre-rename record); the snapshot-at-selection alternative would return the
+   renamed record and does not match the spec scenario.

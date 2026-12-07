@@ -1,0 +1,15 @@
+{
+  "id": "m-0308",
+  "ts": "2026-12-07T04:00:37.996Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: scheduled sweep uses a plain sync Lambda; resolution/interaction/sync-run reads are auth-only (flagged for security)",
+  "body": "Two LLD choices for add-party-account (design.md §7, §10).\n\n1. The scheduled sweep gets its OWN plain Lambda entry point (party_account.sync_entry.handler, no tmf_handler, no HTTP surface — the delivered event-hub outbox-sweeper pattern), invoked by EventBridge Scheduler. The HLD component view drew the scheduler invoking the router Lambda, but the router's tmf_handler is HTTP-only and cannot process a scheduled-invoke event. This is an implementation refinement of the view, not a change to sync behaviour.\n\n2. Order party-context resolution (resolvePartyContext), the single-reference lookup, the interaction list and the sync-run reads are AUTHENTICATION-ONLY (no Cedar decision) — they resolve/return the specific records a caller already holds, with no collection-scoping dimension. The PM-scoped surface is the customer/partyRole/account collection + direct-item reads (readPartyData). FLAGGED for the security reviewer: an authenticated caller (incl. a PM) can resolve any reference by external id and list interactions/sync runs; the resolved data is a name + system of record. Confirm or tighten in the threat model.\n\nALTERNATIVES REJECTED: routing the sweep through the router Lambda (tmf_handler cannot parse a scheduler event); adding a Cedar action for resolution (no scoping dimension to decide).",
+  "refs": [
+    "openspec/changes/add-party-account/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

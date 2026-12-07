@@ -1,0 +1,16 @@
+{
+  "id": "m-0307",
+  "ts": "2026-12-07T04:00:33.594Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decision: stale-data serve-seed freeze + scheduled sweep pulls all three listings in one run",
+  "body": "Two LLD resolutions of HLD open questions (design.md §3, §8, \"Resolved HLD open questions\").\n\n1. stale-data freeze = SERVE-SEED. The stale-data scenario serves the seed snapshots (SEED#* items, never mutated); create/rename update only the live records. So a customer renamed BEFORE the scenario was selected still returns its pre-rename (seeded) record — exactly the spec scenario. The snapshot-at-selection alternative would return the RENAMED record (state at selection), which does NOT match the spec scenario; serve-seed is chosen. (The HLD said \"both satisfy\"; on analysis only serve-seed does — recorded here so the architect can confirm.)\n\n2. Scheduled sweep = ONE run pulls all three listings (customers, party roles, accounts) BEFORE any upsert, so a source outage fails the run before the projection is touched (last-known-good survives). The sync-run record's per-entity counts cover all three. The on-demand refresh runs the same routine scoped to one customer (or all).\n\nALTERNATIVES REJECTED: per-entity sweep runs (more moving parts, no benefit at showcase scale); snapshot-at-selection stale-data (wrong record returned).\n\nChallenge if you read the stale-data spec scenario differently.",
+  "refs": [
+    "openspec/changes/add-party-account/design.md",
+    "contracts/openapi/simulators/party.yaml"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
