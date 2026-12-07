@@ -29,3 +29,9 @@ All four findings fixed (commit 4b9825f): tm-1 callback-HMAC split into two legs
 - Artifacts: openspec/changes/add-inventory-sync/design.md, contracts/openapi/inventory-sync.yaml, contracts/openapi/simulators/inventory.yaml
 - Issues: none
 - Decision: re-run the threat model (security-reviewer), cycle 1 of 2.
+
+## 6. threat-model · security-reviewer · PASS · 2026-12-07T03:45Z (re-run)
+All fixes verified against 4b9825f: TM-IS-01 split confirmed (forward obligation: change 7's hub must adopt the registry-namespace secret, not duplicate); TM-IS-02/03/04 fixed; TM-IS-05 remains open as a build-stage minor (constant-time X-Api-Key compare, owner backend-developer). Board m-0311..m-0314 verified and resolved. Commit 4afb124.
+- Artifacts: openspec/changes/add-inventory-sync/factory/threat-model.md
+- Issues: tm-5 (minor, backend-developer, build stage)
+- Decision: proceed to plan (delivery-planner); planner must add a build task for tm-5 and carry the change-7 forward obligation.
