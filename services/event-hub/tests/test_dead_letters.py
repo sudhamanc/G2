@@ -15,11 +15,11 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
+from event_hub_principals import OPERATOR
 from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from event_hub_principals import OPERATOR
 
 from event_hub.dead_letters import (
     dead_letter_business,

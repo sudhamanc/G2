@@ -22,6 +22,15 @@ DEFAULT_EVENT_BUS_NAME = "galaxy-events"
 #: Queue/DLQ/rule naming prefix (design › Provisioning and retirement).
 DEFAULT_QUEUE_PREFIX = "galaxy-eventhub"
 
+#: The shared hub-owned probe queue the activation canary is observed on
+#: (design › Security and IAM — the underscore is invalid in the consumer
+#: grammar, so no consumer registration can ever produce this name).
+DEFAULT_PROBE_QUEUE_NAME = "galaxy-eventhub-_probe"
+
+#: The total activation-verification budget in seconds (design › Answers —
+#: bounded-window sizing; inside the API Gateway 30 s integration limit).
+DEFAULT_ACTIVATION_BUDGET_S = 20
+
 #: The deployment environment tag value (design › Security and IAM tags).
 DEFAULT_ENV = "dev"
 
@@ -45,6 +54,22 @@ def event_bus_name() -> str:
 def queue_prefix() -> str:
     """The queue/DLQ/rule naming prefix (``GALAXY_QUEUE_PREFIX``)."""
     return os.environ.get("GALAXY_QUEUE_PREFIX", DEFAULT_QUEUE_PREFIX)
+
+
+def probe_queue_name() -> str:
+    """The shared probe queue name (``GALAXY_EVENTHUB_PROBE_QUEUE``)."""
+    return os.environ.get("GALAXY_EVENTHUB_PROBE_QUEUE", DEFAULT_PROBE_QUEUE_NAME)
+
+
+def activation_budget_s() -> int:
+    """The total activation-verification budget in seconds
+    (``GALAXY_EVENTHUB_ACTIVATION_BUDGET_S``; the delivered int-guard style —
+    an invalid value falls back to the default)."""
+    raw = os.environ.get("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S", "")
+    try:
+        return int(raw)
+    except ValueError:
+        return DEFAULT_ACTIVATION_BUDGET_S
 
 
 def aws_region() -> str:

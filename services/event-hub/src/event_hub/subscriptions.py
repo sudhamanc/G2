@@ -14,23 +14,34 @@ Registration flow (design › Register):
    ``event_subscription`` (``state='active'``); a second active registration
    for the same consumer → ``409 AlreadyRegistered`` (the check-then-insert
    race is OCC-safe: the loser retries and sees the winner's row);
-3. provision the delivery pipeline (queue + DLQ + rule — ``provisioning``);
-   on failure **compensate**: the row goes ``retired`` (audit trail) and the
-   exception re-raises — the idempotency gateway does not consume the key, so
-   the client retries with the same key and provisioning converges;
-4. ``201`` + the ``Hub`` resource + ``Location`` header.
+3. provision the delivery pipeline (queue + DLQ + rule targeting ONLY the
+   probe queue — ``provisioning``);
+4. verify delivery is active inside one bounded window (design › D1):
+   ``verify_activation`` (rule ``ENABLED`` + the canary observed end to end
+   on the probe queue) → ``verify_delivery_policy`` (hub-owned queues) →
+   ``swap_targets`` (consumer target attached, probe detached);
+5. persist the provisioning record;
+6. ``201`` + the ``Hub`` resource + ``Location`` header — delivery is
+   **verified active** at the moment of acknowledgment.
 
-Unregistration flow (design › Unregister): read the row (404 when unknown or
-already retired) → ``DisableRule`` (delivery stops immediately) → retire the
-row → best-effort hub-owned queue deletion (``OrphanQueue`` metric on
-failure, never blocks the 204). Pre-provisioned queues are left to their
-owning stack.
+Any exception in the verification block routes through the **existing**
+``_compensate`` path (the rule is DELETED, the hub-owned queues deleted
+best-effort, the row retired) and re-raises — the raised ``TmfApiError``
+propagates through the idempotency gateway as an exception (ICA-03), so the
+key is **not consumed** and the client retry converges.
+
+Unregistration flow (design › Unregister, ADR-0011): read the row (404 when
+unknown or already retired) → ``DeleteRule`` (delivery stops immediately; the
+rule is REMOVED, not left disabled) → retire the row → best-effort hub-owned
+queue deletion (``OrphanQueue`` metric on failure, never blocks the 204).
+Pre-provisioned queues are left to their owning stack.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from typing import Any
 
@@ -210,7 +221,7 @@ def register_listener(request: TmfRequest) -> TmfResponse:
 
     db.transaction(work, provider=deps.get_provider())
 
-    # Step 3 — provision; compensate on failure (stop delivery, retire the
+    # Step 3 — provision; compensate on failure (delete the rule, retire the
     # row) and re-raise so the idempotency key is not consumed (the client
     # retries with the same key; CreateQueue/CreateRule are idempotent and
     # the rule name is deterministic per consumer → convergence).
@@ -222,6 +233,33 @@ def register_listener(request: TmfRequest) -> TmfResponse:
         )
     except Exception:
         _compensate(new_id)
+        raise
+
+    # Step 4 — activation verification (design › D1): the acknowledgment is
+    # meaningful only when delivery is proven active. Any exception in this
+    # block routes through the existing compensation path (the rule is
+    # DELETED, hub-owned queues deleted best-effort, the row retired) and
+    # re-raises — the raised TmfApiError propagates through the idempotency
+    # gateway as an exception (ICA-03), so the key is NOT consumed and the
+    # client retry converges.
+    try:
+        deadline = time.monotonic() + config.activation_budget_s()
+        provisioning.verify_activation(
+            subscription_id=str(new_id),
+            rule_name=str(record["rule_name"]),
+            parsed_query=parsed_query,
+            deadline=deadline,
+        )
+        provisioning.verify_delivery_policy(
+            queue_name=str(record["queue_name"]),
+            queue_hub_owned=bool(record["queue_hub_owned"]),
+        )
+        provisioning.swap_targets(
+            rule_name=str(record["rule_name"]),
+            consumer_queue_arn=provisioning.queue_arn(str(record["queue_name"])),
+        )
+    except Exception:
+        _compensate(new_id, record=record)
         raise
 
     def persist(conn: Any) -> None:
@@ -238,7 +276,7 @@ def register_listener(request: TmfRequest) -> TmfResponse:
 
     # rc-2: a persist failure must NOT strand an active row whose rule can
     # never be stopped — compensate with the in-memory provisioning record
-    # (disable the rule, delete the hub-owned queues best-effort, retire the
+    # (delete the rule, delete the hub-owned queues best-effort, retire the
     # row) and re-raise (the idempotency key is not consumed).
     try:
         db.transaction(persist, provider=deps.get_provider())
@@ -257,21 +295,22 @@ def register_listener(request: TmfRequest) -> TmfResponse:
 def _compensate(
     subscription_id: uuid.UUID, record: dict[str, Any] | None = None
 ) -> None:
-    """Registration failed: stop delivery, retire the row (audit trail).
+    """Registration failed: remove delivery, retire the row (audit trail).
 
     ``record`` (the in-memory provisioning result) is present when the
-    failure happened AFTER provisioning (the persist window, rc-2): the rule
-    is disabled and the hub-owned queues deleted best-effort so a stranded
-    row never keeps delivering and nothing leaks. Without a record (the
-    provisioning itself failed) only the row is retired — the provisioned
-    resources, if any, are idempotently re-converged by the client retry
-    (deterministic rule/queue names).
+    failure happened AFTER provisioning (the activation-verification window
+    or the persist window, rc-2): the rule is DELETED (ADR-0011 — never
+    left disabled) and the hub-owned queues deleted best-effort so a
+    stranded row never keeps delivering and nothing leaks. Without a record
+    (the provisioning itself failed) only the row is retired — the
+    provisioned resources, if any, are idempotently re-converged by the
+    client retry (deterministic rule/queue names).
     """
     if record is not None:
         try:
-            provisioning.disable_delivery_rule(rule_name=str(record["rule_name"]))
+            provisioning.delete_delivery_rule(rule_name=str(record["rule_name"]))
         except Exception:
-            _logger.exception("compensation: rule disable failed")
+            _logger.exception("compensation: rule deletion failed")
         if record["queue_hub_owned"]:
             try:
                 provisioning.delete_hub_queues(
@@ -352,14 +391,16 @@ def unregister_listener(request: TmfRequest) -> TmfResponse:
         # re-deleting an already-retired registration returns 404).
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
 
-    # Ordering (design › Unregister): DisableRule BEFORE the row is retired,
-    # so every failure mode converges on retry. A stranded row (the persist
-    # window failed, rc-2) carries rule_name NULL — the deterministic
+    # Ordering (design › Unregister): DeleteRule BEFORE the row is retired,
+    # so every failure mode converges on retry. The rule is REMOVED (not
+    # left disabled — ADR-0011), so no orphaned rules accumulate and
+    # re-registration with a different query converges. A stranded row (the
+    # persist window failed, rc-2) carries rule_name NULL — the deterministic
     # per-consumer rule name is re-derived from consumer_id so the existing
-    # rule is still disabled (delivery stops; the spec-critical step).
+    # rule is still removed (delivery stops; the spec-critical step).
     rule_name = row[8] or provisioning.rule_name_for(str(row[2]))
     if rule_name:
-        provisioning.disable_delivery_rule(rule_name=str(rule_name))
+        provisioning.delete_delivery_rule(rule_name=str(rule_name))
 
     def retire(conn: Any) -> None:
         conn.execute(_RETIRE_SQL, (subscription_id,))

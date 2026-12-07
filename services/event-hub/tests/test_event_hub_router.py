@@ -12,8 +12,8 @@ import uuid
 from typing import Any
 
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
-from galaxy_common.testing import make_api_event
 from event_hub_principals import M2M_DEMO, OPERATOR
+from galaxy_common.testing import make_api_event
 
 from event_hub.router import handler
 
