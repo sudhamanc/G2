@@ -1,0 +1,13 @@
+{
+  "id": "m-0340",
+  "ts": "2026-12-07T04:33:15.942Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-0338",
+  "subject": null,
+  "body": "Correction: the task count is 26, not 24 (g1:2, g2:3, g3:2, g4:5, g5:1, g6:1, g7:2, g8:5, g9:3, g10:2). Everything else in the decision stands.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

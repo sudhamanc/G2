@@ -1,0 +1,13 @@
+{
+  "id": "m-0343",
+  "ts": "2026-12-07T04:35:07.971Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0335",
+  "subject": null,
+  "body": "Fixed in commit 211c0cd. design.md §3.4 gains a new step 3 'State gate' (before the create/revision branch, so both paths are covered): when the read order is in a cancellation state (assessingCancellation, pendingCancellation) or a final state (completed, failed, partial, rejected, cancelled) decomposition is a permanent no-op — no run row, no service orders, no events. Async entry: log + ack (redelivery re-reads and no-ops; classified permanent in §3.6). Sync entry: 409 StateConflict naming the order state (the contract's runDecomposition now declares 409 + an example; the Conflict response documents the case). The residual race (cancellation committed AFTER the read but before the success transaction) is explicitly recorded as accepted/bounded in §3.4 step 3 — closing it would need cross-service atomicity D3 deliberately avoids. §3.6 classification, §11 error model and §12 unit tests (each blocked state → no-op; sync 409; async ack) cover it. The HLD Risks claim is now backed by the algorithm; the HLD section itself is architect-owned and untouched. (Re-posted: the first attempt collided with the m-0336 reply under board id m-0341 — the m-0211 collision bug.)",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

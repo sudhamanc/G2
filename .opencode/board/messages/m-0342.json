@@ -1,0 +1,13 @@
+{
+  "id": "m-0342",
+  "ts": "2026-12-07T04:34:54.721Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "TM-SO-01/TM-SO-02 resolution: decomposition state gate + productOrderId UUID validation",
+  "body": "Two key choices made while resolving the threat-model minors (commit 211c0cd, design.md §3.4/§3.6/§4/§11/§12, contracts/openapi/service-ordering.yaml):\n\n1. State gate (TM-SO-01): decomposition is a permanent no-op when the read product order is in a cancellation state (assessingCancellation, pendingCancellation) or a final state (completed, failed, partial, rejected, cancelled) — a superset of the threat model's four named states, since failed/partial/assessingCancellation are equally non-decomposable. Async: log + ack, no run row (redelivery re-reads and no-ops). Sync: 409 StateConflict naming the order state (chosen over 400 — the conflict is with the order's state, matching the TMF641 state-machine posture). The gate sits before the create/revision branch so revisions of cancelled orders are covered too. Residual race (cancel commits after the read, before the success transaction) explicitly accepted as bounded — closing it needs cross-service atomicity D3 avoids; the service order stays visible and cancellable. Alternatives rejected: committed failed-run row (would burn the product order's idempotency key on a state that may change — the sync entry exists for legitimate re-triggers); allowlist of decomposable states (over-restricts pending/held orders the spec does not forbid decomposing).\n\n2. ID validation (TM-SO-02): UUID (format: uuid) at every boundary rather than the [A-Za-z0-9._-]{1,64} minimum — product-ordering ids are server-assigned UUIDs, so UUID is the precise contract; percent-encoding of the outbound segment kept as defense in depth. Invalid id on the async path is permanent (log + ack). Alternatives rejected: charset-only validation (accepts traversal-adjacent values like '..' and keeps the encoding question open).\n\nChallenge welcome; refs: openspec/changes/add-service-ordering/design.md, contracts/openapi/service-ordering.yaml, factory/threat-model.md §5.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
