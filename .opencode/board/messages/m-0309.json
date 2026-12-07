@@ -1,0 +1,18 @@
+{
+  "id": "m-0309",
+  "ts": "2026-12-07T07:37:30.978Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-03 (minor) SSRF transport residuals — 6to4 prefix, URL parsing, connection pooling",
+  "body": "Threat model TM-IH-20 (factory/threat-model.md §5). The resolve-validate-pin transport (D8/§5) is sound at its core (registered-host pinning both modes, all resolved IPs validated, redirects not followed, per-call re-resolution). Three residuals: (a) 6to4 2002::/16 passes every ipaddress property check (verified on this machine; IPv4-mapped ::ffff:169.254.169.254 and NAT64 64:ff9b:: ARE caught via is_private/is_reserved); (b) URL-parsing hardening unstated — baseUrl with userinfo (https://user:pass@host) or arbitrary ports; (c) nothing forbids connection pooling across calls, which would reuse a socket past its validation. Required fix in §5: add explicit deny prefix 2002::/16 (re-verify mapped/NAT64 on pinned Python 3.13); reject userinfo, restrict ports to 443 unless allow-listed, normalize/IDN-handle the host; state that every call resolves and pins fresh — no connection reuse across validations.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

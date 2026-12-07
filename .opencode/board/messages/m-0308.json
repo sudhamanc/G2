@@ -1,0 +1,19 @@
+{
+  "id": "m-0308",
+  "ts": "2026-12-07T07:37:28.356Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-02 (major) queue transport has no IAM grants and no destination validation",
+  "body": "Threat model TM-IH-06/23 (factory/threat-model.md §5). The queue transport (in scope — spec scenario 'Queue transport delivers the message') delivers mapped payloads to queue.destination, which is free-form registry data ('SQS queue URL or EventBridge event bus name', contract ~line 2259). But design §8.2 specifies NO sqs:SendMessage / events:PutEvents grants for the router, and there is no save-time validation of the destination. Either the transport cannot work (missing grant) or the grant is unspecified (an unbounded exfiltration target — any queue/bus the role can reach). Required fix, applying the D12 namespace pattern: (1) validate queue.destination at save time against a strict account/region-pinned pattern (e.g. arn:aws:sqs:us-east-2:<acct>:galaxy-* / bus name galaxy-*), else 400 InvalidInput; (2) scope the router's SQS/EventBridge grants to exactly those ARNs/patterns in §8.2; (3) add the destination-shape rule to the contract's queue schema description.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "contracts/openapi/integration-hub.yaml",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

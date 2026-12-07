@@ -1,0 +1,18 @@
+{
+  "id": "m-0312",
+  "ts": "2026-12-07T07:37:36.941Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-06 (minor) callbackId honored only for durable callers — state the rule explicitly",
+  "body": "Threat model TM-IH-22 (factory/threat-model.md §5). callbackId injection is safe by construction — the correlation row's mode comes from hub_caller at invoke time (§2.2), not from the request — but the design never states this rule, so an implementer could route on the request field and let an http-mode caller complete someone else's durable wait. Required fix: state explicitly in §3.2/§4.5 that callbackId is honored ONLY when the caller's hub_caller.mode='durable'; for http-mode callers it is rejected (400) or ignored, and the correlation row's mode always comes from hub_caller.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

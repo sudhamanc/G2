@@ -1,0 +1,19 @@
+{
+  "id": "m-0310",
+  "ts": "2026-12-07T07:37:32.956Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-04 (minor) OAuth-bearer callback leg — token endpoint origin unspecified (SSRF vector)",
+  "body": "Threat model TM-IH-24 (factory/threat-model.md §5). Design §4.2 step 2 says the oauth-bearer callback leg 'verifies the bearer against the entry's configured token endpoint' — but the endpoint's origin is unspecified, and whether that outbound call passes the SSRF guard is unstated. An unguarded outbound call to registry-controlled data would be an SSRF vector. Required fix: pin the rule that the token/introspection endpoint must be the entry's registered host (or must pass through the SSRF guard like every other outbound call); state it in §4.2 and in the contract's receiveCallback description.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "contracts/openapi/integration-hub.yaml",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

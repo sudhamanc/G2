@@ -1,0 +1,18 @@
+{
+  "id": "m-0307",
+  "ts": "2026-12-07T07:37:26.078Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-01 (major) management reads are auth-only — customer PMs can read the integration registry",
+  "body": "Threat model TM-IH-04/12 (openspec/changes/add-integration-hub/factory/threat-model.md §5). D11 makes management READS auth-only, and the hub API audience includes the PKCE client used by the Project Portal — a customer project manager (same Cognito pool) can list/read every registry entry (internal system endpoints, auth config, secret ARNs, operation paths) and every mapping (payload shapes). That is internal-topology reconnaissance for an external persona, against AGENTS.md §8.6 least privilege. Required fix: gate reads with a Cedar read action (viewIntegrationSystem/viewMapping — integrationEngineer + admin + internal roles, NOT customerProjectManager), or restrict the hub audience/role claim so portal tokens are rejected; if auth-only reads are kept deliberately, record the acceptance rationale in the design Security section (given secret ARNs are exposed, a read gate is the expected outcome).",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
