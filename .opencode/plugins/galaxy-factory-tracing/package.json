@@ -1,0 +1,26 @@
+{
+  "name": "galaxy-factory-tracing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Galaxy factory tracing plugin — emits Langfuse traces for opencode factory runs (change add-langfuse-observability, ADR-0017)",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.4.5",
+    "@langfuse/tracing": "^6.2.0",
+    "@langfuse/otel": "^6.2.0",
+    "@opentelemetry/sdk-node": ">=0.202.0 <0.300.0",
+    "@aws-sdk/client-secrets-manager": "^3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.0",
+    "vitest": "^3.2.4"
+  }
+}
