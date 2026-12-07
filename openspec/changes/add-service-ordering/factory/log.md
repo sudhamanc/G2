@@ -46,3 +46,9 @@ All 14 backend tasks done (9 commits): service-ordering component (TMF641) — d
 - Artifacts: services/service-ordering/src/service_ordering/, services/service-ordering/{migrations,outbox,tests}/, services/service-ordering/{pyproject.toml,README.md}
 - Issues: none blocking; archived-change follow-ups (m-0217 SEC-CPQ-01, CR-PO-01/02/05/07) dispositioned — factory to route as follow-up changes.
 - Decision: build gate met (groups 1–7 all PASS). Dispatch test stage (test-engineer group 8).
+
+## 8. test · test-engineer · PASS · 2026-12-07T07:55Z
+Group 8 test hardening complete: contract 69/69 (Schemathesis + 59 explicit), security 57 pass, real-AWS 22 cloud legs written (run post-deploy 10.1, unticked), traceability 32/32 scenarios, coverage 92% service_ordering (every module >=85%), pip-audit clean / npm audit justified. Commits eeb6b59, d3ccfb5, d2c7985, 025b9f2.
+- Artifacts: factory/test-report.md, tests/contract/*, tests/security/*, tests/integration/test_service_ordering_dev.py, services/service-ordering/tests/test_clients_transport.py
+- Issues: test-1 minor (DEF-SO-01, technical-designer, contract-example null-member drift, cosmetic); test-2 minor (DEF-SO-02, backend-developer, nested mass-assignment diagnostic names container field). Pre-existing test-infra interference (m-0200) noted, factory-owned, not blocking.
+- Decision: test gate met. Proceed to review (code-reviewer + security-reviewer in parallel). Minor defects DEF-SO-01/02 to be addressed in/after the review cycle.
