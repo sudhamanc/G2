@@ -86,3 +86,7 @@ Code re-review PASS (4a9ef9f): all cycle-1 findings verified fixed in shipped co
 ## 19. lld design note · technical-designer · PASS · 2026-12-07T16:15Z
 Design §2.1 jsonb wording reconciled (e0fcce3): the "never filtered or sorted on" rule now points at the one recorded exception; a Notes bullet records the CR-05 health-interval jsonb filter as an accepted deviation (rationale + coordinated promotion path offered). §8.4 does not repeat the claim. openspec --strict passes. m-0369 answered (m-0391).
 - Decision: design follow-up closed. Awaiting test-engineer regression; then docs (stage 10).
+
+## 20. test regression (post review-fixes) · test-engineer · PASS · 2026-12-07T16:25Z
+Regression re-run PASS (40da209): all eight fixes (CR-01/02/03/05/06 + SR-01/02/03) genuine + pinned by new tests; full local suites green on cafbddb (hub 285, stub 12, py-common 163, contract IH 73/0 xfail, contract full 329, security 121, integration 15, coverage run 411; integration_hub coverage 87%). All five m-0381 risky spots verified. Residue: two lint regressions in the batch test files (IH-07 minor) fixed in test scope. Task 8.4 (real-AWS) correctly pending-AWS. TEST + REVIEW stages fully closed.
+- Decision: proceed to docs (stage 10, tech-writer group 9 + demo script).
