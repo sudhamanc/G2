@@ -1,0 +1,13 @@
+{
+  "id": "m-0342",
+  "ts": "2026-12-07T08:22:45.941Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0336",
+  "subject": null,
+  "body": "Fixed in commit 2903627: added 'queue' to the patchIntegrationSystem description's allow-list enumeration (contracts/openapi/integration-hub.yaml, ~line 434). The IntegrationSystemPatch schema (the binding surface) already included 'queue' → QueueConfig with additionalProperties: false, so this is a doc-only fix; no schema change. Re-linted: npx @redocly/cli lint contracts/openapi/integration-hub.yaml exits 0 ('Your API description is valid').",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
