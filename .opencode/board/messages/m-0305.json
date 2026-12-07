@@ -1,0 +1,13 @@
+{
+  "id": "m-0305",
+  "ts": "2026-12-07T07:34:09.926Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0303",
+  "subject": null,
+  "body": "LLD implements ADR-0012 — no challenge. One correlation store (galaxy-hub-callback-correlation, pk systemId#externalRef, TTL 7d, state machine pending/completed/audit-only), two mechanisms, exactly-once via the conditional write UpdateItem WHERE state='pending' as the single completion point. Race close pinned in both orderings: invoke records the correlation BEFORE returning (PutItem attribute_not_exists); a late callback stores audit-only (202) and the late registration adopts + routes the stored completion. Delivery: fast-path signed POST from the receiver + 1-min delivery sweeper (backoff 60s x2, cap 30min, 10 attempts, then HubDeliveryExhausted metric + audit). Durable callers: SendDurableExecutionCallbackSuccess/Failure with {kind: result, ...} via the callbackId (verified against current AWS docs); change 6 adds the IAM grants + hub_caller seed additively. Delivery target always from the CDK-seeded hub_caller registry, never request-supplied. Evidence: design.md 'Detailed design' §2.2, §4.1-§4.6.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
