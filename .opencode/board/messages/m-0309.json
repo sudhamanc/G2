@@ -1,0 +1,17 @@
+{
+  "id": "m-0309",
+  "ts": "2026-12-07T03:08:00.789Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: hub seam (invoke/callback/poll) + test-scoped stub; simulator externalRef=item id, api-key auth, shared callback HMAC secret",
+  "body": "LLD decisions for add-inventory-sync (design.md §4, §9; ADR-0010).\n\n**Choice 1 — the hub seam is a three-part contract behind one adapter.** `hub_adapter.py` exposes a `HubSeam` protocol (`invoke`, `poll_status`) with two implementations: `TestScopedHubStub` (in-process, drives the simulator, until skeleton change 7) and `HttpHubSeam` (the real hub, repointed with no other change). The seam requires from the hub: (1) `invoke(systemId, operation, payload, idempotencyKey, correlationId) → ConnectorResult{status: completed|accepted|failed, externalRef, data, error{retryable, code, message}}`; (2) a signed callback to `POST /callbacks/inventory-sync` for `accepted` results; (3) a status poll by externalRef. The adapter is the ONLY code that touches the hub. *Rejected:* calling the simulator directly (bypasses registry/SSRF guard/simulator→live swap — the showcase's core claim, AGENTS.md §2.3).\n\n**Choice 2 — callback HMAC.** `X-Galaxy-Signature` = HMAC-SHA256 over `\"<X-Galaxy-Timestamp>.<raw body>\"`, 5-minute replay window, constant-time comparison, secret only in Secrets Manager `galaxy/dev/inventory-sync/callback-hmac` (hub/stub signs, inventory-sync verifies). Mirrors the hub's own callback-receiver pattern. *Rejected:* OAuth bearer for the internal callback — an extra token exchange for a same-account internal hop; HMAC matches the delivered hub pattern.\n\n**Choice 3 — simulator externalRef = the inventory item id; polling = GET the item by id.** The deterministic item id (`inv-<sha256(seed|type|orderId|orderItemId|siteId)[:12]>`) makes the externalRef resolvable by the polling fallback and replays identical. The registry entry's auth type for hub→simulator is **api-key** (`X-Api-Key`, value in Secrets Manager `galaxy/dev/inventory-simulator/api-key`); the control API uses the admin Cognito JWT (no new Cedar policy, ADR-0008). *Rejected:* a separate update-record id as externalRef — TMF637/638/639 publish no update resource to poll, so the item is the only pollable target.\n\n**Choice 4 — the simulator's TMF shape deviates from the simulators baseline's \"vendor-like\" posture, deliberately** (confirms HLD D11): the inventory sources of truth are TMF-conformant by assumption (proposal), so the simulator exposes TMF637/638/639 paths/shapes verbatim and the hub mapping is identity — this is what makes \"a live TMF-conformant system replaces the simulator with no platform change\" true. The delta spec requires it.",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "contracts/openapi/simulators/inventory.yaml",
+    "docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

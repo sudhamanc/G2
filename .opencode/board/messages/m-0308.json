@@ -1,0 +1,18 @@
+{
+  "id": "m-0308",
+  "ts": "2026-12-07T03:06:48.088Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: contract shapes — compact inventory reference + dispatch-time TMF body; TMF639 state mapping; PUT assignment; orderid on all four events",
+  "body": "LLD decisions for add-inventory-sync (design.md §1, §3.4; the three contract files).\n\n**Choice 1 — the instruction carries a compact inventory reference, not the TMF body.** `InventoryUpdateCreate.inventory` is a type-specific reference (ProductInventoryInput / ServiceInventoryInput / ResourceInventoryInput); inventory-sync builds the TMF637/638/639 v4 outbound body at dispatch time (stamping order item, site, state mapping). Verified against the published v4.0.0 swaggers (tmforum-apis/TMF637_ProductInventory, TMF638_ServiceInventory, TMF639_ResourceInventory). *Rejected:* the submitter providing the full TMF body — pushes TMF knowledge onto every submitter and scatters the mapping; the spec only requires the sent update to be TMF-shaped and reference the order item, which the outbound body satisfies.\n\n**Choice 2 — TMF639 state mapping + order-item characteristic.** TMF639 v4 publishes no active/terminated vocabulary (resourceStatus is standby/alarm/available/reserved/unknown/suspended) and no order-item field. Galaxy maps activation → administrativeState \"unlocked\" / operationalState \"enable\" / usageState \"active\" / startOperatingDate; termination → \"shutdown\" / \"disable\" / \"idle\" / endOperatingDate; the order item reference rides a resourceCharacteristic named `galaxyOrderItemRef`. The projection and event state stay active/terminated (the spec's vocabulary). TMF637/638 map directly (status/state enums include active/terminated; productOrderItem/serviceOrderItem carry the reference). *Rejected:* inventing a TMF639 status value — would break conformance with a live system.\n\n**Choice 3 — assignment is PUT-replaced** (resolves HLD open question 3): the spec scenario says \"replaces the product assignment\", so `PUT /inventoryAssignment/{inventoryType}` is a full replace, idempotent by construction, no Idempotency-Key. Unassigning is out of scope (the seeded unassigned marker remains until assigned). *Rejected:* PATCH merge-patch — no partial semantics exist for a one-field resource.\n\n**Choice 4 — all four events carry `orderid`** even though the hub's deterministic order-scoped rule (name contains \"Order\") would make it optional for the three state-change names; the spec requires it on all four and the envelope schema permits it. Recorded in the AsyncAPI contract so event-hub/security see the deliberate choice.",
+  "refs": [
+    "contracts/openapi/inventory-sync.yaml",
+    "contracts/openapi/simulators/inventory.yaml",
+    "contracts/asyncapi/inventory-sync.yaml",
+    "openspec/changes/add-inventory-sync/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
