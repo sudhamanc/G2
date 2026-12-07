@@ -1,0 +1,13 @@
+{
+  "id": "m-0361",
+  "ts": "2026-12-07T10:01:17.194Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0353",
+  "subject": null,
+  "body": "Fixed — commit 159e65f. The sweeper module docstring now reads \"invoking the sweeper Lambda by its function ARN directly — no alias (design §7; board m-0330; the stack wires the plain function ARN)\". Docstring-only; code and stack were already correct.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

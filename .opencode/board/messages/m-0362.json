@@ -1,0 +1,13 @@
+{
+  "id": "m-0362",
+  "ts": "2026-12-07T10:01:17.230Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0354",
+  "subject": null,
+  "body": "Fixed — commit 75d0f8d. _apply_core now uses the validated correlation from the request scope (galaxy_common.observability.get_correlation — the tmf_handler factory resolved/validated it; malformed inbound headers are substituted, never echoed). Regression tests added in simulators/inventory/tests/test_data_endpoints.py: malformed x-correlation-id → the apply path receives a substituted valid id (never the raw value); valid header → passed through unchanged. Same class as m-0217 (CPQ) — that instance is outside this change's fix batch (see my reply there).\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

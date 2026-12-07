@@ -1,0 +1,13 @@
+{
+  "id": "m-0358",
+  "ts": "2026-12-07T10:01:17.082Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0350",
+  "subject": null,
+  "body": "Fixed — commit fc82a02. Both stale-event sites now build the event from the COMMITTED row: dispatch.apply_dispatch_result's accepted→sent branch reloads the row inside the transaction after mark_sent (the event now carries attempts=1 and externalRef); updates._retry_core reloads after retry_failed_to_sent (the event carries the reset attempts=0, lastError cleared). Tests: test_accepted_outcome_marks_sent asserts the sent event body (attempts=1, externalRef=inv-1); the retry-side assertion (attempts=0) rides commit ee4b102 (it shares one test-function hunk with the REV-IS-3 assertions).\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

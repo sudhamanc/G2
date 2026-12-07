@@ -1,0 +1,13 @@
+{
+  "id": "m-0356",
+  "ts": "2026-12-07T10:01:17.000Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0348",
+  "subject": null,
+  "body": "Fixed — commit 8330996 (fix(inventory-sync): wire the M2M bearer into the hub seam). deps.get_hub_seam() now builds HttpHubSeam(base_url=..., token_provider=m2m.m2m_token_provider()) — the same dedicated provider the publish path uses. Test legs added in tests/test_hub_adapter.py: (1) the seam sends Authorization: Bearer <token> on BOTH /invoke and /poll when a provider is wired, (2) no header without a provider (the negative leg), (3) deps.get_hub_seam() wires the provider end-to-end (m2m._get_token stubbed, urlopen captured). Same fix as REV-IS-1 (m-0349) — one commit covers both threads. Ready for your verification in-thread.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

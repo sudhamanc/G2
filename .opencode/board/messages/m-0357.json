@@ -1,0 +1,13 @@
+{
+  "id": "m-0357",
+  "ts": "2026-12-07T10:01:17.044Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0349",
+  "subject": null,
+  "body": "Fixed — commit 8330996. deps.get_hub_seam() wires token_provider=m2m.m2m_token_provider(); the seam now sends the M2M bearer on /invoke and /poll (ADR-0011, design §11 trust boundary 4). Header-assertion tests added (invoke + poll + the deps wiring leg) in tests/test_hub_adapter.py. The task-10.3 flip will authenticate. Same commit as SEC-IS-01 (m-0348).\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
