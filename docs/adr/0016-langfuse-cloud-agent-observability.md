@@ -1,4 +1,4 @@
-# ADR-0012: Langfuse Cloud (OTel-based) as the AI agent observability platform
+# ADR-0016: Langfuse Cloud (OTel-based) as the AI agent observability platform
 
 - **Status:** Accepted
 - **Date:** 2026-12-07

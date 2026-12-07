@@ -58,7 +58,7 @@ See proposal.md — Why. Current state and constraints that shape the approach:
 ## Decisions
 
 1. **Langfuse Cloud US (external SaaS) is the agent observability platform;
-   OTel-based SDKs are the only instrumentation route.** → ADR-0012.
+   OTel-based SDKs are the only instrumentation route.** → ADR-0016.
    Alternatives rejected: CloudWatch-only (no LLM-native views), self-hosted
    (hourly compute, §7), other vendors (human fixed the scope), legacy
    decorator-only SDK route (superseded), raw OTLP without SDK (loses masking
@@ -66,7 +66,7 @@ See proposal.md — Why. Current state and constraints that shape the approach:
 2. **The foundation is a dedicated package `packages/agent-tracing`
    (`galaxy_agent_tracing`), not `py-common`; the factory side is a local
    opencode plugin at `.opencode/plugins/galaxy-factory-tracing/`.** →
-   ADR-0013. Alternatives rejected: foundation in `py-common` (drags
+   ADR-0017. Alternatives rejected: foundation in `py-common` (drags
    Lambda-service deps into AgentCore images), per-agent tracing code (spec
    forbids), wrapper process / MCP-tool factory tracing (cannot see subagent
    internals the plugin hooks expose).
@@ -417,4 +417,604 @@ Questions the technical designer must answer (none changes the specs):
 
 ## Detailed design
 
-*(Owned by technical-designer — left empty.)*
+*(Written by technical-designer, LLD stage, 2026-12-07. Docs-first: every SDK
+shape below was resolved against current Langfuse docs fetched 2026-12-07
+(Python SDK v5.3.0, JS/TS SDK v6.2.0, `openinference-instrumentation-google-adk`
+1.1.10, `google-adk` 2.16.0) and current opencode plugin docs
+(`@opencode/plugin` 2.4.5, matching the installed opencode v2.4.5). Build-time
+re-validation is mandated by the langfuse skill and recorded in Test design.)*
+
+### Contracts
+
+**This change has no OpenAPI or AsyncAPI contracts.** It adds no TMF surface,
+no REST operations, no events on the EventBridge bus, no data tables and no UI
+(proposal Impact: "TMF APIs: none. No OpenAPI/AsyncAPI contract changes, no
+new events, no data tables, no UIs, no simulators"). `contracts/openapi/**`
+and `contracts/asyncapi/**` are untouched; Redocly lint is not applicable. The
+only "contract" artifacts are the shared tracing contract (§ Shared contract
+below), the `galaxy/langfuse` secret shape (§ Secrets Manager secret), and the
+two implementations that must conform to it.
+
+### Shared contract (both halves)
+
+One contract, two implementations (ADR-0017). Everything below is identical on
+the Python and TypeScript sides; the pattern list in masking is the single
+shared artifact both READMEs cite.
+
+| Element | Value |
+|---|---|
+| Secret | Secrets Manager `galaxy/langfuse`, JSON `{publicKey, secretKey, baseUrl}` (§ Secrets Manager secret) |
+| Project | one Langfuse Cloud US project, tag-distinguished sources |
+| Tags | `source=product-agent` \| `source=factory`; product side adds `agent=<agent-name>`; factory side adds `change=<change-id>` and `stage=<stage>`; both add `environment=<dev\|demo>` |
+| Trace naming | product: `<agent-name>:<operation>` (e.g. `order-intake:chat`); factory: `factory-stage:<change-id>:<stage>` |
+| Observation naming | product: ADK instrumentation names agent/generation/tool observations (no foundation code); factory: subagent role names (`backend-developer`, distinct per dispatch), `<tool>` for tool calls, `<role>:model-call` for generations |
+| Secret placeholder | `[secret:NAME]` only; secret values never enter payloads |
+| Masking | pattern set in § Masking (Python `mask_otel_spans`, TS `mask` on `LangfuseSpanProcessor`) |
+| Fail-open | export is async batch; every failure path degrades to "untraced" + local log; nothing blocks or fails the agent/factory |
+| Disable | product: `GALAXY_TRACING_ENABLED=false` / `TracingConfig(enabled=False)`; factory: `GALAXY_FACTORY_TRACING_DISABLED=1`, plugin option `enabled: false`, or opencode plugin control `-galaxy-factory-tracing` |
+| Environment attribute | `langfuse.environment` span attribute = `GALAXY_TRACING_ENV` (product) / `GALAXY_FACTORY_TRACING_ENV` (factory), default `dev`, `demo` for demo deployments |
+| Correlation | product: trace id = `create_trace_id(seed=X-Correlation-Id)` + `correlation_id`/`order_id` metadata; factory: trace id = `createTraceId("galaxy-factory:<change>:<stage>")` + `change`/`stage` metadata — both deterministic and recomputable from Galaxy-side ids |
+
+### packages/agent-tracing (Python foundation)
+
+**Package.** New uv workspace member `packages/agent-tracing`, distribution
+name `galaxy-agent-tracing`, import name `galaxy_agent_tracing` (ADR-0017).
+Add `"packages/agent-tracing"` to the root `pyproject.toml`
+`[tool.uv.workspace] members`. Dependencies (versions resolved from PyPI
+2026-12-07): `langfuse>=5.3,<6`,
+`openinference-instrumentation-google-adk>=1.1,<2`, `boto3` (Secrets Manager
+read only), `pydantic>=2` (config models). No dependency on `py-common` —
+agent images must not pull Lambda-service deps (ADR-0017). Dev group: `pytest`,
+`moto`, `ruff`, `mypy`.
+
+```text
+packages/agent-tracing/
+  pyproject.toml
+  README.md                  # adoption contract + masking pattern list (shared artifact)
+  src/galaxy_agent_tracing/
+    __init__.py              # public API re-exports
+    config.py                # TracingConfig, from_env
+    credentials.py           # LangfuseCredentials, resolve_credentials
+    setup.py                 # setup_tracing, TracingHandle
+    adk.py                   # AgentRequestContext, agent_trace_scope, run_agent
+    masking.py               # galaxy_mask_otel_spans + MASK_PATTERNS
+    testing.py               # find_sync_runner_calls (guard helper)
+  tests/
+    test_config.py test_credentials.py test_setup.py
+    test_masking.py test_adk_scope.py test_guards.py
+```
+
+**Public API** (`galaxy_agent_tracing/__init__.py`):
+
+```python
+__all__ = [
+    "AgentRequestContext", "AgentTraceScope", "LangfuseCredentials",
+    "TracingConfig", "TracingHandle",
+    "agent_trace_scope", "resolve_credentials", "run_agent", "setup_tracing",
+]
+```
+
+**Config** (`config.py`) — non-secret env config only; no credential ever
+appears in config:
+
+```python
+@dataclass(frozen=True, slots=True)
+class TracingConfig:
+    enabled: bool = True                    # GALAXY_TRACING_ENABLED in {"false","0"} → False
+    secret_id: str = "galaxy/langfuse"      # GALAXY_TRACING_SECRET_ID
+    region: str = "us-east-2"
+    credential_timeout_seconds: float = 5.0
+    environment: str = "dev"                # GALAXY_TRACING_ENV → "dev" | "demo"
+    sample_rate: float = 1.0                # GALAXY_TRACING_SAMPLE_RATE
+    mask_pii: bool = True                   # mask emails/phones (masking.py)
+    flush_on_request: bool = False          # see Flush/shutdown
+    service_name: str = "galaxy-agent"
+
+    @classmethod
+    def from_env(cls, **overrides: object) -> TracingConfig: ...
+```
+
+**Credential resolution** (`credentials.py`) — bounded, fail-open, in memory
+only:
+
+```python
+@dataclass(frozen=True, slots=True)
+class LangfuseCredentials:
+    public_key: str      # must start with "pk-lf-"
+    secret_key: str      # must start with "sk-lf-"
+    base_url: str        # must be https:// (validated; a compromised secret
+                         # cannot redirect trace data to a plain-HTTP or
+                         # arbitrary endpoint)
+
+def resolve_credentials(
+    config: TracingConfig,
+    *,
+    client: Any | None = None,   # test seam: boto3 SecretsManager client
+) -> LangfuseCredentials | None:
+    """GetSecretValue(config.secret_id) with botocore Config(
+    connect_timeout=2, read_timeout=3, retries={"max_attempts": 1},
+    region_name=config.region) — total bound ≤ config.credential_timeout_seconds.
+    Parse JSON {publicKey, secretKey, baseUrl}; validate the three fields and
+    the https base URL. ANY failure (missing secret, access denied, timeout,
+    malformed JSON, non-HTTPS URL) → log one WARNING (no values) and return
+    None. Never raises."""
+```
+
+**Setup** (`setup.py`) — one call at agent startup, never raises:
+
+```python
+class TracingHandle:
+    enabled: bool                 # False → agent runs untraced
+    client: Langfuse | None       # None when disabled
+    def flush(self) -> None: ...      # best-effort, catches everything
+    def shutdown(self) -> None: ...   # flush + SDK shutdown, idempotent
+
+def setup_tracing(config: TracingConfig | None = None) -> TracingHandle:
+    """1. TracingConfig.from_env() merged with overrides.
+    2. enabled=False → disabled handle (no client, no OTel setup).
+    3. resolve_credentials(config); None → WARNING + disabled handle.
+    4. Langfuse(public_key=..., secret_key=..., base_url=...,
+       mask_otel_spans=galaxy_mask_otel_spans, sample_rate=...,
+       service_name=...) — credentials passed explicitly to the constructor,
+       never via LANGFUSE_* env vars (SDK docs: constructor args win; env
+       fallback exists but we never set it).
+    5. GoogleADKInstrumentor().instrument() from
+       openinference.instrumentation.google_adk, guarded by a module-level
+       once-flag and a try/except (failure → WARNING + disabled handle).
+    6. Register atexit(handle.shutdown) (idempotent).
+    7. Return the handle. The whole body is wrapped so no exception escapes."""
+```
+
+The Python SDK v5 sets up OpenTelemetry itself when the client is initialized
+(docs: "The Python SDK automatically sets up OpenTelemetry when initializing
+the client"), so the foundation adds no TracerProvider code. **Isolated
+TracerProvider (HLD Q6):** default is the standard setup above. The build task
+inspects the AgentCore Runtime image for a preinstalled ADOT/X-Ray provider
+before the first real agent lands; if one exists, the Langfuse SDK's
+`should_export_span`/processor registration is the documented integration
+point (Langfuse advanced-features doc, "existing OpenTelemetry setup") and the
+change is confined to `setup.py` behind the same handle API. Decision recorded
+here; no API change either way.
+
+**Per-request wiring** (`adk.py`) — the only code agents call per request:
+
+```python
+@dataclass(frozen=True, slots=True)
+class AgentRequestContext:
+    agent_name: str            # "order-intake", "galaxy-copilot", ...
+    operation: str             # "chat", "status-report", ...
+    correlation_id: str        # the request's X-Correlation-Id
+    user_id: str               # Cognito sub claim of the acting user
+    session_id: str            # ADK session id (conversation grouping)
+    order_id: str | None = None
+    model_profile: str | None = None   # resolved profile NAME (never a model id)
+    user_input: str = ""       # the user's request text → trace input
+
+@dataclass(frozen=True, slots=True)
+class AgentTraceScope:
+    trace_id: str | None       # deterministic; None when disabled
+    enabled: bool
+
+@contextmanager
+def agent_trace_scope(
+    handle: TracingHandle, request: AgentRequestContext
+) -> Iterator[AgentTraceScope]:
+    """When handle.enabled:
+      trace_id = handle.client.create_trace_id(seed=request.correlation_id)
+      with handle.client.start_as_current_observation(
+          as_type="span",
+          name=f"{request.agent_name}:{request.operation}",
+          trace_context={"trace_id": trace_id},
+          input={"user_message": request.user_input},
+      ) as root:
+          root.set_attribute("langfuse.environment", config.environment)
+          with propagate_attributes(
+              trace_name=f"{request.agent_name}:{request.operation}",
+              user_id=request.user_id,
+              session_id=request.session_id,
+              tags=["source=product-agent",
+                    f"agent={request.agent_name}",
+                    f"environment={config.environment}"],
+              metadata={"correlation_id": request.correlation_id,
+                        **({"order_id": request.order_id} if request.order_id else {}),
+                        **({"model_profile": request.model_profile}
+                           if request.model_profile else {})},
+          ):
+              yield AgentTraceScope(trace_id, True)
+    When disabled: yield AgentTraceScope(None, False) (no-op, no spans)."""
+
+async def run_agent(
+    handle: TracingHandle,
+    request: AgentRequestContext,
+    runner: Runner,
+    new_message: types.Content,
+) -> AsyncIterator[Event]:
+    """The mandated ADK entry point. Wraps
+    `async for event in runner.run_async(user_id=request.user_id,
+    session_id=request.session_id, new_message=new_message)` inside
+    agent_trace_scope(handle, request); records the final response text as
+    the root observation's output; when config.flush_on_request, calls
+    handle.client.flush() in a finally (caught, bounded). Never calls the
+    sync runner.run() — see the guard below."""
+```
+
+Verified against the current Langfuse Google ADK integration docs:
+`runner.run_async(user_id=..., session_id=...)` maps automatically to the
+trace's user and session; `propagate_attributes(trace_name=, tags=,
+metadata=, user_id=, session_id=)` sets trace-level attributes on every
+observation in scope; the sync `runner.run()` executes on a background worker
+thread and loses OTel context, which is why `run_agent` is the only sanctioned
+entry point.
+
+**Supervisor nesting / no duplicate nodes.** `galaxy-copilot` routes via ADK
+`sub_agents` (or ADK 2.x `Workflow`); the OpenInference instrumentation emits
+one span per agent/Workflow node and nests them automatically (docs Example 3:
+"the trace shows every node as its own span, with its own model calls, token
+usage, and cost"; "For dynamic delegation, LLM agents can alternatively
+coordinate `sub_agents` themselves — the spans nest the same way"). The
+foundation adds **no dispatch span**: `agent_trace_scope` is the request root
+that carries the deterministic trace id, and the ADK agent spans nest under
+it — a parent/child relationship, not the forbidden sibling
+dispatch+execution duplication (langfuse skill, "Don't emit duplicate dispatch
++ execution nodes").
+
+**Model-profile metadata.** The agents do not exist yet, so the injection
+point is a contract: each agent's app wrapper resolves its model profile name
+through the future `galaxy_agents` model-resolution helper (model-registry
+profile name — never a provider/model id, AGENTS.md §2.5) and passes it as
+`AgentRequestContext.model_profile`. The foundation rides it as trace metadata
+and, via `propagate_attributes`, as metadata on every observation in scope —
+including the ADK generations — satisfying "records the model-profile name
+used" per model call.
+
+**Token usage and latency.** Captured per generation by
+`GoogleADKInstrumentor` (OpenInference spans carry `gen_ai.usage.*`, which
+Langfuse maps to `usage_details`; latency comes from span timings). The
+foundation adds no token/latency code; the self-audit (Test design) verifies
+the mapping on real traces. BYO model ids may not auto-price (HLD risk) —
+accepted; the profile name makes generations filterable regardless.
+
+**Sync-runner guard (HLD Q3).** `testing.py` ships an AST helper:
+
+```python
+def find_sync_runner_calls(source: str) -> list[int]:
+    """Line numbers of `X.run(...)` calls where X matches /runner/i —
+    i.e. the sync ADK Runner.run() that loses OTel context. run_async(
+    is not flagged."""
+```
+
+Adoption contract: every agent change adds a one-line test
+`assert find_sync_runner_calls((src / "app.py").read_text()) == []` (or scans
+the agent package). Because `run_agent` is the only sanctioned entry point and
+it only iterates `run_async`, an agent that adopts the foundation correctly is
+structurally safe; the guard catches hand-rolled sync runners.
+
+**Masking** (`masking.py`) — Python `mask_otel_spans` hook (the recommended
+hook: it runs at export stage on raw OTel span attributes, so it also covers
+spans from the third-party ADK instrumentation — the legacy `mask` hook does
+not, per Langfuse issue #11222 and the masking docs):
+
+```python
+def galaxy_mask_otel_spans(
+    *, params: MaskOtelSpansParams
+) -> MaskOtelSpansResult | None:
+    """For every span in params.spans, for every string attribute value:
+    apply MASK_PATTERNS in order. For `langfuse.*.metadata.*` keys (JSON-
+    encoded in SDK v5): json.loads → mask recursively → json.dumps.
+    Values already in `[secret:NAME]` placeholder form pass through.
+    Return MaskOtelSpansResult(span_patches=...) with sparse patches, or
+    None when nothing matched. Synchronous, deterministic, no I/O.
+    On internal error: RAISE (fail-closed) — the SDK then drops the batch,
+    which loses observability but never leaks; the agent is unaffected."""
+```
+
+Pattern list (shared contract; mirrored verbatim in the plugin's
+`masking.ts`; deliberately self-contained — no py-common import, per ADR-0017;
+the same shapes py-common's `SECRET_VALUE_PATTERNS` rejects, plus Langfuse and
+PII classes):
+
+| # | Pattern | Replacement |
+|---|---|---|
+| 1 | `pk-lf-[A-Za-z0-9-]{8,}` | `[REDACTED LANGFUSE PUBLIC KEY]` |
+| 2 | `sk-lf-[A-Za-z0-9-]{8,}` | `[REDACTED LANGFUSE SECRET KEY]` |
+| 3 | `(AKIA\|ASIA)[0-9A-Z]{16}` | `[REDACTED AWS ACCESS KEY ID]` |
+| 4 | `Bearer\s+[A-Za-z0-9\-._~+/]{16,}={0,2}` | `Bearer [REDACTED]` |
+| 5 | `(?i)(password\|secret\|token\|api[_-]?key\|client[_-]?secret)["']?\s*[:=]\s*["']?[^\s"',}]{6,}` | key kept, value `[REDACTED]` |
+| 6 | bare 40-char base64-alphabet token, skipped for strings containing `://` (same narrowing as py-common TM-03) | `[REDACTED]` |
+| 7 | email (`mask_pii` only) | `[REDACTED EMAIL]` |
+| 8 | phone (`mask_pii` only) | `[REDACTED PHONE]` |
+
+Scope: **all string attributes** (input, output, metadata and everything
+else) — `mask_otel_spans` sees raw attributes, so there is no need to
+distinguish input/output from metadata; masking everything is both simpler and
+safer. Order ids, correlation ids and user ids are NOT masked (they are the
+correlation contract and are not secret).
+
+**Fail-open and disable switch.** `setup_tracing` never raises; every failure
+path returns a disabled handle with one WARNING (no values, no stack traces
+beyond the local log). Export failures are handled inside the SDK ("Cannot
+break your application: SDK errors are caught and logged" — SDK overview
+docs); the foundation adds no retry, no durable state, no event-hub
+involvement. `GALAXY_TRACING_ENABLED=false` (or `TracingConfig(enabled=False)`)
+skips credential resolution and OTel setup entirely: agents run normally and
+emit no traces (spec scenario).
+
+**Flush/shutdown (HLD Q7).** `atexit(handle.shutdown)` covers graceful exits.
+AgentCore Runtime instances can be recycled abruptly, so per-request flushing
+is available but **off by default** (`flush_on_request=False`): a blocking
+flush in the request path would violate the non-blocking-export NFR, and the
+showcase volume (tens of requests/day) tolerates losing a batch on abrupt
+recycle (fail-open). When an agent runtime exposes a lifecycle/shutdown hook,
+its wrapper calls `handle.shutdown()`. The plugin side flushes via
+`sdk.shutdown()` in the opencode plugin cleanup (reliable — plugins unload
+before the server exits).
+
+### Factory plugin (.opencode/plugins/galaxy-factory-tracing/)
+
+**Layout and dependencies.** Local, auto-discovered plugin directory (opencode
+docs "Discover": immediate plugin package directories under `.opencode/plugins/`
+load automatically; `opencode.jsonc` untouched). Self-contained npm package —
+its own `package.json`, lockfile and test setup, outside the repo's npm
+workspaces:
+
+```text
+.opencode/plugins/galaxy-factory-tracing/
+  package.json        # type: module; deps pinned below; "test": "vitest run"
+  index.ts            # Plugin.define entry + setup/cleanup
+  credentials.ts      # Secrets Manager resolution (aws-toolkit profile)
+  masking.ts          # mask function — same pattern list as Python
+  handoff.ts          # FACTORY HANDOFF block parser
+  runs.ts             # run/stage state machine + observation handles
+  log.ts              # local plugin log (console.error → opencode server log)
+  README.md           # install (npm install in this dir), disable, verify
+  tests/              # vitest: handoff fixtures, masking, state machine
+```
+
+Dependencies (versions resolved 2026-12-07): `@opencode/plugin@2.4.5` (exact
+pin — matches the installed opencode; ADR-0017 risk mitigation),
+`@langfuse/tracing@^6.2.0`, `@langfuse/otel@^6.2.0`,
+`@opentelemetry/sdk-node@>=0.202.0 <0.300.0` (the range the Langfuse SDK
+docs mandate), `@aws-sdk/client-secrets-manager@^3`; dev: `vitest`,
+`typescript`. All Langfuse/OTel imports are **dynamic inside `setup` under
+try/catch**: if dependencies are missing or the SDK fails to initialize, the
+plugin logs a warning and disables itself — a broken plugin directory can
+never break opencode startup (fail-open).
+
+**Hook surface (validated against opencode 2.4.5 docs + the installed
+binary).** The plugin uses:
+
+| Surface | Use |
+|---|---|
+| `Plugin.define({ id, setup(ctx) })` returning a cleanup fn | lifecycle; cleanup calls `sdk.shutdown()` |
+| `ctx.options` | plugin option `enabled: false` (object form in `opencode.jsonc` when configured) |
+| `ctx.event.subscribe({ types, signal })` | lifecycle events (below) |
+| `ctx.session.hook("context", cb)` | every agent-loop model request: `sessionID`, `agent`, `model` → generation observations |
+| `ctx.session.hook("http.response", cb)` | pairs model-request completions (`sessionID`, `kind`) → end generations |
+| `ctx.tool.hook("execute.before"/"execute.after")` | tool calls (`tool`, `input`, `sessionID`; after: `status`, `result`/`error`) → tool observations |
+| `ctx.session.get/list/context` | session introspection: parentage, agent id, first message (handoff parse) |
+| `ctx.storage` | not needed (state is in-memory per process; fail-open) |
+
+Event types: the installed binary exposes `session.created`, `session.idle`,
+`session.error`, `session.deleted`, `session.execution.{started,succeeded,failed,interrupted}`,
+`session.step.{started,ended,failed}`, `session.tool.{called,success,failed}`,
+`session.usage.{recorded,updated}` and `message.part.updated` among its
+published types (verified by inspection of opencode v2.4.5; the docs'
+`V2EventEncoded` schema is the build-time authority). The plugin subscribes to
+the candidate list; unknown type names are ignored with a server-log warning
+(docs), so over-subscribing is safe. **Build-time verification task:** run
+opencode with the plugin, log every event received during a real factory
+dispatch, and pin the exact working subset in `index.ts` (HLD open question —
+resolved here as far as the installed version allows).
+
+**Run and stage detection (`handoff.ts`, `runs.ts`).** The authoritative
+change-id/stage source is the **FACTORY HANDOFF block** (AGENTS.md §4.3), not
+the factory log: every subagent prompt begins with it and carries `change:`,
+`stage:` and `role:` lines.
+
+1. `session.created` with a `parentID` (child session = dispatched subagent)
+   → `ctx.session.context({ sessionID })` → parse the first user message with
+   the handoff regex (`^FACTORY HANDOFF\nchange: (.+)\nstage: (.+)\n...`) →
+   `(change, stage, role)`. Fallback when the context read fails: the
+   `task` tool's `execute.before` input (the handoff text is the task prompt)
+   recorded per pending dispatch.
+2. **Stage-segment trace:** key `(change, stage)`. On first sight, open the
+   root span `factory-stage:<change>:<stage>` with
+   `traceId = await createTraceId("galaxy-factory:<change>:<stage>")` (deterministic
+   — recomputable from a factory-log entry, satisfying "a trace can be found
+   from a factory log entry for that stage"), passed as `parentSpanContext`
+   (`spanId: "0123456789abcdef"`, `traceFlags: 1` — the documented pattern for
+   a predetermined trace id). Trace attributes: tags
+   `["source=factory", "change=<id>", "stage=<stage>", "environment=<env>"]`,
+   metadata `{change, stage, worktree, startedAt}`. A run spanning several
+   stages produces one trace per stage segment; filtering by the `change` tag
+   shows them together (spec scenarios 1 and 2 of factory-observability).
+3. **Subagent agent observations:** `asType: "agent"`, name = the handoff
+   `role:` (e.g. `backend-developer`) — never a generic shared name. A second
+   dispatch of the same role within one segment gets `#2`, `#3`… (spec:
+   "distinguishable … not two identically named siblings"). Nested under the
+   stage-segment root. Held in a `Map<sessionID, LangfuseSpan>`; ended (with
+   the subagent's final handoff summary as output, when parseable) on
+   `session.idle` / `session.error` / `session.deleted`.
+4. **Tool calls:** `execute.before`/`execute.after` with a `sessionID` map to
+   that session's agent observation → `asType: "tool"` observations named by
+   tool id, input/output masked. Tool calls in the factory root session nest
+   under a `factory` agent observation in the current segment.
+5. **Model calls:** `session.hook("context")` starts a generation observation
+   (`asType: "generation"`, name `<role>:model-call`, `model` from the event)
+   under the session's agent observation; `http.response` (same `sessionID`,
+   FIFO pairing per session — the agent loop is sequential) ends it; dangling
+   generations end on `session.idle`/`error`. Token usage from
+   `session.usage.{recorded,updated}` events is attached as generation
+   metadata (best-effort; if the event shape drifts, tracing degrades, never
+   breaks — fail-open).
+
+**Secrets.** opencode's secret mechanism already substitutes values in tool
+output as `[secret:NAME]` (the placeholder the spec requires); the plugin's
+`mask` function (same pattern list as Python, applied to every observation's
+input/output/metadata by `LangfuseSpanProcessor`) is defense in depth. The
+plugin never logs credential values and never writes them to disk.
+
+**Credential resolution** (`credentials.ts`): `SecretsManagerClient`
+(region `us-east-2`, `requestHandler: { requestTimeout: 5000 }`,
+`maxAttempts: 1`) using the default credential chain — the developer's
+`aws-toolkit` profile per the machine convention (`AWS_PROFILE` or
+`~/.aws/config`). Same JSON shape and https validation as the Python side.
+Resolution failure → WARNING + tracing disabled for the session; the factory
+starts and runs normally (spec scenario).
+
+**Fail-open.** Every hook body and event handler is wrapped in try/catch —
+a plugin error can never surface as a factory failure (spec: "no trace export
+error surfaces as a stage failure"). Export runs through the OTel batch
+processor (async, non-blocking). Local log: `console.error` with a
+`[galaxy-factory-tracing]` prefix → opencode server log.
+
+**Disable.** `GALAXY_FACTORY_TRACING_DISABLED=1` (checked first, before any
+credential work), `ctx.options.enabled === false`, or opencode's own plugin
+control (`-galaxy-factory-tracing` in a configured `plugins` array). When
+disabled the plugin loads, logs nothing, and emits nothing.
+
+### Secrets Manager secret
+
+- **Name:** `galaxy/langfuse` (ADR-0016 decision, board m-0367). Note: this
+  departs from the per-component `galaxy/dev/<component>/…` convention used by
+  the M2M client secrets — deliberate: it is a shared, human-managed
+  credential, not a component-owned one. If devops prefers the convention,
+  `galaxy/dev/langfuse` is a one-line change in `config.py`/`credentials.ts`
+  defaults; the design does not depend on it.
+- **Shape:** JSON `{"publicKey": "pk-lf-…", "secretKey": "sk-lf-…",
+  "baseUrl": "https://us.cloud.langfuse.com"}`. All three fields required;
+  `baseUrl` must be HTTPS (validated at resolution).
+- **Creation:** out-of-band by devops (runbook step:
+  `aws secretsmanager create-secret --name galaxy/langfuse --profile aws-toolkit …`
+  with the current key pair). The values never enter the repo, CDK code or
+  committed env files (§8.5) — CDK must not own the secret string, because
+  rotation is a `put-secret-value` ops action that CDK would fight.
+- **Grants:** when the first agent stack exists, devops imports the secret by
+  name (`Secret.fromSecretNameV2`) in the agent/foundation stack and grants
+  `secretsmanager:GetSecretValue` on
+  `arn:aws:secretsmanager:us-east-2:<account>:secret:galaxy/langfuse-*` to the
+  AgentCore execution role(s) only. The developer profile read for the plugin
+  is documented in the plugin README (no IAM change — the human already has
+  `aws-toolkit` access). Tags: `project=galaxy`, `env=dev`,
+  `component=ai-agents`.
+- **Rotation:** `aws secretsmanager put-secret-value` only; both sides pick up
+  the new keys at next runtime/plugin start (no cache, no deploy). Go-live
+  gate: the human rotates the chat-shared keys (factory log scope-2).
+
+### Error model
+
+No new HTTP error codes or TMF errors — this change adds no API surface.
+Tracing failures are local-log-only and never reach API consumers, stage
+verdicts or committed artifacts:
+
+| Failure | Detected by | Behavior | Log |
+|---|---|---|---|
+| Credential resolution failure (missing secret, denied, timeout, malformed JSON, non-HTTPS URL) | `resolve_credentials` / `credentials.ts` | tracing disabled for the runtime/session; agent/factory run normally | one WARNING, no values |
+| Instrumentation failure (`GoogleADKInstrumentor().instrument()` raises) | `setup_tracing` | disabled handle; agent runs untraced | WARNING |
+| Export failure (Langfuse unreachable, auth rejected, timeout) | SDK internals (batch processor) | batch dropped; no retry, no durable state | SDK logger (`langfuse`), local only |
+| Masking hook error | `galaxy_mask_otel_spans` raises | SDK drops the batch (fail-closed: lose observability, never leak); agent unaffected | ERROR |
+| Plugin hook/handler error | plugin try/catch | swallowed; factory unaffected | `[galaxy-factory-tracing]` console.error |
+| Plugin dependency/import failure | dynamic import try/catch in `setup` | plugin disables itself; opencode starts normally | WARNING |
+
+### NFRs
+
+- **Latency:** no measurable synchronous cost in any request path. The only
+  synchronous work is startup credential resolution, bounded at
+  `credential_timeout_seconds` (5 s default; botocore connect 2 s / read 3 s,
+  1 attempt) paid once per runtime/plugin start. Export is async batch
+  (SDK-managed); `flush_on_request` stays off by default so no flush ever
+  joins the request path.
+- **Volumes:** tens of agent requests/day; a handful of factory runs/week.
+  No sampling (`sample_rate=1.0`); the knob exists if a demo ever needs it.
+- **Availability:** best-effort by design. Langfuse or Secrets Manager
+  outages degrade observability only.
+- **Cost:** near zero. No new AWS resources beyond one secret entry; no
+  always-on compute; Langfuse Cloud billed to the human's account.
+- **Security:** credentials in memory only, passed explicitly to SDK
+  constructors/processors; HTTPS-only base URL; masking at export (fail-closed
+  on hook error); `[secret:NAME]` placeholder convention; traces may contain
+  customer order data — accepted by the human's scope (ADR-0016), masked per
+  § Masking.
+
+### Test design hooks
+
+**Foundation (pytest, no network):**
+
+- `moto` `mock_secretsmanager` for `resolve_credentials`: success; missing
+  secret; `AccessDenied`; malformed JSON; `http://` base URL → all failure
+  cases return `None` + one WARNING; success case validates field parsing.
+- `setup_tracing` with an injected fake client factory (seam in `setup.py`):
+  disabled-config path creates no client and no instrumentor; credential
+  failure yields a disabled handle; instrumentor failure yields a disabled
+  handle; `setup_tracing` never raises in any of the above.
+- Masking: pure-function tests over fabricated span snapshots — each pattern,
+  JSON-encoded metadata decode/re-encode, `[secret:NAME]` passthrough,
+  `://`-URL narrowing for pattern 6, `mask_pii=False` behavior, and the
+  fail-closed raise path.
+- `agent_trace_scope`/`run_agent` with a stub async runner: trace id equals
+  `create_trace_id(seed=correlation_id)`; user/session/tags/metadata
+  attributes set; root input is the user message; disabled handle emits
+  nothing.
+- Guard: `find_sync_runner_calls` fixtures (sync `runner.run(` flagged,
+  `run_async(` not) + the per-agent adoption test contract.
+- Reference adoption example: a minimal traced agent under
+  `packages/agent-tracing/example/` (reusing the `tests/stubs/order-intake`
+  stub style) exercised by an integration test — this is also the demo's
+  "product agent answers an order status question" trace.
+
+**Plugin (vitest in the plugin directory, no network):** handoff-parser
+fixtures (well-formed block, missing fields, non-handoff prompts); masking
+pattern parity with the Python list; the `runs.ts` state machine driven by a
+fake event stream (created → idle → error → deleted; same-role twice → `#2`;
+two stages → two segment traces with deterministic ids); disable-switch
+precedence; credential-failure → disabled.
+
+**Self-audit (required by the langfuse skill, both halves):** emit real
+traces (reference agent + a real factory run with the plugin), fetch them with
+`@langfuse/cli`, audit against
+`https://langfuse.com/docs/observability/best-practices` **fetched fresh**,
+fix gaps, re-run until clean; record what was audited and changed in the
+factory test report. Fail-open verification: point `baseUrl` at an unreachable
+host (config override in a test) and confirm the agent/factory completes
+normally with the export failure logged locally.
+
+### Answers to the HLD "For detailed design" questions
+
+1. **Secret shape/name:** confirmed — `galaxy/langfuse`, JSON
+   `{publicKey, secretKey, baseUrl}`; created out-of-band by devops (never in
+   CDK code), imported by name for grants; see § Secrets Manager secret.
+2. **Foundation API:** `setup_tracing(config) -> TracingHandle` at startup;
+   `agent_trace_scope`/`run_agent` per request; correlation id → deterministic
+   trace id via `create_trace_id(seed=…)`; user = Cognito sub, session = ADK
+   session id (auto-mapped by `run_async`); model-profile name passed by the
+   agent wrapper (future `galaxy_agents` resolver) as
+   `AgentRequestContext.model_profile` and attached as trace + observation
+   metadata.
+3. **Sync-runner guard:** AST helper `find_sync_runner_calls` + per-agent
+   one-line test; `run_agent` is the only sanctioned entry point and only
+   iterates `run_async`.
+4. **Masking:** pattern list in § Masking (Langfuse keys, AWS key ids, bare
+   40-char tokens, bearer, key=value secrets, optional email/phone PII);
+   applied to **all** string attributes (not just input/output/metadata);
+   fail-closed on hook error.
+5. **Plugin internals:** hook surface validated against opencode 2.4.5
+   (§ Factory plugin); factory-run boundary = the `factory` root session;
+   change id + stage extracted from the FACTORY HANDOFF block in child-session
+   first messages (authoritative), `task` tool input as fallback; one trace
+   per (change, stage) segment with deterministic trace ids.
+6. **Isolated TracerProvider:** default = standard Langfuse SDK setup (it
+   manages OTel itself); build-time inspection of the AgentCore Runtime image
+   for ADOT/X-Ray decides whether the documented existing-OTel-setup
+   integration is needed — confined to `setup.py`, no API change.
+7. **Flush/shutdown:** product — `atexit` + `handle.shutdown()`, optional
+   `flush_on_request` (default off, keeps the request path non-blocking);
+   plugin — `sdk.shutdown()` in the `setup` cleanup (reliable plugin unload).
+8. **Environment + tags:** `GALAXY_TRACING_ENV` / `GALAXY_FACTORY_TRACING_ENV`
+   (default `dev`, `demo` for demos) → `langfuse.environment`; tag scheme in
+   § Shared contract (`source=`, `agent=`, `change=`, `stage=`,
+   `environment=`).
+9. **Test strategy:** § Test design hooks — moto + injected client seams for
+   credential/export failures without network; vitest state-machine tests for
+   the plugin; the langfuse-skill self-audit loop on both halves before
+   sign-off.
+

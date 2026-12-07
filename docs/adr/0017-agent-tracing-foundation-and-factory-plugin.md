@@ -1,4 +1,4 @@
-# ADR-0013: Tracing foundation as a dedicated shared package; factory tracing as a local opencode plugin
+# ADR-0017: Tracing foundation as a dedicated shared package; factory tracing as a local opencode plugin
 
 - **Status:** Accepted
 - **Date:** 2026-12-07
