@@ -851,12 +851,10 @@ paths:
                       id: "b1c2d3e4-0000-4000-8000-000000000001"
                       href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
                       "@type": "ServiceOrderRef"
-                    failureReport: null
                     ruleVersionsUsed:
                       - productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
                         ruleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
                         ruleVersionNumber: 1
-                    revisionReport: null
                     correlationId: "corr-abc-123"
                     completedAt: "2026-12-06T18:02:00Z"
                 failed:
@@ -866,14 +864,12 @@ paths:
                     kind: "create"
                     status: "failed"
                     referencedProductOrderId: null
-                    serviceOrder: null
                     failureReport:
                       productOrderItemId: "item-2"
                       reasonCode: "NO_ACTIVE_RULE"
                       reason: "no applicable rule — product specification version '6b1c2d3e-0000-4000-8000-000000000003' has no active decomposition rule"
                       productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
                     ruleVersionsUsed: []
-                    revisionReport: null
                     correlationId: "corr-def-456"
                     completedAt: "2026-12-06T18:05:00Z"
         "400":
@@ -2057,7 +2053,9 @@ components:
         The durable decomposition run record (Galaxy extension resource) —
         the outcome of one decomposition trigger for one product order, the
         idempotency guard's committed result and the durable failure report
-        in one structure.
+        in one structure. Optional members that do not apply
+        (`serviceOrder`, `failureReport`, `revisionReport`) are **omitted**
+        from the response, not serialized as `null`.
       required:
         - productOrderId
         - kind
@@ -2095,7 +2093,7 @@ components:
           type:
             - object
             - "null"
-          description: The created (or updated) service order on success; `null` on failure.
+          description: The created (or updated) service order on success; **omitted** on failure.
           required:
             - id
             - href
@@ -2117,7 +2115,7 @@ components:
           description: >
             The failure report on a `failed` run: the offending item and
             reason (the whole order failed; no partial service orders
-            exist). `null` on success.
+            exist). **Omitted** on success.
           required:
             - productOrderItemId
             - reasonCode
@@ -2156,7 +2154,7 @@ components:
             - "null"
           description: >
             The revision report on a `revision` run: the per-item diff
-            outcome. `null` for a `create` run.
+            outcome. **Omitted** for a `create` run.
           required:
             - outcome
             - items
