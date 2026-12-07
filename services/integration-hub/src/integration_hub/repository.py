@@ -250,6 +250,21 @@ _SELECT_CALLER_BY_COMPONENT = (
 #: interval is per-entry registry data (jsonb ``health``), so the comparison
 #: happens in SQL; the ``hub_system_health_due_idx`` async index serves the
 #: ``deleted_at IS NULL`` + ``health_checked_at`` leg.
+#:
+#: **Recorded deviation (CR-05, review-code cycle 1):** AGENTS.md §8.4 says
+#: every field filtered on should be a typed column, and this predicate reads
+#: ``health ->> 'intervalMinutes'`` from jsonb. Promoting it to a typed
+#: ``health_interval_minutes`` column is the rule-conformant fix, but it
+#: requires a new migration whose byte-identical bundle copy lives in the
+#: devops-owned migration lambda
+#: (``infra/lambda/integration-hub-migrations/src/.../sql/``, parity-tested)
+#: — a services-only migration would break the parity test and leave the
+#: deployed bundle without the column. The deviation is accepted and
+#: documented here: at showcase volumes (≤10 registry entries) the predicate
+#: is a full scan of live entries with a cheap per-row jsonb read, the async
+#: index still serves the ``deleted_at``/``health_checked_at`` leg, and the
+#: sweeper runs once a minute. Promotion is a coordinated follow-up (backend
+#: migration + devops bundle re-sync) — see board thread m-0369.
 _SELECT_HEALTH_DUE = (
     f"SELECT {_SYSTEM_COLUMNS} FROM hub_system "
     "WHERE deleted_at IS NULL AND (health_checked_at IS NULL "
@@ -844,7 +859,8 @@ def list_health_due(conn: Executor, *, now: datetime) -> list[dict[str, Any]]:
     IS NULL OR health_checked_at + intervalMinutes <= now``. The interval is
     per-entry registry data (jsonb ``health``); the default (5 minutes) is
     the entry's own value, so an interval change takes effect on the next
-    tick with no deploy."""
+    tick with no deploy. (The jsonb read in the due-query is a recorded
+    deviation — see the ``_SELECT_HEALTH_DUE`` comment, CR-05.)"""
     rows = _rows_of(conn.execute(_SELECT_HEALTH_DUE, (now,)))
     return [_system_from_row(row) for row in rows]
 
