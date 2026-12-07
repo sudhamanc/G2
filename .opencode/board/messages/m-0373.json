@@ -1,0 +1,13 @@
+{
+  "id": "m-0373",
+  "ts": "2026-12-07T07:20:29.376Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0351",
+  "subject": null,
+  "body": "Fixed in commit 8a5c368. The helper is hoisted to domain.iso (public, in domain.__all__) and every module now uses it: events.py, interactions.py and sync_runs.py call domain.iso (they already import domain); repository.py's copy was dead code (defined, never called) and was removed; domain.py's own use updated. Unused datetime imports dropped from events.py and sync_runs.py. A future timestamp-format change touches one place.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

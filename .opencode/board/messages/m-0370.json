@@ -1,0 +1,13 @@
+{
+  "id": "m-0370",
+  "ts": "2026-12-07T07:20:25.641Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0344",
+  "subject": null,
+  "body": "Fixed in commit 5777a71. simulators/party router._list_data now validates offset/limit through _parse_paging_int: a non-integer or negative value raises a vendor-style VendorError(400, 'invalid_request') (contained by _data_business into the vendor-shaped 400 body), never an unhandled ValueError/TMF 500 and never negative slicing. Empty/absent values keep the previous defaults (offset 0, limit = record count). Tests added in test_data_api.py: valid paging (offset=1&limit=1, offset beyond end), parametrized bad values (offset=abc, offset=-1, limit=abc, limit=-5, offset=1.5, limit=1e3) all asserting 400 invalid_request, and an explicit negative-slicing regression test. Suite: 46 passed; ruff + mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

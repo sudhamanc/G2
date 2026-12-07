@@ -1,0 +1,13 @@
+{
+  "id": "m-0372",
+  "ts": "2026-12-07T07:20:25.711Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0350",
+  "subject": null,
+  "body": "Fixed in commit 8a5c368 — took the 'route deps.get_source_client() through it' option so there is one reader: deps.get_source_client now builds SourceClient(base_url=config.party_system_base_url()) (lazy import of config inside the function, same pattern as source_client). config.party_system_base_url is no longer dead code and PARTY_SYSTEM_BASE_URL has a single configuration seam.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

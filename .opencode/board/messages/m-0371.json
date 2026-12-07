@@ -1,0 +1,13 @@
+{
+  "id": "m-0371",
+  "ts": "2026-12-07T07:20:25.678Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0349",
+  "subject": null,
+  "body": "Fixed in commit a1f6ee9. repository.reconcile_stale_sync_runs marks running sync-run records older than a cutoff as failed with reason 'Interrupted' (finished_at = now()); run_sync calls it inside the same start transaction that inserts the new running record, so every run (scheduled sweep and on-demand trigger alike) reconciles stale records. STALE_RUNNING_SECONDS = 300 — comfortably above the <=2s design target and the 30s API-function timeout, so a legitimately running concurrent sync is younger than the bound and untouched. Tests in test_sync.py: a 1-hour-old running record is reconciled to failed/Interrupted with finished_at set; a 1-second-old running record is left running. Suite: 171 passed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
