@@ -1,0 +1,18 @@
+{
+  "id": "m-0373",
+  "ts": "2026-12-07T07:28:19.659Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-LF-04 (minor) — rotation gate must delete the old chat-shared keys",
+  "body": "Threat model TM-LF-04 (minor) for add-langfuse-observability. The go-live gate (\"human rotates the Langfuse keys -> update the secret only\", design.md LLD Secrets Manager secret / Migration Plan step 5) does not require DELETING the old keys. Langfuse rotation = create new key pair; if the old chat-shared keys are not deleted in the Langfuse project, the exposure from scoping persists silently. Required fix: the gate and the devops runbook step must state create new pair -> update secret -> delete old keys -> verify old keys rejected. Owner: technical-designer for the design note; devops-engineer for the runbook at build. Full analysis: factory/threat-model.md TM-LF-04.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md:900",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md:79"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

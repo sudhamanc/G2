@@ -13,3 +13,7 @@ HLD written (404c4b0), docs-first per the langfuse skill: product side = package
 ## 3. lld · technical-designer · PASS · 2026-12-07T10:35Z
 LLD written (692cb45), docs-first: packages/agent-tracing foundation API (concrete signatures vs Langfuse Python SDK v5.3.0 + OpenInference ADK instrumentation), galaxy-factory-tracing opencode plugin design (validated vs opencode 2.4.5), galaxy/langfuse secret shape, error model, NFRs, test hooks; all nine HLD open questions answered. ADRs renumbered 0012/0013 -> 0016/0017. No OpenAPI/AsyncAPI contracts (explicit, matches Impact). validate --strict passes.
 - Decision: LLD gate met. Proceed to threat model (security-reviewer).
+
+## 4. threat-model · security-reviewer · CHANGES_REQUESTED · 2026-12-07T11:15Z
+Threat model written (38694af): 12 TM-LF threats. Two majors owned by technical-designer: TM-LF-01 (plugin TS mask error path unspecified — blanket fail-open could export unmasked spans; specify fail-closed + verify @langfuse/otel + test); TM-LF-02 (raw tool I/O leaves the no-secrets MUST NOT enforced only by regex masking with known gaps — extend patterns, cap observation size, mandatory fetched-trace secret scan gate, or record accepted risk). Three minors: baseUrl host pinning, rotation must delete old keys, grant ARN wildcard. Board challenges m-0370..m-0374 posted.
+- Decision: send all five issues to technical-designer (design fixes), then re-run the threat model (cycle 1 of max 2).

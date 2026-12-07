@@ -1,0 +1,18 @@
+{
+  "id": "m-0374",
+  "ts": "2026-12-07T07:28:19.693Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-LF-05 (minor) — secret grant ARN wildcard galaxy/langfuse-* broader than needed",
+  "body": "Threat model TM-LF-05 (minor) for add-langfuse-observability. The secret grant is on arn:...:secret:galaxy/langfuse-* (design.md LLD Secrets Manager secret / Grants). The secret is human-created with an exact name, so the wildcard also grants GetSecretValue on any future galaxy/langfuse-* secret — broader than least privilege. Suggested fix: grant the exact ARN arn:...:secret:galaxy/langfuse (or document why the suffix wildcard is required). Owner: technical-designer for the design line; devops-engineer implements. Full analysis: factory/threat-model.md TM-LF-05.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md:895",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md:80"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

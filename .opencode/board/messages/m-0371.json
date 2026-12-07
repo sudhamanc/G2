@@ -1,0 +1,18 @@
+{
+  "id": "m-0371",
+  "ts": "2026-12-07T07:28:19.579Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-LF-02 (major) — raw tool inputs/outputs in factory traces; regex-only masking leaves spec MUST NOT unenforced",
+  "body": "Threat model TM-LF-02 (major) for add-langfuse-observability. The plugin traces every tool call's raw input/result (execute.before/after, design.md LLD Factory plugin item 4). The [secret:NAME] substitution only covers the sanctioned secret mechanism (secret.run results); secrets obtained any other way reach the trace raw, and the regex list has known gaps: pattern 5 does not match \"SecretString\": \"...\" (AWS Secrets Manager JSON output — keyword followed by more word chars before the colon), pattern 6 skips strings containing :// (connection strings like postgres://user:pass@host). The factory-observability spec says traces MUST NOT contain secret values — absolute — but for this path the design's only enforcement is the regex list, so the MUST NOT is unenforced. Required fix (design-level, small): (a) extend the pattern list (SecretString JSON shape, scheme://user:pass@ credentials, common env-secret shapes); (b) cap tool-observation input/output length (also bounds cost); (c) make the self-audit's secret scan of fetched traces a mandatory build gate for BOTH halves (the ai-agents spec already has the \"trace scan finds no secret values\" scenario — extend to factory traces); (d) or record any residual accepted gap explicitly in design Risks with human sign-off. Full analysis: factory/threat-model.md TM-LF-02.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md:838",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md:77"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

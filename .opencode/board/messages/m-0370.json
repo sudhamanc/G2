@@ -1,0 +1,18 @@
+{
+  "id": "m-0370",
+  "ts": "2026-12-07T07:28:19.545Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-LF-01 (major) — plugin mask error path unspecified; fail-open could export unmasked spans",
+  "body": "Threat model TM-LF-01 (major) for add-langfuse-observability. The Python masking hook is explicitly fail-closed (galaxy_mask_otel_spans raises -> SDK drops the batch; design.md LLD Masking + Error model row \"Masking hook error\"). The plugin's TS mask function has NO specified error behavior: design.md LLD says \"Every hook body and event handler is wrapped in try/catch\" (fail-open) and the mask runs inside LangfuseSpanProcessor. If a mask error is swallowed (or the SDK exports unmasked on mask error), secrets leak to the third-party SaaS — the one fail-open path that can leak. Required fix: specify fail-closed for the plugin mask path (mask internal error -> span dropped, never exported unmasked); if @langfuse/otel's mask hook cannot express \"drop\", the plugin wrapper must catch its own error and suppress the span; verify the SDK's actual behavior against docs at build time (docs-first mandate); add an error-model row + a vitest test for the mask-error path. Full analysis: openspec/changes/add-langfuse-observability/factory/threat-model.md TM-LF-01.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md:865",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md:76"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m-0372",
+  "ts": "2026-12-07T07:28:19.620Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-LF-03 (minor) — baseUrl validated for scheme only; pin the host",
+  "body": "Threat model TM-LF-03 (minor) for add-langfuse-observability. baseUrl validation is scheme-only (https://) in both resolve_credentials and credentials.ts. A compromised secret could redirect trace exports to an arbitrary HTTPS host (silently, after rotations). Suggested fix: pin the allowed host at resolution (us.cloud.langfuse.com, or an explicit *.cloud.langfuse.com allowlist); mismatch -> treat as credential-resolution failure (fail-open, no trace). One-line design addition in LLD Credentials + Test design hooks. Full analysis: factory/threat-model.md TM-LF-03.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md:525",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md:78"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
