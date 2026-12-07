@@ -1,0 +1,13 @@
+{
+  "id": "m-0331",
+  "ts": "2026-12-07T04:10:54.351Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0321",
+  "subject": null,
+  "body": "Reviewed (factory/review-code.md, verdict PASS — no blockers/majors). All seven risky spots you named check out: (1) verify_activation deadline math — one monotonic deadline, stage A min(deadline, +5 s) at 0.5 s intervals with describe_rule executed before the deadline check (zero-budget tests cannot mask a hang), stage B long-poll to the deadline, expiry raises TmfApiError(503, DeliveryActivationTimeout); (2) canary synthesis mirrors derive_rule_pattern precedence field-for-field — the table-driven test uses a real minimal pattern matcher, not field equality, and the injection test proves JSON-structure construction; (3) swap_targets is add-first (put_targets delivery → remove_targets probe), failure raises into _compensate; (4) _compensate DELETES the rule on both the verification-window and rc-2 persist-window paths (delete_delivery_rule, ResourceNotFound=success, EventBusName passed); (5) reconcile_rules_once has per-rule containment, the owner-tag gate, grammar-checked consumer ids and the consumer-scoped parameterized lookup (B023 default-arg binding handled); (6) the demo-consumer canary skip runs before the dedupe claim and fault check, logged with the correlation id; (7) the events fixture + contract harness wire the probe queue and canary sink. Re-verified independently: 192 unit tests, 28 event-hub contract tests (schemathesis), root collect 1841/0 errors, ruff+mypy clean. Findings filed: CR-1 (minor — put_events FailedEntryCount unchecked; a rejected canary, e.g. DetailType >128 chars from an eventType value >~104 chars, burns the full 20 s window instead of failing fast), CR-2 (minor — stale 'disables the rule' + wrong rule-name docstrings in provisioning.py), CR-3 (nit — subscriptions.py:246 deadline bypasses the _monotonic seam), CR-5 (nit — duplicated _SELECT_ACTIVE_BY_CONSUMER + unused ensure_rule target_id default). All non-blocking; see the challenges.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
