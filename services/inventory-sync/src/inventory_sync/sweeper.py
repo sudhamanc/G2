@@ -1,8 +1,9 @@
 """The reconciliation sweeper (design §7, ADR-0010 — task 6.2).
 
 **Trigger:** EventBridge Scheduler rule, ``rate(1 minute)``
-(``sweeper_interval``), invoking the sweeper Lambda (qualified ARN, alias
-``live``). It is a **plain Lambda** (not a durable execution — ADR-0010).
+(``sweeper_interval``), invoking the sweeper Lambda **by its function ARN
+directly — no alias** (design §7; board m-0330; the stack wires the plain
+function ARN). It is a **plain Lambda** (not a durable execution — ADR-0010).
 
 **Scan:** one parameterized query per run: instructions whose single
 reconciliation deadline has passed (``state IN ('accepted','sent') AND
