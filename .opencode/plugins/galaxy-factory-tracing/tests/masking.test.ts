@@ -128,6 +128,15 @@ describe("placeholder passthrough (shared contract)", () => {
     expect(mask(input)).toBe(input);
   });
 
+  it("protects an embedded placeholder inside tool output JSON (pattern 5 would otherwise redact it)", () => {
+    // The opencode secret mechanism substitutes [secret:NAME] into tool
+    // output; pattern 5 (keyword-secret) would redact an embedded
+    // [secret:LONG_NAME], so the wrapper protects placeholders anywhere in
+    // the value — the spec placeholder form survives into the trace.
+    const input = String.raw`{"output":"credential fetched [secret:LANGFUSE_SECRET_KEY] ok"}`;
+    expect(mask(input)).toBe(input);
+  });
+
   it("a placeholder embedded next to a secret still redacts the secret", () => {
     const input = "[secret:AWS_KEY] AKIAIOSFODNN7EXAMPLE";
     expect(mask(input)).toBe("[secret:AWS_KEY] [REDACTED AWS ACCESS KEY ID]");

@@ -30,8 +30,12 @@
  * rule (TM-LF-01, fail-closed): it is the one path where swallowing an
  * error could export unmasked data.
  *
- * `[secret:NAME]` placeholders pass through unmasked (shared contract: the
- * spec requires the placeholder form to survive into the trace).
+ * `[secret:NAME]` placeholders pass through unmasked. Unlike the Python
+ * side (which passes through a placeholder only when it is the WHOLE
+ * attribute value), this wrapper protects placeholders embedded anywhere in
+ * a value, so the spec's placeholder form survives into the trace even
+ * inside tool input/output JSON (the pattern-5 keyword rule would otherwise
+ * redact an embedded `[secret:LONG_NAME]`).
  */
 
 /**
@@ -55,9 +59,11 @@ export interface MaskPattern {
 
 /**
  * The shared masking pattern list (design › Masking), applied in order.
- * Mirrored verbatim from the Python list; JS syntax equivalents (the `i`
- * flag replaces Python's inline `(?i)`). Patterns 9–10 (PII) are applied
- * unconditionally here — the plugin has no mask_pii knob in the design.
+ * Mirrored verbatim from the Python list (packages/agent-tracing
+ * masking.py); JS syntax equivalents (the `i` flag replaces Python's inline
+ * `(?i)`). Patterns 9–10 (PII) are applied unconditionally here — the
+ * plugin has no mask_pii knob in the design (the Python side gates them
+ * behind mask_pii, default true, so the effective behavior matches).
  */
 export const MASK_PATTERNS: readonly MaskPattern[] = [
   // 1. Langfuse public key.
@@ -68,36 +74,37 @@ export const MASK_PATTERNS: readonly MaskPattern[] = [
   { pattern: /(AKIA|ASIA)[0-9A-Z]{16}/g, replacement: "[REDACTED AWS ACCESS KEY ID]" },
   // 4. Bearer token.
   { pattern: /Bearer\s+[A-Za-z0-9\-._~+/]{16,}={0,2}/g, replacement: "Bearer [REDACTED]" },
-  // 5. Keyword-embedded key=value secrets — the keyword may carry word
-  //    characters before and after it, so "SecretString": "…",
-  //    AWS_SECRET_ACCESS_KEY=… and client_secret: … all match. Key kept,
-  //    value [REDACTED].
+  // 5. Keyword-embedded key=value secrets (TM-LF-02 extension): the keyword
+  //    may carry word characters before and after it, so "SecretString": "…",
+  //    AWS_SECRET_ACCESS_KEY=… and client_secret: … all match. The key is
+  //    kept (group 1), the value replaced.
   {
     pattern:
-      /((?:[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret|access[_-]?key|credential|private[_-]?key)[\w.-]*)["']?\s*[:=]\s*["']?)[^\s"',}]{6,}/gi,
+      /([\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|client[_-]?secret|access[_-]?key|credential|private[_-]?key)[\w.-]*["']?\s*[:=]\s*["']?)[^\s"',}]{6,}/gi,
     replacement: "$1[REDACTED]",
   },
-  // 6. Connection-string credentials: redact the password in
-  //    scheme://user:pass@host (postgres, mysql, amqp, https, …).
+  // 6. Connection-string credentials (TM-LF-02 extension): redact the
+  //    password in scheme://user:pass@host (postgres, mysql, amqp, https, …).
   {
     pattern: /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^@\s/]+(@)/gi,
     replacement: "$1[REDACTED]$2",
   },
-  // 7. PEM private-key block.
+  // 7. PEM private-key block (TM-LF-02 extension).
   {
     pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
     replacement: "[REDACTED PRIVATE KEY]",
   },
-  // 8. Bare 40-char base64-alphabet token, skipped for strings containing
-  //    `://` (connection strings are handled by pattern 6).
+  // 8. Bare 40-char base64-alphabet token (AWS secret access key shape),
+  //    skipped for strings containing "://" (same narrowing as py-common
+  //    TM-03; connection strings are handled by pattern 6).
   {
     pattern: /(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/g,
     replacement: "[REDACTED]",
     skipWhenContains: "://",
   },
   // 9. Email (PII).
-  { pattern: /\b[\w.-]+?@[\w.-]+?\.\w+?\b/g, replacement: "[REDACTED EMAIL]" },
-  // 10. Phone (PII).
+  { pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, replacement: "[REDACTED EMAIL]" },
+  // 10. Phone (PII; the shape from the Langfuse masking docs).
   { pattern: /\b\d{3}[-. ]?\d{3}[-. ]?\d{4}\b/g, replacement: "[REDACTED PHONE]" },
 ];
 
@@ -122,12 +129,11 @@ function restorePlaceholders(text: string, placeholders: readonly string[]): str
   return text.replace(/\u0000(\d+)\u0000/g, (_match, index: string) => placeholders[Number(index)] ?? "");
 }
 
-/** Apply MASK_PATTERNS in order to one string. */
+/** Apply MASK_PATTERNS in order to one string (mirrors the Python mask_text). */
 function applyPatterns(data: string): string {
-  const skipConnectionStrings = data.includes("://");
   let out = data;
   for (const { pattern, replacement, skipWhenContains } of MASK_PATTERNS) {
-    if (skipWhenContains !== undefined && skipConnectionStrings) continue;
+    if (skipWhenContains !== undefined && out.includes(skipWhenContains)) continue;
     out = out.replace(pattern, replacement);
   }
   return out;
