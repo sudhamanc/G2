@@ -1,0 +1,18 @@
+{
+  "id": "m-0350",
+  "ts": "2026-12-07T09:54:58.380Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: REV-IS-2 (minor) — state-change events are built from the stale pre-transition row: sent events omit externalRef and carry pre-increment attempts",
+  "body": "Code review of add-inventory-sync. apply_dispatch_result's accepted→sent branch writes the InventoryUpdateStateChangeEvent from the in-hand (pre-transition) update dict (services/inventory-sync/src/inventory_sync/dispatch.py:293-298): the event body carries attempts=0 (the row is now 1) and omits externalRef entirely (the row now has it) — design §8's event body includes both fields. Same class in updates._retry_core: the failed→sent event is written from the pre-retry row, so its attempts is the pre-reset count while the DB resets attempts to 0 (updates.py:379-384). The state field itself is correct (passed explicitly). Impact: event consumers (future orchestration/Studio) see instruction facts that do not match the committed row. FIX: reload the row inside the transaction after the guarded update (or merge the new field values into the spec input) before write_state_change_event. Owner: backend-developer.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/dispatch.py:293",
+    "services/inventory-sync/src/inventory_sync/updates.py:379"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

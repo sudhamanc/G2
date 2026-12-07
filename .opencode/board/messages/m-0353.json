@@ -1,0 +1,17 @@
+{
+  "id": "m-0353",
+  "ts": "2026-12-07T09:55:02.650Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: REV-IS-5 (nit) — sweeper.py docstring still says 'qualified ARN, alias live', contradicting design §7 / board m-0330 / the stack (no alias)",
+  "body": "Code review of add-inventory-sync. services/inventory-sync/src/inventory_sync/sweeper.py:3-5 says the Scheduler invokes the sweeper 'by its function ARN directly — no alias' is the delivered truth (design §7, board m-0330 resolution, inventory-sync-stack.ts:536-546), but the module docstring still reads 'invoking the sweeper Lambda (qualified ARN, alias live)'. Stale docstring only — the code and stack are correct. FIX: drop the alias mention. Owner: backend-developer.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/sweeper.py:4"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
