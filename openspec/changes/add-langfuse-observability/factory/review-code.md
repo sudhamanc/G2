@@ -170,3 +170,67 @@ Board **m-0396** (red-flag, agent-developer): Python passes a `[secret:NAME]` pl
 - Answered m-0400 (docs review-request) and m-0403 (test review-request) in-thread.
 - Posted RC-1 → @agent-developer and RC-2 → @factory as challenges (non-blocking; verdict PASS per the minors/nits rule, precedent m-0217).
 - m-0396 acknowledged in-thread (tracked, not re-raised).
+
+---
+
+## Verification re-review (2026-12-07, commit 62d2a4a) — SEC-LF-01, SEC-LF-02, RC-1
+
+Scope: verify the three minor plugin fixes in `.opencode/plugins/galaxy-factory-tracing`
+(commit 62d2a4a; plugin tree unchanged since — `git diff 62d2a4a HEAD` on the plugin
+directory is empty). No code edited during verification.
+
+### SEC-LF-01 (security, m-0404) — VERIFIED FIXED
+
+- `handoff.ts:53` defines `IDENTIFIER_RE = /^[A-Za-z0-9._-]{1,64}$/`; `parseHandoff`
+  applies it to `change`, `stage` and `role` (`handoff.ts:82-84`) and returns `null`
+  on any mismatch — exactly the fix the security review prescribed.
+- Fail-safe direction confirmed end-to-end: `null` → `runs.ts:242-244` warns and skips
+  tracing, so a rejected block can never reach the unmasked sinks (segment root span
+  name `runs.ts:293`, trace tags `runs.ts:295`, agent observation name `runs.ts:250`).
+- Boundary cases tested (`tests/handoff.test.ts`, "SEC-LF-01" case): spaces/prose,
+  punctuation (`;`), `@` in role, and 65-char over-long all reject; 64-char value with
+  dots/underscores/dashes passes. The regex is anchored and bounded, so no unbounded
+  span-name input remains.
+- Tradeoff accepted per the review's own guidance: a legitimate handoff whose
+  change/stage/role contains characters outside `[A-Za-z0-9._-]` would go untraced —
+  fail-safe, and change ids are kebab-case, stages come from the fixed stage set and
+  roles are agent ids (AGENTS.md §3.2, §4.3).
+
+### SEC-LF-02 (security review, m-0405) / RC-1 (code review, m-0408) — VERIFIED FIXED
+
+- `index.ts:173-175`: the `execute.before` hook now calls
+  `runTracer.onTaskDispatch({ input: event.input })` when `event.tool === "task"`,
+  inside the existing fail-open guard — the one-line fix both reviews prescribed.
+  The design › Run and stage detection (item 1) fallback is now live in production.
+- Ordering concern checked (m-0414 risky spot 3): `onTaskDispatch` runs before
+  `onToolBefore` in the same guard; the two touch independent state
+  (`lastTaskHandoff` vs `pendingTools`), so ordering is irrelevant — confirmed by
+  reading `runs.ts:305-323`.
+- The wiring test (`tests/index.test.ts`, "SEC-LF-02 / RC-1" case) is discriminating:
+  no messages exist for any session, so `readFirstMessage` always fails and the ONLY
+  handoff source is the dispatch recorded through the registered `execute.before`
+  hook; the test then pushes a `session.created` for the child and asserts both the
+  segment root `factory-stage:add-langfuse-observability:build` and the
+  `backend-developer` agent observation exist. Without the fix, `lastTaskHandoff`
+  stays `null`, `resolveHandoff` returns `null` and `started` would be empty — the
+  test fails. Not written to pass vacuously.
+- Test-harness change checked (m-0414 risky spot 2): `makeCtx`'s `pushEvent` queue
+  replaces the old "stay open until aborted" generator with a drain loop. No
+  lost-wakeup window: `wake` is set synchronously inside the `Promise` executor, so a
+  `pushEvent` call (synchronous JS) can never interleave between resolver assignment
+  and the await; a stale abort listener can only fire on abort, which terminates the
+  loop anyway. Test-only code; no production impact. All 13 index tests green.
+
+### Suites re-run (this verification)
+
+- `npx vitest run` in `.opencode/plugins/galaxy-factory-tracing`: **81/81 pass**
+  (6 files), including the two new cases.
+- `npx tsc --noEmit`: clean.
+
+### Verdict
+
+**PASS.** SEC-LF-01, SEC-LF-02 and RC-1 are genuinely fixed in the shipped code with
+discriminating tests; no new findings. Board: verified and resolved m-0404, m-0405,
+m-0408 in-thread; answered the m-0414 review-request. RC-2..RC-6 remain as listed in
+the original review (RC-2 owned by factory/tech-writer, already addressed on the
+board per m-0409/m-0398; RC-3..RC-6 are nits for follow-up).
