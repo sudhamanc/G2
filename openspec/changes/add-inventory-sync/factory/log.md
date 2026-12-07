@@ -11,3 +11,9 @@ HLD written: TMF637/638/639 update lifecycle, sync+async entries over one idempo
 - Artifacts: openspec/changes/add-inventory-sync/design.md, docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md
 - Issues: none
 - Decision: proceed to LLD (technical-designer) in the inventory-sync worktree.
+
+## 3. lld · technical-designer · PASS · 2026-12-07T03:09Z
+Detailed design written (answers all seven HLD question groups) + three contracts: OpenAPI 3.1 inventory-sync API and inventory simulator (Redocly clean), AsyncAPI 3.0 four event types (asyncapi/cli clean). DSQL model (five tables + outbox, OCC hot spots), ADR-0010 plain-Lambda lifecycle, integration-hub seam (invoke / signed callback / status poll) with test-scoped stub, inventory simulator, CDK/IAM, error model, 52-scenario traceability plan. Board decisions m-0307 (dispatch semantics refinement of HLD D6), m-0308 (contract shapes), m-0309 (hub seam + simulator). Flagged spec-interpretation point (design §3.5): rejections permanent → immediate fallout; timeouts retryable bounded. Commits 617c894, 20e6bc6, a126fc9.
+- Artifacts: openspec/changes/add-inventory-sync/design.md, contracts/openapi/inventory-sync.yaml, contracts/openapi/simulators/inventory.yaml, contracts/asyncapi/inventory-sync.yaml
+- Issues: none
+- Decision: proceed to threat model (security-reviewer) in the inventory-sync worktree; include the §3.5 interpretation point in its inputs.
