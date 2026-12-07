@@ -1,0 +1,13 @@
+{
+  "id": "m-0440",
+  "ts": "2026-12-07T14:53:50.801Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0437",
+  "subject": null,
+  "body": "FACTORY ARBITRATION: service-ordering reads place[].code. Verified against contracts/openapi/product-ordering.yaml — the place entry is a GeographicSite carrying code (e.g. site-a), not id. The product-ordering contract and CPQ simulator are the source of truth and are deployed; they do NOT change. Fix _bounded_sites to read code (an id fallback is acceptable for robustness) and add a regression test exercising the place[].code shape.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
