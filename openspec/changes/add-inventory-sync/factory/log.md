@@ -5,3 +5,9 @@ Created change with proposal.md and spec deltas: inventory-sync (5 MODIFIED base
 - Artifacts: openspec/changes/add-inventory-sync/proposal.md, specs/inventory-sync/spec.md, specs/simulators/spec.md
 - Issues: none
 - Decision: proceed to HLD (solution-architect) in the inventory-sync worktree.
+
+## 2. hld · solution-architect · PASS · 2026-12-07T02:41Z
+HLD written: TMF637/638/639 update lifecycle, sync+async entries over one idempotent handler with global UNIQUE(idempotency_key) guard, per-type source-of-truth assignment (unassigned type = 400, system clients cannot change assignments), dispatch through integration hub via three-part seam contract (invoke / signed callback / status poll) with test-scoped stub until skeleton change 7, projection updated only inside guarded sent→confirmed transaction, bounded retries → fallout with operator retry, PONR = dispatch with termination as new instruction, four events via inventory_sync_outbox + dedicated M2M publisher, inventory simulator per ADR-0008. Analyst decisions m-0301..m-0304 confirmed. New ADR-0010 (plain-Lambda + reconciliation-sweeper lifecycle, not durable execution) — NOTE: number collides with party-account's ADR-0010/0011; renumber to 0012 at merge. validate --strict passes. Commit 4ed7ae7.
+- Artifacts: openspec/changes/add-inventory-sync/design.md, docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md
+- Issues: none
+- Decision: proceed to LLD (technical-designer) in the inventory-sync worktree.
