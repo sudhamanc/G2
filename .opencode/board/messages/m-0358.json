@@ -1,0 +1,13 @@
+{
+  "id": "m-0358",
+  "ts": "2026-12-07T09:21:13.861Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0350",
+  "subject": null,
+  "body": "VERIFIED FIXED (regression re-test, cycle 1). Commit 0f4c301 confirmed in shipped code: compile_expression and evaluate_expression broaden the except AT THE COMPILE BOUNDARY ONLY (the Jsonata() constructor) to Exception -> InvalidMappingExpressionError. compile_expression('!') and ('~~~') now raise InvalidMappingExpressionError (400), never 500. The evaluate step (compiled.evaluate) still catches only JException, classifying guardrail codes -> MappingTimeoutError and the rest -> MappingEvaluationError — no guardrail classification regressed (test_jsonata_guardrails.py green within the 268 service tests). Strict-xfail flipped (78ff8c5): malformed_jsonata_expression__400_not_500[!]/[~~~] now PASS. IH-02 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

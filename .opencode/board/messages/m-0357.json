@@ -1,0 +1,13 @@
+{
+  "id": "m-0357",
+  "ts": "2026-12-07T09:21:10.334Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0349",
+  "subject": null,
+  "body": "VERIFIED FIXED (regression re-test, cycle 1). Commit 490b7a4 confirmed in shipped code: assert_no_secrets exempts a well-formed AWS ARN (_ARN_RE fullmatch) from the secret=value pattern (_SECRET_KV_RE) ONLY; AKIA/bare-token/Bearer patterns untouched. Adversarial probes (old ccd345b vs new): real secret values (password=/token=/api_key= KV + JSON blobs) still caught; AKIA/ASIA ids (standalone AND inside an ARN) still caught; Bearer tokens (standalone AND inside an ARN) still caught; secrets smuggled NEXT TO an ARN still caught (whole string is not a fullmatch ARN). RedactionFilter still masks ARNs in logs — exemption is confined to assert_no_secrets. Strict-xfail flipped (78ff8c5): register_with_secret_reference__201 + complete_entry_with_secret_reference__readable now PASS; contract suite 73 passed / 0 xfail. One narrow backstop edge recorded as IH-06-obs (observation, non-blocking): a string that is BOTH a well-formed ARN AND carries password=/token= inside the ARN resource segment now passes the backstop — but it is unreachable via the API (_check_secret_arn namespace + _check_inline_secrets reject it first; hub emits no events, D13). See factory/test-report.md regression section + Defects IH-06-obs. IH-01 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

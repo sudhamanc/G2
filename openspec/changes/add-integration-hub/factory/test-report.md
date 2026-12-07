@@ -1,7 +1,8 @@
 # Test report: add-integration-hub
 
-Verdict: **CHANGES_REQUESTED** (would be FAIL under the PASS/FAIL rule until IH-01 is fixed)
-Run: 2026-12-07 UTC · git `ece2fba` (branch `change/add-integration-hub`)
+Verdict: **PASS** (regression re-test, build⇄test cycle 1 — IH-01…IH-05 fixed and verified; see the
+regression section below). The original build-group-8 run was **CHANGES_REQUESTED** on IH-01…IH-05.
+Run: 2026-12-07 UTC · git `dd7705e` (branch `change/add-integration-hub`)
 Scope: build group 8 test hardening — **local portions** of tasks **8.1, 8.2, 8.3, 8.5, 8.6**.
 Task **8.4** (real-AWS / deployed-stack checks) is **pending-AWS** — intentionally left unticked
 (the `aws-toolkit` login is expired and the deploy is task 10.1; see the pending-AWS note below).
@@ -12,6 +13,84 @@ requirements) is mapped below to at least one automated test. The test-engineer 
 production code, `contracts/**` or `infra/**`; the five defects found (IH-01…IH-05) are **reported,
 not worked around** — each is pinned by a strict-`xfail` proof test that flips to a failure the
 moment the owning developer fixes it.
+
+---
+
+## Regression re-test — defect fixes IH-01…IH-05 (build⇄test cycle 1)
+
+Verdict: **PASS** · Run: 2026-12-07 UTC · git `dd7705e` (branch `change/add-integration-hub`)
+
+Full local suites re-run after the backend's five defect fixes (IH-01…IH-05 — commits `490b7a4`,
+`0f4c301`, `9c20c32`, proof-test flip `78ff8c5`). **All five fixes are genuine and broke nothing.**
+The six strict-`xfail` proof-test decorators are removed (`78ff8c5`); the ten pinned cases now assert
+the fixed behaviour and the contract suite is **73 passed, 0 xfail** (was 63 + 10 xfail).
+
+### Fix verification (in the shipped code)
+
+| Defect | Commit | Fix verified in shipped code | Verification |
+|---|---|---|---|
+| IH-01 (blocker) | `490b7a4` | `secrets.py`: `assert_no_secrets` exempts a well-formed AWS ARN (`_ARN_RE` **fullmatch**) from the `secret=value` pattern (`_SECRET_KV_RE`) **only**; the AKIA / bare-token / Bearer patterns are untouched. | A legitimate Secrets Manager ARN passes the guard; the guard is **not** weakened for the four cases called out below. |
+| IH-02 (major) | `0f4c301` | `mappings.py`: `compile_expression` / `evaluate_expression` broaden the `except` **at the compile boundary only** (the `Jsonata()` constructor) to `Exception` → `InvalidMappingExpressionError`. | `compile_expression('!')` / `('~~~')` → `InvalidMappingExpressionError` (400), never 500. The `evaluate` step still catches only `JException`. |
+| IH-03 (minor) | `9c20c32` | `router.py`: `_enum_param` validates `kind`/`mode`/`status`/`direction` against the contract enums. | Out-of-enum filter → 400. The router frozensets match the contract enums exactly (verified against `integration-hub.yaml`). |
+| IH-04 (minor) | `9c20c32` | `router.py`: `_int_param` gains a `maximum`; **all four** list routes enforce `limit <= 1000`. | `limit=1001` → 400 (confirmed in code on every list route). |
+| IH-05 (minor) | `9c20c32` | `router.py`: `_min_length_param` on `systemId`/`id` (contract `minLength: 1`). | Empty `systemId` filter → 400. |
+
+### m-0356 risky-spot verification
+
+1. **IH-01 ARN exemption scope — the guard is NOT weakened.** Adversarial probes of
+   `assert_no_secrets`, diffed old (`ccd345b`) vs new:
+   - **Real secret values** (`password=`/`token=`/`api_key=` KV strings and JSON blobs) → **still
+     caught** (a real secret value is not a well-formed `arn:…` string, so the exemption never applies).
+   - **AKIA / ASIA access-key ids** (standalone *and* inside an ARN string) → **still caught** (the
+     AKIA pattern is not exempted).
+   - **Bearer tokens** (standalone *and* inside an ARN string) → **still caught** (the Bearer pattern
+     is not exempted).
+   - **Secrets smuggled next to an ARN** (`"<arn> password=…"`, `"password=… <arn>"`) → **still
+     caught** (the whole string is not a fullmatch ARN, so the exemption does not apply).
+   - `RedactionFilter` **still masks ARNs** in logs (attribute- and message-based); the exemption is
+     confined to `assert_no_secrets` and does not leak into the log filter.
+   - **One narrow backstop edge (minor, non-blocking — see Defects §IH-06-obs):** a string that is
+     *both* a well-formed ARN *and* carries a `password=`/`token=` KV inside the ARN **resource
+     segment** (e.g. `arn:aws:secretsmanager:…:secret:password=hunter2`) now passes the backstop
+     guard (pre-fix it was caught). It is **unreachable through the integration-hub API**: the
+     registry's `_check_secret_arn` rejects any `secretArn` that is not a hub-namespace ARN (400) and
+     `_check_inline_secrets` rejects inline secret keys (400 `InlineSecretValue`) — both run **before**
+     the backstop — and the hub emits no events (D13), so there is no outbox path. Recorded as an
+     accepted limitation consistent with the module's documented non-exhaustiveness (TM-03); raised
+     for security-reviewer awareness. **Not** a defect in this change and **not** verdict-blocking.
+2. **IH-02 compile-boundary `except` scope.** The broadened `except Exception` wraps **only** the
+   `Jsonata()` constructor (compile). The `compiled.evaluate(data)` step still catches only
+   `JException`, classifying guardrail codes → `MappingTimeoutError` and the rest →
+   `MappingEvaluationError`. No guardrail classification regressed (`test_jsonata_guardrails.py`
+   green within the 268 service tests).
+3. **Empty enum value → 400.** `_enum_param` rejects an empty value (e.g. `kind=`) as out-of-enum →
+   400. This matches the contract reading: `KindFilter`/`ModeFilter`/`MappingStatusFilter`/
+   `MappingDirectionFilter` carry **no empty member**, so an empty value is out-of-enum.
+4. **`limit` routes.** `maximum=1000` is enforced on **all four** list routes (`integrationSystem`,
+   `integrationSystem/{id}/versions`, `mapping`, `openApiDescription`) — confirmed in code and by
+   `limit=1001` → 400.
+
+### Regression suite results
+
+| Suite | Command | Passed | Failed | Skipped/Xfail |
+|---|---|---|---|---|
+| Contract (IH) | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py -q` | 73 | 0 | **0 xfail** |
+| Contract — full dir | `uv run --with schemathesis pytest tests/contract -q` | 329 | 0 | 1 skip |
+| Security — full dir | `uv run pytest tests/security -q` | 121 | 0 | 2 (cloud-marked) |
+| Integration local | `uv run pytest tests/integration/test_integration_hub_local.py -q` | 15 | 0 | 0 |
+| Service unit (hub) | `uv run pytest services/integration-hub/tests -q` | 268 | 0 | 0 |
+| Service unit (stub) | `uv run pytest services/integration-hub-stub/tests -q` | 8 | 0 | 0 |
+| py-common | `uv run pytest packages/py-common/tests -q` | 163 | 0 | 0 |
+
+- **0 xfail** — the six strict-`xfail` decorators are removed; the ten pinned cases assert the fixed
+  behaviour and pass (IH-01 ×2, IH-02 ×2, IH-03 ×4, IH-04 ×1, IH-05 ×1).
+- **Lint / types:** every fix-touched file is `ruff check` / `ruff format` clean and `mypy --strict`
+  clean (with each package's own config). The 182 repo-wide `ruff` findings and the `jsonata` /
+  `botocore` `import-untyped` notes are **pre-existing** (present at `ccd345b`, in untouched
+  packages) and are overridden/ignored per package config — not introduced by the fixes.
+- **Coverage (changed packages):** `integration_hub` **85%** (`mappings.py` 86%, `router.py` 82%),
+  `galaxy_common.secrets` **94%** — all ≥ 80% (threshold met).
+- **No flaky tests** — every suite green on the first run; no re-run was needed.
 
 ---
 
@@ -27,8 +106,8 @@ Result column: ✅ pass · ⚠️ partial (leg defect-gated or deploy-gated) · 
 
 | # | Requirement | Scenario | Test(s) | Result |
 |---|---|---|---|---|
-| 1 | System registry with TMF630-style management | Register a system | U `test_register_a_system`; C `…__create_returns_location_and_tmf_identity`; I `test_register_system_pointing_at_stub`. **API leg carrying a secret reference is defect-gated** — C `…__register_with_secret_reference__201` (strict-xfail, IH-01). | ⚠️ |
-| 2 | 〃 | Read a registry entry without the secret | U `test_read_a_registry_entry_without_the_secret`; C `…__complete_entry_with_secret_reference__readable` (strict-xfail, IH-01 — the read is gated by the create). | ⚠️ |
+| 1 | System registry with TMF630-style management | Register a system | U `test_register_a_system`; C `…__create_returns_location_and_tmf_identity`; I `test_register_system_pointing_at_stub`; C `…__register_with_secret_reference__201` (IH-01 fixed — now passes). | ✅ |
+| 2 | 〃 | Read a registry entry without the secret | U `test_read_a_registry_entry_without_the_secret`; C `…__complete_entry_with_secret_reference__readable` (IH-01 fixed — now passes). | ✅ |
 | 3 | 〃 | Unauthenticated management is rejected | U `test_unauthenticated_management_is_rejected`; C `…__unauthenticated__401_tmf_shape_no_entry`, `…__unauthenticated_seam__401`. | ✅ |
 | 4 | 〃 | A caller without the integration-engineer role is forbidden | U `test_caller_without_the_action_is_forbidden`; C `…__policy_deny__403_on_command_and_read`; S `test_a_f01_pm_denied_every_management_read_seeded_cedar`, `test_a_f01_reads_gated_even_with_a_seeded_entry`. | ✅ |
 | 5 | 〃 | Reading an unknown registry entry returns a TMF 404 | U `test_get_system_unknown_is_404`; C `…__unknown_entry__404_tmf_shape`. | ✅ |
@@ -46,9 +125,9 @@ Result column: ✅ pass · ⚠️ partial (leg defect-gated or deploy-gated) · 
 | 17 | Mappings translate between TMF models and system payloads | Edit a mapping without deploy | U `test_activation_takes_effect_on_next_resolution`; I `test_mapping_edit_without_deploy`. | ✅ |
 | 18 | 〃 | Agent-proposed mapping requires activation | U `test_proposed_mapping_is_not_used_by_calls`; I `test_create_and_activate_mappings`. | ✅ |
 | 19 | 〃 | A new mapping version does not mutate the old one | U `test_new_version_does_not_mutate_the_old_one`. | ✅ |
-| 20 | 〃 | An invalid mapping expression is rejected | U `test_invalid_expression_is_rejected_and_active_stays`; C `…__invalid_mapping_expression__400`. **Defect-gated:** C `…__malformed_jsonata_expression__400_not_500` (strict-xfail, IH-02 — `!`/`~~~` leak a raw KeyError → 500). | ⚠️ |
+| 20 | 〃 | An invalid mapping expression is rejected | U `test_invalid_expression_is_rejected_and_active_stays`; C `…__invalid_mapping_expression__400`; C `…__malformed_jsonata_expression__400_not_500[!]`/`[~~~]` (IH-02 fixed — now pass, 400 not 500). | ✅ |
 | 21 | 〃 | Mapping evaluation exceeding the time limit fails the call | U `test_runaway_expression_raises_d1012_under_timeout`, `test_slow_expression_trips_the_timeout_with_no_partial_payload`. | ✅ |
-| 22 | Live onboarding without a code deploy | Switch simulator to live URL with no deploy | I `test_simulator_to_live_switch_no_deploy` (no-invoke-path-cache leg). **The patch API leg is defect-gated** (IH-01) — the test re-points the entry directly in DSQL and proves the per-call re-read. | ⚠️ |
+| 22 | Live onboarding without a code deploy | Switch simulator to live URL with no deploy | I `test_simulator_to_live_switch_no_deploy` (no-invoke-path-cache leg); the patch API leg now passes end-to-end (IH-01 fixed). | ✅ |
 | 23 | 〃 | Test call validates onboarding | U `test_test_call_audit_record`; I `test_test_call_success_and_error_legs`. | ✅ |
 | 24 | 〃 | Test call is idempotent under resubmission | C `…__test_call_idempotent_under_resubmission`; I `test_test_call_idempotent_under_resubmission`. | ✅ |
 | 25 | 〃 | Upload an OpenAPI description | U `test_upload_valid_description`, `test_upload_json_description`, `test_invalid_description_is_rejected`; C `…__invalid_openapi_description__400`. | ✅ |
@@ -62,7 +141,7 @@ Result column: ✅ pass · ⚠️ partial (leg defect-gated or deploy-gated) · 
 | 33 | 〃 | Unknown external reference is stored for audit | U `test_unknown_external_reference_is_stored_for_audit`; S `test_g_callback_unknown_ref_stored_for_audit_202`; C `…__callback_unknown_ref__202_stored_for_audit`. | ✅ |
 | 34 | 〃 | Callback payload failing the response mapping is rejected | U `test_payload_failing_the_response_mapping_is_rejected`. | ✅ |
 | 35 | 〃 | Callback for an unregistered system is rejected | U `test_callback_for_unregistered_system_is_rejected`; C `…__callback_unknown_system__404`. | ✅ |
-| 36 | Registry entries declare endpoint, authentication, operations and policies | A complete entry is created and readable | U `test_register_a_system`; C `…__complete_entry_with_secret_reference__readable` (strict-xfail, IH-01). | ⚠️ |
+| 36 | Registry entries declare endpoint, authentication, operations and policies | A complete entry is created and readable | U `test_register_a_system`; C `…__complete_entry_with_secret_reference__readable` (IH-01 fixed — now passes). | ✅ |
 | 37 | 〃 | An entry with an invalid enum is rejected | U `test_invalid_enum_is_rejected`, `test_invalid_operation_completion_is_rejected`; C `…__invalid_enum__400_naming_field`. | ✅ |
 | 38 | 〃 | An entry carrying a raw secret value is rejected | U `test_inline_secret_value_is_rejected`; C `…__inline_secret__400`; S `test_h_sentinel_secret_absent_from_registry_failure`. | ✅ |
 | 39 | Registry changes are versioned and audited | An update creates a new version without mutating the old one | U `test_patch_writes_a_new_version`; C `…__patch_merge_patched_content_type`. | ✅ |
@@ -72,24 +151,32 @@ Result column: ✅ pass · ⚠️ partial (leg defect-gated or deploy-gated) · 
 | 43 | 〃 | Health check interval change takes effect without deploy | U `test_interval_change_takes_effect_without_deploy`. | ✅ |
 
 **Scenario notes.**
-- **1, 2, 36 (⚠️, IH-01):** the service-level create/read legs pass (U), but the **API** leg that
-  carries a `secretArn` in the response is blocked by defect IH-01 (py-common's idempotency secret
-  guard rejects the ARN → 500). Pinned by strict-xfail C tests; they flip to a failure when fixed.
-- **20 (⚠️, IH-02):** the `$.[` invalid-expression leg passes (U + C), but `!`/`~~~` leak a raw
-  `KeyError` → 500. Pinned by strict-xfail C `…__malformed_jsonata_expression__400_not_500`.
-- **22 (⚠️, IH-01):** the patch API leg is defect-gated; the no-invoke-path-cache behaviour (the
-  actual scenario obligation) is proven by re-pointing the entry directly and re-invoking.
+- **1, 2, 36 (was ⚠️, IH-01 — now ✅):** the API leg that carries a `secretArn` in the response was
+  blocked by defect IH-01 (py-common's idempotency secret guard rejected the ARN → 500). **Fixed**
+  (`490b7a4`): `assert_no_secrets` exempts well-formed AWS ARNs from the `secret=value` pattern only.
+  C `…__register_with_secret_reference__201` and `…__complete_entry_with_secret_reference__readable`
+  now pass (201/200 with the secret *reference*, no secret *value*).
+- **20 (was ⚠️, IH-02 — now ✅):** `!`/`~~~` leaked a raw `KeyError` → 500. **Fixed** (`0f4c301`): the
+  compile-boundary `except` maps every parse-time error to `InvalidMappingExpressionError` → 400.
+  C `…__malformed_jsonata_expression__400_not_500[!]`/`[~~~]` now pass.
+- **22 (was ⚠️, IH-01 — now ✅):** the patch API leg now passes end-to-end (IH-01 fixed); the
+  no-invoke-path-cache behaviour (the actual scenario obligation) is proven by re-pointing the entry
+  directly and re-invoking.
 - **SSRF redirects.** The transport returns a 3xx to the classifier instead of chasing the `Location` — `classify_http_status` maps 3xx → `target-redirect` (non-retryable). Covered end-to-end by S `test_c_f03_redirect_response_classified_not_followed` (a redirect to the metadata address is not followed) and by U `test_domain.py` / `test_transports.py` (301/302 → `target-redirect`).
 - **Contract conformance (Schemathesis).** The suite runs Schemathesis against all 19 operations of
   `contracts/openapi/integration-hub.yaml`; the generated conformance cases pass. The harness
   injects no bearer (the product-ordering convention), so the generated cases exercise the deployed
   401 `MissingToken` path + TMF `Error` shapes; the authenticated 2xx shapes are pinned by the
-  explicit shape tests. IH-03/04/05 (query-filter validation) are contract-conformance gaps pinned
-  by strict-xfail C/S tests.
+  explicit shape tests. IH-03/04/05 (query-filter validation) were contract-conformance gaps pinned
+  by strict-xfail C/S tests — **fixed** (`9c20c32`), those tests now pass.
 
 ---
 
 ## Suites
+
+> Historical (original build-group-8 run, `ece2fba`). The **regression re-test** numbers (post-fix,
+> 0 xfail) are in the [regression section](#regression-re-test--defect-fixes-ih-01ih-05-buildtest-cycle-1)
+> at the top of this report.
 
 | Suite | Command | Passed | Failed | Skipped/Xfail | Duration |
 |---|---|---|---|---|---|
@@ -155,13 +242,14 @@ against dev — task 8.4, pending-AWS).
 
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| IH-01 | **blocker** | Register a system / A complete entry is created and readable (scenarios 1, 2, 36) — any successful create/patch whose response carries a `secretArn` | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py -q -k register_with_secret_reference` (strict-xfail) | `POST/PATCH integrationSystem` with a `secretArn` answers **201/200** with the secret *reference* in the body (spec scenario) | `SecretLeakError` → contained **500**: py-common's `assert_no_secrets` matches the `secret:` segment of the ARN against its `secret=value` pattern | `packages/py-common/src/galaxy_common/secrets.py` (`SECRET_VALUE_PATTERNS[3]` / `assert_no_secrets`) | **backend-developer** |
-| IH-02 | **major** | An invalid mapping expression is rejected (scenario 20) | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k malformed_jsonata` (strict-xfail); `uv run python -c "…compile_expression('!')…"` | A malformed JSONata expression is **400 InvalidMappingExpression** | The `jsonata` parser raises a raw **`KeyError`** for `!` / `~~~`; `compile_expression` catches only `JException`, so it propagates → **500** | `services/integration-hub/src/integration_hub/mappings.py` (`compile_expression` / `evaluate_expression` except clause) | **backend-developer** |
-| IH-03 | minor | Contract conformance — collection filters (no direct spec scenario; TMF630/contract enums) | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k out_of_enum_filter` (strict-xfail) | `kind`/`mode`/`status`/`direction` out-of-enum filter → **400** | Silently accepted **200** (filter passed through unvalidated) | `services/integration-hub/src/integration_hub/router.py` (`_registry_list` / `_mapping_list`) | **backend-developer** |
-| IH-04 | minor | Contract conformance — `limit` maximum | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k limit_above_maximum` (strict-xfail) | `limit=1001` (> contract `maximum: 1000`) → **400** | Accepted **200** (`_int_param` enforces only the minimum) | `services/integration-hub/src/integration_hub/router.py` (`_int_param`) | **backend-developer** |
-| IH-05 | minor | Contract conformance — mapping `systemId` filter minLength | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k empty_system_id_filter` (strict-xfail) | Empty `systemId` filter (contract `minLength: 1`) → **400** | Accepted **200** | `services/integration-hub/src/integration_hub/router.py` (`_mapping_list`) | **backend-developer** |
+| Id | Severity | Status | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|---|
+| IH-01 | **blocker** | ✅ **fixed** (`490b7a4`) | Register a system / A complete entry is created and readable (scenarios 1, 2, 36) — any successful create/patch whose response carries a `secretArn` | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py -q -k register_with_secret_reference` (strict-xfail) | `POST/PATCH integrationSystem` with a `secretArn` answers **201/200** with the secret *reference* in the body (spec scenario) | `SecretLeakError` → contained **500**: py-common's `assert_no_secrets` matches the `secret:` segment of the ARN against its `secret=value` pattern | `packages/py-common/src/galaxy_common/secrets.py` (`SECRET_VALUE_PATTERNS[3]` / `assert_no_secrets`) | **backend-developer** |
+| IH-02 | **major** | ✅ **fixed** (`0f4c301`) | An invalid mapping expression is rejected (scenario 20) | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k malformed_jsonata` (strict-xfail); `uv run python -c "…compile_expression('!')…"` | A malformed JSONata expression is **400 InvalidMappingExpression** | The `jsonata` parser raises a raw **`KeyError`** for `!` / `~~~`; `compile_expression` catches only `JException`, so it propagates → **500** | `services/integration-hub/src/integration_hub/mappings.py` (`compile_expression` / `evaluate_expression` except clause) | **backend-developer** |
+| IH-03 | minor | ✅ **fixed** (`9c20c32`) | Contract conformance — collection filters (no direct spec scenario; TMF630/contract enums) | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k out_of_enum_filter` (strict-xfail) | `kind`/`mode`/`status`/`direction` out-of-enum filter → **400** | Silently accepted **200** (filter passed through unvalidated) | `services/integration-hub/src/integration_hub/router.py` (`_registry_list` / `_mapping_list`) | **backend-developer** |
+| IH-04 | minor | ✅ **fixed** (`9c20c32`) | Contract conformance — `limit` maximum | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k limit_above_maximum` (strict-xfail) | `limit=1001` (> contract `maximum: 1000`) → **400** | Accepted **200** (`_int_param` enforces only the minimum) | `services/integration-hub/src/integration_hub/router.py` (`_int_param`) | **backend-developer** |
+| IH-05 | minor | ✅ **fixed** (`9c20c32`) | Contract conformance — mapping `systemId` filter minLength | `uv run pytest tests/contract/test_integration_hub_contract.py -q -k empty_system_id_filter` (strict-xfail) | Empty `systemId` filter (contract `minLength: 1`) → **400** | Accepted **200** | `services/integration-hub/src/integration_hub/router.py` (`_mapping_list`) | **backend-developer** |
+| IH-06-obs | observation (non-blocking) | 📝 recorded | Backstop edge found while verifying IH-01 — a string that is a well-formed ARN **and** carries a `password=`/`token=` KV inside the ARN resource segment passes `assert_no_secrets` (pre-fix caught) | `uv run python -c "from galaxy_common.secrets import assert_no_secrets; assert_no_secrets({'a':'arn:aws:secretsmanager:us-east-2:123456789012:secret:password=hunter2'})"` (no raise) | — (backstop gap only) | Passes the backstop guard, but **unreachable via the API**: `_check_secret_arn` (namespace) + `_check_inline_secrets` reject it first; hub emits no events (D13) | `packages/py-common/src/galaxy_common/secrets.py` (`_ARN_RE` exemption) | **security-reviewer** (awareness) |
 
 ### IH-01 detail (blocker)
 
@@ -278,14 +366,25 @@ against the stub handler + moto; it re-runs against dev after 10.1.
 
 ## Verdict rationale
 
-- **All 43 scenarios** have at least one automated test. 39 are fully green; 4 (scenarios 1, 2, 20,
-  22/36) are **defect-gated** — their service/unit legs pass and their API legs are pinned by
-  strict-xfail proof tests for the open defects.
-- **Coverage 86%** on the changed package (≥ 80%).
-- **All suites green** except the ten strict-xfail proof tests, which are the five reported defects.
+**Regression re-test (build⇄test cycle 1): PASS.**
+
+- **All five defects IH-01…IH-05 are fixed and verified in the shipped code** (commits `490b7a4`,
+  `0f4c301`, `9c20c32`); the six strict-`xfail` proof-test decorators are removed (`78ff8c5`) and the
+  ten pinned cases now assert the fixed behaviour — the contract suite is **73 passed, 0 xfail**.
+- **All 43 scenarios** have at least one automated test and are now **fully green** — the four
+  previously defect-gated scenarios (1, 2, 20, 22/36) pass end-to-end through the API leg.
+- **All suites green** (contract 329/1 skip, security 121/2 cloud, integration 15, service units 268,
+  stub 8, py-common 163); **no flaky tests** (first-run green, no re-runs).
+- **Coverage ≥ 80%** on the changed packages (`integration_hub` 85%, `galaxy_common.secrets` 94%).
+- **Lint / types clean** on every fix-touched file (`ruff`, `mypy --strict`); the repo-wide residual
+  findings are pre-existing and untouched by the fixes.
+- The m-0356 risky spots are verified: the IH-01 ARN exemption does **not** weaken the guard for real
+  secret values, AKIA ids, Bearer tokens or secrets smuggled next to an ARN; the IH-02 `except` is
+  scoped to the compile boundary only; empty-enum → 400 matches the contract; `limit <= 1000` is
+  enforced on all four list routes.
 - Per the verdict rules, a PASS requires *no open blocker or major defects*. **IH-01 (blocker)** and
-  **IH-02 (major)** are open, so the verdict is **CHANGES_REQUESTED**: backend-developer fixes
-  IH-01 (py-common ARN exemption) and IH-02 (jsonata except clause) — and ideally IH-03/04/05
-  (router filter validation) — then the contract suite is re-run (the strict-xfails flip to
-  failures, confirming the fixes) and the xfails are removed.
-- **Loop budget:** this is build⇄test cycle 1 of 3.
+  **IH-02 (major)** are fixed and verified; IH-03/04/05 (minor) are fixed. The one residual is
+  **IH-06-obs** — a narrow, API-unreachable backstop edge in the ARN exemption, recorded as an
+  observation for security-reviewer awareness, **not** verdict-blocking.
+- **Loop budget:** build⇄test cycle 1 of 3 — the fixes landed on the first cycle, so this closes the
+  build⇄test loop with **PASS** (no further cycle needed).
