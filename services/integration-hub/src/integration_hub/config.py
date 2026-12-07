@@ -3,7 +3,9 @@
 Reads the hub's env vars with the delivered naming pattern: the two hub
 DynamoDB tables, the OpenAPI bucket, ``GALAXY_MAPPING_TIMEOUT_MS``
 (default 2000), ``GALAXY_CORRELATION_TTL_DAYS`` (default 7), the
-delivery-sweeper bounds (``GALAXY_DELIVERY_*``) and
+delivery-sweeper bounds (``GALAXY_DELIVERY_*``), the JWT auth env
+(``GALAXY_AUTH_ISSUER`` / ``GALAXY_AUTH_AUDIENCE`` /
+``GALAXY_AUTH_JWKS_URL``, the delivered pattern) and
 ``GALAXY_HUB_AUDIENCE_CLIENT_IDS``. No secrets here — secrets live only
 in Secrets Manager (D12).
 """
@@ -81,15 +83,26 @@ class HubConfig:
 def auth_config() -> AuthConfig:
     """The handler-side JWT authentication configuration (delivered pattern).
 
-    ``issuer`` = ``GALAXY_AUTH_ISSUER``; ``audience`` = the hub API's client
-    ids — the PKCE web client plus the caller components' M2M client ids
-    (``GALAXY_HUB_AUDIENCE_CLIENT_IDS``, imported from ComponentIdentities
-    at deploy time); ``jwks_url`` derived from the issuer when absent.
+    ``issuer`` = ``GALAXY_AUTH_ISSUER``; ``audience`` = the comma-separated
+    ``GALAXY_AUTH_AUDIENCE`` — the PKCE web client id (management users) plus
+    the caller components' M2M client ids (the delivered convention every
+    other component reads, e.g. product-ordering/event-hub/identity-access);
+    ``GALAXY_HUB_AUDIENCE_CLIENT_IDS`` is merged in as additional entries
+    (defence against a stack that sets only the caller list — the delivered
+    stack sets both, with the caller ids already inside
+    ``GALAXY_AUTH_AUDIENCE``). ``jwks_url`` derived from the issuer when
+    absent.
     """
     issuer = os.environ.get("GALAXY_AUTH_ISSUER", "")
     jwks_url = os.environ.get("GALAXY_AUTH_JWKS_URL")
     if not jwks_url and issuer:
         jwks_url = f"{issuer.rstrip('/')}/.well-known/jwks.json"
-    audience_raw = os.environ.get("GALAXY_HUB_AUDIENCE_CLIENT_IDS", "")
-    audience = tuple(part.strip() for part in audience_raw.split(",") if part.strip())
-    return AuthConfig(issuer=issuer, audience=audience, jwks_url=jwks_url or "")
+    audience: list[str] = []
+    for name in ("GALAXY_AUTH_AUDIENCE", "GALAXY_HUB_AUDIENCE_CLIENT_IDS"):
+        for part in os.environ.get(name, "").split(","):
+            candidate = part.strip()
+            if candidate and candidate not in audience:
+                audience.append(candidate)
+    return AuthConfig(
+        issuer=issuer, audience=tuple(audience), jwks_url=jwks_url or ""
+    )
