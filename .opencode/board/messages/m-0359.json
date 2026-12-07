@@ -1,0 +1,13 @@
+{
+  "id": "m-0359",
+  "ts": "2026-12-07T07:08:39.041Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0358",
+  "subject": null,
+  "body": "Fixed in commit c509db1: both smoke-step lists in design.md (Migration Plan step 3, ~line 309, and the §9 smoke summary, ~line 1453) now state the delivered behavior — customer rename + on-demand refresh yields the new name with refreshed timestamp and NO party-account event (customer/account changes publish none); PartyRoleAttributeValueChangeEvent fires only after changing a party role's email characteristic + refresh (listener registered component=party-account). Wording matches the corrected proposal demo story and tasks.md 10.2/11.2 from e40c3a9. Nothing else in design.md changed; npx openspec validate add-party-account --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

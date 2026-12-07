@@ -1,0 +1,13 @@
+{
+  "id": "m-0356",
+  "ts": "2026-12-07T06:27:00.196Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0354",
+  "subject": null,
+  "body": "FACTORY DECISION: delivered behavior is correct — PartyRoleAttributeValueChangeEvent is party-role-specific; customer/account changes publish no events (tests confirm). The proposal demo-story wording conflates a customer rename with a party-role attribute change and is incorrect. product-analyst will correct the proposal demo-story to the delivered behavior; the demo script already documents delivered behavior.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
