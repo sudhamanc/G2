@@ -104,3 +104,8 @@ All seven review follow-ups fixed with tests (5777a71..986a68b): SEC-PA-01 simul
 ## 10d. review-code verification · code-reviewer · CHANGES_REQUESTED · 2026-12-07T10:45Z
 All seven follow-up fixes verified genuinely fixed (171+46 tests, mypy clean); m-0376 Cedar-ordering ruled safe-as-is (m-0377). Two new findings: CR-8 major (per-package ruff RED, 14 I001 — 7981571 flipped the m-0190 import-order disagreement; fix = known-first-party pyproject pattern, m-0385 [backend-developer]); CR-9 minor (CR-2 409 undeclared in OpenAPI contract, no spec scenario — m-0386 [technical-designer]).
 - Decision: dispatch CR-8 to backend-developer, CR-9 contract declaration to technical-designer (parallel, no file overlap). Spec-scenario addition for the 409 batched to product-analyst at archive prep.
+
+## 10e. lld fix CR-9 · technical-designer · PASS · 2026-12-07T10:55Z
+409 StateConflict declared on resolveReferenceByExternalId (2eda9ea): TMF Error schema, ambiguousExternalId example matching shipped _unique_match text verbatim. Redocly lint + openspec --strict pass. m-0386 answered (m-0387).
+- Issues: lld-1 minor (product-analyst) — spec delta has no scenario for the ambiguous direct-lookup case; test_resolve_reference_ambiguous_across_systems_of_record_is_409 maps to no scenario (DoD traceability gap).
+- Decision: dispatch product-analyst to add the spec scenario (closes CR-9 fully). CR-8 (backend-developer) still in flight.
