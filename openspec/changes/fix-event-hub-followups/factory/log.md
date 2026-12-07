@@ -84,3 +84,7 @@ Task 8.3 complete after the human cleared the credential block (board m-0360/m-0
 - Artifacts: openspec/changes/fix-event-hub-followups/factory/deploy-report.md (PASS), factory/demo-fix-story-transcript.txt, infra/cdk-outputs.dev.json (gitignored, refreshed)
 - Issues: none
 - Decision: deploy stage PASS; next is the real-AWS task 6.2 (test-engineer).
+
+## 12. deploy · devops-engineer · PASS · 2026-12-07T18:05Z
+Galaxy-dev-EventHub converged (UPDATE_COMPLETE, diff 0) with the m-0346 + m-0353 fixes. Fixed a truncated-bundle code drift on the four EventHub Lambdas (approval-gated update-function-code). npm run smoke green; --fix-story demo ran end-to-end (exit 0) confirming both real-AWS fixes. Deploy report -> PASS, transcript committed.
+- Decision: fix-event-hub-followups deploy PASS. Check task 6.2 (test-engineer real-AWS) then archive.
