@@ -19,3 +19,7 @@ Threat model delivered (factory/threat-model.md): 28 TM-IH threats across 7 trus
 ## 4. lld threat-model fixes · technical-designer · PASS · 2026-12-07T12:15Z
 All eight findings closed (e3cd85d): F-01 Cedar read gates (viewIntegrationSystem/viewMapping, integrationEngineer+admin, not customerProjectManager); F-02 queue destination save-time validated (galaxy-* ARN pattern, scoped grants); F-03 SSRF residuals (2002::/16 deny, userinfo reject, 443-only, fresh resolve+pin); F-04 OAuth endpoint pinning (+ new callback.tokenUrl); F-05 upload guards + nosniff; F-06 callbackId durable-only; F-07 API Gateway throttling §8.5; F-08 test-call audit. Redocly clean, openspec --strict passes. Threads m-0307..m-0314 answered (m-0315..m-0322), decision m-0323 posted.
 - Decision: re-run the threat model (cycle 1 of max 2) to verify the fixes.
+
+## 5. threat-model re-run · security-reviewer · PASS · 2026-12-07T12:25Z
+All eight cycle-1 findings verified genuinely fixed in design.md + contract @ e3cd85d (20c7df0), each with line citations. Ruled ACCEPT on the three m-0323 challengeable choices (Cedar read gate, ARN-only queue destinations, ignore-vs-400 for http-mode callbackId). All eight threads verified + resolved (m-0324..m-0331). Implementation carry-forwards pinned by §10 traceability hooks (backend: SSRF hardening, upload guards, queue validation; devops: §8.5 throttling).
+- Decision: threat-model gate PASS. Proceed to plan (delivery-planner). No --checkpoint plan requested, so continue automatically.
