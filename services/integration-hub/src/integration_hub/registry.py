@@ -35,7 +35,7 @@ from typing import Any, Literal
 from galaxy_common import TmfApiError, TmfErrorKind, db
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from integration_hub import deps, repository, ssrf
+from integration_hub import deps, mappings, repository, ssrf
 from integration_hub.config import API_BASE_PATH
 
 __all__ = [
@@ -414,6 +414,18 @@ def validate_entry_payload(
                 f"operations.{operation.name}",
                 "callback/poll operations require externalRefPath",
             )
+        if operation.externalRefPath:
+            # SR-01: compile-validate the ref-extraction expression at save
+            # time, like mapping expressions — the receiver/invoke/poll
+            # evaluation paths must never meet a non-compilable path (a raw
+            # InvalidMappingExpressionError there would surface as a 500).
+            try:
+                mappings.compile_expression(operation.externalRefPath)
+            except mappings.InvalidMappingExpressionError as exc:
+                raise _invalid(
+                    f"operations.{operation.name}.externalRefPath",
+                    f"externalRefPath does not compile: {exc}",
+                ) from exc
         if operation.completion == "poll" and operation.status is None:
             raise _invalid(
                 f"operations.{operation.name}", "poll operations require status"

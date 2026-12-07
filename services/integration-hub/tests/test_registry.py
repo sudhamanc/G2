@@ -122,6 +122,35 @@ def test_read_a_registry_entry_without_the_secret(provider: FakeDSQL) -> None:
         assert key not in ("secretValue", "value", "password", "token")
 
 
+def test_malformed_port_base_url_is_a_400_not_a_500(
+    provider: FakeDSQL,
+) -> None:
+    """SR-01: ``https://host:abc`` used to raise a raw ``ValueError`` from
+    ``parts.port`` (urlsplit does not validate the port), which the registry
+    boundary did not catch — a contained TMF 500 instead of 400."""
+    payload = dict(VALID_CREATE, baseUrl="https://cosmos-sim.test:abc")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "baseUrl" in (excinfo.value.message or "")
+    assert not provider.tables["hub_system"]
+
+
+def test_non_compilable_external_ref_path_is_rejected_at_save(
+    provider: FakeDSQL,
+) -> None:
+    """SR-01: ``externalRefPath`` is compile-validated at save time like
+    mapping expressions — a non-compilable path (e.g. ``!``) would otherwise
+    reach the receiver/invoke evaluation and surface as a contained 500."""
+    payload = _create_with_id("cosmos")
+    payload["operations"][0]["externalRefPath"] = "!"
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "externalRefPath" in (excinfo.value.message or "")
+    assert not provider.tables["hub_system"]
+
+
 def test_invalid_enum_is_rejected(provider: FakeDSQL) -> None:
     """Spec: kind `telepathy` → 400 naming the field; nothing created."""
     payload = dict(VALID_CREATE, kind="telepathy")

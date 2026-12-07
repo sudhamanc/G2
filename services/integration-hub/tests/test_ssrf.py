@@ -79,6 +79,22 @@ def test_non_443_port_is_rejected(url: str) -> None:
         parse_url(url)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com:abc",  # SR-01: non-integer port
+        "https://example.com:99999999999999999999",  # out of range
+        "https://example.com:-1",  # negative
+    ],
+)
+def test_malformed_port_is_blocked_not_a_raw_value_error(url: str) -> None:
+    """SR-01: ``urlsplit`` does not validate the port — ``parts.port`` raises
+    a raw ``ValueError`` for a malformed one. The guard must contain it as
+    ``SsrfBlockedError`` so the registry boundary answers 400, never 500."""
+    with pytest.raises(SsrfBlockedError):
+        parse_url(url)
+
+
 def test_default_port_and_normalization() -> None:
     target = parse_url("https://EXAMPLE.com/Path?x=1")
     assert target.host == "example.com"

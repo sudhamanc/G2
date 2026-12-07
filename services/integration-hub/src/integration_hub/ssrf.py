@@ -118,7 +118,15 @@ def parse_url(url: str) -> ParsedTarget:
         raise SsrfBlockedError("userinfo in a URL is rejected")
     if not parts.hostname:
         raise SsrfBlockedError("url carries no host")
-    port = parts.port if parts.port is not None else ALLOWED_PORT
+    # SR-01: ``urlsplit`` does not validate the port — ``parts.port`` raises a
+    # raw ``ValueError`` for e.g. ``https://host:abc``. Contain it here so a
+    # malformed port is a blocked URL (400 at the registry boundary), never a
+    # contained 500.
+    try:
+        raw_port = parts.port
+    except ValueError as exc:
+        raise SsrfBlockedError("port is not a valid integer") from exc
+    port = raw_port if raw_port is not None else ALLOWED_PORT
     if port != ALLOWED_PORT:
         raise SsrfBlockedError("only port 443 is allowed")
     path = parts.path or "/"
