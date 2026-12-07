@@ -8,6 +8,7 @@ import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
+import { IntegrationHubStack } from '../lib/integration-hub-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
@@ -225,6 +226,52 @@ new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
   // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+});
+
+// 4j. The integration-hub stack (add-integration-hub task 7.2; design › §8):
+// the system registry + generic connector hub — HTTP API (authorizer seam
+// unset — handler-side auth) with F-07 per-route throttling, the router
+// Lambda, the health + delivery sweepers (two 1-minute Scheduler rules), the
+// DSQL migration custom resource, the DynamoDB correlation + rate-limit
+// tables and the OpenAPI S3 bucket. Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → … → IntegrationHub → IntegrationHubStub.
+//
+// The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is NOT wired
+// here yet: its Lambda is the stub target service `services/integration-hub-stub`
+// (backend-developer's task 6.1), which does not exist on this branch and is
+// outside devops-engineer's write scope, so the stack cannot synth (its Lambda
+// asset path is absent). Once task 6.1 lands, capture this stack's endpoint
+// (`const integrationHub = new IntegrationHubStack(...)`) and wire:
+//   new IntegrationHubStubStack(app, 'Galaxy-dev-IntegrationHubStub', {
+//     env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+//     hubApiEndpoint: integrationHub.apiEndpoint,
+//   });
+// (deploy order: IntegrationHub → IntegrationHubStub). The stack itself is
+// built at infra/lib/integration-hub-stub-stack.ts with a gated jest test.
+new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // TODO(D16 coordination point — factory-scheduled): the seam's M2M audience
+  // gate lists the CALLER components' M2M client ids (design › D11). The first
+  // caller is inventory-sync, whose dedicated client is registered by
+  // `change/add-inventory-sync` in ComponentIdentities (not merged into this
+  // branch). Once merged, set this to `componentIdentities.inventorySyncClientId`
+  // (and add further caller ids as they onboard). Empty until then — the seam
+  // has no registered callers yet (the `hub_caller` seed is deferred with it).
+  hubAudienceClientIds: '',
+  // TODO(D16 coordination point — factory-scheduled): the explicitly
+  // registered receiver-secret ARNs (design › D12/§8.2) for the fast-path +
+  // sweeper completion delivery. Empty until the deferred `hub_caller` seed
+  // registers inventory-sync; then set this to its receiver-secret ARN
+  // (`galaxy/dev/inventory-sync/callback-hmac`, resolved from the
+  // InventorySync stack). See the seed TODO in integration-hub-stack.ts.
+  receiverSecretArns: [],
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one
