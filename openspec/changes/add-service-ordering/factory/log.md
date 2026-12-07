@@ -41,3 +41,8 @@ Tasks 7.1/7.2 done (commit 835b2e7): five additive platform entries (ComponentId
 - Artifacts: infra/lib/service-ordering-stack.ts, infra/lambda/service-ordering-migrations/, infra/lambda/service-ordering-hub-registration/, infra/test/service-ordering-stack.test.ts, + platform stack edits
 - Issues: none
 - Decision: wait for backend-developer groups 1–6 before the test stage.
+## 7. build · backend-developer · PASS · 2026-12-07T06:55Z (groups 1–6)
+All 14 backend tasks done (9 commits): service-ordering component (TMF641) — dual-entry idempotent decomposition over decomposition_run UNIQUE(product_order_id), TMF641 state machine, PONR-aware revision/cancellation propagation, transactional-outbox events, SQS async consumer, TM-SO-01 state gate, TM-SO-02 productOrderId UUID validation. 369 unit tests pass; ruff + mypy --strict clean; both contracts lint clean. Replied in-thread to all 5 threads addressed to backend-developer (archived-change follow-ups m-0217/m-0302/m-0303/m-0307/m-0309, dispositioned for factory routing); review-request m-0350 posted.
+- Artifacts: services/service-ordering/src/service_ordering/, services/service-ordering/{migrations,outbox,tests}/, services/service-ordering/{pyproject.toml,README.md}
+- Issues: none blocking; archived-change follow-ups (m-0217 SEC-CPQ-01, CR-PO-01/02/05/07) dispositioned — factory to route as follow-up changes.
+- Decision: build gate met (groups 1–7 all PASS). Dispatch test stage (test-engineer group 8).
