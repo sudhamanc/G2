@@ -49,3 +49,9 @@ All 17 backend tasks done (commits 767606c..b103da0): party-account read-only TM
 - Artifacts: services/party-account/src/party_account/, services/party-account/{migrations,outbox,tests}/, simulators/party/src/party_simulator/, simulators/party/tests/
 - Issues: build-1 (minor, technical-designer): SyncRunTrigger lacks additionalProperties:false (m-0324). build-2/build-3 (minor, code-reviewer): cross-path idempotency principal scoping + upsert UniqueViolation→UPDATE path vs real DSQL transaction abort — both flagged in m-0331 for the reviewer's call.
 - Decision: build gate met (groups 1–8 all PASS). Dispatch test stage (test-engineer group 9); route build-1 to technical-designer with the next design touch, build-2/3 to code-reviewer.
+
+## 10. design fix · technical-designer · PASS · 2026-12-07T06:55Z
+Build minors fixed (commit b03310f, board record 790d560): m-0324 SyncRunTrigger contract closed (additionalProperties:false, Redocly exit 0, matches extra=forbid handler per T-9); m-0325 design §9 + tasks 8.3 enumerate six CfnPolicies incl. the D9 name/partyAccountPublishBinding publish binding; m-0320 stale Flow 1 diagram aligned with the reconciled auth-only + PM row-filter LLD. validate --strict passes.
+- Artifacts: contracts/openapi/party-account.yaml, openspec/changes/add-party-account/design.md, openspec/changes/add-party-account/tasks.md
+- Issues: none
+- Decision: wait for backend-developer groups 1–7 before the test stage.
