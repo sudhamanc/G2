@@ -666,6 +666,128 @@ hold release**; and a `pastPONR` fact is attached to the cancellation record
 (`pastPonrReport`), never a silent `cancelled` — the follow-on decision is
 orchestration's.
 
+## 3j. Integration-hub and integration-hub-stub stacks — deploy (add-integration-hub)
+
+`Galaxy-dev-IntegrationHub` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (user pool, policy store, audience)
+and the ComponentIdentities outputs (the **caller components' M2M client
+ids** — imported into `GALAXY_HUB_AUDIENCE_CLIENT_IDS`, consumed not
+provisioned; ADR-0004), so deploy it **after all of them**. It does **not**
+publish to the event bus (design D13 — no `PUBLISHER_REGISTRY` entry, no
+`GALAXY_OUTBOX_TABLES` entry). `Galaxy-dev-IntegrationHubStub` consumes the
+hub's `apiEndpoint` output (the stub signs its callbacks to
+`{hubApiEndpoint}/callbacks/integration-hub-stub`), so deploy it **after**
+the hub. Full deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → … → IntegrationHub
+           → IntegrationHubStub
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-IntegrationHub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-IntegrationHubStub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+What the deploy does:
+
+1. **`Galaxy-dev-IntegrationHub`** — HTTP API (`galaxy-dev-integration-hub`,
+   handler-side auth, throttled per design §8.5: stage default 100 rps/200
+   burst, `/callbacks/*` 20/40, `/invoke` + `/poll` 50/100, management
+   50/100), the router Lambda, the health-sweeper + delivery-sweeper Lambdas
+   with two 1-minute Scheduler rules, the DSQL migration custom resource
+   (the five `hub_*` tables + seven async indexes — byte-identical copies of
+   `services/integration-hub/migrations/`, idempotent via the
+   `schema_migrations` ledger), the two DynamoDB tables
+   (`galaxy-hub-callback-correlation` with TTL attribute `ttl`,
+   `galaxy-hub-rate-limit`), the S3 bucket
+   `galaxy-dev-integration-hub-openapi` (encrypted, public access blocked)
+   and the `hub_caller` seed custom resource. Outputs: `ApiUrl` (the
+   consumers' `GALAXY_HUB_URL`) and `OpenApiBucketName`.
+2. **`Galaxy-dev-IntegrationHubStub`** (test-scoped, D15) — one Lambda +
+   HTTP API behaving like a vendor fulfillment system, with its registry
+   callback secret created in the hub-managed namespace
+   `galaxy/dev/integration-hub/registry/integration-hub-stub/callback-hmac`
+   (CFN-managed; the hub's registry-namespace `GetSecretValue` grant already
+   covers it — no cross-component grants). Outputs: `ApiEndpoint`,
+   `CallbackSecretArn`, `StubSystemId`. **Retired or absorbed when the
+   change-8 simulators land** — it must never become a de-facto simulator.
+
+**Additive identity entries ship with this change** (design › Migration Plan
+step 1 — deploy Identity before the hub): the four Cedar actions
+`manageIntegrationSystem`, `manageMapping`, `viewIntegrationSystem`,
+`viewMapping` in `buildCedarSchema()`, the `integrationEngineer` Cognito
+group + role attribute seed, and the Cedar grants (integrationEngineer +
+admin blanket on all four actions; **the read actions are NOT granted to
+`customerProjectManager`** — F-01).
+
+**Deferred: the `hub_caller` seed (D16, factory-scheduled).** The seed
+custom resource registers inventory-sync (http mode) and imports its API
+endpoint + receiver-secret ARN from the InventorySync stack — which lives on
+branch `change/add-inventory-sync` (not yet merged into this branch). The
+router + delivery-sweeper receiver-secret grants and
+`GALAXY_HUB_AUDIENCE_CLIENT_IDS` are threaded through
+`IntegrationHubStackProps` and left as marked TODOs in `bin/galaxy.ts` +
+`integration-hub-stack.ts` for the factory to wire **after the merge**
+(tasks 7.2/10.3). Until then the hub deploys and serves the management API,
+the test call and the callback receiver; the seam's M2M invoke leg needs the
+seed (the demo's step 6 prerequisite).
+
+Verify: the stack outputs include `ApiUrl` + `OpenApiBucketName` (hub) and
+`ApiEndpoint` + `CallbackSecretArn` + `StubSystemId` (stub); a re-deploy
+reports **no changes** and reseeding creates no duplicates. Diagnose a
+failed migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-IntegrationHub \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, task 10.2 / Migration Plan step 5)
+
+The full walkthrough is the demo script
+[`docs/demo/add-integration-hub.md`](../demo/add-integration-hub.md); the
+deploy smoke is its short form. With `HUB_URL` = the `ApiUrl` output,
+`STUB_URL` = the stub `ApiEndpoint` output and an admin access token:
+
+```text
+1. Unauthenticated management read → TMF-shaped 401 (no token).
+2. Register a system pointing at the stub (id `integration-hub-stub`,
+   api-key auth + a hub-managed secret, hmac-sha256 callback + the
+   stub's CallbackSecretArn, two operations) → 201 + Location.
+3. Upload an OpenAPI description → 201 metadata.
+4. Create + activate a proposed mapping → 200; a test call before
+   activation → 200 {failed, mapping-not-active}; after activation →
+   200 {accepted|completed}.
+5. One invoke round-trip against the stub target (the seam leg, once the
+   hub_caller seed is deployed) → 200 {accepted, externalRef}; the stub's
+   signed callback completes the wait; poll → 200 {confirmed}.
+6. A replayed callback → 200 {result: duplicate}; an unsigned callback →
+   401 InvalidSignature.
+7. Flip mode simulator→live and re-point the baseUrl (no deploy) → 200;
+   the next call goes to the new endpoint; the versions endpoint shows
+   the audit trail.
+8. The health endpoint responds (the stub's /health; the hub's health
+   sweeper marks the entry healthy within one interval).
+```
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Every management request 401s after deploy | Audience env mismatch (the CR-01 class) | Check `GALAXY_AUTH_AUDIENCE` + `GALAXY_HUB_AUDIENCE_CLIENT_IDS` on the router Lambda match the Identity/ComponentIdentities outputs |
+| `403 CallerNotRegistered` on `/invoke` | The `hub_caller` seed is not deployed (D16 deferral) or the caller's client id is not in the audience | Deploy the seed after the `change/add-inventory-sync` merge (task 10.3); check `GALAXY_HUB_AUDIENCE_CLIENT_IDS` |
+| The stub never calls back | `GALAXY_HUB_CALLBACK_URL` unset/wrong on the stub (the CR-02 class) | Check the stub stack wires it from the hub's `apiEndpoint` output |
+| `400 SsrfBlocked` on register/patch | The `baseUrl` host resolves to a blocked range, is not https, or carries userinfo/port | The guard is working as designed — register a public https endpoint |
+| `503 PolicyServiceUnavailable` on management | Verified Permissions unreachable | Fail closed by design — retry; the seam (M2M, no Cedar) keeps working |
+| Test call `mapping-not-active` | The referenced mappings are still `proposed` | Activate them (`POST /mapping/{id}/activate`) — proposed mappings are never used by calls |
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -1071,6 +1193,110 @@ It must report **no changes** (idempotent re-deployment).
   ApiEndpoint>"}` (the real endpoint uses the same TMF630 base path, so the
   simulator appends the same resource paths) — no code change, no redeploy.
   The stub stack is then retired with the destroy commands above.
+
+- **Integration-hub and integration-hub-stub teardown**
+  (`Galaxy-dev-IntegrationHub` + `Galaxy-dev-IntegrationHubStub`, added by
+  `add-integration-hub`; design › Migration Plan). Destroy
+  `Galaxy-dev-IntegrationHubStub` **before** `Galaxy-dev-IntegrationHub`
+  (the stub imports the hub's `apiEndpoint` output), and both **before**
+  `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-Identity` and
+  `Galaxy-dev-Foundation` (the hub consumes their outputs). Most resources
+  are CFN-managed and go with the stacks: the two HTTP APIs, the router +
+  health-sweeper + delivery-sweeper + stub Lambdas, the two Scheduler rules,
+  the migration custom resource, the two DynamoDB tables
+  (`galaxy-hub-callback-correlation`, `galaxy-hub-rate-limit`), the S3
+  bucket `galaxy-dev-integration-hub-openapi` and the stub's registry
+  callback secret (`galaxy/dev/integration-hub/registry/integration-hub-stub/
+  callback-hmac` — a CFN `Secret` of the stub stack).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** — `hub_system`,
+     `hub_system_version`, `hub_mapping`, `hub_openapi`, `hub_caller` (and
+     their async indexes) are DDL applied by
+     `Custom::GalaxyIntegrationHubMigrations`, not CFN resources. If you are
+     also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+     cluster goes with it and this step is moot. If you keep the cluster,
+     drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS hub_caller;
+     DROP TABLE IF EXISTS hub_openapi;
+     DROP TABLE IF EXISTS hub_mapping;
+     DROP TABLE IF EXISTS hub_system_version;
+     DROP TABLE IF EXISTS hub_system;
+     ```
+
+  2. **Manually created registry secrets.** The demo (and any operator) may
+     create secrets in the hub-managed namespace by hand — e.g.
+     `galaxy/dev/integration-hub/registry/integration-hub-stub/api-key`
+     (the demo's auth secret). The provisioner/stack delete does **not**
+     touch them; remove them explicitly (the secret is ~$0.40/month):
+
+     ```bash
+     aws secretsmanager list-secrets \
+       --filters Key=name,Values=galaxy/dev/integration-hub/registry \
+       --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id galaxy/dev/integration-hub/registry/integration-hub-stub/api-key \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  3. **The additive identity entries** (design › Migration Plan step 1) —
+     revert them by editing the Identity stack and redeploying it: remove
+     the four Cedar actions (`manageIntegrationSystem`, `manageMapping`,
+     `viewIntegrationSystem`, `viewMapping`) from `buildCedarSchema()`, the
+     `integrationEngineer` Cognito group + role attribute seed and the
+     integration-hub Cedar grants (integrationEngineer + admin blanket; the
+     read actions are not granted to `customerProjectManager`). Each entry
+     is inert once the hub stacks are destroyed, so this is only needed for
+     a clean teardown.
+
+  Then destroy the stacks (human-approval prompts):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-IntegrationHubStub --profile aws-toolkit
+  npx cdk destroy Galaxy-dev-IntegrationHub --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-IntegrationHub \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/integration-hub \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **D16 inventory-sync seam flip (runbook; resolves board red-flag m-0345).**
+  Once `Galaxy-dev-IntegrationHub` is deployed and the `hub_caller` seed is
+  wired (task 10.3 — requires `change/add-inventory-sync` merged to main
+  first, factory-scheduled), flip the inventory-sync seam from the
+  test-scoped stub to the real hub. The flip is **one env pair** in
+  `infra/lib/inventory-sync-stack.ts` (a file on the
+  `change/add-inventory-sync` branch):
+
+  1. Set `GALAXY_HUB_SEAM='http'` and `GALAXY_HUB_URL` = the IntegrationHub
+     stack's `ApiUrl` output on the inventory-sync functions.
+  2. Delete the inventory-sync test-scoped hub stub (its stack/construct and
+     any `GALAXY_HUB_SEAM='stub'` wiring).
+  3. Redeploy `Galaxy-dev-InventorySync`.
+
+  Verify: an inventory-sync dispatch through the real hub completes via the
+  signed callback at `POST /callbacks/inventory-sync` (the m-0345 dispatch
+  legs — accepted→sent→confirmed, type events, reject→fallout,
+  timeout/late-confirm, assignment-switch redirect — become runnable against
+  dev), and `factory/deploy-report.md` records the resolution. **Trivially
+  reversible:** flip `GALAXY_HUB_SEAM` back to `'stub'` and redeploy.
+
+- **Change-8 retirement note (integration-hub-stub).** The stub target
+  (`Galaxy-dev-IntegrationHubStub`, D15) is **retired or absorbed when the
+  Cosmos/OSO simulators land** (change 8) — the simulators are registered as
+  ordinary registry entries pointing at their own endpoints, and the stub
+  stack is destroyed with the commands above. It must never become a
+  de-facto simulator.
 
 - **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
   added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**

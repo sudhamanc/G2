@@ -3,6 +3,89 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-integration-hub (2026-12-07)
+
+### Added
+
+- **integration-hub** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): Galaxy's single outbound/inbound edge
+  (`services/integration-hub`, `Galaxy-dev-IntegrationHub`: HTTP API
+  `galaxy-dev-integration-hub`, management base path
+  `/tmf-api/integrationHubManagement/v5`, contract
+  `contracts/openapi/integration-hub.yaml` — 19 operations; **no AsyncAPI
+  file**: the hub emits and consumes no bus events, design D13).
+  - **System registry** with TMF630-style management: versioned, audited
+    entries (kind/mode/baseUrl/auth/callback/timeouts/retry/rateLimit/
+    operations/health; caller-chosen kebab-case ids; soft delete), save-time
+    validation (conditional field requirements, closed PATCH allow-list
+    excluding read-only fields — TM-IH-25), secret **ARN references only**
+    (inline values → `400 InlineSecretValue`; ARNs outside the hub-managed
+    namespace → `400`), version history as the audit trail (actor + changed
+    fields).
+  - **The GALAXY_HUB_SEAM contract** (ADR-0011, fixed by the delivered
+    consumer-side adapter): `POST /invoke` + `POST /poll` — every business
+    outcome is a `200` envelope (`completed|accepted|failed` /
+    `confirmed|pending|failed`) with a classified retryable/non-retryable
+    error; M2M bearer + the CDK-seeded `hub_caller` registry gate
+    (`403 CallerNotRegistered`); principal-scoped idempotency (failed
+    results do not consume the key) with the key forwarded to the target.
+  - **Four generic connector transports** selected by data (`rest-sync`,
+    `rest-callback`, `rest-poll`, `queue` — SQS/EventBridge destinations
+    save-time-validated against the account/region-pinned `galaxy-*`
+    pattern, F-02); at most one immediate connection retry — durable steps
+    own retries.
+  - **Callback receiver** (`POST /callbacks/{systemId}`): per-entry HMAC
+    (HMAC-SHA256 over `"<timestamp>.<raw body>"`, 5-minute replay window) or
+    pinned OAuth bearer — never user tokens (TM-IH-03); correlation by
+    `systemId#externalRef` in the TTL'd completion store with an
+    **exactly-once** conditional completion (duplicates acked, unknown/late
+    refs stored for audit with `202`, late-registration adoption);
+    completions routed to http-mode callers as **signed POSTs** (fast path +
+    delivery sweeper with bounded backoff) or to durable callers (change 6)
+    as Durable Functions wait completions via `callbackId` (honored only for
+    `hub_caller.mode='durable'` rows — F-06; ADR-0012).
+  - **JSONata mappings** (`jsonata-python`, data-only): versioned
+    `proposed → active → retired` lifecycle, compile-validated at save,
+    evaluated with timeout/stack/sequence guardrails; proposed mappings (the
+    future onboarding agent's only write path) are never used until a human
+    activates them; the active version resolves at call time (no
+    invoke-path cache — edits take effect on the next call, no deploy).
+  - **Onboarding-wizard backend**: OpenAPI upload (1 MiB cap + alias/depth
+    guards, S3 storage, `nosniff` retrieval — F-05) and an audited test call
+    (`HubTestCall` metric + structured log — F-08) running the identical
+    invoke pipeline.
+  - **SSRF pinning guard** on every outbound call (design D8): https only,
+    registered-host pinning in both modes, resolve-validate-pin (private/
+    loopback/link-local/metadata/reserved/multicast/unspecified + the
+    explicit 6to4 `2002::/16` deny prefix), fresh resolution per call, no
+    connection reuse, redirects never followed; token/introspection endpoints
+    pinned to the registered host (F-04).
+  - **Rate limiting** (per-system DynamoDB token bucket; throttled calls
+    rejected as retryable) and **health checks** (one 1-minute sweeper,
+    per-entry intervals as data; unhealthy warns but never blocks calls).
+  - **Auth**: handler-side Cognito JWT + fail-closed Cedar on management
+    commands **and reads** (`manageIntegrationSystem`/`manageMapping`/
+    `viewIntegrationSystem`/`viewMapping`; the read actions are not granted
+    to `customerProjectManager` — F-01); `integrationEngineer` group + role
+    seeded additively; API Gateway throttling on the unauthenticated
+    callback receiver (F-07).
+  - Infrastructure: `Galaxy-dev-IntegrationHub` (HTTP API + router Lambda +
+    health/delivery sweeper Lambdas + two Scheduler rules, DSQL migrations +
+    `hub_caller` seed, two DynamoDB tables, S3 bucket) and
+    `Galaxy-dev-IntegrationHubStub` (test-scoped vendor-like target, D15 —
+    retired or absorbed when the change-8 simulators land). The
+    `hub_caller` seed + audience wiring are **deferred to the factory-scheduled
+    merge of `change/add-inventory-sync`** (D16; the inventory-sync seam flip
+    runbook — `GALAXY_HUB_SEAM='http'` + `GALAXY_HUB_URL` — is in
+    `docs/runbooks/deploy-dev.md` §5, resolving board red-flag m-0345).
+    No VPC, no hourly-charged service; idle cost ≈ $0 (+ a handful of
+    Secrets Manager secrets ~$0.40/month each).
+  - Docs: `services/integration-hub/README.md`,
+    `docs/demo/add-integration-hub.md`,
+    `docs/runbooks/deploy-dev.md` (§3j deploy + smoke, §5 teardown incl. the
+    explicit registry-secret removal, the D16 seam-flip runbook and the
+    change-8 retirement note).
+
 ## add-product-ordering (2026-12-06)
 
 ### Added
