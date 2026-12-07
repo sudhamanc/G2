@@ -64,3 +64,9 @@ Code review: suites re-run green (unit 383, contract 69, security 57, mypy --str
 - Artifacts: factory/review-code.md
 - Issues: CR-SO-01 major (backend), CR-SO-02 minor (test), CR-SO-03 minor (backend), CR-SO-04 minor (backend, follow-up), DEF-SO-01 (technical-designer), DEF-SO-02 (backend).
 - Decision: build⇄review cycle 1. Dispatch backend-developer (CR-SO-01, CR-SO-03, DEF-SO-02), technical-designer (DEF-SO-01), test-engineer (CR-SO-02). Then regression re-run + code-reviewer re-run. CR-SO-04 noted as design-accepted follow-up.
+
+## 9c. review-cycle-1 fixes · backend/test/technical · PASS · 2026-12-07T08:20Z
+All review-cycle-1 findings fixed. CR-SO-01 (major, ddc5fa0): apply_cancellation re-loads the service order inside the caller's transaction, derives state from the fresh row, conditional UPDATE (WHERE id AND state), zero-row -> STATE_CONFLICT rollback; propagate_cancellation passes ids and catches conflict as clean no-op; 3 race tests. CR-SO-03: _bounded_sites logs dropped malformed place entries. DEF-SO-02: nested extra keys named by full loc path. CR-SO-02 (5b142ee, test-engineer): ruff format. DEF-SO-01 (d1f8b15, technical-designer): contract examples/descriptions aligned to omit-absent. CR-SO-04 left as design-accepted follow-up. Unit 389, contract 69, security 57 pass; ruff/format/mypy --strict clean.
+- Artifacts: services/service-ordering/src/service_ordering/{cancellation,repository,decomposition,orders}.py, contracts/openapi/service-ordering.yaml, tests
+- Issues: none outstanding (CR-SO-04 follow-up noted)
+- Decision: re-run test-engineer (regression) + code-reviewer (re-review CR-SO-01). Security already PASS, not re-run.
