@@ -38,3 +38,9 @@ All ten tasks (1.1, 2.1–2.2, 3.1–3.6, 4.1) implemented, tested, committed (e
 - Artifacts: services/event-hub/src/event_hub/{provisioning,subscriptions,sweeper,deps,config}.py, demo/consumer.py, services/event-hub/tests/, pyproject.toml, uv.lock, tests/contract/*_wsgi.py
 - Issues: none
 - Decision: build gate met (groups 1–5 all PASS). Dispatch test stage: test-engineer tasks 6.1, 6.3, 6.4 now; 6.2 (real-AWS) deferred until after deploy task 8.2.
+
+## 8. test · test-engineer · PASS · 2026-12-07T04:30Z
+Tasks 6.1/6.3/6.4 complete: contract suite 259 passed/1 skipped (activation-verification surface covered); 8-scenario traceability matrix complete; services/event-hub coverage 93% (every module ≥80%, deps.py 61%→100%); pip-audit clean, npm audit production-clean with dev findings justified. 6.2 deferred to post-deploy. Commits abc4baf, 7e0d6ed; review-request m-0322 posted.
+- Artifacts: openspec/changes/fix-event-hub-followups/factory/test-report.md, tests/contract/test_event_hub_contract.py, services/event-hub/tests/test_deps.py
+- Issues: none
+- Decision: dispatch reviews (code-reviewer + security-reviewer) in parallel.
