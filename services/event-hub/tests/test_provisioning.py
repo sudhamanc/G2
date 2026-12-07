@@ -176,6 +176,7 @@ def test_ensure_rule_creates_with_pattern_and_tags() -> None:
         bus_name="galaxy-events",
         pattern={"source": [{"prefix": "urn:galaxy:"}]},
         target_arn="arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-demo",
+        target_id="probe",
     )
     rule = events.rules["galaxy-eventhub-rule-sub-1"]
     assert rule["EventBusName"] == "galaxy-events"
@@ -192,6 +193,7 @@ def test_ensure_rule_already_exists_same_pattern_converges() -> None:
         bus_name="galaxy-events",
         pattern=pattern,
         target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+        target_id="probe",
     )
     # A retry (same registration, same derived pattern) converges: the
     # ConflictException is describe-and-verified, then treated as success.
@@ -201,6 +203,7 @@ def test_ensure_rule_already_exists_same_pattern_converges() -> None:
         bus_name="galaxy-events",
         pattern=pattern,
         target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+        target_id="probe",
     )
     assert len(events.rules) == 1
 
@@ -213,6 +216,7 @@ def test_ensure_rule_conflicting_pattern_is_an_error() -> None:
         bus_name="galaxy-events",
         pattern={"source": [{"prefix": "urn:galaxy:"}]},
         target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+        target_id="probe",
     )
     with pytest.raises(RuntimeError):
         ensure_rule(
@@ -221,6 +225,7 @@ def test_ensure_rule_conflicting_pattern_is_an_error() -> None:
             bus_name="galaxy-events",
             pattern={"source": ["urn:galaxy:demo"]},
             target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+            target_id="probe",
         )
 
 
@@ -458,6 +463,7 @@ def test_delete_and_describe_target_the_custom_bus() -> None:
         bus_name="galaxy-events",
         pattern=pattern,
         target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+        target_id="probe",
     )
     ensure_rule(  # second call → ConflictException → describe-and-verify
         events,
@@ -465,6 +471,7 @@ def test_delete_and_describe_target_the_custom_bus() -> None:
         bus_name="galaxy-events",
         pattern=pattern,
         target_arn="arn:aws:sqs:us-east-2:123456789012:q",
+        target_id="probe",
     )
     describe_calls = [c for c in events.rule_calls if c["op"] == "describe_rule"]
     assert describe_calls
@@ -842,6 +849,75 @@ def test_verify_activation_rule_state_enabled_after_n_polls(
     )
     describes = [c for c in events.rule_calls if c["op"] == "describe_rule"]
     assert len(describes) == 3  # two DISABLED polls + one ENABLED
+
+
+def test_verify_activation_canary_rejected_fails_fast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR-1: EventBridge REJECTED the canary entry (FailedEntryCount > 0 —
+    e.g. a DetailType over its 128-char limit). The entry is delivered
+    nowhere, so stage B must NOT burn the activation window: the same
+    TMF-shaped 503 is raised immediately, with zero probe-queue polls."""
+    clock = _wire_activation(monkeypatch)
+    sqs = ClockSqs(clock)
+    events = FakeEventBridge()
+    deps.set_sqs(sqs)
+    deps.set_events(events)
+    _seed_probe(sqs)
+    events.put_events_failed_count = 1
+    events.canary_delivered = False  # a rejected entry is delivered nowhere
+    events.create_rule(
+        name="galaxy-eventhub-demo-consumer",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[],
+    )
+    start = clock.monotonic()
+    with pytest.raises(TmfApiError) as excinfo:
+        verify_activation(
+            subscription_id="sub-1",
+            rule_name="galaxy-eventhub-demo-consumer",
+            parsed_query={"eventType": "e" * 200},  # > EventBridge's 128-char bound
+            deadline=start + 20,
+        )
+    assert excinfo.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert excinfo.value.reason == "DeliveryActivationTimeout"
+    assert excinfo.value.code == "503"
+    # Fail fast: no long-poll happened and the clock never moved.
+    assert sqs.receive_calls == []
+    assert clock.monotonic() == start
+
+
+def test_verify_activation_canary_entry_error_fails_fast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR-1 (defense in depth): FailedEntryCount is 0 but an entry carries
+    an ErrorCode — still a rejection: fail immediately, never poll."""
+    clock = _wire_activation(monkeypatch)
+    sqs = ClockSqs(clock)
+    events = FakeEventBridge()
+    deps.set_sqs(sqs)
+    deps.set_events(events)
+    _seed_probe(sqs)
+    events.put_events_entry_error_codes = ["InvalidEventOptionException"]
+    events.canary_delivered = False
+    events.create_rule(
+        name="galaxy-eventhub-demo-consumer",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[],
+    )
+    start = clock.monotonic()
+    with pytest.raises(TmfApiError) as excinfo:
+        verify_activation(
+            subscription_id="sub-1",
+            rule_name="galaxy-eventhub-demo-consumer",
+            parsed_query={},
+            deadline=start + 20,
+        )
+    assert excinfo.value.reason == "DeliveryActivationTimeout"
+    assert sqs.receive_calls == []
+    assert clock.monotonic() == start
 
 
 # --------------------------------------------------------------------------

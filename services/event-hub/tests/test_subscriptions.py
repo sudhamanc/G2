@@ -668,6 +668,85 @@ def test_register_activation_timeout_compensates_and_leaves_nothing(
     assert rows[0]["state"] == "retired"
 
 
+def test_register_canary_rejected_compensates_fast(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+) -> None:
+    """CR-1: EventBridge REJECTED the canary entry (FailedEntryCount > 0) →
+    the same TMF-shaped 503 fires IMMEDIATELY (no 20 s window burned) and
+    compensation leaves nothing behind: the rule is DELETED and the row
+    retired."""
+    events.put_events_failed_count = 1
+    events.canary_delivered = False  # a rejected entry is delivered nowhere
+
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert error.code == "503"
+    assert error.reason == "DeliveryActivationTimeout"
+    # Compensation: rule DELETED (ADR-0011), hub-owned queues deleted, row
+    # retired — and the probe queue was never polled (fail fast, not timeout).
+    assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
+    assert sqs.receive_calls == []
+    rows = dsql.tables.get("event_subscription", [])
+    assert len(rows) == 1
+    assert rows[0]["state"] == "retired"
+
+
+def test_register_activation_deadline_uses_the_clock_seam(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR-3: the activation deadline is computed through the SAME clock seam
+    as ``verify_activation`` (``provisioning._monotonic``). A fake clock
+    advanced through a NON-ZERO budget drives the deadline: with a 20 s
+    budget and a canary never delivered, stage B consumes exactly the
+    budget (4 × 5 s long polls) on the fake clock — instant, and it would
+    desynchronize if the deadline used the bare ``time.monotonic()``."""
+    from event_hub import provisioning
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 1000.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.now += seconds
+
+    clock = _Clock()
+    monkeypatch.setattr(provisioning, "_monotonic", clock.monotonic)
+    monkeypatch.setattr(provisioning, "_sleep", clock.sleep)
+    monkeypatch.setenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S", "20")
+    events.canary_delivered = False  # the canary is never observed
+
+    # Empty long polls advance the fake clock (the real WaitTimeSeconds=5
+    # blocks ~5 s).
+    real_receive = sqs.receive_message
+
+    def _receive(**kwargs: Any) -> dict[str, Any]:
+        result = real_receive(**kwargs)
+        if not result.get("Messages"):
+            clock.sleep(float(kwargs.get("wait_time_seconds", 5)))
+        return result
+
+    monkeypatch.setattr(sqs, "receive_message", _receive)
+
+    start = clock.monotonic()
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    assert excinfo.value.reason == "DeliveryActivationTimeout"
+    # The deadline came from the SEAM: stage B consumed exactly the 20 s
+    # budget (4 × 5 s polls) on the fake clock.
+    assert clock.monotonic() - start == 20.0
+    assert len(sqs.receive_calls) == 4
+
+
 def test_unregister_then_reregister_with_different_query_converges(
     dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
 ) -> None:

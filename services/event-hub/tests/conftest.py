@@ -88,6 +88,9 @@ class FakeEventBridge:
         self.put_events_calls: list[list[dict[str, Any]]] = []
         self.put_events_error: Exception | None = None
         self.put_events_failed_count = 0
+        #: Scriptable (CR-1): per-entry ErrorCodes EventBridge reports for a
+        #: rejected canary (the response Entries carry them).
+        self.put_events_entry_error_codes: list[str] = []
         #: test-eh-3: every describe/delete call with the bus it targeted.
         self.rule_calls: list[dict[str, Any]] = []
         #: every delete_rule call that succeeded (the rule is GONE).
@@ -149,7 +152,14 @@ class FakeEventBridge:
                 )
             if bodies:
                 self.canary_sink(bodies)
-        return {"FailedEntryCount": self.put_events_failed_count, "Entries": []}
+        entries_out = [
+            {"EventId": f"entry-{i}", "ErrorCode": code}
+            for i, code in enumerate(self.put_events_entry_error_codes)
+        ]
+        return {
+            "FailedEntryCount": self.put_events_failed_count,
+            "Entries": entries_out,
+        }
 
     def create_rule(
         self,

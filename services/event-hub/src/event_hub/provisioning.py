@@ -11,7 +11,7 @@ Each registration provisions its own delivery pipeline:
   on the source queue — set **only on hub-owned queues**; a pre-provisioned
   queue is **verified** to carry the policy (missing → ``400 InvalidCallback``
   reason ``ConsumerQueueMissingDeadLetter``);
-- ``CreateRule`` ``galaxy-eventhub-rule-<subscriptionId>`` on the bus with
+- ``CreateRule`` ``galaxy-eventhub-<consumerId>`` on the bus with
   the pattern derived from the registration query — built as a **JSON
   structure from validated values, never string-concatenated** (T-6);
 - every hub-created resource tagged ``owner=event-hub`` (plus the §7 tags).
@@ -60,6 +60,7 @@ __all__ = [
     "MAX_QUERY_LENGTH",
     "MAX_QUERY_VALUE_LENGTH",
     "QUERY_KEYS",
+    "SELECT_ACTIVE_BY_CONSUMER",
     "base_tags",
     "delete_delivery_rule",
     "delete_hub_queues",
@@ -121,8 +122,10 @@ _CANARY_MAX_MESSAGES = 10
 #: The reconciliation lookup: an ACTIVE row for the consumer keeps the rule
 #: (consumer-scoped, not row-scoped — a registration retry inserts a NEW row
 #: for the same consumer; the parameterized query reuses the delivered
-#: ``idx_event_subscription_consumer`` index).
-_SELECT_ACTIVE_BY_CONSUMER = (
+#: ``idx_event_subscription_consumer`` index). Shared with the
+#: one-active-per-consumer fast-path check in ``subscriptions`` (CR-5: one
+#: definition, no drift).
+SELECT_ACTIVE_BY_CONSUMER = (
     "SELECT id FROM event_subscription WHERE consumer_id = %s AND state = %s"
 )
 
@@ -160,8 +163,9 @@ def rule_name_for(consumer_id: str) -> str:
     therefore converges via the existing describe-and-verify path
     (``RuleAlreadyExists`` → same derived pattern → success), and a stranded
     row (persist window failed) is recoverable: unregister re-derives the
-    same name from ``consumer_id`` and disables the existing rule even when
-    the row's ``rule_name`` column is NULL.
+    same name from ``consumer_id`` and DELETES the existing rule (ADR-0011 —
+    removed, never left disabled) even when the row's ``rule_name`` column
+    is NULL.
     """
     return f"{config.queue_prefix()}-{consumer_id}"
 
@@ -353,8 +357,8 @@ def ensure_rule(
     bus_name: str,
     pattern: dict[str, Any],
     target_arn: str,
+    target_id: str,
     role_arn: str | None = None,
-    target_id: str = "probe",
 ) -> None:
     """Ensure-idempotent ``CreateRule`` with the derived pattern.
 
@@ -610,9 +614,12 @@ def verify_activation(
     Non-matching messages are left alone (they may belong to a concurrent
     registration's canary; the 5 s visibility timeout returns them quickly).
 
-    Expiry at any stage raises ``TmfApiError(DOWNSTREAM_UNAVAILABLE,
-    reason="DeliveryActivationTimeout")`` — the caller compensates and the
-    idempotency key is not consumed, so the client retry converges.
+    Expiry at any stage — or a canary REJECTED by ``put_events``
+    (``FailedEntryCount`` > 0 or an entry ``ErrorCode``: the entry is
+    delivered nowhere, so the window would be burned for nothing) — raises
+    ``TmfApiError(DOWNSTREAM_UNAVAILABLE, reason="DeliveryActivationTimeout")``
+    immediately; the caller compensates and the idempotency key is not
+    consumed, so the client retry converges.
     """
     events = deps.get_events()
     sqs = deps.get_sqs()
@@ -632,7 +639,27 @@ def verify_activation(
     entry = synthesize_canary(
         subscription_id=subscription_id, parsed_query=parsed_query
     )
-    events.put_events(entries=[entry])
+    put_response = events.put_events(entries=[entry])
+    # CR-1: a REJECTED canary (EventBridge refuses the entry — e.g. a
+    # DetailType over its 128-char limit) is delivered nowhere, so polling
+    # would burn the whole activation window for a timeout that is really a
+    # fast, diagnosable failure. Fail immediately instead (the caller
+    # compensates; the idempotency key is not consumed).
+    failed_count = int(put_response.get("FailedEntryCount") or 0)
+    entry_errors = [
+        str(item.get("ErrorCode"))
+        for item in put_response.get("Entries") or []
+        if isinstance(item, dict) and item.get("ErrorCode")
+    ]
+    if failed_count or entry_errors:
+        _logger.error(
+            "activation canary rejected by EventBridge; failing activation fast",
+            extra={
+                "failed_entry_count": failed_count,
+                "entry_error_codes": entry_errors,
+            },
+        )
+        raise _activation_timeout()
     probe_url = str(sqs.get_queue_url(queue_name=config.probe_queue_name())["QueueUrl"])
     while _monotonic() < deadline:
         response = sqs.receive_message(
@@ -790,7 +817,7 @@ def reconcile_rules_once() -> dict[str, int]:
                     return bool(
                         _rows_of(
                             conn.execute(
-                                _SELECT_ACTIVE_BY_CONSUMER, (_consumer, "active")
+                                SELECT_ACTIVE_BY_CONSUMER, (_consumer, "active")
                             )
                         )
                     )

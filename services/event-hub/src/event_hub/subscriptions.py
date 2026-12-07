@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 import uuid
 from typing import Any
 
@@ -91,13 +90,12 @@ _SELECT_COLUMNS = (
     "id, callback, consumer_id, query, query_json, state, queue_name, "
     "dlq_name, rule_name, queue_hub_owned, created_by, created_at, retired_at"
 )
-_SELECT_ACTIVE_BY_CONSUMER = (
-    "SELECT id FROM event_subscription WHERE consumer_id = %s AND state = %s"
-)
+#: The check-then-insert fast-path lookup lives with the reconciliation
+#: lookup (CR-5: ``provisioning.SELECT_ACTIVE_BY_CONSUMER`` — one definition).
 #: The INSERT carries the one-active-per-consumer guard (rc-3 / board m-0040):
 #: ``active_consumer_guard`` = consumer_id while active, NULL once retired;
 #: the UNIQUE index (migration 0008) is the race-safe enforcement — the
-#: check-then-insert SELECT above is only the fast path (DSQL OCC serializes
+#: fast-path SELECT is only the fast path (DSQL OCC serializes
 #: same-record writes only, so two concurrent same-consumer inserts do NOT
 #: conflict; the unique index does).
 _INSERT_SUBSCRIPTION = (
@@ -188,7 +186,9 @@ def register_listener(request: TmfRequest) -> TmfResponse:
     # unique index → UniqueViolation → 409 AlreadyRegistered.
     def work(conn: Any) -> None:
         existing = _rows_of(
-            conn.execute(_SELECT_ACTIVE_BY_CONSUMER, (consumer_id, "active"))
+            conn.execute(
+                provisioning.SELECT_ACTIVE_BY_CONSUMER, (consumer_id, "active")
+            )
         )
         if existing:
             raise TmfApiError(
@@ -243,7 +243,10 @@ def register_listener(request: TmfRequest) -> TmfResponse:
     # gateway as an exception (ICA-03), so the key is NOT consumed and the
     # client retry converges.
     try:
-        deadline = time.monotonic() + config.activation_budget_s()
+        # CR-3: the deadline goes through the SAME clock seam as
+        # verify_activation (provisioning._monotonic) so a test that advances
+        # a fake clock through a non-zero budget cannot desynchronize the two.
+        deadline = provisioning._monotonic() + config.activation_budget_s()
         provisioning.verify_activation(
             subscription_id=str(new_id),
             rule_name=str(record["rule_name"]),
