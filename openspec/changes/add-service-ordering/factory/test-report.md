@@ -1,7 +1,8 @@
 # Test report: add-service-ordering
 
-Verdict: **PASS**
+Verdict: **PASS** (regression-verified after review-cycle-1 fixes — see "Regression re-run" at the end)
 Run: 2026-12-07 05:47 UTC · git `c56dc64` + task-8 test-hardening commit (branch `change/add-service-ordering`)
+Regression re-run: 2026-12-07 · git `54560aa` (after fixes `5b142ee`, `d1f8b15`, `ddc5fa0`) — all green
 Scope: test hardening (tasks **8.1, 8.2, 8.4, 8.5**) and the real-AWS integration suite (**task 8.3**,
 written now, run after the deploy stage task 10.1 — its task stays unticked until then).
 
@@ -165,8 +166,8 @@ raised them to **95% / 96%**. The residual uncovered lines are the `_default_tok
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
 |---|---|---|---|---|---|---|---|
-| DEF-SO-01 | minor | Contract conformance — `DecompositionRun` null members | `uv run --with schemathesis pytest tests/contract/test_service_ordering_contract.py::test_service_ordering__decomposition_run__succeeded_record -q` | the contract example shows `failureReport: null` / `revisionReport: null` on a succeeded run | the handler **omits** null optional members (`failureReport`, `serviceOrder`, `revisionReport`) while still emitting `referencedProductOrderId: null` — an internal inconsistency. **Not a schema violation** (the `DecompositionRun` schema does not mark them required; Schemathesis validates against the schema, 69/69 green). Cosmetic drift between the contract example and the handler. | `services/service-ordering/src/service_ordering/decomposition.py` (`_run_to_resource`) / `contracts/openapi/service-ordering.yaml` | technical-designer (non-blocking; align the example or the handler) |
-| DEF-SO-02 | minor | T-6 — nested mass-assignment diagnostic | `uv run pytest tests/security/test_service_ordering_security.py::test_a_report_ponr_fact_unknown_key_400_naming -q` | a nested extra key (e.g. `items[].state`) is rejected 400 **naming the nested key** | the request is correctly rejected 400, but the message names the **containing** field (`items`) rather than the nested key (`state`) — `validation_error` uses `loc[0]` for `extra_forbidden`. The offender region is identified; the exact nested key is not. | `services/service-ordering/src/service_ordering/orders.py` (`validation_error`) | backend-developer (non-blocking; join the full `loc` path for nested extra keys) |
+| DEF-SO-01 | minor | Contract conformance — `DecompositionRun` null members | `uv run --with schemathesis pytest tests/contract/test_service_ordering_contract.py::test_service_ordering__decomposition_run__succeeded_record -q` | the contract example shows `failureReport: null` / `revisionReport: null` on a succeeded run | the handler **omits** null optional members (`failureReport`, `serviceOrder`, `revisionReport`) while still emitting `referencedProductOrderId: null` — an internal inconsistency. **Not a schema violation** (the `DecompositionRun` schema does not mark them required; Schemathesis validates against the schema, 69/69 green). Cosmetic drift between the contract example and the handler. | `services/service-ordering/src/service_ordering/decomposition.py` (`_run_to_resource`) / `contracts/openapi/service-ordering.yaml` | technical-designer (non-blocking; align the example or the handler) — **FIXED in `d1f8b15`** (examples aligned with the handler's omit-absent behavior; contract suite re-run 69/69 green) |
+| DEF-SO-02 | minor | T-6 — nested mass-assignment diagnostic | `uv run pytest tests/security/test_service_ordering_security.py::test_a_report_ponr_fact_unknown_key_400_naming -q` | a nested extra key (e.g. `items[].state`) is rejected 400 **naming the nested key** | the request is correctly rejected 400, but the message names the **containing** field (`items`) rather than the nested key (`state`) — `validation_error` uses `loc[0]` for `extra_forbidden`. The offender region is identified; the exact nested key is not. | `services/service-ordering/src/service_ordering/orders.py` (`validation_error`) | backend-developer (non-blocking; join the full `loc` path for nested extra keys) — **FIXED in `ddc5fa0`** (`validation_error` now names the full `loc` path, e.g. `items.0.state`); the security test now asserts the full nested path and passes |
 
 **No open blocker or major defects.** Both findings are minor diagnostics/cosmetic and do not affect
 the spec'd observable behaviour (both paths still reject correctly with a TMF-shaped 400). The real-AWS
@@ -221,3 +222,31 @@ tech-writer task 9.1.)
   `@factory`).
 - **No open blocker or major defects** (DEF-SO-01/02 are minor diagnostics, recorded with owners).
 - Per the verdict rules, the verdict is **PASS**.
+
+---
+
+## Regression re-run (review-cycle-1 fixes)
+
+Run: 2026-12-07 · git `54560aa` (branch `change/add-service-ordering`), after the review-cycle-1
+fix commits `5b142ee` (CR-SO-02 ruff), `d1f8b15` (DEF-SO-01 contract examples) and `ddc5fa0`
+(CR-SO-01 OCC-safe cancellation, CR-SO-03 bounded-sites warnings, DEF-SO-02 nested validation path).
+
+**Verdict: PASS — the fixes broke nothing; all suites green.**
+
+| Suite | Command | Result |
+|---|---|---|
+| Service unit (full, with coverage) | `uv run pytest tests -q --cov=service_ordering` (in `services/service-ordering`) | **389 passed** (was 383; +6: 3 CR-SO-01 race tests, 2 CR-SO-03 warning tests, 1 DEF-SO-02 nested-path test), coverage **92%** (≥ 80%) |
+| CR-SO-01 race tests (specific) | `uv run pytest tests/test_cancellation.py::test_propagation_does_not_overwrite_a_concurrent_state_change …::test_propagation_noops_when_a_concurrent_change_reaches_a_final_state …::test_propagation_noops_on_a_lost_race_conflict -v` | **3 passed** |
+| CR-SO-03 warning tests | `tests/test_decomposition.py::test_bounded_sites_logs_dropped_malformed_entries`, `…::test_bounded_sites_logs_a_non_list_place` (within the 389) | passed |
+| Contract (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_service_ordering_contract.py -q` | **69 passed** (DEF-SO-01 example fix did not break conformance) |
+| Security | `uv run pytest tests/security/test_service_ordering_security.py -q` | **57 passed** (DEF-SO-02 fix verified; the T-6 nested-key test now asserts the full `items.0.state` path) |
+| Contract + security combined | `uv run --with schemathesis pytest tests/contract/test_service_ordering_contract.py tests/security/test_service_ordering_security.py -q` | **126 passed** (no interference) |
+| Lint (per-service convention) | `uv run ruff check . && uv run ruff format --check .` (in `services/service-ordering`) | clean (33 files) — CR-SO-02 fix holds |
+| Types | `uv run mypy --strict src` (in `services/service-ordering`) | clean (15 files) |
+| Spec validation | `npx --yes @fission-ai/openspec@2.3.0 validate add-service-ordering --strict` | **valid** |
+
+Test-side change in this re-run (tests only, no production code): `tests/security/test_service_ordering_security.py::test_a_report_ponr_fact_unknown_key_400_naming` — replaced the stale DEF-SO-02 NOTE with assertions that the 400 message names the full nested path (`items.0.state`), locking in the `ddc5fa0` fix.
+
+Coverage delta after the fixes: `cancellation.py` 91% → 90% (150 stmts, +12 from the OCC re-load), `decomposition.py` 88% → 89%, `orders.py` 90% → 91%, `repository.py` 96% → 97%; total stays **92%**, every module ≥ 85%.
+
+**No regressions found. No new defects.** The real-AWS suite (task 8.3) remains written-and-ready, to run after deploy.

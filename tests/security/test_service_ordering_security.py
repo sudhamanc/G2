@@ -267,11 +267,12 @@ def test_a_report_ponr_fact_unknown_key_400_naming() -> None:
         },
     )
     _assert_tmf_error(refused, 400)
-    # NOTE (minor finding, factory/test-report.md): for a nested extra key the
-    # message names the containing field (``items``) rather than the nested
-    # key (``state``) — the request is still rejected 400; the diagnostic
-    # names the offending region, not the exact nested key.
-    assert "items" in refused.body["message"] or "state" in refused.body["message"]
+    # DEF-SO-02 (fixed in ddc5fa0): the diagnostic names the full loc path of
+    # the nested offender, not just the containing field.
+    assert "state" in refused.body["message"], "the message names the nested key"
+    assert "items.0.state" in refused.body["message"], (
+        f"the message names the full nested path, got: {refused.body['message']}"
+    )
 
 
 def test_a_patch_mass_assignment_state_400_naming() -> None:
