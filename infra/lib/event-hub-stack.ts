@@ -449,11 +449,14 @@ export class EventHubStack extends cdk.Stack {
         // The registered outbox tables (D9: component-prefixed; each name is
         // regex-validated by the sweeper before interpolation). Additive
         // (add-product-catalog task 6.2; add-service-catalog task 6.1;
-        // add-product-ordering task 7.1): product_catalog_outbox,
-        // service_catalog_outbox and product_ordering_outbox join the registry;
-        // nothing else in EventHub changes.
+        // add-product-ordering task 7.1; add-party-account task 8.1):
+        // product_catalog_outbox, service_catalog_outbox,
+        // product_ordering_outbox and party_account_outbox join the registry;
+        // nothing else in EventHub changes. The party-account M2M client id
+        // joins GALAXY_AUTH_AUDIENCE automatically (the audience folds in the
+        // whole ComponentIdentities PUBLISHER_REGISTRY list — ADR-0004).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,party_account_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [

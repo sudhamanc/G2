@@ -47,7 +47,8 @@ function synthEventHub(): Template {
     userPoolArn: 'arn:aws:cognito-idp:us-east-2:123456789012:userpool/user-pool-id-1234',
     webClientClientId: 'web-client-id-1234',
     m2mClientId: 'm2m-client-id-1234',
-    componentM2mClientIds: 'component-m2m-id-1234,service-catalog-m2m-id-5678',
+    componentM2mClientIds:
+      'component-m2m-id-1234,service-catalog-m2m-id-5678,party-account-m2m-id-9012',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -299,8 +300,10 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
       }).Environment?.Variables ?? {};
     // add-product-ordering task 7.1: product_ordering_outbox joins the
     // registry (additive; nothing else in EventHub changes).
+    // add-party-account task 8.1: party_account_outbox joins the registry
+    // (additive; nothing else in EventHub changes).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,party_account_outbox',
     );
   });
 
@@ -368,5 +371,9 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     expect(audience).toContain('m2m-client-id-1234');
     expect(audience).toContain('component-m2m-id-1234');
     expect(audience).toContain('service-catalog-m2m-id-5678');
+    // add-party-account task 8.1 (D9): the party-account publisher client id
+    // folds into the audience automatically (the ComponentIdentities
+    // PUBLISHER_REGISTRY list is the source).
+    expect(audience).toContain('party-account-m2m-id-9012');
   });
 });

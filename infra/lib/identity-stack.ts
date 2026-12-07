@@ -427,6 +427,42 @@ export class IdentityStack extends cdk.Stack {
     // complete before the seed starts (fresh cluster → migrations → seed).
     seedResource.node.addDependency(migrationResource);
 
+    // -------------------------------------------------- orderOperations seed (CR)
+    // add-party-account (task 8.1; design › D6): idempotent seed of the
+    // `orderOperations` system role row (`identity_role`, `is_system = true`)
+    // — the delivered eventOperator pattern (add-event-hub task 6.1). The
+    // Cognito group is created declaratively above; this custom resource only
+    // seeds the DSQL row (DML — the migration custom resource runs DDL only).
+    // Depends on the migrations (the `identity_role` table comes from the
+    // Identity stack's migrations, created above).
+    const orderOpsSeedFunction = new GalaxyPythonFunction(this, 'OrderOperationsSeedFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'order-operations-seed'),
+      handler: 'galaxy_order_operations_seed.handler.lambda_handler',
+      description: 'Galaxy order-operations seed custom resource (add-party-account)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const orderOpsSeedProvider = new cr.Provider(this, 'OrderOperationsSeedProvider', {
+      onEventHandler: orderOpsSeedFunction,
+    });
+    const orderOpsSeedResource = new cdk.CustomResource(this, 'OrderOperationsSeed', {
+      serviceToken: orderOpsSeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyOrderOperationsSeed',
+      properties: {},
+    });
+    orderOpsSeedResource.node.addDependency(migrationResource);
+
     // ------------------------------------------------------------------ 5.5
     // Identity HTTP API — the authorizer seam is deliberately UNSET (design ›
     // Authentication: handler-side JWT auth via `tmf_handler(auth=AuthConfig(...))`,
@@ -615,7 +651,13 @@ export class IdentityStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/identity secret ' +
       'paths (design › Security and IAM).';
 
-    for (const fn of [migrationFunction, m2mFunction, seedFunction, identityFunction]) {
+    for (const fn of [
+      migrationFunction,
+      m2mFunction,
+      seedFunction,
+      orderOpsSeedFunction,
+      identityFunction,
+    ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
@@ -631,7 +673,7 @@ export class IdentityStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [m2mProvider, migrationProvider, seedProvider]) {
+    for (const provider of [m2mProvider, migrationProvider, seedProvider, orderOpsSeedProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
