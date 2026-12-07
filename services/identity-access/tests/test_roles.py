@@ -13,12 +13,12 @@ import uuid
 from typing import Any
 
 import pytest
-from fakedb import FakeDSQL
+from identity_access_fakedb import FakeDSQL
 from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import ADMIN, PM
+from identity_access_principals import ADMIN, PM
 
 from identity_access.roles import create_role, get_role, list_role, patch_role
 

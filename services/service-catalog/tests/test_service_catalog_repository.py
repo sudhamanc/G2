@@ -9,7 +9,7 @@ from typing import Any
 
 import psycopg.errors
 import pytest
-from fakedb import Provider, Result, ScriptedDB
+from service_catalog_fakedb import Provider, Result, ScriptedDB
 from galaxy_common.db import RetryPolicy
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 

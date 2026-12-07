@@ -17,7 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from fakedb import FakeDSQL
+from product_ordering_fakedb import FakeDSQL
 
 from product_ordering import repository
 

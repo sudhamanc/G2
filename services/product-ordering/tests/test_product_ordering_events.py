@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fakedb import FakeDSQL
+from product_ordering_fakedb import FakeDSQL
 from galaxy_common.events import HubPublishError, build_envelope
 from galaxy_common.testing import make_api_event
 

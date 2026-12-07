@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
-from principals import CATALOG_MANAGER, PM
+from product_catalog_principals import CATALOG_MANAGER, PM
 
 from product_catalog import repository, router
 

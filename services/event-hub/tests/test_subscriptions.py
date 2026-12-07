@@ -20,7 +20,7 @@ from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
+from event_hub_principals import OPERATOR
 
 from event_hub import deps, subscriptions
 from event_hub.subscriptions import (
@@ -276,7 +276,7 @@ def test_concurrent_registration_race_maps_to_409(
     different UUID PKs (no OCC conflict); the loser violates the unique index
     → UniqueViolation → 409 AlreadyRegistered."""
     import psycopg.errors
-    from fakedb import FakeDSQLProvider
+    from event_hub_fakedb import FakeDSQLProvider
 
     class RaceDSQL(FakeDSQL):
         def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
@@ -322,7 +322,7 @@ def test_persist_failure_compensates_and_retry_succeeds(
     row — the rule is disabled, the hub-owned queues deleted, the row
     retired, and a retry with the same key succeeds (deterministic rule name
     → describe-and-verify convergence)."""
-    from fakedb import FakeDSQLProvider
+    from event_hub_fakedb import FakeDSQLProvider
 
     conn = FailOncePersist()
     deps.set_provider(FakeDSQLProvider(conn))

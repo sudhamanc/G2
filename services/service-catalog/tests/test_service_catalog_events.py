@@ -9,7 +9,7 @@ from typing import Any
 
 import psycopg.errors
 import pytest
-from fakedb import Provider, ScriptedDB
+from service_catalog_fakedb import Provider, ScriptedDB
 from galaxy_common.events import HubPublishError
 from galaxy_common.observability import use_correlation
 from galaxy_common.tmf import TmfApiError

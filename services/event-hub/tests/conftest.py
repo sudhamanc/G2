@@ -16,11 +16,11 @@ from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
-from fakedb import FakeDSQL, FakeDSQLProvider
+from event_hub_fakedb import FakeDSQL, FakeDSQLProvider
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
-from principals import ADMIN, M2M_DEMO, M2M_OTHER, OPERATOR  # noqa: F401  (re-exported)
+from event_hub_principals import ADMIN, M2M_DEMO, M2M_OTHER, OPERATOR  # noqa: F401  (re-exported)
 
 from event_hub import deps
 

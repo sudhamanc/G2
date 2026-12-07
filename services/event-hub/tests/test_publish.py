@@ -20,7 +20,7 @@ from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, map_exception
-from principals import M2M_DEMO
+from event_hub_principals import M2M_DEMO
 
 from event_hub import deps, publish
 from event_hub.publish import (

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fakedb import Provider, ScriptedDB
+from service_catalog_fakedb import Provider, ScriptedDB
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from memstore import MemStore, RecordingSink, install
 
