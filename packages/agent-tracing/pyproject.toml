@@ -28,5 +28,11 @@ module = ["boto3.*", "botocore.*", "google.adk.*", "google.genai.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# openinference ships partially untyped code; the instrumentor call is a
+# fire-and-forget side effect behind a try/except (fail-open).
+[[tool.mypy.overrides]]
+module = ["openinference.*"]
+follow_imports = "skip"
+
 [dependency-groups]
 dev = ["pytest>=8", "moto>=5,<6", "ruff", "mypy"]
