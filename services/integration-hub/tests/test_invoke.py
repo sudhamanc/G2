@@ -380,3 +380,119 @@ def test_ssrf_blocked(
     assert result.error.code == ErrorCode.SSRF_BLOCKED.value
     assert result.error.retryable is False
     assert not fake.requests  # no network request
+
+
+# --------------------------------------------------------------------------
+# D5 idempotency wrapper (the seam's custom persistence layer)
+# --------------------------------------------------------------------------
+
+
+def _tmf_request(body: dict[str, Any]) -> Any:
+    from galaxy_common.handler import TmfRequest
+
+    return TmfRequest(
+        method="POST",
+        path="/invoke",
+        headers={},
+        query={},
+        json=body,
+        raw_body=json.dumps(body),
+    )
+
+
+class _FakeContext:
+    """The minimal Lambda context the idempotency decorator reads."""
+
+    function_name = "test-hub-invoke"
+
+    def get_remaining_time_in_millis(self) -> int:
+        return 300000
+
+
+def _seam_gateway(core: Any) -> Any:
+    from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
+
+    return IdempotencyGateway(
+        "hub.invoke",
+        IdempotencySpec(
+            natural_key=lambda req: (req.json or {}).get("idempotencyKey"),
+            required=True,
+        ),
+        core,
+        persistence=invoke.seam_persistence(table_name="galaxy-idempotency-test"),
+        sleep=lambda _s: None,
+    )
+
+
+def test_duplicate_key_returns_the_original_result_without_a_second_call(
+    hub_env: dict[str, Any],
+) -> None:
+    """Spec: "Idempotency key is forwarded and duplicates return the original
+    result" — a ``completed``/``accepted`` result persists; the resubmission
+    returns the original result and the target is not called a second time."""
+    calls = {"n": 0}
+
+    def core(request: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps({"status": "accepted", "externalRef": "act-1"}),
+            "headers": {},
+        }
+
+    gateway = _seam_gateway(core)
+    request = _tmf_request(
+        {
+            "systemId": "cosmos",
+            "operation": "activateService",
+            "payload": {},
+            "idempotencyKey": "dup-key-1",
+            "correlationId": "corr-1",
+        }
+    )
+    event: dict[str, Any] = {}
+    first = gateway.execute(event, _FakeContext(), request)
+    second = gateway.execute(event, _FakeContext(), request)
+    assert calls["n"] == 1  # the target was called once
+    assert json.loads(first["body"]) == json.loads(second["body"])
+    assert json.loads(second["body"])["status"] == "accepted"
+
+
+def test_failed_result_does_not_consume_the_key(hub_env: dict[str, Any]) -> None:
+    """D5: a ``failed`` business outcome does not consume the key — the
+    caller's retry re-invokes (the persistence layer deletes the record)."""
+    calls = {"n": 0}
+
+    def core(request: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps(
+                {
+                    "status": "failed",
+                    "error": {
+                        "retryable": True,
+                        "code": "target-timeout",
+                        "message": "x",
+                    },
+                }
+            ),
+            "headers": {},
+        }
+
+    gateway = _seam_gateway(core)
+    request = _tmf_request(
+        {
+            "systemId": "cosmos",
+            "operation": "activateService",
+            "payload": {},
+            "idempotencyKey": "fail-key-1",
+            "correlationId": "corr-1",
+        }
+    )
+    event: dict[str, Any] = {}
+    first = gateway.execute(event, _FakeContext(), request)
+    second = gateway.execute(event, _FakeContext(), request)
+    assert calls["n"] == 2  # the failure released the key; the retry re-invoked
+    assert json.loads(first["body"])["status"] == "failed"
+    assert json.loads(second["body"])["status"] == "failed"

@@ -91,18 +91,29 @@ class CallerRow:
     function_arn: str | None
 
 
-def seam_persistence(*, table_name: str) -> Any:
+def seam_persistence(*, table_name: str, boto3_client: Any | None = None) -> Any:
     """The D5 wrapper: a persistence layer whose success save **deletes** the
     record when the stored body is a ``failed`` business outcome — a failure
     does not consume the key (the caller's retry re-invokes).
 
     Built over the delivered DynamoDB persistence layer; ``completed`` /
     ``accepted`` results persist normally (a duplicate returns the original
-    result without a second target call).
+    result without a second target call). ``boto3_client`` is injectable for
+    tests; by default a regional client is built (the region from the env, so
+    the layer resolves the same endpoint the hub's other clients do).
     """
+    import os
+
     from aws_lambda_powertools.utilities.idempotency.persistence.dynamodb import (
         DynamoDBPersistenceLayer,
     )
+
+    if boto3_client is None:
+        import boto3
+
+        boto3_client = boto3.client(
+            "dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-2")
+        )
 
     class _SeamPersistence(DynamoDBPersistenceLayer):
         def save_success(self, data: dict[str, Any], result: dict[str, Any]) -> None:
@@ -119,7 +130,7 @@ def seam_persistence(*, table_name: str) -> Any:
                 return
             super().save_success(data=data, result=result)
 
-    return _SeamPersistence(table_name=table_name)
+    return _SeamPersistence(table_name=table_name, boto3_client=boto3_client)
 
 
 class _FailedResultReplay(Exception):
