@@ -15,7 +15,6 @@ from typing import Any
 import psycopg
 import pytest
 from fakedb import FakeDSQL
-
 from party_account import repository
 
 SYSTEM = "party-simulator"

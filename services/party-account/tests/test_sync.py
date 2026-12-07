@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from fakedb import FakeDSQL, FakeDSQLProvider
-
 from party_account import deps, events, sync
 from party_account.source_client import SourceUnavailableError
 
@@ -477,16 +476,12 @@ def test_stale_running_records_are_reconciled_interrupted(
     db.seed(
         "party_sync_run",
         [
-            _stale_run_row(
-                "stale-run", datetime.now(UTC) - timedelta(hours=1)
-            ),
+            _stale_run_row("stale-run", datetime.now(UTC) - timedelta(hours=1)),
         ],
     )
     result = sync.run_sync(provider, FakeSource(), scope="all", trigger="scheduled")
     assert result.status == "completed"
-    stale = next(
-        row for row in db.tables["party_sync_run"] if row["id"] == "stale-run"
-    )
+    stale = next(row for row in db.tables["party_sync_run"] if row["id"] == "stale-run")
     assert stale["status"] == "failed"
     assert stale["reason"] == "Interrupted"
     assert stale["finished_at"] is not None
@@ -500,15 +495,11 @@ def test_fresh_running_record_is_not_reconciled(
     db.seed(
         "party_sync_run",
         [
-            _stale_run_row(
-                "fresh-run", datetime.now(UTC) - timedelta(seconds=1)
-            ),
+            _stale_run_row("fresh-run", datetime.now(UTC) - timedelta(seconds=1)),
         ],
     )
     result = sync.run_sync(provider, FakeSource(), scope="all", trigger="scheduled")
     assert result.status == "completed"
-    fresh = next(
-        row for row in db.tables["party_sync_run"] if row["id"] == "fresh-run"
-    )
+    fresh = next(row for row in db.tables["party_sync_run"] if row["id"] == "fresh-run")
     assert fresh["status"] == "running"
     assert fresh["finished_at"] is None

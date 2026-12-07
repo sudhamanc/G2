@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 from conftest import ADMIN, M2M, PM
 from galaxy_common.testing import make_api_event
-
 from party_account import resolution, router
 
 SYSTEM = "party-simulator"

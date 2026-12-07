@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from conftest import ADMIN, ORDER_OPERATIONS, PM
 from galaxy_common.testing import make_api_event
-
 from party_account import deps, interactions, sync_runs
 
 EXTENSION_BASE = "/galaxy/party-account/v1"

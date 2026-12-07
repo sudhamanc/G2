@@ -14,7 +14,6 @@ import pytest
 from fakedb import FakeDSQL
 from galaxy_common.events import build_envelope
 from galaxy_common.secrets import SecretLeakError
-
 from party_account import events
 
 SYSTEM = "party-simulator"

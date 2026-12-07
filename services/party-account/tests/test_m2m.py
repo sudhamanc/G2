@@ -13,7 +13,6 @@ import logging
 from typing import Any, Self
 
 import pytest
-
 from party_account import deps, m2m
 
 SECRET = "super-secret-client-secret-value"

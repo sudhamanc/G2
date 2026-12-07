@@ -10,7 +10,6 @@ import json
 from typing import Any
 
 import pytest
-
 from party_account import source_client
 from party_account.source_client import SourceClient, SourceUnavailableError
 

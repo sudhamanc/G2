@@ -32,7 +32,6 @@ def store() -> Any:
     """A moto-backed ``PartySimulatorStore`` on a fresh table."""
     import boto3
     from moto import mock_aws
-
     from party_simulator.store import PartySimulatorStore
 
     with mock_aws():

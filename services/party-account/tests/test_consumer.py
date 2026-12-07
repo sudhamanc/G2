@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from conftest import FakePolicyClient
-
 from party_account import consumer, deps
 
 SYSTEM = "party-simulator"

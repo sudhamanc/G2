@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
-
 from party_simulator import deps, router, seed
 from party_simulator.store import PartySimulatorStore
 
