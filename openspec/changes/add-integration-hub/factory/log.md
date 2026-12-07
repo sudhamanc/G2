@@ -82,3 +82,7 @@ All eight review findings fixed per finding: CR-01 (187a0f8) auth_config reads G
 Code re-review PASS (4a9ef9f): all cycle-1 findings verified fixed in shipped code — CR-01 (audience env merge pinned from real env), CR-02 (stub GALAXY_* envs, no STUB_* residue), CR-03 (per-call idempotency key + two-calls test), CR-05 (deviation accepted), CR-06 (dead code dropped, select_transport + stub seed wired), SR-01/02/03 (400 edges, IAM-mirroring ARN check, https-only no-redirect poster). Suites re-run green (460 + 126). All CR/SR threads answered + resolved. REVIEW GATE MET (code PASS + security PASS).
 - Issues: one non-blocking follow-up — design.md §2.1 (lines 994, 1100) still says jsonb is "never filtered or sorted on", inconsistent with the CR-05 recorded deviation (health-interval jsonb filter). design-owned, technical-designer.
 - Decision: dispatch technical-designer for the design §2.1 note; awaiting test-engineer regression, then docs.
+
+## 19. lld design note · technical-designer · PASS · 2026-12-07T16:15Z
+Design §2.1 jsonb wording reconciled (e0fcce3): the "never filtered or sorted on" rule now points at the one recorded exception; a Notes bullet records the CR-05 health-interval jsonb filter as an accepted deviation (rationale + coordinated promotion path offered). §8.4 does not repeat the claim. openspec --strict passes. m-0369 answered (m-0391).
+- Decision: design follow-up closed. Awaiting test-engineer regression; then docs (stage 10).
