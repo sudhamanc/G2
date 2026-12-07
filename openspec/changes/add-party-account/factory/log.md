@@ -100,3 +100,7 @@ CR-1/m-0347 fixed (cca60e0): design §2 OCC row now describes the shipped transa
 ## 10c. build (minor follow-ups) · backend-developer · PASS · 2026-12-07T10:05Z
 All seven review follow-ups fixed with tests (5777a71..986a68b): SEC-PA-01 simulator paging 400s; CR-2 ambiguity-aware external-id lookups (409); CR-3 stale running sync-run reconciliation (300s); CR-4..7 hygiene nits. Suites green: party-account 171, party simulator 46, ruff/format/mypy --strict clean. Review-request m-0376 posted to code-reviewer flagging one debatable spot: 409 raised before the per-item Cedar gate on the ambiguous path.
 - Decision: dispatch code-reviewer to verify the fix batch and rule on the Cedar-gate ordering question (security-relevant if the 409 leaks existence to unauthorized callers).
+
+## 10d. review-code verification · code-reviewer · CHANGES_REQUESTED · 2026-12-07T10:45Z
+All seven follow-up fixes verified genuinely fixed (171+46 tests, mypy clean); m-0376 Cedar-ordering ruled safe-as-is (m-0377). Two new findings: CR-8 major (per-package ruff RED, 14 I001 — 7981571 flipped the m-0190 import-order disagreement; fix = known-first-party pyproject pattern, m-0385 [backend-developer]); CR-9 minor (CR-2 409 undeclared in OpenAPI contract, no spec scenario — m-0386 [technical-designer]).
+- Decision: dispatch CR-8 to backend-developer, CR-9 contract declaration to technical-designer (parallel, no file overlap). Spec-scenario addition for the 409 batched to product-analyst at archive prep.
