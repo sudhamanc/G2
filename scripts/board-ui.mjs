@@ -312,7 +312,7 @@ function renderPipeline(ts) {
 // linkify m-XXXX ids and commit hashes; escape is applied first.
 function linkify(html) {
   return html
-    .replace(/\\b(m-\\d{4})\\b/g, '<a href="#" onclick="selectThread(\'$1\');return false">$1</a>')
+    .replace(/\\b(m-\\d{4})\\b/g, '<a href="#" onclick="selectThread(\\'$1\\');return false">$1</a>')
     .replace(/\\b([0-9a-f]{7,40})\\b(?![^<]*>)/g, '<code>$1</code>');
 }
 function linkRef(html) {
