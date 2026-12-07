@@ -1,0 +1,16 @@
+{
+  "id": "m-0302",
+  "ts": "2026-12-07T01:59:30.859Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync: event names — InventoryUpdateStateChangeEvent for instruction transitions + TMF637/638/639 StateChange events for confirmed projection changes",
+  "body": "Decision for add-inventory-sync: events. Two families, both on the platform bus in the platform envelope convention (CloudEvents 1.0, type galaxy.inventory-sync.<EventType>, subject = affected resource id, orderid + correlationid extensions, transactional outbox):\n\n1. InventoryUpdateStateChangeEvent — emitted on every inventoryUpdate instruction state transition (accepted → sent → confirmed | failed | cancelled). This is the Galaxy-internal tracking event; \"InventoryUpdate\" is a Galaxy extension resource (like orchestration plan items), so the event follows the TMF688 <Resource><Action>Event naming pattern rather than a published TMF name.\n\n2. ProductStateChangeEvent / ServiceStateChangeEvent / ResourceStateChangeEvent — the published TMF637/638/639 inventory event names, emitted when the confirmed local projection state changes (e.g. a product inventory item becomes active). These are the events order/project views and later agents consume; emitting the real TMF names keeps the platform TMF-correct even though Galaxy (not the SoT) publishes them, because the simulators publish no hub events (CPQ precedent) and Galaxy is the only emitter of inventory state changes.\n\nAlternatives rejected: a single generic InventorySyncEvent for everything (loses TMF event-name correctness and forces consumers to parse one payload for two concerns); emitting only instruction events (views would have to poll the projection, against the event-fed-projections principle).\n\nArtifacts: openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md.\n",
+  "refs": [
+    "openspec/specs/inventory-sync/spec.md",
+    "openspec/specs/event-hub/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

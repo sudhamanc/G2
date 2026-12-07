@@ -1,0 +1,17 @@
+{
+  "id": "m-0304",
+  "ts": "2026-12-07T02:02:53.029Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync: scope = inventory-sync component + inventory simulator; billing/agent/UI deferred; simulator is TMF637/638/639-shaped",
+  "body": "Decision for add-inventory-sync: scope boundary and the inventory simulator.\n\nIn scope: the inventory-sync component (TMF637/638/639 update lifecycle, per-type source-of-truth assignment, local projection, idempotency, fallout, cancellation/termination, events) AND the inventory simulator that stands in for the product/service/resource inventory sources of truth. The roadmap lists this change's capabilities as inventory-sync + simulators, and the simulators baseline says each external system's simulator is built \"with the change that first needs it\" — inventory-sync is the first change that needs an inventory SoT, so the simulator lands here.\n\nOut of scope (explicitly): billing activation (change 4 / billing-bridge), the inventory agent and its MCP tools (change 12 / ai-agents), any Studio or Project Portal UI (later changes — this change exposes the projection API they will consume), and building the real inventory systems (simulated only, per AGENTS.md §9).\n\nSimulator shape: one inventory simulator exposing product, service and resource inventory endpoints in TMF637/638/639-conformant shapes (the sources of truth are assumed TMF-conformant, so the hub mapping for these is identity), with idempotent application, scripted scenarios (happy-path, reject, timeout, late-confirm), configurable latency/failure/callback delay without redeploy, retrievable state and update history, and an admin-protected control API. This mirrors the CPQ simulator precedent already in the simulators spec.\n\nAlternatives rejected: deferring the simulator to a separate change (would leave inventory-sync undemoable against a real target); vendor-style non-TMF shapes (adds a mapping this showcase does not need, since the inventory SoT is TMF-conformant).\n\nArtifacts: openspec/changes/add-inventory-sync/proposal.md, specs/simulators/spec.md.\n",
+  "refs": [
+    "docs/roadmap/full-platform.md",
+    "openspec/specs/simulators/spec.md",
+    "openspec/specs/inventory-sync/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
