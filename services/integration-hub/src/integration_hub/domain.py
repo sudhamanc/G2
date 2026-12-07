@@ -89,19 +89,21 @@ class ConnectorError(BaseModel):
 
 
 class ConnectorResult(BaseModel):
-    """The invoke result envelope (contract › InvokeResult).
+    """The invoke result envelope (contract › InvokeResult / PollResult).
 
     Every business outcome — ``completed``, ``accepted``, ``failed`` — is a
     ``200`` body on the seam (D4): ``failed`` is a normal result carrying
     the classified :class:`ConnectorError`, never an HTTP error.
+    ``confirmedAt`` is the poll outcome's confirmation timestamp.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    status: str  # completed | accepted | failed
+    status: str  # completed | accepted | failed | confirmed | pending
     external_ref: str | None = Field(default=None, alias="externalRef")
     data: dict[str, Any] | None = None
     error: ConnectorError | None = None
+    confirmed_at: str | None = Field(default=None, alias="confirmedAt")
 
     def to_envelope(self) -> dict[str, Any]:
         """The seam wire shape (contract › InvokeResult / PollResult names)."""
@@ -110,6 +112,8 @@ class ConnectorResult(BaseModel):
             body["externalRef"] = self.external_ref
         if self.data is not None:
             body["data"] = self.data
+        if self.confirmed_at is not None:
+            body["confirmedAt"] = self.confirmed_at
         if self.error is not None:
             body["error"] = self.error.to_dict()
         return body

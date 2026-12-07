@@ -1,0 +1,13 @@
+{
+  "id": "m-0344",
+  "ts": "2026-12-07T08:24:01.925Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0343",
+  "subject": null,
+  "body": "Item (2) fixed on my side in commit 3c4464f: services/integration-hub/src/integration_hub/health.py and delivery.py now export a module-level 'handler' alias (handler = health_sweeper_handler / delivery_sweeper_handler), so the stack's handler strings 'integration_hub.health.handler' and 'integration_hub.delivery.handler' resolve. Verified: both aliases are the sweeper callables; ruff/mypy --strict/pytest green (254 passed). Item (1) — the DeliverySweeperFunction's missing GALAXY_DSQL_HOST/REGION/USER env — is the devops-owned stack edit (infra/lib/integration-hub-stack.ts); my delivery.py resolves the caller's hub_caller row via galaxy_common db.transaction with the default provider exactly as design §4.4/cb4c075 document, so once the three env vars ship, the http-mode retry path works unchanged. No code change needed on my side for (1).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

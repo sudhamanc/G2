@@ -16,6 +16,7 @@ members = [
     "galaxy-health",
     "galaxy-identity-access",
     "galaxy-integration-hub",
+    "galaxy-integration-hub-stub",
     "galaxy-product-catalog",
     "galaxy-product-ordering",
     "galaxy-sample-handler",
@@ -696,6 +697,34 @@ source = { editable = "services/integration-hub" }
 dependencies = [
     { name = "galaxy-common" },
     { name = "jsonata-python" },
+    { name = "pyyaml" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "galaxy-integration-hub-stub" },
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "jsonata-python", specifier = "==0.7.2" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "galaxy-integration-hub-stub", editable = "services/integration-hub-stub" },
+    { name = "moto", specifier = ">=5,<6" },
+]
+
+[[package]]
+name = "galaxy-integration-hub-stub"
+version = "0.1.0"
+source = { editable = "services/integration-hub-stub" }
+dependencies = [
+    { name = "galaxy-common" },
 ]
 
 [package.dev-dependencies]
@@ -704,10 +733,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "galaxy-common", editable = "packages/py-common" },
-    { name = "jsonata-python", specifier = "==0.7.2" },
-]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
