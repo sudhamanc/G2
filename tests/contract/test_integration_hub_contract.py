@@ -320,8 +320,8 @@ def _system_body(
     ``secretArn``, so its response is not blocked by the py-common idempotency
     secret guard (see defect IH-01 in factory/test-report.md). The
     secret-reference legs (the canonical contract example) are the dedicated
-    ``secret_reference=True`` tests below, which are xfail until IH-01 is
-    fixed.
+    ``secret_reference=True`` tests below (IH-01 fixed — they assert the
+    201/200 behaviour).
     """
     if secret_reference:
         callback: dict[str, object] = {
@@ -662,27 +662,14 @@ def test_integration_hub__invalid_mapping_expression__400() -> None:
 # -- Defect IH-02 (major): a malformed JSONata expression can leak a raw ------
 # -- KeyError as a 500 instead of a 400 ---------------------------------------
 #
-# ``mappings.compile_expression`` catches only ``JException``, but the
-# ``jsonata`` parser raises a raw ``KeyError`` for some malformed inputs (e.g.
-# ``!``, ``~~~`` — the parser's symbol table lookup misses). The KeyError is
-# not an ``InvalidMappingExpressionError``, so ``create_mapping`` /
-# ``create_mapping_version`` do not map it to ``400
-# InvalidMappingExpression``; it propagates to the handler factory and is
-# contained as a TMF 500. A user-supplied mapping expression must never produce
-# a 500. Owner: backend-developer
-# (services/integration-hub/src/integration_hub/mappings.py — broaden the
-# except in ``compile_expression`` / ``evaluate_expression``). Proof test
-# below; strict-xfail until fixed. See factory/test-report.md defect IH-02.
+# FIXED (commit 0f4c301): ``compile_expression`` / ``evaluate_expression``
+# now broaden the compile-boundary except — every parse-time error (including
+# the jsonata parser's raw ``KeyError`` for ``!`` / ``~~~``) is an
+# ``InvalidMappingExpressionError`` → 400, never a 500. The strict-xfail was
+# removed and this test now asserts the fixed behaviour. See
+# factory/test-report.md defect IH-02 and board m-0350.
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT IH-02 (major): mappings.compile_expression catches only "
-    "JException; the jsonata parser raises a raw KeyError for expressions "
-    "like '!' -> 500 instead of 400 InvalidMappingExpression. Owner: "
-    "backend-developer (services/integration-hub/src/integration_hub/"
-    "mappings.py).",
-)
 @pytest.mark.parametrize("expression", ["!", "~~~"])
 def test_integration_hub__malformed_jsonata_expression__400_not_500(
     expression: str,
@@ -867,24 +854,15 @@ def test_integration_hub__fields_selection() -> None:
 # -- Defects IH-03 / IH-04 / IH-05 (minor): query-parameter filters are not ----
 # -- validated against the contract's enums / bounds ---------------------------
 #
-# The contract declares ``kind``/``mode``/``status`` as enums, ``limit`` with
-# ``maximum: 1000`` and the mapping ``systemId`` filter with ``minLength: 1``.
-# The router's ``_int_param`` enforces only the ``minimum`` (limit=0 → 400),
-# and the list handlers pass ``kind``/``mode``/``status``/``systemId`` straight
-# through to the repository without enum/bounds/minLength validation — so an
-# out-of-enum filter, ``limit=1001`` or an empty ``systemId`` is silently
-# accepted (200) instead of rejected 400. Owner: backend-developer
-# (services/integration-hub/src/integration_hub/router.py — validate the filter
-# enums/bounds before the query). Proof tests below; strict-xfail until fixed.
-# See factory/test-report.md defects IH-03/IH-04/IH-05.
+# FIXED (commit 9c20c32): the router now validates the contract's enums
+# (``_enum_param`` for kind/mode/status/direction), the ``limit`` maximum
+# (``_int_param`` maximum=1000) and the ``systemId``/``id`` minLength (1,
+# ``_min_length_param``) before the query — out-of-contract filters answer 400.
+# The strict-xfails were removed and these tests now assert the fixed
+# behaviour. See factory/test-report.md defects IH-03/IH-04/IH-05 and board
+# m-0351.
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT IH-03 (minor): kind/mode/status query filters are not "
-    "validated against the contract enums -> out-of-enum values answer 200 "
-    "instead of 400. Owner: backend-developer (router.py list handlers).",
-)
 @pytest.mark.parametrize(
     ("path", "query"),
     [
@@ -900,24 +878,12 @@ def test_integration_hub__out_of_enum_filter__400(path: str, query: str) -> None
     _assert_tmf_error(result, 400)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT IH-04 (minor): limit maximum (1000) is not enforced -> "
-    "limit=1001 answers 200 instead of 400. Owner: backend-developer "
-    "(router.py _int_param).",
-)
 def test_integration_hub__limit_above_maximum__400() -> None:
     """``limit`` above the contract maximum (1000) is a 400."""
     result = call("GET", f"{SYSTEMS}?limit=1001")
     _assert_tmf_error(result, 400)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT IH-05 (minor): the mapping systemId filter minLength (1) "
-    "is not enforced -> an empty systemId answers 200 instead of 400. Owner: "
-    "backend-developer (router.py _mapping_list).",
-)
 def test_integration_hub__empty_system_id_filter__400() -> None:
     """An empty ``systemId`` filter (minLength 1) is a 400."""
     result = call("GET", f"{MAPPINGS}?systemId=")
@@ -941,30 +907,15 @@ def test_integration_hub__create_returns_location_and_tmf_identity() -> None:
 # -- Defect IH-01 (blocker): a secret-reference create/patch is blocked by the
 # -- py-common idempotency secret guard --------------------------------------
 #
-# The spec scenarios "Register a system" and "A complete entry is created and
-# readable" require a 201 whose response carries the secret **reference**
-# (ARN). The hub's response legitimately contains ``secretArn`` values, but
-# py-common's fail-closed ``assert_no_secrets`` guard (run by the idempotency
-# gateway before it persists the response) matches the ``secret:`` segment of
-# a Secrets Manager ARN against its ``secret=value`` pattern and raises
-# ``SecretLeakError`` → the handler contains it as a TMF 500. So every
-# successful create/patch of an entry that carries a secret ARN answers 500
-# instead of 201/200. The ARN is a *reference*, not a value — the guard's own
-# docstring says the library "never reads or stores secret values — only
-# Secrets Manager ARNs are referenced". These two tests are the proof; they
-# are strict-xfail until backend-developer exempts ARN strings in
-# ``packages/py-common/src/galaxy_common/secrets.py`` (the same structural
-# exemption URLs already get for the bare-token pattern). See board red-flag
-# and factory/test-report.md defect IH-01.
+# FIXED (commit 490b7a4): py-common's ``assert_no_secrets`` now exempts
+# well-formed AWS ARN strings from the ``secret=value`` pattern only (an ARN is
+# a structural *reference*, the same structural exemption URLs already get for
+# the bare-token pattern; the exemption is exact-string, so real secret values
+# are still caught). A create/patch carrying a ``secretArn`` answers 201/200.
+# The strict-xfails were removed and these tests now assert the fixed
+# behaviour. See board m-0349 and factory/test-report.md defect IH-01.
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT IH-01 (blocker): py-common assert_no_secrets matches the "
-    "secret: segment of a Secrets Manager ARN -> SecretLeakError -> 500 on "
-    "every successful create/patch carrying a secretArn. Owner: "
-    "backend-developer (packages/py-common/src/galaxy_common/secrets.py).",
-)
 def test_integration_hub__register_with_secret_reference__201() -> None:
     """Scenario: Register a system (OAuth2 + a secret reference) → 201."""
     result = call(
@@ -983,13 +934,6 @@ def test_integration_hub__register_with_secret_reference__201() -> None:
     assert "secretValue" not in str(body)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DEFECT IH-01 (blocker): py-common assert_no_secrets matches the "
-    "secret: segment of a Secrets Manager ARN -> SecretLeakError -> 500 on "
-    "every successful create/patch carrying a secretArn. Owner: "
-    "backend-developer (packages/py-common/src/galaxy_common/secrets.py).",
-)
 def test_integration_hub__complete_entry_with_secret_reference__readable() -> None:
     """Scenario: A complete entry is created and readable (secret reference)."""
     created = call(
