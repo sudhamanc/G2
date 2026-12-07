@@ -42,7 +42,7 @@ The component SHALL expose `Customer` (TMF629), `PartyRole` (TMF632) and `Accoun
 
 ### Requirement: Party interactions are recorded
 
-Interactions with parties relevant to order handling SHALL be recordable against a party and linkable to a related order, over sync REST and an async channel sharing one idempotent handler. Commands MUST accept an `Idempotency-Key`, and a duplicate submission MUST return the original result. Each interaction MUST carry type, timestamp and content, be retrievable per party and per order, and recording MUST be restricted to admin or order-operations callers.
+Party interactions relevant to order handling SHALL be recordable against a party, linkable to a related order, over sync REST and an async channel. Commands MUST accept a principal-scoped `Idempotency-Key`; a duplicate on the same path with the same key MUST return the original result, and keys MUST NOT collide across paths. Each interaction MUST carry type, timestamp and content, be retrievable per party and per order, and recording MUST be restricted to admin or order-operations callers.
 
 #### Scenario: Interaction is linked to an order
 
@@ -66,11 +66,17 @@ Interactions with parties relevant to order handling SHALL be recordable against
 - **WHEN** the caller records an interaction
 - **THEN** the response has status 403 with a TMF-shaped error body, and no interaction is recorded
 
-#### Scenario: Async recording shares the idempotent handler
+#### Scenario: Duplicate async recording with the same key produces one interaction
+
+- **GIVEN** an interaction recording was processed over the async channel with `Idempotency-Key: key-4`
+- **WHEN** the same recording arrives again over the async channel with `key-4`
+- **THEN** the second recording receives the original result, and exactly one interaction exists
+
+#### Scenario: Sync and async idempotency keys are scoped per entry path
 
 - **GIVEN** an interaction was recorded synchronously with `Idempotency-Key: key-4`
 - **WHEN** the same recording arrives over the async channel with `key-4`
-- **THEN** the async entry receives the original result and exactly one interaction exists
+- **THEN** the async recording is processed under its own key scope and is not deduplicated by the synchronous recording's key, and the synchronous recording remains unchanged — keys never collide across entry paths, and this isolation is the intended security behavior
 
 ### Requirement: Reference data stays current with the sources of truth
 
@@ -128,7 +134,7 @@ The component SHALL refresh its projected party, customer and account references
 
 ### Requirement: Order party references are resolved with explicit reporting
 
-The component SHALL resolve an order's party context: given the order's `relatedParty` entries and `billingAccount` reference, it returns the resolved references plus an explicit list of unresolvable references with reasons, and MUST NOT invent a reference. Resolution MUST be available over sync REST and an async channel sharing one idempotent handler: a duplicate submission with the same `Idempotency-Key` MUST return the original result.
+The component SHALL resolve an order's party context: given the order's `relatedParty` entries and `billingAccount` reference, it returns the resolved references plus an explicit list of unresolvable references with reasons, and MUST NOT invent a reference. Resolution MUST be available over sync REST and an async channel. A duplicate submission on the same path with the same principal-scoped `Idempotency-Key` MUST return the original result, and keys MUST NOT collide across paths.
 
 #### Scenario: Order intake resolves billing account
 
@@ -142,11 +148,17 @@ The component SHALL resolve an order's party context: given the order's `related
 - **WHEN** the order's party context is resolved
 - **THEN** the result lists both references as unresolvable with a reason each, resolves nothing for them, and leaves no partial context behind
 
-#### Scenario: Async resolution with the same key returns the original result
+#### Scenario: Duplicate async resolution with the same key returns the original result
+
+- **GIVEN** an order's party context was resolved over the async channel with `Idempotency-Key: key-1`
+- **WHEN** the same resolution request arrives again over the async channel with `key-1`
+- **THEN** the second request receives the original resolution result, and no second resolution is performed
+
+#### Scenario: Sync and async resolution keys are scoped per entry path
 
 - **GIVEN** an order's party context was resolved synchronously with `Idempotency-Key: key-1`
 - **WHEN** the same resolution request arrives over the async channel with `key-1`
-- **THEN** the async entry receives the original resolution result and no second resolution is performed
+- **THEN** the async request is processed under its own key scope and is not deduplicated by the synchronous resolution's key — keys never collide across entry paths, and this isolation is the intended security behavior
 
 #### Scenario: Invalid resolution request is rejected
 
