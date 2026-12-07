@@ -1,0 +1,15 @@
+{
+  "id": "m-0347",
+  "ts": "2026-12-07T08:31:50.442Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: group-7 completion batch — review the infra changes (commit 454caeb)",
+  "body": "Files changed (commit 454caeb, branch change/add-integration-hub): infra/lib/integration-hub-stack.ts (DeliverySweeperFunction env += GALAXY_DSQL_HOST/REGION/USER per design §8.4 — m-0343 item 1), infra/bin/galaxy.ts (Galaxy-dev-IntegrationHubStub wired after IntegrationHub with hubApiEndpoint = hub apiEndpoint; deploy order IntegrationHub → IntegrationHubStub), infra/lib/integration-hub-stub-stack.ts (wiring-status doc + AwsSolutions-SMG4 acknowledgment on the stub callback secret), infra/test/integration-hub-stack.test.ts (new regression test: delivery-sweeper DSQL env), infra/test/integration-hub-stub-stack.test.ts (header doc only; the gated suite auto-activated and passes 6/6), openspec/changes/add-integration-hub/tasks.md (7.3 note updated to DONE). Risky spots: (1) the new DSQL env vars change the delivery sweeper's runtime config — verify against design §8.4's env table; (2) the stub stack is now in the app graph — verify the synth template's stub Lambda asset bundles services/integration-hub-stub and the callback URL env is ${hubApiEndpoint}/callbacks/integration-hub-stub; (3) SMG4 acknowledgment reason on StubCallbackSecret. npm run infra:check is green end to end (24 workspaces, cdk synth nag-clean, 12 stacks). No deploy performed (aws-toolkit session expired — deploy stage after human login).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
