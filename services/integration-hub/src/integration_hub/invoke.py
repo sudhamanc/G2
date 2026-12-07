@@ -46,14 +46,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from galaxy_common import TmfApiError, TmfErrorKind, db
-from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, Field
 
 from integration_hub import deps, mappings, repository, ssrf, transports
 from integration_hub.correlation import CorrelationStore, RegistrationOutcome
 from integration_hub.domain import ConnectorResult, ErrorCode, failed
 from integration_hub.ratelimit import TokenBucket
-from integration_hub.ssrf import PinnedHttpClient
 
 __all__ = [
     "InvokeRequestModel",
@@ -264,14 +262,12 @@ def run_invoke(
         idempotency_key=request.idempotencyKey,
         correlation_id=request.correlationId,
     )
-    if operation.get("transport") == "queue":
-        transport: transports.Transport = transports.QueueTransport(
-            queue_config=system.get("queue") or {}
-        )
-    else:
-        transport = transports.RestTransport(
-            http_client=PinnedHttpClient(resolver=deps.get_resolver())
-        )
+    # Transport selection is data (design §3.5): ``operation.transport``
+    # picks the implementation through the documented plug-in seam
+    # (CR-06 — the helper was dead in the shipped path until now).
+    transport: transports.Transport = transports.select_transport(
+        operation, queue_config=system.get("queue")
+    )
     outcome = transport.execute(transport_request)
     if outcome.status == "failed":
         return ConnectorResult(status="failed", error=outcome.error)
@@ -377,8 +373,3 @@ def _as_dict(value: Any) -> dict[str, Any] | None:
         return None
     return {"value": value}
 
-
-def correlation_id_of() -> str | None:
-    """The active correlation id (for the audit/forwarding paths)."""
-    correlation = get_correlation()
-    return correlation.correlation_id if correlation else None

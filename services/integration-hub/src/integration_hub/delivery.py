@@ -50,9 +50,6 @@ __all__ = [
 
 _metrics = Metrics()
 
-#: The receiver-secret namespace (D12): ``galaxy/dev/<caller>/callback-hmac``.
-RECEIVER_SECRET_ARNS: tuple[str, ...] = ()
-
 
 def sign_payload(*, secret: str, timestamp: str, body: bytes) -> str:
     """The HMAC-SHA256 signature over ``"<timestamp>.<raw body>"`` (hex)."""
