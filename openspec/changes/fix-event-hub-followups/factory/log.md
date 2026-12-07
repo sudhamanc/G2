@@ -92,3 +92,7 @@ Galaxy-dev-EventHub converged (UPDATE_COMPLETE, diff 0) with the m-0346 + m-0353
 ## 13. deploy (IAM fixes) · devops-engineer · PASS (report truncated) · 2026-12-07T19:05Z
 DEF-6.2-3 (ListRules on rule/<bus>/*) + m-0372 (SQS reclaim grants) committed 4be7462; Galaxy-dev-EventHub UPDATE_COMPLETE 2026-12-07T14:19Z. Agent truncated before updating the report; verification deferred to the task-6.2 re-run (checks 10-12 + full cloud suite).
 - Decision: commit board m-0370..m-0374; dispatch service-ordering re-deploy (must merge this branch first), then re-run task 6.2.
+
+## 14. build (DEF-6.2-4) · backend-developer · PASS · 2026-12-07T19:40Z
+m-0443 fixed (16bc49a): D3 reconciliation list_tags_for_resource now uses ResourceARN (verified against botocore 1.44.18 service model + AWS API reference, not memory). Corrected the test that pinned the wrong spelling; added 2 regression tests (botocore-validation under moto; D3 path through real adapter). Suite 206/206, ruff/format green, mypy --strict clean except 2 pre-existing notes.
+- Decision: re-deploy EventHub to carry 16bc49a, then re-run task 6.2.
