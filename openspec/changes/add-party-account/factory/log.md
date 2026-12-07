@@ -109,3 +109,7 @@ All seven follow-up fixes verified genuinely fixed (171+46 tests, mypy clean); m
 409 StateConflict declared on resolveReferenceByExternalId (2eda9ea): TMF Error schema, ambiguousExternalId example matching shipped _unique_match text verbatim. Redocly lint + openspec --strict pass. m-0386 answered (m-0387).
 - Issues: lld-1 minor (product-analyst) — spec delta has no scenario for the ambiguous direct-lookup case; test_resolve_reference_ambiguous_across_systems_of_record_is_409 maps to no scenario (DoD traceability gap).
 - Decision: dispatch product-analyst to add the spec scenario (closes CR-9 fully). CR-8 (backend-developer) still in flight.
+
+## 10f. requirements (CR-9 scenario) · product-analyst · PASS · 2026-12-07T11:05Z
+Spec scenario added (ebf348d): "Ambiguous external id is reported, not guessed" under the resolvable-references requirement — anchors test_resolve_reference_ambiguous_across_systems_of_record_is_409 for DoD traceability. Matches the 409 contract (2eda9ea). openspec --strict passes. m-0386 answered (m-0388). CR-9 fully closed.
+- Decision: awaiting CR-8 (backend-developer, ruff). Once green, party-account review stage closes and the change is deploy-ready (AWS login pending).
