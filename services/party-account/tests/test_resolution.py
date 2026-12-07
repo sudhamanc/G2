@@ -395,6 +395,32 @@ def test_resolve_reference_unknown_external_id_is_404_naming_it(
     assert "ba-999" in body["message"]
 
 
+def test_resolve_reference_ambiguous_across_systems_of_record_is_409(
+    as_caller: Any, vp: Any, seeded: Any, dsql: Any
+) -> None:
+    # CR-2: the same external id projected under two systems of record is a
+    # state the design allows — the direct lookup reports it ambiguous (409),
+    # mirroring resolvePartyContext's ``ambiguous`` outcome; no row is ever
+    # picked arbitrarily.
+    as_caller(ADMIN)
+    dsql.seed(
+        "party_role",
+        [
+            {
+                **_role_row("r-a", "customer-a"),
+                "id": str(uuid.uuid4()),
+                "system_of_record": "second-source-of-truth",
+            }
+        ],
+    )
+    response = resolution.resolve_reference_by_external_id_handler(
+        _get(f"{EXTENSION_BASE}/reference/partyRole/r-a"), None
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert "ambiguous" in body["message"]
+
+
 def test_resolve_reference_unknown_resource_type_is_404(
     as_caller: Any, vp: Any, seeded: Any
 ) -> None:

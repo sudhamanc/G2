@@ -187,12 +187,30 @@ def test_get_by_id_and_external_id(db: FakeDSQL) -> None:
 
     assert repository.get_customer_by_id(db, "c-id-ext-cust-9") is not None
     assert repository.get_customer_by_id(db, "missing") is None
-    assert repository.get_customer_by_external_id(db, "ext-cust-9") is not None
-    assert repository.get_customer_by_external_id(db, "nope") is None
+    assert repository.customers_by_external_id(db, "ext-cust-9") != []
+    assert repository.customers_by_external_id(db, "nope") == []
     assert repository.get_party_role_by_id(db, "r-id-ext-party-3") is not None
-    assert repository.get_party_role_by_external_id(db, "ext-party-3") is not None
+    assert repository.party_roles_by_external_id(db, "ext-party-3") != []
     assert repository.get_account_by_id(db, "a-id-ba-77") is not None
-    assert repository.get_account_by_external_id(db, "ba-77") is not None
+    assert repository.accounts_by_external_id(db, "ba-77") != []
+
+
+def test_external_id_lookups_return_every_system_of_record_match(
+    db: FakeDSQL,
+) -> None:
+    # CR-2: the same external id may exist under two systems of record
+    # (UNIQUE is (system_of_record, external_id)) — the lookup returns BOTH
+    # rows (deterministically ordered), never an arbitrary single pick.
+    db.seed(
+        "party_customer",
+        [
+            _customer_row("ext-dup", system_of_record="cosmos", id="c-1"),
+            _customer_row("ext-dup", system_of_record="oso", id="c-2"),
+        ],
+    )
+    rows = repository.customers_by_external_id(db, "ext-dup")
+    assert len(rows) == 2
+    assert [row["system_of_record"] for row in rows] == ["cosmos", "oso"]
 
 
 # --------------------------------------------------------------------------

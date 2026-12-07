@@ -210,6 +210,34 @@ resolve_party_context_handler = tmf_handler(
 # --------------------------------------------------------------------------
 
 
+def _unique_match(
+    rows: list[dict[str, Any]], external_id: str, resource_type: str
+) -> dict[str, Any]:
+    """The single projected row for an external id, or a mapped error.
+
+    Zero matches → TMF 404 naming the id. More than one match — the same
+    external id projected under two systems of record, a state the design
+    explicitly allows (UNIQUE is ``(system_of_record, external_id)``) →
+    TMF 409: the reference is **ambiguous**, mirroring resolvePartyContext's
+    ``ambiguous`` outcome. No row is ever picked arbitrarily — an arbitrary
+    pick would silently invent a reference (CR-2)."""
+    if not rows:
+        raise TmfApiError(
+            TmfErrorKind.NOT_FOUND,
+            message=f"No {resource_type} with external id '{external_id}'",
+        )
+    if len(rows) > 1:
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=(
+                f"Multiple {resource_type}s with external id '{external_id}' "
+                "exist across systems of record — the reference is ambiguous"
+            ),
+        )
+    return rows[0]
+
+
 def resolve_reference_by_external_id(request: TmfRequest) -> TmfResponse:
     """``GET /galaxy/party-account/v1/reference/{resourceType}/{externalId}``."""
     segments = [segment for segment in request.path.split("/") if segment]
@@ -223,42 +251,29 @@ def resolve_reference_by_external_id(request: TmfRequest) -> TmfResponse:
     if resource_type not in _REFERENCE_TYPES or not external_id:
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
 
-    row: dict[str, Any] | None
-    resource: dict[str, Any]
+    row: dict[str, Any]
     if resource_type == "customer":
-        row = db.transaction(
-            lambda conn: repository.get_customer_by_external_id(conn, external_id),
+        rows = db.transaction(
+            lambda conn: repository.customers_by_external_id(conn, external_id),
             provider=deps.get_provider(),
         )
-        if row is None:
-            raise TmfApiError(
-                TmfErrorKind.NOT_FOUND,
-                message=f"No customer with external id '{external_id}'",
-            )
+        row = _unique_match(rows, external_id, "customer")
         reads._authorize_item(str(row["id"]), str(row["external_id"]))
         resource = events.customer_to_resource(row, CUSTOMER_BASE_PATH)
     elif resource_type == "partyRole":
-        row = db.transaction(
-            lambda conn: repository.get_party_role_by_external_id(conn, external_id),
+        rows = db.transaction(
+            lambda conn: repository.party_roles_by_external_id(conn, external_id),
             provider=deps.get_provider(),
         )
-        if row is None:
-            raise TmfApiError(
-                TmfErrorKind.NOT_FOUND,
-                message=f"No party role with external id '{external_id}'",
-            )
+        row = _unique_match(rows, external_id, "party role")
         reads._authorize_item(str(row["id"]), str(row["customer_external_id"]))
         resource = events.party_role_to_resource(row, PARTY_ROLE_BASE_PATH)
     else:  # account
-        row = db.transaction(
-            lambda conn: repository.get_account_by_external_id(conn, external_id),
+        rows = db.transaction(
+            lambda conn: repository.accounts_by_external_id(conn, external_id),
             provider=deps.get_provider(),
         )
-        if row is None:
-            raise TmfApiError(
-                TmfErrorKind.NOT_FOUND,
-                message=f"No account with external id '{external_id}'",
-            )
+        row = _unique_match(rows, external_id, "account")
         reads._authorize_item(str(row["id"]), str(row["customer_external_id"]))
         resource = events.account_to_resource(row, ACCOUNT_BASE_PATH)
 

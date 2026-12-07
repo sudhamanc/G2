@@ -35,13 +35,12 @@ from typing import Any
 from galaxy_common.db import Executor, _rows_of
 
 __all__ = [
+    "accounts_by_external_id",
+    "customers_by_external_id",
     "existing_party_roles",
     "finish_sync_run",
-    "get_account_by_external_id",
     "get_account_by_id",
-    "get_customer_by_external_id",
     "get_customer_by_id",
-    "get_party_role_by_external_id",
     "get_party_role_by_id",
     "insert_interaction",
     "insert_sync_run",
@@ -51,6 +50,7 @@ __all__ = [
     "list_party_roles",
     "list_sync_runs",
     "mark_outbox_published",
+    "party_roles_by_external_id",
     "party_roles_by_external_ids",
     "upsert_account",
     "upsert_customer",
@@ -353,13 +353,22 @@ def get_customer_by_id(conn: Executor, customer_id: str) -> dict[str, Any] | Non
     return _row_to_dict(_CUSTOMER_COLUMNS, rows[0]) if rows else None
 
 
-def get_customer_by_external_id(
+def customers_by_external_id(
     conn: Executor, external_id: str
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
+    """All customers with this external id, ordered by ``system_of_record``.
+
+    The design allows the same external id under two systems of record
+    (UNIQUE is ``(system_of_record, external_id)``), so this returns
+    **every** match — the caller decides how to handle ambiguity; no row is
+    ever picked arbitrarily (CR-2)."""
     rows = _rows_of(
-        conn.execute(_SELECT_CUSTOMER + " WHERE external_id = %s", (external_id,))
+        conn.execute(
+            _SELECT_CUSTOMER + " WHERE external_id = %s ORDER BY system_of_record",
+            (external_id,),
+        )
     )
-    return _row_to_dict(_CUSTOMER_COLUMNS, rows[0]) if rows else None
+    return [_row_to_dict(_CUSTOMER_COLUMNS, row) for row in rows]
 
 
 def get_party_role_by_id(conn: Executor, role_id: str) -> dict[str, Any] | None:
@@ -367,13 +376,19 @@ def get_party_role_by_id(conn: Executor, role_id: str) -> dict[str, Any] | None:
     return _row_to_dict(_PARTY_ROLE_COLUMNS, rows[0]) if rows else None
 
 
-def get_party_role_by_external_id(
+def party_roles_by_external_id(
     conn: Executor, external_id: str
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
+    """All party roles with this external id, ordered by ``system_of_record``
+    (ambiguity is the caller's decision — CR-2, see
+    :func:`customers_by_external_id`)."""
     rows = _rows_of(
-        conn.execute(_SELECT_PARTY_ROLE + " WHERE external_id = %s", (external_id,))
+        conn.execute(
+            _SELECT_PARTY_ROLE + " WHERE external_id = %s ORDER BY system_of_record",
+            (external_id,),
+        )
     )
-    return _row_to_dict(_PARTY_ROLE_COLUMNS, rows[0]) if rows else None
+    return [_row_to_dict(_PARTY_ROLE_COLUMNS, row) for row in rows]
 
 
 def get_account_by_id(conn: Executor, account_id: str) -> dict[str, Any] | None:
@@ -381,13 +396,19 @@ def get_account_by_id(conn: Executor, account_id: str) -> dict[str, Any] | None:
     return _row_to_dict(_ACCOUNT_COLUMNS, rows[0]) if rows else None
 
 
-def get_account_by_external_id(
+def accounts_by_external_id(
     conn: Executor, external_id: str
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]]:
+    """All accounts with this external id, ordered by ``system_of_record``
+    (ambiguity is the caller's decision — CR-2, see
+    :func:`customers_by_external_id`)."""
     rows = _rows_of(
-        conn.execute(_SELECT_ACCOUNT + " WHERE external_id = %s", (external_id,))
+        conn.execute(
+            _SELECT_ACCOUNT + " WHERE external_id = %s ORDER BY system_of_record",
+            (external_id,),
+        )
     )
-    return _row_to_dict(_ACCOUNT_COLUMNS, rows[0]) if rows else None
+    return [_row_to_dict(_ACCOUNT_COLUMNS, row) for row in rows]
 
 
 # --------------------------------------------------------------------------
