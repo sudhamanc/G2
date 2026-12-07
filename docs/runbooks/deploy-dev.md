@@ -231,11 +231,24 @@ Verify: the stack outputs include `EventHubApiUrl`, `DemoPublisherFunctionName`,
 `DemoConsumerFunctionName`, `DemoFaultsTableName`; a re-deploy with no changes
 reports **no changes** and the seeds create no duplicates.
 
+**Fix-event-hub-followups redeploy (additive).** The EventHub redeploy for
+`fix-event-hub-followups` adds the shared activation probe queue
+`galaxy-eventhub-_probe` (CFN-managed, 300 s retention, no DLQ) and two API
+function env vars (`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`,
+`GALAXY_EVENTHUB_PROBE_QUEUE`); registration is now acknowledged only when
+delivery is verified active, unregister **removes** the bus rule instead of
+disabling it, and the sweeper reconciles orphaned `galaxy-eventhub-*` rules on
+every run. Existing registrations keep their rules and keep receiving events
+(no re-registration needed for delivery — design › Migration Plan step 2);
+the activation guarantee covers registrations acknowledged after this change.
+
 Then smoke and demo (deploy task 9.3): `npm run smoke` now includes an
 unauthenticated event-hub probe (expects a TMF-shaped 401; skipped with a
 notice when the hub stack is not deployed), and
 `uv run --with boto3 python scripts/demo-event-hub.py` plays Act 4 — see
-`docs/demo/add-event-hub.md`.
+`docs/demo/add-event-hub.md`; its fix-story legs (registration activation,
+rule removal, re-registration with a different query) are documented in
+`docs/demo/fix-event-hub-followups.md`.
 
 ## 3f. Product-catalog stack — deploy (add-product-catalog)
 
@@ -650,7 +663,7 @@ real-AWS integration suite (task 8.4,
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Events never reach a registered listener | EventHub not redeployed with the m-0044/m-0045/m-0046 fixes and/or the `product_ordering_outbox` registry entry | Redeploy `Galaxy-dev-EventHub` (Migration Plan step 0); register listeners with `component=product-ordering` (m-0082 caveat) |
+| Events never reach a registered listener | EventHub not redeployed with the m-0044/m-0045/m-0046 fixes and/or the `product_ordering_outbox` registry entry | Redeploy `Galaxy-dev-EventHub` (Migration Plan step 0). `eventType`-filtered listeners are guaranteed delivery for events published after acknowledgment since `fix-event-hub-followups`; a listener registered **before** that change was never activation-verified — re-register it (unregister + register) if events still miss |
 | Sweeper does not republish `product_ordering_outbox` rows | `GALAXY_OUTBOX_TABLES` registry entry not deployed | Redeploy `Galaxy-dev-EventHub`; check the sweeper function env |
 | `503 CatalogUnavailable` on every create | ProductCatalog audience entry missing, or `GALAXY_CATALOG_API_URL` wrong | Check the ProductCatalog `GALAXY_AUTH_AUDIENCE` includes the product-ordering client id; check the stack env |
 | Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/productOrderingPublishBinding` policy exists in the store |
@@ -1140,7 +1153,9 @@ It must report **no changes** (idempotent re-deployment).
   their outputs and imports the Identity user pool. Most resources are
   CFN-managed and go with the stack: the bus `galaxy-events`, the hub API +
   Lambda, the sweeper + its Scheduler schedule, the demo publisher/consumer
-  Lambdas, the demo consumer's pre-provisioned queue + DLQ + ESM, the
+  Lambdas, the demo consumer's pre-provisioned queue + DLQ + ESM, the shared
+  activation probe queue `galaxy-eventhub-_probe` (added by
+  `fix-event-hub-followups`), the
   `galaxy-event-dedupe` / `galaxy-event-demo-faults` DynamoDB tables
   (DESTROY policy), the CloudWatch alarm
   `galaxy-dev-eventhub-sweeper-publish-failures`, the two additive Cedar
@@ -1154,7 +1169,15 @@ It must report **no changes** (idempotent re-deployment).
      `galaxy-eventhub-<consumerId>` (+ `-dlq`) and bus rule
      `galaxy-eventhub-<consumerId>` the hub API creates at listener
      registration. Cleanest: unregister active listeners **before** the
-     destroy (the hub deletes its own queues on unregister):
+     destroy (the hub deletes its own queues on unregister). Since
+     `fix-event-hub-followups` the unregister path **removes** the bus rule
+     (not disables it — ADR-0011), and the sweeper's per-minute reconciliation
+     deletes any orphaned `galaxy-eventhub-*` rule whose consumer has no
+     active row — so residue should be near zero even without the unregister
+     pass. Note: the CFN-managed probe queue `galaxy-eventhub-_probe` matches
+     the `galaxy-eventhub-` prefix listings below **while the stack is still
+     alive** — it is not an orphan; it goes with the stack (never delete it
+     manually):
 
      ```bash
      API_URL=<EventHubApiUrl output>
@@ -1220,6 +1243,9 @@ It must report **no changes** (idempotent re-deployment).
   aws cloudwatch describe-alarms --alarm-name-prefix galaxy-dev-eventhub- \
     --profile aws-toolkit --region us-east-2 \
     --query 'MetricAlarms[].AlarmName' --output text   # expect empty
+  # The shared activation probe queue is CFN-managed — expect "does not exist":
+  aws sqs get-queue-url --queue-name galaxy-eventhub-_probe \
+    --profile aws-toolkit --region us-east-2
   ```
 
 - **Foundation stack teardown** (`Galaxy-dev-Foundation`, added by
