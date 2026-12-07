@@ -18,6 +18,17 @@
  * AGENTS.md §4.3 return-block shape). A block missing any required field
  * is not a parseable handoff → null (no trace for that dispatch, rather
  * than a spec-violating generic name).
+ *
+ * SEC-LF-01 (review-security): `change`, `stage` and `role` flow into
+ * attributes the SDK mask does NOT cover — the segment root span name
+ * `factory-stage:<change>:<stage>`, the trace tags `change=`/`stage=` and
+ * the agent observation name `<role>` (runs.ts). They are therefore
+ * validated against an identifier shape (`^[A-Za-z0-9._-]{1,64}$`: change
+ * ids are kebab-case by convention, stages come from the fixed stage set,
+ * roles are agent ids) and a mismatch rejects the whole block → null
+ * (dispatch untraced, fail-safe), so arbitrary content — e.g. a
+ * secret-shaped string riding the TM-LF-08 prompt-injection path — can
+ * never reach an unmasked span name or trace tag.
  */
 
 export interface HandoffBlock {
@@ -33,6 +44,13 @@ const HANDOFF_HEADER = "FACTORY HANDOFF";
 
 /** A header field line: `key: value`, key without spaces. */
 const FIELD_RE = /^([A-Za-z][\w-]*):\s*(.*)$/;
+
+/**
+ * SEC-LF-01: the identifier shape change/stage/role must have to be
+ * exported into unmasked span names and trace tags (bounded, no spaces,
+ * no punctuation beyond `._-`).
+ */
+const IDENTIFIER_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 export function parseHandoff(text: string): HandoffBlock | null {
   // The block starts the message (leading whitespace tolerated).
@@ -58,6 +76,11 @@ export function parseHandoff(text: string): HandoffBlock | null {
   const change = fields["change"];
   const stage = fields["stage"];
   const role = fields["role"] ?? fields["agent"];
+  // SEC-LF-01: reject anything that is not identifier-shaped — these
+  // values become unmasked span names / trace tags downstream.
   if (!change || !stage || !role) return null;
+  if (!IDENTIFIER_RE.test(change) || !IDENTIFIER_RE.test(stage) || !IDENTIFIER_RE.test(role)) {
+    return null;
+  }
   return { change, stage, role };
 }

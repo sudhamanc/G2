@@ -85,6 +85,20 @@ Some prose mentioning change: evil and stage: deploy and role: hacker`;
     });
   });
 
+  it("SEC-LF-01: rejects change/stage/role that are not identifier-shaped", () => {
+    // These values become UNMASKED span names / trace tags (runs.ts), so
+    // arbitrary content must never pass: spaces/prose, punctuation outside
+    // [A-Za-z0-9._-], and over-long values all reject the whole block.
+    expect(parseHandoff("FACTORY HANDOFF\nchange: add evil thing\nstage: build\nrole: r\n")).toBeNull();
+    expect(parseHandoff("FACTORY HANDOFF\nchange: c\nstage: build; rm -rf /\nrole: r\n")).toBeNull();
+    expect(parseHandoff("FACTORY HANDOFF\nchange: c\nstage: build\nrole: hacker@example\n")).toBeNull();
+    expect(parseHandoff(`FACTORY HANDOFF\nchange: ${"a".repeat(65)}\nstage: build\nrole: r\n`)).toBeNull();
+    // Boundary-valid shapes pass: 64 chars, dots/underscores/dashes.
+    expect(
+      parseHandoff(`FACTORY HANDOFF\nchange: ${"a".repeat(64)}\nstage: build\nrole: agent_2.0-x\n`),
+    ).toEqual({ change: "a".repeat(64), stage: "build", role: "agent_2.0-x" });
+  });
+
   it("handles CRLF line endings", () => {
     const text = "FACTORY HANDOFF\r\nchange: c\r\nstage: build\r\nrole: r\r\n";
     expect(parseHandoff(text)).toEqual({ change: "c", stage: "build", role: "r" });

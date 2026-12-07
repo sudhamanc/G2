@@ -166,6 +166,13 @@ export default Plugin.define({
       registrations.push(
         await ctx.tool.hook("execute.before", (event) =>
           guard(() => {
+            // SEC-LF-02 / RC-1 (design › Run and stage detection, item 1):
+            // record the `task` tool's dispatch (the handoff text is the
+            // task prompt) so a child session whose first-message read
+            // fails can fall back to it (runs.ts resolveHandoff).
+            if (event.tool === "task") {
+              runTracer.onTaskDispatch({ input: event.input });
+            }
             runTracer.onToolBefore({
               sessionID: event.sessionID,
               callID: event.id,

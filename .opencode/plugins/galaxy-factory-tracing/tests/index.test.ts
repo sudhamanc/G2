@@ -42,6 +42,8 @@ interface CtxState {
   sessionHooks: Map<string, (event: unknown) => unknown>;
   disposeCount: number;
   subscribeArgs: { types: readonly string[] }[];
+  /** Queue an event into the live subscription after setup (test control). */
+  pushEvent: (event: FakeEvent) => void;
 }
 
 function makeCtx(options: {
@@ -55,9 +57,22 @@ function makeCtx(options: {
     sessionHooks: new Map(),
     disposeCount: 0,
     subscribeArgs: [],
+    pushEvent: () => {},
   };
   const messages = options.messages ?? {};
   const events = [...(options.events ?? [])];
+  // Events pushed after setup (e.g. a child session created after a task
+  // dispatch was recorded through the execute.before hook).
+  const pending: FakeEvent[] = [];
+  let wake: (() => void) | null = null;
+  state.pushEvent = (event: FakeEvent) => {
+    pending.push(event);
+    if (wake) {
+      const notify = wake;
+      wake = null;
+      notify();
+    }
+  };
   const ctx = {
     options: options.pluginOptions ?? {},
     tool: {
@@ -81,11 +96,26 @@ function makeCtx(options: {
         const { signal } = input;
         return (async function* () {
           for (const event of events) yield event;
-          if (signal.aborted) return;
-          // Stay open until aborted, like the real subscription.
-          await new Promise<void>((resolve) => {
-            signal.addEventListener("abort", () => resolve(), { once: true });
-          });
+          // Stay open until aborted, like the real subscription, draining
+          // any events pushed after setup.
+          while (!signal.aborted) {
+            if (pending.length > 0) {
+              yield pending.shift()!;
+              continue;
+            }
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+              signal.addEventListener(
+                "abort",
+                () => {
+                  wake = null;
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            wake = null;
+          }
         })();
       },
     },
@@ -441,6 +471,41 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
     const cleanup = await plugin.setup(ctx as never);
     await tick();
     expect(mocks.started).toHaveLength(0);
+    await (cleanup as () => Promise<void>)();
+  });
+
+  it("SEC-LF-02 / RC-1: the task-tool handoff fallback fires through the real wiring when the context read fails", async () => {
+    const mocks = mockDeps();
+    // No messages for any session: readFirstMessage always fails (empty
+    // context), so the ONLY handoff source is the recorded task dispatch.
+    const { ctx, state } = makeCtx();
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    // The factory dispatches a subagent via the task tool; the handoff
+    // text is the task prompt. execute.before records it (onTaskDispatch).
+    await state.toolHooks.get("execute.before")?.({
+      sessionID: "ses-root",
+      id: "call-task",
+      tool: "task",
+      input: { prompt: HANDOFF },
+    });
+
+    // The child session is created afterwards; its first-message read
+    // fails → resolveHandoff falls back to the recorded dispatch.
+    state.pushEvent({ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } });
+    await tick();
+
+    // Traced via the fallback: the segment root AND the role-named agent
+    // observation exist (without the wiring, started would be empty).
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+
     await (cleanup as () => Promise<void>)();
   });
 });
