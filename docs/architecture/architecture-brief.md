@@ -507,7 +507,7 @@ project (`https://us.cloud.langfuse.com`), tag-distinguished sources:
 | | Product agents | Software factory |
 |---|---|---|
 | Implementation | `packages/agent-tracing` — shared Python foundation (Langfuse SDK v5 + OpenInference ADK instrumentation) | `.opencode/plugins/galaxy-factory-tracing/` — local opencode plugin (Langfuse JS/TS SDK v6) |
-| What it traces | every agent request: trace name, model-profile name, token usage/cost, latency, correlation/order ids, session grouping, user attribution; supervisor→component routing nests automatically | every factory run: one trace per `(change, stage)` segment; each dispatched subagent a distinctly named `agent` observation with nested tool/model calls |
+| What it traces | every agent request: trace name, model-profile name, token usage, latency, correlation/order ids, session grouping, user attribution; supervisor→component routing nests automatically | every factory run: one trace per `(change, stage)` segment; each dispatched subagent a distinctly named `agent` observation with nested tool/model calls |
 | Trace id | deterministic — seeded from the request's `X-Correlation-Id` (findable from CloudWatch/X-Ray ids and back) | deterministic — `galaxy-factory:<change>:<stage>` (recomputable from a factory-log entry) |
 | Tags | `source=product-agent`, `agent=`, `environment=` | `source=factory`, `change=`, `stage=`, `environment=` |
 | Credentials | resolved at runtime from the `galaxy/langfuse` Secrets Manager secret by the AgentCore execution role, in memory only | resolved at plugin start via the developer's `aws-toolkit` profile, in memory only |

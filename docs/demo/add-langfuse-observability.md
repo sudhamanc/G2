@@ -66,7 +66,7 @@ tracing. In Langfuse, filter tags `source=product-agent`:
 
 *Honest note for the audience:* the example uses a stub runner, so no model
 generations/tokens appear; with a real ADK agent the same trace carries
-per-generation token usage, cost and latency, and `galaxy-copilot` routing
+per-generation token usage and latency, and `galaxy-copilot` routing
 nests the component agent under it automatically (ADK `sub_agents` spans —
 no duplicate dispatch nodes). That is the forward obligation of each future
 agent change; the adoption contract is what this demo proves.

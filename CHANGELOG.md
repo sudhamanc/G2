@@ -9,7 +9,7 @@ spec folders (AGENTS.md §2.1).
 
 - **ai-agents** (observability delta on the planned baseline): every agent
   execution emits a Langfuse trace — trace name, model-profile name, token
-  usage/cost, latency, correlation/order ids as metadata, session grouping,
+  usage, latency, correlation/order ids as metadata, session grouping,
   user attribution; supervisor→component routing nests without duplicate
   nodes; traces exclude secrets (placeholder form only); credentials resolve
   at runtime from the `galaxy/langfuse` Secrets Manager secret; tracing fails

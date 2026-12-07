@@ -76,8 +76,9 @@ retries, SQS redrive, fallout tasks — never two at once).
 **Agent observability** traces every AI execution to Langfuse Cloud US:
 product agents adopt one shared foundation (`packages/agent-tracing` — one
 `setup_tracing` call at startup, `run_agent` as the only entry point, zero
-per-agent tracing code: correlation-seeded trace ids, token usage/cost,
-session and user attribution, fail-closed secret masking, fail-open export),
+per-agent tracing code: correlation-seeded trace ids, token usage and
+latency, session and user attribution, fail-closed secret masking,
+fail-open export),
 and the software factory's own subagent runs are traced process-side by the
 local opencode plugin `.opencode/plugins/galaxy-factory-tracing/` (one tagged
 trace per change+stage, subagents as distinctly named observations). Both
