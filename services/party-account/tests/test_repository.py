@@ -40,7 +40,9 @@ def _customer_row(external_id: str, name: str = "Acme", **extra: Any) -> dict[st
 
 
 def _role_row(
-    external_id: str, customer_external_id: str, attributes: dict[str, Any] | None = None
+    external_id: str,
+    customer_external_id: str,
+    attributes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "id": f"r-id-{external_id}",
@@ -256,7 +258,9 @@ def test_collection_filters_and_paging(db: FakeDSQL) -> None:
 
 
 def test_party_role_collection_filters(db: FakeDSQL) -> None:
-    db.seed("party_role", [_role_row("r-a", "customer-a"), _role_row("r-b", "customer-b")])
+    db.seed(
+        "party_role", [_role_row("r-a", "customer-a"), _role_row("r-b", "customer-b")]
+    )
     _, rows = repository.list_party_roles(db, customer_external_id="customer-b")
     assert [row["external_id"] for row in rows] == ["r-b"]
     _, rows = repository.list_party_roles(db, external_id="r-a")
@@ -295,7 +299,9 @@ def test_accounts_by_external_ids_with_row_filter(db: FakeDSQL) -> None:
     )
     rows = repository.accounts_by_external_ids(db, ["ba-a", "ba-b"])
     assert {row["external_id"] for row in rows} == {"ba-a", "ba-b"}
-    rows = repository.accounts_by_external_ids(db, ["ba-a", "ba-b"], row_filter=["customer-b"])
+    rows = repository.accounts_by_external_ids(
+        db, ["ba-a", "ba-b"], row_filter=["customer-b"]
+    )
     assert [row["external_id"] for row in rows] == ["ba-b"]
 
 
@@ -397,7 +403,9 @@ def test_sync_run_lifecycle(db: FakeDSQL) -> None:
     run_id2 = repository.insert_sync_run(
         db, sync_trigger="onDemand", scope="customer-a", correlation_id=None
     )
-    repository.finish_sync_run(db, run_id2, status="failed", reason="SourceOfTruthUnavailable")
+    repository.finish_sync_run(
+        db, run_id2, status="failed", reason="SourceOfTruthUnavailable"
+    )
     run = repository.get_sync_run_by_id(db, run_id2)
     assert run is not None
     assert run["status"] == "failed"

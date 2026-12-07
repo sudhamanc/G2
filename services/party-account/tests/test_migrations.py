@@ -120,9 +120,7 @@ def test_projection_tables_carry_the_natural_key_unique_constraint() -> None:
     """UNIQUE(system_of_record, external_id) per projection table (design §2)."""
     for table in ("party_customer", "party_role", "party_account"):
         stmt = next(
-            s
-            for s in _statements()
-            if s.lower().startswith(f"create table {table} ")
+            s for s in _statements() if s.lower().startswith(f"create table {table} ")
         )
         assert "UNIQUE (system_of_record, external_id)" in stmt, (
             f"{table}: missing UNIQUE (system_of_record, external_id)"
@@ -161,9 +159,7 @@ def test_jsonb_columns_are_never_indexed() -> None:
 
 
 def test_the_eight_async_indexes_exist() -> None:
-    indexes = [
-        s for s in _statements() if s.lower().startswith("create index async")
-    ]
+    indexes = [s for s in _statements() if s.lower().startswith("create index async")]
     assert len(indexes) == EXPECTED_ASYNC_INDEXES
     indexed = " ".join(" ".join(indexes).lower().split())
     for column in (

@@ -30,11 +30,9 @@ from datetime import datetime
 from typing import Any
 
 import psycopg
-
 from galaxy_common.db import Executor, _rows_of
 
 __all__ = [
-    "customers_by_external_ids",
     "existing_party_roles",
     "finish_sync_run",
     "get_account_by_external_id",
@@ -217,14 +215,15 @@ def upsert_customer(
     key = (system_of_record, external_id)
     return _upsert(
         conn,
-        select_sql=_SELECT_CUSTOMER + " WHERE system_of_record = %s AND external_id = %s",
+        select_sql=_SELECT_CUSTOMER
+        + " WHERE system_of_record = %s AND external_id = %s",
         insert_sql=_INSERT_CUSTOMER,
         update_sql=_UPDATE_CUSTOMER,
         key_params=key,
         insert_params=(
             str(uuid.uuid4()),
-            system_of_record,
             external_id,
+            system_of_record,
             name,
             description,
             status,
@@ -274,8 +273,8 @@ def upsert_party_role(
         key_params=key,
         insert_params=(
             str(uuid.uuid4()),
-            system_of_record,
             external_id,
+            system_of_record,
             name,
             role,
             customer_external_id,
@@ -328,8 +327,8 @@ def upsert_account(
         key_params=key,
         insert_params=(
             str(uuid.uuid4()),
-            system_of_record,
             external_id,
+            system_of_record,
             name,
             account_type,
             state,
@@ -346,9 +345,7 @@ def upsert_account(
 
 
 def get_customer_by_id(conn: Executor, customer_id: str) -> dict[str, Any] | None:
-    rows = _rows_of(
-        conn.execute(_SELECT_CUSTOMER + " WHERE id = %s", (customer_id,))
-    )
+    rows = _rows_of(conn.execute(_SELECT_CUSTOMER + " WHERE id = %s", (customer_id,)))
     return _row_to_dict(_CUSTOMER_COLUMNS, rows[0]) if rows else None
 
 
@@ -356,17 +353,13 @@ def get_customer_by_external_id(
     conn: Executor, external_id: str
 ) -> dict[str, Any] | None:
     rows = _rows_of(
-        conn.execute(
-            _SELECT_CUSTOMER + " WHERE external_id = %s", (external_id,)
-        )
+        conn.execute(_SELECT_CUSTOMER + " WHERE external_id = %s", (external_id,))
     )
     return _row_to_dict(_CUSTOMER_COLUMNS, rows[0]) if rows else None
 
 
 def get_party_role_by_id(conn: Executor, role_id: str) -> dict[str, Any] | None:
-    rows = _rows_of(
-        conn.execute(_SELECT_PARTY_ROLE + " WHERE id = %s", (role_id,))
-    )
+    rows = _rows_of(conn.execute(_SELECT_PARTY_ROLE + " WHERE id = %s", (role_id,)))
     return _row_to_dict(_PARTY_ROLE_COLUMNS, rows[0]) if rows else None
 
 
@@ -374,17 +367,13 @@ def get_party_role_by_external_id(
     conn: Executor, external_id: str
 ) -> dict[str, Any] | None:
     rows = _rows_of(
-        conn.execute(
-            _SELECT_PARTY_ROLE + " WHERE external_id = %s", (external_id,)
-        )
+        conn.execute(_SELECT_PARTY_ROLE + " WHERE external_id = %s", (external_id,))
     )
     return _row_to_dict(_PARTY_ROLE_COLUMNS, rows[0]) if rows else None
 
 
 def get_account_by_id(conn: Executor, account_id: str) -> dict[str, Any] | None:
-    rows = _rows_of(
-        conn.execute(_SELECT_ACCOUNT + " WHERE id = %s", (account_id,))
-    )
+    rows = _rows_of(conn.execute(_SELECT_ACCOUNT + " WHERE id = %s", (account_id,)))
     return _row_to_dict(_ACCOUNT_COLUMNS, rows[0]) if rows else None
 
 
@@ -407,18 +396,20 @@ def _paged_query(
     *,
     select_sql: str,
     count_sql: str,
+    order_by: str,
     where: list[str],
     params: list[Any],
     offset: int,
     limit: int,
-) -> tuple[int, list[dict[str, Any]]]:
+) -> tuple[int, list[tuple[Any, ...]]]:
     """The shared paged collection query (filters + row-filter pushed into SQL)."""
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     total_rows = _rows_of(conn.execute(count_sql + clause, params))
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows_of(
         conn.execute(
-            select_sql + clause + " LIMIT %s OFFSET %s", [*params, limit, offset]
+            select_sql + clause + " ORDER BY " + order_by + " LIMIT %s OFFSET %s",
+            [*params, limit, offset],
         )
     )
     return total, rows
@@ -449,7 +440,8 @@ def list_customers(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_CUSTOMER + " ORDER BY created_at",
+        select_sql=_SELECT_CUSTOMER,
+        order_by="created_at",
         count_sql="SELECT COUNT(*) FROM party_customer",
         where=where,
         params=params,
@@ -487,7 +479,8 @@ def list_party_roles(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_PARTY_ROLE + " ORDER BY created_at",
+        select_sql=_SELECT_PARTY_ROLE,
+        order_by="created_at",
         count_sql="SELECT COUNT(*) FROM party_role",
         where=where,
         params=params,
@@ -525,7 +518,8 @@ def list_accounts(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_ACCOUNT + " ORDER BY created_at",
+        select_sql=_SELECT_ACCOUNT,
+        order_by="created_at",
         count_sql="SELECT COUNT(*) FROM party_account",
         where=where,
         params=params,
@@ -606,9 +600,7 @@ def existing_party_roles(
             (system_of_record, external_ids),
         )
     )
-    return {
-        str(row[1]): _row_to_dict(_PARTY_ROLE_COLUMNS, row) for row in rows
-    }
+    return {str(row[1]): _row_to_dict(_PARTY_ROLE_COLUMNS, row) for row in rows}
 
 
 # --------------------------------------------------------------------------
@@ -676,7 +668,8 @@ def list_interactions(
         params.append(order_id)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_INTERACTION + " ORDER BY created_at",
+        select_sql=_SELECT_INTERACTION,
+        order_by="created_at",
         count_sql="SELECT COUNT(*) FROM party_interaction",
         where=where,
         params=params,
@@ -725,9 +718,7 @@ def finish_sync_run(
 
 
 def get_sync_run_by_id(conn: Executor, run_id: str) -> dict[str, Any] | None:
-    rows = _rows_of(
-        conn.execute(_SELECT_SYNC_RUN + " WHERE id = %s", (run_id,))
-    )
+    rows = _rows_of(conn.execute(_SELECT_SYNC_RUN + " WHERE id = %s", (run_id,)))
     return _row_to_dict(_SYNC_RUN_COLUMNS, rows[0]) if rows else None
 
 
@@ -750,7 +741,8 @@ def list_sync_runs(
         params.append(status)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_SYNC_RUN + " ORDER BY started_at DESC",
+        select_sql=_SELECT_SYNC_RUN,
+        order_by="started_at DESC",
         count_sql="SELECT COUNT(*) FROM party_sync_run",
         where=where,
         params=params,
