@@ -33,10 +33,10 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 __all__ = [
     "APPLY_OPERATION",
-    "ConnectorError",
-    "ConnectorResult",
     "DEFAULT_HUB_TIMEOUT_S",
     "HUB_TIMEOUT_ENV",
+    "ConnectorError",
+    "ConnectorResult",
     "HttpHubSeam",
     "HubSeam",
     "PollResult",

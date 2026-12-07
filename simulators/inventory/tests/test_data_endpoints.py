@@ -226,8 +226,6 @@ def test_apply_passes_valid_correlation_header_through(
     """A well-formed inbound correlation id rides the apply path unchanged
     (the factory validated it — the raw header and the scope agree)."""
     captured = _capture_apply_correlations(monkeypatch)
-    result = router.handler(
-        _apply_request({"X-Correlation-Id": "corr-abc-123"}), None
-    )
+    result = router.handler(_apply_request({"X-Correlation-Id": "corr-abc-123"}), None)
     assert result["statusCode"] == 201
     assert captured[0] == "corr-abc-123"
