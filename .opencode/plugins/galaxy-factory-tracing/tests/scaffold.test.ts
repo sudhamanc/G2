@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { parseHandoff } from "../handoff";
 import { logError, logInfo, logWarn } from "../log";
-import { mask, MASK_ERROR_SENTINEL } from "../masking";
-import { maxObservationChars, truncateForObservation } from "../runs";
 
-describe("skeleton (task 1.2)", () => {
-  it("log helpers emit the plugin prefix", () => {
+describe("log helpers", () => {
+  it("emit the [galaxy-factory-tracing] prefix to console.error", () => {
     const lines: string[] = [];
     const original = console.error;
     console.error = (line: string) => {
@@ -23,27 +20,23 @@ describe("skeleton (task 1.2)", () => {
     for (const line of lines) {
       expect(line.startsWith("[galaxy-factory-tracing]")).toBe(true);
     }
+    expect(lines[0]).toContain("info");
+    expect(lines[1]).toContain("WARNING");
+    expect(lines[2]).toContain("ERROR");
     expect(lines[2]).toContain("boom");
   });
 
-  it("mask is a passthrough until task 3.2 lands", () => {
-    expect(mask("hello")).toBe("hello");
-    expect(MASK_ERROR_SENTINEL).toBe("<fully masked due to failed mask function>");
-  });
-
-  it("parseHandoff returns null until task 3.3 lands", () => {
-    expect(parseHandoff("FACTORY HANDOFF\nchange: x\nstage: build\n")).toBeNull();
-  });
-
-  it("truncation caps observations before masking", () => {
-    const long = "a".repeat(20_000);
-    const truncated = truncateForObservation(long, 8000);
-    expect(truncated.length).toBeLessThanOrEqual(8000 + "…[truncated 12000 chars]…".length);
-    expect(truncated).toContain("…[truncated 12000 chars]…");
-    expect(truncateForObservation("short", 8000)).toBe("short");
-  });
-
-  it("observation cap is env-overridable", () => {
-    expect(maxObservationChars()).toBe(8000);
+  it("logError reduces a non-Error throw to a string without raising", () => {
+    const lines: string[] = [];
+    const original = console.error;
+    console.error = (line: string) => {
+      lines.push(line);
+    };
+    try {
+      logError("failure", "string failure");
+    } finally {
+      console.error = original;
+    }
+    expect(lines[0]).toContain("string failure");
   });
 });
