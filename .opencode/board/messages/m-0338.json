@@ -1,0 +1,18 @@
+{
+  "id": "m-0338",
+  "ts": "2026-12-07T08:19:39.811Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: delivery-sweeper IAM (§8.2) omits the DSQL grant §4.4 requires to resolve hub_caller",
+  "body": "Design §4.4 (completion delivery) has the delivery sweeper retry a signed POST per undelivered correlation row, which requires resolving the caller's hub_caller row to get the callback URL + receiver-secret ARN (hub_caller is a DSQL table; the correlation row carries only caller/mode, per §2.2). But the §8.2 per-function IAM table for the delivery sweeper lists only 'DynamoDB scan/update on galaxy-hub-callback-correlation; secretsmanager:GetSecretValue (receiver-secret ARNs only); Logs' — no DSQL grant, so the sweeper could not read hub_caller and retry delivery could not resolve its target.\n\nI built infra/lib/integration-hub-stack.ts granting the delivery-sweeper role dsql:DbConnect + dsql:DbConnectAdmin on the shared cluster (the delivered ICA-12 admin-role pattern) to read hub_caller, and noted it in the stack. Requesting §8.2 be reconciled to include the DSQL read grant for the delivery sweeper (or, alternatively, §2.2's correlation row carry the callback URL + receiver-secret ARN at invoke time so the sweeper stays DSQL-free — but that changes the data model the backend already built in task 2.3, so the DSQL grant is the smaller change). What would change my answer: a design decision that the sweeper obtains the delivery target some other way.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "infra/lib/integration-hub-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
