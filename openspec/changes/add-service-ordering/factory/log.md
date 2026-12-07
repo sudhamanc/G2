@@ -52,3 +52,9 @@ Group 8 test hardening complete: contract 69/69 (Schemathesis + 59 explicit), se
 - Artifacts: factory/test-report.md, tests/contract/*, tests/security/*, tests/integration/test_service_ordering_dev.py, services/service-ordering/tests/test_clients_transport.py
 - Issues: test-1 minor (DEF-SO-01, technical-designer, contract-example null-member drift, cosmetic); test-2 minor (DEF-SO-02, backend-developer, nested mass-assignment diagnostic names container field). Pre-existing test-infra interference (m-0200) noted, factory-owned, not blocking.
 - Decision: test gate met. Proceed to review (code-reviewer + security-reviewer in parallel). Minor defects DEF-SO-01/02 to be addressed in/after the review cycle.
+
+## 9a. review-security · security-reviewer · PASS · 2026-12-07T08:05Z
+Security review PASS, zero findings (b8deab4). All threat-model mitigations verified in shipped code: TM-SO-01 state gate, TM-SO-02 UUID/traversal at all four boundaries, authn on all 10 routes, fail-closed Cedar on every command, closed extra=forbid payloads, parameterized SQL only, secrets confined to Secrets Manager (sentinel tests), fixed-config outbound URLs (no SSRF), two-layer idempotency. Gates re-run: 383 service + 57 security + 69 contract tests, pip-audit clean, cdk-nag clean.
+- Artifacts: factory/review-security.md
+- Issues: none
+- Decision: awaiting code-reviewer; both PASS -> docs stage.
