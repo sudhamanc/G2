@@ -216,3 +216,49 @@ collision that the local suites cannot see. Once CR-01/02/03 are fixed and re-ve
 should return to PASS.
 
 **Loop budget:** this is review cycle 1 of 2 for the change.
+
+---
+
+## 5. Re-review (cycle 2 of 2) — verification of the review-cycle-1 fix batch
+
+- **Date:** 2026-12-07 · **Author:** code-reviewer · **Tree:** `95ba144` (branch `change/add-integration-hub`),
+  fix commits `187a0f8..a1f0baa` (10 commits incl. board/log).
+- **Method:** read every fix commit's diff and the shipped code (not just the board answers); cross-checked the
+  stack env against the code env for every changed wiring; re-ran both local suites and lint/types on this
+  machine; answered m-0381 and posted an in-thread verdict on each finding thread (m-0365/0366/0367/0369/0370,
+  m-0361/0362/0363) and resolved them.
+
+### 5.1 Per-finding verification
+
+| Finding | Fix commit | Verified in shipped code | Verdict |
+|---|---|---|---|
+| **CR-01** (blocker) | `187a0f8` | `config.auth_config()` reads `GALAXY_AUTH_AUDIENCE` first, merges `GALAXY_HUB_AUDIENCE_CLIENT_IDS` deduped order-preserving (`config.py:83-108`). Stack shape cross-checked (`integration-hub-stack.ts:209-212`): PKCE web client now in the audience. New `tests/test_config.py` pins from the real env shape — webclient present, merge/dedupe, caller-ids-only fallback, empty-env fail-closed, jwks derivation; no fake `authenticate`. Merge order/dedupe (m-0381 risky spot #1): correct, no duplicate/empty-audience regression. | **FIXED** |
+| **CR-02** (major) | `8c5891d` | Stub handler reads exactly the `GALAXY_*` names the stack pins — `GALAXY_HUB_CALLBACK_URL` (`handler.py:292`), `GALAXY_STUB_CALLBACK_SECRET_ARN` (`handler.py:113`), `GALAXY_STUB_SEED` (`handler.py:86`); `GALAXY_STUB_CALLBACK_SECRET` stays the test-only inline fallback. Tree-wide grep: **no `STUB_*` env names remain** in handler, suites or infra. Local suites aligned to the same names; new regression tests pin the `GALAXY_*` names end-to-end incl. the ARN fetch path (fake boto3). Deployed callback leg unblocked. | **FIXED** |
+| **CR-03** (major) | `300b0ae` | `create_test_call` forwards `test-call:{actor}:{correlation_id}` (`onboarding.py:364-378`); `_correlation_or_new()` falls back to a fresh uuid, so the key is unique per test call. New regression test records the forwarded key at the transport for two different test calls by one actor and asserts both differ with the `test-call:engineer-1:` prefix. Resubmission idempotency unaffected (gateway dedupes before `create_test_call`). | **FIXED** |
+| **CR-05** (minor) | `38ee824` | Option (b) taken: deviation recorded explicitly at `_SELECT_HEALTH_DUE` and `list_health_due` (`repository.py:250-268, 859-866`) with acceptance rationale and the promotion path (coordinated backend migration + devops bundle re-sync). The backend's write-scope constraint on the devops-owned migration bundle copy is legitimate. **Follow-up (non-blocking):** `design.md` §2.1 (lines 994, 1100) still says the jsonb blobs are "never filtered or sorted on" — design-owned (technical-designer); flagged to the factory for routing. | **ACCEPTED (recorded)** |
+| **CR-06** (nit) | `21ed21f`, `f69b039`, `a1f0baa`, `8c5891d` | `RECEIVER_SECRET_ARNS` and `correlation_id_of` dropped; `select_transport` **wired** into `invoke.py:265-270` — behaviour-identical verified: `RestTransport()`'s default is `PinnedHttpClient(resolver=deps.get_resolver())`, the same client the inline code built (`transports.py:201-202`). F-03 redirect test seam moved to `transports.PinnedHttpClient`, intent unchanged, security suite passes. `GALAXY_STUB_SEED` wired (seeded ids reproducible via seed + per-environment counter under lock; no-seed uuid path untouched — pinned by determinism + uniqueness tests). Durable failure leg confirmed a deliberate inert path (change 6 owns it). | **FIXED** |
+| **SR-01** (minor) | `4ea41ab` | `parse_url` contains the `parts.port` access as `SsrfBlockedError` (`ssrf.py:121-129`) → 400 at the registry boundary; `externalRefPath` compile-validated at save via `mappings.compile_expression` (`registry.py:417-428`). Strict tests pin malformed ports (abc/out-of-range/negative) and `externalRefPath '!'` → 400 naming the field, nothing created. | **FIXED** |
+| **SR-02** (minor) | `177d970`, `e3ee30c` | `_check_secret_arn` now mirrors the IAM grant: `^arn:aws:secretsmanager:<region>:<account>:secret:galaxy/dev/integration-hub/registry/<systemId>/.+$` (`registry.py:229-258`); cross-checked against `REGISTRY_SECRET_NAMESPACE` and the stack's `GetSecretValue` statements — they agree. Account fallback (m-0381 risky spot #4): stack does not set `GALAXY_AWS_ACCOUNT_ID`, so any 12-digit id passes the app check — **acceptable**: the IAM grant is scoped to the deploy account, so a cross-account ARN fails at fetch time; the fallback matches `_check_queue_destination`. Mid-string namespace now rejected 400 at save; tests pin mid-string/wrong-region/wrong-account. | **FIXED** |
+| **SR-03** (minor) | `711adf8` | `_default_poster` uses `http.client` (`deps.py:242-282`): non-https rejected **before any connection** (`(0, b'')` → sweeper retry + `HubDeliveryExhausted`); no redirect machinery — a 3xx is returned as-is, so no GET re-request and no signed-body re-send. urlsplit `ValueError` also contained. Tests pin non-https rejection with no connection attempt, redirect-not-followed (one connect + one request), success and connect-failure paths. | **FIXED** |
+
+### 5.2 Local suites re-run (cycle 2, at `95ba144`)
+
+| Suite | Command | Result |
+|---|---|---|
+| Service units (hub + stub) + py-common | `uv run pytest services/integration-hub/tests services/integration-hub-stub/tests packages/py-common/tests -q` | **460 passed** |
+| Contract + security + integration (local) | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py tests/security/test_integration_hub_security.py tests/integration/test_integration_hub_local.py -q` | **126 passed** |
+| Lint / format / types (both packages) | `ruff check src/` + `ruff format --check src/` + `mypy --strict src/…` | **clean** (hub: 18 files; stub: 2 files) |
+
+Matches the backend's m-0381 claim exactly. The new tests assert behaviour (recorded forwarded keys, env-name
+pins, ARN rejection, poster connection counts), not implementation; the F-03 seam adaptation keeps the test's
+original intent.
+
+### 5.3 Cycle-2 verdict
+
+**PASS.** All three cycle-1 blockers/majors (CR-01/02/03) are genuinely fixed and pinned by regression tests
+that exercise the real wiring (real env names, no faked `authenticate`); CR-05 is an accepted, documented
+deviation with a routed follow-up on the design note; CR-06 and SR-01/02/03 are fixed. No new findings in the
+fix diff. One non-blocking follow-up for the factory: correct `design.md` §2.1's "never filtered or sorted on"
+note (owner: technical-designer) to acknowledge the recorded CR-05 deviation.
+
+**Loop budget:** review cycle 2 of 2 — verdict final.
