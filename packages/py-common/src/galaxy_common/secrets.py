@@ -70,6 +70,13 @@ _BARE_SECRET_TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"
 )
 
+# password/secret/token/api_key = value shapes (named so ``assert_no_secrets``
+# can exempt ARN strings from THIS pattern only — see the ARN note below).
+_SECRET_KV_RE = re.compile(
+    r'"?(?:password|secret|token|api[_-]?key)"?\s*[:=]\s*"?[^\s",}]{6,}',
+    re.IGNORECASE,
+)
+
 #: Secret value shapes the payload guard rejects (fail-closed).
 SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
     # AWS access key id (e.g. AKIA…).
@@ -79,11 +86,29 @@ SECRET_VALUE_PATTERNS: tuple[re.Pattern[str], ...] = (
     # Bearer tokens.
     re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]{16,}={0,2}"),
     # password/secret/token/api_key = value shapes.
-    re.compile(
-        r'"?(?:password|secret|token|api[_-]?key)"?\s*[:=]\s*"?[^\s",}]{6,}',
-        re.IGNORECASE,
-    ),
+    _SECRET_KV_RE,
 )
+
+
+# A well-formed AWS ARN (IH-01): a structural *reference* — including a Secrets
+# Manager ARN, whose ``secret:<name>`` segment would otherwise match the
+# secret=value pattern above. The library only ever references secrets by ARN
+# (module docstring; AGENTS.md §8.5), so an ARN string is exempt from the
+# secret=value pattern in ``assert_no_secrets`` — the same structural exemption
+# URLs get from the bare-token pattern. The exemption is exact-string: the whole
+# string must be an ARN, so a real secret value (which is not a well-formed
+# ``arn:…`` string) is still caught, and a secret smuggled next to an ARN
+# (e.g. ``"arn:… password=hunter2"``) still matches.
+_ARN_RE = re.compile(
+    r"arn:aws[a-zA-Z0-9-]*:[a-z0-9-]+:[a-z0-9-]*:(?:[0-9]{12})?:"
+    r"[A-Za-z0-9/._+=@:%-]+",
+    re.IGNORECASE,
+)
+
+
+def _is_aws_arn(text: str) -> bool:
+    """True when the string is a well-formed AWS ARN (a reference, not a value)."""
+    return bool(_ARN_RE.fullmatch(text.strip()))
 
 
 def _is_url_or_path(text: str) -> bool:
@@ -194,6 +219,12 @@ def assert_no_secrets(
     pattern** (prefixed AWS key ids, Bearer tokens, ``key=value`` secret
     shapes) still applies everywhere, and the default (empty skip set) keeps
     the behaviour for all other callers unchanged.
+
+    A string that is a well-formed AWS ARN (IH-01) is exempt from the
+    ``key=value`` secret pattern only — an ARN is a structural *reference*
+    (a Secrets Manager ARN's ``secret:<name>`` segment is not a secret value),
+    exactly as URLs are exempt from the bare-token pattern. The exemption is
+    exact-string, so real secret values are still caught.
     """
     skip = skip_bare_token_for or frozenset()
     for text in _iter_strings(payload):
@@ -203,8 +234,15 @@ def assert_no_secrets(
         # still apply. Controlled identifiers (skip set) are skipped the same
         # way — only for the bare-token pattern.
         skip_bare_token = _is_url_or_path(text) or text in skip
+        # IH-01: a well-formed AWS ARN is a structural reference (the library
+        # never stores secret *values*, only Secrets Manager ARNs), so the
+        # secret=value pattern is skipped for ARN strings. Every other pattern
+        # still applies, and the exemption is exact-string (see _ARN_RE).
+        is_arn = _is_aws_arn(text)
         for pattern in SECRET_VALUE_PATTERNS:
             if skip_bare_token and pattern is _BARE_SECRET_TOKEN_RE:
+                continue
+            if is_arn and pattern is _SECRET_KV_RE:
                 continue
             if pattern.search(text):
                 raise SecretLeakError(context)
