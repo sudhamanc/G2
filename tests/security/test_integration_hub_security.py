@@ -505,6 +505,49 @@ def test_c_f03_unregistered_host_rejected_at_invoke() -> None:
         set_caller(ADMIN_CALLER)
 
 
+def test_c_f03_redirect_response_classified_not_followed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-03: a target redirect is classified ``target-redirect`` (non-retryable)
+    and **never followed** — the transport returns the 3xx to the classifier
+    instead of chasing the ``Location`` (a redirect to a new host would bypass
+    the guard). The redirect target here is the metadata address; following it
+    would be the SSRF vector the guard exists to close."""
+    from integration_hub import invoke as invoke_mod
+    from integration_hub.ssrf import HttpResponse
+
+    seed_system(dsql(), system_id="cosmos", base_url="https://cosmos-sim.test")
+    seed_caller(dsql(), client_id="engineer-contract-sub")
+
+    class _RedirectHttpClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        def request(self, *args: Any, **kwargs: Any) -> HttpResponse:
+            return HttpResponse(
+                status=302,
+                headers={"location": "http://169.254.169.254/latest/meta-data/"},
+                body=b"",
+            )
+
+    monkeypatch.setattr(invoke_mod, "PinnedHttpClient", _RedirectHttpClient)
+    result = call(
+        "POST",
+        "/invoke",
+        json_body={
+            "systemId": "cosmos",
+            "operation": "activateService",
+            "payload": {},
+            "idempotencyKey": "redirect-1",
+            "correlationId": "corr-redirect",
+        },
+    )
+    assert result.status == 200, result.body
+    assert result.body["status"] == "failed"
+    assert result.body["error"]["code"] == "target-redirect"
+    assert result.body["error"]["retryable"] is False
+
+
 # ===========================================================================
 # (d) F-04 — OAuth token-endpoint pinning
 # ===========================================================================

@@ -79,6 +79,7 @@ Result column: ✅ pass · ⚠️ partial (leg defect-gated or deploy-gated) · 
   `KeyError` → 500. Pinned by strict-xfail C `…__malformed_jsonata_expression__400_not_500`.
 - **22 (⚠️, IH-01):** the patch API leg is defect-gated; the no-invoke-path-cache behaviour (the
   actual scenario obligation) is proven by re-pointing the entry directly and re-invoking.
+- **SSRF redirects.** The transport returns a 3xx to the classifier instead of chasing the `Location` — `classify_http_status` maps 3xx → `target-redirect` (non-retryable). Covered end-to-end by S `test_c_f03_redirect_response_classified_not_followed` (a redirect to the metadata address is not followed) and by U `test_domain.py` / `test_transports.py` (301/302 → `target-redirect`).
 - **Contract conformance (Schemathesis).** The suite runs Schemathesis against all 19 operations of
   `contracts/openapi/integration-hub.yaml`; the generated conformance cases pass. The harness
   injects no bearer (the product-ordering convention), so the generated cases exercise the deployed
@@ -94,12 +95,12 @@ Result column: ✅ pass · ⚠️ partial (leg defect-gated or deploy-gated) · 
 |---|---|---|---|---|---|
 | Contract (new, C) | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py -q` | 63 | 0 | 10 xfail | ~25 s |
 | Contract — full dir | `uv run --with schemathesis pytest tests/contract -q` | 319 | 0 | 1 skip, 10 xfail | ~110 s |
-| Security (new, S) | `uv run pytest tests/security/test_integration_hub_security.py -q` | 37 | 0 | 0 | ~0.9 s |
-| Security — full dir | `uv run pytest tests/security -q` | 120 | 0 | 2 (cloud-marked) | ~14 s |
+| Security (new, S) | `uv run pytest tests/security/test_integration_hub_security.py -q` | 38 | 0 | 0 | ~0.9 s |
+| Security — full dir | `uv run pytest tests/security -q` | 121 | 0 | 2 (cloud-marked) | ~14 s |
 | Integration local (new, I) | `uv run pytest tests/integration/test_integration_hub_local.py -q` | 15 | 0 | 0 | ~0.8 s |
 | Service unit (U, hub) | `uv run pytest services/integration-hub/tests -q` | 256 | 0 | 0 | ~10 s |
 | Service unit (U, stub) | `uv run pytest services/integration-hub-stub/tests -q` | 8 | 0 | 0 | ~0.1 s |
-| Coverage run (C-first order) | contract + U + S + I in one run | 371 | 0 | 10 xfail | ~48 s |
+| Coverage run (C-first order) | contract + U + S + I in one run | 372 | 0 | 10 xfail | ~48 s |
 
 - **No flaky tests.** Every failure observed during development was a deterministic defect
   (IH-01…IH-05), reproduced from the commands below; none was intermittent.
@@ -267,7 +268,7 @@ against the stub handler + moto; it re-runs against dev after 10.1.
 | Task | Status | Note |
 |---|---|---|
 | 8.1 Contract tests (Schemathesis) | **ticked** | Suite written; Schemathesis conformance + explicit shape tests pass (63 passed). The five defects are pinned as strict-xfail proof tests, not worked around. |
-| 8.2 Security tests | **ticked** | 37 new tests pass; full `tests/security` green (120 passed, 2 cloud-skipped). |
+| 8.2 Security tests | **ticked** | 38 new tests pass; full `tests/security` green (121 passed, 2 cloud-skipped). |
 | 8.3 Integration suite (local) | **ticked** | 15 tests pass locally (stub handler + moto). The dev re-run is 8.4 (pending-AWS). |
 | 8.4 Real-AWS / deploy-gated | **NOT ticked** | pending-AWS — expired `aws-toolkit` login + deploy is task 10.1. See the pending-AWS note. |
 | 8.5 Traceability matrix + coverage ≥ 80% | **ticked** | 43/43 scenarios mapped; coverage 86% (≥ 80%). |
