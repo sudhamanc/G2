@@ -3,15 +3,18 @@
 Deployed by the devops-engineer (deploy stage, tasks 8.1–8.3). Profile `aws-toolkit`,
 region `us-east-2`. The human pre-approved all `cdk deploy` calls for this run.
 
-> **Status: deploy + smoke green; the m-0346 unregister defect is FIXED and deployed
-> (commit 3642df0 + the IAM grant fix e0e77a2), but the fix-story demo is now BLOCKED by
-> a second real-AWS defect — the activation canary races the EventBridge rule propagation**
-> (the canary is published once, immediately after the rule reports ENABLED, before the rule
-> actually starts matching events — so registration intermittently 503s
-> `DeliveryActivationTimeout`). The defect is in `services/event-hub` (backend-developer
-> scope), raised on the board as red-flag **m-0353**. Task 8.3 (and the real-AWS task 6.2)
-> cannot complete until the fix lands and EventHub is re-deployed. Handoff:
-> **CHANGES_REQUESTED**.
+> **Status: both real-AWS defects are FIXED in code — m-0346 (deployed, 3642df0 + e0e77a2)
+> and m-0353 (the activation canary raced the EventBridge rule propagation; fixed by
+> re-publishing the canary every 2.5 s until observed, commit a74e5ba, backend-developer).
+> The re-deploy of `Galaxy-dev-EventHub` with the m-0353 fix is STAGED and verified
+> (`npm run infra:check` green — all workspaces lint/typecheck/test pass, synth nag-clean
+> with the fix bundled), but is currently **BLOCKED on expired `aws-toolkit` credentials**:
+> `aws sts get-caller-identity` returns "Your session has expired", and two
+> `aws login --profile aws-toolkit` attempts expired before the browser sign-in was
+> completed (board m-0357/m-0358). The human must run `aws login --profile aws-toolkit`
+> and complete the sign-in; task 8.3 (re-deploy → `npm run smoke` → `--fix-story` demo →
+> this report to PASS) then resumes, followed by the real-AWS task 6.2 (test-engineer).
+> Handoff: **BLOCKED**.
 
 ## 8.1 Preflight
 
@@ -129,9 +132,14 @@ not matching yet when the single canary was published. Raised as red-flag **m-03
 (backend-developer). Suggested fix: retry the canary publish during the activation window
 (re-`put_events` every 2–3 s until observed or the deadline).
 
-This blocks task 8.3's end-to-end demo and the real-AWS task 6.2. **After the fix:**
-re-deploy `Galaxy-dev-EventHub` (the service code is bundled into the API Lambda), then
-re-run `npm run smoke` + the `--fix-story` demo + task 6.2, and update this report.
+This blocked task 8.3's end-to-end demo and the real-AWS task 6.2. **The fix has landed**
+(a74e5ba — stage B re-publishes the canary every 2.5 s until it is observed on the probe
+queue or the deadline expires; the CR-1 fail-fast on a rejected entry is preserved per
+publish; unit tests cover retry-until-observed and deadline expiry with re-publishes).
+**Next:** re-deploy `Galaxy-dev-EventHub` (the service code is bundled into the API
+Lambda), then re-run `npm run smoke` + the `--fix-story` demo + task 6.2, and update this
+report. The re-deploy is staged and currently blocked on expired credentials (see status
+above).
 
 ## Resources created by this change
 
@@ -166,5 +174,6 @@ stack-owned and is removed with the stack.)
 
 ---
 
-*This report will be updated once the m-0346 fix lands: re-deploy, re-run the demo +
-task 6.2, and record the passing demo transcript.*
+*This report will be updated once the re-deploy with the m-0353 fix (a74e5ba) runs:
+`cdk deploy Galaxy-dev-EventHub`, `npm run smoke`, the `--fix-story` demo end to end, and
+the passing demo transcript — currently blocked on expired `aws-toolkit` credentials.*
