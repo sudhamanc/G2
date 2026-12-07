@@ -15,6 +15,7 @@ members = [
     "galaxy-fulfillment-dsl",
     "galaxy-health",
     "galaxy-identity-access",
+    "galaxy-integration-hub",
     "galaxy-product-catalog",
     "galaxy-product-ordering",
     "galaxy-sample-handler",
@@ -689,6 +690,29 @@ dependencies = [
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 
 [[package]]
+name = "galaxy-integration-hub"
+version = "0.1.0"
+source = { editable = "services/integration-hub" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "jsonata-python" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "jsonata-python", specifier = "==0.7.2" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+[[package]]
 name = "galaxy-product-catalog"
 version = "0.1.0"
 source = { editable = "services/product-catalog" }
@@ -888,6 +912,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d3/59/322338183ecda247fb5d1763a6cbe46eff7222eaeebafd9fa65d4bf5cb11/jmespath-1.1.0.tar.gz", hash = "sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d", size = 27377, upload-time = "2026-01-22T16:35:26.279Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/14/2f/967ba146e6d58cf6a652da73885f52fc68001525b4197effc174321d70b4/jmespath-1.1.0-py3-none-any.whl", hash = "sha256:a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64", size = 20419, upload-time = "2026-01-22T16:35:24.919Z" },
+]
+
+[[package]]
+name = "jsonata-python"
+version = "0.7.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/23/cb/b910679e8c0b2b4c4ccb2e6a0b6290666f0945f50224302de943b7f6f679/jsonata_python-0.7.2.tar.gz", hash = "sha256:f976c3bf06a675cf0076f65cbe224af73afdd1ac0f959133c6b0763d2af7b165", size = 378620, upload-time = "2026-11-13T06:56:56.964Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/3d/bba32705315777133ebc4c0d504d01791cae36c5d096a06ca544599490ee/jsonata_python-0.7.2-py3-none-any.whl", hash = "sha256:70c3ae7c9fce7c23497eca463deb3dec58544325739075dc30e428e63b76a710", size = 91236, upload-time = "2026-11-13T06:56:55.84Z" },
 ]
 
 [[package]]

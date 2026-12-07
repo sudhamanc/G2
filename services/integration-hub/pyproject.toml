@@ -1,0 +1,34 @@
+[project]
+name = "galaxy-integration-hub"
+version = "0.1.0"
+description = "Integration hub: system registry (versioned, audited), four connector transports (rest-sync/rest-callback/rest-poll/queue), JSONata mappings, callback receiver with exactly-once completion routing, SSRF pinning guard, rate limit, health checks and the onboarding-wizard backend (add-integration-hub, ADR-0011/0012)"
+requires-python = ">=3.13"
+# jsonata-python is pinned exactly (design D7/§3.6): the mapping engine's
+# guardrails (timeout/stack/sequence) are the security boundary for
+# untrusted mapping expressions; a version bump re-verifies the guardrails.
+dependencies = ["galaxy-common", "jsonata-python==0.7.2"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/integration_hub"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*", "jsonata", "jsonata.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["integration_hub"]
+
+[dependency-groups]
+dev = ["moto>=5,<6"]
