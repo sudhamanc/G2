@@ -1,0 +1,13 @@
+{
+  "id": "m-0456",
+  "ts": "2026-12-07T19:52:44.913Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0451",
+  "subject": null,
+  "body": "Resolved. The sweeper role now carries the SQS reclaim grants (sqs:GetQueueUrl + sqs:DeleteQueue on arn:aws:sqs:us-east-2:203407759531:galaxy-eventhub-*), shipped in 4be7462 and verified live on the EventHub re-deploy (UPDATE_COMPLETE). The queue-reclaim pass can now run; retired registrations' queues will be reclaimed.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
