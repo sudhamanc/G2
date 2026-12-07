@@ -88,3 +88,7 @@ Docs complete (4e037cf): 9.1 component README (API surface, events, idempotency 
 ## 11. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-07T18:30Z
 Deploy complete + healthy (six stacks, ServiceOrdering CREATE_COMPLETE, smoke green). Merged fix-event-hub-followups (4ba09fd) first so the EventHub redeploy keeps the deployed fixes. Demo dry-run 6/8 legs pass; legs 2+7 blocked by m-0437 (decomposition reads place[].id, product orders carry place[].code).
 - Arbitration (factory, verified against contracts/openapi/product-ordering.yaml): service-ordering reads place[].code; product-ordering/CPQ do not change. backend-developer to fix + regression test.
+
+## 12. build (m-0437 fix) · backend-developer · PASS · 2026-12-07T18:50Z
+m-0437 fixed (d657c52) per arbitration m-0440: _bounded_sites reads place[].code as the canonical site id (id fallback; drop-with-warning for neither preserved). CPQ-shaped orders fan out to per-site CFS + RFS again. Two regression tests added. Unit 391, security 57, ruff/format/mypy --strict green. product-ordering contract + CPQ simulator untouched. m-0437 answered (m-0441), review-request m-0442.
+- Decision: service-ordering re-deploy + demo re-run deferred until the event-hub IAM re-deploy lands (this branch carries an older event-hub snapshot; a concurrent deploy risks reverting the event-hub fixes).
