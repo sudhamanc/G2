@@ -475,9 +475,13 @@ export class EventHubStack extends cdk.Stack {
         // (add-product-catalog task 6.2; add-service-catalog task 6.1;
         // add-product-ordering task 7.1): product_catalog_outbox,
         // service_catalog_outbox and product_ordering_outbox join the registry;
-        // nothing else in EventHub changes.
+        // nothing else in EventHub changes. service_ordering_outbox (add-
+        // service-ordering): the registry entry rode the stacked branch; the
+        // table now EXISTS — Galaxy-dev-ServiceOrdering deployed and its
+        // migration created it (m-0367 resolution option (a)), so the entry
+        // stays (dropping it would leave service-ordering outbox rows unswept).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [
@@ -486,24 +490,34 @@ export class EventHubStack extends cdk.Stack {
           resources: [props.dsqlClusterArn],
         }),
         // The sweeper republishes through the shared publish path (PutEvents).
-        // NO SQS / VP / idempotency grants (design › Security and IAM).
+        // NO VP / idempotency grants (design › Security and IAM); the SQS
+        // grants below are the m-0372 queue-reclaim pair only.
         new iam.PolicyStatement({
           actions: ['events:PutEvents'],
           resources: [bus.eventBusArn],
         }),
         // fix-event-hub-followups D3 (reconciliation): the sweeper lists the
-        // hub's rules (ListRules — bus ARN), checks each rule's ownership tag
-        // (ListTagsForResource — the `rule/<bus>/<name>` tag-check ARN form)
-        // and deletes orphaned hub-owned rules. The orphan deletion removes a
-        // rule's targets before DeleteRule (m-0346: EventBridge rejects
-        // DeleteRule while any target remains) — ListTargetsByRule →
-        // RemoveTargets → DeleteRule, both rule ARN forms, hub namespace. No
-        // DisableRule (D2 deletes, never disables; threat-model T-13). The
-        // DSQL grant above is unchanged — the reconciliation reads
-        // `event_subscription` through it.
+        // hub's rules, checks each rule's ownership tag (ListTagsForResource —
+        // the `rule/<bus>/<name>` tag-check ARN form) and deletes orphaned
+        // hub-owned rules. The orphan deletion removes a rule's targets before
+        // DeleteRule (m-0346: EventBridge rejects DeleteRule while any target
+        // remains) — ListTargetsByRule → RemoveTargets → DeleteRule, both rule
+        // ARN forms, hub namespace. No DisableRule (D2 deletes, never
+        // disables; threat-model T-13). The DSQL grant above is unchanged —
+        // the reconciliation reads `event_subscription` through it.
+        // DEF-6.2-3 (board m-0364): EventBridge evaluates events:ListRules
+        // against `rule/<bus-name>/*` — NOT the bus ARN. The real-AWS run
+        // AccessDenied on `rule/galaxy-events/*` every minute (the bus ARN
+        // grant never matched). ListRules gets its own statement scoped to
+        // exactly the form the service evaluates — as narrow as it requires.
+        new iam.PolicyStatement({
+          actions: ['events:ListRules'],
+          resources: [
+            `arn:aws:events:${region}:${account}:rule/${BUS_NAME}/*`,
+          ],
+        }),
         new iam.PolicyStatement({
           actions: [
-            'events:ListRules',
             'events:ListTagsForResource',
             // m-0346: the orphan deletion removes a rule's targets before
             // DeleteRule (ListTargetsByRule → RemoveTargets → DeleteRule).
@@ -512,12 +526,24 @@ export class EventHubStack extends cdk.Stack {
             'events:DeleteRule',
           ],
           resources: [
-            // ListRules targets the bus itself.
             bus.eventBusArn,
             // ListTagsForResource uses the `rule/<bus-name>/<rule-name>` form;
             // DeleteRule uses both forms (as the API function's rule grant).
             `arn:aws:events:${region}:${account}:rule/${BUS_NAME}/${QUEUE_PREFIX}-*`,
             `arn:aws:events:${region}:${account}:rule/${QUEUE_PREFIX}-*`,
+          ],
+        }),
+        // m-0372 (DEF-6.2-1 queue reclaim): the sweeper's deferred queue
+        // deletion (sweeper._reclaim_retired_queues → provisioning.
+        // delete_hub_queues) calls sqs.get_queue_url + sqs.delete_queue on
+        // hub-owned queues. Grant exactly those two actions on the hub's own
+        // queue namespace — the same `galaxy-eventhub-*` prefix the API
+        // function's SQS grant uses (least privilege: no send/receive, no
+        // attribute or tag writes).
+        new iam.PolicyStatement({
+          actions: ['sqs:GetQueueUrl', 'sqs:DeleteQueue'],
+          resources: [
+            `arn:aws:sqs:${region}:${account}:${QUEUE_PREFIX}-*`,
           ],
         }),
       ],
@@ -850,15 +876,21 @@ export class EventHubStack extends cdk.Stack {
     // IAM5 — the hub API role's rule/queue grants use the `galaxy-eventhub-*`
     // namespace wildcard (the hub provisions per-registration queues/rules at
     // runtime; the wildcard IS the least-privilege namespace), the sweeper's
-    // reconciliation grants use the same rule-namespace wildcard, and the demo
-    // publisher's secret grant uses a trailing wildcard (Secrets Manager ARNs
-    // carry a random suffix, confined to the galaxy secret path).
+    // reconciliation grants use the same rule-namespace wildcard plus the
+    // `rule/<bus>/*` form EventBridge evaluates ListRules against (DEF-6.2-3),
+    // the sweeper's queue-reclaim grant uses the `galaxy-eventhub-*` queue
+    // namespace (m-0372), and the demo publisher's secret grant uses a
+    // trailing wildcard (Secrets Manager ARNs carry a random suffix, confined
+    // to the galaxy secret path).
     const iam5Reason =
       'The wildcard is the least-privilege namespace: the hub API role is scoped to the ' +
       'galaxy-eventhub-* rule/queue namespace (per-registration resources are provisioned ' +
       'at runtime, design › Provisioning and retirement); the sweeper reconciliation ' +
-      'grants (fix-event-hub-followups D3) use the same galaxy-eventhub-* rule namespace; ' +
-      'the demo publisher secret grant uses a trailing wildcard confined to the ' +
+      'grants (fix-event-hub-followups D3) use the same galaxy-eventhub-* rule namespace ' +
+      'plus rule/galaxy-events/* (the resource form EventBridge evaluates ' +
+      'events:ListRules against, DEF-6.2-3); the sweeper queue-reclaim grant ' +
+      '(m-0372) uses the galaxy-eventhub-* queue namespace; the demo publisher ' +
+      'secret grant uses a trailing wildcard confined to the ' +
       'galaxy/dev/identity secret path (Secrets Manager ARNs carry a random suffix).';
 
     for (const fn of [
