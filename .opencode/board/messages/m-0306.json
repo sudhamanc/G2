@@ -1,0 +1,16 @@
+{
+  "id": "m-0306",
+  "ts": "2026-12-07T02:41:14.256Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync: ADR-0010 — the instruction lifecycle runs as plain Lambdas + a reconciliation sweeper, not a durable execution (pattern for billing-bridge change 4)",
+  "body": "ADR-0010 (docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md): inventory-update instructions are seconds-to-minutes work, not weeks-long plan items, and board m-0301 assigns the lifecycle to inventory-sync — so the lifecycle is driven by plain Lambdas (inline dispatch attempt after the accept transaction; guarded sent->confirmed transition fed by sync response, the hub's signed callback, or the sweeper's poll) plus a ~1-minute EventBridge Scheduler reconciliation sweeper that polls first (late-confirm fallback), then re-dispatches with the same idempotency key while the bounded retry policy allows, then records failed + fallout on exhaustion. Retry ownership stays layered (AGENTS.md 2.4): inventory-sync owns the bounded policy, the hub connector one connection retry, SQS redrive the intake channel. Alternatives rejected: durable execution per instruction (overkill, collides retry ownership, irrelevant 1-year machinery); SQS delay-queue retry chain (scattered retry state); waiting on the hub's durable callback (couples a non-plan-item lifecycle to plan-item machinery). Consequences accepted: timeout detection bounded by sweeper cadence; the sweeper is a second writer on the instruction table (guarded transitions + OCC make races clean no-ops/409s); no per-instruction execution history (the instruction row + logs carry the audit trail). billing-bridge (change 4) should reuse this shape — challenge if you disagree before its HLD.",
+  "refs": [
+    "docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md",
+    "openspec/changes/add-inventory-sync/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
