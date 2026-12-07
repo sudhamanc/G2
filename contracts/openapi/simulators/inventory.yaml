@@ -69,9 +69,11 @@ info:
     `202` with the external reference, and the simulator POSTs the signed
     confirmation to the configured callback URL (the hub's callback
     receiver) after `callbackDelayMs`, signing with the registry entry's
-    callback secret (HMAC-SHA256 over `"<timestamp>.<body>"`, Secrets
-    Manager `galaxy/dev/inventory-sync/callback-hmac`, scoped read for the
-    simulator's role). The registry entry's operation completion mode must
+    callback secret (HMAC-SHA256 over `"<timestamp>.<body>"`, Secrets Manager
+    `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac` — the
+    hub-managed registry namespace; scoped read for the simulator's role, and
+    never the receiver secret that authenticates confirmations to
+    inventory-sync). The registry entry's operation completion mode must
     match the simulator's configured mode.
 
     **No events.** The simulator publishes **no** platform hub events (CPQ
@@ -1284,7 +1286,14 @@ components:
           type:
             - string
             - "null"
-          description: The hub's callback-receiver URL the simulator POSTs to (callback mode).
+          description: >
+            The hub's callback-receiver URL the simulator POSTs to (callback
+            mode). Validated with the CPQ url_guard pattern at config-write
+            and at every callback-send: https-only; IP literals and every
+            resolved address in private, link-local or metadata ranges
+            (127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7,
+            ::1, fe80::/10) are rejected; redirects are not followed;
+            resolution failure fails closed (TMF 400, previous config kept).
         apiKeyConfigured:
           type: boolean
           description: Whether an API key is configured (the value is never returned).
@@ -1322,6 +1331,12 @@ components:
           type:
             - string
             - "null"
+          description: >
+            Validated with the CPQ url_guard pattern (https-only; private,
+            link-local and metadata ranges rejected; re-checked at
+            config-write and at every callback-send; resolution failure fails
+            closed with a TMF 400 and the previous config kept) — see the
+            `SimulatorConfig.callbackUrl` description.
     AcceptedUpdate:
       type: object
       description: >

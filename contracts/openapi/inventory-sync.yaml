@@ -1023,13 +1023,17 @@ components:
         The integration hub's HMAC signature for the internal callback
         receiver (mirrors the hub's own callback-receiver pattern):
         `X-Galaxy-Signature` = HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw
-        request body>"` with the shared callback secret (Secrets Manager
-        `galaxy/dev/inventory-sync/callback-hmac`; the hub/stub reads it to
-        sign, inventory-sync reads it to verify). `X-Galaxy-Timestamp` is an
-        ISO 8601 timestamp; signatures older than 5 minutes are rejected
-        (replay window). Comparison is constant-time. This scheme is used by
-        the callback operation **only** — every other operation on this API
-        uses `cognitoBearer`.
+        request body>"` with the **receiver** callback secret (Secrets Manager
+        `galaxy/dev/inventory-sync/callback-hmac` — held **only** by the
+        hub/stub, which signs, and the inventory-sync API function, which
+        verifies; external systems such as the inventory simulator never hold
+        this secret — they sign their callback to the hub's receiver with the
+        registry entry's callback secret in the hub-managed namespace
+        `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`).
+        `X-Galaxy-Timestamp` is an ISO 8601 timestamp; signatures older than 5
+        minutes are rejected (replay window). Comparison is constant-time.
+        This scheme is used by the callback operation **only** — every other
+        operation on this API uses `cognitoBearer`.
   parameters:
     InventoryUpdateId:
       name: id

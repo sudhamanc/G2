@@ -278,8 +278,12 @@ See `proposal.md` for motivation. What shapes the approach:
   The simulator publishes **no** hub events (CPQ precedent): confirmations go
   through the response or the callback only. It needs no M2M client (it is a
   target, not a client); its callbacks to the hub's callback receiver are
-  HMAC-signed with the registry entry's callback secret (Secrets Manager,
-  scoped read for the simulator's role).
+  HMAC-signed with the **registry entry's callback secret** in the hub-managed
+  namespace `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`
+  (Secrets Manager, scoped read for the simulator's role). The simulator
+  **never** holds the receiver secret that authenticates confirmations to
+  inventory-sync's `POST /callbacks/inventory-sync` — the two legs use
+  distinct secrets (§4.2, §9, §10; threat-model TM-IS-01 fix).
 - **D12 — No new platform machinery.** Everything platform-side is consumed
   as-is; the only touches to existing stacks are **additive** (ComponentIdentities
   registry entry, EventHub sweeper registry entry, Identity Cedar-schema actions,
@@ -321,9 +325,30 @@ See `proposal.md` for motivation. What shapes the approach:
   transition (D7) re-validates against the fresh state on retry, so a lost race
   becomes a clean no-op or 409, never a double projection change or double
   event.
-- **[One more Secrets Manager secret + simulator callback secret]** → ~$0.40
-  + ~$0.40/month (ADR-0003 category, already accepted). No hourly-charged
-  service is introduced.
+- **[Cancel can win the race against an in-flight inline dispatch]**
+  (threat-model TM-IS-02) → the inline dispatch runs after the accept commit,
+  bounded by the registry read timeout (seconds). A cancel arriving in that
+  window wins the `accepted → cancelled` guard; the dispatch's later
+  `completed` result then fails the guarded confirmation transition against
+  `cancelled` — but the source of truth **has** applied the update. The
+  divergence is **not silent**: whenever a guarded confirmation transition
+  (inline dispatch, callback or poll — §3.6) finds the instruction `cancelled`,
+  the handler records it — structured log + `InventorySyncDivergence` metric +
+  a fallout item (`sot-applied-instruction-cancelled`, naming the order item
+  and system) — with no projection change and no state-change event. Ops sees
+  "SoT applied while Galaxy cancelled" in the fallout queue. Pull-based
+  reconciliation remains out of scope (Non-Goals); the fallout item is the
+  forward obligation's hook for it.
+- **[Two callback-HMAC secrets, not one]** (threat-model TM-IS-01 fix) → the
+  simulator→hub-receiver leg uses the registry entry's callback secret
+  (hub-managed namespace), the hub/stub→inventory-sync leg uses a distinct
+  receiver secret held only by the hub/stub and the API function. One extra
+  secret (~$0.40/month) buys the invariant that no external system can sign a
+  confirmation to the public callback endpoint.
+- **[Secrets Manager cost]** → this change adds the M2M client secret, the
+  receiver callback secret, the registry entry's callback secret and the
+  simulator API key: ~$1.60/month total (ADR-0003 category, already accepted).
+  No hourly-charged service is introduced.
 
 ## Migration Plan
 
@@ -431,7 +456,7 @@ graph TD
         VP["🛡️ Verified Permissions<br/>GalaxyIdentity store"]
         FDB[("🗄️ shared DSQL cluster<br/>Foundation")]
         IDEM[("⚡ galaxy-idempotency<br/>DynamoDB")]
-        SEC["🔒 Secrets Manager<br/>M2M + callback secrets"]
+        SEC["🔒 Secrets Manager<br/>M2M + receiver callback<br/>+ registry callback secrets"]
         HUB["🔌 event-hub<br/>publish boundary + sweeper"]
         BUS[["📨 EventBridge bus<br/>galaxy-events"]]
         CI["🪪 ComponentIdentities<br/>M2M registry<br/>(additive entry)"]
@@ -817,8 +842,9 @@ The security reviewer builds the threat model from this section.
   `ReceiveMessage`/`DeleteMessage` on the intake queue + DLQ, hub and hub-publish
   URL egress, Scheduler invocation); the submitter's role gets `sqs:SendMessage`
   on the intake queue only (scoped cross-stack grant, never a wildcard); the
-  simulator's role reads only its own callback secret; no IAM users, no roles
-  assigned to team members.
+  simulator's role reads only its API key and the registry entry's callback
+  secret (hub-managed namespace) — never the receiver secret; no IAM users,
+  no roles assigned to team members.
 
 ## For detailed design
 
@@ -1288,6 +1314,16 @@ here so the reviewer sees the reconciliation.
   state unchanged; **no call is made to the source of truth**. From `sent` /
   `confirmed` / `failed` → **409 `PastPointOfNoReturn`**, instruction unchanged.
   From `cancelled` → no-op 200.
+- **Cancel-vs-in-flight-dispatch race (TM-IS-02):** the inline dispatch runs
+  after the accept commit; a cancel landing inside that window wins the state
+  guard, and the dispatch's later `completed` result then fails the guarded
+  `accepted → confirmed` transition against `cancelled` — while the SoT **has**
+  applied the update. The divergence is recorded, never dropped silently: the
+  guarded confirmation transition finds `cancelled` → structured log +
+  `InventorySyncDivergence` metric + fallout item
+  (`sot-applied-instruction-cancelled`, naming the order item and system); no
+  projection change, no state-change event (§3.6). Risks section carries the
+  race and this handling.
 - **Operator retry:** guarded `failed → sent` (`attempts` reset to 0, then the
   dispatch attempt increments it; `confirm_by` set) +
   `InventoryUpdateStateChangeEvent(sent)`, then the **same inline dispatch**
@@ -1365,10 +1401,15 @@ converge on one guarded transaction:
 1. Correlate the confirmation to the instruction by `external_ref` (callback)
    or the in-hand instruction (sync/poll).
 2. `UPDATE inventory_update SET state='confirmed', confirmation_id=…,
-   confirmed_at=now(), confirm_by=NULL WHERE id=… AND state='sent'`. If
+   confirmed_at=now(), confirm_by=NULL WHERE id=… AND state='sent'` (the inline
+   dispatch path guards `state='accepted'` instead — §3.2). If
    `rows_affected=0`: re-read — if already `confirmed` → **no-op 200** (a
-   redelivered confirmation; no second projection change, no second event);
-   else → 409.
+   redelivered confirmation; no second projection change, no second event); if
+   `cancelled` → **divergence recorded** (TM-IS-02: the SoT applied the update
+   while Galaxy cancelled it — structured log + `InventorySyncDivergence`
+   metric + fallout item `sot-applied-instruction-cancelled` naming the order
+   item and system; no projection change, no state-change event, no-op 200 to
+   the caller); else → 409.
 3. Same transaction: upsert `inventory_projection` (state `active`/`terminated`
    per `action`, `last_confirmed_at=now()`, `in_flight_update_id=NULL`) +
    resolve the open fallout item + `OutboxWriter` rows for
@@ -1422,9 +1463,13 @@ delivers the connector completion to inventory-sync's registered callback URL
 `POST /callbacks/inventory-sync` (contract §1), carrying `{externalRef,
 confirmationId, result}`. **HMAC verification** (mirroring the hub's own
 callback-receiver pattern): the request carries `X-Galaxy-Signature` =
-HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw body>"` with the shared callback
-secret (Secrets Manager `galaxy/dev/inventory-sync/callback-hmac` — the
-hub/stub reads it to sign, inventory-sync reads it to verify) and
+HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw body>"` with the **receiver
+callback secret** (Secrets Manager `galaxy/dev/inventory-sync/callback-hmac` —
+held **only** by the hub/stub, which signs, and the inventory-sync API
+function, which verifies; TM-IS-01 fix: the simulator and any live SoT never
+hold this secret — they sign their callback to the hub's receiver with the
+registry entry's callback secret in the hub-managed namespace
+`galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`, §9) and
 `X-Galaxy-Timestamp` (ISO 8601). inventory-sync verifies with a **5-minute
 replay window** and a **constant-time comparison** (`hmac.compare_digest`)
 before any state change; a missing/malformed/mismatched signature → 401
@@ -1440,8 +1485,13 @@ reference **is** the item id) and mapping its state to the target
 
 **Test-scoped stub (ADR-0008 pattern 3).** `TestScopedHubStub` implements
 `HubSeam` in-process and talks to the simulator's HTTP API directly with the
-registry-like config (systemId → baseUrl, apiKey, callbackUrl, callbackSecret),
-holding a mini registry. It is **test-scoped** (under
+registry-like config (systemId → baseUrl, apiKey, callbackUrl,
+callbackSecret), holding a mini registry. Because the stub plays the hub role
+in-process, it holds **both** callback secrets: the registry entry's callback
+secret (hub-managed namespace — it verifies the simulator's callback to the
+hub receiver) and the receiver secret `galaxy/dev/inventory-sync/callback-hmac`
+(it signs the delivery to inventory-sync's callback route). The seam contract
+above is unchanged by the split. It is **test-scoped** (under
 `services/inventory-sync/tests/` or a fixture module), never deployed. It
 implements the four scenarios by driving the simulator's scenario config
 (§9). **Retirement plan:** when skeleton change 7 delivers the hub, the stub is
@@ -1742,10 +1792,28 @@ applied once"). Distinct updates (different keys) apply separately.
 **Callback signing.** In `callback` mode (and `late-confirm`), after
 `callbackDelayMs` the simulator POSTs the confirmation to `callbackUrl` (the
 hub's callback receiver), signing with `X-Galaxy-Signature` = HMAC-SHA256 over
-`"<timestamp>.<body>"` with the registry entry's callback secret (Secrets
-Manager `galaxy/dev/inventory-sync/callback-hmac`, scoped read for the
-simulator's role) — exactly like a real system would (the integration-hub
-skill). The simulator's role reads **only** its own callback secret.
+`"<timestamp>.<body>"` with the **registry entry's callback secret** in the
+hub-managed namespace `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`
+(Secrets Manager, scoped `GetSecretValue` for the simulator's role) — exactly
+like a real system would (the integration-hub skill). The simulator's role
+reads **only** this secret and its own API key — **never** the receiver secret
+`galaxy/dev/inventory-sync/callback-hmac` that authenticates confirmations to
+inventory-sync's callback route (TM-IS-01 fix; §4.2/§10). When the real hub
+(change 7) lands, it owns the registry namespace and verifies this leg; until
+then the test-scoped stub verifies it in-process (§4).
+
+**`callbackUrl` guard (TM-IS-03).** `callbackUrl` is admin-configurable and the
+simulator POSTs signed payloads to it — the same SSRF-shaped surface the CPQ
+simulator's `targetUrl` had. It is validated with the **CPQ `url_guard`
+pattern** at **config-write** (`PUT /_sim/inventory/config`) **and at every
+callback-send**: https-only; IP literals and every resolved address in
+127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16 (IMDS), fc00::/7, ::1 and
+fe80::/10 are rejected; redirects are not followed (or are re-validated);
+resolution failure **fails closed** (the config write is rejected with a TMF
+400 and the previous config stays in effect; a send-time guard failure aborts
+the callback and is logged). Residuals inherited from TM-CPQ-01: DNS TOCTOU
+between check and send — bounded by the admin-only surface and the fail-closed
+ranges.
 
 **Registry entry auth (hub → simulator).** The registry entry's auth type is
 **`api-key`** (header `X-Api-Key`); the key value lives only in Secrets Manager
@@ -1782,14 +1850,17 @@ Props from the existing stacks' outputs: `dsqlClusterEndpoint`,
 
 | Construct | Notes |
 |---|---|
-| `InventorySyncApiFunction` | `GalaxyPythonFunction` (entry `services/inventory-sync`, handler `inventory_sync.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + the submitter client id), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_SEAM` (`stub` \| `http`), `GALAXY_HUB_URL` (when `http`), `GALAXY_CALLBACK_HMAC_SECRET_ARN`, retry-policy vars (§3.3). `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
-| `InventorySyncConsumerFunction` | `GalaxyPythonFunction` (handler `inventory_sync.consumer.handler`), same env **minus only the JWT/Cedar/idempotency vars** — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_HUB_SEAM`/`GALAXY_HUB_URL` and `GALAXY_CALLBACK_HMAC_SECRET_ARN`, because the shared accept module reads the M2M secret and dispatches on the queue path too; no JWT/Cedar step on the queue path (§6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
-| `InventorySyncSweeperFunction` | `GalaxyPythonFunction` (handler `inventory_sync.sweeper.handler`), same env as the consumer **minus the SQS-specific vars**; invoked by the Scheduler rule; **no** SQS, **no** VP (the sweeper acts on committed state, no Cedar) |
+| `InventorySyncApiFunction` | `GalaxyPythonFunction` (entry `services/inventory-sync`, handler `inventory_sync.router.handler`). Env: `GALAXY_DSQL_HOST/REGION`, **`GALAXY_DSQL_USER='admin'`** (ICA-12), `GALAXY_VP_POLICY_STORE_ID`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` (PKCE + the submitter client id), `IDEMPOTENCY_TABLE_NAME`, `GALAXY_HUB_PUBLISH_URL`, `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_SEAM` (`stub` \| `http`), `GALAXY_HUB_URL` (when `http`), `GALAXY_CALLBACK_HMAC_SECRET_ARN` (**API
+function only** — TM-IS-04: the consumer and sweeper do not get this var),
+retry-policy vars (§3.3). `GALAXY_POLICY_FORCE_FAIL` is **never** set by the stack (test-only) |
+| `InventorySyncConsumerFunction` | `GalaxyPythonFunction` (handler `inventory_sync.consumer.handler`), same env **minus the JWT/Cedar/idempotency vars and minus `GALAXY_CALLBACK_HMAC_SECRET_ARN`** (TM-IS-04: the consumer never verifies a callback — only the API function's callback route does) — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `GALAXY_HUB_SEAM`/`GALAXY_HUB_URL`, because the shared accept module reads the M2M secret and dispatches on the queue path too; no JWT/Cedar step on the queue path (§6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
+| `InventorySyncSweeperFunction` | `GalaxyPythonFunction` (handler `inventory_sync.sweeper.handler`), same env as the consumer **minus the SQS-specific vars and minus `GALAXY_CALLBACK_HMAC_SECRET_ARN`** (TM-IS-04 — the sweeper never verifies a callback either); invoked by the Scheduler rule; **no** SQS, **no** VP (the sweeper acts on committed state, no Cedar) |
 | `IntakeQueue` + `IntakeDlq` | standard SQS queue `galaxy-dev-inventory-sync-intake` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the submitter's role (`iam.Role.fromRoleArn(props.submitterRoleArn)` + `queue.grantSendMessages(...)` — the scoped cross-stack grant, never a wildcard); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
 | `SweeperSchedule` | EventBridge Scheduler rule `rate(1 minute)` targeting the sweeper function (qualified ARN, alias `live`) |
 | `InventorySyncApi` | `GalaxyHttpApi` (`galaxy-dev-inventory-sync`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/inventorySyncManagement/v5/<proxy+>` → the API function, default stage throttle |
 | `MigrationFunction` + `Custom::GalaxyInventorySyncMigrations` | byte-identical bundled copies of `services/inventory-sync/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger; **seeds the three assignments** (product/service → the simulator registry entry, resource → NULL) |
 | `CfnPolicy` ×3 | `name/inventorySubmitUpdate`, `name/inventoryManageAssignment`, `name/inventorySyncPublishBinding` (§5) in the existing policy store — CDK `CfnPolicy` constructs interpolating the **consumed** client-id tokens at deploy |
+| `CallbackHmacSecret` | Secrets Manager `galaxy/dev/inventory-sync/callback-hmac` — the **receiver** callback secret (TM-IS-01): read **only** by the API function's role; the hub/stub signs with it in production, the test-scoped stub reads it in-process. No other function or role gets a read |
 | Outputs | `ApiEndpoint`, `IntakeQueueUrl`, `IntakeQueueArn`, `SubmitterRoleArn` (for the cross-stack grant) |
 
 **`Galaxy-dev-InventorySimulator`** (new) — `infra/lib/inventory-simulator-stack.ts`.
@@ -1797,10 +1868,10 @@ Independent of InventorySync.
 
 | Construct | Notes |
 |---|---|
-| `InventorySimulatorFunction` | `GalaxyPythonFunction` (entry `simulators/inventory`, handler `inventory_simulator.router.handler`). Env: `SIM_STATE_TABLE_NAME`, `SIM_API_KEY_SECRET_ARN`, `SIM_CALLBACK_HMAC_SECRET_ARN`, `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL` (control-API admin check) |
+| `InventorySimulatorFunction` | `GalaxyPythonFunction` (entry `simulators/inventory`, handler `inventory_simulator.router.handler`). Env: `SIM_STATE_TABLE_NAME`, `SIM_API_KEY_SECRET_ARN`, `SIM_CALLBACK_HMAC_SECRET_ARN` (**the registry entry's callback secret**, hub-managed namespace — §9; never the receiver secret), `GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL` (control-API admin check) |
 | `SimStateTable` | DynamoDB on-demand `inventory-simulator-state` + TTL (§9) |
 | `InventorySimulatorApi` | `GalaxyHttpApi` (`galaxy-dev-inventory-simulator`), route `ANY /<proxy+>` → the function (both the TMF paths and `/_sim/inventory`) |
-| `ApiKeySecret` + `CallbackSecret` | Secrets Manager `galaxy/dev/inventory-simulator/api-key` and the shared `galaxy/dev/inventory-sync/callback-hmac` (the simulator's role reads both, scoped) |
+| `ApiKeySecret` + `RegistryCallbackSecret` | Secrets Manager `galaxy/dev/inventory-simulator/api-key` and `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac` (the **hub-managed registry namespace** — created by this stack until change 7's hub takes ownership of the namespace; the simulator's role reads both, scoped). The **receiver** secret `galaxy/dev/inventory-sync/callback-hmac` is created by the `Galaxy-dev-InventorySync` stack and read **only** by the API function's role (the hub/stub signs with it in production; the test-scoped stub reads it in-process) — TM-IS-01 split |
 | Outputs | `ApiEndpoint`, `ApiFunctionRoleArn` (the registry entry points at it) |
 
 **IAM grants — least privilege per function:**
@@ -1813,15 +1884,22 @@ Independent of InventorySync.
   idempotency verbs** on the shared idempotency table (the m-0015 lesson). No
   SQS.
 - *Consumer function:* SQS `ReceiveMessage`/`DeleteMessage` on the intake
-  queue + DLQ, plus the same two `secretsmanager:GetSecretValue` scopes as the
-  API function. No VP, no DynamoDB, no JWT verification.
-- *Sweeper function:* `dsql:DbConnect` + `DbConnectAdmin`, the two secret
-  scopes; **no** SQS, **no** VP, **no** DynamoDB.
+  queue + DLQ, plus `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/inventory-sync/m2m-client-secret*` **only** (TM-IS-04:
+  no callback-secret scope — the consumer never verifies a callback). No VP,
+  no DynamoDB, no JWT verification.
+- *Sweeper function:* `dsql:DbConnect` + `DbConnectAdmin`, and
+  `secretsmanager:GetSecretValue` scoped to
+  `secret:galaxy/dev/inventory-sync/m2m-client-secret*` **only** (TM-IS-04);
+  **no** SQS, **no** VP, **no** DynamoDB.
 - *Migration function:* `dsql:DbConnect` + `DbConnectAdmin` only.
 - *Submitter role (cross-stack):* `sqs:SendMessage` on the intake queue
   **only** (the scoped grant above).
 - *Simulator function:* DynamoDB CRUD + TTL on `inventory-simulator-state`;
-  `secretsmanager:GetSecretValue` scoped to its two secrets. No DSQL, no VP.
+  `secretsmanager:GetSecretValue` scoped to its API key
+  (`secret:galaxy/dev/inventory-simulator/api-key*`) and the **registry
+  entry's callback secret** (`secret:galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac*`) — **never** the receiver secret
+  `secret:galaxy/dev/inventory-sync/callback-hmac*` (TM-IS-01). No DSQL, no VP.
 - No IAM users, no roles for team members, no VPC anywhere.
 
 ### 11. Security and IAM (summary for the threat model)
@@ -1843,7 +1921,15 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
 - **the callback endpoint's HMAC** (§4.2): timestamped, 5-minute replay window,
   constant-time comparison, secret only in Secrets Manager; uncorrelatable or
   unsigned callbacks are rejected and logged with their correlation id;
-  duplicate deliveries are no-ops;
+  duplicate deliveries are no-ops. **Split secret topology (TM-IS-01):** the
+  receiver secret `galaxy/dev/inventory-sync/callback-hmac` is held only by
+  the hub/stub (signer) and the API function (verifier); the simulator/live
+  SoT signs its callback to the hub's receiver with the registry entry's
+  callback secret (hub-managed namespace) and never holds the receiver secret
+  — no external system can forge a confirmation to the public endpoint;
+- **the simulator's `callbackUrl` guard (TM-IS-03):** the CPQ `url_guard`
+  pattern (https-only, private/link-local/metadata ranges rejected, re-checked
+  at config-write and send, fail closed) — §9;
 - the dedicated M2M publish client bound to `sourceComponent ==
   "inventory-sync"` (ADR-0003); `assert_no_secrets` on every outbox envelope
   before the row is written;
@@ -1871,13 +1957,17 @@ Trust boundaries and controls are the HLD's Security section, now concrete:
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | this stack (Identity output) | client-credentials token exchange |
 | `GALAXY_HUB_SEAM` | this stack | `stub` (test-scoped, until change 7) \| `http` (the real hub) |
 | `GALAXY_HUB_URL` | this stack (when `http`) | the hub's invoke/poll base URL (fixed — no SSRF) |
-| `GALAXY_CALLBACK_HMAC_SECRET_ARN` | this stack | the callback HMAC secret (Secrets Manager ARN) |
+| `GALAXY_CALLBACK_HMAC_SECRET_ARN` | this stack | the **receiver** callback HMAC secret (Secrets Manager ARN) — **API function only** (TM-IS-04: not set on the consumer or sweeper) |
 | `GALAXY_INVENTORY_MAX_ATTEMPTS` / `_BACKOFF_INITIAL` / `_BACKOFF_COEFFICIENT` / `_BACKOFF_MAX` / `_CONFIRMATION_TIMEOUT` / `_DISPATCH_GRACE` | this stack | the retry policy (§3.3) |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
-| `SIM_STATE_TABLE_NAME` / `SIM_API_KEY_SECRET_ARN` / `SIM_CALLBACK_HMAC_SECRET_ARN` | the simulator stack | the simulator's run state + secrets |
+| `SIM_STATE_TABLE_NAME` / `SIM_API_KEY_SECRET_ARN` / `SIM_CALLBACK_HMAC_SECRET_ARN` | the simulator stack | the simulator's run state + its API key + the **registry entry's callback secret** (hub-managed namespace — never the receiver secret) |
 
 Secrets: `galaxy/dev/inventory-sync/m2m-client-secret`,
-`galaxy/dev/inventory-sync/callback-hmac`,
+`galaxy/dev/inventory-sync/callback-hmac` (the **receiver** secret — hub/stub
+signs, API function verifies; TM-IS-01),
+`galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac` (the
+registry entry's callback secret — hub-managed namespace; simulator signs its
+callback to the hub receiver),
 `galaxy/dev/inventory-simulator/api-key` (Secrets Manager only; no SSM
 parameters, no secret values in config, logs or responses). Feature flags:
 `GALAXY_HUB_SEAM` is the only seam toggle.
@@ -1919,7 +2009,14 @@ post-commit, recovered by the sweeper, §8).
   `repository.py` SQL against the in-memory fake executor; router dispatch; the
   event-spec construction (subject/orderid/extensions per event type); the
   outbox DDL parity test; the simulator's seeded-RNG derivation and
-  deterministic item-id derivation (replay determinism).
+  deterministic item-id derivation (replay determinism); the simulator's
+  `callbackUrl` guard (url_guard pattern: https-only, private/link-local/
+  metadata ranges rejected, re-checked at config-write and send, fail closed
+  on resolution failure — TM-IS-03); the divergence recording when a guarded
+  confirmation transition finds the instruction `cancelled` (log +
+  `InventorySyncDivergence` metric + fallout item — TM-IS-02); the callback
+  secret split (the simulator's role resolves only the registry-entry secret,
+  never the receiver secret — TM-IS-01).
 - **Contract** (Schemathesis against
   `contracts/openapi/inventory-sync.yaml` and
   `contracts/openapi/simulators/inventory.yaml`): a WSGI harness wrapping the
