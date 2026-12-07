@@ -3,6 +3,89 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-service-ordering (2026-12-07)
+
+### Added
+
+- **service-ordering** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): the TMF641 v5 service-order edge
+  (`services/service-ordering`, `Galaxy-dev-ServiceOrdering`: HTTP API
+  `galaxy-dev-service-ordering`, base path
+  `/tmf-api/serviceOrderingManagement/v5`, contracts
+  `contracts/openapi/service-ordering.yaml` +
+  `contracts/asyncapi/service-ordering.yaml`).
+  - **10-operation API surface** under TMF630 conventions: `serviceOrder`
+    (list with paging/totals/`fields=`/`state` + `productOrderId` filters,
+    get, merge-patch on a closed patchable allowlist), `cancelServiceOrder`
+    (create + get incl. the `pastPonrReport`), and four marked Galaxy
+    extensions (decomposition command + per-order run/failure-report read,
+    fulfillment status report, hold/unhold). Closed decomposition/report/
+    cancel payloads (mass-assignment guard); TMF `Error` bodies on every
+    failure; no direct `POST /serviceOrder` — decomposition is the only
+    creation path.
+  - **Rule-driven, per-site decomposition with dual entry, one idempotent
+    handler**: the sync REST command and the hub-delivered
+    `ProductOrderCreateEvent` (acceptance and revisions) run the same
+    module; the service catalog's single `active` decomposition rule version
+    per product spec version is evaluated via the delivered
+    `POST /decompositionEvaluation` seam — per-site targets expand one result
+    per site, per-item targets produce exactly one; every item is traceable
+    (source product order item id, rule version id + number, mapped
+    characteristics, site, applied revision). Cross-entry idempotency:
+    `decomposition_run UNIQUE(product_order_id)` + the principal-scoped
+    `Idempotency-Key` gateway — a duplicate trigger on either entry returns
+    the original result; transient failures (503) store nothing, so a retry
+    produces exactly one set.
+  - **Whole-order failure semantics**: a missing rule, a condition matching
+    no item or a non-fulfillable target fails the whole order — TMF-shaped
+    error naming the item, no partial service orders, a durable failure
+    report retrievable per product order and exactly one
+    `DecompositionFailedEvent` (component event, subject = product order id).
+  - **TMF641 state machine** over the full 11-state set (409 on any
+    disallowed transition, no event); **the 12-month rule is structural** —
+    no TTL/aging/expiry anywhere. Progression driven by fulfillment status
+    reports (Galaxy extension, signal → state mapping, idempotent); hold
+    freezes reports (409) until released; PONR is a reported fact per item,
+    never decided here.
+  - **Revision and cancellation propagation, PONR-aware**: a revision
+    (`orderRelationship supplements`) diffs against the current items —
+    pre-PONR work updated in place stamped with the revision id, post-PONR
+    work reported, never modified; an order fully past PONR is reported as
+    not amendable in place. Product-order cancellation propagates to every
+    cancellable service order (`acknowledged` → `cancelled` immediately,
+    `inProgress` → `pendingCancellation` → `cancelled` on confirmation);
+    items past PONR are reported (`pastPonrReport`), not silently cancelled.
+  - **Events**: five produced types (`ServiceOrderCreateEvent`,
+    `ServiceOrderStateChangeEvent`, `CancelServiceOrderCreateEvent`,
+    `CancelServiceOrderStateChangeEvent`, `DecompositionFailedEvent`) via
+    the transactional outbox (`service_ordering_outbox`) → hub boundary;
+    all carry `orderid` + `correlationid` extensions, `source` =
+    `urn:galaxy:service-ordering`, `data.eventId` == envelope `id`.
+  - **Auth**: handler-side Cognito JWT; one fail-closed Cedar action
+    (`manageServiceOrder`) on every command; reads auth-only; dedicated M2M
+    client (`galaxy-dev-service-ordering-m2m`) bound to
+    `sourceComponent == "service-ordering"` at the hub and granted the
+    ProductOrdering/ServiceCatalog audience entries for its order/catalog
+    reads (additive entries in ComponentIdentities, Identity, EventHub,
+    ProductOrdering and ServiceCatalog stacks).
+  - **Async consumer**: hub-registered listener (`component=product-ordering`)
+    over a pre-provisioned delivery queue + DLQ (`maxReceiveCount` 5) + SQS
+    ESM; dedupe on `eventId` (shared dedupe table); permanent failures
+    logged + acked, transient failures redelivered to the DLQ.
+- **Docs**: `services/service-ordering/README.md` (full component README),
+  `docs/demo/add-service-ordering.md` (Act-5 demo script),
+  `docs/runbooks/deploy-dev.md` §3j (deploy + smoke) and the service-ordering
+  teardown section.
+
+### Changed
+
+- **event-hub** (config only): sweeper `GALAXY_OUTBOX_TABLES` registry gains
+  `service_ordering_outbox` (additive entry; no behavior change).
+- **identity-access** (config only): Cedar schema gains the
+  `manageServiceOrder` action (additive).
+- **product-ordering / service-catalog** (config only): `GALAXY_AUTH_AUDIENCE`
+  gains the service-ordering M2M client id (additive audience entries).
+
 ## add-product-ordering (2026-12-06)
 
 ### Added
