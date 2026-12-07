@@ -1,0 +1,17 @@
+{
+  "id": "m-0331",
+  "ts": "2026-12-07T04:53:37.335Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-party-account build (groups 1-7): party-account service + party simulator",
+  "body": "Build complete for add-party-account groups 1-7 (17 backend-developer tasks, all ticked in tasks.md). Commits 767606c..b103da0 on change/add-party-account.\n\n**Changed (source):**\n- services/party-account/src/party_account/: config, deps, router, reads, resolution, interactions, sync_runs, sync, domain, repository, events, source_client, m2m, consumer, sync_entry (design §7 layout).\n- services/party-account/migrations/0001..0013 + outbox/0001..0002 (party_account_outbox derived statement-for-statement from py-common OUTBOX_DDL).\n- simulators/party/src/party_simulator/: config, deps, router, store, domain, seed (design §8 / ADR-0008).\n\n**Verification:** party-account 160 unit tests, party simulator 38 unit tests; ruff check + ruff format --check + mypy --strict clean on both packages.\n\n**Risky spots to check:**\n1. **repository.py upsert race conversion** — UniqueViolation→UPDATE within one transaction (design §2). Note: real DSQL/Postgres aborts a transaction on a constraint violation, so the same-transaction conversion may need the OCC-retry path in production; the unit test drives it with the in-memory fake. Flag if you want ON CONFLICT instead.\n2. **Cross-path idempotency (TM-PA-03)** — the consumer runs the gateway with the SAME handler names but the queue-path principal is 'anonymous' while the sync REST principal is the real caller, so a sync key and a queue key do NOT collide (design §5 / threat model: 'sync keys and queue keys never collide'). The spec scenario 'async recording shares the idempotent handler ... exactly one interaction' is satisfied by queue-path dedupe (two queue messages, same key → one side effect — tested). If the spec scenario is meant to require CROSS-path (sync-then-queue) dedupe, the principal scoping must change — please arbitrate.\n3. **Cedar gate separation** — record_interaction / trigger_reference_sync cores are separated from the authorize() gates so the queue path runs no Cedar step (TM-PA-02). REST entries call authorize() then the core. Check the ordering (authorize-before-validation in create_party_interaction).\n4. **reads.py row-filter** — collection decision once + PM row-filter (ICA-09); per-item decision for direct items (TM-PA-01). The FakePolicyClient in tests stands in for the Cedar policy semantics at unit level (real-Cedar verification is task 9.2).\n5. **source_client.py** — fixed PARTY_SYSTEM_BASE_URL only (no SSRF surface, T-7); SourceUnavailableError mapping.\n6. **m2m.py** — sentinel caplog test asserts the secret and token appear in no log record (T-8).\n7. **Party simulator data API is unauthenticated + mutable** (design D8, flagged for security reviewer) — exempt=True handlers; control API admin-gated.\n\n**Known contract gap (challenge m-0324, technical-designer):** SyncRunTrigger lacks additionalProperties: false (task 1.1 / T-9 lists it as a closed payload). I implemented the handler-side model as closed (extra=forbid) regardless; the contract line is the gap.",
+  "refs": [
+    "services/party-account/src/party_account"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
