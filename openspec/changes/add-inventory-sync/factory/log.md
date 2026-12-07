@@ -53,3 +53,9 @@ All 20 tasks done (commits b357745, b3de851, f0d271c, 0369622): services/invento
 - Artifacts: services/inventory-sync/, simulators/inventory/
 - Issues: none blocking; m-0329/m-0330 (devops build resolutions) still await technical-designer confirmation before deploy.
 - Decision: build gate met. Dispatch test stage (test-engineer group 9) + technical-designer confirmation of m-0329/m-0330 in parallel.
+
+## 10. design confirmation · technical-designer · PASS · 2026-12-07T05:50Z
+All three items resolved (commit b385ab2): m-0329 submitter role CONFIRMED (stack creates galaxy-dev-inventory-sync-submitter with scoped grantSendMessages; design §10 corrected); m-0330 sweeper alias CONFIRMED (plain Lambda, function ARN, no alias per event-hub precedent/ADR-0010; design §7/§10 corrected); m-0337 galaxyOrderId deviation CONFIRMED as necessary (simulator item index + deterministic item id key on orderId; TMF637/638/639 v4 publish no order field; design §3.4 + simulator contract corrected). validate --strict passes.
+- Artifacts: openspec/changes/add-inventory-sync/design.md, contracts/openapi/simulators/inventory.yaml
+- Issues: none
+- Decision: pre-deploy design confirmations done; wait for test stage.
