@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 from galaxy_common.tmf import TmfApiError
+
 from service_ordering.product_order_client import ProductOrderClient
 from service_ordering.product_order_client import _BoundedTransport as POTransport
 from service_ordering.service_catalog_client import (
@@ -237,7 +238,9 @@ def test_po_client_malformed_body_is_an_outage(server: Any) -> None:
 def test_po_client_reads_the_order_over_the_real_transport(server: Any) -> None:
     """The happy read over the real transport: a 200 JSON body is returned."""
     order_id = str(uuid.uuid4())
-    server.response_body = json.dumps({"id": order_id, "state": "acknowledged"}).encode()
+    server.response_body = json.dumps(
+        {"id": order_id, "state": "acknowledged"}
+    ).encode()
     server.response_status = 200
     client = ProductOrderClient(
         base_url=f"http://127.0.0.1:{server.server_address[1]}",
