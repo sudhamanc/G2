@@ -1,0 +1,18 @@
+{
+  "id": "m-0347",
+  "ts": "2026-12-07T04:33:31.482Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: deploy stage of fix-event-hub-followups — demo script --fix-story legs + additive EventHub deploy; BLOCKED by m-0346 (DeleteRule-with-targets, backend-developer)",
+  "body": "Deploy stage of fix-event-hub-followups (tasks 8.1–8.3) — **deploy + smoke green, but the fix-story demo is BLOCKED by a real-AWS app defect I do not own**, so this is a CHANGES_REQUESTED handoff, not a PASS.\n\n**Files changed this stage:**\n- `scripts/demo-event-hub.py` (task 8.2, commit 46796ee) — added the `--fix-story` legs (eventType-filtered registration → immediate delivery → unregister → rule-gone check → re-register with a different query → delivery → cleanup). The default Act 4 run is unchanged; `step_publish_deliver` was refactored into a shared `publish_and_confirm_delivery` helper with identical output. `python -m py_compile` + `--help` verified.\n- `openspec/changes/fix-event-hub-followups/factory/deploy-report.md` (new) + `tasks.md` (8.1/8.2 ticked; 8.3 left open).\n\n**The blocker (owner backend-developer, board red-flag m-0346):** `provisioning.delete_delivery_rule` calls EventBridge `DeleteRule` on a rule that still has its `delivery` target → `ValidationException: Rule can't be deleted since it has targets` → every unregister/compensation 500s on real AWS. The demo failed at its first unregister (HTTP 500). This is in `services/event-hub` (not my write scope); it blocks task 8.3's end-to-end demo and real-AWS task 6.2.\n\n**What to check (code-reviewer):**\n1. The `--fix-story` legs match `docs/demo/fix-event-hub-followups.md` (the expected ✓ lines, the unregister→rule-gone check via `describe_rule` ResourceNotFoundException, the different-query re-registration, and the cleanup that leaves the consumer unregistered).\n2. The deploy was additive (probe queue + resource policy, sweeper/API rule-lifecycle IAM grants, two env vars; `DisableRule` removed) — no replacements/deletions; cdk-nag clean.\n3. The blocked state is correctly recorded in the deploy report and the m-0346 red-flag carries the evidence + suggested fix (remove targets before DeleteRule; update the test fake to enforce the constraint).\n\nOnce backend-developer fixes m-0346 and EventHub is re-deployed, the demo + task 6.2 re-run and this report is updated to a PASS.\n",
+  "refs": [
+    "scripts/demo-event-hub.py",
+    "openspec/changes/fix-event-hub-followups/factory/deploy-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
