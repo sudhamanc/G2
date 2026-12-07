@@ -70,3 +70,9 @@ All review-cycle-1 findings fixed. CR-SO-01 (major, ddc5fa0): apply_cancellation
 - Artifacts: services/service-ordering/src/service_ordering/{cancellation,repository,decomposition,orders}.py, contracts/openapi/service-ordering.yaml, tests
 - Issues: none outstanding (CR-SO-04 follow-up noted)
 - Decision: re-run test-engineer (regression) + code-reviewer (re-review CR-SO-01). Security already PASS, not re-run.
+
+## 9d. review-code re-review · code-reviewer · PASS · 2026-12-07T08:30Z (cycle 2)
+CR-SO-01 (major) verified genuinely fixed in ddc5fa0: apply_cancellation re-loads the service order inside the caller's transaction, derives state from the fresh row, conditional UPDATE (WHERE id AND state), zero-row -> STATE_CONFLICT rollback; propagate_cancellation passes ids and catches the conflict as a clean no-op; three race tests prove re-plan/no-op/rollback, never an overwritten disallowed transition. CR-SO-03 + DEF-SO-02 fixed; CR-SO-02/DEF-SO-01 spot-checked green; CR-SO-04 design-accepted follow-up. Gates re-run: unit 389, contract 69, security 57, mypy --strict, ruff, openspec --strict all green. Board threads m-0356..m-0359 verified+resolved (d95f543).
+- Artifacts: factory/review-code.md
+- Issues: none (CR-SO-04 follow-up noted)
+- Decision: code review PASS. Awaiting the regression re-test (test-engineer) to close the review stage; then docs. Note: test-engineer has uncommitted test-report.md + test_service_ordering_security.py changes in the worktree — left for their owner to commit.
