@@ -198,6 +198,50 @@ def test_live_scenario_switch_during_a_run(store: PartySimulatorStore) -> None:
 
 
 # --------------------------------------------------------------------------
+# Paging validation (SEC-PA-01 — vendor-style 400, never a 500)
+# --------------------------------------------------------------------------
+
+
+def test_paging_valid_values_page_the_records() -> None:
+    response = _call("GET", "/customers", "offset=1&limit=1")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert len(body) == 1
+    assert body[0]["externalId"] == "customer-b"
+    # offset beyond the end → an empty page, not an error.
+    response = _call("GET", "/customers", "offset=99")
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == []
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "offset=abc",
+        "offset=-1",
+        "limit=abc",
+        "limit=-5",
+        "offset=1.5",
+        "limit=1e3",
+    ],
+)
+def test_bad_paging_values_are_vendor_400_not_500(query: str) -> None:
+    response = _call("GET", "/customers", query)
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["error"] == "invalid_request"
+    assert "message" in body
+
+
+def test_negative_paging_never_slices_from_the_end() -> None:
+    # A negative limit/offset used to slice unexpectedly (truncate from the
+    # end / count from the end); both are now rejected (SEC-PA-01).
+    for query in ("limit=-1", "offset=-2"):
+        response = _call("GET", "/customers", query)
+        assert response["statusCode"] == 400
+
+
+# --------------------------------------------------------------------------
 # Unknown record / route
 # --------------------------------------------------------------------------
 

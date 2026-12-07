@@ -188,6 +188,28 @@ def _strip_storage_keys(record: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _parse_paging_int(raw: str | None, name: str, default: int) -> int:
+    """One paging query value as a **non-negative** integer (SEC-PA-01).
+
+    A non-integer or negative value is a vendor-style 400
+    (``invalid_request``) — never an unhandled ``ValueError`` (a TMF 500 on
+    the unauthenticated data API) and never negative slicing (a negative
+    offset counts from the end, a negative limit truncates the page)."""
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise VendorError(
+            400, "invalid_request", f"'{name}' must be a non-negative integer"
+        ) from None
+    if value < 0:
+        raise VendorError(
+            400, "invalid_request", f"'{name}' must be a non-negative integer"
+        )
+    return value
+
+
 def _list_data(kind: str) -> Callable[[TmfRequest], TmfResponse]:
     def list_handler(request: TmfRequest) -> TmfResponse:
         store = deps.get_store()
@@ -196,10 +218,10 @@ def _list_data(kind: str) -> Callable[[TmfRequest], TmfResponse]:
         external_id = request.query.get("externalId")
         if external_id is not None:
             records = [r for r in records if r.get("externalId") == external_id]
-        # offset/limit applied in code (demo-scale volumes).
-        offset = int(request.query.get("offset", "0") or "0")
-        limit_raw = request.query.get("limit")
-        limit = int(limit_raw) if limit_raw else len(records)
+        # offset/limit applied in code (demo-scale volumes), validated
+        # vendor-style (SEC-PA-01).
+        offset = _parse_paging_int(request.query.get("offset"), "offset", 0)
+        limit = _parse_paging_int(request.query.get("limit"), "limit", len(records))
         page = [_strip_storage_keys(r) for r in records[offset : offset + limit]]
         return TmfResponse(200, page)
 
