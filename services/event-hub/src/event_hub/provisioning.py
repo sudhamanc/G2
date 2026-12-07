@@ -783,6 +783,7 @@ def reconcile_rules_once() -> dict[str, int]:
                         extra={"rule": name[:128]},
                     )
                     continue
+
                 def _active_row_exists(conn: Any, _consumer: str = consumer_id) -> bool:
                     # The default binds the loop variable (B023): the
                     # consumer-scoped lookup runs in its own transaction.
