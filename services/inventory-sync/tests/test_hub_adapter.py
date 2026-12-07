@@ -372,6 +372,65 @@ def test_http_seam_without_token_provider_sends_no_bearer(
     assert captured[0].get_header("Authorization") is None
 
 
+# ==========================================================================
+# Read-timeout budget (REV-IS-4 — configurable, below the function timeout)
+# ==========================================================================
+
+
+def _capture_timeouts(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    timeouts: list[float] = []
+
+    def fake_urlopen(request: Any, timeout: float) -> Any:
+        timeouts.append(timeout)
+        raise urllib.error.URLError("captured")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return timeouts
+
+
+def test_http_seam_default_timeout_below_function_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default read timeout leaves headroom below the API function's
+    30 s timeout (the inline dispatch runs synchronously in it — REV-IS-4)."""
+    from inventory_sync.hub_adapter import DEFAULT_HUB_TIMEOUT_S
+
+    monkeypatch.delenv("GALAXY_HUB_TIMEOUT_S", raising=False)
+    timeouts = _capture_timeouts(monkeypatch)
+    seam = HttpHubSeam(base_url="https://hub.example.com")
+    seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert timeouts == [DEFAULT_HUB_TIMEOUT_S]
+    assert DEFAULT_HUB_TIMEOUT_S < 30  # the API function's timeout
+
+
+def test_http_seam_timeout_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GALAXY_HUB_TIMEOUT_S", "7.5")
+    timeouts = _capture_timeouts(monkeypatch)
+    seam = HttpHubSeam(base_url="https://hub.example.com")
+    seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert timeouts == [7.5]
+
+
+def test_http_seam_invalid_timeout_env_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GALAXY_HUB_TIMEOUT_S", "soon")
+    with pytest.raises(RuntimeError):
+        HttpHubSeam(base_url="https://hub.example.com")
+
+
 def test_stub_is_test_scoped() -> None:
     """The stub module lives under tests/ — it is never deployed (the
     production seam is HttpHubSeam, wired via GALAXY_HUB_SEAM=http)."""

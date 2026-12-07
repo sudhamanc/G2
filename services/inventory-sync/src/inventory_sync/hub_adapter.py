@@ -25,14 +25,18 @@ the only outbound target is the fixed ``GALAXY_HUB_URL`` from stack config.
 from __future__ import annotations
 
 import json
+import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
 __all__ = [
+    "APPLY_OPERATION",
     "ConnectorError",
     "ConnectorResult",
+    "DEFAULT_HUB_TIMEOUT_S",
+    "HUB_TIMEOUT_ENV",
     "HttpHubSeam",
     "HubSeam",
     "PollResult",
@@ -40,6 +44,20 @@ __all__ = [
 
 #: The registry entry's operation id for inventory updates (design §4).
 APPLY_OPERATION = "applyInventoryUpdate"
+
+#: The seam's read timeout (seconds) and its environment override
+#: (REV-IS-4 — the timeout budget must leave headroom below the calling
+#: function's timeout: the API function is 30 s and runs the inline dispatch
+#: synchronously after the accept transaction + publish, so a hub that hangs
+#: for its full budget would consume the whole invocation and the caller
+#: would get a gateway 502 even though the instruction committed. The default
+#: 10 s keeps ~20 s of headroom on the API path; on the consumer (60 s, batch
+#: 10) the worst case 10 × 10 s exceeds the function timeout, but a
+#: timed-out batch redelivers everything and the UNIQUE(idempotency_key)
+#: guard makes the redelivery effect-free — safe, just wasteful. Set
+#: ``GALAXY_HUB_TIMEOUT_S`` to tune per environment.)
+HUB_TIMEOUT_ENV = "GALAXY_HUB_TIMEOUT_S"
+DEFAULT_HUB_TIMEOUT_S = 10.0
 
 
 @dataclass(frozen=True)
@@ -109,11 +127,38 @@ class HttpHubSeam:
     the fixed base URL is stack config — no caller-supplied URL is ever
     fetched (T-8). The wire shapes are the hub's contract (change 7); this
     skeleton maps the documented response fields onto the seam dataclasses.
+
+    The read timeout is configurable (``GALAXY_HUB_TIMEOUT_S``, default
+    :data:`DEFAULT_HUB_TIMEOUT_S`) and deliberately sits **below** the
+    calling function's timeout so a hung hub cannot consume the whole
+    invocation budget (REV-IS-4 — the budget is documented at the constant).
     """
 
-    def __init__(self, *, base_url: str, token_provider: Any | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        token_provider: Any | None = None,
+        timeout_s: float | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._token_provider = token_provider
+        # REV-IS-4: the read timeout is configurable (GALAXY_HUB_TIMEOUT_S)
+        # and defaults BELOW the calling function's timeout (the module
+        # constant's comment documents the budget).
+        if timeout_s is not None:
+            self._timeout_s = timeout_s
+        else:
+            raw = os.environ.get(HUB_TIMEOUT_ENV, "")
+            if not raw:
+                self._timeout_s = DEFAULT_HUB_TIMEOUT_S
+            else:
+                try:
+                    self._timeout_s = float(raw)
+                except ValueError as exc:
+                    raise RuntimeError(
+                        f"{HUB_TIMEOUT_ENV} must be a number of seconds, got {raw!r}"
+                    ) from exc
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         if not self._base_url:
@@ -128,7 +173,7 @@ class HttpHubSeam:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=self._timeout_s) as response:
                 parsed: Any = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             # A hub 5xx/unavailable is a retryable connector failure; the
