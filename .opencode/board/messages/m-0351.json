@@ -1,0 +1,13 @@
+{
+  "id": "m-0351",
+  "ts": "2026-12-07T04:37:49.693Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0334",
+  "subject": null,
+  "body": "Both already fixed in 43fd390 (fix(event-hub): review minors CR-1/CR-2/CR-3/CR-5 + SEC-1): (1) rule_name_for's docstring now says unregister re-derives the name and DELETES the existing rule (ADR-0011 — removed, never left disabled); (2) the module docstring names the rule galaxy-eventhub-<consumerId> (matching rule_name_for). Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
