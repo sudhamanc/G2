@@ -151,8 +151,8 @@ class Env:
             mode="http",
         )
         hub.set_secrets({CALLBACK_SECRET_ARN: CALLBACK_SECRET})
-        monkeypatch.setenv("STUB_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
-        monkeypatch.setenv("STUB_CALLBACK_SECRET", CALLBACK_SECRET)
+        monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+        monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", CALLBACK_SECRET)
 
         self.poster = _RecordingPoster()
         self.scenario = _Scenario(scenario)

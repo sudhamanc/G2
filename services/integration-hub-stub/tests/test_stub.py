@@ -41,8 +41,8 @@ def _no_sleep(_seconds: float) -> None:
 
 @pytest.fixture
 def stub(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, RecordingPoster, StubState]:
-    monkeypatch.setenv("STUB_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
-    monkeypatch.setenv("STUB_CALLBACK_SECRET", "stub-callback-secret")
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
     poster = RecordingPoster()
     state = StubState()
     handler = make_handler(
@@ -167,3 +167,120 @@ def test_unknown_scenario_is_rejected(
         _event("POST", "/services/activations", {"X-Stub-Scenario": "teleport"}), None
     )
     assert response["statusCode"] == 400
+
+
+# --------------------------------------------------------------------------
+# CR-02 regression pins: the deployed env names (the stack sets GALAXY_*)
+# and the CR-06 seed wiring.
+# --------------------------------------------------------------------------
+
+
+def test_callback_url_and_signature_come_from_the_galaxy_env_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The handler reads the GALAXY_* names the deployed stack sets
+    (integration-hub-stub-stack.ts): GALAXY_HUB_CALLBACK_URL drives the
+    delivery target and GALAXY_STUB_CALLBACK_SECRET (test-only inline)
+    signs the callback. A STUB_* name would silently deliver nothing."""
+    import hashlib
+    import hmac
+
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/deployed")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "deployed-secret")
+    monkeypatch.delenv("GALAXY_STUB_CALLBACK_SECRET_ARN", raising=False)
+    poster = RecordingPoster()
+    handler = make_handler(
+        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
+    )
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    assert len(poster.calls) == 1
+    url, raw, headers = poster.calls[0]
+    assert url == "https://hub.test/callbacks/deployed"
+    timestamp = headers["X-Galaxy-Timestamp"]
+    canonical = f"{timestamp}.{raw.decode('utf-8')}".encode()
+    expected = hmac.new(b"deployed-secret", canonical, hashlib.sha256).hexdigest()
+    assert headers["X-Galaxy-Signature"] == expected
+
+
+def test_callback_secret_arn_env_name_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GALAXY_STUB_CALLBACK_SECRET_ARN (the deployed name) is fetched from
+    Secrets Manager and used for the signature — no inline value needed."""
+    import hashlib
+    import hmac
+    import sys
+    import types
+
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/deployed")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET_ARN", "arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub-stub/callback-hmac-AbCdEf")
+    monkeypatch.delenv("GALAXY_STUB_CALLBACK_SECRET", raising=False)
+    fetched: list[str] = []
+
+    class _FakeSecretsClient:
+        def get_secret_value(self, *, SecretId: str) -> dict[str, str]:
+            fetched.append(SecretId)
+            return {"SecretString": "arn-fetched-secret"}
+
+    fake_boto3 = types.ModuleType("boto3")
+    fake_boto3.client = lambda name: _FakeSecretsClient()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+
+    poster = RecordingPoster()
+    handler = make_handler(
+        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
+    )
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    assert fetched == ["arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub-stub/callback-hmac-AbCdEf"]
+    _, raw, headers = poster.calls[0]
+    timestamp = headers["X-Galaxy-Timestamp"]
+    canonical = f"{timestamp}.{raw.decode('utf-8')}".encode()
+    expected = hmac.new(b"arn-fetched-secret", canonical, hashlib.sha256).hexdigest()
+    assert headers["X-Galaxy-Signature"] == expected
+
+
+def test_seed_env_makes_activation_ids_deterministic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR-06: GALAXY_STUB_SEED (set by the stack, design D15 'reproducible
+    activation ids') is read — two fresh environments with the same seed
+    produce the same id sequence; within one environment ids stay unique."""
+    monkeypatch.setenv("GALAXY_STUB_SEED", "galaxy-integration-hub-stub")
+
+    def _first_ids() -> list[str]:
+        poster = RecordingPoster()
+        handler = make_handler(
+            state=StubState(), poster=poster, sleep=lambda _s: None,
+            sync_callback=True,
+        )
+        ids: list[str] = []
+        for _ in range(2):
+            response = handler(_event("POST", "/services/activations"), None)
+            ids.append(json.loads(response["body"])["activationId"])
+        return ids
+
+    first_env = _first_ids()
+    second_env = _first_ids()
+    assert first_env == second_env, "the seed does not make ids reproducible"
+    assert len(set(first_env)) == 2, "ids must stay unique within one environment"
+    assert all(i.startswith("act-") for i in first_env)
+
+
+def test_without_seed_activation_ids_are_unique(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No seed (the local suites' path): uuid-based ids, unique per call."""
+    monkeypatch.delenv("GALAXY_STUB_SEED", raising=False)
+    poster = RecordingPoster()
+    handler = make_handler(
+        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
+    )
+    ids = {
+        json.loads(handler(_event("POST", "/services/activations"), None)["body"])[
+            "activationId"
+        ]
+        for _ in range(5)
+    }
+    assert len(ids) == 5

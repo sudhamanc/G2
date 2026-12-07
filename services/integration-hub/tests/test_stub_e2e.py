@@ -82,8 +82,8 @@ def test_end_to_end_invoke_callback_completes(
 
     # The stub target: its callback poster records the signed payload (the
     # test delivers it to the hub receiver afterwards — the normal order).
-    monkeypatch.setenv("STUB_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
-    monkeypatch.setenv("STUB_CALLBACK_SECRET", "stub-callback-secret")
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
     poster = _RecordingPoster()
     stub_handler = make_handler(
         state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True

@@ -18,8 +18,16 @@ Scenario controls ride on request headers (the same vocabulary the skill
 fixes for real simulators, so tests port to change 8 unchanged):
 ``X-Stub-Scenario: happy|reject|never-callback|slow|flaky``,
 ``X-Stub-Callback-Delay-Ms``, ``X-Stub-Latency-Ms`` — plus a deterministic
-seed env (``STUB_SEED``) for the flaky scenario. The stub dedupes on the
-forwarded ``Idempotency-Key`` (the spec scenario's stub target).
+seed env (``GALAXY_STUB_SEED``, design D15: reproducible activation ids).
+The stub dedupes on the forwarded ``Idempotency-Key`` (the spec scenario's
+stub target).
+
+The deployed wiring (integration-hub-stub-stack.ts) sets ``GALAXY_*`` env
+names — the handler reads exactly those (CR-02): ``GALAXY_HUB_CALLBACK_URL``
+(the receiver URL it signs its callbacks to), ``GALAXY_STUB_CALLBACK_SECRET_ARN``
+(the registry callback secret, fetched at run time) and ``GALAXY_STUB_SEED``.
+``GALAXY_STUB_CALLBACK_SECRET`` (an inline secret value) is the **test-only**
+fallback for the local suites — never set by the stack.
 """
 
 from __future__ import annotations
@@ -68,7 +76,28 @@ class StubState:
     activations: dict[str, dict[str, Any]] = field(default_factory=dict)
     idempotency: dict[str, dict[str, Any]] = field(default_factory=dict)
     flaky_attempts: dict[str, int] = field(default_factory=dict)
+    activation_counter: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def _seed() -> str:
+    """The deterministic seed (design D15) — the name the deployed stack
+    sets (``GALAXY_STUB_SEED``). Empty when unset (the local suites)."""
+    return os.environ.get("GALAXY_STUB_SEED", "")
+
+
+def _activation_id(state: StubState) -> str:
+    """The activation id: with a seed, derived from the seed + a per-
+    environment counter (reproducible ids — the stack's documented intent);
+    without one, a uuid (the local suites' path)."""
+    seed = _seed()
+    if not seed:
+        return f"act-{uuid.uuid4().hex[:12]}"
+    with state.lock:
+        counter = state.activation_counter
+        state.activation_counter += 1
+    digest = hashlib.sha256(f"{seed}:{counter}".encode("utf-8")).hexdigest()
+    return f"act-{digest[:12]}"
 
 
 def _sign(secret: str, timestamp: str, body: bytes) -> str:
@@ -78,14 +107,16 @@ def _sign(secret: str, timestamp: str, body: bytes) -> str:
 
 def _callback_secret() -> str:
     """The registry callback secret: fetched from Secrets Manager when an ARN
-    is configured (the deployed stub), else the env value (tests)."""
-    arn = os.environ.get("STUB_CALLBACK_SECRET_ARN")
+    is configured (the deployed stub — ``GALAXY_STUB_CALLBACK_SECRET_ARN``,
+    the name the stack sets), else the inline env value (tests only —
+    ``GALAXY_STUB_CALLBACK_SECRET``; the stack never sets an inline value)."""
+    arn = os.environ.get("GALAXY_STUB_CALLBACK_SECRET_ARN")
     if arn:
         import boto3
 
         response = boto3.client("secretsmanager").get_secret_value(SecretId=arn)
         return str(response.get("SecretString", ""))
-    return os.environ.get("STUB_CALLBACK_SECRET", "")
+    return os.environ.get("GALAXY_STUB_CALLBACK_SECRET", "")
 
 
 def _headers(event: dict[str, Any]) -> dict[str, str]:
@@ -230,7 +261,7 @@ def _accept(
         if attempts == 0:
             return _tmf_error(503, "ServiceUnavailable", "the stub target is flaky")
 
-    activation_id = f"act-{uuid.uuid4().hex[:12]}"
+    activation_id = _activation_id(state)
     body: dict[str, Any] = {"activationId": activation_id, "state": "pending"}
     with state.lock:
         state.activations[activation_id] = {"state": "pending"}
@@ -258,7 +289,7 @@ def _accept(
                 "X-Galaxy-Timestamp": timestamp,
                 "X-Galaxy-Signature": _sign(secret, timestamp, raw),
             }
-            url = os.environ.get("STUB_HUB_CALLBACK_URL", "")
+            url = os.environ.get("GALAXY_HUB_CALLBACK_URL", "")
             if url:
                 post(url, raw, signed_headers)
             with state.lock:
