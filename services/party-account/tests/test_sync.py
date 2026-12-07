@@ -8,6 +8,7 @@ and the synchronous refresh bound (on-demand scope).
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -446,3 +447,68 @@ def test_malformed_source_records_are_skipped(
     result = sync.run_sync(provider, source)
     assert result.counts["customersUpserted"] == 0
     assert result.counts["partyRolesUpserted"] == 1
+
+
+# --------------------------------------------------------------------------
+# Stale 'running' reconciliation (CR-3)
+# --------------------------------------------------------------------------
+
+
+def _stale_run_row(run_id: str, started_at: datetime) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "sync_trigger": "onDemand",
+        "scope": "all",
+        "status": "running",
+        "reason": None,
+        "counts": None,
+        "correlation_id": "corr-stale",
+        "started_at": started_at,
+        "finished_at": None,
+    }
+
+
+def test_stale_running_records_are_reconciled_interrupted(
+    provider: CountingProvider, db: FakeDSQL, fake_publisher: FakePublisher
+) -> None:
+    # A sync interrupted mid-flight (e.g. the API Lambda killed at its
+    # timeout) leaves a 'running' record; the next run reconciles it to
+    # failed/Interrupted instead of leaving it permanently running.
+    db.seed(
+        "party_sync_run",
+        [
+            _stale_run_row(
+                "stale-run", datetime.now(UTC) - timedelta(hours=1)
+            ),
+        ],
+    )
+    result = sync.run_sync(provider, FakeSource(), scope="all", trigger="scheduled")
+    assert result.status == "completed"
+    stale = next(
+        row for row in db.tables["party_sync_run"] if row["id"] == "stale-run"
+    )
+    assert stale["status"] == "failed"
+    assert stale["reason"] == "Interrupted"
+    assert stale["finished_at"] is not None
+
+
+def test_fresh_running_record_is_not_reconciled(
+    provider: CountingProvider, db: FakeDSQL, fake_publisher: FakePublisher
+) -> None:
+    # A legitimately running concurrent sync (younger than the staleness
+    # bound) is left untouched by the reconciliation.
+    db.seed(
+        "party_sync_run",
+        [
+            _stale_run_row(
+                "fresh-run", datetime.now(UTC) - timedelta(seconds=1)
+            ),
+        ],
+    )
+    result = sync.run_sync(provider, FakeSource(), scope="all", trigger="scheduled")
+    assert result.status == "completed"
+    fresh = next(
+        row for row in db.tables["party_sync_run"] if row["id"] == "fresh-run"
+    )
+    assert fresh["status"] == "running"
+    assert fresh["finished_at"] is None

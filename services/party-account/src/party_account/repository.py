@@ -52,6 +52,7 @@ __all__ = [
     "mark_outbox_published",
     "party_roles_by_external_id",
     "party_roles_by_external_ids",
+    "reconcile_stale_sync_runs",
     "upsert_account",
     "upsert_customer",
     "upsert_party_role",
@@ -739,6 +740,22 @@ def finish_sync_run(
         "UPDATE party_sync_run SET status = %s, reason = %s, counts = %s, "
         "finished_at = now() WHERE id = %s",
         (status, reason, json.dumps(counts) if counts is not None else None, run_id),
+    )
+
+
+def reconcile_stale_sync_runs(conn: Executor, *, older_than: datetime) -> None:
+    """Mark ``running`` sync-run records older than ``older_than`` as
+    ``failed`` with reason ``Interrupted`` (CR-3).
+
+    A sync interrupted mid-flight (e.g. the API Lambda killed at its timeout
+    during an on-demand trigger) would otherwise leave a permanently
+    ``running`` ledger record — misleading in the operations cockpit. Every
+    run reconciles stale records at start; a legitimately running concurrent
+    sync is younger than the staleness bound and is left untouched."""
+    conn.execute(
+        "UPDATE party_sync_run SET status = 'failed', reason = 'Interrupted', "
+        "finished_at = now() WHERE status = %s AND started_at < %s",
+        ("running", older_than),
     )
 
 

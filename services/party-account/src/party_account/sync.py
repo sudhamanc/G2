@@ -22,6 +22,9 @@ SyncRunResult``.
   ``PartyRoleAttributeValueChangeEvent``; unchanged → touch only, no event.
 - **Sync-run lifecycle:** INSERT ``running`` **before** the pulls → UPDATE
   ``completed`` (with counts) or ``failed`` (with reason) + ``finished_at``.
+  At the start of every run, stale ``running`` records (older than
+  ``STALE_RUNNING_SECONDS``) are reconciled to ``failed``/``Interrupted``
+  (CR-3 — an interrupted sync must not leave a permanently-running record).
 - **Failure isolation:** a source outage → ``status='failed'``,
   ``reason='SourceOfTruthUnavailable'``, **no projection row touched**; the
   next schedule retries. A partial batch failure (OCC exhaustion) leaves the
@@ -35,6 +38,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -80,6 +84,14 @@ def _chunks(items: Sequence[Any], size: int) -> list[list[Any]]:
 #: violation surfaces, so a couple of retries suffice for the retry's
 #: SELECT-first upsert to find it and take the UPDATE path.
 _RACE_RETRY_ATTEMPTS = 3
+
+#: A ``running`` sync-run record older than this is reconciled to
+#: ``failed``/``Interrupted`` at the start of the next run (CR-3 — a sync
+#: interrupted mid-flight, e.g. an API Lambda timeout, must not leave a
+#: permanently-running ledger record). Comfortably above the <=2s design
+#: target and the 30s function timeout, so a legitimately running concurrent
+#: sync is never touched.
+STALE_RUNNING_SECONDS = 300
 
 
 def _batch_transaction[T](
@@ -184,8 +196,13 @@ def run_sync(
     """
     correlation = correlation_id or new_correlation_id()
 
-    # 1. The run record: INSERT 'running' BEFORE the pulls.
+    # 1. Reconcile stale 'running' records (CR-3), then the run record:
+    # INSERT 'running' BEFORE the pulls.
     def start(conn: Executor) -> str:
+        repository.reconcile_stale_sync_runs(
+            conn,
+            older_than=datetime.now(UTC) - timedelta(seconds=STALE_RUNNING_SECONDS),
+        )
         return repository.insert_sync_run(
             conn,
             sync_trigger=trigger,
