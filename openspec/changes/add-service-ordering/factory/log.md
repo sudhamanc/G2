@@ -29,3 +29,9 @@ tasks.md: 26 owner-tagged verifiable tasks in 10 dependency-ordered groups (back
 - Artifacts: openspec/changes/add-service-ordering/tasks.md
 - Issues: none
 - Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–6 (14 tasks) and devops-engineer group 7 (3 tasks) in parallel; groups 8–10 belong to later stages.
+
+## 6. design fix · technical-designer · PASS · 2026-12-07T06:15Z
+Both threat-model minors resolved: TM-SO-01 — design §3.4 step 3 "State gate": permanent no-op for cancellation/final-state product orders (async log+ack, no run row; sync 409 StateConflict naming the state); residual cancel-after-read race recorded as accepted/bounded; §3.6/§11/§12 tests. TM-SO-02 — productOrderId format: uuid at every boundary with TMF 400, percent-encoded outbound segment (quote(id, safe='')), traversal-shape unit tests in §12; contract updated. Redocly + validate --strict pass; board m-0335/m-0336 answered, decision m-0342.
+- Artifacts: openspec/changes/add-service-ordering/design.md, contracts/openapi/service-ordering.yaml
+- Issues: none
+- Decision: design amendments landed consistent with the build tasks' threat-model guidance; no re-dispatch needed.
