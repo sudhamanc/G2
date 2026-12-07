@@ -489,12 +489,29 @@ def test_unregister_deletes_rule_before_retiring_and_deletes_queues(
 
     dsql.execute = recording_execute  # type: ignore[method-assign]
     sub_id = _seed_active(dsql)
+    # The real rule exists on the bus and carries its delivery target
+    # (m-0346: DeleteRule is rejected while any target remains).
+    events.create_rule(
+        name=f"galaxy-eventhub-rule-{sub_id}",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[
+            {
+                "Id": "delivery",
+                "Arn": "arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-demo-consumer",
+            }
+        ],
+    )
     sqs.seed_queue("galaxy-eventhub-demo-consumer")
     sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
 
     with use_caller(OPERATOR):
         resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
     assert resp.status == 204
+    # Ordering (m-0346): the rule's targets are REMOVED BEFORE DeleteRule.
+    assert timeline.index(
+        "remove_targets:galaxy-eventhub-rule-" + str(sub_id)
+    ) < timeline.index("delete_rule:galaxy-eventhub-rule-" + str(sub_id))
     # Ordering: the rule is DELETED BEFORE the row is retired (the
     # spec-critical step; every failure mode converges on retry).
     assert timeline.index(
@@ -656,9 +673,11 @@ def test_register_activation_timeout_compensates_and_leaves_nothing(
     assert error.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
     assert error.code == "503"  # non-empty code per the spec
     assert error.reason == "DeliveryActivationTimeout"
-    # Compensation: the rule is DELETED (not disabled), the hub-owned queues
-    # deleted, the row retired (no active registration remains).
+    # Compensation: the rule is DELETED (not disabled) — m-0346: its probe
+    # target removed first — the hub-owned queues deleted, the row retired
+    # (no active registration remains).
     assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
+    assert events.remove_targets_calls[0]["ids"] == ["probe"]
     assert sqs.deleted == [
         "galaxy-eventhub-demo-consumer",
         "galaxy-eventhub-demo-consumer-dlq",

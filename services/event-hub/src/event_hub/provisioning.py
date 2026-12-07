@@ -500,22 +500,52 @@ def provision_subscription(
     }
 
 
+def _remove_rule_targets(events: Any, *, name: str, event_bus_name: str) -> None:
+    """Remove every target of a rule before it is deleted (m-0346).
+
+    EventBridge rejects ``DeleteRule`` while ANY target remains
+    (``ValidationException: Rule can't be deleted since it has targets`` —
+    found on real AWS during the deploy stage), so the delete path lists the
+    rule's targets (``ListTargetsByRule``) and removes them
+    (``RemoveTargets``) first. A rule that no longer exists is already gone
+    (``ResourceNotFoundException`` = success — retry convergence).
+    """
+    try:
+        response = events.list_targets_by_rule(rule=name, event_bus_name=event_bus_name)
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code == "ResourceNotFoundException":
+            return  # the rule is already gone
+        raise
+    ids = [
+        str(target["Id"])
+        for target in response.get("Targets") or []
+        if target.get("Id") is not None
+    ]
+    if ids:
+        events.remove_targets(rule=name, event_bus_name=event_bus_name, ids=ids)
+
+
 def delete_delivery_rule(*, rule_name: str) -> None:
     """``DeleteRule`` — removes the hub-owned rule (idempotent; ADR-0011).
 
     The rule is REMOVED, not left disabled: no orphaned rules accumulate and
     the deterministic per-consumer rule name is freed, so re-registration
-    with a different query converges. ``ResourceNotFoundException`` = the
-    rule is already gone = success.
+    with a different query converges. EventBridge requires the rule's
+    targets to be removed first (m-0346), so the sequence is
+    ``ListTargetsByRule`` → ``RemoveTargets`` → ``DeleteRule``.
+    ``ResourceNotFoundException`` at any step = the rule is already gone =
+    success (retry convergence).
 
     test-eh-3: the rule lives on the custom bus — ``EventBusName`` is passed
     so EventBridge does not search the default bus (which would raise
     ResourceNotFoundException and strand the unregister).
     """
+    events = deps.get_events()
+    bus = config.event_bus_name()
     try:
-        deps.get_events().delete_rule(
-            name=rule_name, event_bus_name=config.event_bus_name()
-        )
+        _remove_rule_targets(events, name=rule_name, event_bus_name=bus)
+        events.delete_rule(name=rule_name, event_bus_name=bus)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         if code == "ResourceNotFoundException":
@@ -825,6 +855,9 @@ def reconcile_rules_once() -> dict[str, int]:
                 if transaction(_active_row_exists, provider=deps.get_provider()):
                     continue  # an active registration exists — kept
                 try:
+                    # m-0346: an orphan rule still carries its delivery
+                    # target — remove the targets before DeleteRule.
+                    _remove_rule_targets(events, name=name, event_bus_name=bus)
                     events.delete_rule(name=name, event_bus_name=bus)
                 except ClientError as exc:
                     code = str(exc.response.get("Error", {}).get("Code", ""))

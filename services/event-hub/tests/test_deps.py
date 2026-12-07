@@ -85,6 +85,13 @@ def test_event_bus_client_passes_event_bus_name_on_every_rule_call() -> None:
         "Ids": ["probe"],
     }
 
+    # m-0346: the delete path lists the rule's targets first (ListTargetsByRule).
+    adapter.list_targets_by_rule(rule="r", event_bus_name="galaxy-events")
+    assert client.last("list_targets_by_rule") == {
+        "Rule": "r",
+        "EventBusName": "galaxy-events",
+    }
+
     adapter.list_rules(name_prefix="galaxy-eventhub-", event_bus_name="galaxy-events")
     assert client.last("list_rules") == {
         "NamePrefix": "galaxy-eventhub-",

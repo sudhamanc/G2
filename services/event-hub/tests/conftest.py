@@ -230,9 +230,43 @@ class FakeEventBridge:
                 },
                 "DeleteRule",
             )
+        # m-0346 (the m-0015 adapter<->real-API lesson): real EventBridge
+        # rejects DeleteRule while ANY target remains — the fake enforces the
+        # same constraint so this whole class is a unit-test catch.
+        if self.rules[name].get("Targets"):
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ValidationException",
+                        "Message": "Rule can't be deleted since it has targets.",
+                    }
+                },
+                "DeleteRule",
+            )
         del self.rules[name]
         self.deleted_rules.append(name)
         return {}
+
+    def list_targets_by_rule(self, *, rule: str, event_bus_name: str) -> dict[str, Any]:
+        self._mark(f"list_targets_by_rule:{rule}")
+        self.rule_calls.append(
+            {
+                "op": "list_targets_by_rule",
+                "name": rule,
+                "event_bus_name": event_bus_name,
+            }
+        )
+        if rule not in self.rules:
+            raise ClientError(
+                {
+                    "Error": {
+                        "Code": "ResourceNotFoundException",
+                        "Message": f"Rule {rule} does not exist on EventBus {event_bus_name}",
+                    }
+                },
+                "ListTargetsByRule",
+            )
+        return {"Targets": list(self.rules[rule].get("Targets") or [])}
 
     def put_targets(
         self, *, rule: str, event_bus_name: str, targets: list[dict[str, Any]]

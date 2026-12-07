@@ -74,6 +74,10 @@ class EventBusClient(Protocol):
         self, *, rule: str, event_bus_name: str, ids: list[str]
     ) -> dict[str, Any]: ...
 
+    def list_targets_by_rule(
+        self, *, rule: str, event_bus_name: str
+    ) -> dict[str, Any]: ...
+
     def list_rules(
         self,
         *,
@@ -212,6 +216,13 @@ class Boto3EventBusClient:
     ) -> dict[str, Any]:
         return _as_dict(
             self._client.remove_targets(Rule=rule, EventBusName=event_bus_name, Ids=ids)
+        )
+
+    def list_targets_by_rule(self, *, rule: str, event_bus_name: str) -> dict[str, Any]:
+        # m-0346: DeleteRule is rejected while ANY target remains, so the
+        # delete path lists the rule's targets first (ListTargetsByRule).
+        return _as_dict(
+            self._client.list_targets_by_rule(Rule=rule, EventBusName=event_bus_name)
         )
 
     def list_rules(

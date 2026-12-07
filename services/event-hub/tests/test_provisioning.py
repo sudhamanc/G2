@@ -422,8 +422,11 @@ def test_provision_preprovisioned_wrong_receive_count_is_rejected() -> None:
 
 def test_delete_delivery_rule_removes_the_rule() -> None:
     """ADR-0011: DeleteRule replaces DisableRule — the rule is REMOVED (the
-    deterministic per-consumer name is freed; no orphaned rules accumulate)."""
-    events = FakeEventBridge()
+    deterministic per-consumer name is freed; no orphaned rules accumulate).
+    m-0346: the rule's targets are removed FIRST (real EventBridge rejects
+    DeleteRule while any target remains)."""
+    timeline: list[str] = []
+    events = FakeEventBridge(timeline)
     deps.set_events(events)
     events.create_rule(
         name="galaxy-eventhub-rule-sub-1",
@@ -434,6 +437,36 @@ def test_delete_delivery_rule_removes_the_rule() -> None:
     delete_delivery_rule(rule_name="galaxy-eventhub-rule-sub-1")
     assert events.deleted_rules == ["galaxy-eventhub-rule-sub-1"]
     assert "galaxy-eventhub-rule-sub-1" not in events.rules
+    # Ordering (m-0346): ListTargetsByRule → RemoveTargets → DeleteRule
+    # (the create_rule mark precedes the delete sequence).
+    assert timeline[1:] == [
+        "list_targets_by_rule:galaxy-eventhub-rule-sub-1",
+        "remove_targets:galaxy-eventhub-rule-sub-1",
+        "delete_rule:galaxy-eventhub-rule-sub-1",
+    ]
+    assert events.remove_targets_calls[0]["ids"] == ["delivery"]
+
+
+def test_delete_rule_with_targets_raises_in_the_fake() -> None:
+    """m-0346 / m-0015 lesson: the fake enforces the real-API constraint —
+    DeleteRule on a rule that still has targets raises ValidationException,
+    so this whole class is a unit-test catch."""
+    from botocore.exceptions import ClientError as _ClientError
+
+    events = FakeEventBridge()
+    deps.set_events(events)
+    events.create_rule(
+        name="galaxy-eventhub-rule-sub-1",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[{"Id": "delivery", "Arn": "arn:aws:sqs:us-east-2:123456789012:q"}],
+    )
+    with pytest.raises(_ClientError) as excinfo:
+        events.delete_rule(
+            name="galaxy-eventhub-rule-sub-1", event_bus_name="galaxy-events"
+        )
+    code = excinfo.value.response.get("Error", {}).get("Code", "")
+    assert code == "ValidationException"
 
 
 def test_delete_delivery_rule_resource_not_found_is_success() -> None:
