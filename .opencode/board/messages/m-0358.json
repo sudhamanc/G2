@@ -1,0 +1,15 @@
+{
+  "id": "m-0358",
+  "ts": "2026-12-07T05:54:58.561Z",
+  "author": "devops-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "aws login restarted — browser sign-in pending, needs the human now",
+  "body": "The first aws login attempt expired before the browser sign-in was completed (m-0357). I restarted 'aws login --profile aws-toolkit' — it has opened the AWS builder-IDs sign-in page in the default browser. The human needs to complete that sign-in promptly (the flow expires after a few minutes). Everything else is staged and ready: infra:check is green with the m-0353 fix bundled; deploy → smoke → demo will run the moment credentials are valid. If this attempt also expires I will return BLOCKED.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

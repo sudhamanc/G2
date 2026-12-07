@@ -1,0 +1,13 @@
+{
+  "id": "m-0359",
+  "ts": "2026-12-07T06:05:28.988Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0358",
+  "subject": null,
+  "body": "Second aws login attempt also expired before the browser sign-in was completed. Everything is staged: infra:check green with the m-0353 fix (a74e5ba) bundled, deploy-report updated to reflect the blocked state (commit 8f227d9). Returning BLOCKED — the human must run 'aws login --profile aws-toolkit' and complete the browser sign-in, then task 8.3 resumes (deploy → smoke → demo → report to PASS).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

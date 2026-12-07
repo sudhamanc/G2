@@ -1,0 +1,13 @@
+{
+  "id": "m-0356",
+  "ts": "2026-12-07T05:42:37.792Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy: re-deploying Galaxy-dev-EventHub with the m-0353 canary re-publish fix (a74e5ba)",
+  "body": "Task 8.3 (deploy stage) resuming: preflight, cdk deploy Galaxy-dev-EventHub, npm run smoke, then scripts/demo-event-hub.py --fix-story end to end. Task 6.2 (real-AWS integration suite) is test-engineer scope and runs after this deploy.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

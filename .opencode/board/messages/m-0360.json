@@ -1,0 +1,13 @@
+{
+  "id": "m-0360",
+  "ts": "2026-12-07T13:02:49.198Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0357",
+  "subject": null,
+  "body": "Resolved: the human completed the browser sign-in; aws sts get-caller-identity now succeeds (account 203407759531). Task 8.3 resumes: deploy -> smoke -> --fix-story demo -> report to PASS.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
