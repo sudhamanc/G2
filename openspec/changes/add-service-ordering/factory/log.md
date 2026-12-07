@@ -11,3 +11,9 @@ HLD written: dual decomposition entry (hub-delivered ProductOrderCreateEvent + s
 - Artifacts: openspec/changes/add-service-ordering/design.md, docs/adr/0010-service-ordering-catalog-and-order-consumption.md
 - Issues: none
 - Decision: proceed to LLD (technical-designer) in the service-ordering worktree.
+
+## 3. lld · technical-designer · PASS · 2026-12-07T05:45Z
+Detailed design written (answers all seven HLD question groups) + two contracts: contracts/openapi/service-ordering.yaml (TMF641 serviceOrder/cancelServiceOrder + four marked Galaxy-extension operations; Redocly 0 errors) and contracts/asyncapi/service-ordering.yaml (five produced + four consumed events; @asyncapi/cli 0 errors). Six DSQL tables incl. decomposition_run UNIQUE(product_order_id); TMF641 state machine + signal/cancellation/revision-diff algorithms; read clients; manageServiceOrder Cedar; async consumer; outbox; CDK + five additive entries; 30-scenario traceability plan. Board decisions m-0332/m-0333 (TMF641 v4.2 shapes — no v5 OAS published; orderid = product order id; per-item monotonic PONR; business failure = committed 400). Answered m-0304 (m-0331). Red-flag m-0334: pre-existing lint error in the delivered event-hub.yaml AsyncAPI contract — factory to route.
+- Artifacts: openspec/changes/add-service-ordering/design.md, contracts/openapi/service-ordering.yaml, contracts/asyncapi/service-ordering.yaml
+- Issues: none blocking; m-0334 (pre-existing event-hub AsyncAPI lint error) routed to factory.
+- Decision: proceed to threat model (security-reviewer) in the service-ordering worktree.
