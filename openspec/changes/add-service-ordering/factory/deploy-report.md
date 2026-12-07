@@ -3,7 +3,11 @@
 Deployed by the devops-engineer (deploy stage, tasks 10.1–10.2). Profile `aws-toolkit`,
 region `us-east-2`. The human pre-approved all `cdk deploy` calls for this run.
 
-> **Status: CHANGES_REQUESTED.** The deploy itself is **complete and healthy** — every
+> **Status: PASS (re-deploy 2026-12-07).** The m-0437 defect is fixed (d657c52) and
+> re-deployed; demo legs 2 (CPQ happy per-site) and 7 (PONR) now **pass**. See
+> "Re-deploy after m-0437" below. The original run's findings are retained for the record.
+>
+> **Original status: CHANGES_REQUESTED.** The deploy itself is **complete and healthy** — every
 > stack is `CREATE_COMPLETE`/`UPDATE_COMPLETE`, `cdk diff` re-run is a no-op, the
 > migration + hub-registration custom resources completed, `npm run smoke` is green, and
 > the service-ordering API works end to end (auth, 401, decomposition, status report,
@@ -179,3 +183,103 @@ pass; the per-site happy leg (step 2) and the PONR leg (step 7) are blocked by d
 m-0437 (place `code`-vs-`id` mismatch), which needs a fix + arbitration before the change
 is demo-complete. The real-AWS integration suite (task 8.3, test-engineer) should, when it
 runs, add a leg exercising the CPQ/contract `place[].code` shape so this is caught in CI.*
+
+---
+
+# Re-deploy after m-0437 (2026-12-07) — devops-engineer
+
+> **Status: PASS.** The m-0437 fix is deployed and demo legs 2 + 7 pass. The EventHub
+> stack was **not** regressed — the re-deploy actually *restored* two live fixes that
+> shared-dev drift had removed (see "Drift found and corrected").
+
+## R1. The m-0437 fix
+
+Defect m-0437 (per-site decomposition read `place[].id` instead of the contract's
+`place[].code`) was fixed by backend-developer in **d657c52** ("decomposition reads
+place[].code"), with a regression test exercising the CPQ/contract `code` shape.
+
+## R2. Merge of fix-event-hub-followups (regression guard)
+
+This branch last merged `change/fix-event-hub-followups` at **4ba09fd** — *before* the
+event-hub fixes **d21cee7** (deferred queue teardown) and **4be7462** (sweeper ListRules +
+SQS reclaim grants), which were live in dev. Deploying EventHub from this branch without
+them would have regressed those fixes.
+
+Merged `change/fix-event-hub-followups` (through **1e746d4**) into `change/add-service-ordering`
+as merge commit **9d98f2b**. Conflicts resolved keeping both sides' intent:
+- `infra/lib/event-hub-stack.ts` + test: comment-only conflict; `GALAXY_OUTBOX_TABLES`
+  keeps `service_ordering_outbox` **and** the event-hub IAM fixes.
+- Board message id collision (m-0364..m-0374 used by both branches): ours kept, theirs
+  renumbered to **m-0443..m-0453** with thread/body refs remapped.
+- `infra` tests re-run green on the merged tree (event-hub + service-ordering stacks, 55 tests).
+
+## R3. Drift found and corrected
+
+`cdk diff` before the re-deploy showed the shared dev environment had **drifted** from this
+branch (other changes re-deployed stacks from branches lacking the service-ordering entries):
+- **Galaxy-dev-Identity** was missing `manageServiceOrder` + `ServiceOrder` in the Cedar
+  schema (live schema had `manageProductOrder` but not `manageServiceOrder`) — service-ordering
+  authorization would have failed.
+- **Galaxy-dev-EventHub** sweeper role was missing the `events:ListRules` grant on
+  `rule/galaxy-events/*` (DEF-6.2-3) and the `sqs:GetQueueUrl`/`sqs:DeleteQueue` reclaim
+  grants (m-0372).
+
+The re-deploy of these stacks **restored** both. Post-deploy verification:
+- Live Identity schema now has `manageServiceOrder` (action) + `ServiceOrder` (entityType). ✓
+- Live EventHub sweeper role now has `events:ListRules` on `rule/galaxy-events/*` and the
+  SQS reclaim grants. ✓
+- Live EventHub `GALAXY_OUTBOX_TABLES` includes `service_ordering_outbox`; the EventHub API
+  audience includes the service-ordering M2M client (`1prd7dumpke55abt59kosgcgal`). ✓
+
+## R4. Deploy (re-deploy)
+
+`npx cdk deploy Galaxy-dev-Identity Galaxy-dev-EventHub Galaxy-dev-ServiceOrdering
+--profile aws-toolkit --require-approval never` → all three **UPDATE_COMPLETE** (total ≈ 179 s;
+ServiceOrdering ≈ 23 s, a Lambda code update carrying the m-0437 fix — no migration changes).
+
+| Stack | Status | Notes |
+|---|---|---|
+| Galaxy-dev-Identity | UPDATE_COMPLETE | Cedar schema restored `manageServiceOrder` + `ServiceOrder` |
+| Galaxy-dev-EventHub | UPDATE_COMPLETE | sweeper IAM fixes restored (ListRules `rule/galaxy-events/*`, SQS reclaim) |
+| Galaxy-dev-ServiceOrdering | UPDATE_COMPLETE | m-0437 fix (decomposition reads `place[].code`) |
+
+Endpoints unchanged (API ids stable): ServiceOrdering `https://byzjsihj56.execute-api.us-east-2.amazonaws.com`.
+`infra/cdk-outputs.dev.json` merged (11 stacks) and backed up to `cdk-outputs.dev.json.bak-pre-redeploy`.
+
+## R5. Smoke
+
+`npm run smoke` → **exit 0 (green)**: baseline health 200 `status: ok`; event-hub /
+product-catalog / service-catalog unauthenticated 401 probes all TMF 401. ✓
+
+## R6. Demo legs 2 + 7 (the previously-blocked legs)
+
+Run against dev with a `galaxy-admin` token, reusing the existing seeded catalog (active
+product spec `839ba791…`, active decomposition rule `1920ee76…`, CPQ happy template pointing
+at it with three `place[].code` sites). Transcripts:
+`factory/demo-transcripts/leg2-cpq-happy-persite.txt`, `factory/demo-transcripts/leg7-ponr-cancellation.txt`.
+
+- **Leg 2 — CPQ happy per-site fan-out: PASS.** The CPQ simulator's three-site order
+  (product order `e153147b…`, `place[].code` = site-a/b/c) decomposed to a service order
+  (`e1d2cfaa…`) with **4 items**: three per-site CFS (site-a/b/c, `bandwidthMbps:1000`
+  mapped) + one per-item RFS; all `pastPONR:false`, `productOrderItemId:"1"`, rule v1.
+  `X-Total-Count: 1` (exactly one service order per product order). The m-0437 fix is
+  confirmed: the contract `code` shape now fans out per site.
+- **Leg 7 — PONR-aware cancellation: PASS.** Reported `firstActivity` + `pastPONR:true` on
+  the site-a CFS item → state `inProgress` (PONR fact stored). `cancelServiceOrder` →
+  **201** with a cancellation record whose `pastPonrReport` names the site-a item
+  ("Installation crew dispatched; materials consumed."); the service order was **NOT
+  cancelled** (state stays `inProgress`). A second cancel with a fresh key returns **409**
+  (a cancellation record already exists for the order) — expected.
+
+## R7. Verdict
+
+**PASS.** The m-0437 fix is deployed; demo legs 2 + 7 pass; smoke green; EventHub not
+regressed (its live fixes were restored). The change is demo-complete for the decomposition
+edge.
+
+## R8. Cleanup command (unchanged)
+
+```bash
+cd infra && npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit
+```
+(Plus the additive-entry reverts if a full teardown is wanted. Human approval gate.)
