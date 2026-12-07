@@ -9,3 +9,7 @@ Single change (not initiative): product ADK agent tracing (ai-agents delta, 7 re
 HLD written (404c4b0), docs-first per the langfuse skill: product side = packages/agent-tracing (Langfuse Python SDK v5 + OpenInference ADK instrumentation, async runner, deterministic trace-id from X-Correlation-Id, no duplicate dispatch span); factory side = .opencode/plugins/galaxy-factory-tracing/ (JS SDK v6, one tagged trace per run, per-subagent observations). Both: credentials from Secrets Manager galaxy/langfuse at runtime (rotation = ops-only), masking, fail-open, disable switches. ADRs 0012/0013. validate --strict passes.
 - Issues: ADR numbers 0012/0013 collide with the merge-time renumber plan (inventory-sync=0012, event-hub=0013/0014, service-ordering=0015). Renumber langfuse ADRs to 0016/0017 in the LLD stage.
 - Decision: HLD gate met. Proceed to LLD (technical-designer), including the ADR renumber.
+
+## 3. lld · technical-designer · PASS · 2026-12-07T10:35Z
+LLD written (692cb45), docs-first: packages/agent-tracing foundation API (concrete signatures vs Langfuse Python SDK v5.3.0 + OpenInference ADK instrumentation), galaxy-factory-tracing opencode plugin design (validated vs opencode 2.4.5), galaxy/langfuse secret shape, error model, NFRs, test hooks; all nine HLD open questions answered. ADRs renumbered 0012/0013 -> 0016/0017. No OpenAPI/AsyncAPI contracts (explicit, matches Impact). validate --strict passes.
+- Decision: LLD gate met. Proceed to threat model (security-reviewer).
