@@ -83,19 +83,26 @@ def _validation_error(exc: ValidationError) -> TmfApiError:
 
 
 def _interaction_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """The ``PartyInteraction`` resource (contract › PartyInteraction).
+
+    Optional attributes the row does not carry (``orderId`` when the
+    interaction is not order-linked, ``recordedBy``, ``createdAt``) are
+    **omitted**, never emitted as ``null`` (test-1)."""
     interaction_id = str(row["id"])
-    return {
-        "id": interaction_id,
-        "href": f"{EXTENSION_BASE_PATH}/partyInteraction/{interaction_id}",
-        "@type": "PartyInteraction",
-        "partyExternalId": row["party_external_id"],
-        "orderId": row.get("order_id"),
-        "type": row["type"],
-        "timestamp": _iso(row["timestamp"]),
-        "content": row["content"],
-        "recordedBy": row.get("recorded_by"),
-        "createdAt": _iso(row.get("created_at")),
-    }
+    return domain.without_none(
+        {
+            "id": interaction_id,
+            "href": f"{EXTENSION_BASE_PATH}/partyInteraction/{interaction_id}",
+            "@type": "PartyInteraction",
+            "partyExternalId": row["party_external_id"],
+            "orderId": row.get("order_id"),
+            "type": row["type"],
+            "timestamp": _iso(row["timestamp"]),
+            "content": row["content"],
+            "recordedBy": row.get("recorded_by"),
+            "createdAt": _iso(row.get("created_at")),
+        }
+    )
 
 
 def _iso(value: Any) -> str | None:
@@ -178,13 +185,16 @@ def list_party_interactions(request: TmfRequest) -> TmfResponse:
     """``GET /galaxy/party-account/v1/partyInteraction``."""
     offset, limit = reads.parse_paging(request)
     fields = reads.parse_fields(request, _INTERACTION_FIELDS)
+    # test-2: both filters declare minLength: 1 — an empty value is a 400.
+    party_external_id = reads.parse_filter(request, "partyExternalId")
+    order_id = reads.parse_filter(request, "orderId")
     total, rows = db.transaction(
         lambda conn: repository.list_interactions(
             conn,
             offset=offset,
             limit=limit,
-            party_external_id=request.query.get("partyExternalId"),
-            order_id=request.query.get("orderId"),
+            party_external_id=party_external_id,
+            order_id=order_id,
         ),
         provider=deps.get_provider(),
     )

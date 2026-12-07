@@ -89,8 +89,19 @@ def _validation_error(exc: ValidationError) -> TmfApiError:
 
 
 def _sync_run_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """The ``SyncRun`` resource (contract › SyncRun).
+
+    Optional attributes the record does not carry (``reason`` on a completed
+    run, ``correlationId``, ``finishedAt`` on a running one, ``counts`` on a
+    run that produced none) are **omitted**, never emitted as ``null``
+    (test-1 — the contract declares them non-nullable; the ``counts`` members
+    are non-nullable integers, so a run without counts omits the object)."""
     run_id = str(row["id"])
-    counts = row.get("counts") or {}
+    counts = {
+        key: value
+        for key, value in (row.get("counts") or {}).items()
+        if value is not None
+    }
     resource: dict[str, Any] = {
         "id": run_id,
         "href": f"{EXTENSION_BASE_PATH}/syncRun/{run_id}",
@@ -99,17 +110,12 @@ def _sync_run_resource(row: dict[str, Any]) -> dict[str, Any]:
         "scope": row["scope"],
         "status": row["status"],
         "reason": row.get("reason"),
-        "counts": {
-            "customersUpserted": counts.get("customersUpserted"),
-            "partyRolesUpserted": counts.get("partyRolesUpserted"),
-            "accountsUpserted": counts.get("accountsUpserted"),
-            "eventsPublished": counts.get("eventsPublished"),
-        },
+        "counts": counts or None,
         "correlationId": row.get("correlation_id"),
         "startedAt": _iso(row["started_at"]),
         "finishedAt": _iso(row.get("finished_at")),
     }
-    return resource
+    return domain.without_none(resource)
 
 
 def _iso(value: Any) -> str | None:

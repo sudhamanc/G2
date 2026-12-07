@@ -276,6 +276,55 @@ def test_admin_sees_all_customers(as_caller: Any, vp: Any, seeded: Any) -> None:
     assert len(body) == 2
 
 
+def test_admin_and_m2m_may_filter_by_external_id(
+    as_caller: Any, vp: Any, seeded: Any
+) -> None:
+    """test-3 (ICA-09): the unassigned-filter 403 applies to PMs only — an
+    admin and the M2M client (no row-filter applies) may filter a collection
+    by any customer's external id."""
+    as_caller(ADMIN)
+    response = reads.list_customer_handler(
+        _get(f"{CUSTOMER_BASE}/customer", "externalId=customer-b"), None
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert [item["externalId"][0]["id"] for item in body] == ["customer-b"]
+
+    as_caller(PRODUCT_ORDERING_M2M)
+    response = reads.list_party_role_handler(
+        _get(f"{PARTY_ROLE_BASE}/partyRole", "customerExternalId=customer-b"), None
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert [item["externalId"][0]["id"] for item in body] == ["r-b"]
+
+
+def test_empty_filter_value_is_400(as_caller: Any, vp: Any, seeded: Any) -> None:
+    """test-2: every string filter declares ``minLength: 1`` — a present-but-
+    empty value (``?name=``, ``?externalId=``, ``?customerExternalId=``)
+    violates the contract and is rejected 400, never accepted as 200."""
+    as_caller(ADMIN)
+    for path, query in (
+        (f"{CUSTOMER_BASE}/customer", "name="),
+        (f"{CUSTOMER_BASE}/customer", "externalId="),
+        (f"{PARTY_ROLE_BASE}/partyRole", "name="),
+        (f"{PARTY_ROLE_BASE}/partyRole", "customerExternalId="),
+        (f"{ACCOUNT_BASE}/account", "name="),
+        (f"{ACCOUNT_BASE}/account", "customerExternalId="),
+    ):
+        # Dispatch through the matching handler for each collection.
+        if path.startswith(CUSTOMER_BASE):
+            handler = reads.list_customer_handler
+        elif path.startswith(PARTY_ROLE_BASE):
+            handler = reads.list_party_role_handler
+        else:
+            handler = reads.list_account_handler
+        response = handler(_get(path, query), None)
+        assert response["statusCode"] == 400, f"{path}?{query} must be rejected"
+        body = json.loads(response["body"])
+        assert body["reason"] == "InvalidInput"
+
+
 def test_m2m_sees_all_customers(as_caller: Any, vp: Any, seeded: Any) -> None:
     as_caller(PRODUCT_ORDERING_M2M)
     response = reads.list_customer_handler(_get(f"{CUSTOMER_BASE}/customer"), None)

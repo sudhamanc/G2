@@ -1,7 +1,8 @@
 """Unit tests for ``repository.py`` (task 2.2).
 
 Driven against the in-memory DSQL fake (``fakedb.FakeDSQL``) for the verify
-criteria: the upsert race conversion (``UniqueViolation`` → UPDATE), the
+criteria: the upsert race handling (``UniqueViolation`` propagates to the
+transaction boundary — test-4; the batch retry is ``test_sync.py``), the
 row-filter narrowing, the ANY-lookups and the conditional publish mark — plus
 the collection paging/filters, the interaction and sync-run work functions.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import psycopg
 import pytest
 from fakedb import FakeDSQL
 
@@ -109,25 +111,26 @@ def test_upsert_customer_updates_when_projected(db: FakeDSQL) -> None:
     assert len(db.tables["party_customer"]) == 1  # no second row
 
 
-def test_upsert_customer_converts_unique_violation_to_update(db: FakeDSQL) -> None:
-    """The lost race (design §2): the INSERT raises UniqueViolation (another
-    transaction committed the same key first) and the work function converts
-    to the UPDATE path — the upsert re-applies the same value, exactly one
-    row exists, and the result is the projected row."""
-    db.seed("party_customer", [_customer_row("ext-cust-9", name="Winner")])
-    # The INSERT for this table raises (the fake's race hook).
+def test_upsert_customer_unique_violation_propagates(db: FakeDSQL) -> None:
+    """The lost race (design §2, test-4): the INSERT raises UniqueViolation
+    (another transaction committed the same key first). Real DSQL/Postgres
+    **aborts** the transaction on 23505, so the work function does NOT convert
+    to the UPDATE path inside the aborted transaction (a follow-up statement
+    would raise InFailedSqlTransaction) — the violation propagates to the
+    transaction boundary, where the batch is rolled back and retried
+    (``sync._batch_transaction``); the retry's SELECT finds the committed row
+    and takes the UPDATE path."""
     db._unique_violation_on = "INSERT INTO party_customer"
-    row, created = repository.upsert_customer(
-        db,
-        system_of_record=SYSTEM,
-        external_id="ext-cust-9",
-        name="Loser",
-        description=None,
-        status="active",
-    )
-    assert created is False
-    assert row["name"] == "Loser"  # the UPDATE re-applied the value
-    assert len(db.tables["party_customer"]) == 1
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        repository.upsert_customer(
+            db,
+            system_of_record=SYSTEM,
+            external_id="ext-cust-9",
+            name="Loser",
+            description=None,
+            status="active",
+        )
+    assert db.tables.get("party_customer", []) == [], "nothing is stored"
 
 
 def test_upsert_party_role_roundtrip_and_attributes(db: FakeDSQL) -> None:

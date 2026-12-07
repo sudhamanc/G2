@@ -174,6 +174,8 @@ def test_customer_and_account_resource_shapes() -> None:
     assert customer["@type"] == "Customer"
     assert customer["href"] == "/tmf-api/customerManagement/v5/customer/c1"
     assert customer["externalId"][0]["owner"] == SYSTEM
+    # test-1: an absent optional attribute is OMITTED, never emitted as null.
+    assert "description" not in customer
 
     account = events.account_to_resource(
         {
@@ -189,4 +191,6 @@ def test_customer_and_account_resource_shapes() -> None:
         "/tmf-api/accountManagement/v5",
     )
     assert account["@type"] == "Account"
-    assert account["lastSyncedAt"] is None
+    # test-1: an absent optional attribute is OMITTED, never emitted as null
+    # (contract › Account.lastSyncedAt is a non-nullable string).
+    assert "lastSyncedAt" not in account

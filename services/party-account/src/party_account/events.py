@@ -101,64 +101,80 @@ def _external_identifier(
 
 
 def customer_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
-    """The TMF629 v5 ``Customer`` resource (contract › Customer)."""
+    """The TMF629 v5 ``Customer`` resource (contract › Customer).
+
+    Optional attributes the projection does not carry are **omitted**, never
+    emitted as ``null`` (the contract declares them non-nullable strings —
+    test-1, the platform ``exclude_none`` convention)."""
     resource_id = str(row["id"])
-    return {
-        "id": resource_id,
-        "href": f"{base_path}/customer/{resource_id}",
-        "@type": "Customer",
-        "externalId": [
-            _external_identifier(
-                str(row["system_of_record"]), str(row["external_id"]), "Customer"
-            )
-        ],
-        "name": row["name"],
-        "description": row.get("description"),
-        "status": row.get("status"),
-        "lastSyncedAt": _iso(row.get("last_synced_at")),
-    }
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/customer/{resource_id}",
+            "@type": "Customer",
+            "externalId": [
+                _external_identifier(
+                    str(row["system_of_record"]), str(row["external_id"]), "Customer"
+                )
+            ],
+            "name": row["name"],
+            "description": row.get("description"),
+            "status": row.get("status"),
+            "lastSyncedAt": _iso(row.get("last_synced_at")),
+        }
+    )
 
 
 def party_role_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
-    """The TMF632 v5 ``PartyRole`` resource (contract › PartyRole)."""
+    """The TMF632 v5 ``PartyRole`` resource (contract › PartyRole).
+
+    Optional attributes the projection does not carry are **omitted**, never
+    emitted as ``null`` (test-1)."""
     resource_id = str(row["id"])
     attributes = row.get("attributes") or {}
-    return {
-        "id": resource_id,
-        "href": f"{base_path}/partyRole/{resource_id}",
-        "@type": "PartyRole",
-        "externalId": [
-            _external_identifier(
-                str(row["system_of_record"]), str(row["external_id"]), "PartyRole"
-            )
-        ],
-        "name": row["name"],
-        "role": row.get("role"),
-        "customerExternalId": row.get("customer_external_id"),
-        "characteristic": domain.characteristic_entries(attributes),
-        "status": row.get("status"),
-        "lastSyncedAt": _iso(row.get("last_synced_at")),
-    }
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/partyRole/{resource_id}",
+            "@type": "PartyRole",
+            "externalId": [
+                _external_identifier(
+                    str(row["system_of_record"]), str(row["external_id"]), "PartyRole"
+                )
+            ],
+            "name": row["name"],
+            "role": row.get("role"),
+            "customerExternalId": row.get("customer_external_id"),
+            "characteristic": domain.characteristic_entries(attributes),
+            "status": row.get("status"),
+            "lastSyncedAt": _iso(row.get("last_synced_at")),
+        }
+    )
 
 
 def account_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
-    """The TMF666 v5 ``Account`` resource (contract › Account)."""
+    """The TMF666 v5 ``Account`` resource (contract › Account).
+
+    Optional attributes the projection does not carry are **omitted**, never
+    emitted as ``null`` (test-1)."""
     resource_id = str(row["id"])
-    return {
-        "id": resource_id,
-        "href": f"{base_path}/account/{resource_id}",
-        "@type": "Account",
-        "externalId": [
-            _external_identifier(
-                str(row["system_of_record"]), str(row["external_id"]), "Account"
-            )
-        ],
-        "name": row["name"],
-        "accountType": row.get("account_type"),
-        "state": row.get("state"),
-        "customerExternalId": row.get("customer_external_id"),
-        "lastSyncedAt": _iso(row.get("last_synced_at")),
-    }
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/account/{resource_id}",
+            "@type": "Account",
+            "externalId": [
+                _external_identifier(
+                    str(row["system_of_record"]), str(row["external_id"]), "Account"
+                )
+            ],
+            "name": row["name"],
+            "accountType": row.get("account_type"),
+            "state": row.get("state"),
+            "customerExternalId": row.get("customer_external_id"),
+            "lastSyncedAt": _iso(row.get("last_synced_at")),
+        }
+    )
 
 
 # --------------------------------------------------------------------------

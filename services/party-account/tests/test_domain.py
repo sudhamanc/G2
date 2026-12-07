@@ -126,11 +126,14 @@ def test_match_more_than_one_is_ambiguous() -> None:
     assert outcome == {"reason": "ambiguous"}
 
 
-def test_match_resolved_last_synced_none_is_null() -> None:
+def test_match_resolved_last_synced_none_is_omitted() -> None:
+    """test-1: a resolved reference without a last-synced timestamp omits
+    ``lastSyncedAt`` — the contract declares it a non-nullable string, so a
+    null would violate the schema (the platform exclude_none convention)."""
     row = _role_row("ext-party-3")
     row["last_synced_at"] = None
     outcome = domain.match_reference("ext-party-3", [row], reference_type="PartyRole")
-    assert outcome["resolved"]["lastSyncedAt"] is None
+    assert "lastSyncedAt" not in outcome["resolved"]
 
 
 # --------------------------------------------------------------------------

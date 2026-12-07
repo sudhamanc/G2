@@ -9,8 +9,11 @@ honored throughout (AGENTS.md §8.4):
   parameters (never interpolated);
 - the projection upserts are keyed on ``(system_of_record, external_id)`` and
   idempotent: a ``UniqueViolation`` on INSERT (the lost race — two syncs
-  upserting the same reference) is **caught and converted to the UPDATE path**
-  (design §2);
+  upserting the same reference) **propagates to the transaction boundary**,
+  where the batch is rolled back and retried — the retry's SELECT finds the
+  committed row and takes the UPDATE path (design §2; test-4: real
+  DSQL/Postgres aborts the transaction on 23505, so the conversion cannot
+  happen inside the aborted transaction);
 - the PM row-filter is pushed into SQL on the typed columns
   (``WHERE external_id = ANY(%s)`` / ``WHERE customer_external_id = ANY(%s)``,
   the delivered ICA-09 pattern) — the assigned keys are parameters;
@@ -29,7 +32,6 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-import psycopg
 from galaxy_common.db import Executor, _rows_of
 
 __all__ = [
@@ -168,24 +170,26 @@ def _upsert(
     """The shared upsert work function; returns ``(row, created)``.
 
     The row is SELECTed first (the sync's diff already needs it); the INSERT
-    runs only when the reference is not projected. A ``UniqueViolation`` on
-    the INSERT — the lost race (design §2: scheduled sweep vs on-demand
-    refresh upserting the same reference) — is caught and converted to the
-    UPDATE path: the upsert re-applies the same value, so the outcome is the
-    same either way.
+    runs only when the reference is not projected.
+
+    A ``UniqueViolation`` on the INSERT — the lost race (design §2: scheduled
+    sweep vs on-demand refresh upserting the same reference) — is **not**
+    converted here: real DSQL/Postgres **aborts the transaction** on a
+    constraint violation (SQLSTATE 23505), so a follow-up UPDATE in the same
+    transaction would raise ``InFailedSqlTransaction`` (test-4). The violation
+    propagates to the **transaction boundary**, where the caller
+    (:func:`party_account.sync._batch_transaction`) rolls back and retries the
+    batch — the retry's SELECT finds the committed row and takes the UPDATE
+    path, re-applying the same value (the upsert is idempotent, so the outcome
+    is the same either way). OCC conflicts (40001/OC000) are retried inside
+    :func:`galaxy_common.db.transaction` itself.
     """
     existing = _rows_of(conn.execute(select_sql, key_params))
     if existing:
         conn.execute(update_sql, update_params)
         rows = _rows_of(conn.execute(select_sql, key_params))
         return _row_to_dict(id_columns, rows[0]), False
-    try:
-        conn.execute(insert_sql, insert_params)
-    except psycopg.errors.UniqueViolation:
-        # Lost the race: convert to the UPDATE path (design §2).
-        conn.execute(update_sql, update_params)
-        rows = _rows_of(conn.execute(select_sql, key_params))
-        return _row_to_dict(id_columns, rows[0]), False
+    conn.execute(insert_sql, insert_params)
     rows = _rows_of(conn.execute(select_sql, key_params))
     return _row_to_dict(id_columns, rows[0]), True
 

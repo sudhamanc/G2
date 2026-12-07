@@ -67,6 +67,26 @@ def test_interaction_recorded_with_order_linked(
     assert rows[0]["order_id"] == "po-5"
 
 
+def test_interaction_without_order_omits_orderId(
+    as_caller: Any, vp: Any, dsql: Any
+) -> None:
+    """test-1: an interaction not linked to an order **omits** ``orderId`` —
+    the contract declares it a non-nullable string, so emitting ``null``
+    would violate the schema (Schemathesis ST108)."""
+    as_caller(ADMIN)
+    response = interactions.create_party_interaction_handler(
+        _post(
+            f"{EXTENSION_BASE}/partyInteraction",
+            {"partyExternalId": "p-3", "type": "note", "content": "hello"},
+            {"Idempotency-Key": "key-3b"},
+        ),
+        None,
+    )
+    assert response["statusCode"] == 201
+    body = json.loads(response["body"])
+    assert "orderId" not in body, "an absent optional attribute is omitted, not null"
+
+
 def test_pm_recording_is_403_and_no_row_recorded(
     as_caller: Any, vp: Any, dsql: Any
 ) -> None:
@@ -204,6 +224,19 @@ def test_interaction_retrievable_by_party_and_by_order(
     assert response["headers"]["x-total-count"] == "1"
 
 
+def test_empty_interaction_filter_is_400(as_caller: Any, vp: Any, dsql: Any) -> None:
+    """test-2: ``?orderId=`` / ``?partyExternalId=`` (empty, violating the
+    contract ``minLength: 1``) are rejected 400, never accepted as 200."""
+    as_caller(ADMIN)
+    for query in ("orderId=", "partyExternalId="):
+        response = interactions.list_party_interaction_handler(
+            _get(f"{EXTENSION_BASE}/partyInteraction", query), None
+        )
+        assert response["statusCode"] == 400, f"?{query} must be rejected"
+        body = json.loads(response["body"])
+        assert body["reason"] == "InvalidInput"
+
+
 def test_interaction_list_fields_and_paging(as_caller: Any, vp: Any, dsql: Any) -> None:
     as_caller(ADMIN)
     for index in range(3):
@@ -280,6 +313,9 @@ def test_admin_trigger_runs_sync_synchronously_and_returns_record(
     assert body["trigger"] == "onDemand"
     assert body["scope"] == "all"
     assert body["status"] == "completed"
+    # test-1: a completed run omits the failure ``reason`` (the contract
+    # declares it a non-nullable string — no nulls).
+    assert "reason" not in body
     # The sync ran synchronously within the request.
     assert source.calls == 1
     run = dsql.tables["party_sync_run"][0]

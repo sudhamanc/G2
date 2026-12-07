@@ -33,10 +33,11 @@ SyncRunResult``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import psycopg
 from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor, OccExhaustedError
 from galaxy_common.events import OutboxRow
@@ -72,6 +73,39 @@ class SyncRunResult:
 
 def _chunks(items: Sequence[Any], size: int) -> list[list[Any]]:
     return [list(items[i : i + size]) for i in range(0, len(items), size)]
+
+
+#: Bound on the upsert-race retry (test-4). A ``UniqueViolation`` (23505)
+#: aborts the batch transaction; the winning row is committed by the time the
+#: violation surfaces, so a couple of retries suffice for the retry's
+#: SELECT-first upsert to find it and take the UPDATE path.
+_RACE_RETRY_ATTEMPTS = 3
+
+
+def _batch_transaction[T](
+    work: Callable[[Executor], T], provider: ConnectionProvider | None
+) -> T:
+    """Run one batch transaction with a bounded retry on ``UniqueViolation``
+    (test-4 — the design §2 race handling, made to function on real DSQL).
+
+    Real DSQL/Postgres **aborts** the transaction on a unique-constraint
+    violation (SQLSTATE 23505), so converting the violation to the UPDATE
+    path *inside* the aborted transaction cannot work (the follow-up statement
+    would raise ``InFailedSqlTransaction``). The violation therefore propagates
+    to this boundary: the transaction rolls back and the batch is retried —
+    the retry's SELECT-first upsert finds the committed row and takes the
+    UPDATE path, re-applying the same value (the upsert is idempotent). OCC
+    conflicts (40001/OC000) are retried inside :func:`galaxy_common.db.transaction`
+    itself; this retry covers 23505 only.
+    """
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return db.transaction(work, provider=provider)
+        except psycopg.errors.UniqueViolation:
+            if attempt >= _RACE_RETRY_ATTEMPTS:
+                raise
 
 
 def _record(source: dict[str, Any], required: tuple[str, ...]) -> dict[str, Any] | None:
@@ -265,7 +299,7 @@ def _upsert_customers_batch(
         for record in batch:
             repository.upsert_customer(conn, **record)
 
-    db.transaction(work, provider=provider)
+    _batch_transaction(work, provider)
 
 
 def _upsert_accounts_batch(
@@ -275,7 +309,7 @@ def _upsert_accounts_batch(
         for record in batch:
             repository.upsert_account(conn, **record)
 
-    db.transaction(work, provider=provider)
+    _batch_transaction(work, provider)
 
 
 def _upsert_party_roles_batch(
@@ -285,10 +319,14 @@ def _upsert_party_roles_batch(
 ) -> list[OutboxRow]:
     """One transaction for the batch: the diff reads, the upserts and the
     party-role outbox rows commit together (D4); publish runs after commit
-    (failure absorbed — the sweeper recovers)."""
-    rows: list[OutboxRow] = []
+    (failure absorbed — the sweeper recovers).
 
-    def work(conn: Executor) -> None:
+    The outbox rows are **returned by the work function** so a race retry
+    (test-4) re-runs the whole transaction from scratch — the rows of an
+    aborted attempt are rolled back with it and never published twice."""
+
+    def work(conn: Executor) -> list[OutboxRow]:
+        rows: list[OutboxRow] = []
         external_ids = [record["external_id"] for record in batch]
         existing = repository.existing_party_roles(conn, SYSTEM_OF_RECORD, external_ids)
         for record in batch:
@@ -315,7 +353,8 @@ def _upsert_party_roles_batch(
                     )
                 )
             # "touch": no event (design §3).
+        return rows
 
-    db.transaction(work, provider=provider)
+    rows = _batch_transaction(work, provider)
     events.publish_rows(rows, provider=provider)
     return rows

@@ -312,6 +312,95 @@ def test_publish_failure_is_absorbed(
 
 
 # --------------------------------------------------------------------------
+# The lost race (design §2, test-4): UniqueViolation → rollback → batch retry
+# --------------------------------------------------------------------------
+
+
+def _projected_customer(external_id: str, name: str) -> dict[str, Any]:
+    return {
+        "id": f"c-id-{external_id}",
+        "external_id": external_id,
+        "system_of_record": SYSTEM,
+        "name": name,
+        "description": None,
+        "status": "active",
+        "last_synced_at": "2026-12-01T00:00:00+00:00",
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+    }
+
+
+def _projected_role(
+    external_id: str, customer_external_id: str, attributes: dict[str, Any]
+) -> dict[str, Any]:
+    return {
+        "id": f"r-id-{external_id}",
+        "external_id": external_id,
+        "system_of_record": SYSTEM,
+        "name": f"role-{external_id}",
+        "role": "siteContact",
+        "customer_external_id": customer_external_id,
+        "attributes": attributes,
+        "status": "active",
+        "last_synced_at": "2026-12-01T00:00:00+00:00",
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+    }
+
+
+def test_upsert_race_retries_the_batch_and_takes_the_update_path(
+    provider: CountingProvider, db: FakeDSQL, fake_publisher: FakePublisher
+) -> None:
+    """test-4 (design §2): the lost race — our SELECT finds nothing, the
+    concurrent sync commits the same key, our INSERT raises UniqueViolation
+    (23505) and the transaction aborts. Real DSQL/Postgres aborts the
+    transaction, so the conversion happens at the **transaction boundary**:
+    the batch is rolled back and retried — the retry's SELECT finds the
+    committed row and takes the UPDATE path. Exactly one row survives (the
+    winner's, with our value re-applied) and the run completes."""
+    db.arm_race_once(
+        "INSERT INTO party_customer",
+        winner_table="party_customer",
+        winner_rows=[_projected_customer("customer-a", "Winner Corp")],
+    )
+    source = FakeSource(customers=[_customer("customer-a", "Loser Corp")])
+    result = sync.run_sync(provider, source, scope="all", trigger="scheduled")
+    assert result.status == "completed"
+    rows = db.tables["party_customer"]
+    assert len(rows) == 1, "the race did not duplicate the row"
+    assert rows[0]["id"] == "c-id-customer-a", "the committed (winner) row is kept"
+    assert rows[0]["name"] == "Loser Corp", "the retry's UPDATE re-applied the value"
+
+
+def test_party_role_race_retry_writes_each_event_once(
+    provider: CountingProvider, db: FakeDSQL, fake_publisher: FakePublisher
+) -> None:
+    """test-4: the party-role batch retries after the lost race — the aborted
+    attempt's outbox rows roll back **with** the transaction, so the retry
+    writes (and publishes) exactly one event (no duplicate publish)."""
+    db.arm_race_once(
+        "INSERT INTO party_role",
+        winner_table="party_role",
+        winner_rows=[_projected_role("r-a", "customer-a", {"email": "old@x.test"})],
+    )
+    source = FakeSource(
+        party_roles=[_role("r-a", "customer-a", {"email": "new@x.test"})]
+    )
+    result = sync.run_sync(provider, source, scope="all", trigger="scheduled")
+    assert result.status == "completed"
+    assert len(db.tables["party_role"]) == 1, "the race did not duplicate the row"
+    # The retry's diff sees the committed row with differing attributes →
+    # exactly one attribute-change event (the create-event attempt rolled back).
+    outbox = db.tables["party_account_outbox"]
+    assert len(outbox) == 1, "the aborted attempt's outbox row rolled back"
+    assert (
+        outbox[0]["payload"]["type"]
+        == "galaxy.party-account.PartyRoleAttributeValueChangeEvent"
+    )
+    assert len(fake_publisher.envelopes) == 1, "published exactly once"
+
+
+# --------------------------------------------------------------------------
 # On-demand scope (synchronous refresh bound)
 # --------------------------------------------------------------------------
 

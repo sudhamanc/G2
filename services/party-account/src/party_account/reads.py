@@ -60,6 +60,7 @@ __all__ = [
     "list_party_role_handler",
     "page_headers",
     "parse_fields",
+    "parse_filter",
     "parse_paging",
     "path_id",
     "uuid_or_404",
@@ -207,6 +208,24 @@ def parse_fields(request: TmfRequest, allowed: frozenset[str]) -> set[str] | Non
     return selected
 
 
+def parse_filter(request: TmfRequest, name: str) -> str | None:
+    """A query filter value, validated against the contract (test-2).
+
+    Every string filter parameter declares ``minLength: 1``; a present-but-
+    empty value (``?name=``) violates the contract and is **rejected** with a
+    TMF 400 — a schema-violating request is never accepted (Schemathesis
+    ST201). Returns None when the parameter is absent.
+    """
+    value = request.query.get(name)
+    if value is not None and not value:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"Filter '{name}' must not be empty",
+        )
+    return value
+
+
 def apply_fields(
     items: list[dict[str, Any]], fields: set[str] | None
 ) -> list[dict[str, Any]]:
@@ -305,17 +324,23 @@ def list_customers(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/customerManagement/v5/customer``."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, _CUSTOMER_FIELDS)
+    external_id = parse_filter(request, "externalId")
+    name = parse_filter(request, "name")
     _authorize_collection()
     assigned = _collection_row_filter()
-    external_id = request.query.get("externalId")
-    _reject_unassigned_filter(external_id, assigned or [])
+    if assigned is not None:
+        # The row-filter applies (a PM): filtering by an **unassigned**
+        # customer is a 403. The check lives INSIDE the row-filter branch
+        # (the delivered ICA-09 pattern), so admins and M2M clients — for
+        # whom no row-filter applies — may filter by any customer (test-3).
+        _reject_unassigned_filter(external_id, assigned)
     total, rows = db.transaction(
         lambda conn: repository.list_customers(
             conn,
             offset=offset,
             limit=limit,
             external_id=external_id,
-            name=request.query.get("name"),
+            name=name,
             row_filter=assigned,
         ),
         provider=deps.get_provider(),
@@ -355,17 +380,21 @@ def list_party_roles(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/partyManagement/v5/partyRole``."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, _PARTY_ROLE_FIELDS)
+    external_id = parse_filter(request, "externalId")
+    name = parse_filter(request, "name")
+    customer_filter = parse_filter(request, "customerExternalId")
     _authorize_collection()
     assigned = _collection_row_filter()
-    customer_filter = request.query.get("customerExternalId")
-    _reject_unassigned_filter(customer_filter, assigned or [])
+    if assigned is not None:
+        # ICA-09: the unassigned-filter 403 applies to PMs only (test-3).
+        _reject_unassigned_filter(customer_filter, assigned)
     total, rows = db.transaction(
         lambda conn: repository.list_party_roles(
             conn,
             offset=offset,
             limit=limit,
-            external_id=request.query.get("externalId"),
-            name=request.query.get("name"),
+            external_id=external_id,
+            name=name,
             customer_external_id=customer_filter,
             row_filter=assigned,
         ),
@@ -404,17 +433,21 @@ def list_accounts(request: TmfRequest) -> TmfResponse:
     """``GET /tmf-api/accountManagement/v5/account``."""
     offset, limit = parse_paging(request)
     fields = parse_fields(request, _ACCOUNT_FIELDS)
+    external_id = parse_filter(request, "externalId")
+    name = parse_filter(request, "name")
+    customer_filter = parse_filter(request, "customerExternalId")
     _authorize_collection()
     assigned = _collection_row_filter()
-    customer_filter = request.query.get("customerExternalId")
-    _reject_unassigned_filter(customer_filter, assigned or [])
+    if assigned is not None:
+        # ICA-09: the unassigned-filter 403 applies to PMs only (test-3).
+        _reject_unassigned_filter(customer_filter, assigned)
     total, rows = db.transaction(
         lambda conn: repository.list_accounts(
             conn,
             offset=offset,
             limit=limit,
-            external_id=request.query.get("externalId"),
-            name=request.query.get("name"),
+            external_id=external_id,
+            name=name,
             customer_external_id=customer_filter,
             row_filter=assigned,
         ),

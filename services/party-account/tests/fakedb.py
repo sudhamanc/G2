@@ -152,6 +152,32 @@ class FakeDSQL:
         self.executed: list[tuple[str, tuple[Any, ...] | None]] = []
         self._fail_on: str | None = None  # SQL fragment that raises (test hook)
         self._unique_violation_on: str | None = None  # SQL fragment → UniqueViolation
+        # The lost-race hook (test-4): (SQL fragment, winner table, winner rows).
+        self._race_once: tuple[str, str, list[dict[str, Any]]] | None = None
+        # Winner rows held pending while the racing transaction aborts; they
+        # are applied when that transaction rolls back (the concurrent
+        # committer's row survives our rollback — the retry's SELECT finds it).
+        self._race_pending: tuple[str, list[dict[str, Any]]] | None = None
+
+    def arm_race_once(
+        self,
+        sql_fragment: str,
+        *,
+        winner_table: str,
+        winner_rows: list[dict[str, Any]],
+    ) -> None:
+        """Arm the lost-race simulation (test-4): the **first** statement
+        matching ``sql_fragment`` raises ``UniqueViolation`` (the transaction
+        aborts), and ``winner_rows`` are held pending — applied when the
+        aborted transaction rolls back, simulating the concurrent committer
+        whose row the retried batch's SELECT must find (design §2)."""
+        self._race_once = (sql_fragment, winner_table, copy.deepcopy(winner_rows))
+
+    def _apply_pending_race(self) -> None:
+        if self._race_pending is not None:
+            table, rows = self._race_pending
+            self._race_pending = None
+            self.tables.setdefault(table, []).extend(copy.deepcopy(rows))
 
     # -- transaction context manager -------------------------------------
     def transaction(self) -> _Txn:
@@ -164,6 +190,16 @@ class FakeDSQL:
             raise RuntimeError("DSQL unavailable")
         body = sql.strip().rstrip(";")
         params = tuple(params) if params is not None else ()
+
+        if self._race_once and self._race_once[0] in sql:
+            fragment, winner_table, winner_rows = self._race_once
+            self._race_once = None  # fire once — the race is transient
+            self._race_pending = (winner_table, winner_rows)
+            import psycopg
+
+            raise psycopg.errors.UniqueViolation(
+                f'duplicate key value violates unique constraint "{fragment}"'
+            )
 
         if self._unique_violation_on and self._unique_violation_on in sql:
             import psycopg
@@ -314,6 +350,10 @@ class _Txn:
         if exc_type is not None and self._snapshot is not None:
             # Rollback: restore the pre-transaction state.
             self._conn.tables = self._snapshot
+            # The lost-race simulation (test-4): the concurrent committer's
+            # row was committed while our transaction aborted — it survives
+            # the rollback and the retry's SELECT finds it.
+            self._conn._apply_pending_race()
 
 
 class FakeDSQLProvider:

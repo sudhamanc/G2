@@ -40,6 +40,7 @@ __all__ = [
     "service_unavailable",
     "source_unavailable",
     "validate_interaction_type",
+    "without_none",
 ]
 
 #: The interaction types (contract › PartyInteraction.type enum).
@@ -55,6 +56,20 @@ INTERACTION_TYPES: tuple[str, ...] = (
 
 #: The resolution reasons (contract › UnresolvableReference.reason enum).
 RESOLUTION_REASONS: tuple[str, ...] = ("notFound", "ambiguous")
+
+
+def without_none(resource: dict[str, Any]) -> dict[str, Any]:
+    """Drop ``None``-valued attributes from a TMF resource (test-1).
+
+    The contracts declare every optional attribute as a **non-nullable**
+    ``string``/``integer`` — an absent attribute is **omitted**, never emitted
+    as ``null`` (Schemathesis ST108). This is the platform convention:
+    product-ordering ``orders.py`` guards with ``if value is not None`` and
+    py-common ``to_tmf_dict`` serializes with ``exclude_none=True`` ("no
+    nulls"). Applied by every resource mapper (events.py, interactions.py,
+    sync_runs.py) and the resolution matcher.
+    """
+    return {key: value for key, value in resource.items() if value is not None}
 
 
 # --------------------------------------------------------------------------
@@ -182,17 +197,17 @@ def match_reference(
     if len(matches) > 1:
         return {"reason": "ambiguous"}
     row = matches[0]
-    last_synced = row.get(last_synced_column)
-    return {
-        "resolved": {
-            "@type": reference_type,
-            "id": str(row[id_column]),
-            "externalId": external_id,
-            "systemOfRecord": str(row["system_of_record"]),
-            "name": str(row[name_column]),
-            "lastSyncedAt": _iso(last_synced),
-        }
+    resolved: dict[str, Any] = {
+        "@type": reference_type,
+        "id": str(row[id_column]),
+        "externalId": external_id,
+        "systemOfRecord": str(row["system_of_record"]),
+        "name": str(row[name_column]),
+        "lastSyncedAt": _iso(row.get(last_synced_column)),
     }
+    # An absent lastSyncedAt is omitted, never emitted as null (test-1 —
+    # contract › ResolvedReference.lastSyncedAt is a non-nullable string).
+    return {"resolved": without_none(resolved)}
 
 
 # --------------------------------------------------------------------------
