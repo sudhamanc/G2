@@ -7,14 +7,12 @@ customer/account and unchanged-attribute syncs, and ``assert_no_secrets``.
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from fakedb import FakeDSQL
-
-from galaxy_common.events import EventSpec, build_envelope
+from galaxy_common.events import build_envelope
 from galaxy_common.secrets import SecretLeakError
 
 from party_account import events
@@ -70,9 +68,7 @@ def test_attribute_change_event_spec_carries_id_and_changed_characteristics() ->
             "value": "new-site-contact@acme.example",
         }
     ]
-    spec = events.party_role_attribute_change_spec(
-        row=_role_row(), changed=changed
-    )
+    spec = events.party_role_attribute_change_spec(row=_role_row(), changed=changed)
     assert spec.event_type == "PartyRoleAttributeValueChangeEvent"
     assert spec.subject == "p3a2b3d4-0000-4000-8000-000000000003"
     assert spec.order_id is None
@@ -120,7 +116,7 @@ def test_write_attribute_change_event_inserts_the_outbox_row(
     changed = [
         {"@type": "StringCharacteristic", "name": "email", "value": "new@x.test"}
     ]
-    row = events.write_attribute_change_event(
+    events.write_attribute_change_event(
         dsql, row=_role_row(), changed=changed, correlation_id="corr-2"
     )
     stored = dsql.tables["party_account_outbox"]

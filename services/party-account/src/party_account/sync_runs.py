@@ -34,6 +34,7 @@ __all__ = [
     "create_sync_run_handler",
     "get_sync_run_handler",
     "list_sync_run_handler",
+    "trigger_reference_sync",
     "trigger_sync_run",
 ]
 
@@ -119,10 +120,15 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
-def trigger_sync_run(request: TmfRequest) -> TmfResponse:
-    """``POST /galaxy/party-account/v1/syncRun`` — the shared idempotent core
-    (the sync REST entry wraps it in the gateway; the async entry calls it
-    directly). Runs the sync routine **synchronously** (design D3)."""
+def trigger_reference_sync(request: TmfRequest) -> TmfResponse:
+    """The on-demand sync core (run the sync — **no Cedar gate**).
+
+    The sync REST entry wraps this in the ``triggerReferenceSync`` decision
+    (:func:`trigger_sync_run`); the async channel calls this directly — the
+    queue is the authorization boundary (design §5, TM-PA-02: the async entry
+    bypasses ``triggerReferenceSync``). Runs the sync routine **synchronously**
+    (design D3).
+    """
     if request.json is None:
         body = SyncRunTrigger()
     else:
@@ -130,14 +136,6 @@ def trigger_sync_run(request: TmfRequest) -> TmfResponse:
             body = SyncRunTrigger.model_validate(request.json)
         except ValidationError as exc:
             raise _validation_error(exc) from exc
-
-    # The role gate: admin only (deny → 403 + audit, no sync run started).
-    authorize(
-        action=_TRIGGER_ACTION,
-        resource=_PARTY_REFERENCE_SYNC,
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
 
     from galaxy_common.observability import get_correlation
 
@@ -160,6 +158,22 @@ def trigger_sync_run(request: TmfRequest) -> TmfResponse:
     if row is None:  # defensive — the run record was just written
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
     return TmfResponse(200, _sync_run_resource(row))
+
+
+def trigger_sync_run(request: TmfRequest) -> TmfResponse:
+    """``POST /galaxy/party-account/v1/syncRun`` — the sync REST entry: the
+    ``triggerReferenceSync`` Cedar gate (**admin only**; deny → 403 + audit,
+    **no sync run started**) then the shared sync core. The async channel
+    calls the core directly (the queue is the authorization boundary — design
+    §5, TM-PA-02)."""
+    # The role gate: admin only (deny → 403 + audit, no sync run started).
+    authorize(
+        action=_TRIGGER_ACTION,
+        resource=_PARTY_REFERENCE_SYNC,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+    return trigger_reference_sync(request)
 
 
 def list_sync_runs(request: TmfRequest) -> TmfResponse:

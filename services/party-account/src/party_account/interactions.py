@@ -35,6 +35,7 @@ __all__ = [
     "create_party_interaction",
     "create_party_interaction_handler",
     "list_party_interaction_handler",
+    "record_interaction",
 ]
 
 _RECORD_ACTION = "recordPartyInteraction"
@@ -112,10 +113,15 @@ def _recorded_by() -> str:
     return caller.subject if caller is not None else "anonymous"
 
 
-def create_party_interaction(request: TmfRequest) -> TmfResponse:
-    """``POST /galaxy/party-account/v1/partyInteraction`` — the shared
-    idempotent core (the sync REST entry wraps it in the gateway; the async
-    entry calls it directly)."""
+def record_interaction(request: TmfRequest) -> TmfResponse:
+    """The interaction-recording core (validation + insert — **no Cedar gate**).
+
+    The sync REST entry wraps this in the ``recordPartyInteraction`` decision
+    (:func:`create_party_interaction`); the async channel calls this directly
+    — the queue is the authorization boundary (design §5, TM-PA-02: the async
+    entry bypasses ``recordPartyInteraction``). The idempotency gateway (not
+    this function) is the duplicate-key guard.
+    """
     if request.json is None:
         raise domain.invalid_input("an interaction body is required")
     try:
@@ -128,14 +134,6 @@ def create_party_interaction(request: TmfRequest) -> TmfResponse:
         raise domain.invalid_input("partyExternalId must not be empty")
     if not body.content.strip():
         raise domain.invalid_input("content must not be empty")
-
-    # The role gate: admin + order-operations (deny → 403 + audit, no row).
-    authorize(
-        action=_RECORD_ACTION,
-        resource=_PARTY_INTERACTION,
-        vp_client=deps.get_vp_client(),
-        provider=deps.get_provider(),
-    )
 
     timestamp = body.timestamp or datetime.now(UTC)
     recorded_by = _recorded_by()
@@ -158,6 +156,22 @@ def create_party_interaction(request: TmfRequest) -> TmfResponse:
     )
     assert row is not None  # read-your-write within the same connection
     return TmfResponse(201, _interaction_resource(row))
+
+
+def create_party_interaction(request: TmfRequest) -> TmfResponse:
+    """``POST /galaxy/party-account/v1/partyInteraction`` — the sync REST
+    entry: the ``recordPartyInteraction`` Cedar gate (admin +
+    order-operations; deny → 403 + audit, **no interaction recorded**) then
+    the shared recording core. The async channel calls the core directly (the
+    queue is the authorization boundary — design §5, TM-PA-02)."""
+    # The role gate: admin + order-operations (deny → 403 + audit, no row).
+    authorize(
+        action=_RECORD_ACTION,
+        resource=_PARTY_INTERACTION,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+    return record_interaction(request)
 
 
 def list_party_interactions(request: TmfRequest) -> TmfResponse:

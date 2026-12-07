@@ -116,7 +116,7 @@ def test_unknown_interaction_type_is_400(as_caller: Any, vp: Any, dsql: Any) -> 
     assert "party_interaction" not in dsql.tables
 
 
-def test_missing_party_reference_is_400(as_caller: Any, vp: Any) -> None:
+def test_missing_party_reference_is_400(as_caller: Any, vp: Any, dsql: Any) -> None:
     as_caller(ADMIN)
     response = interactions.create_party_interaction_handler(
         _post(
