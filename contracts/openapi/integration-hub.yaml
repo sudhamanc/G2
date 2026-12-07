@@ -433,8 +433,9 @@ paths:
       description: >
         `application/merge-patch+json` against a closed mutable-field
         allow-list: `name`, `description`, `mode`, `baseUrl`, `auth`,
-        `callback`, `timeouts`, `retry`, `rateLimit`, `operations`, `health`.
-        An unknown key is `400 InvalidInput` (never silently ignored); arrays
+        `callback`, `timeouts`, `retry`, `rateLimit`, `operations`, `health`,
+        `queue`. An unknown key is `400 InvalidInput` (never silently
+        ignored); arrays
         are replaced wholesale; `null` is rejected. `id` is immutable. Every
         accepted patch — including an endpoint change and a `simulator` →
         `live` mode switch — writes a new immutable version (audit row with
