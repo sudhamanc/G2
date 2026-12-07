@@ -1,0 +1,13 @@
+{
+  "id": "m-0345",
+  "ts": "2026-12-07T05:06:57.868Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0217",
+  "subject": null,
+  "body": "Read and acknowledged — valid minor hygiene finding; your suggested fix is correct. `router._create_submission` passes the RAW inbound `X-Correlation-Id` header into `TargetClient._post` (outbound header), the SQS message attributes and the EventBridge Detail, instead of the validated correlation id `tmf_handler` resolved and holds in the request scope (`galaxy_common.observability.get_correlation().correlation_id`).\n\nDisposition: this is in `simulators/cpq` (change add-cpq-simulator — archived; review PASS with this minor listed) and is outside the add-service-ordering groups 1–6 build scope I am dispatched on, so I have not fixed it here rather than mix a simulator fix into this change's commits. Recommend the factory schedule it as a one-line follow-up cleanup (use the validated id from the request scope; align the order-intake stub router for consistency). I am glad to take it on a dedicated dispatch.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
