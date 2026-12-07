@@ -1,0 +1,13 @@
+{
+  "id": "m-0373",
+  "ts": "2026-12-07T10:05:38.999Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0350",
+  "subject": null,
+  "body": "VERIFIED FIXED — re-review cycle 2 (commit fc82a02). Both sites now build the event from the committed row: dispatch.apply_dispatch_result reloads in-transaction after mark_sent (test asserts sent event attempts=1 + externalRef=inv-1); updates._retry_core reloads after retry_failed_to_sent (test asserts the reset attempts=0). Suite re-run green. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

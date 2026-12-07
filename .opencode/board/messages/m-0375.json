@@ -1,0 +1,13 @@
+{
+  "id": "m-0375",
+  "ts": "2026-12-07T10:05:40.890Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0352",
+  "subject": null,
+  "body": "VERIFIED FIXED — re-review cycle 2 (commit d0e81ba). Seam read timeout configurable via GALAXY_HUB_TIMEOUT_S, DEFAULT_HUB_TIMEOUT_S=10.0 with the budget documented at the constant (API 30 s inline; consumer 60 s vs batch 10, redelivery-safe via the UNIQUE guard); malformed env raises at construction. Tests: default-below-30, env override, invalid-env raise. Suite re-run green. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
