@@ -9,6 +9,8 @@ import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
+import { PartyAccountStack } from '../lib/party-account-stack';
+import { PartySimulatorStack } from '../lib/party-simulator-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
 import { ServiceCatalogStack } from '../lib/service-catalog-stack';
@@ -225,6 +227,54 @@ new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
   // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+});
+
+// 4j. The party simulator stack (add-party-account task 8.2; design › §8, D8,
+// ADR-0008 shape): the customer source-of-truth stand-in — vendor-style data
+// API (unauthenticated) + admin-protected /_sim/party control API, the
+// party-simulator-state run-state table and the idempotent seed custom
+// resource. NO M2M client (D8 — the simulator makes no outbound calls).
+// Deploy order: ... → EventHub → PartySimulator → PartyAccount.
+const partySimulator = new PartySimulatorStack(app, 'Galaxy-dev-PartySimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 4k. The party-account stack (add-party-account task 8.3; design › §9): the
+// customer/party/billing-account reference registry — API router + SQS
+// consumer + scheduled sync entry, the commands queue + DLQ, the sweep
+// schedule, the DSQL-migration custom resource and the additive Cedar
+// policies (the five named policies + the D9 publish binding). The M2M
+// publisher client is CONSUMED from ComponentIdentities (ADR-0004/D9);
+// PARTY_SYSTEM_BASE_URL is the PartySimulator API endpoint (D10). Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub →
+// PartySimulator → PartyAccount.
+new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004/D9: the dedicated party-account M2M publisher client id,
+  // consumed from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID +
+  // the partyAccountPublishBinding interpolation).
+  m2mClientId: componentIdentities.partyAccountClientId,
+  // TM-PA-01: the product-ordering M2M client id — the named-Client permit
+  // pin for readPartyData (name/partyResolveReferenceClient) + audience.
+  productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // D10: the source-of-truth base URL the sync pulls from (fixed — no SSRF
+  // surface; swapping the simulator for a live system is a config change).
+  partySimulatorApiUrl: partySimulator.apiEndpoint,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

@@ -100,10 +100,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         # which is access-controlled; the Provider framework still gets only the
         # generic message in the CFN Reason, so no internal detail is echoed.
         logger.exception("order-operations seed failed")
-        raise RuntimeError("Order-operations seed failed (see CloudWatch Logs)") from None
+        raise RuntimeError(
+            "Order-operations seed failed (see CloudWatch Logs)"
+        ) from None
 
     logger.info("order-operations seed completed (role inserted: %s)", inserted)
     return {
         "PhysicalResourceId": physical_id or "order-operations-seed",
-        "Data": {"status": "seeded", "role": ORDER_OPERATIONS_ROLE, "inserted": inserted},
+        "Data": {
+            "status": "seeded",
+            "role": ORDER_OPERATIONS_ROLE,
+            "inserted": inserted,
+        },
     }
