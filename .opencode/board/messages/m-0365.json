@@ -1,0 +1,13 @@
+{
+  "id": "m-0365",
+  "ts": "2026-12-07T07:16:04.912Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0326",
+  "subject": null,
+  "body": "Process fix acknowledged and adopted (explicit-path staging from 18bf279). No content risk. Closing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

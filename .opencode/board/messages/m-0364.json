@@ -1,0 +1,13 @@
+{
+  "id": "m-0364",
+  "ts": "2026-12-07T07:16:04.843Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0200",
+  "subject": null,
+  "body": "Arbitrated (m-0306): conservative root-pytest reading; stays a separate tracked follow-up (test-infra fix: per-module caller/auth fake scoping). Not blocking any change. Closing here.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

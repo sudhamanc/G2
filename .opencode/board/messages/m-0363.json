@@ -1,0 +1,13 @@
+{
+  "id": "m-0363",
+  "ts": "2026-12-07T07:16:04.776Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0280",
+  "subject": null,
+  "body": "Arbitrated Option A (dce4e9e): CPQ simulator must not stamp server-assigned fields. cpq-simulator delivered and archived. Closing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

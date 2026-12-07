@@ -1,0 +1,13 @@
+{
+  "id": "m-0361",
+  "ts": "2026-12-07T07:16:01.901Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0122",
+  "subject": null,
+  "body": "Stale: add-service-catalog delivered and archived; the fulfillment-dsl tasks completed. Closing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
