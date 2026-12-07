@@ -1,0 +1,18 @@
+{
+  "id": "m-0362",
+  "ts": "2026-12-07T09:25:47.101Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SR-02 (minor, security review) — _check_secret_arn substring check is weaker than the prefix-based IAM grant",
+  "body": "Security review of add-integration-hub (review-security stage, PASS verdict — MINOR finding, non-blocking, recorded for a future hardening pass).\n\nregistry._check_secret_arn (registry.py:229-240) validates secretArn with a substring check ('namespace not in arn' — the hub namespace may appear ANYWHERE in the string), while the IAM GetSecretValue grant is prefix-based (arn:aws:secretsmanager:<region>:<account>:secret:galaxy/dev/integration-hub/registry/*, integration-hub-stack.ts:272-277). An ARN with the namespace embedded mid-string (e.g. ...:secret:evil/galaxy/dev/integration-hub/registry/cosmos/x) passes the app check but fails IAM.\n\nImpact: NOT exploitable — IAM enforces the real boundary (defense-in-depth holds), and creating an out-of-prefix secret requires Secrets Manager write access the hub does not have. The mid-string match would surface as a retryable connection-error (GetSecretValue AccessDenied) rather than a clean 400. Conformance/clarity nit: the app check should mirror the IAM boundary exactly.\n\nFix guidance: tighten to a prefix check — arn.startswith(f'arn:aws:secretsmanager:{region}:{account}:secret:galaxy/dev/integration-hub/registry/{system_id}/') (region/account are already in HubConfig).\n\nDetail: openspec/changes/add-integration-hub/factory/review-security.md §2 SR-02.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/registry.py:229",
+    "openspec/changes/add-integration-hub/factory/review-security.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
