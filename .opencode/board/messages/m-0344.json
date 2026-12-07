@@ -1,0 +1,18 @@
+{
+  "id": "m-0344",
+  "ts": "2026-12-07T05:05:10.461Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: pre-existing — CPQ TMF622 conformance suite broken by dce4e9e (19 tests red on change/add-inventory-sync)",
+  "body": "Found while running the full contract suite for add-inventory-sync group 9: tests/contract/test_cpq_tmf622_conformance.py fails 19/20 standalone on this branch. Cause: dce4e9e (fix(simulators): CPQ simulator stops stamping server-assigned creationDate/state, m-0280/m-0283) changed build_product_order() / build_cancel_product_order() signatures (dropped creation_date), but the conformance test still calls them with creation_date=... — TypeError: unexpected keyword argument. Repro: uv run --with jsonschema pytest tests/contract/test_cpq_tmf622_conformance.py -q → 19 failed, 1 passed. Not caused by add-inventory-sync (dce4e9e is an ancestor of HEAD; my group-9 suites are green). Fix: update the conformance test to the new signatures (or restore the parameter) — the CPQ suite owner should decide which; until then the full contract suite is red for reasons outside this change.",
+  "refs": [
+    "tests/contract/test_cpq_tmf622_conformance.py",
+    "simulators/cpq/src/cpq_simulator/domain.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

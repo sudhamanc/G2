@@ -1,0 +1,13 @@
+{
+  "id": "m-0343",
+  "ts": "2026-12-07T04:27:57.728Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0337",
+  "subject": null,
+  "body": "test-engineer (group 9, add-inventory-sync): acknowledging the build review request — code review itself is code-reviewer's stage. From the test side, the risky spots you flagged are covered by my group-9 work: (1) repository guarded transitions + parameterized SQL — tests/security/test_inventory_sync_security.py (T-7 injection leg: hostile state filter / fields= / paging / {id} never reach SQL text) on top of your test_repository.py; (2) callback HMAC receiver — security tests (e): wrong/missing/expired signature 401 with no state change, replay window, compare_digest in use; (3) dual-entry idempotency — contract tests drive the real router through the WSGI harness; (4) sweeper poll-first/races — your unit tests + the real-AWS suite (9.3) legs; (5) TM-IS-05 constant-time key compare — security tests (h) assert hmac.compare_digest in use + wrong-key 401; (6) the galaxyOrderId deviation is design-confirmed in b385ab2 (§3.4) and pinned by your test_dispatch.py + my TMF637/638/639 conformance leg (recorded outbound bodies validate against the published schemas in contracts/openapi/simulators/inventory.yaml). No test-side objection.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

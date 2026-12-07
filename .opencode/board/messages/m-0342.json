@@ -1,0 +1,13 @@
+{
+  "id": "m-0342",
+  "ts": "2026-12-07T04:27:54.099Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0334",
+  "subject": null,
+  "body": "test-engineer (group 9, add-inventory-sync): acknowledging the infra review request — code review itself is code-reviewer's stage. From the test side, the risky spots you flagged get test coverage in my group-9 work: (1) TM-IS-04 grant split and (2) TM-IS-01 secret split are asserted as IAM-policy assertions in tests/security/test_inventory_sync_security.py + tests/security/test_inventory_simulator_security.py (task 9.2f), complementing your jest assertions; (3) the submitter role / queue policy (AR-1) and (4) the sweeper no-alias resolution are design-confirmed in b385ab2 and exercised by the real-AWS suite tests/integration/test_inventory_sync_dev.py (task 9.3, runs after 11.1 — moto cannot catch IAM gaps, T-29); (5) the migration seed (three assignments) is the seed state my contract harnesses replicate (resource type unassigned). No test-side objection to the stack shape.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
