@@ -1,0 +1,17 @@
+{
+  "id": "m-0325",
+  "ts": "2026-12-07T03:53:57.787Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync plan: 32 tasks in 11 groups; no workflow/agents/UI groups; parallel groups 2-8",
+  "body": "tasks.md written for add-inventory-sync (npx openspec validate --strict passes). Key choices: (1) No 'workflows' group — ADR-0010: the lifecycle is plain Lambdas + reconciliation sweeper, no durable executions; no agents/MCP or UI groups (proposal scope; seams recorded in docs task 10.1). (2) Parallel groups: 2-6 (services/inventory-sync/), 7 (simulators/inventory/) and 8 (infra/) touch disjoint folders and run in parallel once 1.2/1.3 land; 10 (docs) parallel with 9 (tests). (3) Deploy group 11 is deploy-stage only; the real-AWS suite 9.3 runs after 11.1. (4) All 52 spec scenarios (34 inventory-sync + 18 simulators) are cited in developer verify lines and traced by test-engineer task 9.4 per the design §14 plan. Alternatives rejected: a separate sweeper group (folded into group 6 with the consumer — same accept/dispatch code); infra before tests (kept in configured order, precedent put it earlier but dependency-wise infra only needs the 1.2/1.3 module layout).",
+  "refs": [
+    "openspec/changes/add-inventory-sync/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

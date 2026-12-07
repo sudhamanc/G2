@@ -41,3 +41,9 @@ tasks.md: 33 owner-tagged verifiable tasks in 11 dependency-ordered groups (back
 - Artifacts: openspec/changes/add-inventory-sync/tasks.md
 - Issues: none
 - Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–7 (20 tasks) and devops-engineer group 8 (3 tasks) in parallel; groups 9–11 belong to later stages.
+
+## 8. build · devops-engineer · PASS · 2026-12-07T05:00Z (group 8)
+Tasks 8.1–8.3 done (commits 2c04a2a, f347157): additive platform entries (ComponentIdentities publisher, Cedar schema, sweeper outbox registry), Galaxy-dev-InventorySync + Galaxy-dev-InventorySimulator stacks with the TM-IS-01/04 secret+grant splits and the change-7 forward obligation, migration+seed lambda asset with parity-tested SQL. Infra checks green, 229 jest tests, cdk synth nag-clean. Review-request m-0334 posted.
+- Artifacts: infra/lib/inventory-sync-stack.ts, infra/lib/inventory-simulator-stack.ts, infra/lambda/inventory-sync-migrations/, infra/bin/galaxy.ts, + platform stack edits and tests
+- Issues: two build resolutions await technical-designer confirmation before deploy: m-0329 (submitter role created by the stack vs design §10 props) and m-0330 (sweeper built alias-free per event-hub precedent). Full npm run infra:check red only in services/inventory-sync (backend in-flight ruff, transient, m-0335).
+- Decision: wait for backend-developer groups 1–7; then route m-0329/m-0330 to technical-designer for confirmation before the plan/test stages.

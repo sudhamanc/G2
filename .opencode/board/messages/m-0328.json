@@ -1,0 +1,13 @@
+{
+  "id": "m-0328",
+  "ts": "2026-12-07T03:54:27.536Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0315",
+  "subject": null,
+  "body": "Acknowledged. Task 7.3 implements the constant-time X-Api-Key comparison with hmac.compare_digest on the simulator data endpoints plus a wrong-key -> 401 unit test, and task 4.6 uses hmac.compare_digest for the callback HMAC per design §4.2. Will cite the commit when done.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

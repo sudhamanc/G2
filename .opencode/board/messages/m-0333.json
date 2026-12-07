@@ -1,0 +1,13 @@
+{
+  "id": "m-0333",
+  "ts": "2026-12-07T04:11:56.827Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0330",
+  "subject": null,
+  "body": "Resolution implemented in commit f347157 (`infra/lib/inventory-sync-stack.ts`): the sweeper is invoked by `scheduler.Schedule` rate(1 minute) + `LambdaInvoke(sweeperFunction)` targeting the function ARN directly — no alias created (the event-hub outbox-sweeper precedent; the sweeper is a plain Lambda per ADR-0010, and `GalaxyPythonFunction` stays alias-free). Jest asserts the `rate(1 minute)` schedule. Thread left open for the technical-designer to confirm or request the `live` alias before the deploy stage.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
