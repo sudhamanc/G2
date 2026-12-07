@@ -69,6 +69,23 @@ def _characteristics(inventory: dict[str, Any], key: str) -> list[dict[str, Any]
     return [dict(char) for char in chars if isinstance(char, dict)]
 
 
+def _stamped_characteristics(
+    inventory: dict[str, Any], key: str, update: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The caller's characteristics plus the stamped ``galaxyOrderId``
+    (the Galaxy convention — the simulator's update records and item index
+    key on the order reference, and TMF637/638 publish no order field)."""
+    characteristics = _characteristics(inventory, key)
+    return [
+        *characteristics,
+        {
+            "name": "galaxyOrderId",
+            "valueType": "string",
+            "value": str(update["order_id"]),
+        },
+    ]
+
+
 def build_product_body(update: dict[str, Any], *, now_iso: str) -> dict[str, Any]:
     """The TMF637 v4 ``Product`` body for the instruction."""
     inventory = update.get("payload", {}).get("inventory", {})
@@ -78,10 +95,10 @@ def build_product_body(update: dict[str, Any], *, now_iso: str) -> dict[str, Any
         "status": "terminated" if action == "terminate" else "active",
         "productSpecification": _specification(inventory, "productSpecification"),
         "productOrderItem": [{"id": str(update["order_item_id"])}],
+        "productCharacteristic": _stamped_characteristics(
+            inventory, "productCharacteristic", update
+        ),
     }
-    characteristics = _characteristics(inventory, "productCharacteristic")
-    if characteristics:
-        body["productCharacteristic"] = characteristics
     if inventory.get("productSerialNumber"):
         body["productSerialNumber"] = inventory["productSerialNumber"]
     if update.get("inventory_item_id"):
@@ -104,10 +121,10 @@ def build_service_body(update: dict[str, Any], *, now_iso: str) -> dict[str, Any
         "state": "terminated" if action == "terminate" else "active",
         "serviceSpecification": _specification(inventory, "serviceSpecification"),
         "serviceOrderItem": [{"id": str(update["order_item_id"])}],
+        "serviceCharacteristic": _stamped_characteristics(
+            inventory, "serviceCharacteristic", update
+        ),
     }
-    characteristics = _characteristics(inventory, "serviceCharacteristic")
-    if characteristics:
-        body["serviceCharacteristic"] = characteristics
     if inventory.get("serviceType"):
         body["serviceType"] = inventory["serviceType"]
     if update.get("inventory_item_id"):
@@ -152,6 +169,11 @@ def build_resource_body(update: dict[str, Any], *, now_iso: str) -> dict[str, An
                 "name": "galaxyOrderItemRef",
                 "valueType": "string",
                 "value": str(update["order_item_id"]),
+            },
+            {
+                "name": "galaxyOrderId",
+                "valueType": "string",
+                "value": str(update["order_id"]),
             },
         ],
         date_field: date_value,

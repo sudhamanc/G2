@@ -60,6 +60,13 @@ def test_product_activation_body() -> None:
     assert body["startDate"] == NOW_ISO
     assert "terminationDate" not in body
     assert body["productCharacteristic"][0]["name"] == "bandwidthMbps"
+    # The stamped order reference (the Galaxy convention — the simulator's
+    # records and item index key on it).
+    assert {
+        "name": "galaxyOrderId",
+        "valueType": "string",
+        "value": "order-1",
+    } in body["productCharacteristic"]
 
 
 def test_product_termination_body() -> None:
@@ -191,7 +198,7 @@ def test_resource_body_keeps_caller_characteristics() -> None:
     ]
     body = dispatch.build_resource_body(update, now_iso=NOW_ISO)
     names = [char["name"] for char in body["resourceCharacteristic"]]
-    assert names == ["ontModel", "galaxyOrderItemRef"]
+    assert names == ["ontModel", "galaxyOrderItemRef", "galaxyOrderId"]
 
 
 # --------------------------------------------------------------------------
