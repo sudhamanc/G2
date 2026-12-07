@@ -1,0 +1,245 @@
+# Code review: add-service-ordering
+
+Reviewer: code-reviewer · Date: 2026-12-07 · Branch `change/add-service-ordering` @ `ded2915`
+Inputs: `proposal.md`, `design.md` (HLD + LLD), `specs/service-ordering/spec.md` (32 scenarios),
+`contracts/openapi/service-ordering.yaml`, `contracts/asyncapi/service-ordering.yaml`,
+`factory/test-report.md`, `factory/threat-model.md`, `factory/review-security.md`, AGENTS.md §8.
+Board: `threads --open --to code-reviewer` — none open; both review-requests (m-0350, m-0352) read
+and their named risky spots checked (see §Risky spots).
+
+## Verdict
+
+**CHANGES_REQUESTED** — one **major** correctness finding (CR-SO-01, a concurrency gap against the
+design's explicit OCC guarantee in the cancellation event path). No blockers. Four minors and four
+nits listed for follow-up. Known-minor DEF-SO-01/DEF-SO-02 confirmed as recorded (not re-raised).
+
+## Summary
+
+The implementation is a faithful, high-quality build of the design. I verified every claim in the
+handoff and test report myself:
+
+- **Suites (re-run on this worktree):** unit **383/383**, contract **69/69** (Schemathesis, 10
+  operations), security **57/57**; `mypy --strict src` clean (15 files); `npx openspec validate
+  add-service-ordering --strict` valid.
+- **Correctness vs specs:** all 9 requirements / 32 scenarios are implemented as designed — dual
+  entry over one idempotent handler (`decomposition_run UNIQUE(product_order_id)` + principal-scoped
+  `IdempotencyGateway`), two-phase all-or-nothing decomposition, whole-order failure with durable
+  report + exactly one `DecompositionFailedEvent`, the 11-state TMF641 machine with 409 on
+  disallowed edges, hold freeze, PONR-aware revision diff (source item + spec + site, pre/post PONR)
+  and cancellation propagation with the PONR-blocked row and the immediate-cancel three-event case.
+- **TMF630 conventions (§8.1):** `id`/`href`/`@type` identity, `offset`/`limit` with
+  `X-Total-Count`/`X-Result-Count` (count query shares the filter), `fields=` as a post-query
+  projection (unknown attribute → 400, never in SQL text), `application/merge-patch+json` with a
+  closed allowlist + state guard, TMF `Error` bodies on every failure path, `cancelServiceOrder` as
+  the published TMF641 v4.2 resource with `X-ServiceOrderState`.
+- **Idempotency (§8.2):** sync and async entries share one handler; keys required on
+  decomposition/report/cancel; failed commands do not consume their key; the unique-key guard is
+  cross-entry and cross-principal; retry ownership is layered (no in-path client retries; SQS
+  redelivery + DLQ only on the async entry; consumer classification per §3.6 verified against the
+  code).
+- **DSQL (§8.4):** every statement a fixed literal with `%s` parameters; the PATCH `SET` clause is
+  built from a module-constant dict; no jsonb filtering (typed columns for every filter/sort);
+  text+CHECK enums; `CREATE INDEX ASYNC` only; no TRUNCATE/temp tables; OCC via
+  `galaxy_common.db.transaction`; outbox rows written in the same transaction as the state change
+  with `assert_no_secrets` (py-common) and conditional `published_at` marking.
+- **Code standards (§8.5):** thin handlers (parse → domain → map), Pydantic v2 closed models at
+  every boundary, Powertools logging/metrics with correlation ids, no `print`, no TODOs, no dead
+  code; migrations match the design DDL statement-for-statement with strong migration tests
+  (incl. the unique-key, 11-state CHECK and async-index tests).
+- **Contract-first:** Schemathesis runs against the real contract; the three excluded checks are
+  documented with rationale; the harness's `_HarnessDSQL` UNIQUE enforcement mirrors the deployed
+  `decomposition_run` unique key (risk spot 1 of m-0352 — confirmed correct).
+- **Security posture:** fail-closed Cedar `manageServiceOrder` on every command before any work;
+  reads auth-only; TM-SO-01 state gate and TM-SO-02 UUID validation + percent-encoding implemented
+  at every boundary; the M2M secret is only read from Secrets Manager and never echoed (sentinel
+  tests); no caller-supplied URL is fetched.
+
+The one major finding is a race-window correctness gap that the design explicitly guards against;
+the fix is small and local.
+
+## Findings
+
+### CR-SO-01 — major — cancellation event path applies transitions from a stale state read
+
+- **File:** `services/service-ordering/src/service_ordering/cancellation.py:390-409`
+  (`propagate_cancellation`), consumed at `:154` and `:230` (`apply_cancellation`).
+- **Problem:** `propagate_cancellation` loads the product order's service orders in one transaction
+  (lines 390-395) and then passes each **pre-loaded dict** into `apply_cancellation`, which runs in
+  a *separate* transaction (line 409). Inside `apply_cancellation`, the active-cancellation check
+  and the item PONR facts are re-read inside the transaction, but the **service order's state is
+  taken from the stale dict** (line 154) and the state update is an unconditional
+  `UPDATE … SET state = %s` (line 230, `repository.update_service_order_state`). If a concurrent
+  state change (status report, hold, patch, another cancellation) commits between the load and the
+  apply transaction, the propagation plans from the stale state and overwrites the fresh one:
+  e.g. an order read as `acknowledged` is concurrently advanced to `inProgress`, then the
+  propagation applies the immediate-cancel plan and writes `cancelled` — a transition
+  (`inProgress → cancelled`) that `ALLOWED_TRANSITIONS` does not allow — bypassing
+  `pendingCancellation`, and publishing a `ServiceOrderStateChangeEvent` claiming a transition that
+  never validly happened.
+- **Why it matters:** this violates the design's explicit OCC guarantee — design §2's OCC table
+  ("The service order is **re-loaded inside the transaction** and the transition re-validated
+  against the **fresh** state on every attempt, so a lost race becomes a clean 409 or a no-op,
+  never a double event") and threat-model T-16 ("Yes (D8/§3.1/§3.2/§2)"). The state machine is the
+  component's core invariant (threat model §1: "the state machine is the invariant"); a silent
+  disallowed transition plus a misleading event corrupts exactly what change 6's coordinator and
+  change 9's projections consume. The direct-command path (`create_cancellation`) is safe — it
+  loads inside the transaction — so the gap is specific to the event path, which is the primary
+  cancellation trigger.
+- **Suggested fix:** re-load the service order row by id **inside** `apply_cancellation`'s
+  transaction (pass `order_id` instead of the dict, or reload at the top of the function) and
+  derive `state` from the fresh row; optionally make `update_service_order_state` conditional
+  (`WHERE id = %s AND state = %s`) and treat a zero-row update as a conflict/no-op. Add a unit test
+  that mutates the stored state between the load and the apply transaction (the FakeDSQL seam
+  supports it) asserting the propagation no-ops or 409s instead of overwriting.
+- **Owner:** backend-developer. **Board:** posted (red-flag addressed to @backend-developer).
+
+### CR-SO-02 — minor — `tests/test_clients_transport.py` fails the repo's lint convention
+
+- **File:** `services/service-ordering/tests/test_clients_transport.py:20` (ruff `I001`), plus a
+  `ruff format` violation (line ~240 wrapping, missing trailing newline).
+- **Problem:** `cd services/service-ordering && uv run ruff check .` reports 1 error and
+  `ruff format --check .` reports 1 file — the only failures in the service (product-ordering is
+  clean under the same per-directory convention). The test report's "Lint (new files) … clean" row
+  does not hold for this file.
+- **Why it matters:** AGENTS.md §8.7 requires lint to pass on every change; the per-service
+  invocation is the repo convention (the root-level invocation misclassifies first-party imports
+  for every service, pre-existing — product-ordering shows the same 14 root-level errors, so this
+  is not a finding against the build).
+- **Suggested fix:** `uv run ruff check --fix . && uv run ruff format .` in the service directory.
+- **Owner:** test-engineer. **Board:** posted.
+
+### CR-SO-03 — minor — `_bounded_sites` silently drops malformed place entries
+
+- **File:** `services/service-ordering/src/service_ordering/decomposition.py:136-154`.
+- **Problem:** place entries that are not dicts or lack a string `id` are silently skipped. If an
+  upstream order ever carries a malformed site, the per-site expansion quietly under-decomposes
+  (a site's work is never created) with no error, no log and no failure report — the opposite of
+  the change's "failures are reported, not silent" posture.
+- **Why it matters:** the delivered product-ordering contract requires a place `id`, so this is
+  defense-in-depth territory — but silent data loss is the wrong defense. A log line (or a 400
+  naming the entry) keeps the guard without the silence.
+- **Suggested fix:** log a warning (with the order id) for each dropped entry, or reject the order
+  with a TMF 400 naming the offending place entry.
+- **Owner:** backend-developer. **Board:** posted.
+
+### CR-SO-04 — minor — `list_service_orders` loads items with an N+1 query pattern
+
+- **File:** `services/service-ordering/src/service_ordering/orders.py:405-412`.
+- **Problem:** the collection handler loads each page's items with one query per order (up to
+  `limit` = 1000 queries, in a second transaction). The design accepts this at showcase volumes
+  ("showcase volumes make the extra round-trip negligible"), and the volumes are indeed tiny
+  (≤ 1,000 orders), so this is recorded as a follow-up, not a blocker — but the review checklist
+  (§Performance) flags N+1 DSQL access, and a single `WHERE service_order_id = ANY(%s)` child load
+  would remove it.
+- **Why it matters:** bounded today, but it grows linearly with page size and is the kind of
+  pattern that survives into change 9's projections.
+- **Suggested fix:** batch the child load (`= ANY(%s)` over the page's order ids) in one query.
+- **Owner:** backend-developer. **Board:** posted.
+
+### Nits (no board threads; follow-up only)
+
+- **N-1** `cancellation.py:327-331` — the cancel 201 body forces `state: "accepted"` (and clears
+  the effective date) even for the immediate case where the committed record is `done`. Documented
+  and contract-driven (the contract's 201 example), and `GET /cancelServiceOrder/{id}` returns the
+  true state — but the response does not reflect the committed record. Consider aligning the
+  contract example or the body in a later change.
+- **N-2** `deps.py:75,152` — `region_name="us-east-2"` hard-coded for the Secrets Manager and
+  DynamoDB clients while every other edge is env-configured. Consistent with AGENTS §7 (single
+  region) but inconsistent with the config-driven pattern; a `GALAXY_AWS_REGION`-style env (or
+  py-common helper) would unify.
+- **N-3** `assert` used on production paths (`decomposition.py:521,618,776`,
+  `cancellation.py:327`) — stripped under `python -O`. Lambda does not run `-O`, so this is
+  acceptable; prefer explicit raises if the code is ever reused outside Lambda.
+- **N-4** `service_catalog_client._encode_segment` reuses `canonical_product_order_id` for service
+  *specification* ids (a non-UUID spec id would surface as 404 rather than a distinct diagnostic).
+  Catalog ids are server-assigned UUIDs, so this is fine today; a shared `canonical_id` helper
+  would name the intent.
+
+## Known-minor confirmations (not re-raised)
+
+- **DEF-SO-01** (contract-example null-member drift, technical-designer): confirmed —
+  `_run_to_resource` omits null optional members while emitting `referencedProductOrderId: null`;
+  cosmetic, not a schema violation. Severity minor confirmed.
+- **DEF-SO-02** (nested mass-assignment diagnostic names the container field,
+  backend-developer): confirmed — `validation_error` uses `loc[0]` for `extra_forbidden`; the
+  rejection is correct, the diagnostic is imprecise. Severity minor confirmed.
+
+## Risky spots named in the review-requests (m-0350, m-0352) — checked
+
+1. **`decomposition.py` two-phase flow / UniqueViolation path / revision diff / state gate /
+   UUID validation** — verified against design §3.4 steps 1-10; the gate sits before the
+   create/revision branch; the UniqueViolation → original-result path is non-retryable and
+   publishes no second event; the diff match key and pre/post-PONR handling match D10.
+2. **`consumer.py` dedupe claim/release + classification + batch isolation** — verified: claim
+   before processing, released on transient only, permanent (incl. committed business failure,
+   state-gate no-op, non-UUID orderid) acked; `ReportBatchItemFailures` with per-message
+   classification; `test_batch_isolates_failures` covers the one-bad-message case.
+3. **`repository.py` parameterized SQL / `fields=` never in SQL / unique key surfaced
+   non-retryably** — verified (fixed literals + bound params; post-query projection; the
+   `UniqueViolation` catch is outside the OCC retry).
+4. **`cancellation.py` §3.3 mapping incl. the PONR-blocked row and the three-event immediate
+   case** — verified; **this is where CR-SO-01 lives** (the event path's stale state read).
+5. **Security (TM-SO-01/02, fail-closed Cedar, sentinel-secret, `assert_no_secrets`)** — verified
+   in code and corroborated by the security suite + `review-security.md` (PASS).
+6. **Contract harness `_HarnessDSQL` UNIQUE enforcement (m-0352 spot 1)** — mirrors the migration's
+   `UNIQUE(product_order_id)`; rollback semantics match `_Txn` (the violation propagates out of
+   `execute`, the handler rolls back).
+7. **Schemathesis exclusions + per-case idempotency reset (m-0352 spot 2)** — the three excluded
+   checks carry documented rationale; the per-case reset is gated on the module's moto table being
+   active.
+8. **Integration suite async race handling + catalog-unavailable override (m-0352 spot 3)** —
+   sync legs assert the exactly-one-set invariant (not which entry won); the
+   `GALAXY_SERVICE_CATALOG_API_URL` override is restored in a `finally` (m-0322 pattern).
+
+## What was done well
+
+- The design-to-code traceability is exceptional: every module docstring cites its design
+  section/decision, and the migration tests pin the DDL against the design (unique key, 11-state
+  CHECK, async-only indexes, no TTL anywhere).
+- The two-phase all-or-nothing decomposition with the committed-failure semantics (400 + durable
+  report + exactly one event, permanent on the async entry) is implemented exactly as designed,
+  including the subtle "failed commands do not consume their key" interaction.
+- Error classification (§3.6) is a small pure predicate with unit tests on both sides — the
+  layered-retry discipline (AGENTS §2.4) is visibly respected (no in-path client retries).
+- Test quality: tests assert observable behavior (statuses, stored state, published envelopes),
+  cover the error paths (400/401/403/404/409/503, malformed bodies, traversal-shaped ids), and the
+  transport tests close the real-`http.client` gap rather than only testing fakes.
+- The contract harness's UNIQUE enforcement and the m-0200 caller-scoping show the team learned
+  from prior changes' test-infra findings.
+
+## Board
+
+- CR-SO-01 → red-flag `@backend-developer` (posted; verify fix in-thread before PASS).
+- CR-SO-02 → red-flag `@test-engineer` (posted).
+- CR-SO-03, CR-SO-04 → red-flags `@backend-developer` (posted; minors, non-blocking).
+
+---
+
+```handoff
+status: CHANGES_REQUESTED
+change: add-service-ordering
+stage: review-code
+agent: code-reviewer
+summary: The add-service-ordering build is a faithful, well-tested implementation of the design — all 32 spec scenarios covered, suites re-run green (unit 383, contract 69, security 57, mypy --strict clean, openspec valid), TMF630/DSQL/idempotency standards met. One major finding: the cancellation event path (propagate_cancellation) plans from a service-order state read in a separate earlier transaction and applies an unconditional UPDATE, so a concurrent state change can be silently overwritten with a disallowed transition — violating the design's explicit in-transaction reload/re-validate OCC guarantee (T-16). Fix is small (reload the order row inside apply_cancellation's transaction). Four minors and four nits listed for follow-up; DEF-SO-01/02 confirmed as recorded.
+artifacts:
+  - openspec/changes/add-service-ordering/factory/review-code.md
+issues:
+  - id: review-code-1
+    severity: major
+    owner: backend-developer
+    detail: CR-SO-01 — services/service-ordering/src/service_ordering/cancellation.py:390-409 (propagate_cancellation) + :154/:230 (apply_cancellation): the event path applies cancellation transitions from a stale state read (loaded in a separate transaction) with an unconditional UPDATE; a concurrent state change committing in between is silently overwritten with a disallowed transition (e.g. inProgress→cancelled bypassing pendingCancellation) plus a misleading event. Violates design §2 OCC table and threat-model T-16 ("re-loaded inside the transaction … re-validated against the fresh state"). Fix: reload the service order by id inside apply_cancellation's transaction and re-derive state (optionally conditional UPDATE + zero-row = conflict); add a race unit test.
+  - id: review-code-2
+    severity: minor
+    owner: test-engineer
+    detail: CR-SO-02 — services/service-ordering/tests/test_clients_transport.py:20 fails ruff check (I001) and ruff format --check under the per-service convention (the only failures in the service; product-ordering is clean). Auto-fixable.
+  - id: review-code-3
+    severity: minor
+    owner: backend-developer
+    detail: CR-SO-03 — services/service-ordering/src/service_ordering/decomposition.py:136-154 (_bounded_sites) silently drops malformed place entries, under-decomposing without any error or log; log a warning or reject with a TMF 400 naming the entry.
+  - id: review-code-4
+    severity: minor
+    owner: backend-developer
+    detail: CR-SO-04 — services/service-ordering/src/service_ordering/orders.py:405-412 loads collection items with an N+1 query pattern (up to 1000 queries/page); design accepts it at showcase volumes, but a batched = ANY(%s) child load would remove it. Follow-up.
+questions: []
+next: factory
+```
