@@ -96,3 +96,7 @@ design.md smoke-step lists corrected (c509db1): customer rename -> no event; Par
 ## 10b. lld touch-ups · technical-designer · PASS · 2026-12-07T09:55Z
 CR-1/m-0347 fixed (cca60e0): design §2 OCC row now describes the shipped transaction-boundary retry. m-0325 verified already reconciled (b03310f), no change. Threads m-0347/m-0325 answered (m-0367/m-0368). openspec --strict passes.
 - Decision: design side of the follow-up batch complete. Awaiting backend-developer minor fixes (CR-2/CR-3 committed; SEC-PA-01 + CR-4..7 in progress).
+
+## 10c. build (minor follow-ups) · backend-developer · PASS · 2026-12-07T10:05Z
+All seven review follow-ups fixed with tests (5777a71..986a68b): SEC-PA-01 simulator paging 400s; CR-2 ambiguity-aware external-id lookups (409); CR-3 stale running sync-run reconciliation (300s); CR-4..7 hygiene nits. Suites green: party-account 171, party simulator 46, ruff/format/mypy --strict clean. Review-request m-0376 posted to code-reviewer flagging one debatable spot: 409 raised before the per-item Cedar gate on the ambiguous path.
+- Decision: dispatch code-reviewer to verify the fix batch and rule on the Cedar-gate ordering question (security-relevant if the 409 leaks existence to unauthorized callers).
