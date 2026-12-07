@@ -74,3 +74,8 @@ Deploy blocker m-0346 fixed (commit 3642df0): rule-delete path removes targets b
 - Artifacts: services/event-hub/src/event_hub/{provisioning,deps}.py, tests/conftest.py, test_provisioning.py, test_subscriptions.py, test_deps.py
 - Issues: none
 - Decision: re-dispatch deploy (re-deploy Galaxy-dev-EventHub, re-run demo + task 6.2, update deploy report to PASS).
+## 12. deploy · devops-engineer · BLOCKED · 2026-12-07T07:35Z
+Re-deploy of Galaxy-dev-EventHub (task 8.3) blocked: the AWS session for profile aws-toolkit has expired (aws sts get-caller-identity -> "Your session has expired. Please reauthenticate using 'aws login'."). The agent started `aws login --profile aws-toolkit` (PID 6667, waiting on the interactive browser sign-in) and posted board status m-0356 + question m-0357. npm run infra:check is running to confirm the m-0353 fix synthesizes clean. Everything downstream is staged (cdk deploy -> smoke -> demo -> deploy-report).
+- Artifacts: none yet (blocked pre-deploy)
+- Issues: AWS credentials expired — human must complete `aws login --profile aws-toolkit`.
+- Decision: escalate to human to reauthenticate; deploy resumes automatically once creds are valid.
