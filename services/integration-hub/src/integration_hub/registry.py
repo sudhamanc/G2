@@ -249,9 +249,10 @@ def _check_secret_arn(arn: str | None, *, system_id: str, where: str) -> None:
     if not pattern.match(arn):
         raise _invalid(
             where,
-            f"secretArn must be arn:aws:secretsmanager:{config.aws_region}:"
-            "<account>:secret:galaxy/dev/integration-hub/registry/"
-            f"{system_id}/<name>",
+            f"secretArn must live in the hub-managed namespace "
+            f"galaxy/dev/integration-hub/registry/{system_id}/ "
+            f"(arn:aws:secretsmanager:{config.aws_region}:<account>:secret:"
+            f"galaxy/dev/integration-hub/registry/{system_id}/<name>)",
         )
 
 
