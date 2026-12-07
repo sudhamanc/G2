@@ -138,10 +138,18 @@ def _bounded_sites(place: Any, *, product_order_id: str) -> list[dict[str, Any]]
     ``Site`` shape ``{id, name?}``; extra keys stripped — the catalog's
     ``parse_sites`` rejects them).
 
-    Malformed entries (not an object, or without a non-empty string ``id``)
-    are dropped — but **never silently** (CR-SO-03): every drop is logged as
-    a warning naming the product order, so an upstream order carrying a
-    malformed site is diagnosable instead of quietly under-decomposing.
+    The site id is the place entry's **``code``** — the canonical field per
+    the product-ordering contract (``Place`` is a TMF622 v5 ``GeographicSite``
+    carrying ``code``, e.g. ``site-a``; every CPQ-simulator order uses it and
+    carries no ``id`` — board m-0437 / arbitration m-0440). A non-empty
+    string ``id`` is an acceptable fallback for robustness; ``code`` wins
+    when both are present.
+
+    Malformed entries (not an object, or without a non-empty string ``code``
+    or ``id``) are dropped — but **never silently** (CR-SO-03): every drop is
+    logged as a warning naming the product order, so an upstream order
+    carrying a malformed site is diagnosable instead of quietly
+    under-decomposing.
     """
     if not isinstance(place, list):
         if place is not None:
@@ -163,11 +171,17 @@ def _bounded_sites(place: Any, *, product_order_id: str) -> list[dict[str, Any]]
                 type(entry).__name__,
             )
             continue
-        site_id = entry.get("id")
+        # m-0437 / arbitration m-0440: the product-ordering contract's
+        # ``Place`` (TMF622 v5 GeographicSite) carries ``code`` — every
+        # CPQ-simulator order uses it and has no ``id``. ``code`` is the
+        # canonical site id; ``id`` is a robustness fallback.
+        site_id = entry.get("code")
+        if not isinstance(site_id, str) or not site_id:
+            site_id = entry.get("id")
         if not isinstance(site_id, str) or not site_id:
             _logger.warning(
                 "Product order %s carries a place entry at index %d without "
-                "a non-empty string 'id'; the entry is dropped",
+                "a non-empty string 'code' (or 'id'); the entry is dropped",
                 product_order_id,
                 index,
             )

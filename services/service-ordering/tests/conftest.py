@@ -244,6 +244,9 @@ class FakeServiceCatalogClient:
         self.raises = raises
         self.evaluation_calls: list[str] = []
         self.spec_calls: list[str] = []
+        #: The ``sites`` each evaluation call received (m-0437 regression:
+        #: proves the place entry's ``code`` reaches the catalog as the id).
+        self.site_calls: list[list[dict[str, Any]]] = []
 
     def evaluate(
         self,
@@ -253,6 +256,7 @@ class FakeServiceCatalogClient:
         sites: list[dict[str, Any]],
     ) -> dict[str, Any]:
         self.evaluation_calls.append(product_specification_version_id)
+        self.site_calls.append(sites)
         if self.raises is not None:
             raise self.raises
         result = self.evaluations.get(product_specification_version_id)

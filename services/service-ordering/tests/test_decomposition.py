@@ -148,6 +148,87 @@ def test_multi_site_order_decomposes_per_site(
     assert sites == ["site-a", "site-b", "site-c"]  # site order, no merging
 
 
+def test_cpq_shaped_order_place_code_fans_out_per_site(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    publisher: Any,
+    product_orders: Any,
+    catalog: Any,
+    moto_table: Any,
+) -> None:
+    """m-0437 regression (arbitration m-0440): a CPQ-shaped order — place
+    entries carrying ``code`` and **no** ``id``, the product-ordering
+    contract's GeographicSite shape (contracts/openapi/product-ordering.yaml
+    and the CPQ simulator's seeded template) — must decompose to the three
+    per-site CFS items + the one per-item RFS, not silently under-decompose
+    to the RFS alone."""
+    as_caller(ORDER_OPERATIONS)
+    order = product_order(
+        PO_ID,
+        places=[
+            {
+                "@type": "GeographicSite",
+                "name": "Site A",
+                "code": "site-a",
+                "status": "active",
+            },
+            {
+                "@type": "GeographicSite",
+                "name": "Site B",
+                "code": "site-b",
+                "status": "active",
+            },
+            {
+                "@type": "GeographicSite",
+                "name": "Site C",
+                "code": "site-c",
+                "status": "active",
+            },
+        ],
+    )
+    _setup(
+        product_orders,
+        catalog,
+        order=order,
+        evaluation=evaluation_result(
+            "MATCHED",
+            results=[
+                *matched_results(
+                    FULFILLABLE_SPEC_ID,
+                    role="CFS",
+                    multiplicity="perSite",
+                    sites=["site-a", "site-b", "site-c"],
+                ),
+                *matched_results(
+                    FULFILLABLE_SPEC_ID, role="RFS", multiplicity="perItem"
+                ),
+            ],
+        ),
+    )
+    result = _decompose_sync(PO_ID)
+    assert result["statusCode"] == 201
+    items = _body(result)["serviceOrderItem"]
+    # The fan-out: three per-site CFS items + one per-item RFS item.
+    assert len(items) == 4
+    per_site = [item for item in items if "place" in item["service"]]
+    per_item = [item for item in items if "place" not in item["service"]]
+    assert len(per_site) == 3
+    assert len(per_item) == 1
+    assert [item["service"]["place"][0]["id"] for item in per_site] == [
+        "site-a",
+        "site-b",
+        "site-c",
+    ]
+    # The sites sent to the catalog carry the place entry's ``code`` as the
+    # site id (code is the canonical field; the extra keys are stripped).
+    assert catalog.site_calls[-1] == [
+        {"id": "site-a", "name": "Site A"},
+        {"id": "site-b", "name": "Site B"},
+        {"id": "site-c", "name": "Site C"},
+    ]
+
+
 def test_mapped_characteristics_are_carried_onto_items(
     as_caller: Any,
     dsql: Any,
@@ -867,6 +948,44 @@ def test_bounded_sites_logs_dropped_malformed_entries(
     ]
     assert len(warnings) == 3
     assert all("po-1" in message for message in warnings)
+
+
+def test_bounded_sites_reads_code_canonically_with_id_fallback(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """m-0437 regression: the site id is the place entry's ``code`` (the
+    product-ordering contract's GeographicSite shape — every CPQ-simulator
+    order carries code and no id); ``id`` is a robustness fallback and
+    ``code`` wins when both are present. An entry with neither is still
+    dropped with a warning (CR-SO-03)."""
+    with caplog.at_level(logging.WARNING, logger="service_ordering.decomposition"):
+        sites = decomposition._bounded_sites(
+            [
+                {
+                    "@type": "GeographicSite",
+                    "name": "Site A",
+                    "code": "site-a",
+                    "status": "active",
+                },
+                {"id": "site-b", "name": "Site B"},
+                {"code": "site-c", "id": "site-c-uuid"},
+                {"name": "no code or id"},
+            ],
+            product_order_id="po-9",
+        )
+    assert sites == [
+        {"id": "site-a", "name": "Site A"},
+        {"id": "site-b", "name": "Site B"},
+        {"id": "site-c"},  # code wins over id
+    ]
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert "po-9" in warnings[0]
+    assert "code" in warnings[0]
 
 
 def test_bounded_sites_logs_a_non_list_place(
