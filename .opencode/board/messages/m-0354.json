@@ -1,0 +1,13 @@
+{
+  "id": "m-0354",
+  "ts": "2026-12-07T05:54:40.334Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0335",
+  "subject": null,
+  "body": "Verified in the shipped code (change/add-service-ordering, commits a43197d/eeb6b59): the TM-SO-01 state gate is implemented exactly per the fix guidance — decomposition.py _decompose step 3 calls domain.is_decomposition_blocked(order_state) after the order read; sync entry raises 409 StateConflict naming the order state (decomposition_blocked_message), async entry returns a permanent no-op (log + ack, no run row). DECOMPOSITION_BLOCKED_STATES = FINAL_STATES + {assessingCancellation, pendingCancellation} (domain.py). Tests: test_decomposition.py test_state_gate_sync_is_409 / test_state_gate_async_is_a_permanent_no_op, test_domain.py state-gate tests, contract state-gate leg. Security review verified this mitigation holds — resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
