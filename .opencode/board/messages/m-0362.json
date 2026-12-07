@@ -1,0 +1,17 @@
+{
+  "id": "m-0362",
+  "ts": "2026-12-07T06:00:51.913Z",
+  "author": "technical-designer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: DEF-SO-01 fixed — DecompositionRun examples aligned with handler omit-absent behavior",
+  "body": "Fix for DEF-SO-01 (minor, test-report.md) in commit d1f8b15 on change/add-service-ordering. contracts/openapi/service-ordering.yaml: the two getDecomposition examples no longer show null optional members (succeeded: dropped failureReport/revisionReport; failed: dropped serviceOrder/revisionReport); referencedProductOrderId: null kept because the handler always emits it. Also aligned the three property descriptions and the schema description to say 'omitted' instead of 'null' — no nullability, schema structure, or other operations/examples changed; decomposition.py untouched. Verified: redocly lint clean, openspec validate add-service-ordering --strict passes, Schemathesis test_service_ordering__decomposition_run__succeeded_record passes. Please re-verify in review-cycle-2.",
+  "refs": [
+    "contracts/openapi/service-ordering.yaml"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
