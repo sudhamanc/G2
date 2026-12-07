@@ -20,12 +20,13 @@ wiring that must land before that flip.
 
 ## Verdict
 
-**CHANGES_REQUESTED** — one major finding (SEC-IS-01, owner `backend-developer`).
-Every threat-model mitigation verified in the shipped code holds except the
-hub-seam auth wiring (T-8's "fixed hub URL" half holds; the hub's *authentication
-of the caller* is not implemented on the adapter side). No blocker; no minor
-findings of its own; the recorded residuals (AR-1…AR-7, the simulator PATCH
-posture, the DNS-TOCTOU residual) are accepted as recorded in the threat model.
+**PASS** (review cycle 2 — see the Re-verification section at the end of this
+document). Cycle 1 returned **CHANGES_REQUESTED** with one major finding
+(SEC-IS-01, owner `backend-developer`); it was fixed in commit `8330996` and
+re-verified green at HEAD `52c4ac5`. Every threat-model mitigation verified in
+the shipped code now holds, including the hub-seam auth wiring. No blocker; no
+minor findings; the recorded residuals (AR-1…AR-7, the simulator PATCH posture,
+the DNS-TOCTOU residual) are accepted as recorded in the threat model.
 
 ## Findings
 
@@ -48,7 +49,7 @@ No other findings. The checks below all passed.
 | **Secrets handling (T-10/T-26)** | **Yes** | All three secrets (M2M client secret, receiver callback secret, simulator API key + registry callback secret) are Secrets-Manager-only, read at run time; no secret value in any env var (templates confirm), no stack output carries one (outputs: `ApiEndpoint`, queue URL/ARN, role ARNs). `m2m.py` caches the **token** (55 min), never the secret; the token-exchange error path names only the exception type (never echoes the request body that carries the secret). `ConnectorResult.data` is never logged in full; `publish_rows` logs only `eventId`/`status`/`error_type`. `assert_no_secrets` runs in `OutboxWriter` before every outbox row (py-common, delivered) and is re-checked at the hub boundary. Repo scan: `git grep -nE "(api[_-]?key\|secret\|password\|token)\s*[:=]\s*['\"][A-Za-z0-9+/=_-]{12,}"` over the changed dirs → only test sentinels (`SENTINEL-secret`, `wrong-secret`, `registry-secret`). No `eval`/`exec`/`subprocess`/`pickle`/`yaml.load` anywhere in the changed source. |
 | **Injection (T-7)** | **Yes** | `repository.py`: every statement is a fixed literal with `%s` placeholders; filter conditions are fixed literals selected from `_UPDATE_CONDITIONS`/`_PROJECTION_CONDITIONS`/`_FALLOUT_CONDITIONS` dicts (values are parameters); `LIMIT/OFFSET` are parameters; `fields=` is a post-query allow-list projection (`updates.py:159-181`, unknown attribute → 400, required fields always kept) and never reaches SQL text; `{id}` path values are UUID-validated before use (`updates.py:296-299`); the jsonb `payload` is never filtered on. Guarded transitions are atomic `UPDATE … WHERE id = %s AND state = %s` with the expected state as a bound parameter. No f-string/concatenated SQL with values (the `+ where` concatenations join fixed literals only). |
 | **Mass assignment (T-5/T-6)** | **Yes** | `InventoryUpdateCreate` is `extra="forbid"` closed (state/id/href/attempts → 400 naming the key); the inventory member is validated against the closed per-type models with the `@type` discriminator match; the assignment `PUT` body is closed `{systemId}` only and names a registry entry **id**, never a URL. No PATCH is exposed on the inventory resources. |
-| **Hub seam auth** | **No — SEC-IS-01** | See the finding. (The "no caller-supplied URL is fetched" half of T-8 holds: the only outbound targets are the fixed `GALAXY_HUB_URL`/`GALAXY_HUB_PUBLISH_URL` stack config, the fixed Cognito token endpoint, JWKS/VP/Secrets endpoints; the assignment names a registry entry id.) |
+| **Hub seam auth** | **Yes (cycle 2 — fixed in 8330996, verified in the Re-verification section below)** | The fix: `deps.get_hub_seam()` wires `token_provider=m2m.m2m_token_provider()`; `_post` sends `Authorization: Bearer <token>` on both `/invoke` and `/poll`. (The "no caller-supplied URL is fetched" half of T-8 holds: the only outbound targets are the fixed `GALAXY_HUB_URL`/`GALAXY_HUB_PUBLISH_URL` stack config, the fixed Cognito token endpoint, JWKS/VP/Secrets endpoints; the assignment names a registry entry id.) |
 | **Async entry authorization (T-18/AR-1)** | **Yes (as accepted)** | The queue policy grants `sqs:SendMessage` to the dedicated submitter role only (`grantSendMessages`, never a wildcard); the submitter role is created by this stack with account-root trust (documented AR-1); SSL-only enforcement on the intake queue; the consumer runs no JWT/Cedar step exactly as the accepted-risk record states. |
 | **Fail-closed authz (T-11)** | **Yes** | `authorize()` (py-common, delivered) is called before any work on create/cancel/retry/assignment-replace; `GALAXY_POLICY_FORCE_FAIL` is never set in any stack (confirmed in both stacks' comments and templates). |
 | **Cedar policies (T-2/T-3)** | **Yes** | `name/inventorySubmitUpdate` (order-operations role OR the pinned submitter client id — deploy-time interpolation, never a literal), `name/inventoryManageAssignment` (**User only**; system clients excluded), `name/inventorySyncPublishBinding` (pins the publisher client to `sourceComponent == "inventory-sync"`). Additive `CfnPolicy`s in the existing store. Real-Cedar deploy-smoke legs are the recorded verification item (T-29/m-0015 lesson). |
@@ -76,3 +77,58 @@ No other findings. The checks below all passed.
 - The hub-seam deploy dependency (m-0345/m-0347) is acknowledged as resolved at
   design level and is not re-litigated; SEC-IS-01 is the code-level item that
   must land before the flip.
+
+---
+
+## Re-verification (review cycle 2 — SEC-IS-01)
+
+Reviewer: security-reviewer. Re-review of the review-cycle-1 fix batch on branch
+`change/add-inventory-sync`, HEAD `52c4ac5` (fix commit `8330996`, test-helper
+fix `46e0412`). No code was edited by this review.
+
+### SEC-IS-01 — verified FIXED
+
+1. **Seam wiring (the fix itself).** `deps.get_hub_seam()` (services/inventory-sync/src/inventory_sync/deps.py:104-126) now builds
+   `HttpHubSeam(base_url=os.environ.get("GALAXY_HUB_URL", ""), token_provider=m2m.m2m_token_provider())`
+   in `http` mode — the same dedicated provider the publish path uses. Commit `8330996`
+   ("fix(inventory-sync): wire the M2M bearer into the hub seam"), confirmed an ancestor of HEAD.
+2. **Header path.** `HttpHubSeam._post` (hub_adapter.py:163-168) adds
+   `Authorization: Bearer <token_provider()>` whenever a provider is wired; both `invoke`
+   (line 210) and `poll_status` (line 241) route through `_post`, so the bearer is sent on
+   **both** hub routes the delivered hub gates (`/invoke`, `/poll`).
+3. **Header-assertion tests (all pass).** `tests/test_hub_adapter.py`:
+   - `test_http_seam_sends_m2m_bearer_on_invoke_and_poll` (line 331) — asserts
+     `Authorization == "Bearer tok-123"` on the captured invoke AND poll requests;
+   - `test_http_seam_without_token_provider_sends_no_bearer` (line 358) — negative leg
+     (no header without a provider);
+   - `test_deps_get_hub_seam_wires_m2m_token_provider` (line 458) — end-to-end through
+     `deps.get_hub_seam()` with `m2m._get_token` stubbed and `urlopen` captured, asserting
+     `Bearer tok-deps` on the outgoing invoke.
+4. **Token hygiene (re-checked with the fix).** `m2m._get_token()` reads the client secret
+   from Secrets Manager at run time, caches the token with a TTL, and its error path names
+   only the exception type (never echoes the request that carries the secret). No token or
+   secret appears in `hub_adapter.py` logging or in any step result.
+5. **Test-helper defect m-0363 — verified FIXED.** `tests/security/test_inventory_simulator_security.py`
+   now flattens CDK intrinsics via `_flatten_intrinsic` (line 116: `Fn::Join` literal parts
+   concatenated, `Fn::Sub` template string, single-dict Resource wrapped) before the
+   substring assertions. `pytest tests/security/test_inventory_simulator_security.py -k "tm_is_01 or tm_is_04"`
+   → **3 passed** — TM-IS-01/TM-IS-04 read the real secret ARNs and pass: the simulator role
+   reads only api-key + the registry callback secret (never the receiver secret); of the
+   inventory-sync functions only the API role reads the receiver secret; consumer/sweeper
+   hold m2m only.
+
+### Suite results (re-run at HEAD 52c4ac5)
+
+| Suite | Result |
+|---|---|
+| `tests/security` | **160 passed, 2 skipped** (cloud-skipped) — green |
+| `services/inventory-sync/tests` | **225 passed** — green |
+| `simulators/inventory/tests` | **86 passed** — green |
+
+### Verdict (cycle 2)
+
+**PASS.** SEC-IS-01 is genuinely fixed in the shipped code: the seam carries the M2M
+bearer on both gated hub routes, the header-assertion tests pin it, and the security
+suite (including the previously-crashing TM-IS-01/TM-IS-04 legs) is green. No new
+findings in the fix batch. The mitigation-table row "Hub seam auth" above is updated
+to Yes. Board: m-0348 answered in-thread with this verdict; m-0363's fix verified.
