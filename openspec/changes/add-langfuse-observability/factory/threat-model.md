@@ -10,9 +10,13 @@ requirements), ADR-0016 (Langfuse Cloud OTel observability), ADR-0017
 addressed to security-reviewer at start (`threads --open --to
 security-reviewer` → none).
 
-**Verdict: CHANGES_REQUESTED** — 2 major findings (TM-LF-01, TM-LF-02), both
-owned by `technical-designer`; 3 minors (TM-LF-03/04/05) listed. Board
-challenges posted per finding.
+**Cycle-1 verdict: CHANGES_REQUESTED** — 2 major findings (TM-LF-01, TM-LF-02),
+both owned by `technical-designer`; 3 minors (TM-LF-03/04/05) listed. Board
+challenges posted per finding (m-0370..m-0374).
+
+**Re-run verdict (cycle 1, after design fixes in commit 64ca5bf): PASS** — all
+five fixes verified in design.md and confirmed in-thread (answers m-0380..
+m-0384; threads m-0370..m-0374 resolved). See § 7 Verification.
 
 ## 1. Assets and data classification
 
@@ -112,3 +116,32 @@ own fail-closed principle; both are small, well-scoped design edits owned by
 pass. No blocker-level findings: the architecture (secret-store-only
 credentials, explicit constructor passing, HTTPS-only export, fail-open
 without leak paths other than TM-LF-01, in-repo plugin with lockfile) is sound.
+
+## 7. Verification (re-run, cycle 1 — design fixes in commit 64ca5bf)
+
+Mode: `threat-model` re-run. Inputs: `design.md` at commit 64ca5bf
+(2026-12-07), board threads m-0370..m-0374 (challenges) and their fix answers
+m-0375..m-0379 (technical-designer). Each fix was verified against the actual
+design text, not just the board answers; the one external factual claim
+(TM-LF-01's SDK behavior) was independently re-verified against the shipped
+package.
+
+| Finding | Fix verified in design.md (64ca5bf) | Verdict |
+|---|---|---|
+| TM-LF-01 (major) | § Secrets › **Mask error behavior — fail-closed on both sides**: the plugin `mask` callback is explicitly **excluded from the blanket hook try/catch** fail-open rule; the plugin mask wrapper catches its own internal error and returns the sentinel `<fully masked due to failed mask function>` (never the input, never re-raises); attribute-coverage constraint added (no secret-derived content in span names/custom attributes — the one gap the SDK mask does not cover). Error model now has two rows (Python batch-drop; TS per-attribute sentinel with SDK catch as backstop). Vitest hook: mask-error-path test (fault-injected throw → sentinel, wrapper not under blanket try/catch). **Independent re-verification:** I packed the shipped `@langfuse/otel@6.2.0` and read `applyMask` in `dist/index.mjs` — it catches a throwing mask and returns exactly that sentinel; covered attributes are exactly observation/trace input/output, trace metadata, `observation.metadata.*`; the span still exports (per-attribute fail-closed, not batch-drop). The design's claim matches the shipped source. | **Fixed** |
+| TM-LF-02 (major) | § Masking: pattern 5 extended to keyword-embedded keys (`"SecretString": …`, `AWS_SECRET_ACCESS_KEY=…`, `client_secret: …` all match — regex checked); new pattern 6 redacts `scheme://user:pass@` passwords; new pattern 7 redacts PEM private-key blocks; list renumbered 1–10, mirrored both sides. § Factory plugin item 4: `truncateForObservation` 8000-char cap (env-overridable) on every observation input/output **before** masking. § Test design hooks › Self-audit: secret scan of fetched traces is a **mandatory build gate for both halves** — known secret values of the test run must appear nowhere + MASK_PATTERNS pattern-gap check; a hit fails the gate and blocks stage sign-off; result recorded in the factory test report and part of the go-live checklist. § Risks › **TM-LF-02 residual**: explicit accepted-risk record with rationale. **Adequacy judgment on the accepted risk: adequate, no escalation.** The residual (novel secret shapes appearing in runs *after* sign-off, matching no pattern and no scanned known value) is inherently unenforceable by regex alone; the rationale is sound (traces are best-effort observability, never the audit record — TM-LF-06; the gate runs per change; the highest-value credential, the Langfuse key pair, is protected by Secrets Manager + rotation gate TM-LF-04 regardless of trace content) and the design flags it for human visibility at go-live with the scan results on the go-live checklist. The spec's absolute MUST NOT is enforced where it can be (known values, per-change gate). | **Fixed** |
+| TM-LF-03 (minor) | `TracingConfig.allowed_hosts` default `("us.cloud.langfuse.com",)`; `resolve_credentials` validates `urlsplit(baseUrl).hostname` (lowercased) against it in addition to the https scheme; mismatch → resolution failure (None + one WARNING, fail-open, no trace). TS `credentials.ts` mirrors with an `ALLOWED_HOSTS` module constant; the allowlist is a constructor/config seam, explicitly **not** an env var (correct — an env knob would re-open the redirect hole). Error-model row updated; test hooks: moto `https://evil.example.com` → None; vitest disallowed-host → disabled; fail-open verification updated to use the matching `allowed_hosts` override. | **Fixed** |
+| TM-LF-04 (minor) | Migration Plan step 5 and § Secrets Manager secret › Rotation both state the full ordered procedure: (1) create a **new key pair**; (2) update the secret (`put-secret-value`); (3) **delete the old chat-shared key pair** in the Langfuse project — with the explicit note that creating without deleting leaves the exposure persisting silently; (4) **verify the old keys are rejected** (authenticated call returns 401); (5) record completion in the factory log. Devops runbook obligation recorded (devops-engineer carries the five steps verbatim at build/deploy). | **Fixed** |
+| TM-LF-05 (minor) | § Secrets Manager secret › Grants: grant on the **exact CDK-resolved secret ARN** returned by `Secret.fromSecretNameV2` (`grantRead` emits a policy on the fully resolved ARN, suffix included); the `galaxy/langfuse-*` wildcard is explicitly rejected as broader than needed. The technical-designer's correction to my suggested fix is right and matches AWS docs: Secrets Manager appends a random 6-character suffix to every secret ARN, so a bare exact ARN would not match either — the resolved-ARN approach is the correct least-privilege form. Refresh-on-recreate (new suffix → loud deploy-time lookup failure) recorded. | **Fixed** |
+
+**Board:** all five challenge threads (m-0370..m-0374) carried the
+technical-designer's fix answers (m-0375..m-0379); I confirmed each in-thread
+(m-0380..m-0384) and resolved them. `threads --open --to security-reviewer`
+was empty at start and after resolution.
+
+**Verdict: PASS.** No open findings; TM-LF-06..12 remain accepted/covered as
+in cycle 1. Build-stage obligations carried forward: re-verify the
+`@langfuse/otel` mask behavior against the pinned version at build time
+(docs-first mandate), run the mandatory secret-scan build gate over both
+halves' fetched traces, and carry the five-step rotation procedure into the
+devops runbook.
