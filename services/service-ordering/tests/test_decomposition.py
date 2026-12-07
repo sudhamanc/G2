@@ -14,6 +14,7 @@ traversal-shaped id rejection.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from typing import Any
 
@@ -844,3 +845,42 @@ def test_decomposition_without_idempotency_key_is_400(
     )
     assert result["statusCode"] == 400
     assert _body(result)["reason"] == "MissingIdempotencyKey"
+
+
+def test_bounded_sites_logs_dropped_malformed_entries(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """CR-SO-03: malformed place entries are dropped — but never silently.
+    Each drop is logged as a warning naming the product order, so an
+    upstream order carrying a malformed site is diagnosable instead of
+    quietly under-decomposing."""
+    with caplog.at_level(logging.WARNING, logger="service_ordering.decomposition"):
+        sites = decomposition._bounded_sites(
+            [{"id": "site-a"}, "not-an-object", {"name": "no id"}, {"id": ""}],
+            product_order_id="po-1",
+        )
+    assert sites == [{"id": "site-a"}]
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == 3
+    assert all("po-1" in message for message in warnings)
+
+
+def test_bounded_sites_logs_a_non_list_place(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """CR-SO-03: a ``place`` that is present but not a list is logged too;
+    an absent (None) place stays silent (no sites is legitimate)."""
+    with caplog.at_level(logging.WARNING, logger="service_ordering.decomposition"):
+        assert decomposition._bounded_sites("not-a-list", product_order_id="po-2") == []
+    assert decomposition._bounded_sites(None, product_order_id="po-3") == []
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert "po-2" in warnings[0]

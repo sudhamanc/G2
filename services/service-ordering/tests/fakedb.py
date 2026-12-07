@@ -146,10 +146,11 @@ def _parse_literal(expr: str) -> Any:
 
 
 class _Result:
-    """psycopg-cursor stand-in: only ``fetchall()`` is used."""
+    """psycopg-cursor stand-in: ``fetchall()`` and ``rowcount`` are used."""
 
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+    def __init__(self, rows: list[tuple[Any, ...]], rowcount: int = 0) -> None:
         self._rows = rows
+        self.rowcount = rowcount
 
     def fetchall(self) -> list[tuple[Any, ...]]:
         return self._rows
@@ -292,7 +293,7 @@ class FakeDSQL:
             if row_snapshot in live_keys:
                 for col, value in assignments:
                     row[col] = value
-        return _Result([])
+        return _Result([], rowcount=len(live))
 
     # -- test helpers -----------------------------------------------------
     def seed(self, table: str, rows: list[dict[str, Any]]) -> None:

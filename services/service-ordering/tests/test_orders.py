@@ -14,9 +14,11 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfErrorKind
 from principals import ORDER_OPERATIONS, PM
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from service_ordering import router
+from service_ordering import orders, router
 
 BASE = "/tmf-api/serviceOrderingManagement/v5"
 COLLECTION = f"{BASE}/serviceOrder"
@@ -350,3 +352,24 @@ def test_patch_without_authorization_is_403(
     order_id = _seed_order(dsql)
     result = _patch(order_id, {"description": "x"})
     assert result["statusCode"] == 403
+
+
+def test_validation_error_names_the_nested_offender_path() -> None:
+    """DEF-SO-02: an extra key nested in a closed payload is named by its
+    full loc path (``serviceOrder.state``), not just the container field
+    (``serviceOrder``)."""
+
+    class _Inner(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        id: str
+
+    class _Outer(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        serviceOrder: _Inner
+
+    with pytest.raises(ValidationError) as excinfo:
+        _Outer.model_validate({"serviceOrder": {"id": "x", "state": "y"}})
+    error = orders.validation_error(excinfo.value)
+    assert error.kind is TmfErrorKind.VALIDATION
+    assert error.message is not None
+    assert "'serviceOrder.state'" in error.message

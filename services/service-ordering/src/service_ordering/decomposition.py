@@ -133,18 +133,44 @@ class _Evaluation:
     failure_report: dict[str, Any] | None
 
 
-def _bounded_sites(place: Any) -> list[dict[str, Any]]:
+def _bounded_sites(place: Any, *, product_order_id: str) -> list[dict[str, Any]]:
     """The order's ordered sites for the evaluation request (the contract's
     ``Site`` shape ``{id, name?}``; extra keys stripped — the catalog's
-    ``parse_sites`` rejects them)."""
+    ``parse_sites`` rejects them).
+
+    Malformed entries (not an object, or without a non-empty string ``id``)
+    are dropped — but **never silently** (CR-SO-03): every drop is logged as
+    a warning naming the product order, so an upstream order carrying a
+    malformed site is diagnosable instead of quietly under-decomposing.
+    """
     if not isinstance(place, list):
+        if place is not None:
+            _logger.warning(
+                "Product order %s carries a malformed 'place' (%s, not a "
+                "list); no sites will be sent to the catalog evaluation",
+                product_order_id,
+                type(place).__name__,
+            )
         return []
     sites: list[dict[str, Any]] = []
-    for entry in place:
+    for index, entry in enumerate(place):
         if not isinstance(entry, dict):
+            _logger.warning(
+                "Product order %s carries a malformed place entry at index "
+                "%d (%s, not an object); the entry is dropped",
+                product_order_id,
+                index,
+                type(entry).__name__,
+            )
             continue
         site_id = entry.get("id")
         if not isinstance(site_id, str) or not site_id:
+            _logger.warning(
+                "Product order %s carries a place entry at index %d without "
+                "a non-empty string 'id'; the entry is dropped",
+                product_order_id,
+                index,
+            )
             continue
         site: dict[str, Any] = {"id": site_id}
         name = entry.get("name")
@@ -174,7 +200,9 @@ def _evaluate_order(order: dict[str, Any]) -> _Evaluation:
     raises 503 from the clients (nothing is stored — D6).
     """
     catalog = deps.get_service_catalog_client()
-    sites = _bounded_sites(order.get("place"))
+    sites = _bounded_sites(
+        order.get("place"), product_order_id=str(order.get("id", ""))
+    )
     if len(sites) > _MAX_SITES:
         raise TmfApiError(
             TmfErrorKind.VALIDATION,

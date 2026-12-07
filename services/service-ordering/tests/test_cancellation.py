@@ -18,7 +18,7 @@ import pytest
 from galaxy_common.testing import make_api_event
 from principals import ORDER_OPERATIONS
 
-from service_ordering import cancellation, router
+from service_ordering import cancellation, repository, router
 
 BASE = "/tmf-api/serviceOrderingManagement/v5"
 PO_ID = "a1b2c3d4-0000-4000-8000-000000000001"
@@ -168,6 +168,97 @@ def test_propagation_is_naturally_idempotent(
     # Redelivery: the order is cancelled (final) → skipped, no new events.
     cancellation.propagate_cancellation(PO_ID, correlation_id=CORR)
     assert len(publisher.published) == 3
+
+
+# ==========================================================================
+# CR-SO-01 — the apply transaction re-loads the order: a concurrent state
+# change is never overwritten with a stale-state transition (design §2 OCC
+# table, T-16)
+# ==========================================================================
+
+
+def test_propagation_does_not_overwrite_a_concurrent_state_change(
+    dsql: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A concurrent transaction advances the order acknowledged → inProgress
+    between the propagation's load and its apply transaction. The apply
+    re-loads the order inside its own transaction and plans from the FRESH
+    state: pendingCancellation (the inProgress mapping), never the stale
+    acknowledged → cancelled immediate-cancel that would bypass
+    pendingCancellation with a disallowed transition."""
+    order_id = _seed_order(dsql, state="acknowledged")
+    _seed_item(dsql, order_id)
+
+    original_load = repository.load_service_orders_by_product_order
+
+    def racing_load(conn: Any, product_order_id: str) -> list[dict[str, Any]]:
+        orders = original_load(conn, product_order_id)
+        # The concurrent state change commits after the load transaction.
+        dsql.tables["service_order"][0]["state"] = "inProgress"
+        return orders
+
+    monkeypatch.setattr(repository, "load_service_orders_by_product_order", racing_load)
+    cancellation.propagate_cancellation(PO_ID, correlation_id=CORR)
+
+    # The fresh state drove the plan — not the stale one.
+    assert dsql.tables["service_order"][0]["state"] == "pendingCancellation"
+    record = dsql.tables["service_order_cancellation"][0]
+    assert record["state"] == "inProgress"  # the cancellation-state mapping
+    types = [env["type"] for env in publisher.published]
+    assert types.count("galaxy.service-ordering.ServiceOrderStateChangeEvent") == 1
+
+
+def test_propagation_noops_when_a_concurrent_change_reaches_a_final_state(
+    dsql: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A concurrent transaction completes the order between the load and the
+    apply: the apply re-loads, finds a final state and skips — no overwrite,
+    no events."""
+    order_id = _seed_order(dsql, state="acknowledged")
+    _seed_item(dsql, order_id)
+
+    original_load = repository.load_service_orders_by_product_order
+
+    def racing_load(conn: Any, product_order_id: str) -> list[dict[str, Any]]:
+        orders = original_load(conn, product_order_id)
+        dsql.tables["service_order"][0]["state"] = "completed"
+        return orders
+
+    monkeypatch.setattr(repository, "load_service_orders_by_product_order", racing_load)
+    published = cancellation.propagate_cancellation(PO_ID, correlation_id=CORR)
+
+    assert dsql.tables["service_order"][0]["state"] == "completed"
+    assert published == []
+    assert publisher.published == []
+    assert "service_order_cancellation" not in dsql.tables
+
+
+def test_propagation_noops_on_a_lost_race_conflict(
+    dsql: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Defense in depth: if the state still changes between the in-transaction
+    reload and the conditional UPDATE (zero rows), the apply rolls back — no
+    cancellation record, no events, the stored state untouched."""
+    order_id = _seed_order(dsql, state="inProgress")
+    _seed_item(dsql, order_id)
+
+    stale = {
+        "id": order_id,
+        "state": "acknowledged",  # stale: the stored row is inProgress
+        "product_order_id": PO_ID,
+    }
+    monkeypatch.setattr(
+        repository,
+        "load_service_order",
+        lambda conn, _order_id: dict(stale),
+    )
+    published = cancellation.propagate_cancellation(PO_ID, correlation_id=CORR)
+
+    # The conditional UPDATE matched zero rows → conflict → rollback.
+    assert dsql.tables["service_order"][0]["state"] == "inProgress"
+    assert published == []
+    assert publisher.published == []
+    assert "service_order_cancellation" not in dsql.tables
 
 
 # ==========================================================================

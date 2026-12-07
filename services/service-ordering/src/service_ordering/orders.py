@@ -464,10 +464,14 @@ def validation_error(exc: ValidationError) -> TmfApiError:
         loc = tuple(str(part) for part in first.get("loc", ()))
         error_type = str(first.get("type", ""))
         if error_type == "extra_forbidden" and loc:
+            # Name the full path for nested offenders (e.g. ``items.0.state``
+            # inside a closed list payload), not just the container field
+            # (DEF-SO-02).
+            field = ".".join(loc)
             return TmfApiError(
                 TmfErrorKind.VALIDATION,
                 reason="InvalidInput",
-                message=f"Unknown field '{loc[0]}' is not allowed",
+                message=f"Unknown field '{field}' is not allowed",
             )
         field = ".".join(loc) if loc else "body"
         message = str(first.get("msg", "invalid value"))

@@ -173,6 +173,13 @@ _SELECT_REVISION_BY_REVISION_ORDER = (
 _UPDATE_ORDER_STATE = (
     "UPDATE service_order SET state = %s, updated_at = now() WHERE id = %s"
 )
+#: The OCC-safe variant: the UPDATE only lands when the stored state is still
+#: the one the caller re-loaded inside its transaction (design §2 OCC table,
+#: T-16 — a lost race becomes zero rows, never a silent overwrite).
+_UPDATE_ORDER_STATE_IF_STATE = (
+    "UPDATE service_order SET state = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
 _UPDATE_ORDER_CONTENT = (
     "UPDATE service_order SET {sets}, updated_at = now() WHERE id = %s"
 )
@@ -661,10 +668,29 @@ def insert_revision(
     return revision_id
 
 
-def update_service_order_state(conn: Executor, order_id: str, new_state: str) -> None:
+def update_service_order_state(
+    conn: Executor, order_id: str, new_state: str, *, expected_state: str | None = None
+) -> bool:
     """Set the service order state (the transition mechanism; the caller
-    validated it against :data:`service_ordering.domain.ALLOWED_TRANSITIONS`)."""
-    conn.execute(_UPDATE_ORDER_STATE, (new_state, order_id))
+    validated it against :data:`service_ordering.domain.ALLOWED_TRANSITIONS`).
+
+    With ``expected_state`` the UPDATE is **conditional**
+    (``WHERE id = %s AND state = %s``) and the return value says whether the
+    row was updated: ``False`` means the state changed since the caller's
+    in-transaction reload — a lost race the caller must treat as a clean 409
+    (direct command) or a no-op (event path), never overwrite (design §2 OCC
+    table, T-16). Without ``expected_state`` the update is unconditional and
+    always returns ``True``.
+    """
+    if expected_state is None:
+        conn.execute(_UPDATE_ORDER_STATE, (new_state, order_id))
+        return True
+    cursor = conn.execute(
+        _UPDATE_ORDER_STATE_IF_STATE, (new_state, order_id, expected_state)
+    )
+    # Executors that do not report a rowcount keep the unconditional
+    # semantics (the in-transaction reload is the primary guarantee).
+    return bool(getattr(cursor, "rowcount", 1))
 
 
 def update_service_order_content(

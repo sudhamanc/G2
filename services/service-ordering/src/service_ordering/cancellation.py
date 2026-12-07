@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -39,6 +40,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from service_ordering import deps, domain, events, orders, repository
 from service_ordering.config import API_BASE_PATH, auth_config
+
+_logger = logging.getLogger(__name__)
 
 __all__ = [
     "CancellationResult",
@@ -135,7 +138,7 @@ class CancellationResult:
 
 def apply_cancellation(
     conn: Any,
-    order: dict[str, Any],
+    order_id: str,
     *,
     cancellation_reason: str | None,
     requested_cancellation_date: datetime | None,
@@ -146,11 +149,23 @@ def apply_cancellation(
     caller's transaction** (the direct command and the event propagation
     share it).
 
-    Check order: an active cancellation or a final state → ``skipped``; then
-    any item past PONR → ``blocked`` (record + ``ponr_report``, no state
-    change, no events); else the state mapping (``immediate`` / ``pending``).
+    OCC (design §2 OCC table, T-16): the service order is **re-loaded by id
+    inside this transaction** and its state taken from the fresh row — a state
+    read in an earlier transaction must never drive the transition. The state
+    UPDATE is conditional on that fresh state; a zero-row update (the state
+    changed between the reload and the UPDATE) raises a state conflict so the
+    caller's transaction rolls back — a lost race becomes a clean 409 (direct
+    command) or a no-op (event path), never a silent overwrite with a
+    disallowed transition.
+
+    Check order: unknown order, an active cancellation or a final state →
+    ``skipped``; then any item past PONR → ``blocked`` (record +
+    ``ponr_report``, no state change, no events); else the state mapping
+    (``immediate`` / ``pending``).
     """
-    order_id = str(order["id"])
+    order = repository.load_service_order(conn, order_id)
+    if order is None:
+        return CancellationResult(kind="skipped", reason="Service order not found")
     state = str(order["state"])
     product_order_id = str(order["product_order_id"])
 
@@ -227,7 +242,16 @@ def apply_cancellation(
         state=plan.record_state,
         effective_cancellation_date=effective,
     )
-    repository.update_service_order_state(conn, order_id, plan.order_target)
+    # OCC-safe state update: conditional on the state re-loaded in this
+    # transaction; zero rows = a lost race → roll back, never overwrite.
+    if not repository.update_service_order_state(
+        conn, order_id, plan.order_target, expected_state=state
+    ):
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message="Service order state changed concurrently",
+        )
 
     # Three outbox rows in one transaction (exactly one per effect).
     rows = [
@@ -298,9 +322,11 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
         order = repository.load_service_order(conn, order_uuid)
         if order is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
+        # apply_cancellation re-loads the order inside this same transaction
+        # (OCC — design §2): the load above exists for the 404.
         result = apply_cancellation(
             conn,
-            order,
+            order_uuid,
             cancellation_reason=body.cancellationReason,
             requested_cancellation_date=body.requestedCancellationDate,
             completion_message=body.completionMessage,
@@ -381,11 +407,15 @@ def propagate_cancellation(
     """Propagate a product-order cancellation to every service order of the
     order (design §3.5 — the ``CancelProductOrderCreateEvent`` path).
 
-    One transaction per service order (OCC-safe); each accepted cancellation
-    publishes its events; a redelivered event finds terminal states and
-    transitions nothing (naturally idempotent). Items past PONR are reported,
-    never silently cancelled. Returns the published rows (for the caller's
-    post-commit publish).
+    One transaction per service order; each apply transaction **re-loads the
+    order row inside itself** and derives the transition from the fresh state
+    (design §2 OCC table, T-16), so a concurrent state change committing
+    between the load below and an apply transaction is never overwritten —
+    the apply re-plans from the fresh state or no-ops (logged). Each accepted
+    cancellation publishes its events; a redelivered event finds terminal
+    states and transitions nothing (naturally idempotent). Items past PONR
+    are reported, never silently cancelled. Returns the published rows (for
+    the caller's post-commit publish).
     """
     orders_by_product_order = db.transaction(
         lambda conn: repository.load_service_orders_by_product_order(
@@ -393,20 +423,36 @@ def propagate_cancellation(
         ),
         provider=deps.get_provider(),
     )
+    # Only the ids travel to the apply transactions — the order rows are
+    # re-loaded inside each apply transaction (never trust the load below).
+    order_ids = [str(order["id"]) for order in orders_by_product_order]
     published: list[OutboxRow] = []
-    for order in orders_by_product_order:
+    for order_id in order_ids:
 
-        def work(conn: Any, order: dict[str, Any] = order) -> CancellationResult:
+        def work(conn: Any, order_id: str = order_id) -> CancellationResult:
             return apply_cancellation(
                 conn,
-                order,
+                order_id,
                 cancellation_reason=None,
                 requested_cancellation_date=None,
                 completion_message=None,
                 correlation_id=correlation_id,
             )
 
-        result = db.transaction(work, provider=deps.get_provider())
+        try:
+            result = db.transaction(work, provider=deps.get_provider())
+        except TmfApiError as exc:
+            if exc.kind is TmfErrorKind.STATE_CONFLICT:
+                # A concurrent state change won the race: the apply
+                # transaction rolled back — a clean no-op, never an
+                # overwrite with a disallowed transition (design §2).
+                _logger.warning(
+                    "Cancellation propagation skipped service order %s: the "
+                    "state changed concurrently",
+                    order_id,
+                )
+                continue
+            raise
         if result.kind in ("immediate", "pending"):
             events.publish_rows(result.rows, provider=deps.get_provider())
             published.extend(result.rows)
