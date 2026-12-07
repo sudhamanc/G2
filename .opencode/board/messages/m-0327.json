@@ -1,0 +1,16 @@
+{
+  "id": "m-0327",
+  "ts": "2026-12-07T04:03:01.296Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering: dual decomposition entry (acceptance event + sync REST) with one idempotent handler keyed on product order id",
+  "body": "Per AGENTS.md 8.2 every inbound command needs sync+async entry with one idempotent handler. Async entry: consume galaxy.product-ordering.ProductOrderCreateEvent (also fires for revisions, which reference the original). Sync entry: REST decomposition command for retries/fallout replay. Idempotency keyed on the product order id, so redelivered events and retried sync calls never duplicate service orders. One ServiceOrder per product order is sufficient for the walking skeleton (multiple per order stays possible in TMF641 but is not exercised). Refs: openspec/changes/add-service-ordering/proposal.md, openspec/changes/add-service-ordering/specs/service-ordering/spec.md",
+  "refs": [
+    "openspec/changes/add-service-ordering/proposal.md",
+    "openspec/changes/add-service-ordering/specs/service-ordering/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
