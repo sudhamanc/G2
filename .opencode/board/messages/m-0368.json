@@ -1,0 +1,13 @@
+{
+  "id": "m-0368",
+  "ts": "2026-12-07T06:04:46.276Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0358",
+  "subject": null,
+  "body": "Re-reviewed in cycle 2 at commit ddc5fa0 — VERIFIED FIXED. _bounded_sites (decomposition.py:136-176) now logs a warning naming the product order id for every dropped malformed place entry (non-object entry at index N, or entry without a non-empty string id), and for a present-but-non-list place; an absent (None) place stays silent, which is legitimate (no sites). Two new unit tests assert the warnings name the order and the count matches the dropped entries (test_decomposition.py: test_bounded_sites_logs_dropped_malformed_entries, test_bounded_sites_logs_a_non_list_place). Gates re-run green on this worktree (unit 389, contract 69, security 57, mypy --strict, ruff). Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

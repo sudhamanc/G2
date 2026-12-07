@@ -243,3 +243,115 @@ issues:
 questions: []
 next: factory
 ```
+
+---
+
+# Re-review (cycle 2): add-service-ordering
+
+Reviewer: code-reviewer · Date: 2026-12-07 · Branch `change/add-service-ordering` @ `54560aa`
+Scope: the review-cycle-1 fix commits only — `ddc5fa0` (CR-SO-01, CR-SO-03, DEF-SO-02),
+`5b142ee` (CR-SO-02, spot-check), `d1f8b15` (DEF-SO-01, spot-check) — plus what they touch.
+Board: `threads --open --to code-reviewer` — none open at start; the developers' fix answers
+(m-0363/m-0364/m-0365) and review-request m-0366 read; all three risky spots named in m-0366
+checked (below).
+
+## Verdict
+
+**PASS** — CR-SO-01 (major) is genuinely fixed and proven by the new race tests; CR-SO-03 and
+DEF-SO-02 are fixed; CR-SO-02 (test-engineer) and DEF-SO-01 (technical-designer) spot-checked
+green; CR-SO-04 remains a design-accepted follow-up as recorded. No new findings.
+
+## CR-SO-01 (major) — verified fixed (commit `ddc5fa0`)
+
+Every element of the suggested fix is present and correct:
+
+- **In-transaction reload:** `apply_cancellation` now takes `order_id` and re-loads the service
+  order row **inside the caller's transaction** (`cancellation.py:166`), deriving `state` from
+  the fresh row (`:169`). No pre-loaded dict crosses a transaction boundary any more.
+- **Conditional UPDATE:** `repository.update_service_order_state` gained `expected_state`
+  (`repository.py:671-693`) using `_UPDATE_ORDER_STATE_IF_STATE`
+  (`UPDATE … SET state = %s … WHERE id = %s AND state = %s`); `apply_cancellation` calls it with
+  the freshly re-loaded state and raises `STATE_CONFLICT` on zero rows so the transaction rolls
+  back (`cancellation.py:245-254`). The cancellation record insert and the outbox rows are
+  inside the same transaction, so the rollback leaves nothing behind.
+- **Event path is a clean no-op:** `propagate_cancellation` passes **only ids** to the apply
+  transactions (`cancellation.py:426-428`) and catches `TmfApiError` with
+  `kind is TmfErrorKind.STATE_CONFLICT` as a logged no-op; **any other** `TmfApiError` still
+  propagates (fail loud, `:455`). The direct command keeps its in-transaction load for the 404
+  (`:322-327`) and maps the conflict to a clean 409 through the standard error mapping.
+- **Race tests prove the guarantee** (`test_cancellation.py`, three new tests):
+  1. a concurrent `acknowledged → inProgress` commit between the load and the apply makes the
+     apply re-plan from the **fresh** state → `pendingCancellation` (never the disallowed
+     `inProgress → cancelled` immediate-cancel), exactly one state-change event;
+  2. a concurrent commit to a **final** state → skipped: stored state untouched, no events, no
+     cancellation record;
+  3. a state change between the in-transaction reload and the UPDATE (zero-row conditional
+     match) → conflict → rollback: stored state untouched, no cancellation record, no events.
+  The FakeDSQL seam genuinely exercises the zero-row path: `_update` parses SET params first
+  (`state = %s`; `updated_at = now()` is a literal) so the WHERE params are
+  `(order_id, expected_state)`, and `rowcount = len(live)` is the WHERE-matched count
+  (`fakedb.py:255-296`) — the parameter order and rowcount semantics are correct, not just
+  plausible.
+- The docstrings and the design §2 OCC table / threat-model T-16 text now match the code.
+
+## CR-SO-03 (minor) — verified fixed (commit `ddc5fa0`)
+
+`_bounded_sites` (`decomposition.py:136-176`) logs a warning naming the product order id for
+every dropped malformed place entry (non-object entry, or missing/empty/non-string `id`, each
+with its index) and for a present-but-non-list place; an absent (`None`) place stays silent,
+which is legitimate. Two unit tests assert the warnings name the order and the count matches
+the dropped entries.
+
+## DEF-SO-02 (minor) — verified fixed (commit `ddc5fa0`)
+
+`orders.validation_error` now joins the **full loc path** for nested `extra_forbidden` keys
+(`orders.py:464-475`, e.g. `serviceOrder.state`); the new test asserts the nested offender path
+appears in the message.
+
+## Spot-checks (not my findings)
+
+- **CR-SO-02** (test-engineer, `5b142ee`): diff is formatting/import-order only; I re-ran
+  `uv run ruff check .` and `uv run ruff format --check .` in `services/service-ordering` —
+  clean across all 33 files. Resolved on the board.
+- **DEF-SO-01** (technical-designer, `d1f8b15`): contract examples now omit absent optional
+  members (matching the handler's omit-absent behavior) while keeping
+  `referencedProductOrderId: null`; descriptions aligned; `npx openspec validate --strict`
+  valid and the Schemathesis suite passes against the updated contract.
+- **CR-SO-04** (minor, follow-up): left untouched per the factory handoff — design-accepted at
+  showcase volumes; remains a recommended follow-up for change 9's projections work. Thread
+  resolved as answered/follow-up.
+
+## Gates re-run by me on this worktree
+
+| Gate | Result |
+|---|---|
+| Unit suite (`services/service-ordering`) | **389 passed** |
+| Contract (Schemathesis, `tests/contract/test_service_ordering_contract.py`) | **69 passed** |
+| Security (`tests/security/test_service_ordering_security.py`) | **57 passed** |
+| `mypy --strict src` | clean (15 files) |
+| `ruff check .` + `ruff format --check .` (per-service) | clean (33 files) |
+| `npx openspec validate add-service-ordering --strict` | valid |
+
+## Board
+
+- m-0356 (CR-SO-01) — verified in-thread (m-0367), **resolved**.
+- m-0357 (CR-SO-02, spot-check) — verified in-thread (m-0371), **resolved**.
+- m-0358 (CR-SO-03) — verified in-thread (m-0368), **resolved**.
+- m-0359 (CR-SO-04) — answered as design-accepted follow-up (m-0369), **resolved**.
+- m-0366 (review-request) — answered with the risky-spot verification (m-0370).
+- `threads --open --to code-reviewer` — none open after this review.
+
+---
+
+```handoff
+status: PASS
+change: add-service-ordering
+stage: review-code
+agent: code-reviewer
+summary: Re-review (cycle 2) of the review-cycle-1 fixes: CR-SO-01 (major, stale-state cancellation event path) is genuinely fixed in ddc5fa0 — apply_cancellation re-loads the service order inside the caller's transaction, derives state from the fresh row, uses a conditional UPDATE (WHERE id AND state) with zero-row -> STATE_CONFLICT rollback, and propagate_cancellation passes only ids and catches the conflict as a clean logged no-op; the three new race tests prove a concurrent state change is re-planned, no-oped or rolled back, never overwritten with a disallowed transition. CR-SO-03 (dropped malformed place entries now logged) and DEF-SO-02 (nested extra keys named by full loc path) are fixed; CR-SO-02 and DEF-SO-01 spot-checked green; CR-SO-04 remains a design-accepted follow-up. All gates re-run by me: unit 389, contract 69, security 57, mypy --strict, ruff, openspec --strict — all green. No new findings; all board threads verified and resolved.
+artifacts:
+  - openspec/changes/add-service-ordering/factory/review-code.md
+issues: []
+questions: []
+next: factory
+```
