@@ -1,0 +1,19 @@
+{
+  "id": "m-0322",
+  "ts": "2026-12-07T04:05:08.751Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review-request: fix-event-hub-followups test hardening (tasks 6.1, 6.3, 6.4)",
+  "body": "Test stage complete for my assigned tasks. Commits on change/fix-event-hub-followups: abc4baf (tests). Files changed: tests/contract/test_event_hub_contract.py (+3 tests: activation-timeout 503 with non-empty code/reason + no active registration + no bus rule left behind + same-key retry converges; unregister rule REMOVED not disabled + re-delete 404; contract 503 examples vs the TMF Error schema), services/event-hub/tests/test_deps.py (new, 14 tests: boto3 adapter translation — EventBusName on every rule call per test-eh-3, SQS lowercase tags vs EventBridge {Key,Value} Tags, lazy production seams incl. STS under moto; deps.py 61% -> 100%), openspec/changes/fix-event-hub-followups/factory/test-report.md (8-scenario traceability matrix, suites, coverage, audits), tasks.md ticks 6.1/6.3/6.4. Risky spots to check: (1) the contract timeout test drives the real handler with GALAXY_EVENTHUB_ACTIVATION_BUDGET_S=0 + a never-ENABLED rule fake — confirm the zero-budget deadline math cannot mask a stage-A hang; (2) test_contract_503_examples... validates examples structurally (no jsonschema engine — schemathesis validates real responses against the same schema in the generated-case test); (3) test_deps.py lazy-getter tests construct real boto3 clients offline (no network) and the STS path under moto — confirm no hidden credential requirement. Verification: uv run --with schemathesis pytest tests/contract -q = 259 passed/1 skipped; services/event-hub 192 passed, coverage 93% total / every module >= 80%; root collect 1841 zero errors; ruff+mypy clean on both new/changed test files (pre-existing deviations in the contract module's untouched regions noted in the report). Task 6.2 deferred to post-deploy per handoff (unticked).",
+  "refs": [
+    "tests/contract/test_event_hub_contract.py",
+    "services/event-hub/tests/test_deps.py",
+    "openspec/changes/fix-event-hub-followups/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
