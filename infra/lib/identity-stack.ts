@@ -704,6 +704,25 @@ function buildCedarSchema(): Record<string, unknown> {
         manageProductOrder: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
         },
+        // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
+        // inventory-update lifecycle action. Granted to the order-operations
+        // role AND the pinned submitter system client(s) (the
+        // inventorySubmitUpdate policy), hence ['User', 'Client']. The
+        // resource type matches the delivered service's
+        // `resource="InventoryUpdate"` (design › §5 authorize() call).
+        // Reference-only (validation is OFF).
+        submitInventoryUpdate: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['InventoryUpdate'] },
+        },
+        // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
+        // assignment-management action. Admin and order-operations ONLY —
+        // system clients are DELIBERATELY EXCLUDED (a machine never repoints
+        // a source of truth; design › §5/§11), hence ['User'] only. The
+        // resource type matches the delivered service's
+        // `resource="InventoryAssignment"`. Reference-only (validation is OFF).
+        manageInventoryAssignment: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['InventoryAssignment'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -723,6 +742,12 @@ function buildCedarSchema(): Record<string, unknown> {
         // delivered service passes `resource="ProductOrder"` — orders.py
         // `_MANAGE_RESOURCE`; the reference schema matches the code).
         ProductOrder: entityType(),
+        // add-inventory-sync: the inventory decision resources (the delivered
+        // service passes `resource="InventoryUpdate"` /
+        // `"InventoryAssignment"` — design › §5 authorize() calls; the
+        // reference schema matches the code).
+        InventoryUpdate: entityType(),
+        InventoryAssignment: entityType(),
       },
     },
   };

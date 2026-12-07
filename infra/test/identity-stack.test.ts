@@ -324,4 +324,54 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
     }
   });
+
+  test('registers GalaxyIdentity::Action submitInventoryUpdate (add-inventory-sync 8.1)', () => {
+    // TM-SC-5 pattern: the inventory-update lifecycle action. Both principal
+    // kinds apply — the order-operations role AND the pinned submitter system
+    // client(s) (the InventorySync stack's inventorySubmitUpdate policy). The
+    // resource type matches the delivered service's
+    // `resource="InventoryUpdate"` (design › §5 authorize() call).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.submitInventoryUpdate;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['InventoryUpdate']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action manageInventoryAssignment (User principals only — system clients excluded)', () => {
+    // TM-SC-5 pattern: the assignment-management action. Admin and
+    // order-operations ONLY — system clients are DELIBERATELY EXCLUDED (a
+    // machine never repoints a source of truth; design › §5/§11), hence
+    // ['User'] only. The resource type matches the delivered service's
+    // `resource="InventoryAssignment"`.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageInventoryAssignment;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['InventoryAssignment']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
 });

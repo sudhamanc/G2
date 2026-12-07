@@ -97,6 +97,16 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-product-ordering-m2m',
     secretName: 'galaxy/dev/product-ordering/m2m-client-secret',
   },
+  // add-inventory-sync (task 8.1; design › Migration Plan 1): one additive
+  // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-InventorySync
+  // (GALAXY_M2M_CLIENT_ID + the inventorySyncPublishBinding interpolation,
+  // and the submitInventoryUpdate cedar pin — the submitter system client).
+  {
+    component: 'inventory-sync',
+    clientName: 'galaxy-dev-inventory-sync-m2m',
+    secretName: 'galaxy/dev/inventory-sync/m2m-client-secret',
+  },
 ];
 
 /**
@@ -160,6 +170,13 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * OrderIntakeStub; ADR-0008 decision 4). NOT part of the hub audience.
    */
   public readonly cpqSimulatorClientId: string;
+  /**
+   * The inventory-sync publisher client id (add-inventory-sync task 8.1;
+   * consumed by InventorySync — GALAXY_M2M_CLIENT_ID + the
+   * inventorySyncPublishBinding interpolation + the submitInventoryUpdate
+   * cedar pin). Part of the hub audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly inventorySyncClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -237,6 +254,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.serviceCatalogClientId = this.clientIds['service-catalog'];
     this.productOrderingClientId = this.clientIds['product-ordering'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
+    this.inventorySyncClientId = this.clientIds['inventory-sync'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

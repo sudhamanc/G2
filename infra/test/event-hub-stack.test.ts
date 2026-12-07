@@ -298,9 +298,10 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
         Environment?: { Variables?: Record<string, unknown> };
       }).Environment?.Variables ?? {};
     // add-product-ordering task 7.1: product_ordering_outbox joins the
-    // registry (additive; nothing else in EventHub changes).
+    // registry; add-inventory-sync task 8.1: inventory_sync_outbox joins it
+    // (additive; nothing else in EventHub changes).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,inventory_sync_outbox',
     );
   });
 
