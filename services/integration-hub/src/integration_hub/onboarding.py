@@ -361,12 +361,21 @@ def create_test_call(payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         field = ".".join(str(part) for part in first.get("loc", ())) or "body"
         raise _raise_invalid(field, first.get("msg", "invalid value")) from exc
 
+    correlation_id = _correlation_or_new()
     request = invoke.InvokeRequestModel(
         systemId=body.systemId,
         operation=body.operation,
         payload=body.payload,
-        idempotencyKey=f"test-call:{actor}",
-        correlationId=_correlation_or_new(),
+        # CR-03: the forwarded key is unique **per test call** — the
+        # correlation id is unique per request, so two different test calls
+        # by the same actor are two distinct operations at a deduping target
+        # (the fixed per-actor key made a re-test return the first call's
+        # stale result). Resubmission idempotency is served by the
+        # tmf_handler IdempotencySpec gateway (keyed on the submission's
+        # Idempotency-Key header) **before** this runs — the target is still
+        # never called twice on a resubmission.
+        idempotencyKey=f"test-call:{actor}:{correlation_id}",
+        correlationId=correlation_id,
     )
     # The test call runs with the engineer's principal (no hub_caller row);
     # steps 2–3 differ (design §3.2) — the caller row is unused on this path.

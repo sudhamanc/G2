@@ -235,3 +235,61 @@ def test_test_call_audit_record(
     assert record.systemId == "cosmos"
     assert record.operation == "getStatus"
     assert record.outcome  # result status or error code
+
+
+def test_two_test_calls_by_one_actor_reach_the_target_as_distinct_operations(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CR-03: the forwarded idempotency key is unique **per test call**.
+
+    A deduping target (the stub dedupes on ``Idempotency-Key``) must treat a
+    second, different test call by the same engineer as a new operation —
+    the fixed per-actor key (``test-call:{actor}``) made the re-test loop
+    return the first call's stale result as a silent success."""
+    from integration_hub import transports
+
+    seed_system(
+        db,
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+            }
+        ],
+    )
+    recorded: list[str | None] = []
+
+    class _RecordingTransport:
+        name = "rest"
+
+        def execute(
+            self, req: transports.TransportRequest
+        ) -> transports.TransportOutcome:
+            recorded.append(req.idempotency_key)
+            return transports.TransportOutcome(
+                status="completed", http_status=200, body={"state": "active"}
+            )
+
+    monkeypatch.setattr(
+        transports, "RestTransport", lambda **kw: _RecordingTransport()
+    )
+
+    first = onboarding.create_test_call(
+        {"systemId": "cosmos", "operation": "getStatus", "payload": {}},
+        actor="engineer-1",
+    )
+    second = onboarding.create_test_call(
+        {"systemId": "cosmos", "operation": "getStatus", "payload": {"changed": True}},
+        actor="engineer-1",
+    )
+
+    assert first["status"] == "completed"
+    assert second["status"] == "completed"
+    assert len(recorded) == 2, "both test calls must reach the target"
+    assert recorded[0] != recorded[1], (
+        "the two test calls forwarded the same idempotency key — a deduping "
+        "target would return the first call's stale result (CR-03)"
+    )
+    assert all(key and key.startswith("test-call:engineer-1:") for key in recorded)
