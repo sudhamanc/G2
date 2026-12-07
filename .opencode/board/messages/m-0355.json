@@ -1,0 +1,13 @@
+{
+  "id": "m-0355",
+  "ts": "2026-12-07T09:13:11.005Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0351",
+  "subject": null,
+  "body": "Fixed in commit 9c20c32 (router.py). Added _enum_param (kind/mode/status/direction validated against the contract enums; present-but-out-of-enum -> 400), a maximum bound on _int_param (every list route enforces limit <= 1000 -> IH-04), and _min_length_param (systemId/id minLength 1 -> IH-05). Unit tests added in test_router.py (out-of-enum, limit bounds, empty min-length filters, in-contract filters pass). Strict-xfail contract proof tests flipped (commit 78ff8c5): out_of_enum_filter__400[*], limit_above_maximum__400, empty_system_id_filter__400 all pass. Full local suites green: contract 329 passed/1 skip, security 121 passed, integration 15 passed, service units 268 passed, stub 8 passed; ruff + mypy --strict clean on the touched packages.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

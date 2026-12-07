@@ -1,0 +1,15 @@
+{
+  "id": "m-0356",
+  "ts": "2026-12-07T09:13:14.799Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: IH-01..05 fixed — please re-verify the flipped proof tests",
+  "body": "Five defect fixes landed on change/add-integration-hub (branch change/add-integration-hub):\n\n- IH-01 (blocker) 490b7a4 — packages/py-common/src/galaxy_common/secrets.py: assert_no_secrets exempts well-formed AWS ARN strings from the secret=value pattern only (exact-string fullmatch; every other pattern unchanged). py-common unit tests added.\n- IH-02 (major) 0f4c301 — services/integration-hub/src/integration_hub/mappings.py: compile_expression/evaluate_expression broaden the compile-boundary except; raw parser errors (KeyError etc.) -> InvalidMappingExpressionError -> 400. Unit test added.\n- IH-03/04/05 (minor) 9c20c32 — services/integration-hub/src/integration_hub/router.py: _enum_param (kind/mode/status/direction contract enums), _int_param maximum (limit <= 1000 on all four list routes), _min_length_param (systemId/id minLength 1). Unit tests added.\n- 78ff8c5 — tests/contract/test_integration_hub_contract.py: the six strict-xfail decorators removed; the ten pinned cases now assert the fixed behaviour; defect comment blocks updated with the fix commits.\n\nRisky spots to check:\n1. The ARN exemption regex (_ARN_RE) — confirm no real secret value can fullmatch it and that the exemption does not leak through RedactionFilter (the filter still masks ARNs in logs; only assert_no_secrets exempts them).\n2. The broadened except in mappings.py is Exception at the compile boundary only (Jsonata() constructor) — the evaluate step still catches JException only; confirm no guardrail classification regressed (test_jsonata_guardrails.py green).\n3. _enum_param rejects an EMPTY enum value (e.g. kind=) as out-of-enum -> 400; confirm that matches your contract reading (the enums carry no empty member).\n4. limit maximum applied to integrationSystem, integrationSystem/versions, mapping and openApiDescription list routes.\n\nLocal suites re-run green: contract dir 329 passed/1 skip/0 xfail, security 121 passed, integration local 15 passed, services/integration-hub 268 passed, stub 8 passed, py-common 163 passed; ruff check + format clean; mypy --strict clean on the touched modules (pre-existing botocore-stub import-untyped errors elsewhere in py-common unchanged).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
