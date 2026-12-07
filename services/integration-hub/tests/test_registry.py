@@ -295,6 +295,34 @@ def test_secret_arn_outside_the_namespace_is_rejected(provider: FakeDSQL) -> Non
     assert excinfo.value.kind == TmfErrorKind.VALIDATION
 
 
+def test_secret_arn_with_namespace_mid_string_is_rejected(
+    provider: FakeDSQL,
+) -> None:
+    """SR-02: the app check mirrors the prefix-based IAM grant — an ARN with
+    the hub namespace embedded mid-string (``…:secret:evil/galaxy/dev/…``)
+    passed the old substring check but fails IAM at fetch time; it must be
+    rejected 400 at save time instead."""
+    auth = dict(
+        VALID_CREATE["auth"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:evil/galaxy/dev/integration-hub/registry/cosmos/oauth2-x",
+    )
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(dict(VALID_CREATE, auth=auth), actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert not provider.tables["hub_system"]
+    # A wrong-region or wrong-account ARN is rejected too (the grant is
+    # region/account-scoped).
+    for bad_arn in (
+        f"arn:aws:secretsmanager:eu-west-1:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-x",
+        f"arn:aws:secretsmanager:us-east-2:999999999999:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-x",
+    ):
+        with pytest.raises(TmfApiError):
+            registry.create_system(
+                dict(VALID_CREATE, auth=dict(VALID_CREATE["auth"], secretArn=bad_arn)),
+                actor="engineer-1",
+            )
+
+
 def test_http_base_url_is_rejected(provider: FakeDSQL) -> None:
     with pytest.raises(TmfApiError) as excinfo:
         registry.create_system(

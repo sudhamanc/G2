@@ -227,16 +227,31 @@ def _check_inline_secrets(config: dict[str, Any], *, where: str) -> None:
 
 
 def _check_secret_arn(arn: str | None, *, system_id: str, where: str) -> None:
+    """SR-02: mirror the IAM ``GetSecretValue`` grant exactly — the ARN must
+    sit under the full namespaced prefix
+    ``arn:aws:secretsmanager:<region>:<account>:secret:galaxy/dev/integration-hub/registry/<systemId>/``
+    (the grant is prefix-based; the old substring check let a namespace
+    embedded **mid-string** — e.g. ``…:secret:evil/galaxy/dev/…`` — pass the
+    app check only to fail IAM at fetch time). The region comes from
+    ``HubConfig``; when the account id is not configured the account segment
+    accepts any 12-digit id (the same fallback the queue-destination check
+    uses — IAM remains the real boundary)."""
     if arn is None:
         return
-    prefix = "arn:aws:secretsmanager:"
-    if not arn.startswith(prefix):
-        raise _invalid(where, "secretArn is not a Secrets Manager ARN")
-    namespace = f"secret:galaxy/dev/integration-hub/registry/{system_id}/"
-    if namespace not in arn:
+    config = deps.get_config()
+    account_part = (
+        re.escape(config.aws_account_id) if config.aws_account_id else r"[0-9]{12}"
+    )
+    pattern = re.compile(
+        rf"^arn:aws:secretsmanager:{re.escape(config.aws_region)}:{account_part}"
+        rf":secret:galaxy/dev/integration-hub/registry/{re.escape(system_id)}/.+$"
+    )
+    if not pattern.match(arn):
         raise _invalid(
             where,
-            f"secretArn must live in the hub-managed namespace galaxy/dev/integration-hub/registry/{system_id}/",
+            f"secretArn must be arn:aws:secretsmanager:{config.aws_region}:"
+            "<account>:secret:galaxy/dev/integration-hub/registry/"
+            f"{system_id}/<name>",
         )
 
 
