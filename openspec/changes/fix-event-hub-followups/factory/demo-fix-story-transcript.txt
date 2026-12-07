@@ -1,0 +1,26 @@
+Galaxy fix-story demo — the event hub (fix-event-hub-followups)
+  API:       https://aewequ8r24.execute-api.us-east-2.amazonaws.com
+  publisher: Galaxy-dev-EventHub-DemoPublisherFunction1004C6CF-syK8U8E92Lq8
+  consumer:  Galaxy-dev-EventHub-DemoConsumerFunction154D010A-2PBNrVWq7kxm
+
+▶ Register with an eventType filter — the m-0082 case (query eventType=ProductOrderStateChangeEvent)
+  ✓ registered listener 50fb7e88-7968-45d9-bd40-848913430de0 (delivery verified active)
+
+▶ Publish immediately → delivered
+  ✓ published event 5dac19a4-6dc1-42d8-aef0-f82769717b66 via the hub boundary as urn:galaxy:demo
+  ✓ consumer processed event 5dac19a4-6dc1-42d8-aef0-f82769717b66 (delivery confirmed via consumer logs)
+
+▶ Unregister → the bus carries no leftover rule (DELETE /hub/50fb7e88-7968-45d9-bd40-848913430de0)
+  ✓ unregistered listener 50fb7e88-7968-45d9-bd40-848913430de0
+  ✓ no delivery rule left on the bus (ResourceNotFoundException)
+
+▶ Re-register with a different query → delivered (query eventType=ProductSpecificationStateChangeEvent)
+  ✓ re-registered listener b8bc42e4-ee82-4001-a47b-1f41564edbae (different query)
+  ✓ published event 8e19da3f-fb45-4c9b-a4f4-34b26ed5e76b via the hub boundary as urn:galaxy:demo
+  ✓ consumer processed event 8e19da3f-fb45-4c9b-a4f4-34b26ed5e76b (new query delivers)
+
+▶ Cleanup — unregister the re-registered listener (pristine environment)
+  ✓ unregistered listener b8bc42e4-ee82-4001-a47b-1f41564edbae
+  ✓ the consumer is left unregistered with no rule on the bus (the probe queue drains itself within its 300 s retention)
+
+══ fix-story complete: register (eventType filter, delivery verified active) → publish immediately → delivered → unregister (rule GONE) → re-register (different query) → delivered → clean ✓

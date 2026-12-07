@@ -3,18 +3,14 @@
 Deployed by the devops-engineer (deploy stage, tasks 8.1–8.3). Profile `aws-toolkit`,
 region `us-east-2`. The human pre-approved all `cdk deploy` calls for this run.
 
-> **Status: both real-AWS defects are FIXED in code — m-0346 (deployed, 3642df0 + e0e77a2)
-> and m-0353 (the activation canary raced the EventBridge rule propagation; fixed by
-> re-publishing the canary every 2.5 s until observed, commit a74e5ba, backend-developer).
-> The re-deploy of `Galaxy-dev-EventHub` with the m-0353 fix is STAGED and verified
-> (`npm run infra:check` green — all workspaces lint/typecheck/test pass, synth nag-clean
-> with the fix bundled), but is currently **BLOCKED on expired `aws-toolkit` credentials**:
-> `aws sts get-caller-identity` returns "Your session has expired", and two
-> `aws login --profile aws-toolkit` attempts expired before the browser sign-in was
-> completed (board m-0357/m-0358). The human must run `aws login --profile aws-toolkit`
-> and complete the sign-in; task 8.3 (re-deploy → `npm run smoke` → `--fix-story` demo →
-> this report to PASS) then resumes, followed by the real-AWS task 6.2 (test-engineer).
-> Handoff: **BLOCKED**.
+> **Status: PASS.** The human completed the `aws login` (board m-0360/m-0361) and task 8.3
+> resumed to completion. `Galaxy-dev-EventHub` is converged on the current code — both real-AWS
+> defect fixes are live: **m-0346** (rule-delete path, 3642df0 + e0e77a2) and **m-0353**
+> (activation canary re-published every 2.5 s until observed, a74e5ba). `cdk deploy` is an
+> idempotent no-op (`cdk diff` → 0 differences, stack `UPDATE_COMPLETE`), `npm run smoke` is
+> green, and the `--fix-story` demo ran end to end (exit 0). One deploy-stage defect was found
+> and fixed along the way: the four EventHub Lambdas were running a **truncated code bundle**
+> (see "Code-drift fix" below). Handoff: **PASS**; the real-AWS task 6.2 (test-engineer) is next.
 
 ## 8.1 Preflight
 
@@ -70,6 +66,37 @@ noise). No M2M client was regenerated.
 Post-deploy verification: the probe queue exists with the designed attributes; the API
 function carries both new env vars; the bus is `galaxy-events`.
 
+### Convergence re-deploy (task 8.3, after the credential block cleared)
+
+With valid credentials the deploy was re-run to converge on the m-0353 fix (a74e5ba):
+`npx cdk synth` (nag-clean) → `cdk diff` → **0 differences** across all stacks →
+`cdk deploy Galaxy-dev-EventHub --require-approval never` → **UPDATE_COMPLETE** (idempotent
+no-op, ≈ 32 s). The stack was already running the current code; the re-deploy confirmed
+convergence and refreshed `infra/cdk-outputs.dev.json`.
+
+### Code-drift fix — truncated Lambda bundle (deploy stage)
+
+The first post-credential `npm run smoke` **failed**: the event-hub unauthenticated 401 probe
+returned **HTTP 500** instead of a TMF 401. Diagnosis:
+
+- The API Lambda (and the three Lambdas sharing its bundle — sweeper, demo publisher, demo
+  consumer) failed at import: `Runtime.ImportModuleError: No module named 'jwt'`.
+- The deployed code snapshot was a **truncated bundle** — 13.7 MB / 1001 files, missing the
+  `jwt/` package and most of `botocore`, `pydantic`, `boto3`, `urllib3` (≈ 2461 files short).
+- The CDK asset the template references (`8c8e69b6…zip`, 32.6 MB / 3462 files) is **complete**
+  and a fresh `cdk synth` reproduces that hash, so the current bundling is correct. The four
+  functions' actual code simply did not match the asset their template points at — drift left
+  by the earlier truncated deploy session. Because the deployed template already matched the
+  synthesized template, CloudFormation saw no change and would never re-fetch the code.
+
+**Fix:** re-pointed the four functions at the correct asset with
+`aws lambda update-function-code --s3-bucket cdk-hnb659fds-assets-203407759531-us-east-2
+--s3-key 8c8e69b6…zip` (mutating AWS command, approval-gated). All four reached
+`LastUpdateStatus: Successful` with `CodeSha256` matching the complete asset and
+`CodeSize` 32,621,063. The unauthenticated probe then returned the TMF-shaped 401 and the
+full smoke suite went green. No template change was needed (the template already pointed at
+the correct asset), so there is no CDK drift after the fix.
+
 ### Endpoints
 
 | Resource | Value |
@@ -86,8 +113,7 @@ function carries both new env vars; the bus is `galaxy-events`.
 | Baseline health | https://8f2fqw6wx6.execute-api.us-east-2.amazonaws.com/health |
 
 `infra/cdk-outputs.dev.json` carries all ten `Galaxy-dev-*` stacks (refreshed from
-CloudFormation via `scripts/merge-cdk-outputs.mjs`), so the integration suites and demo
-read it.
+CloudFormation), so the integration suites and demo read it.
 
 ## Smoke (`npm run smoke`) — PASS
 
@@ -96,50 +122,23 @@ read it.
   (`code=401 reason=MissingToken`). ✓
 - product-catalog + service-catalog unauthenticated probes → TMF-shaped **401**. ✓
 
-## Fix-story demo (`scripts/demo-event-hub.py --fix-story`) — BLOCKED (app defect)
+## Fix-story demo (`scripts/demo-event-hub.py --fix-story`) — PASS
 
 The operator token was obtained non-interactively (the seeded `galaxy-admin` user via
-`USER_PASSWORD_AUTH`, password read from Secrets Manager — never printed).
+`USER_PASSWORD_AUTH`, password read from Secrets Manager — never printed). The full transcript
+is in `factory/demo-fix-story-transcript.txt`; the story ran end to end (exit 0):
 
-**First attempt (before the m-0346 fix):** failed at the first unregister (the idempotency
-leg) with **HTTP 500** — `provisioning.delete_delivery_rule` called EventBridge `DeleteRule`
-on a rule that still had its `delivery` target → `ValidationException: Rule can't be deleted
-since it has targets.` Raised as red-flag **m-0346** (backend-developer). **Fixed in 3642df0**
-(the delete path is now ListTargetsByRule → RemoveTargets → DeleteRule) + the IAM grant fix
-**e0e77a2** (`events:ListTargetsByRule` on the API function, `+ RemoveTargets` on the sweeper).
+1. **Register with an `eventType` filter** (the m-0082 case,
+   `eventType=ProductOrderStateChangeEvent`) → **201, delivery verified active** (the m-0353
+   canary re-publish fix works on real AWS — no `DeliveryActivationTimeout`).
+2. **Publish immediately → delivered** (consumer processed it, confirmed via consumer logs).
+3. **Unregister → the bus carries no leftover rule** (204; `describe_rule` →
+   ResourceNotFoundException — the m-0346 rule-delete fix works on real AWS).
+4. **Re-register with a different query → delivered**, then cleanup leaves the consumer
+   unregistered with no rule on the bus.
 
-**Second attempt (after the m-0346 fix + re-deploy):** legs 1–3 now pass — register with the
-`eventType` filter → **201 (delivery verified active)**; publish immediately → **delivered**;
-unregister → **204** and the rule is **GONE** (`describe_rule` → ResourceNotFoundException).
-But **leg 4 (re-register with a different query) fails**: the registration 503s
-`DeliveryActivationTimeout` after burning the full 20 s activation budget (API log
-`Duration: 20368 ms`).
-
-**Root cause (real AWS, the m-0015 adapter↔real-API class):** `verify_activation` publishes
-the activation canary **once** (`put_events`), immediately after stage A confirms the rule
-`ENABLED`. But an EventBridge rule takes a moment to propagate after creation — it reports
-`ENABLED` before it actually starts matching events and delivering to its target. If the
-canary is published in that window it is delivered **nowhere**; stage B then long-polls the
-probe queue for the full 20 s budget and the registration fails `DeliveryActivationTimeout`.
-
-**Evidence it is a race, not the event type:** a controlled diagnostic (fresh throwaway
-registrations, back-to-back) gave `eventType=ProductSpecificationStateChangeEvent` → **201**
-and `eventType=ProductOrderStateChangeEvent` → **503** — the *opposite* of the demo's leg
-pattern. After a failure the probe queue (`galaxy-eventhub-_probe`) is empty (the canary was
-never delivered) and `put_events` returned `FailedEntryCount=0` (accepted, just not delivered).
-The canary DetailType / rule-suffix matching is correct field-for-field — the rule simply was
-not matching yet when the single canary was published. Raised as red-flag **m-0353**
-(backend-developer). Suggested fix: retry the canary publish during the activation window
-(re-`put_events` every 2–3 s until observed or the deadline).
-
-This blocked task 8.3's end-to-end demo and the real-AWS task 6.2. **The fix has landed**
-(a74e5ba — stage B re-publishes the canary every 2.5 s until it is observed on the probe
-queue or the deadline expires; the CR-1 fail-fast on a rejected entry is preserved per
-publish; unit tests cover retry-until-observed and deadline expiry with re-publishes).
-**Next:** re-deploy `Galaxy-dev-EventHub` (the service code is bundled into the API
-Lambda), then re-run `npm run smoke` + the `--fix-story` demo + task 6.2, and update this
-report. The re-deploy is staged and currently blocked on expired credentials (see status
-above).
+This confirms both real-AWS defect fixes (m-0346, m-0353) in the deployed environment and
+unblocks the real-AWS task 6.2 (test-engineer).
 
 ## Resources created by this change
 
@@ -171,9 +170,3 @@ npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit
 (Only on the human's decision, AGENTS.md §4.4. Destroying it leaves the shared
 Foundation/Identity stacks and the probe queue's absence; the probe queue is
 stack-owned and is removed with the stack.)
-
----
-
-*This report will be updated once the re-deploy with the m-0353 fix (a74e5ba) runs:
-`cdk deploy Galaxy-dev-EventHub`, `npm run smoke`, the `--fix-story` demo end to end, and
-the passing demo transcript — currently blocked on expired `aws-toolkit` credentials.*

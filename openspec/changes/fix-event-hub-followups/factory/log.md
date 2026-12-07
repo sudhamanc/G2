@@ -79,3 +79,8 @@ Re-deploy of Galaxy-dev-EventHub (task 8.3) blocked: the AWS session for profile
 - Artifacts: none yet (blocked pre-deploy)
 - Issues: AWS credentials expired — human must complete `aws login --profile aws-toolkit`.
 - Decision: escalate to human to reauthenticate; deploy resumes automatically once creds are valid.
+## 13. deploy · devops-engineer · PASS · 2026-12-07T14:05Z
+Task 8.3 complete after the human cleared the credential block (board m-0360/m-0361). Converged Galaxy-dev-EventHub on the current code (m-0346 rule-delete + m-0353 canary re-publish a74e5ba): cdk synth nag-clean, cdk diff 0 differences, cdk deploy UPDATE_COMPLETE (idempotent). Found + fixed a deploy-stage defect: the four EventHub Lambdas ran a truncated 13.7MB bundle (missing jwt/ etc.) that did not match their (correct) 32.6MB CDK asset — CloudFormation would not re-fetch it, so re-pointed them with `aws lambda update-function-code` from the correct asset (approval-gated); all reached Successful with CodeSha256 matching the asset. npm run smoke green (health 200 + three TMF 401 probes). scripts/demo-event-hub.py --fix-story ran end to end (exit 0): register with eventType filter -> delivery verified active -> publish delivered -> unregister (rule GONE) -> re-register (different query) -> delivered -> clean. Both real-AWS fixes confirmed live.
+- Artifacts: openspec/changes/fix-event-hub-followups/factory/deploy-report.md (PASS), factory/demo-fix-story-transcript.txt, infra/cdk-outputs.dev.json (gitignored, refreshed)
+- Issues: none
+- Decision: deploy stage PASS; next is the real-AWS task 6.2 (test-engineer).
