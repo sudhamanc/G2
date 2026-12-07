@@ -96,7 +96,7 @@ def _activation_id(state: StubState) -> str:
     with state.lock:
         counter = state.activation_counter
         state.activation_counter += 1
-    digest = hashlib.sha256(f"{seed}:{counter}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{seed}:{counter}".encode()).hexdigest()
     return f"act-{digest[:12]}"
 
 

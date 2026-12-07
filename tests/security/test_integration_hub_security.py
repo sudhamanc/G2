@@ -513,7 +513,7 @@ def test_c_f03_redirect_response_classified_not_followed(
     instead of chasing the ``Location`` (a redirect to a new host would bypass
     the guard). The redirect target here is the metadata address; following it
     would be the SSRF vector the guard exists to close."""
-    from integration_hub import invoke as invoke_mod
+    from integration_hub import transports as transports_mod
     from integration_hub.ssrf import HttpResponse
 
     seed_system(dsql(), system_id="cosmos", base_url="https://cosmos-sim.test")
@@ -530,7 +530,11 @@ def test_c_f03_redirect_response_classified_not_followed(
                 body=b"",
             )
 
-    monkeypatch.setattr(invoke_mod, "PinnedHttpClient", _RedirectHttpClient)
+    # CR-06 moved transport selection behind ``select_transport`` — the
+    # pinned client is now built inside ``transports.RestTransport``, so the
+    # seam this test patches is ``transports.PinnedHttpClient`` (the same
+    # class the invoke path ultimately uses).
+    monkeypatch.setattr(transports_mod, "PinnedHttpClient", _RedirectHttpClient)
     result = call(
         "POST",
         "/invoke",
