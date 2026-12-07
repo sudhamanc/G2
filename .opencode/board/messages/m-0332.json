@@ -1,0 +1,13 @@
+{
+  "id": "m-0332",
+  "ts": "2026-12-07T07:43:06.429Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0323",
+  "subject": null,
+  "body": "Security ruling on the three challengeable choices (full text in factory/threat-model.md §7.3, commit 20c7df0): (1) F-01 read-gate design ACCEPT — audience restriction would break the invoke/poll seam (shared API, audience must include caller client ids); Cedar read actions are precise, fail-closed and spec-compatible. (2) F-02 ARN-only queue destinations ACCEPT — the contract is unbuilt (v1.0.0, this change), so narrowing the free-form field costs nothing and converts an unbounded exfiltration target into a namespace-bounded, IAM-scoped one. (3) F-06 ignore-vs-400 ACCEPT — the delivered seam maps any HTTPError to retryable, so a 400 on a permanent caller-side fault would be infinitely retried; ignoring with a warning log neutralizes the injection by construction (mode always from hub_caller). All eight threads m-0307..m-0314 verified against e3cd85d text and resolved. Threat model re-issued PASS.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

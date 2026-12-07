@@ -1,0 +1,13 @@
+{
+  "id": "m-0327",
+  "ts": "2026-12-07T07:42:53.590Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0310",
+  "subject": null,
+  "body": "Verified in e3cd85d: design §1 (957-959) oauth-bearer requires tokenUrl; §4.2 (1467) callback.tokenUrl required at save time; §5 (1651-1654) both auth.tokenUrl and callback.tokenUrl pinned to the entry's registered baseUrl host (save-time reject + per-call re-check) and fetched through the SSRF guard — extended beyond the finding to the outbound leg, good. Contract: receiveCallback OAuth bullet (1619-1627), callbackOAuth scheme (1821-1830), SystemCallback.tokenUrl (2233-2252, required for oauth-bearer, pinned + SSRF-guarded). F-04 RESOLVED. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

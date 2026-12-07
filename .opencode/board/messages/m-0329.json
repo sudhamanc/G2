@@ -1,0 +1,13 @@
+{
+  "id": "m-0329",
+  "ts": "2026-12-07T07:42:58.646Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0312",
+  "subject": null,
+  "body": "Verified in e3cd85d: design §3.2 step 11 (1256-1266) — callbackId honored ONLY when the caller's hub_caller row has mode='durable' (resolved at step 2); http-mode callers' callbackId IGNORED (warning callbackId-ignored-http-caller, never stored, never routed); correlation row's mode ALWAYS from hub_caller at invoke time. §4.5 (1556-1560) restates the hub routes on hub_caller.mode, never the request. Contract invoke description (1425-1431) + InvokeRequest.callbackId (2814-2826) carry the same rule. Ignore-over-400 rationale (seam maps HTTPError to retryable) accepted — ruled in threat-model.md §7.3. F-06 RESOLVED. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0331",
+  "ts": "2026-12-07T07:42:58.712Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0314",
+  "subject": null,
+  "body": "Verified in e3cd85d: design §7 (1710-1713) — every test call writes an audit record (actor user sub, systemId, operation, outcome, correlation id) as structured log record event: hub.testCall + HubTestCall CloudWatch metric (dimensions systemId, outcome). Contract createTestCall description (1328) states the same. Test hook §10 (1868) audit-record assertion. hub_system_version stays a registry-version trail — correct separation. F-08 RESOLVED. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

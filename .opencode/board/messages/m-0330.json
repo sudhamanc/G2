@@ -1,0 +1,13 @@
+{
+  "id": "m-0330",
+  "ts": "2026-12-07T07:42:58.680Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0313",
+  "subject": null,
+  "body": "Verified in e3cd85d: new design §8.5 (1795-1816) — stage default 100 rps/200 burst; per-route POST /callbacks/{systemId} 20/40, /invoke + /poll 50/100, management routes 50/100; CDK throttle on routes + stage default, cdk-nag clean; implementation owner devops-engineer. §8.1 IntegrationHub row (1728) references §8.5; error model (185) notes throttled calls retryable. Lookup-before-auth ordering deliberately kept (HMAC needs the per-entry secret) with throttling as the cost cap — sound. F-07 RESOLVED. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
