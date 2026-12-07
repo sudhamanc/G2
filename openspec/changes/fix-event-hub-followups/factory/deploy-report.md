@@ -3,11 +3,15 @@
 Deployed by the devops-engineer (deploy stage, tasks 8.1–8.3). Profile `aws-toolkit`,
 region `us-east-2`. The human pre-approved all `cdk deploy` calls for this run.
 
-> **Status: deploy + smoke green; the fix-story demo is BLOCKED by a real-AWS app
-> defect in the unregister path** (`DeleteRule` on a rule that still has targets →
-> HTTP 500). The defect is in `services/event-hub` (backend-developer scope), raised on
-> the board as red-flag **m-0346**. Task 8.3 (and the real-AWS task 6.2) cannot complete
-> until the fix lands and EventHub is re-deployed. Handoff: **CHANGES_REQUESTED**.
+> **Status: deploy + smoke green; the m-0346 unregister defect is FIXED and deployed
+> (commit 3642df0 + the IAM grant fix e0e77a2), but the fix-story demo is now BLOCKED by
+> a second real-AWS defect — the activation canary races the EventBridge rule propagation**
+> (the canary is published once, immediately after the rule reports ENABLED, before the rule
+> actually starts matching events — so registration intermittently 503s
+> `DeliveryActivationTimeout`). The defect is in `services/event-hub` (backend-developer
+> scope), raised on the board as red-flag **m-0353**. Task 8.3 (and the real-AWS task 6.2)
+> cannot complete until the fix lands and EventHub is re-deployed. Handoff:
+> **CHANGES_REQUESTED**.
 
 ## 8.1 Preflight
 
@@ -92,22 +96,38 @@ read it.
 ## Fix-story demo (`scripts/demo-event-hub.py --fix-story`) — BLOCKED (app defect)
 
 The operator token was obtained non-interactively (the seeded `galaxy-admin` user via
-`USER_PASSWORD_AUTH`, password read from Secrets Manager — never printed). The run failed
-at its **first unregister** (the idempotency leg) with **HTTP 500**:
+`USER_PASSWORD_AUTH`, password read from Secrets Manager — never printed).
 
-```
-✗ fix-story failed: DELETE /hub/499b5899-9b48-45b4-ade2-60efd7896051 failed (HTTP 500):
-  500 Internal service error InternalServerError
-```
+**First attempt (before the m-0346 fix):** failed at the first unregister (the idempotency
+leg) with **HTTP 500** — `provisioning.delete_delivery_rule` called EventBridge `DeleteRule`
+on a rule that still had its `delivery` target → `ValidationException: Rule can't be deleted
+since it has targets.` Raised as red-flag **m-0346** (backend-developer). **Fixed in 3642df0**
+(the delete path is now ListTargetsByRule → RemoveTargets → DeleteRule) + the IAM grant fix
+**e0e77a2** (`events:ListTargetsByRule` on the API function, `+ RemoveTargets` on the sweeper).
 
-**Root cause (real AWS, the m-0015 adapter↔real-API class):** `provisioning.
-delete_delivery_rule` calls EventBridge `DeleteRule` directly, but EventBridge rejects
-deleting a rule that still has targets — `ValidationException: Rule can't be deleted since
-it has targets.` (API-function log, correlation_id `43bafbfd-400a-4197-8ba8-6af67eae4919`).
-The rule `galaxy-eventhub-demo-consumer` is `ENABLED` and carries its `delivery` target, so
-**every unregister and every registration-compensation fails against real AWS**. The unit
-fake does not enforce the target constraint, so the suite stayed green. Full evidence,
-suggested fix and the test-fake gap: board red-flag **m-0346** (owner backend-developer).
+**Second attempt (after the m-0346 fix + re-deploy):** legs 1–3 now pass — register with the
+`eventType` filter → **201 (delivery verified active)**; publish immediately → **delivered**;
+unregister → **204** and the rule is **GONE** (`describe_rule` → ResourceNotFoundException).
+But **leg 4 (re-register with a different query) fails**: the registration 503s
+`DeliveryActivationTimeout` after burning the full 20 s activation budget (API log
+`Duration: 20368 ms`).
+
+**Root cause (real AWS, the m-0015 adapter↔real-API class):** `verify_activation` publishes
+the activation canary **once** (`put_events`), immediately after stage A confirms the rule
+`ENABLED`. But an EventBridge rule takes a moment to propagate after creation — it reports
+`ENABLED` before it actually starts matching events and delivering to its target. If the
+canary is published in that window it is delivered **nowhere**; stage B then long-polls the
+probe queue for the full 20 s budget and the registration fails `DeliveryActivationTimeout`.
+
+**Evidence it is a race, not the event type:** a controlled diagnostic (fresh throwaway
+registrations, back-to-back) gave `eventType=ProductSpecificationStateChangeEvent` → **201**
+and `eventType=ProductOrderStateChangeEvent` → **503** — the *opposite* of the demo's leg
+pattern. After a failure the probe queue (`galaxy-eventhub-_probe`) is empty (the canary was
+never delivered) and `put_events` returned `FailedEntryCount=0` (accepted, just not delivered).
+The canary DetailType / rule-suffix matching is correct field-for-field — the rule simply was
+not matching yet when the single canary was published. Raised as red-flag **m-0353**
+(backend-developer). Suggested fix: retry the canary publish during the activation window
+(re-`put_events` every 2–3 s until observed or the deadline).
 
 This blocks task 8.3's end-to-end demo and the real-AWS task 6.2. **After the fix:**
 re-deploy `Galaxy-dev-EventHub` (the service code is bundled into the API Lambda), then
