@@ -148,20 +148,32 @@ def apply_confirmation(
     confirmation_id: str,
     guard_state: str,
     correlation_id: str,
+    external_ref: str | None = None,
 ) -> ConfirmationOutcome:
     """Apply one confirmation through the guarded transition.
 
     ``guard_state`` is ``"sent"`` (the callback/sync/poll path) or
     ``"accepted"`` (the inline dispatch completed synchronously). One
     transaction: the guarded state update, the projection update, the open
-    fallout resolution and the two outbox rows. Post-commit: publish
-    (failure absorbed) and the divergence recording when the instruction was
-    ``cancelled`` (TM-IS-02).
+    fallout resolution and the two outbox rows. ``external_ref`` (the SoT's
+    item id from the dispatch result) is stamped on the instruction when
+    given — the inline sync-completed path confirms a row whose external
+    reference was never established (REV-IS-3) — and the state-change
+    events carry it (design §8: the type event's ``id`` is the SoT item
+    id). Post-commit: publish (failure absorbed) and the divergence
+    recording when the instruction was ``cancelled`` (TM-IS-02).
     """
     update_id = str(update["id"])
     confirmed_at = datetime.now(UTC)
     confirmed_state = domain.target_projection_state(str(update["action"]))
     site_sentinel = str(update.get("site_id") or "")
+    # The event bodies are built from the committed facts: when the
+    # confirmation carries the SoT reference and the in-hand row does not,
+    # merge it in (the state-change event's id must be the SoT item id,
+    # design §8 — never fall back to the projection entry id).
+    event_update = update
+    if external_ref and not update.get("external_ref"):
+        event_update = {**update, "external_ref": external_ref}
 
     def work(
         conn: Executor,
@@ -172,6 +184,7 @@ def apply_confirmation(
                 update_id,
                 confirmation_id=confirmation_id,
                 confirmed_at=confirmed_at,
+                external_ref=external_ref,
             )
         else:
             applied = repository.confirm_from_accepted(
@@ -179,6 +192,7 @@ def apply_confirmation(
                 update_id,
                 confirmation_id=confirmation_id,
                 confirmed_at=confirmed_at,
+                external_ref=external_ref,
             )
         if applied:
             entry = repository.load_projection_by_grain(
@@ -211,7 +225,7 @@ def apply_confirmation(
             repository.resolve_open_fallout(conn, update_id)
             rows = events.write_confirmation_events(
                 conn,
-                update=update,
+                update=event_update,
                 projection_entry_id=entry_id,
                 confirmed_state=confirmed_state,
                 confirmed_at=confirmed_at.isoformat(),

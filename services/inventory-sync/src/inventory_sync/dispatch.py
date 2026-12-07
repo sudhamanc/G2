@@ -256,6 +256,11 @@ def apply_dispatch_result(
             confirmation_id=confirmation_id,
             guard_state=current_state,  # "accepted" inline, "sent" retry/poll
             correlation_id=correlation_id,
+            # Persist the SoT reference on the instruction (REV-IS-3): the
+            # inline sync-completed path confirms a row whose external_ref
+            # is still NULL, and the state-change events carry the SoT item
+            # id (design §8) instead of falling back to the projection id.
+            external_ref=result.external_ref,
         )
         return domain.CONFIRMED
 

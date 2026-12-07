@@ -288,6 +288,9 @@ def test_completed_outcome_confirms_inline(
     assert fresh is not None
     assert fresh["state"] == "confirmed"
     assert fresh["confirmation_id"] == "conf-1"
+    # REV-IS-3: the inline sync-completed path persists the SoT reference —
+    # the instruction can be polled/correlated by the SoT item id.
+    assert fresh["external_ref"] == "inv-1"
     # Two outbox rows: the instruction state change + the type event.
     assert len(publisher.published) == 2
     types = {env["type"] for env in publisher.published}
@@ -295,6 +298,22 @@ def test_completed_outcome_confirms_inline(
         "galaxy.inventory-sync.InventoryUpdateStateChangeEvent",
         "galaxy.inventory-sync.ProductStateChangeEvent",
     }
+    # REV-IS-3 / design §8: the type event's id is the SoT's inventory item
+    # id (the external reference) — never the projection entry id fallback.
+    product_event = next(
+        env
+        for env in publisher.published
+        if env["type"].endswith("ProductStateChangeEvent")
+    )
+    assert product_event["data"]["event"]["product"]["id"] == "inv-1"
+    instruction_event = next(
+        env
+        for env in publisher.published
+        if env["type"].endswith("InventoryUpdateStateChangeEvent")
+    )
+    assert instruction_event["data"]["event"]["inventoryUpdate"]["externalRef"] == (
+        "inv-1"
+    )
 
 
 def test_accepted_outcome_marks_sent(

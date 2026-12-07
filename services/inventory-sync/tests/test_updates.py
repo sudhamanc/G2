@@ -384,6 +384,25 @@ def test_operator_retries_a_failed_update(
         if env["type"].endswith("InventoryUpdateStateChangeEvent")
     ]
     assert states == ["sent", "confirmed"]
+    # REV-IS-2: the retry's sent event reflects the COMMITTED row — the
+    # attempts reset to 0 (the in-hand dict carried the pre-reset count 3).
+    sent_event = next(
+        env
+        for env in publisher.published
+        if env["type"].endswith("InventoryUpdateStateChangeEvent")
+        and env["data"]["event"]["inventoryUpdate"]["state"] == "sent"
+    )
+    assert sent_event["data"]["event"]["inventoryUpdate"]["attempts"] == 0
+    # REV-IS-3: the retry re-dispatch completed inline — the SoT reference
+    # is stamped on the instruction (the failed row's external_ref was NULL)
+    # and the type event carries the SoT item id, not the projection id.
+    assert db_conn.tables["inventory_update"][0]["external_ref"] == "inv-1"
+    product_event = next(
+        env
+        for env in publisher.published
+        if env["type"].endswith("ProductStateChangeEvent")
+    )
+    assert product_event["data"]["event"]["product"]["id"] == "inv-1"
     assert any(
         env["type"] == "galaxy.inventory-sync.ProductStateChangeEvent"
         for env in publisher.published

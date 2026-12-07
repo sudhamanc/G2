@@ -120,9 +120,24 @@ _CONFIRM_FROM_ACCEPTED = (
     "confirmed_at = %s, confirm_by = NULL, updated_at = now() "
     "WHERE id = %s AND state = %s"
 )
+#: The confirmation variants that also persist the SoT's external reference
+#: (REV-IS-3): the inline sync-completed path (and the operator retry of a
+#: never-established instruction) confirms an instruction whose external_ref
+#: is still NULL — the confirm UPDATE stamps it so the instruction can be
+#: polled/correlated by the SoT item id and the state-change events carry it.
+_CONFIRM_FROM_ACCEPTED_WITH_REF = (
+    "UPDATE inventory_update SET state = 'confirmed', confirmation_id = %s, "
+    "confirmed_at = %s, confirm_by = NULL, external_ref = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
 _CONFIRM_FROM_SENT = (
     "UPDATE inventory_update SET state = 'confirmed', confirmation_id = %s, "
     "confirmed_at = %s, confirm_by = NULL, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_CONFIRM_FROM_SENT_WITH_REF = (
+    "UPDATE inventory_update SET state = 'confirmed', confirmation_id = %s, "
+    "confirmed_at = %s, confirm_by = NULL, external_ref = %s, updated_at = now() "
     "WHERE id = %s AND state = %s"
 )
 _MARK_FAILED = (
@@ -503,27 +518,54 @@ def mark_sent(
 
 
 def confirm_from_accepted(
-    conn: Executor, update_id: str, *, confirmation_id: str, confirmed_at: datetime
+    conn: Executor,
+    update_id: str,
+    *,
+    confirmation_id: str,
+    confirmed_at: datetime,
+    external_ref: str | None = None,
 ) -> bool:
     """Guarded ``accepted → confirmed`` (the inline dispatch completed
-    synchronously). False on a lost race."""
-    result = conn.execute(
-        _CONFIRM_FROM_ACCEPTED,
-        (confirmation_id, confirmed_at, update_id, "accepted"),
-    )
+    synchronously). False on a lost race. ``external_ref`` (the SoT's item
+    id) is stamped when given — the inline path confirms an instruction
+    whose external reference was never established (REV-IS-3)."""
+    if external_ref is not None:
+        result = conn.execute(
+            _CONFIRM_FROM_ACCEPTED_WITH_REF,
+            (confirmation_id, confirmed_at, external_ref, update_id, "accepted"),
+        )
+    else:
+        result = conn.execute(
+            _CONFIRM_FROM_ACCEPTED,
+            (confirmation_id, confirmed_at, update_id, "accepted"),
+        )
     return _rowcount(result) == 1
 
 
 def confirm_from_sent(
-    conn: Executor, update_id: str, *, confirmation_id: str, confirmed_at: datetime
+    conn: Executor,
+    update_id: str,
+    *,
+    confirmation_id: str,
+    confirmed_at: datetime,
+    external_ref: str | None = None,
 ) -> bool:
     """Guarded ``sent → confirmed`` (the callback/sync/poll confirmation).
     False on a lost race — the caller re-reads: already ``confirmed`` →
-    no-op; ``cancelled`` → divergence recorded (TM-IS-02)."""
-    result = conn.execute(
-        _CONFIRM_FROM_SENT,
-        (confirmation_id, confirmed_at, update_id, "sent"),
-    )
+    no-op; ``cancelled`` → divergence recorded (TM-IS-02). ``external_ref``
+    is stamped when given (the retry-of-a-never-established-instruction
+    path confirms a row whose external reference is still NULL — REV-IS-3;
+    on the callback/poll paths it equals the stored value, a no-op)."""
+    if external_ref is not None:
+        result = conn.execute(
+            _CONFIRM_FROM_SENT_WITH_REF,
+            (confirmation_id, confirmed_at, external_ref, update_id, "sent"),
+        )
+    else:
+        result = conn.execute(
+            _CONFIRM_FROM_SENT,
+            (confirmation_id, confirmed_at, update_id, "sent"),
+        )
     return _rowcount(result) == 1
 
 
