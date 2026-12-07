@@ -666,6 +666,170 @@ hold release**; and a `pastPONR` fact is attached to the cancellation record
 (`pastPonrReport`), never a silent `cancelled` — the follow-on decision is
 orchestration's.
 
+## 3j. Inventory-simulator and inventory-sync stacks — deploy (add-inventory-sync)
+
+Two independent new stacks plus **three additive entries** (design › Migration
+Plan steps 1–3; all are config/registry additions — no existing behavior
+changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'inventory-sync', clientName:
+   'galaxy-dev-inventory-sync-m2m', secretName:
+   'galaxy/dev/inventory-sync/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** InventorySync (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` +=
+   `GalaxyIdentity::Action::"submitInventoryUpdate"` and
+   `GalaxyIdentity::Action::"manageInventoryAssignment"` (the TM-SC-5 pattern)
+   — deploy Identity before InventorySync.
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `inventory_sync_outbox` (regex-validated before interpolation) — redeploy
+   EventHub **before** (or together with) InventorySync.
+
+Full deploy order (the two new stacks are independent of each other):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → InventorySimulator
+                                                       → InventorySync
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-InventorySimulator --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-InventorySync --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**`Galaxy-dev-InventorySimulator`** (deploy first, or in parallel): HTTP API +
+router Lambda (`inventory_simulator.router.handler`), the
+`inventory-simulator-state` DynamoDB single table (on-demand + TTL), and two
+Secrets Manager secrets: `galaxy/dev/inventory-simulator/api-key` (the
+registry entry's API key) and
+`galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac` (the
+**registry entry's** callback secret in the hub-managed namespace — created by
+this stack until change 7's hub takes ownership; **forward obligation: change
+7 must adopt, not duplicate, this secret**). The simulator's role reads both,
+scoped, and **never** the receiver secret
+`galaxy/dev/inventory-sync/callback-hmac`. Outputs: `ApiEndpoint`,
+`ApiFunctionRoleArn`.
+
+**`Galaxy-dev-InventorySync`**: HTTP API + router Lambda
+(`inventory_sync.router.handler`) + SQS intake queue + DLQ
+(`maxReceiveCount` 5) + consumer Lambda (`inventory_sync.consumer.handler`) +
+reconciliation-sweeper Lambda (`inventory_sync.sweeper.handler`, Scheduler
+rule `rate(1 minute)`, function ARN directly — no alias, ADR-0010). The
+migration custom resource applies the five DSQL tables (`inventory_update`,
+`inventory_projection`, `inventory_assignment`, `inventory_fallout`,
+`inventory_sync_outbox`) + nine async indexes (byte-identical bundled copies,
+parity-enforced; `schema_migrations` ledger — re-deploys are no-ops) and
+**seeds the three assignments** (product/service → the simulator registry
+entry, resource → NULL; reseeding creates no duplicates). Three **additive**
+Cedar policies are created in the Identity store by `CfnPolicy` resources:
+`name/inventorySubmitUpdate` (order-operations role + the deploy-time
+client-id token), `name/inventoryManageAssignment` (admin/order-operations
+**only** — system clients excluded) and
+`name/inventorySyncPublishBinding` (pins the publisher client to
+`sourceComponent == "inventory-sync"`). The intake queue policy grants
+`SendMessage` **only** to the stack-created submitter role
+(`galaxy-dev-inventory-sync-submitter`, scoped cross-stack grant, never a
+wildcard — AR-1). The receiver callback secret
+`galaxy/dev/inventory-sync/callback-hmac` is read **only** by the API
+function's role (TM-IS-01/TM-IS-04 split — the consumer and sweeper do not
+even get `GALAXY_CALLBACK_HMAC_SECRET_ARN`). Outputs: `ApiEndpoint`,
+`IntakeQueueUrl`, `IntakeQueueArn`, `SubmitterRoleArn`.
+
+**Known deploy-stage dependency (board m-0345 / test-report TEST-IS-5):** the
+stack sets `GALAXY_HUB_SEAM='stub'`, but the test-scoped stub is never bundled
+(only `src/` ships) and `get_hub_seam()` raises for any seam other than `http`
+— the deployed component therefore **accepts but does not dispatch** (the
+instruction stays `accepted`; the sweeper re-raises) until the integration hub
+(change 7) exists or the factory-arbitrated stack fix lands. The
+dispatch-dependent smoke legs below are gated on that resolution.
+
+Verify: both stacks' outputs are present; a re-deploy reports **no changes**;
+reseeding creates no duplicates. Diagnose a failed migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-InventorySync \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 6)
+
+Then the manual checks (task 11.2), with an admin-capable token (the delivered
+`galaxy-admin` user works via `adminFullAccess`):
+
+```bash
+API_URL=<InventorySync ApiEndpoint output>
+BASE="$API_URL/tmf-api/inventorySyncManagement/v5"
+ADMIN_TOKEN=<admin access token>
+
+# 1. Unauthenticated submit → TMF-shaped 401 (no token).
+curl -si -X POST "$BASE/inventoryUpdate" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{}' | head -1
+
+# 2. Unauthorized caller → 403 (galaxy-pm on any command).
+# 3. Submit with no assignment for the type (resource → NULL seed) → 400
+#    NoSourceOfTruthAssigned naming the type, no instruction created.
+# 4. happy-path submit → 201 accepted → sent → confirmed, projection active
+#    + timestamp, InventoryUpdateStateChangeEvent and ProductStateChangeEvent
+#    on the bus (listener registered with component=inventory-sync — the
+#    m-0082 caveat). [Gated on the hub-seam resolution above.]
+# 5. Duplicate Idempotency-Key over the other entry (async queue with the
+#    submitter role) → original result, one instruction.
+# 6. reject scenario → failed + fallout item naming the order item, system
+#    and reason, projection unchanged; operator retry → confirmed, fallout
+#    resolved. [Gated on the hub seam.]
+# 7. timeout scenario → retried with the same key; late-confirm → polling
+#    fallback retrieves the confirmation, applied exactly once. [Gated.]
+# 8. Cancel an accepted instruction → cancelled, no call; cancel a sent
+#    instruction → 409 PastPointOfNoReturn.
+# 9. Termination instruction after confirmation → projection terminated +
+#    the type's state-change event. [Gated.]
+# 10. Switch the product assignment to a second registered system →
+#     subsequent updates go to the new system, none to the old. [Gated.]
+# 11. Unauthorized assignment change → 403, unchanged.
+```
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added; four Secrets Manager secrets ≈ $1.60/month)
+in `openspec/changes/add-inventory-sync/factory/deploy-report.md`, then run
+the real-AWS integration suite (task 9.3,
+`tests/integration/test_inventory_sync_dev.py`). The demo walkthrough is
+`docs/demo/add-inventory-sync.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Instructions stay `accepted` forever; sweeper errors in CloudWatch | The hub-seam dependency (m-0345/TEST-IS-5): `GALAXY_HUB_SEAM='stub'` with no bundled stub | Factory arbitration — change 7's hub (`GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL`) or the stack fix; do not work around by editing the stack env alone |
+| Events never reach a registered listener | EventHub not redeployed with the `inventory_sync_outbox` registry entry | Redeploy `Galaxy-dev-EventHub`; register listeners with `component=inventory-sync` (m-0082 caveat) |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/inventorySyncPublishBinding` policy exists in the store |
+| `500` on every create while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API function's IAM grant list against the identity stack's (all five verbs) |
+| `503 PolicyServiceUnavailable` on commands | Verified Permissions unreachable | Fail closed by design — retry; reads keep working |
+| Callback confirmations rejected 401 `InvalidSignature` | Receiver-secret split broken (TM-IS-01) — the signer holds the wrong secret | The hub/stub signs with the receiver secret `galaxy/dev/inventory-sync/callback-hmac`; the simulator signs **to the hub** with the registry-namespace secret — check which leg failed in the logs |
+
+### Operations knobs
+
+- **Sweeper cadence** (`sweeper_interval`): the Scheduler rule is
+  `rate(1 minute)`; the retry-policy env vars
+  (`GALAXY_INVENTORY_MAX_ATTEMPTS` / `_BACKOFF_INITIAL` /
+  `_BACKOFF_COEFFICIENT` / `_BACKOFF_MAX` / `_CONFIRMATION_TIMEOUT` /
+  `_DISPATCH_GRACE`, defaults 3 / 2 s / 2.0 / 60 s / 30 s / 30 s) are set in
+  `infra/lib/inventory-sync-stack.ts` — change there and redeploy (no runtime
+  config surface).
+- **Change-7 handover:** when the integration hub lands, the hub **adopts**
+  the registry-namespace callback secret
+  `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`
+  (do not duplicate it), the test-scoped stub is deleted, and the dispatch
+  adapter repoints via `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL` — the
+  adapter module is the only code that touches the hub.
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -1071,6 +1235,112 @@ It must report **no changes** (idempotent re-deployment).
   ApiEndpoint>"}` (the real endpoint uses the same TMF630 base path, so the
   simulator appends the same resource paths) — no code change, no redeploy.
   The stub stack is then retired with the destroy commands above.
+
+- **Inventory-simulator and inventory-sync teardown** (`Galaxy-dev-InventorySimulator`
+  and `Galaxy-dev-InventorySync`, added by `add-inventory-sync`; design ›
+  Migration Plan step 7; threat-model T-28). Destroy **both** before
+  `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`, `Galaxy-dev-Identity`
+  and `Galaxy-dev-Foundation` — they consume those stacks' outputs (the two new
+  stacks are independent of each other, so either order between them works):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-InventorySync Galaxy-dev-InventorySimulator \
+    --profile aws-toolkit
+  ```
+
+  Most resources are CFN-managed and go with the stacks: both HTTP APIs +
+  router/consumer/sweeper Lambdas, the intake queue + DLQ, the submitter
+  execution role, the migration custom resource, the three additive Cedar
+  policies (`name/inventorySubmitUpdate`, `name/inventoryManageAssignment`,
+  `name/inventorySyncPublishBinding` — `CfnPolicy` resources of the
+  InventorySync stack, in the Identity stack's store), the simulator's
+  DynamoDB state table, and the simulator stack's two Secrets Manager secrets
+  (`galaxy/dev/inventory-simulator/api-key`,
+  `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `inventory_update`, `inventory_projection`, `inventory_assignment`,
+     `inventory_fallout` (and their async indexes) and `inventory_sync_outbox`
+     are DDL applied by the migration custom resource, not CFN resources. If
+     you are also destroying `Galaxy-dev-Foundation` (full teardown), the
+     shared cluster goes with it and this step is moot. If you keep the
+     cluster, drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS inventory_sync_outbox;
+     DROP TABLE IF EXISTS inventory_fallout;
+     DROP TABLE IF EXISTS inventory_assignment;
+     DROP TABLE IF EXISTS inventory_projection;
+     DROP TABLE IF EXISTS inventory_update;
+     ```
+
+  2. **The receiver callback secret** `galaxy/dev/inventory-sync/callback-hmac`
+     — created by the InventorySync stack's `CallbackHmacSecret` construct; if
+     it is CFN-managed it goes with the stack, but verify after the destroy
+     (a retained secret is a valid signing credential):
+
+     ```bash
+     aws secretsmanager list-secrets \
+       --filters Key=name,Values=galaxy/dev/inventory-sync \
+       --profile aws-toolkit --region us-east-2   # expect no matches
+     ```
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+     a **no-op** (ADR-0004, threat-model T-28) — the client
+     `galaxy-dev-inventory-sync-m2m` and the secret
+     `galaxy/dev/inventory-sync/m2m-client-secret` survive every destroy and
+     the secret is **valid credentials** (~$0.40/month). Remove them
+     explicitly after the stack destroys (the commands also work if the stack
+     was already destroyed — look up the user pool id in the Cognito console):
+
+     ```bash
+     USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+       --query "UserPoolClients[?ClientName=='galaxy-dev-inventory-sync-m2m'].ClientId" --output text)
+     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id "galaxy/dev/inventory-sync/m2m-client-secret" \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  **Revert the three additive entries** (design › Migration Plan step 7 — all
+  are config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `inventory-sync` entry
+     (`{component: 'inventory-sync', clientName:
+     'galaxy-dev-inventory-sync-m2m', secretName:
+     'galaxy/dev/inventory-sync/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy — the client id
+     then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the
+     `GalaxyIdentity::Action::"submitInventoryUpdate"` and
+     `GalaxyIdentity::Action::"manageInventoryAssignment"` registrations from
+     `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper goes back to
+     `'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox'`
+     — redeploy.
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-InventorySync \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-InventorySimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  ```
+
+- **Change-7 handover (no teardown needed).** When the integration hub
+  (skeleton change 7) lands it **adopts** the registry-namespace callback
+  secret `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`
+  (do not duplicate it), the test-scoped hub stub is deleted, and the dispatch
+  adapter repoints via `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL` — the adapter
+  module is the only code that touches the hub.
 
 - **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
   added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**
