@@ -1,6 +1,6 @@
 # Test report: add-inventory-sync
 
-Verdict: **PASS** (group 9 — test hardening)
+Verdict: **PASS** (group 9 — test hardening; regression re-run after the review-cycle-1 fix batch: **PASS** — see "Regression verification" at the end)
 Run: 2026-12-07 (UTC) · branch `change/add-inventory-sync` · HEAD `5fc03bc` + group-9 test commits
 
 Group 9 of `tasks.md` is complete: Schemathesis contract tests against both
@@ -222,3 +222,74 @@ run for add-inventory-sync.
 
 **PASS** for group 9 (test hardening). Task 9.3 remains pending the deploy
 stage (task 11.1) and a resolution of the hub-seam dependency (m-0345).
+---
+
+## Regression verification — review-cycle-1 fix batch (REV-IS-1..6 + SEC-IS-01)
+
+Run: 2026-12-07 10:03 UTC · branch `change/add-inventory-sync` · HEAD `7df916e`
+(input: fix commits 8330996, fc82a02, ee4b102, d0e81ba, 159e65f, 75d0f8d, 13198d9;
+board m-0363 red-flag + m-0364 review-request)
+
+**Verdict: PASS** — the fix batch broke nothing; every fix is pinned by a
+passing test; the pre-existing test-helper defect (m-0363) is fixed.
+
+### m-0363 — the `_secret_scopes` Fn::Join test-helper fix (test-engineer)
+
+`tests/security/test_inventory_simulator_security.py::_secret_scopes` crashed
+on the current synth output because CDK emits secret ARNs as intrinsic
+functions (`Fn::Join` with a `Ref` part; the consumer/sweeper policies carry a
+**bare dict**, not a list — `list(dict)` yielded the key `"Fn::Join"`). Fix:
+a new `_flatten_intrinsic` helper concatenates the literal parts of
+`Fn::Join`/`Fn::Sub` (the secret path always rides them; `Ref` becomes a
+`<intrinsic:...>` placeholder) and single-dict `Resource` values are wrapped
+before iteration. The TM-IS-01/TM-IS-04 assertions now read the real ARNs and
+**pass against the synthesized templates** — the security property holds as
+built: the simulator role reads only its API key + the registry callback
+secret (never the receiver secret); of the inventory-sync functions only the
+API role reads the receiver secret; consumer/sweeper hold the M2M scope only.
+No production code touched (tests + report only).
+
+### Fix-batch regression tests (all pass)
+
+| Finding | Pinning test(s) | Result |
+|---|---|---|
+| REV-IS-1 / SEC-IS-01 (M2M bearer on the hub seam) | `services/inventory-sync/tests/test_hub_adapter.py::test_http_seam_sends_m2m_bearer_on_invoke_and_poll`, `::test_http_seam_without_token_provider_sends_no_bearer`, `::test_deps_get_hub_seam_wires_m2m_token_provider` | pass |
+| REV-IS-2 (sent/retry events from the committed row) | `test_dispatch.py::test_accepted_outcome_marks_sent` (sent event carries the bumped attempts + externalRef); `test_updates.py::test_operator_retries_a_failed_update` (retry sent event attempts reset to 0) | pass |
+| REV-IS-3 (SoT external_ref persisted on inline confirm) | `test_dispatch.py::test_completed_outcome_confirms_inline` (instruction `external_ref` stamped; type event id = SoT item id, no projection-id fallback); `test_updates.py::test_operator_retries_a_failed_update` (retry-of-never-established case) | pass |
+| REV-IS-4 (configurable hub-seam read timeout) | `test_hub_adapter.py::test_http_seam_default_timeout_below_function_timeout`, `::test_http_seam_timeout_from_env`, `::test_http_seam_invalid_timeout_env_raises` | pass |
+| REV-IS-5 (sweeper docstring) | docstring-only; no test surface (verified in the diff) | n/a |
+| REV-IS-6 (simulator apply uses the validated correlation) | `simulators/inventory/tests/test_data_endpoints.py::test_apply_uses_validated_correlation_not_raw_header`, `::test_apply_passes_valid_correlation_header_through` | pass |
+
+Targeted run of the 11 pinning tests: **11 passed**.
+
+### Full local suites (re-run)
+
+| Suite | Command | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| inventory-sync unit | `uv run pytest services/inventory-sync/tests -q` | 225 | 0 | 0 |
+| inventory-simulator unit | `uv run pytest simulators/inventory/tests -q` | 86 | 0 | 0 |
+| contract (Schemathesis + explicit, both) | `uv run --with schemathesis pytest tests/contract/test_inventory_sync_contract.py tests/contract/test_inventory_simulator_contract.py -q` | 90 | 0 | 0 |
+| TMF637/638/639 conformance | `uv run --with jsonschema pytest tests/contract/test_inventory_tmf_conformance.py -q` | 19 | 0 | 0 |
+| security — full dir | `uv run pytest tests/security -q` | 160 | 0 | 2 (cloud) |
+| inventory-sync + simulator security (the 77-suite) | `uv run pytest tests/security/test_inventory_sync_security.py tests/security/test_inventory_simulator_security.py tests/security/test_secret_inspection.py -q` | 79 | 0 | 2 |
+| lint (change scope) | `uv run ruff check` + `ruff format --check` on `services/inventory-sync`, `simulators/inventory`, the change's tests | clean | — | — |
+| types | `uv run mypy --strict src` — simulator: clean; inventory-sync: 9 pre-existing pydantic `import-untyped` artifacts (identical class to product-ordering's 20; recorded in review-code) | — | — | — |
+| specs | `npx openspec validate add-inventory-sync --strict` | valid | — | — |
+
+Coverage re-measured on the changed packages: `inventory_sync` **93%**
+(1442 stmts), `inventory_simulator` **89%** (842 stmts) — both ≥ 80%.
+
+**Repo-wide lint note (pre-existing, not from this batch):** a root
+`uv run ruff check .` reports 182 errors — the identical count at `ff7fb3d`
+(before the fix batch) and in files this change never touched (packages/,
+scripts/, other changes' tests). The CI gate (`scripts/workspace-tasks.mjs`)
+runs ruff/mypy/pytest **per Python workspace**, which is green for both
+changed workspaces. Recorded for the record; not a regression.
+
+### Defects
+
+None new. TEST-IS-1..5 stand as recorded above (minor contract-hygiene
+findings + the m-0345 deploy-stage dependency, unchanged by this batch).
+M-0363 (test-helper defect) is **fixed** — closed in-thread on the board.
+
+**PASS** — regression verified; ready for code-reviewer re-review (m-0364).

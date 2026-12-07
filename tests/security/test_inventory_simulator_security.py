@@ -113,9 +113,36 @@ def _isolate_operation_state() -> None:
 # ===========================================================================
 
 
+def _flatten_intrinsic(value: Any) -> str:
+    """Flatten a CloudFormation intrinsic function to its literal text.
+
+    CDK synthesizes secret ARNs as intrinsics — typically
+    ``{"Fn::Join": ["", ["arn:...:", {"Ref": "AWS::AccountId"}, ":secret:<path>*"]]}``
+    or ``{"Fn::Sub": "arn:...:${AWS::AccountId}:secret:<path>*"}``. The secret
+    path always rides the literal parts, so concatenating those keeps the
+    substring assertions meaningful against any synth encoding; ``Ref`` and
+    other non-literal parts become a ``<intrinsic>`` placeholder.
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(_flatten_intrinsic(part) for part in value)
+    if isinstance(value, dict):
+        if "Fn::Join" in value:
+            _sep, parts = value["Fn::Join"]
+            return "".join(_flatten_intrinsic(part) for part in parts)
+        if "Fn::Sub" in value:
+            return str(value["Fn::Sub"])
+        if "Ref" in value:
+            return f"<intrinsic:{value['Ref']}>"
+        return "<intrinsic>"
+    return str(value)
+
+
 def _secret_scopes(template_path: Path) -> dict[str, list[str]]:
     """Map each IAM policy's logical id to its ``secretsmanager:GetSecretValue``
-    resource scopes (the synthesized template)."""
+    resource scopes (the synthesized template), with CDK intrinsic functions
+    flattened to their literal text so the secret paths are readable."""
     data = json.loads(template_path.read_text())
     scopes: dict[str, list[str]] = {}
     for logical_id, resource in data["Resources"].items():
@@ -129,9 +156,11 @@ def _secret_scopes(template_path: Path) -> dict[str, list[str]]:
             if "secretsmanager" not in str(statement.get("Action", "")):
                 continue
             resources = statement.get("Resource", [])
-            if isinstance(resources, str):
+            if isinstance(resources, str | dict):
+                # a single string ARN, or a single intrinsic function dict
+                # (CDK emits one Fn::Join per secret, not always a list)
                 resources = [resources]
-            scopes[logical_id] = list(resources)
+            scopes[logical_id] = [_flatten_intrinsic(r) for r in resources]
     return scopes
 
 
