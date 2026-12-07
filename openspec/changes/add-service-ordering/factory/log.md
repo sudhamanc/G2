@@ -76,3 +76,7 @@ CR-SO-01 (major) verified genuinely fixed in ddc5fa0: apply_cancellation re-load
 - Artifacts: factory/review-code.md
 - Issues: none (CR-SO-04 follow-up noted)
 - Decision: code review PASS. Awaiting the regression re-test (test-engineer) to close the review stage; then docs. Note: test-engineer has uncommitted test-report.md + test_service_ordering_security.py changes in the worktree — left for their owner to commit.
+
+## 9e. review stage complete · 2026-12-07T08:35Z
+Regression re-run PASS (8b1a3fc): unit 389 (cov 92%), CR-SO-01 race tests 3/3, contract 69, security 57, combined 126, ruff/format/mypy --strict clean, openspec --strict valid. Code re-review PASS (d95f543) + security PASS (b8deab4). Review stage complete.
+- Decision: proceed to docs (tech-writer). Deploy + 22 real-AWS legs blocked on expired aws-toolkit credentials (escalated).
