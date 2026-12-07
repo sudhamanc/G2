@@ -705,8 +705,10 @@ export class EventHubStack extends cdk.Stack {
     // SQS IAM namespace (no new resource-ARN grant needed for
     // ReceiveMessage/DeleteMessage/GetQueueUrl — threat-model T-14). 300 s
     // retention, 5 s visibility timeout, NO DLQ (an internal probe has nothing
-    // to redrive), and the `owner=event-hub` tag (the hub owns it and may
-    // delete it on registration compensation — unlike the demo queue, which
+    // to redrive), and the `owner=event-hub` tag (an ownership marker only:
+    // the queue is CDK-managed and stack-owned — the hub code never deletes
+    // it, and registration compensation deletes only the provisioning
+    // record's delivery queue and DLQ; unlike the demo queue, which
     // deliberately carries no owner tag).
     const probeQueue = new sqs.Queue(this, 'ProbeQueue', {
       queueName: `${QUEUE_PREFIX}-_probe`,
