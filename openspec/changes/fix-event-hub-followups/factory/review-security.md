@@ -96,3 +96,10 @@ issues:
 questions:
 next: factory
 ```
+## Re-review addendum — defect fixes (DEF-6.2-1/2/3/4) · security-reviewer · PASS · 2026-12-07T22:44Z
+
+Re-review of the three security-relevant defect-fix commits (the original review predated them). Verdict: **PASS — zero findings.**
+
+- **4be7462 (DEF-6.2-3, IAM — primary surface):** verified against a fresh `cdk synth Galaxy-dev-EventHub` (exit 0, cdk-nag clean). `events:ListRules` is now its own statement scoped to exactly `rule/galaxy-events/*` — read-only, the resource form EventBridge actually evaluates, confined to the hub's own bus. The tag/delete statement keeps its hub-namespace scope; no `DisableRule` reintroduced. The new reclaim pair is exactly `sqs:GetQueueUrl` + `sqs:DeleteQueue` on `galaxy-eventhub-*` — no send/receive/attribute/tag writes. No confused-deputy path: deletion is only inducible by retired `event_subscription` rows written by the authenticated, Cedar-authorized API with grammar-validated consumer ids. Infra jest 26/26 pin the new statements.
+- **d21cee7 (DEF-6.2-1, deferred reclaim):** candidates require retired + hub-owned + grace-expired (clamped >= 61 s) + `NOT EXISTS` an active registration; parameterized SQL; delete-before-claim with a `state='retired'` guard; pre-provisioned queues never touched. The documented residual race is availability-only, millisecond-scale, same-consumer, and converges via the fixed-reason 503 `QueueNameInCooldown` backstop — not a security finding.
+- **16bc49a (DEF-6.2-4, ResourceARN):** parameter-name fix only; the tag path carries rule ARNs and ownership tags — no secret/PII exposure.
