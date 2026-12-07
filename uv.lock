@@ -19,6 +19,7 @@ members = [
     "galaxy-product-ordering",
     "galaxy-sample-handler",
     "galaxy-service-catalog",
+    "galaxy-service-ordering",
     "galaxy-stub-order-intake",
     "galaxy-workspace",
 ]
@@ -743,6 +744,21 @@ dependencies = [
 requires-dist = [
     { name = "galaxy-common", editable = "packages/py-common" },
     { name = "galaxy-fulfillment-dsl", editable = "packages/fulfillment-dsl" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
+
+[[package]]
+name = "galaxy-service-ordering"
+version = "0.1.0"
+source = { editable = "services/service-ordering" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
     { name = "psycopg", specifier = ">=3.3,<4" },
 ]
 
