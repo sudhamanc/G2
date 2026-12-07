@@ -488,6 +488,470 @@ unchanged — same operations, same shapes).
 
 ## Detailed design
 
-*(Owned by the technical designer — to be written against the "For detailed
-design" questions above, the contracts in `contracts/openapi/event-hub.yaml`
-and the delivered code in `services/event-hub/src/event_hub/`.)*
+*(Written by the technical designer against the "For detailed design" questions
+above, `contracts/openapi/event-hub.yaml` and the delivered code in
+`services/event-hub/src/event_hub/`. No durable functions, no DSQL schema
+change and no new events are involved in this change; the sections below follow
+the LLD template with those marked not-applicable.)*
+
+### Answers to the HLD "For detailed design" questions
+
+1. **Bounded-window sizing** — total activation budget **20 s**
+   (`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`, default 20), inside the API Gateway
+   HTTP API 30 s integration limit and the existing 30 s API-function Lambda
+   timeout (unchanged). Stage A (`DescribeRule` → `ENABLED`): ≤ 5 s, 0.5 s
+   interval. Stage B (canary): ≤ 12 s, long-poll `ReceiveMessage`
+   (`WaitTimeSeconds=5`, `VisibilityTimeout=5`, `MaxNumberOfMessages=10`).
+   Swap + policy read-back + persist: the remainder. A single
+   `time.monotonic()` deadline bounds the whole verification; expiry at any
+   stage → compensate + 503.
+2. **Canary synthesis** — per query shape, mirroring `derive_rule_pattern`'s
+   precedence exactly (see › Handlers › canary). Probe queue
+   `galaxy-eventhub-_probe`, 300 s retention, 5 s visibility, CDK-provisioned
+   with the EventBridge delivery policy + SSL deny.
+3. **Target swap** — `PutTargets`(consumer, `Id=delivery`) →
+   `RemoveTargets`(`Ids=["probe"]`); both idempotent; any failure →
+   compensation (`DeleteRule` removes everything) → 503 → retry recreates the
+   rule fresh. Consumer-queue delivery-policy read-back applies to **hub-owned
+   queues only** (the hub sets the policy, so it verifies it took effect);
+   pre-provisioned queues keep the delivered posture (redrive-policy verify
+   only — T-17 ownership boundary).
+4. **Reconciliation** — `ListRules(NamePrefix, EventBusName)` paginated,
+   `ListTagsForResource` ownership check, consumer-scoped DSQL lookup against
+   the existing `idx_event_subscription_consumer (consumer_id, state)` index,
+   `DeleteRule` with `ResourceNotFoundException` = success, metric
+   `OrphanRulesDeleted`, per-rule containment. Race with in-flight retries is
+   harmless (the row is inserted **before** the rule exists, so an existing
+   rule always has an active row to find; a delete racing a retry's
+   `PutRule` is re-converged by the retry).
+5. **Pytest fix set** — root dev-group member list, the full rename table and
+   verification commands are in › Repo test hygiene (D4/D5).
+6. **IAM/CDK deltas** — › Security and IAM and › CDK changes. The real-AWS
+   integration checks cover the happy path, rule removal and re-registration;
+   the timeout path is exercised with unit fakes (rationale in › Test design
+   hooks — a deployed Lambda cannot have a test-only toggle enabled per-test).
+7. **Contract** — a description-only touch-up was made to
+   `contracts/openapi/event-hub.yaml` (no shape change): `registerListener`
+   documents the activation verification and its 503 reasons (operation-level
+   `503` override with the `DeliveryActivationTimeout` example), the `201`
+   description states delivery-verified-active, and `unregisterListener` now
+   says the rule is **removed** (it previously said "disabled" — stale after
+   D2). Lint clean (`@redocly/cli` exit 0). `contracts/asyncapi/event-hub.yaml`
+   untouched (no new events).
+8. **Test design** — › Test design hooks.
+
+### Contracts
+
+**Changed (description-only; no shape change):** `contracts/openapi/event-hub.yaml`
+
+- `POST /hub` (`registerListener`):
+  - operation description gains the activation-verification paragraph (rule
+    `ENABLED` + end-to-end canary observed before the consumer target is
+    attached; bounded-window failure = TMF-shaped `503`, nothing left behind,
+    idempotency key not consumed);
+  - `201` description: delivery is **verified active** at acknowledgment;
+  - `503` response: operation-level override of the shared
+    `identity-access.yaml#/components/responses/ServiceUnavailable` with two
+    examples — `DeliveryActivationTimeout` (new) and `PolicyServiceUnavailable`
+    (existing fail-closed case). Same `Error` schema; `code`/`reason` non-empty
+    per the spec requirement.
+- `DELETE /hub/{id}` (`unregisterListener`): description corrected from "bus
+  rule is disabled" to "hub-owned bus rule is **removed**" (D2) — the old text
+  would have been contract drift after this change.
+
+**Unchanged:** all other operations, schemas, the TMF `Error` model,
+`Idempotency-Key`/`X-Correlation-Id` conventions, pagination headers;
+`contracts/asyncapi/event-hub.yaml` (no new events — the canary is not a
+platform event, see › Handlers › canary).
+
+**Versioning:** no API version bump — same operations, same request/response
+shapes; only semantics/description of existing operations change (the proposal
+fixes this as a behavioral guarantee, not a new surface).
+
+### Data model
+
+**No DSQL schema change** (proposal: none). No new tables, columns, indexes or
+migrations. The reconciliation lookup reuses the delivered async index
+`idx_event_subscription_consumer (consumer_id, state)` (migration 0004):
+
+```sql
+-- the only new query; parameterized, read-only, consumer-scoped
+SELECT 1 FROM event_subscription
+WHERE consumer_id = %s AND state = 'active' LIMIT 1
+```
+
+Consumer-scoped (not row-scoped) on purpose: a registration retry inserts a
+**new** row for the same consumer, and an in-flight retry's rule must not be
+deleted while its new row is active.
+
+**No DynamoDB changes** (idempotency table reused as delivered; no callback
+correlation — `sqs:` callbacks only). **No outbox changes.**
+
+**OCC hot spots:** none new. The one-active-per-consumer guard
+(`uk_event_subscription_active_consumer`, migration 0008) and its retry
+strategy are unchanged; the activation window does not add a write path (the
+row is inserted before verification and retired/updated after, exactly as the
+delivered insert-then-provision flow does).
+
+**Row state during the verification window:** the row is `active` from insert
+until acknowledgment or compensation — transiently visible in `listHub` for up
+to ~20 s, same as the delivered insert-then-provision window. The spec only
+constrains the post-failure state ("no active registration SHALL remain"),
+which compensation guarantees.
+
+### Workflows
+
+**No Lambda Durable Functions in this change** (no plan items, no
+`wait_for_callback`, no sagas, no PONR, no jeopardy, no rollover guard — all
+not applicable). The registration activation check is **synchronous polling
+inside the request handler** (a plain Lambda, not a durable execution): the
+spec fixes a synchronous outcome (201/503), and the window is seconds. The
+"state machine" below is the registration lifecycle, not a durable workflow.
+
+**Registration lifecycle (changed):**
+
+```
+insert row (active)
+  → provision (queue + DLQ + rule targeting PROBE only)
+  → stage A: poll DescribeRule ≤ 5 s until State=ENABLED
+  → stage B: PutEvents(canary) → poll probe queue ≤ 12 s for marker
+  → policy read-back (hub-owned queues)
+  → swap targets: PutTargets(consumer) → RemoveTargets(probe)
+  → persist provisioning record → 201
+  on any failure/timeout inside the 20 s budget:
+      DeleteRule → delete hub-owned queues (best effort) → retire row → raise
+      TmfApiError(DOWNSTREAM_UNAVAILABLE) → TMF-shaped 503, key NOT consumed
+```
+
+The 503 is **raised** as `TmfApiError` (never returned): `tmf_handler` lets
+`TmfApiError` propagate through the idempotency gateway as an exception
+(ICA-03, `packages/py-common/src/galaxy_common/handler.py`), so the key is not
+consumed and the client retry converges — the delivered compensation pattern,
+reused.
+
+**Unregister lifecycle (changed):** load row (404 unknown/retired) →
+`DeleteRule` (delivery stops; `ResourceNotFoundException` = success) → retire
+row → best-effort hub-owned queue deletion (`OrphanQueue` metric on failure,
+never blocks the 204). Ordering rationale unchanged from delivered: the rule
+goes before the retire so every failure mode converges on retry.
+
+**Sweeper reconciliation (new pass, existing 1-minute schedule):** runs
+**after** the outbox sweep in the same invocation (the republish path is the
+critical path and must never be blocked by reconciliation):
+
+```
+for each page of ListRules(NamePrefix="galaxy-eventhub-", EventBusName=bus):
+    for each rule (per-rule try/except containment):
+        tags = ListTagsForResource(rule arn)   # owner=event-hub required
+        consumer_id = rule name minus prefix   # grammar-checked; skip if invalid
+        if DSQL has an active row for consumer_id: keep
+        else: DeleteRule (ResourceNotFoundException = already gone)
+              + metric OrphanRulesDeleted + correlation-logged
+```
+
+**Plan-item eligibility rule:** not applicable (no orchestration plans in this
+change).
+
+### Handlers
+
+All changes are inside `services/event-hub/`; handler wiring (routes,
+`tmf_handler`, Cedar actions, idempotency spec) is **unchanged** — same
+operations, same dispatch.
+
+**`provisioning.py` (changed):**
+
+- `provision_subscription(...)` — the rule is created targeting **only the
+  probe queue** (`target_arn` = probe queue ARN, target `Id="probe"`; the
+  consumer target `Id="delivery"` is attached only by the swap). Everything
+  else (ensure-idempotent queues, ownership tag check, redrive/delivery
+  policies, pre-provisioned verify-don't-mutate) is unchanged.
+- New `verify_activation(*, subscription_id, parsed_query, deadline) -> None`:
+  - **Stage A:** poll `describe_rule` (custom bus — `EventBusName` passed, the
+    test-eh-3 lesson) until `State == "ENABLED"`; 0.5 s interval; deadline-bounded.
+  - **Stage B:** `put_events` with the canary (below), then long-poll
+    `receive_message` on the probe queue; a message is **ours** iff its body
+    JSON has `canary == true` and `subscriptionId == <this registration's id>`;
+    on match: `delete_message` and return. Non-matching messages are left
+    alone (they may belong to a concurrent registration's canary; the 5 s
+    visibility timeout returns them quickly). Deadline-bounded.
+  - Raises `TmfApiError(TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+    reason="DeliveryActivationTimeout")` on expiry.
+- New `swap_targets(*, rule_name, consumer_queue_arn) -> None`:
+  `put_targets(Rule, EventBusName, Targets=[{Id:"delivery", Arn:<consumer>,
+  RoleArn:<rule role>}])` then `remove_targets(Rule, EventBusName,
+  Ids=["probe"])`. Add-first ordering: there is never a zero-target window, and
+  a failure at either step raises → the caller compensates with `DeleteRule`
+  (which removes both targets) → retry recreates the rule fresh.
+- New `verify_delivery_policy(*, queue_name) -> None`: hub-owned queues only —
+  `get_queue_attributes(Policy)` read-back; the policy must grant
+  `events.amazonaws.com` → `sqs:SendMessage` on the queue ARN; missing →
+  `TmfApiError(DOWNSTREAM_UNAVAILABLE, reason="DeliveryPolicyNotApplied")`.
+  Pre-provisioned queues: **not** enforced (T-17 — the hub never mutates them;
+  the delivered redrive-policy verify is the only pre-provisioned check).
+- `disable_delivery_rule` → replaced by `delete_delivery_rule(*, rule_name)`:
+  `delete_rule(name, event_bus_name)`; `ResourceNotFoundException` = success
+  (idempotent). The unregister path and the registration compensation path
+  (rc-2 persist-window) both call it instead of disable (D2/ADR-0011).
+- New `reconcile_rules_once() -> dict[str, int]` (called by the sweeper):
+  the pass specified in › Workflows. Returns
+  `{rules_seen, orphans_deleted, errors}` for the run record.
+
+**Canary synthesis (per query shape).** Built as a JSON structure from
+**validated** values only (never string-concatenated — the delivered T-6
+rule); derivation mirrors `derive_rule_pattern`'s precedence exactly
+(`source` exact > `component` prefix > default):
+
+| Query | Pattern fragment | Canary field |
+|---|---|---|
+| `source=S` | `"source": ["S"]` | `Source = S` |
+| `component=X` (no `source`) | `"source": [{"prefix": "urn:galaxy:X"}]` | `Source = "urn:galaxy:X"` |
+| neither | `"source": [{"prefix": "urn:galaxy:"}]` | `Source = "urn:galaxy:eventhub-canary"` |
+| `eventType=X` | `"detail-type": [{"suffix": ".X"}]` | `DetailType = "galaxy.eventhub.canary.X"` |
+| no `eventType` | — | `DetailType = "galaxy.eventhub.canary.ProbeEvent"` |
+| `subject=S` | `"resources": ["S"]` | `Resources = ["S"]` |
+| no `subject` | — | `Resources = ["canary:<subscriptionId>"]` |
+| `orderid=O` | `"detail": {"orderid": ["O"]}` | `Detail.orderid = O` |
+
+`Detail` is always
+`{"canary": true, "subscriptionId": "<uuid>", ...match fields...}` — the
+subscription id is the **marker**. `Time` = now; `EventBusName` = the hub bus.
+No PII, no secrets: the only content is the marker and the match fields
+derived from already-validated query values (≤ 256 chars each, stored in DSQL
+and embedded in the rule pattern anyway). The canary is published by the hub
+itself via the existing `PutEvents` grant — it does **not** go through the
+publish API/boundary (it is an internal probe, not a platform event) and can
+never be confused with one by any consumer: during verification the rule
+targets only the probe queue, its `detail-type` lives in the
+`galaxy.eventhub.canary.*` namespace (platform types are
+`galaxy.<component>.<EventType>`), and `detail.canary` is `true`.
+
+**`subscriptions.py` (changed):**
+
+- `register_listener`: after `provision_subscription` (which now provisions
+  the probe-targeted rule), call `verify_activation` → `verify_delivery_policy`
+  (hub-owned) → `swap_targets` → persist → `201`. Any exception in the
+  verification block routes through the **existing** `_compensate` path, which
+  now deletes (not disables) the rule and deletes hub-owned queues, then
+  re-raises (503 for `TmfApiError`, key not consumed).
+- `unregister_listener`: `delete_delivery_rule` replaces
+  `disable_delivery_rule`; ordering and the best-effort queue deletion are
+  unchanged.
+
+**`sweeper.py` (changed):** `sweep_once()` calls `reconcile_rules_once()`
+**after** the outbox tables loop, wrapped in its own try/except (a
+reconciliation failure logs + metrics `ReconcileErrors` and never affects the
+republish totals); the handler's returned record gains
+`rules_seen`/`orphans_deleted`.
+
+**`deps.py` (changed):** the `EventBusClient` protocol and
+`Boto3EventBusClient` gain `delete_rule`, `put_targets`, `remove_targets`,
+`list_rules` and `list_tags_for_resource` (snake_case protocol shape; the
+adapter translates to the camelCase boto3 calls — `delete_rule(Name,
+EventBusName)`, `put_targets(Rule, EventBusName, Targets)`, `remove_targets(
+Rule, EventBusName, Ids)`, `list_rules(NamePrefix, EventBusName, NextToken)`,
+`list_tags_for_resource(ResourceArn)`). `disable_rule` is removed from the
+protocol (no caller remains). The `SqsClient` protocol is unchanged
+(`receive_message`/`delete_message`/`get_queue_attributes` already exist).
+
+### Integration
+
+No external systems, connectors, mappings or simulators are touched (proposal:
+none). The only new integration surface is internal AWS: EventBridge rule
+target management and the probe queue, both hub-owned.
+
+### MCP and agents
+
+None (proposal: none). The registration/unregister MCP exposure is unchanged —
+same operations, same shapes; the AgentCore Gateway tool definitions do not
+change.
+
+### UI
+
+None (proposal: none).
+
+### Security and IAM
+
+**Trust boundaries:** unchanged. The canary is hub-internal (published by the
+hub, observed on a hub-owned queue); no new inbound surface, no callback, no
+outbound fetch (SSRF posture unchanged). Authn/authz unchanged (handler-side
+JWT + fail-closed Cedar; the new 503 is a downstream-unavailability outcome,
+not an authz outcome).
+
+**Probe queue name — collision-proof by grammar:** consumer ids match
+`^[a-z][a-z0-9-]{1,39}$`, so every name `galaxy-eventhub-<X>` with
+`X` in that grammar is producible by a consumer registration. The probe queue
+is named **`galaxy-eventhub-_probe`** — the underscore is invalid in the
+consumer grammar, so no consumer can ever produce this name, while the name
+still matches the existing `galaxy-eventhub-*` SQS IAM namespace (no new
+resource-ARN grant needed for `ReceiveMessage`/`DeleteMessage`/`GetQueueUrl`).
+The queue is CDK-provisioned with `owner=event-hub` + the §7 tags, a 300 s
+retention and a 5 s visibility timeout, and carries the same EventBridge
+delivery resource policy as the delivered demo queue (Allow
+`events.amazonaws.com` → `sqs:SendMessage`, `aws:SourceAccount` +
+`aws:SecureTransport`) plus the SSL-only deny (SQS4). No DLQ (an internal
+probe has nothing to redrive).
+
+**CDK changes (`infra/lib/event-hub-stack.ts`, additive):**
+
+1. New `sqs.Queue` `ProbeQueue` as above (tags via `queue.tags`/stack aspect;
+   `addToResourcePolicy` ×2 mirroring the delivered demo-queue pattern).
+2. **API function** (`EventHubApiFunction`) events statement: add
+   `events:DeleteRule` and `events:RemoveTargets`; **remove
+   `events:DisableRule`** (no code path calls it after D2 — least privilege).
+   Both rule ARN forms (`rule/<name>` and `rule/<bus>/<name>`) stay in the
+   scoped resource list, as delivered. `events:PutRule`, `events:TagResource`,
+   `events:PutTargets`, `events:DescribeRule`, `events:PutEvents` unchanged.
+3. **Sweeper function** (`EventHubSweeperFunction`) events grants (new
+   statement): `events:ListRules` (resource: the bus ARN),
+   `events:ListTagsForResource` (resource:
+   `rule/galaxy-events/galaxy-eventhub-*` — the tag-check ARN form),
+   `events:DeleteRule` (both ARN forms, scoped to the hub's rule namespace).
+   DSQL grant unchanged (the reconciliation reads `event_subscription`).
+4. `cdk-nag`: the probe queue's SSL deny covers SQS4; no new acknowledgments
+   expected beyond the delivered set (verify at build).
+
+**Secrets:** none new. The canary carries no secrets (› Handlers › canary).
+
+### Configuration
+
+| Setting | Where | Default | Notes |
+|---|---|---|---|
+| `GALAXY_EVENTHUB_ACTIVATION_BUDGET_S` | API function env (set by CDK) | `20` | total activation window; parsed with the delivered `_sweep_delay_seconds`-style int guard (invalid → default) |
+| `GALAXY_EVENTHUB_PROBE_QUEUE` | API function env (set by CDK) | `galaxy-eventhub-_probe` | probe queue name (test seam) |
+| `GALAXY_EVENT_BUS_NAME`, `GALAXY_QUEUE_PREFIX`, auth vars | unchanged | — | — |
+
+No SSM parameters, no feature flags, no new Secrets Manager entries.
+
+### Error model
+
+New 503 reasons (both `TmfErrorKind.DOWNSTREAM_UNAVAILABLE`, TMF-shaped body,
+non-empty `code`/`reason` per the spec):
+
+| Reason | Trigger |
+|---|---|
+| `DeliveryActivationTimeout` | stage A (rule not `ENABLED`) or stage B (canary not seen) deadline expiry |
+| `DeliveryPolicyNotApplied` | hub-owned queue's EventBridge delivery policy missing on read-back |
+
+Everything else is unchanged: 400 `InvalidCallback`/`InvalidQuery`/
+`MissingIdempotencyKey`/`ConsumerQueueMissingDeadLetter`, 401/403/404/409/500
+semantics as delivered. Downstream AWS errors (EventBridge/SQS `ClientError`)
+inside the verification block are **not** mapped to their raw codes — they
+raise through the compensation path and surface as the 503 above (or the
+delivered 500 for errors outside the verification block), so no internal
+detail leaks.
+
+### Repo test hygiene (D4/D5)
+
+**D4 — root dev group provides the workspace members.** Root `pyproject.toml`
+`[dependency-groups] dev` gains every workspace member (uv `workspace = true`
+sources via `[tool.uv.sources]`), so a bare root `uv run pytest` can import
+them:
+
+```
+galaxy-common, galaxy-fulfillment-dsl, galaxy-event-hub, galaxy-health,
+galaxy-identity-access, galaxy-product-catalog, galaxy-product-ordering,
+galaxy-sample-handler, galaxy-service-catalog, galaxy-cpq-simulator,
+galaxy-stub-order-intake
+```
+
+plus the third-party test deps the suites import directly but no member pulls
+in: **`pyyaml`** (`tests/contract/*_wsgi.py`, envelope-drift tests) and
+**`moto`** (`tests/security/*`). `schemathesis` stays **ephemeral**
+(`uv run --with schemathesis pytest ...`, per the delivered test docstrings —
+`pytest.importorskip` makes the root run skip, not error, those suites).
+`psycopg`, `pydantic`, `aws-lambda-powertools`, `pyjwt[crypto]` arrive
+transitively via `galaxy-common`. Per-workspace runs keep their own
+environments (unchanged). `uv.lock` updates accordingly.
+
+**D5 — unique basenames.** Every colliding test module and helper is renamed
+with a service prefix (pytest's default prepend import mode; no import-mode
+change — the m-0119 `--import-mode=importlib` attempt is not repeated):
+
+| Old basename (count) | New names |
+|---|---|
+| `test_migrations.py` (5) | `test_event_hub_migrations.py`, `test_identity_access_migrations.py`, `test_product_catalog_migrations.py`, `test_product_ordering_migrations.py`, `test_service_catalog_migrations.py` |
+| `test_router.py` (4) | `test_event_hub_router.py`, `test_identity_access_router.py`, `test_product_catalog_router.py`, `test_product_ordering_router.py` |
+| `test_package.py` (4) | `test_event_hub_package.py`, `test_identity_access_package.py`, `test_product_catalog_package.py`, `test_product_ordering_package.py` |
+| `test_events.py` (4) | `test_common_events.py` (py-common), `test_product_catalog_events.py`, `test_product_ordering_events.py`, `test_service_catalog_events.py` |
+| `test_repository.py` (3) | `test_product_catalog_repository.py`, `test_product_ordering_repository.py`, `test_service_catalog_repository.py` |
+| `test_m2m.py` (3) | `test_product_catalog_m2m.py`, `test_product_ordering_m2m.py`, `test_service_catalog_m2m.py` |
+| `test_handler.py` (3) | `test_common_handler.py` (py-common), `test_health_handler.py`, `test_sample_handler.py` |
+| `test_domain.py` (3) | `test_product_catalog_domain.py`, `test_product_ordering_domain.py`, `test_cpq_domain.py` (simulators/cpq) |
+| `fakedb.py` (5, helper) | `event_hub_fakedb.py`, `identity_access_fakedb.py`, `product_catalog_fakedb.py`, `product_ordering_fakedb.py`, `service_catalog_fakedb.py` |
+| `principals.py` (5, helper) | `event_hub_principals.py`, `identity_access_principals.py`, `product_catalog_principals.py`, `product_ordering_principals.py`, `service_catalog_principals.py` |
+
+The `fakedb`/`principals` renames fix the **shadowing** class (root run:
+`from fakedb import Provider, ScriptedDB` resolved from whichever service's
+tests dir entered `sys.path` first — the service-catalog `ImportError` in the
+31-error run). Every importing file is updated in the same commit (the
+`grep -rn "from fakedb\|from principals"` list: conftest.py + test modules in
+all five services, plus `service-catalog/tests/memstore.py`). `memstore.py` is
+unique — left as-is. The four `infra/lambda/*/tests/test_seed.py` files are
+out of scope for both root (`norecursedirs` includes `infra`) and per-workspace
+runs — left as-is.
+
+**Unaffected:** per-workspace commands (`uv run pytest services/<c>/tests`)
+are directory-based; there are no CI workflow files referencing test paths
+(no `.github/workflows/` in the repo); archived test reports use
+directory-based commands.
+
+**Verification (build tasks):** `uv sync` then bare root
+`uv run pytest --collect-only -q` → **zero collection errors** (the 31 errors
+of the current run go to 0); `uv run pytest services/event-hub/tests -q` and
+one other per-workspace run unchanged; combined-run **failures** from the
+pre-existing m-0200 auth-fake interference are accepted per the factory
+arbitration (board m-0309) — they are not collection errors and m-0200 stays
+its own tracked defect.
+
+### Test design hooks
+
+**Unit (fakes — `services/event-hub/tests/`):** the `EventBusClient` fake in
+the tests' conftest/fakedb gains `delete_rule`, `put_targets`, `remove_targets`,
+`list_rules`, `list_tags_for_resource` with scriptable behavior (rule state
+`ENABLED` after N polls; canary delivered or not; tag owner or not; rule
+pagination). New/updated cases:
+
+- activation happy path: rule created targeting the probe queue only; canary
+  published with the derived match fields per query shape (table-driven over
+  the five query keys + empty); swap order `PutTargets(delivery)` →
+  `RemoveTargets(probe)`; `201`; record persisted.
+- stage A timeout (rule never `ENABLED`) → 503 `DeliveryActivationTimeout`;
+  compensation: `DeleteRule` called, hub-owned queues deleted, row retired;
+  key not consumed (the raised `TmfApiError` propagates through the
+  idempotency gateway).
+- stage B timeout (canary never seen) → same outcome.
+- policy read-back missing → 503 `DeliveryPolicyNotApplied` + compensation.
+- unregister: `delete_rule` called (never `disable_rule`); `ResourceNotFound`
+  → still 204; re-registration with a **different query** after unregister →
+  201 (the rule name is free).
+- sweeper reconciliation: orphan rule (no active row) deleted + metric; active
+  row → kept; rule without `owner=event-hub` tag → kept; invalid consumer id
+  in the rule name → skipped; paginated `list_rules`; one rule's failure does
+  not abort the pass; reconciliation runs after the outbox sweep and its
+  failure does not affect republish totals.
+
+**Real-AWS integration (`tests/integration/test_event_hub_dev.py`, extended):**
+
+1. register with `eventType=ProductSpecificationStateChangeEvent` → 201 →
+   publish a matching event immediately → consumer queue receives it (the
+   m-0082 case, now guaranteed);
+2. unregister → `DescribeRule` raises `ResourceNotFoundException` (the rule is
+   **gone**, not disabled);
+3. re-register the same consumer with a different query → 201 → the new query
+   delivers, the old one does not.
+
+**Timeout-path coverage decision (deviation from the HLD risk mitigation,
+recorded here):** the HLD's risk section suggested a real-AWS "force a timeout"
+check. There is no way to enable a test-only toggle on a deployed Lambda per
+test (the delivered `GALAXY_POLICY_FORCE_FAIL` precedent is an env var CDK
+never sets — enabling it would need a redeploy), and the canary is synthesized
+to match any valid pattern by construction, so no valid registration can be
+made to time out on real AWS. The compensation path is therefore covered
+deterministically by the unit fakes above (which exercise the exact
+`_compensate` code path), and the real-AWS suite covers the happy path, rule
+removal and re-registration. This is recorded for the security reviewer and
+the test engineer.
+
+**Contract tests:** the existing Schemathesis suite against
+`contracts/openapi/event-hub.yaml` covers the new 503 example (documented
+status code — no ST103 drift).

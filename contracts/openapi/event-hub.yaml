@@ -164,6 +164,16 @@ paths:
         (same `id`) and creates no second registration. A second **active**
         registration for the same `consumerId` is rejected with `409`
         (`AlreadyRegistered`) — unregister the existing one first.
+
+        The registration is acknowledged (`201`) **only after delivery is
+        verified active**: the delivery rule is confirmed `ENABLED` on the bus
+        and a synthetic canary event matching the derived pattern is observed
+        end to end on a hub-owned probe queue before the consumer queue is
+        attached as the rule's target. If delivery cannot be verified within
+        the bounded activation window, the registration fails with a TMF-shaped
+        `503` (reason `DeliveryActivationTimeout`) and leaves nothing behind —
+        no active registration and no delivery rule (the `Idempotency-Key` is
+        not consumed, so a retry with the same key converges).
       tags: [hub]
       parameters:
         - $ref: "identity-access.yaml#/components/parameters/CorrelationId"
@@ -189,7 +199,9 @@ paths:
         "201":
           description: >
             The registration was accepted; the delivery pipeline is provisioned
-            and the registration is active.
+            and the registration is active. Delivery is **verified active** at
+            the moment of acknowledgment (rule `ENABLED`, canary event observed
+            end to end, consumer queue attached as the rule target).
           headers:
             Location:
               description: The href of the new registration.
@@ -222,7 +234,32 @@ paths:
         "500":
           $ref: "identity-access.yaml#/components/responses/InternalServerError"
         "503":
-          $ref: "identity-access.yaml#/components/responses/ServiceUnavailable"
+          description: >
+            A downstream is unavailable or the delivery activation could not be
+            verified within the bounded activation window. TMF-shaped `503` with
+            non-empty `code` and `reason`; **nothing is left behind** — no active
+            registration remains for the consumer and no delivery rule remains on
+            the bus (the registration is compensated). The `Idempotency-Key` is
+            not consumed, so a retry with the same key converges.
+          content:
+            application/json:
+              schema:
+                $ref: "identity-access.yaml#/components/schemas/Error"
+              examples:
+                activationTimeout:
+                  summary: Delivery activation not verified in time
+                  value:
+                    code: "503"
+                    reason: DeliveryActivationTimeout
+                    message: "Delivery rule not verified active within the activation window; registration compensated"
+                    status: "503"
+                policyUnavailable:
+                  summary: Policy service unavailable (fail closed)
+                  value:
+                    code: "503"
+                    reason: PolicyServiceUnavailable
+                    message: "Authorization decision unavailable; request denied"
+                    status: "503"
   /hub/{id}:
     get:
       operationId: retrieveHub
@@ -268,12 +305,15 @@ paths:
       operationId: unregisterListener
       summary: Unregister a listener (TMF688)
       description: >
-        Unregisters a listener: the registration is marked `retired`, its bus
-        rule is disabled (delivery stops immediately) and its delivery queue is
-        retired. The operation is idempotent by state transition and carries a
-        natural key (the subscription id), so no `Idempotency-Key` is required;
-        re-deleting an already-retired registration returns `404`. In-flight
-        messages in the retired queue are discarded (explicit operator action).
+        Unregisters a listener: the registration is marked `retired`, its
+        hub-owned bus rule is **removed** from the bus (delivery stops
+        immediately — the rule is deleted, not left disabled, so no orphaned
+        rules accumulate and re-registration with a different query converges)
+        and its delivery queue is retired. The operation is idempotent by state
+        transition and carries a natural key (the subscription id), so no
+        `Idempotency-Key` is required; re-deleting an already-retired
+        registration returns `404`. In-flight messages in the retired queue are
+        discarded (explicit operator action).
       tags: [hub]
       parameters:
         - $ref: "#/components/parameters/HubId"
