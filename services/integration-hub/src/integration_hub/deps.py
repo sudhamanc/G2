@@ -242,17 +242,44 @@ def set_poster(
 def _default_poster(
     url: str, body: bytes, headers: dict[str, str]
 ) -> tuple[int, bytes]:
-    import urllib.error
-    import urllib.request
+    """The signed completion POST (SR-03 hardened).
 
-    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    Two rules the old ``urllib.request.urlopen`` poster broke:
+
+    - **https only** — an ``http`` ``callback_url`` would send the
+      HMAC-signed body in cleartext; a non-https URL is rejected here
+      (``(0, b"")`` → the sweeper's bounded retry + ``HubDeliveryExhausted``
+      path) before any connection is made;
+    - **redirects are never followed** — a 301/302/303 re-requests via GET
+      (307/308 preserves the body), so following one could re-send the
+      signed completion body to the redirect target. The poster uses
+      ``http.client`` (like the SSRF transport): a 3xx is returned as-is.
+    """
+    import http.client
+    from urllib.parse import urlsplit
+
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
-    except (urllib.error.URLError, TimeoutError, OSError):
+        parts = urlsplit(url)
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
         return 0, b""
+    if parts.scheme != "https" or not host:
+        return 0, b""
+    path = parts.path or "/"
+    if parts.query:
+        path = f"{path}?{parts.query}"
+    conn: http.client.HTTPSConnection | None = None
+    try:
+        conn = http.client.HTTPSConnection(host, port, timeout=10)
+        conn.request("POST", path, body=body, headers=headers)
+        response = conn.getresponse()
+        return response.status, response.read()
+    except (OSError, http.client.HTTPException):
+        return 0, b""
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def reset() -> None:

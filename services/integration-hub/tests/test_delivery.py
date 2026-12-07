@@ -198,3 +198,120 @@ def test_http_mode_row_never_completes_a_durable_wait(
     delivery.route_completion(system_id="cosmos", external_ref="act-456", row=row)
     assert not calls  # no durable completion for an http-mode row
     assert hub_env["poster"].posts  # the signed POST went out instead
+
+
+# --------------------------------------------------------------------------
+# SR-03: the default completion poster — https-only, redirects never followed.
+# --------------------------------------------------------------------------
+
+
+def test_default_poster_rejects_non_https_urls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ``http`` callback_url would send the HMAC-signed body in cleartext:
+    the poster rejects it (``(0, b"")`` → the sweeper's bounded retry +
+    HubDeliveryExhausted path) **before any connection is made**."""
+    import http.client
+
+    constructed: list[Any] = []
+
+    class _Sentinel:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            constructed.append(args)
+            raise AssertionError("must not connect for a non-https URL")
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", _Sentinel)
+    for url in (
+        "http://caller.test/callbacks/x",
+        "ftp://caller.test/x",
+        "not-a-url",
+        "",
+    ):
+        assert deps._default_poster(url, b"{}", {}) == (0, b"")
+    assert not constructed
+
+
+def test_default_poster_does_not_follow_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 3xx from the caller's endpoint is returned as-is — following it
+    could re-send the signed completion body (307/308 preserve it; 301/302/303
+    re-request via GET) to the redirect target."""
+    import http.client
+
+    events: list[Any] = []
+
+    class _FakeResponse:
+        status = 302
+
+        def read(self) -> bytes:
+            return b"redirecting"
+
+    class _FakeConnection:
+        def __init__(self, host: str, port: Any = None, timeout: Any = None) -> None:
+            events.append(("connect", host, port))
+
+        def request(self, method: str, path: str, **kwargs: Any) -> None:
+            events.append(("request", method, path))
+
+        def getresponse(self) -> _FakeResponse:
+            return _FakeResponse()
+
+        def close(self) -> None:
+            events.append(("close",))
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", _FakeConnection)
+    status, body = deps._default_poster(
+        "https://caller.test/callbacks/x", b"{}", {"Content-Type": "application/json"}
+    )
+    assert (status, body) == (302, b"redirecting")
+    # Exactly one connection and one request — the 302 was returned, not
+    # followed to a second target.
+    assert events == [
+        ("connect", "caller.test", None),
+        ("request", "POST", "/callbacks/x"),
+        ("close",),
+    ]
+
+
+def test_default_poster_returns_the_response_on_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The happy path: a 2xx response's status + body are returned."""
+    import http.client
+
+    class _FakeResponse:
+        status = 200
+
+        def read(self) -> bytes:
+            return b'{"ok": true}'
+
+    class _FakeConnection:
+        def __init__(self, host: str, port: Any = None, timeout: Any = None) -> None:
+            pass
+
+        def request(self, method: str, path: str, **kwargs: Any) -> None:
+            pass
+
+        def getresponse(self) -> _FakeResponse:
+            return _FakeResponse()
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", _FakeConnection)
+    assert deps._default_poster(CALLER_URL, b"{}", {}) == (200, b'{"ok": true}')
+
+
+def test_default_poster_connection_failure_is_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A connect-phase failure returns ``(0, b"")`` (the sweeper retries)."""
+    import http.client
+
+    class _FailingConnection:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise OSError("connection refused")
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", _FailingConnection)
+    assert deps._default_poster(CALLER_URL, b"{}", {}) == (0, b"")
