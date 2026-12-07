@@ -14,3 +14,9 @@ Detailed design appended (answers all eight HLD question groups, resolves its th
 - Artifacts: openspec/changes/add-party-account/design.md, contracts/openapi/party-account.yaml, contracts/openapi/simulators/party.yaml, contracts/asyncapi/party-account.yaml
 - Issues: none
 - Decision: proceed to threat model (security-reviewer) in the party-account worktree.
+
+## 4. threat-model · security-reviewer · CHANGES_REQUESTED · 2026-12-07T04:45Z
+STRIDE threat model written (18-threat table, commit 449ca21). m-0308 flags reviewed: plain sync Lambda confirmed; auth-only reads confirmed EXCEPT resolveReferenceByExternalId — design contradicts itself (§6 per-item readPartyData vs §1/§10/contract/m-0308 auth-only) and it returns the full resource → PM-scoping IDOR. One major: TM-PA-01 (owner technical-designer, board m-0310). Two minors: TM-PA-02 (resolvePartyContext cross-customer name/existence leak, m-0311), TM-PA-03 (consumer env drops IDEMPOTENCY_TABLE_NAME while async entries are idempotent, m-0312).
+- Artifacts: openspec/changes/add-party-account/factory/threat-model.md
+- Issues: tm-1 (major, technical-designer), tm-2/tm-3 (minor, technical-designer)
+- Decision: send tm-1..tm-3 to technical-designer, then re-run the threat model (cycle 1 of 2).
