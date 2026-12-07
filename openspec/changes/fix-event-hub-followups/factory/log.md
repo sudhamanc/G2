@@ -26,3 +26,9 @@ tasks.md: 8 groups, 19 owner-tagged verifiable tasks (backend-developer 10, devo
 - Artifacts: openspec/changes/fix-event-hub-followups/tasks.md
 - Issues: none
 - Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–4 (1.1, 2.1–2.2, 3.1–3.6, 4.1) and devops-engineer group 5 (5.1) in parallel; groups 6–8 belong to later stages.
+
+## 6. build · devops-engineer · PASS · 2026-12-07T03:25Z (group 5)
+Task 5.1 delivered (commit 393905f): probe queue galaxy-eventhub-<env>-probe, API-function rule-lifecycle IAM deltas (DeleteRule/RemoveTargets in, DisableRule out), sweeper reconciliation grants, two env vars; 5 new jest stack tests; cdk synth nag-clean; infra suite 192/192. Caveat: task 2.2 (b4a9998) introduced root-check regressions (ruff I001 ×5 services; stale `principals` import in product-ordering tests) — red-flag m-0317, owner backend-developer; follow-up dispatched to the running backend-developer. Review-request m-0318 posted.
+- Artifacts: infra/lib/event-hub-stack.ts, infra/test/event-hub-stack.test.ts
+- Issues: build-1 (major, backend-developer): m-0317 regressions — routed to the running backend-developer.
+- Decision: wait for backend-developer groups 1–4 + m-0317 fix before the test stage.

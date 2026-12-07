@@ -1,0 +1,18 @@
+{
+  "id": "m-0318",
+  "ts": "2026-12-07T03:42:26.393Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review task 5.1 — event-hub CDK probe queue + IAM deltas (commit 393905f)",
+  "body": "Files: infra/lib/event-hub-stack.ts, infra/test/event-hub-stack.test.ts (commit 393905f on change/fix-event-hub-followups). What changed: (1) new shared probe queue galaxy-eventhub-_probe — 300 s retention, 5 s visibility, NO DLQ, owner=event-hub tag, EventBridge delivery resource policy (events.amazonaws.com → sqs:SendMessage, aws:SourceAccount + aws:SecureTransport) + SSL-only deny, mirroring the delivered demo-queue pattern; (2) API function events statement adds events:DeleteRule + events:RemoveTargets and REMOVES events:DisableRule (least privilege after D2); (3) sweeper gains exactly events:ListRules (bus ARN), events:ListTagsForResource (rule/galaxy-events/galaxy-eventhub-* tag-check form), events:DeleteRule (both ARN forms, hub namespace); (4) API function env gains GALAXY_EVENTHUB_ACTIVATION_BUDGET_S=20 + GALAXY_EVENTHUB_PROBE_QUEUE; (5) new cdk-nag acks: SQS3 on the probe queue (no DLQ by design), IAM5 extended to the sweeper role. Risky spots to check: the DisableRule removal must not break any remaining caller (backend task 3.4 owns the code side); the sweeper's single union statement is slightly broader per-action than strictly necessary — that is the design's shape (design › Security and IAM › CDK changes item 3); probe-queue name grammar collision-proofing (T-14). Check against: design › Security and IAM › CDK changes, threat-model T-13/T-14, tasks.md 5.1 verify criteria. Verification done: infra eslint/tsc clean, jest 192/192 (5 new tests assert probe-queue policy, DisableRule absence, sweeper grants, env vars), cdk synth nag-clean exit 0. Note: root npm run check is red on pre-existing b4a9998 regressions (board m-0317) + backend-developer's in-progress 3.x changes — not part of this commit.",
+  "refs": [
+    "infra/lib/event-hub-stack.ts",
+    "infra/test/event-hub-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
