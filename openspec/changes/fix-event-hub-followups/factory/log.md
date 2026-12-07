@@ -68,3 +68,9 @@ Preflight (8.1) + demo script (8.2, commit 46796ee) done; Galaxy-dev-EventHub de
 - Artifacts: openspec/changes/fix-event-hub-followups/factory/deploy-report.md, scripts/demo-event-hub.py
 - Issues: deploy-1 (blocker, backend-developer): m-0346 DeleteRule-with-targets.
 - Decision: send the fix to the backend-developer that built groups 1–4; after the fix, re-dispatch deploy (re-deploy + demo + 6.2).
+
+## 13. build fix · backend-developer · PASS · 2026-12-07T06:25Z
+Deploy blocker m-0346 fixed (commit 3642df0): rule-delete path removes targets before DeleteRule (ListTargetsByRule → RemoveTargets → DeleteRule) in both delete_delivery_rule (unregister + compensation) and the sweeper's orphan deletion; ResourceNotFoundException = success; list_targets_by_rule added to protocol/adapter/fake; the fake now enforces the real-API constraint (m-0015 lesson). 197 event-hub tests + 28 contract tests green. Board m-0346 + four review threads answered and resolved.
+- Artifacts: services/event-hub/src/event_hub/{provisioning,deps}.py, tests/conftest.py, test_provisioning.py, test_subscriptions.py, test_deps.py
+- Issues: none
+- Decision: re-dispatch deploy (re-deploy Galaxy-dev-EventHub, re-run demo + task 6.2, update deploy report to PASS).
