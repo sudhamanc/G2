@@ -1,1 +1,819 @@
-"""repository — implemented in its factory task (design §5 module layout)."""
+"""Parameterized SQL work functions for :func:`galaxy_common.db.transaction`.
+
+Every statement is a fixed literal with ``%s`` placeholders — values are
+always parameters, never interpolated into the statement text (AGENTS.md
+§8.4; threat-model T-7). The ``fields=`` selection is a **post-query
+projection** applied in the handler modules — it never reaches the SQL text;
+the ``state``/``orderId``/``orderItemId``/``inventoryType`` filters and the
+``{id}`` path values are bound parameters; the jsonb ``payload`` is never
+filtered on.
+
+**Guarded transitions** (design §2/§3.1): every state change is a single
+atomic ``UPDATE … SET … WHERE id = %s AND state = <expected>`` and the
+work function returns whether a row was affected (``cursor.rowcount``) — the
+caller maps a lost race to a clean no-op (already in the target state) or a
+409, never a double projection change or double event.
+
+The ``UNIQUE(idempotency_key)`` violation on insert raises
+``psycopg.errors.UniqueViolation`` — **non-retryable by design**: the caller
+(``accept.py``) rolls back, loads the original instruction and returns the
+original result (the cross-entry guard, D3).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime
+from typing import Any
+
+from galaxy_common.db import Executor
+
+__all__ = [
+    "cancel_accepted",
+    "clear_projection_in_flight",
+    "confirm_from_accepted",
+    "confirm_from_sent",
+    "confirm_projection",
+    "extend_deadline",
+    "insert_fallout",
+    "insert_update",
+    "list_assignments",
+    "list_due",
+    "list_fallout",
+    "list_projections",
+    "list_updates",
+    "load_assignment",
+    "load_fallout",
+    "load_projection",
+    "load_projection_by_grain",
+    "load_update",
+    "load_update_by_external_ref",
+    "load_update_by_idempotency_key",
+    "mark_failed",
+    "mark_outbox_published",
+    "mark_sent",
+    "record_retryable_failure",
+    "replace_assignment",
+    "resolve_open_fallout",
+    "retry_failed_to_sent",
+    "upsert_projection_pending",
+]
+
+
+# --------------------------------------------------------------------------
+# SQL statement literals (fixed; values are always parameters)
+# --------------------------------------------------------------------------
+
+_UPDATE_COLUMNS = (
+    "id, idempotency_key, inventory_type, action, order_id, order_item_id, "
+    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
+    "external_ref, last_error, confirmation_id, created_at, updated_at, "
+    "sent_at, confirmed_at, cancelled_at, confirm_by"
+)
+
+_INSERT_UPDATE = (
+    "INSERT INTO inventory_update "
+    "(id, idempotency_key, inventory_type, action, order_id, order_item_id, "
+    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
+    "confirm_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+_SELECT_UPDATE_BY_ID = f"SELECT {_UPDATE_COLUMNS} FROM inventory_update WHERE id = %s"
+_SELECT_UPDATE_BY_KEY = (
+    f"SELECT {_UPDATE_COLUMNS} FROM inventory_update WHERE idempotency_key = %s"
+)
+_SELECT_UPDATE_BY_EXTERNAL_REF = (
+    f"SELECT {_UPDATE_COLUMNS} FROM inventory_update WHERE external_ref = %s"
+)
+
+_COUNT_UPDATES = "SELECT COUNT(*) FROM inventory_update"
+_SELECT_UPDATES_BASE = f"SELECT {_UPDATE_COLUMNS} FROM inventory_update"
+#: Fixed condition literals for the collection filters (values are parameters).
+_UPDATE_CONDITIONS: dict[str, str] = {
+    "state": "state = %s",
+    "order_id": "order_id = %s",
+    "order_item_id": "order_item_id = %s",
+    "inventory_type": "inventory_type = %s",
+}
+_UPDATE_CONDITION_ORDER: tuple[str, ...] = (
+    "state",
+    "order_id",
+    "order_item_id",
+    "inventory_type",
+)
+_LIST_ORDER_BY = " ORDER BY created_at DESC"
+_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+
+#: The guarded state transitions (design §3.1) — each is one atomic UPDATE
+#: with the expected current state in the WHERE clause (a bound parameter,
+#: never interpolated). ``attempts`` is passed explicitly (the caller reads
+#: the current count and bumps it — the state guard is the real guard).
+_MARK_SENT = (
+    "UPDATE inventory_update SET state = 'sent', external_ref = %s, "
+    "sent_at = %s, confirm_by = %s, attempts = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_CONFIRM_FROM_ACCEPTED = (
+    "UPDATE inventory_update SET state = 'confirmed', confirmation_id = %s, "
+    "confirmed_at = %s, confirm_by = NULL, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_CONFIRM_FROM_SENT = (
+    "UPDATE inventory_update SET state = 'confirmed', confirmation_id = %s, "
+    "confirmed_at = %s, confirm_by = NULL, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_MARK_FAILED = (
+    "UPDATE inventory_update SET state = 'failed', last_error = %s, "
+    "confirm_by = NULL, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_CANCEL_ACCEPTED = (
+    "UPDATE inventory_update SET state = 'cancelled', cancelled_at = %s, "
+    "confirm_by = NULL, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_RETRY_FAILED_TO_SENT = (
+    "UPDATE inventory_update SET state = 'sent', attempts = %s, sent_at = %s, "
+    "confirm_by = %s, last_error = NULL, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_RECORD_RETRYABLE_FAILURE = (
+    "UPDATE inventory_update SET attempts = %s, confirm_by = %s, "
+    "last_error = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_EXTEND_DEADLINE = (
+    "UPDATE inventory_update SET attempts = %s, confirm_by = %s, "
+    "updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+
+#: The sweeper's bounded-page scan (design §7).
+_SELECT_DUE = (
+    f"SELECT {_UPDATE_COLUMNS} FROM inventory_update "
+    "WHERE state = ANY(%s) AND confirm_by < %s ORDER BY confirm_by LIMIT %s"
+)
+
+_PROJECTION_COLUMNS = (
+    "id, order_id, order_item_id, site_id, inventory_type, state, "
+    "last_confirmed_at, in_flight_update_id, created_at, updated_at"
+)
+_INSERT_PROJECTION = (
+    "INSERT INTO inventory_projection "
+    "(id, order_id, order_item_id, site_id, inventory_type, state, "
+    "in_flight_update_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+_SELECT_PROJECTION_BY_ID = (
+    f"SELECT {_PROJECTION_COLUMNS} FROM inventory_projection WHERE id = %s"
+)
+_SELECT_PROJECTION_BY_GRAIN = (
+    f"SELECT {_PROJECTION_COLUMNS} FROM inventory_projection "
+    "WHERE order_id = %s AND order_item_id = %s AND site_id = %s "
+    "AND inventory_type = %s"
+)
+_UPDATE_PROJECTION_IN_FLIGHT = (
+    "UPDATE inventory_projection SET in_flight_update_id = %s, updated_at = now() "
+    "WHERE order_id = %s AND order_item_id = %s AND site_id = %s "
+    "AND inventory_type = %s"
+)
+_CONFIRM_PROJECTION = (
+    "UPDATE inventory_projection SET state = %s, last_confirmed_at = %s, "
+    "in_flight_update_id = NULL, updated_at = now() "
+    "WHERE order_id = %s AND order_item_id = %s AND site_id = %s "
+    "AND inventory_type = %s"
+)
+_CLEAR_PROJECTION_IN_FLIGHT = (
+    "UPDATE inventory_projection SET in_flight_update_id = NULL, updated_at = now() "
+    "WHERE in_flight_update_id = %s"
+)
+_COUNT_PROJECTIONS = "SELECT COUNT(*) FROM inventory_projection"
+_SELECT_PROJECTIONS_BASE = f"SELECT {_PROJECTION_COLUMNS} FROM inventory_projection"
+_PROJECTION_CONDITIONS: dict[str, str] = {
+    "order_id": "order_id = %s",
+    "order_item_id": "order_item_id = %s",
+    "site_id": "site_id = %s",
+    "inventory_type": "inventory_type = %s",
+}
+_PROJECTION_CONDITION_ORDER: tuple[str, ...] = (
+    "order_id",
+    "order_item_id",
+    "site_id",
+    "inventory_type",
+)
+
+_ASSIGNMENT_COLUMNS = "inventory_type, system_id, updated_at, updated_by"
+_SELECT_ASSIGNMENT = (
+    f"SELECT {_ASSIGNMENT_COLUMNS} FROM inventory_assignment WHERE inventory_type = %s"
+)
+_SELECT_ALL_ASSIGNMENTS = f"SELECT {_ASSIGNMENT_COLUMNS} FROM inventory_assignment"
+_REPLACE_ASSIGNMENT = (
+    "UPDATE inventory_assignment SET system_id = %s, updated_at = now(), "
+    "updated_by = %s WHERE inventory_type = %s"
+)
+
+_FALLOUT_COLUMNS = (
+    "id, update_id, order_id, order_item_id, system_id, reason, state, "
+    "created_at, resolved_at"
+)
+_INSERT_FALLOUT = (
+    "INSERT INTO inventory_fallout "
+    "(id, update_id, order_id, order_item_id, system_id, reason, state) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+_SELECT_FALLOUT_BY_ID = (
+    f"SELECT {_FALLOUT_COLUMNS} FROM inventory_fallout WHERE id = %s"
+)
+_RESOLVE_OPEN_FALLOUT = (
+    "UPDATE inventory_fallout SET state = 'resolved', resolved_at = now() "
+    "WHERE update_id = %s AND state = 'open'"
+)
+_COUNT_FALLOUT = "SELECT COUNT(*) FROM inventory_fallout"
+_SELECT_FALLOUT_BASE = f"SELECT {_FALLOUT_COLUMNS} FROM inventory_fallout"
+_FALLOUT_CONDITIONS: dict[str, str] = {
+    "state": "state = %s",
+    "order_id": "order_id = %s",
+    "order_item_id": "order_item_id = %s",
+    "system_id": "system_id = %s",
+}
+_FALLOUT_CONDITION_ORDER: tuple[str, ...] = (
+    "state",
+    "order_id",
+    "order_item_id",
+    "system_id",
+)
+
+_MARK_OUTBOX_PUBLISHED = (
+    "UPDATE inventory_sync_outbox SET published_at = now() "
+    "WHERE id = %s AND published_at IS NULL"
+)
+
+
+# --------------------------------------------------------------------------
+# Row → dict mapping
+# --------------------------------------------------------------------------
+
+
+def _rows_of(result: Any) -> list[tuple[Any, ...]]:
+    fetchall = getattr(result, "fetchall", None)
+    if callable(fetchall):
+        return [tuple(row) for row in fetchall()]
+    if result is None:
+        return []
+    if isinstance(result, (list, tuple)):
+        return [tuple(row) for row in result]
+    return []
+
+
+def _rowcount(result: Any) -> int:
+    """``cursor.rowcount`` for the guarded updates (the fake exposes it too)."""
+    rowcount = getattr(result, "rowcount", -1)
+    return int(rowcount) if isinstance(rowcount, int | float) else -1
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+def _update_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    payload = row[8] if isinstance(row[8], dict) else {}
+    return {
+        "id": str(row[0]),
+        "idempotency_key": row[1],
+        "inventory_type": str(row[2]),
+        "action": str(row[3]),
+        "order_id": str(row[4]),
+        "order_item_id": str(row[5]),
+        "site_id": row[6],
+        "inventory_item_id": row[7],
+        "payload": payload,
+        "state": str(row[9]),
+        "attempts": int(row[10]),
+        "assigned_system_id": str(row[11]),
+        "external_ref": row[12],
+        "last_error": row[13],
+        "confirmation_id": row[14],
+        "created_at": _iso(row[15]),
+        "updated_at": _iso(row[16]),
+        "sent_at": _iso(row[17]),
+        "confirmed_at": _iso(row[18]),
+        "cancelled_at": _iso(row[19]),
+        "confirm_by": _iso(row[20]),
+    }
+
+
+def _projection_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "order_id": str(row[1]),
+        "order_item_id": str(row[2]),
+        "site_id": row[3],
+        "inventory_type": str(row[4]),
+        "state": str(row[5]),
+        "last_confirmed_at": _iso(row[6]),
+        "in_flight_update_id": (str(row[7]) if row[7] is not None else None),
+        "created_at": _iso(row[8]),
+        "updated_at": _iso(row[9]),
+    }
+
+
+def _assignment_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "inventory_type": str(row[0]),
+        "system_id": row[1],
+        "updated_at": _iso(row[2]),
+        "updated_by": row[3],
+    }
+
+
+def _fallout_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "update_id": str(row[1]),
+        "order_id": row[2],
+        "order_item_id": str(row[3]),
+        "system_id": str(row[4]),
+        "reason": str(row[5]),
+        "state": str(row[6]),
+        "created_at": _iso(row[7]),
+        "resolved_at": _iso(row[8]),
+    }
+
+
+def _where_and_params(
+    conditions: dict[str, str],
+    order: tuple[str, ...],
+    values: dict[str, Any],
+) -> tuple[str, tuple[Any, ...]]:
+    """Build the AND-joined WHERE clause from the fixed condition literals."""
+    active = {key: values[key] for key in order if values.get(key) is not None}
+    clauses = [conditions[key] for key in order if key in active]
+    params: tuple[Any, ...] = tuple(active[key] for key in order if key in active)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return where, params
+
+
+# --------------------------------------------------------------------------
+# inventory_update — reads
+# --------------------------------------------------------------------------
+
+
+def insert_update(
+    conn: Executor,
+    *,
+    idempotency_key: str,
+    inventory_type: str,
+    action: str,
+    order_id: str,
+    order_item_id: str,
+    site_id: str | None,
+    inventory_item_id: str | None,
+    payload: dict[str, Any],
+    assigned_system_id: str,
+    confirm_by: datetime,
+) -> str:
+    """Insert an instruction in state ``accepted``; return its id.
+
+    A ``UNIQUE(idempotency_key)`` violation (the cross-entry collision, D3)
+    raises ``psycopg.errors.UniqueViolation`` — **non-retryable by design**:
+    the caller rolls back, loads the original and returns the original result.
+    The outbox row of the losing transaction rolls back with it (no second
+    event).
+    """
+    update_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_UPDATE,
+        (
+            update_id,
+            idempotency_key,
+            inventory_type,
+            action,
+            order_id,
+            order_item_id,
+            site_id,
+            inventory_item_id,
+            json.dumps(payload),
+            "accepted",
+            0,
+            assigned_system_id,
+            confirm_by,
+        ),
+    )
+    return update_id
+
+
+def load_update(conn: Executor, update_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_UPDATE_BY_ID, (update_id,)))
+    return _update_from_row(rows[0]) if rows else None
+
+
+def load_update_by_idempotency_key(
+    conn: Executor, idempotency_key: str
+) -> dict[str, Any] | None:
+    """Load the original instruction (the unique-violation resolution)."""
+    rows = _rows_of(conn.execute(_SELECT_UPDATE_BY_KEY, (idempotency_key,)))
+    return _update_from_row(rows[0]) if rows else None
+
+
+def load_update_by_external_ref(
+    conn: Executor, external_ref: str
+) -> dict[str, Any] | None:
+    """Load the instruction a callback/poll confirmation correlates to."""
+    rows = _rows_of(conn.execute(_SELECT_UPDATE_BY_EXTERNAL_REF, (external_ref,)))
+    return _update_from_row(rows[0]) if rows else None
+
+
+def list_updates(
+    conn: Executor,
+    *,
+    state: str | None,
+    order_id: str | None,
+    order_item_id: str | None,
+    inventory_type: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the collection (newest first) plus the total count.
+
+    The filters use fixed condition literals (values are parameters — T-7);
+    ``fields=`` is **not** applied here — it is a post-query projection in
+    the handler and never reaches the SQL text.
+    """
+    where, params = _where_and_params(
+        _UPDATE_CONDITIONS,
+        _UPDATE_CONDITION_ORDER,
+        {
+            "state": state,
+            "order_id": order_id,
+            "order_item_id": order_item_id,
+            "inventory_type": inventory_type,
+        },
+    )
+    count_rows = _rows_of(conn.execute(_COUNT_UPDATES + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_UPDATES_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_update_from_row(row) for row in rows]
+
+
+def list_due(conn: Executor, *, now: datetime, batch: int) -> list[dict[str, Any]]:
+    """The sweeper's bounded page (design §7): instructions whose single
+    reconciliation deadline has passed, oldest deadline first."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DUE,
+            (["accepted", "sent"], now, batch),
+        )
+    )
+    return [_update_from_row(row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# inventory_update — guarded transitions (design §3.1)
+# --------------------------------------------------------------------------
+
+
+def mark_sent(
+    conn: Executor,
+    update_id: str,
+    *,
+    external_ref: str,
+    sent_at: datetime,
+    confirm_by: datetime,
+    attempts: int,
+) -> bool:
+    """Guarded ``accepted → sent`` (the dispatch established). False when the
+    row is no longer ``accepted`` (a lost race — the caller re-reads)."""
+    result = conn.execute(
+        _MARK_SENT,
+        (external_ref, sent_at, confirm_by, attempts, update_id, "accepted"),
+    )
+    return _rowcount(result) == 1
+
+
+def confirm_from_accepted(
+    conn: Executor, update_id: str, *, confirmation_id: str, confirmed_at: datetime
+) -> bool:
+    """Guarded ``accepted → confirmed`` (the inline dispatch completed
+    synchronously). False on a lost race."""
+    result = conn.execute(
+        _CONFIRM_FROM_ACCEPTED,
+        (confirmation_id, confirmed_at, update_id, "accepted"),
+    )
+    return _rowcount(result) == 1
+
+
+def confirm_from_sent(
+    conn: Executor, update_id: str, *, confirmation_id: str, confirmed_at: datetime
+) -> bool:
+    """Guarded ``sent → confirmed`` (the callback/sync/poll confirmation).
+    False on a lost race — the caller re-reads: already ``confirmed`` →
+    no-op; ``cancelled`` → divergence recorded (TM-IS-02)."""
+    result = conn.execute(
+        _CONFIRM_FROM_SENT,
+        (confirmation_id, confirmed_at, update_id, "sent"),
+    )
+    return _rowcount(result) == 1
+
+
+def mark_failed(
+    conn: Executor, update_id: str, *, last_error: str, expected_state: str
+) -> bool:
+    """Guarded ``accepted|sent → failed`` (the retry policy exhausted or a
+    non-retryable rejection). False on a lost race."""
+    result = conn.execute(_MARK_FAILED, (last_error, update_id, expected_state))
+    return _rowcount(result) == 1
+
+
+def cancel_accepted(conn: Executor, update_id: str, *, cancelled_at: datetime) -> bool:
+    """Guarded ``accepted → cancelled`` (PONR = dispatch). False when the
+    instruction is past dispatch — the caller reports 409
+    ``PastPointOfNoReturn``."""
+    result = conn.execute(_CANCEL_ACCEPTED, (cancelled_at, update_id, "accepted"))
+    return _rowcount(result) == 1
+
+
+def retry_failed_to_sent(
+    conn: Executor, update_id: str, *, sent_at: datetime, confirm_by: datetime
+) -> bool:
+    """Guarded ``failed → sent`` (the operator retry re-enters the lifecycle;
+    attempts reset — the dispatch attempt increments it). False when the
+    instruction is not ``failed`` — the caller reports 409 ``StateConflict``."""
+    result = conn.execute(
+        _RETRY_FAILED_TO_SENT, (0, sent_at, confirm_by, update_id, "failed")
+    )
+    return _rowcount(result) == 1
+
+
+def record_retryable_failure(
+    conn: Executor,
+    update_id: str,
+    *,
+    attempts: int,
+    confirm_by: datetime,
+    last_error: str,
+    expected_state: str,
+) -> bool:
+    """Record a retryable dispatch failure: the instruction **stays** in its
+    current state (``accepted`` — not yet sent, still cancellable; or
+    ``sent`` — awaiting the sweeper's next attempt) with the bumped attempt
+    count and the next reconciliation deadline."""
+    result = conn.execute(
+        _RECORD_RETRYABLE_FAILURE,
+        (attempts, confirm_by, last_error, update_id, expected_state),
+    )
+    return _rowcount(result) == 1
+
+
+def extend_deadline(
+    conn: Executor,
+    update_id: str,
+    *,
+    attempts: int,
+    confirm_by: datetime,
+    expected_state: str,
+) -> bool:
+    """Record a re-dispatch that re-established the wait (a ``sent``
+    instruction re-dispatched with the same key): bump the attempt count and
+    extend the deadline. Guarded on the expected state."""
+    result = conn.execute(
+        _EXTEND_DEADLINE, (attempts, confirm_by, update_id, expected_state)
+    )
+    return _rowcount(result) == 1
+
+
+# --------------------------------------------------------------------------
+# inventory_projection (design §2 — written only by the accept and
+# confirmation transactions)
+# --------------------------------------------------------------------------
+
+
+def upsert_projection_pending(
+    conn: Executor,
+    *,
+    order_id: str,
+    order_item_id: str,
+    site_id: str,
+    inventory_type: str,
+    in_flight_update_id: str,
+) -> str:
+    """Create-or-touch the projection entry for the grain at submission:
+    state ``pending``, the in-flight reference set. Returns the entry id."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_PROJECTION_BY_GRAIN,
+            (order_id, order_item_id, site_id, inventory_type),
+        )
+    )
+    if rows:
+        entry_id = str(rows[0][0])
+        conn.execute(
+            _UPDATE_PROJECTION_IN_FLIGHT,
+            (in_flight_update_id, order_id, order_item_id, site_id, inventory_type),
+        )
+        return entry_id
+    entry_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_PROJECTION,
+        (
+            entry_id,
+            order_id,
+            order_item_id,
+            site_id,
+            inventory_type,
+            "pending",
+            in_flight_update_id,
+        ),
+    )
+    return entry_id
+
+
+def confirm_projection(
+    conn: Executor,
+    *,
+    order_id: str,
+    order_item_id: str,
+    site_id: str,
+    inventory_type: str,
+    state: str,
+    last_confirmed_at: datetime,
+) -> None:
+    """The confirmation transaction's projection update: the confirmed state
+    (``active``/``terminated``), the confirmation timestamp, the in-flight
+    reference cleared — atomically with the instruction transition (D7)."""
+    conn.execute(
+        _CONFIRM_PROJECTION,
+        (state, last_confirmed_at, order_id, order_item_id, site_id, inventory_type),
+    )
+
+
+def clear_projection_in_flight(conn: Executor, in_flight_update_id: str) -> None:
+    """Clear the in-flight reference on failure/cancellation (the confirmed
+    state is never changed — the spec's "failed update does not change the
+    projection")."""
+    conn.execute(_CLEAR_PROJECTION_IN_FLIGHT, (in_flight_update_id,))
+
+
+def load_projection(conn: Executor, entry_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_PROJECTION_BY_ID, (entry_id,)))
+    return _projection_from_row(rows[0]) if rows else None
+
+
+def load_projection_by_grain(
+    conn: Executor,
+    *,
+    order_id: str,
+    order_item_id: str,
+    site_id: str,
+    inventory_type: str,
+) -> dict[str, Any] | None:
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_PROJECTION_BY_GRAIN,
+            (order_id, order_item_id, site_id, inventory_type),
+        )
+    )
+    return _projection_from_row(rows[0]) if rows else None
+
+
+def list_projections(
+    conn: Executor,
+    *,
+    order_id: str | None,
+    order_item_id: str | None,
+    site_id: str | None,
+    inventory_type: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    where, params = _where_and_params(
+        _PROJECTION_CONDITIONS,
+        _PROJECTION_CONDITION_ORDER,
+        {
+            "order_id": order_id,
+            "order_item_id": order_item_id,
+            "site_id": site_id,
+            "inventory_type": inventory_type,
+        },
+    )
+    count_rows = _rows_of(conn.execute(_COUNT_PROJECTIONS + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_PROJECTIONS_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_projection_from_row(row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# inventory_assignment (design §2 — the type → registry-entry mapping)
+# --------------------------------------------------------------------------
+
+
+def load_assignment(conn: Executor, inventory_type: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ASSIGNMENT, (inventory_type,)))
+    return _assignment_from_row(rows[0]) if rows else None
+
+
+def list_assignments(conn: Executor) -> list[dict[str, Any]]:
+    rows = _rows_of(conn.execute(_SELECT_ALL_ASSIGNMENTS))
+    return [_assignment_from_row(row) for row in rows]
+
+
+def replace_assignment(
+    conn: Executor, *, inventory_type: str, system_id: str, updated_by: str | None
+) -> None:
+    """Full replace (the ``PUT`` semantics); the caller validated the type and
+    the Cedar decision."""
+    conn.execute(_REPLACE_ASSIGNMENT, (system_id, updated_by, inventory_type))
+
+
+# --------------------------------------------------------------------------
+# inventory_fallout (design §2 — the ops queue)
+# --------------------------------------------------------------------------
+
+
+def insert_fallout(
+    conn: Executor,
+    *,
+    update_id: str,
+    order_id: str | None,
+    order_item_id: str,
+    system_id: str,
+    reason: str,
+) -> str:
+    """Record one fallout item (state ``open``); return its id."""
+    fallout_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_FALLOUT,
+        (fallout_id, update_id, order_id, order_item_id, system_id, reason, "open"),
+    )
+    return fallout_id
+
+
+def resolve_open_fallout(conn: Executor, update_id: str) -> bool:
+    """Resolve the instruction's open fallout item (the operator-retry
+    confirmation, same transaction as the projection update)."""
+    result = conn.execute(_RESOLVE_OPEN_FALLOUT, (update_id,))
+    return _rowcount(result) == 1
+
+
+def load_fallout(conn: Executor, fallout_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_FALLOUT_BY_ID, (fallout_id,)))
+    return _fallout_from_row(rows[0]) if rows else None
+
+
+def list_fallout(
+    conn: Executor,
+    *,
+    state: str | None,
+    order_id: str | None,
+    order_item_id: str | None,
+    system_id: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    where, params = _where_and_params(
+        _FALLOUT_CONDITIONS,
+        _FALLOUT_CONDITION_ORDER,
+        {
+            "state": state,
+            "order_id": order_id,
+            "order_item_id": order_item_id,
+            "system_id": system_id,
+        },
+    )
+    count_rows = _rows_of(conn.execute(_COUNT_FALLOUT + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_FALLOUT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_fallout_from_row(row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# Outbox publish marking (design §8)
+# --------------------------------------------------------------------------
+
+
+def mark_outbox_published(conn: Executor, row_id: str) -> None:
+    """Conditional ``published_at`` update — publisher/sweeper races are
+    effect-free (a no-op means the other side won; consumers dedupe on
+    ``eventId``)."""
+    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))

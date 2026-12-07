@@ -1,0 +1,343 @@
+"""Unit tests for the hub seam (task 4.1): the test-scoped stub's invoke/poll
+against a fake simulator — completed / accepted / failed-retryable /
+failed-permanent results — and the HttpHubSeam skeleton's error mapping.
+
+The stub module lives under ``tests/`` (test-scoped, never deployed); these
+tests pin its behavior against the four simulator scenarios.
+"""
+
+from __future__ import annotations
+
+import urllib.error
+from typing import Any
+
+import pytest
+from hub_stub import RegistryEntry, TestScopedHubStub
+
+from inventory_sync.hub_adapter import (
+    APPLY_OPERATION,
+    HttpHubSeam,
+)
+
+BASE = "https://simulator.example.com"
+
+
+class FakeSimulator:
+    """The fake simulator's HTTP surface: scripted responses per path."""
+
+    def __init__(self) -> None:
+        self.post_responses: dict[str, tuple[int, Any]] = {}
+        self.get_responses: dict[str, tuple[int, Any]] = {}
+        self.posts: list[dict[str, Any]] = []
+        self.gets: list[dict[str, Any]] = []
+
+    def post(
+        self, *, url: str, body: dict[str, Any], headers: dict[str, str]
+    ) -> tuple[int, Any]:
+        self.posts.append({"url": url, "body": body, "headers": headers})
+        return self.post_responses.get(url, (201, {"id": "inv-1", "status": "active"}))
+
+    def get(self, *, url: str, headers: dict[str, str]) -> tuple[int, Any]:
+        self.gets.append({"url": url, "headers": headers})
+        return self.get_responses.get(url, (404, {"code": "404"}))
+
+
+@pytest.fixture
+def sim() -> FakeSimulator:
+    return FakeSimulator()
+
+
+@pytest.fixture
+def stub(sim: FakeSimulator) -> TestScopedHubStub:
+    return TestScopedHubStub(
+        {
+            "inventory-simulator": RegistryEntry(
+                system_id="inventory-simulator",
+                base_url=BASE,
+                api_key="the-api-key",
+                inventory_type="product",
+                callback_url="https://hub.example/callbacks/inventory-simulator",
+                callback_secret="registry-secret",
+            )
+        },
+        transport=sim,
+    )
+
+
+# ==========================================================================
+# invoke — the four outcomes
+# ==========================================================================
+
+
+def test_invoke_completed(stub: TestScopedHubStub, sim: FakeSimulator) -> None:
+    sim.post_responses[f"{BASE}/tmf-api/productInventory/v4/product"] = (
+        201,
+        {"id": "inv-1", "status": "active"},
+    )
+    result = stub.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={"@type": "Product", "status": "active"},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "completed"
+    assert result.external_ref == "inv-1"
+    assert result.error is None
+    # The API key and the idempotency key ride the call.
+    post = sim.posts[0]
+    assert post["headers"]["X-Api-Key"] == "the-api-key"
+    assert post["headers"]["Idempotency-Key"] == "key-1"
+    assert post["headers"]["X-Correlation-Id"] == "corr-1"
+
+
+def test_invoke_accepted_records_callback_delivery(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    sim.post_responses[f"{BASE}/tmf-api/productInventory/v4/product"] = (
+        202,
+        {"externalRef": "inv-1", "status": "accepted"},
+    )
+    result = stub.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={"@type": "Product"},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "accepted"
+    assert result.external_ref == "inv-1"
+    # The stub plays the hub role: it records the callback delivery.
+    assert len(stub.callback_deliveries) == 1
+    assert stub.callback_deliveries[0]["externalRef"] == "inv-1"
+
+
+def test_invoke_failed_retryable_timeout(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    """The `timeout` scenario: a 5xx/read-timeout is retryable (§3.5)."""
+    sim.post_responses[f"{BASE}/tmf-api/productInventory/v4/product"] = (
+        504,
+        {"code": "504", "message": "gateway timeout"},
+    )
+    result = stub.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={"@type": "Product"},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is True
+
+
+def test_invoke_failed_permanent_reject(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    """The `reject` scenario: the simulator's TMF-shaped 409 is permanent
+    (§3.5 — the policy is exhausted at attempt 1)."""
+    sim.post_responses[f"{BASE}/tmf-api/productInventory/v4/product"] = (
+        409,
+        {
+            "code": "409",
+            "reason": "StateConflict",
+            "message": "Update rejected: product 'ott-security' is blocked",
+        },
+    )
+    result = stub.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={"@type": "Product"},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is False
+    assert "blocked" in result.error.message
+
+
+def test_invoke_unknown_system_fails_into_fallout(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    """An unknown registry id fails the instruction (the hub's registry
+    lookup — never at assignment time)."""
+    result = stub.invoke(
+        system_id="no-such-system",
+        operation=APPLY_OPERATION,
+        payload={"@type": "Product"},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == "unknown-system"
+
+
+def test_invoke_unknown_operation_is_permanent(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    result = stub.invoke(
+        system_id="inventory-simulator",
+        operation="not-a-real-operation",
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is False
+
+
+# ==========================================================================
+# poll_status — the polling fallback
+# ==========================================================================
+
+
+def test_poll_confirmed_when_item_matches_target(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    sim.get_responses[f"{BASE}/tmf-api/productInventory/v4/product/inv-1"] = (
+        200,
+        {"id": "inv-1", "status": "active", "startDate": "2026-12-06T18:00:01Z"},
+    )
+    poll = stub.poll_status(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        external_ref="inv-1",
+        correlation_id="corr-1",
+    )
+    assert poll.status == "confirmed"
+    assert poll.confirmed_at == "2026-12-06T18:00:01Z"
+
+
+def test_poll_pending_when_item_not_at_target(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    sim.get_responses[f"{BASE}/tmf-api/productInventory/v4/product/inv-1"] = (
+        200,
+        {"id": "inv-1", "status": "created"},
+    )
+    poll = stub.poll_status(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        external_ref="inv-1",
+        correlation_id="corr-1",
+    )
+    assert poll.status == "pending"
+
+
+def test_poll_unknown_item_is_pending(
+    stub: TestScopedHubStub, sim: FakeSimulator
+) -> None:
+    poll = stub.poll_status(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        external_ref="inv-unknown",
+        correlation_id="corr-1",
+    )
+    assert poll.status == "pending"
+
+
+# ==========================================================================
+# HttpHubSeam skeleton — error mapping (no caller-supplied URL is ever
+# fetched: the base URL is fixed stack config, T-8)
+# ==========================================================================
+
+
+def test_http_seam_maps_unreachable_to_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seam = HttpHubSeam(base_url="https://hub.example.com")
+
+    def raise_unreachable(request: Any, timeout: float) -> Any:
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", raise_unreachable)
+    result = seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is True
+    assert result.error.code == "hub-unavailable"
+
+
+def test_http_seam_maps_http_error_to_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seam = HttpHubSeam(base_url="https://hub.example.com")
+
+    def raise_http_error(request: Any, timeout: float) -> Any:
+        raise urllib.error.HTTPError(
+            url="https://hub.example.com/invoke",
+            code=503,
+            msg="unavailable",
+            hdrs=None,  # type: ignore[arg-type]
+            fp=None,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", raise_http_error)
+    result = seam.invoke(
+        system_id="inventory-simulator",
+        operation=APPLY_OPERATION,
+        payload={},
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is True
+
+
+def test_http_seam_requires_base_url() -> None:
+    seam = HttpHubSeam(base_url="")
+    with pytest.raises(RuntimeError):
+        seam.invoke(
+            system_id="x",
+            operation=APPLY_OPERATION,
+            payload={},
+            idempotency_key="k",
+            correlation_id="c",
+        )
+
+
+def test_stub_is_test_scoped() -> None:
+    """The stub module lives under tests/ — it is never deployed (the
+    production seam is HttpHubSeam, wired via GALAXY_HUB_SEAM=http)."""
+    import hub_stub  # noqa: F401
+
+    import inventory_sync.hub_adapter as adapter
+
+    assert not hasattr(adapter, "TestScopedHubStub")
+
+
+# ==========================================================================
+# deps.get_hub_seam — the seam toggle
+# ==========================================================================
+
+
+def test_deps_get_hub_seam_http_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    from inventory_sync import deps
+
+    monkeypatch.setenv("GALAXY_HUB_SEAM", "http")
+    monkeypatch.setenv("GALAXY_HUB_URL", "https://hub.example.com")
+    seam = deps.get_hub_seam()
+    assert isinstance(seam, HttpHubSeam)
+
+
+def test_deps_get_hub_seam_stub_mode_is_test_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``stub`` mode is test-only — production raises (the stub is never
+    deployed; change 7's hub replaces it)."""
+    from inventory_sync import deps
+
+    monkeypatch.setenv("GALAXY_HUB_SEAM", "stub")
+    with pytest.raises(RuntimeError):
+        deps.get_hub_seam()
