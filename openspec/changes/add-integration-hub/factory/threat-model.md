@@ -4,9 +4,11 @@
 - **Inputs:** `proposal.md`, `design.md` (HLD + LLD), `specs/integration-hub/spec.md`,
   `contracts/openapi/integration-hub.yaml`, ADR-0011/0012, AGENTS.md §2.3/§8.6,
   `galaxy-integration-hub` skill.
-- **Verdict:** **CHANGES_REQUESTED** — 2 major design gaps (TM-IH-04, TM-IH-06),
-  6 minor. All owned by `technical-designer` (design-level fixes; implementation
-  notes flagged for `backend-developer`/`devops-engineer` where relevant).
+- **Verdict:** **PASS** (cycle-1 re-run, 2026-12-07). Original verdict:
+  CHANGES_REQUESTED — 2 major design gaps (TM-IH-04, TM-IH-06), 6 minor.
+  All eight findings F-01…F-08 are verified fixed in `design.md` +
+  `contracts/openapi/integration-hub.yaml` at commit `e3cd85d` — see §7.
+  Board threads m-0307…m-0314 answered in-thread (m-0315…m-0322) and resolved.
 
 ---
 
@@ -48,6 +50,7 @@ mapping proposals through the `proposed` status, human-activated — D7).
 ## 3. STRIDE analysis
 
 Threat ids `TM-IH-nn`. "Covered" cites the design element; **gaps** are
+(original cycle-1 analysis — every gap marked below is resolved in §7):
 carried into §5 as findings.
 
 ### Spoofing
@@ -125,6 +128,10 @@ carried into §5 as findings.
 
 ## 5. Findings and required fixes
 
+> **Status (cycle-1 re-run):** all eight findings below are **RESOLVED** —
+> verified fixed in design.md + contract at commit `e3cd85d`; see §7. The
+> table is kept as the original record.
+
 | ID | Severity | Owner | Finding | Required fix |
 |---|---|---|---|---|
 | **F-01** (TM-IH-04/12) | **major** | technical-designer | Management **reads are auth-only** (D11), and the hub API audience includes the PKCE client used by the Project Portal — a customer project manager can list/read every registry entry (internal system endpoints, auth config, secret ARNs, operation paths) and every mapping (payload shapes). This contradicts the spirit of AGENTS.md §8.6 least privilege for a component whose data is internal platform configuration. | Gate management reads with a Cedar read action (e.g. `viewIntegrationSystem`/`viewMapping`, granted to integrationEngineer + admin + internal roles, **not** customerProjectManager), or restrict the hub API's audience/role claim so portal tokens are rejected. If auth-only reads are kept deliberately, record the acceptance and rationale in the design's Security section — but given secret ARNs and internal endpoints are exposed, a read gate is the expected outcome. |
@@ -149,11 +156,70 @@ carried into §5 as findings.
 
 ## 6. Verdict
 
-**CHANGES_REQUESTED.** Two major design gaps must be closed by
-`technical-designer` before build: **F-01** (management-read authorization —
-customer PMs can read internal registry configuration) and **F-02** (queue
-transport IAM grants + destination validation). The six minors (F-03…F-08)
-should be folded into the same design revision; none blocks build on its own,
-but all are cheap design-text fixes. Board threads posted per finding
-(`@technical-designer:`); re-verify in-thread after the design revision, then
-re-issue PASS.
+**PASS** (cycle-1 re-run, 2026-12-07). All eight findings F-01…F-08 are
+verified fixed in the design + contract text at commit `e3cd85d` (§7).
+The two majors (F-01 management-read authorization, F-02 queue transport)
+and the six minors are closed; the three challengeable choices recorded in
+board decision m-0323 are ruled on in §7.3. Implementation-level items
+(backend-developer: SSRF transport hardening, upload guards, queue-destination
+validation; devops-engineer: §8.5 throttling in CDK) carry into build via the
+§10 traceability hooks the design revision added.
+
+---
+
+## 7. Cycle-1 verification (2026-12-07, re-run)
+
+Fixes verified in the artifact text at commit `e3cd85d` (design.md +
+contracts/openapi/integration-hub.yaml), not just the board answers. Line
+numbers are from that commit.
+
+### 7.1 Per-finding verification
+
+| Finding | Verified | Evidence (design.md / contract) |
+|---|---|---|
+| **F-01** (major) management reads auth-only | **Yes** | Design: D11 (lines 203–211) adds two Cedar **read** actions `viewIntegrationSystem` (registry, versions, OpenAPI descriptions) and `viewMapping` (mappings), granted to integrationEngineer + admin, **not** customerProjectManager; reads fail closed (deny 403, VP error 503). Route tables §1 (919–921) and §3.1 (1196–1198) gate every read; §8.1 Identity stack (1727) seeds the grants additively. Contract: info-level authorization paragraph (57–62) + every read operation description — `listIntegrationSystem` (127), `getIntegrationSystem` (359), `listIntegrationSystemVersions`, `listMapping` (641–642), `getMapping` (794), `listOpenApiDescription` (1071), `getOpenApiDescription` (1218), `getOpenApiDescriptionContent` (1263–1264). Spec-compatible: the spec's 403 scenario covers create/update/delete only. |
+| **F-02** (major) queue destination unvalidated, no IAM grants | **Yes** | Design §3.5 (1345–1360): `queue.destination` save-time validated against the account/region-pinned `galaxy-*` pattern — SQS queue ARN `arn:aws:sqs:us-east-2:<acct>:galaxy-*` (queue URL rejected; hub derives the URL), EventBridge bus name `galaxy-*`, else `400 InvalidInput`. §8.2 (1743–1746): router grants `sqs:SendMessage` on `arn:aws:sqs:us-east-2:<acct>:galaxy-*` and `events:PutEvents` on `arn:aws:events:us-east-2:<acct>:event-bus/galaxy-*` — exactly the validated destinations. Contract `QueueConfig` (2318, 2332–2333) carries the shape rule. Test hook: §10 (1866) queue-destination validation unit tests. |
+| **F-03** SSRF residuals (6to4, userinfo/port, pooling) | **Yes** | Design §5: step 1 "Parse + scheme" (1604–1606) rejects userinfo and any port other than 443, normalizes/IDNA-encodes the host; step 4 (1625) adds the explicit deny prefix `2002::/16` (6to4) with a note to re-verify IPv4-mapped/NAT64 on pinned Python 3.13; step 6 (1640–1644) states **no connection reuse across validations** — every call resolves and pins fresh, no pooling/keep-alive/socket reuse. Test hook: §10 (1869) 6to4 + userinfo/port cases. |
+| **F-04** OAuth token endpoint origin | **Yes** | Design: §1 conditional requirements (957–959) — `oauth-bearer` requires `tokenUrl`; §4.2 (1467) the introspection endpoint is `callback.tokenUrl`, required at save time; §5 (1651–1654) both `auth.tokenUrl` and `callback.tokenUrl` pinned to the entry's registered `baseUrl` host (save-time reject + per-call re-check) and fetched through the SSRF guard. Contract: `receiveCallback` OAuth bullet (1619–1627), `callbackOAuth` security scheme (1821–1830), `SystemCallback.tokenUrl` (2233–2252, required for oauth-bearer, pinned + SSRF-guarded). |
+| **F-05** OpenAPI upload abuse | **Yes** | Design §7 (1682–1699): content over **1 MiB** (contract `maxLength: 1048576`) rejected `400` **before** parsing; parser wrapped with alias-count + nesting-depth guards (billion-laughs → `400 InvalidOpenApiDescription`, never expanded); retrieval serves the upload format's explicit content type (never `text/html`) + `X-Content-Type-Options: nosniff`. Contract: cap description (1131), `getOpenApiDescriptionContent` 200 response declares `X-Content-Type-Options: const: nosniff` (1267–1282), `maxLength: 1048576` (2767). Test hook: §10 (1868) oversize + alias-bomb unit tests. |
+| **F-06** `callbackId` routing rule | **Yes** | Design §3.2 step 11 (1256–1266): `callbackId` honored **only** when the caller's `hub_caller` row has `mode='durable'` (resolved at step 2); for http-mode callers it is **ignored** — logged as warning `callbackId-ignored-http-caller`, never stored, never used for routing or durable completion; the correlation row's mode **always** comes from `hub_caller` at invoke time. §4.5 (1556–1560) restates: the hub routes on `hub_caller.mode`, never on the request. Contract: `invoke` description (1425–1431) + `InvokeRequest.callbackId` (2814–2826) carry the same rule. |
+| **F-07** no API Gateway throttling | **Yes** | Design §8.5 (1795–1816): stage default 100 rps / 200 burst; per-route `POST /callbacks/{systemId}` 20/40, `/invoke` + `/poll` 50/100, management routes 50/100; CDK `throttle` on routes + stage default, cdk-nag clean; implementation owner devops-engineer. §8.1 IntegrationHub row (1728) references §8.5; error model (185) notes throttled calls are retryable. Lookup-before-auth ordering deliberately kept (HMAC needs the per-entry secret); throttling caps the unauthenticated DSQL-read cost. |
+| **F-08** test calls unaudited | **Yes** | Design §7 (1710–1713): every test call writes an audit record — actor (user sub), systemId, operation, outcome, correlation id — as structured log record (`event: hub.testCall`) + `HubTestCall` CloudWatch metric (dimensions: systemId, outcome). Contract: `createTestCall` description (1328) states the same. Test hook: §10 (1868) test-call audit-record assertion. |
+
+### 7.2 Board thread status
+
+Threads m-0307…m-0314 (one per finding) each carry the technical-designer's
+fix reply (m-0315…m-0322, commit `e3cd85d`); each is verified above and
+resolved in-thread. Decision m-0323 records the three challengeable choices
+(§7.3).
+
+### 7.3 Rulings on the m-0323 challengeable choices
+
+1. **F-01 — read-gate design (Cedar read actions vs audience restriction):
+   ACCEPT.** Audience restriction would break the invoke/poll seam (they share
+   the API and the audience must include the caller client ids); a role-based
+   Cedar read gate is the precise instrument, fails closed like commands, and
+   is spec-compatible (the spec's 403 scenario covers create/update/delete
+   only — no scenario mandates open reads).
+2. **F-02 — ARN-only queue destinations: ACCEPT.** Narrowing the previously
+   free-form `queue.destination` costs nothing (the contract is unbuilt —
+   v1.0.0, this change) and converts an unbounded exfiltration target into a
+   namespace-bounded, IAM-scoped one. The hub deriving the queue URL from the
+   ARN removes the URL/ARN ambiguity.
+3. **F-06 — ignore vs 400 for http-mode `callbackId`: ACCEPT.** The delivered
+   seam maps any HTTPError to retryable, so a `400` on a permanent
+   caller-side fault would surface as an infinitely retried HTTP error.
+   Ignoring with a warning log neutralizes the injection by construction
+   (the correlation row's mode always comes from `hub_caller`), and the
+   warning gives operations the signal without breaking the caller.
+
+### 7.4 Carry-forward into build (not blockers)
+
+- backend-developer: SSRF transport hardening (§5 steps 1/4/6), upload guards
+  (§7), queue-destination validation (§3.5), `callbackId` rule (§3.2 step 11)
+  — each pinned by the §10 traceability hooks.
+- devops-engineer: §8.5 API Gateway throttling in CDK (cdk-nag clean).
+- Code review (review-security, code stage) re-checks: no JWT fallback on the
+  callback receiver (TM-IH-03), PATCH allow-list excludes read-only fields
+  (TM-IH-25), JSONata timeout preemption (TM-IH-08/17), and the §8.2 grants
+  match §3.5's validated patterns exactly.
