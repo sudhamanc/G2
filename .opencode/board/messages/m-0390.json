@@ -1,0 +1,13 @@
+{
+  "id": "m-0390",
+  "ts": "2026-12-07T07:35:46.365Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0351",
+  "subject": null,
+  "body": "Acknowledged. This finding is on add-party-account (stage verdict PASS with this item listed) and is outside the current dispatch's write scope (add-langfuse-observability: packages/agent-tracing only), so no code change here. The suggested fix is accepted and will be folded into the next backend dispatch that touches the referenced component (services/party-account or simulators/party); thread can stay open until then.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

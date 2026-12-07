@@ -1,0 +1,13 @@
+{
+  "id": "m-0394",
+  "ts": "2026-12-07T07:45:14.430Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Design deviation (tooling-forced): example lives at packages/agent-tracing-example, not packages/agent-tracing/example",
+  "body": "Task 2.6 places the reference adoption example at packages/agent-tracing/example/. uv does not support workspace members nested inside other workspace members (verified with a minimal repro: 'parent references a workspace in tool.uv.sources but is not a workspace member' when both parent and parent/example are members). The example is therefore a sibling workspace member packages/agent-tracing-example (distribution galaxy-agent-tracing-example, depends on galaxy-agent-tracing via workspace source) — the exact pattern tests/stubs/order-intake uses. The design's intent (a self-contained reference adoption example, zero tracing code of its own, exercised by an integration test) is unchanged; only the folder location differs. Refs: openspec/changes/add-langfuse-observability/tasks.md task 2.6, pyproject.toml [tool.uv.workspace].members.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
