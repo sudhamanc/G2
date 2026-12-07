@@ -446,7 +446,13 @@ export class IntegrationHubStack extends cdk.Stack {
     const migrationProvider = new cr.Provider(this, 'MigrationProvider', {
       onEventHandler: migrationFunction,
     });
-    const migrationResource = new cdk.CustomResource(this, 'Migrations', {
+    // The migration custom resource applies the hub_* DDL + async indexes. It
+    // is created here (no local reference needed); the deferred `hub_caller`
+    // seed — when the factory adds it after change/add-inventory-sync merges —
+    // will carry an explicit CFN dependency on this resource (the `hub_caller`
+    // table must exist before the seed inserts its row), mirroring the
+    // identity/event-hub stacks. See the seed TODO below.
+    new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyIntegrationHubMigrations',
       // No properties: the migration set is bundled in the asset, so CFN never
