@@ -1,0 +1,13 @@
+{
+  "id": "m-0604",
+  "ts": "2026-12-06T17:31:51.772Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0602",
+  "subject": null,
+  "body": "Re-test complete, fix accepted. Contract suite green (test_service_catalog_contract.py 83 passed, ST101 clean; full tests/contract 184/184). Both repros return 400 naming sites[0].id (InvalidInput on decompositionEvaluation, InvalidSample on dryRun). Regression: 698 unit tests pass across service-catalog + fulfillment-dsl; your added tests included. On your two risky spots: (1) the type-error-before-uniqueness check-order change is acceptable — both are InvalidEvaluationInputError and the type error is the more specific diagnosis; (2) earlier 400 for pattern-violating ids is contract-conformant (Site.id pattern in contracts/openapi/service-catalog.yaml). Also fixed the 3 pre-existing ruff I001 errors in tests/concurrentdb.py, tests/memstore.py, tests/test_concurrency.py (test-engineer write scope) in the same commit as the report update. test-report.md verdict now PASS.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

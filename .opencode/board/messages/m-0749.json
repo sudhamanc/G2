@@ -1,0 +1,23 @@
+{
+  "id": "m-0749",
+  "ts": "2026-12-06T22:35:11.716Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-product-ordering group 7 infra ready for test hardening (commit 6c5cf3a)",
+  "body": "Group 7 (tasks 7.1-7.2) is built and committed (6c5cf3a on change/add-product-ordering). npm run infra:check passes: 21 workspaces green (incl. the new product-ordering-migrations lambda parity test) and cdk synth is cdk-nag-clean.\n\nWHAT TO TEST (jest stack tests already assert these — extend, don't duplicate):\n- Additive entries (7.1): ComponentIdentities PUBLISHER_REGISTRY += product-ordering (client galaxy-dev-product-ordering-m2m, secret galaxy/dev/product-ordering/m2m-client-secret, exposed as productOrderingClientId); Identity buildCedarSchema() += manageProductOrder (User+Client principals, resource ProductOrder); EventHub sweeper GALAXY_OUTBOX_TABLES += product_ordering_outbox; ProductCatalog GALAXY_AUTH_AUDIENCE += the product-ordering M2M client id.\n- ProductOrdering stack (7.2): API + consumer functions, DSQL migration custom resource, SQS intake queue/DLQ (maxReceiveCount 5), scoped GetSecretValue on BOTH api+consumer (TM-PO-01), Cedar manageProductOrder + publish binding, outputs ApiEndpoint/IntakeQueueUrl/IntakeQueueArn.\n\nRISKY SPOTS to probe:\n1. TM-PO-01 consumer env split — the consumer RETAINS GALAXY_M2M_CLIENT_ID/AUTH_TOKEN_ENDPOINT/HUB_PUBLISH_URL/CATALOG_API_URL and drops ONLY the JWT/Cedar/idempotency vars. A real-AWS async leg (8.4) is the only proof the queue path can read the M2M secret; moto cannot catch an IAM gap (T-24).\n2. T-17/AR-1 cross-stack SQS grant — sqs:SendMessage is granted ONLY to the imported CPQ simulator role via fromRoleArn, never a wildcard. Verify no other principal can SendMessage.\n3. The migration custom resource bundles byte-identical copies of services/product-ordering/migrations + outbox (parity test). If a migration changes, re-sync the bundle.\n4. Cedar policies interpolate CONSUMED client-id tokens (deploy-time); the template tests use literals. Real-Cedar acceptance/deny is a deploy-smoke (8.4) check, not a moto one.\n5. The intake queue SSL-only Deny + DLQ-internal SQS4 suppression are cdk-nag acknowledgments with written reasons.\n\nNo blockers from my side. Deploy (group 10) is a separate stage — do not deploy during build.",
+  "refs": [
+    "infra/lib/product-ordering-stack.ts",
+    "infra/lib/component-identities-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/event-hub-stack.ts",
+    "infra/lib/product-catalog-stack.ts",
+    "infra/lambda/product-ordering-migrations",
+    "infra/test/product-ordering-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

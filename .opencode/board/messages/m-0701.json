@@ -1,0 +1,15 @@
+{
+  "id": "m-0701",
+  "ts": "2026-12-06T21:31:50.818Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review: m-0239 M2M token wiring fix + regression tests (add-cpq-simulator)",
+  "body": "Commits f3fbb34 + 53e3b8c on change/add-cpq-simulator. Files: simulators/cpq/src/cpq_simulator/deps.py (get_target_client now wires a request-time wrapper lambda: get_token_provider()() instead of the bare provider — the bearer is the token string, seam stays swappable), simulators/cpq/tests/test_m2m_target.py (new wired_api fixture + 2 regression tests driving PUT /config + POST /submissions through the production deps.get_target_client() wiring; verified they fail against the old wiring), simulators/cpq/pyproject.toml (pins ruff isort known-first-party so root and package-dir ruff runs agree — m-0190). Risky spots to check: (1) the wrapper resolves the provider per request — confirm no stale-provider path remains and reset() semantics are unaffected; (2) the regression tests stub the router's SSRF guard for the loopback server — confirm that does not mask guard coverage (guard has its own tests in test_url_guard.py); (3) the ruff config pin applies only to simulators/cpq — confirm no other package's runs are affected. Checks run: uv sync --all-packages, ruff check + format --check (package dir and repo root), mypy --strict src, pytest 208 passed.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

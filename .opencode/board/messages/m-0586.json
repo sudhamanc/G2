@@ -1,0 +1,15 @@
+{
+  "id": "m-0586",
+  "ts": "2026-12-06T15:21:58.517Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-service-catalog group 4 (APIs)",
+  "body": "Commits cd7e22e (4.1), 0d33376 (4.2), e5c7eeb (4.3), + 4.4. Files: services/service-catalog/src/service_catalog/{router,web,config,deps,spec_handlers,pattern_handlers,rule_handlers}.py, tests/test_api_*.py, tests/conftest.py (api fixture: real router+handlers over MemStore + moto idempotency). Notes: (1) py-common change: TmfApiError(extra=...) merged into the TMF Error body (never overrides standard members) so InvalidPattern carries @type PatternValidationError + errors[] and the idempotency key stays unconsumed; py-common (160) and product-catalog (198) suites still pass; (2) router bounds the raw body 64KB, 256KB(+4KB) only for pattern POST collection and PATCH; (3) reads of rules never construct the product-catalog client (lazy); (4) dry run now draft/test only (409 on published/retired per contract); (5) contract/Schemathesis harness (7.1) can use deps.set_* seams + MemStore-style fakes; events sink (5.1) and publisher (5.2) seams exist in deps (set_sink/set_publisher) but are not wired yet.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

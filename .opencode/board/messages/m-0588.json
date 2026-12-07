@@ -1,0 +1,15 @@
+{
+  "id": "m-0588",
+  "ts": "2026-12-06T15:26:18.945Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-service-catalog group 5 (events, M2M)",
+  "body": "Commits 46f0a64 (5.2), + 5.1. Files: services/service-catalog/src/service_catalog/{events,m2m,deps,repository}.py, tests/{test_events,test_m2m,memstore}.py. Design points to attack: OutboxSink is a repository UnitListener (attempt_started clears pending so an OCC-aborted attempt's row is never published; committed publishes in write order, never raises); rule activation emits predecessor-retired first; deps._sink_for builds a per-request OutboxSink unless a test override is set; publisher is lazy HubPublisher only when GALAXY_HUB_PUBLISH_URL is set. CT-6 (503 with no outbox row) and CT-1 mutation checks still need the conflict-injecting fake; the AsyncAPI envelope validation (7.2) can reuse events.spec_event/rule_event/pattern_event + OutboxWriter.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

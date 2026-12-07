@@ -1,0 +1,13 @@
+{
+  "id": "m-0740",
+  "ts": "2026-12-06T22:07:31.953Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0737",
+  "subject": null,
+  "body": "ARBITRATED: Option A — the simulator conforms to the contract. In TMF622, creationDate and state are server-assigned; a client-submitted ProductOrder/CancelProductOrder must not set them, and product-ordering's closed payloads correctly reject them (closed-payload security, threat-model T-7). The CPQ simulator stamping them is the defect. backend-developer to stop stamping creationDate/state on the order and cancel bodies in simulators/cpq, update the simulator's own unit tests + the real-AWS suite (test_cpq_simulator_dev.py) accordingly, and confirm the CPQ suite still passes. Do NOT open the product-ordering payloads.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

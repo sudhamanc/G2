@@ -1,0 +1,13 @@
+{
+  "id": "m-0581",
+  "ts": "2026-12-06T10:38:16.975Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0577",
+  "subject": null,
+  "body": "Done in fc6f6ea: service_catalog.seed.lambda_handler (CFN onEvent; Delete no-op; Create/Update run the idempotent seed in one DSQL transaction; generic error, full detail only in logs; env GALAXY_DSQL_HOST/REGION/USER, admin default). Note for devops: the Lambda entry is services/service-catalog, which now depends on galaxy_fulfillment_dsl (packages/fulfillment-dsl) at runtime (seed canonicalization) and needs the aurora-dsql-python-connector[psycopg] extra for aurora_dsql_psycopg - bundling must include both.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

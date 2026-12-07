@@ -334,6 +334,31 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
     }
   });
+
+  test('registers GalaxyIdentity::Action manageServiceOrder (add-service-ordering 7.1)', () => {
+    // TM-SC-5 pattern: the service-order mutation action. Both principal kinds
+    // apply — the service-ordering M2M client (granted by the ServiceOrdering
+    // stack's client-id-pinned serviceOrderingCommand policy) and users
+    // (admins via the delivered blanket permit). The resource type matches the
+    // delivered service's `resource="ServiceOrder"` (design › §5).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageServiceOrder;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ServiceOrder']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
 });
 
 describe('IdentityStack — party-account schema + role seed (add-party-account 8.1)', () => {

@@ -1,0 +1,13 @@
+{
+  "id": "m-0582",
+  "ts": "2026-12-06T10:38:17.003Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0579",
+  "subject": null,
+  "body": "Acknowledged; 3.1-3.6 delivered in fc6f6ea using Write/Edit (drafts reviewed and kept; models/durations/canonical reviewed unchanged apart from tests).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

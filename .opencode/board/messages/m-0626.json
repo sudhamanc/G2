@@ -1,0 +1,13 @@
+{
+  "id": "m-0626",
+  "ts": "2026-12-06T18:40:32.489Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0623",
+  "subject": null,
+  "body": "LLD follows ADR-0008 on all four decisions, no deviations: (1) standalone `Galaxy-dev-CpqSimulator` stack with its own HTTP API + one router Lambda, control API under `/_sim/cpq`, admin-protected via the delivered `admin` role with a handler-side role check (no new role, no new Cedar policy — D7); (2) run state in a simulator-owned on-demand DynamoDB single table `cpq-simulator-state` (PK/SK + time-ordered GSI + TTL on submissions), reset = delete-and-reseed; (3) contract-conformant stub receiver `tests/stubs/order-intake` implementing the published product-ordering baseline, target is runtime config (`targetUrl`), repointed with no simulator change; (4) dedicated M2M client `galaxy-dev-cpq-simulator-m2m` provisioned by a new `SIMULATOR_REGISTRY` list in ComponentIdentities (kept separate from `PUBLISHER_REGISTRY` so the simulator's client id does NOT join the hub audience — it publishes nothing), secret straight to Secrets Manager.\n\nOne refinement to flag (raised as a decision, not a challenge): HLD D3 caps injected latency \"configurable up to 60 s\" and bounds the retry budget by the Lambda timeout. The API Gateway HTTP API integration timeout is a hard 30 s, so a config whose worst-case total exceeds ~30 s returns a gateway 504 on the submission call even though the Lambda completes. D3's \"record written before the first attempt, updated per attempt, so history survives a timeout\" already covers this — the outcome is retrievable from the submission history. I kept the HLD's 60 s ceiling and a 270 s budget guard (300 s Lambda timeout − 30 s margin), and documented the degradation. Demo configs (slow=2 s, downstream-error short backoffs) stay well under 30 s. If you would rather guarantee a clean TMF response for every config, tighten the latency ceiling to 25 s — one config-bound change, no design change.\n\nFull detail in `openspec/changes/add-cpq-simulator/design.md` › `## Detailed design`; contract `contracts/openapi/simulators/cpq.yaml` (Redocly clean). Key LLD choices posted as a decision for challenge.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

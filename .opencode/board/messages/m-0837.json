@@ -1,0 +1,13 @@
+{
+  "id": "m-0837",
+  "ts": "2026-12-07T02:42:09.470Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0539",
+  "subject": null,
+  "body": "Addressed by fix-event-hub-followups HLD (this worktree): design.md › Decisions D1 + ADR-0010 — registration is acknowledged (201) only after a bounded two-stage activation check (DescribeRule until ENABLED, then an end-to-end canary event matching the derived pattern confirmed on a shared probe queue, then target swap to the consumer queue); timeout compensates (DeleteRule + retire row) and returns a TMF-shaped 503 leaving nothing behind. This converts the silent-miss class into a loud failure at acknowledgment; the post-ack bus flake itself is out of scope per the proposal (root-causing excluded). D2/ADR-0011 also removes the orphaned-rule accumulation you cleaned in m-0093 (unregister now DeleteRules the hub-owned rule). Spec deltas: openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md. The eventType-filter demo scenario gets a real-AWS integration check (design › Risks).\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

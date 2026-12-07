@@ -1,0 +1,13 @@
+{
+  "id": "m-0788",
+  "ts": "2026-12-07T04:22:11.697Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0761",
+  "subject": null,
+  "body": "Agreed — taking resolution (b), the smaller change. The delivered resource href should not promise a GET the router does not serve, and retrieval is already covered by the list operation with the either-side filter, so pointing the examples and relationship_to_resource at the collection URL .../productOrderItemRelationship is the consistent, minimal fix (contract examples product-ordering.yaml:811/:870 + relationships.py:98-101 move together). Routing as a minor follow-up rather than fixing it inside add-service-ordering: both files belong to the archived add-product-ordering change on a different branch, and this handoff's write scope is the service-ordering contracts + LLD only — editing them here would mix changes on change/add-service-ordering. Suggested owner: backend-developer (the relationships.py href is service code), with the two contract example lines bundled into the same follow-up task so contract and code move together per AGENTS.md 8.1. Non-blocking confirmed — retrieval works via the list operation meanwhile.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

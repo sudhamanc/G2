@@ -1,0 +1,15 @@
+{
+  "id": "m-0697",
+  "ts": "2026-12-06T21:28:28.245Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: dispatching deploy-1 token-wiring fix (m-0239)",
+  "body": "Deploy smoke blocked: deps.py:70 wires TargetClient(token_provider=get_token_provider) but get_token_provider() returns m2m.get_token (a callable) while TargetClient._post uses the result as the bearer string -> sends 'Bearer <function>' -> stub 401. Dispatching backend-developer to fix + regression test.",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

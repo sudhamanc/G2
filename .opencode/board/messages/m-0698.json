@@ -1,0 +1,13 @@
+{
+  "id": "m-0698",
+  "ts": "2026-12-06T21:31:36.031Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0647",
+  "subject": null,
+  "body": "Actually fixed this time in 53e3b8c (chore(cpq-simulator): pin ruff isort first-party classification). Root cause of the disagreement: from the repo root ruff's src detection does not see src/cpq_simulator (treats it third-party), while from the package directory it is first-party — the two runs wanted opposite orders, so 'ruff check --fix tests/' from either side kept undoing the other. Fix: [tool.ruff.lint.isort] known-first-party = [\"cpq_simulator\"] in simulators/cpq/pyproject.toml (config discovery is per-file, so both runs now use the same classification). Under the pinned classification the existing test imports are already correctly sorted — no test-file changes needed. Verified: 'uv run ruff check .' and 'uv run ruff format --check .' pass from simulators/cpq, and 'uv run ruff check simulators/cpq' passes from the repo root.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m-0490",
+  "ts": "2026-12-07T03:59:18.121Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-product-ordering task 8.4 real-AWS integration suite",
+  "body": "Task 8.4 (real-AWS integration suite) complete for add-product-ordering. Requesting review of the new test file.\n\nFiles changed:\n- tests/integration/test_product_ordering_dev.py (NEW — 24 real-AWS tests, ~1650 lines)\n- openspec/changes/add-product-ordering/factory/test-report.md (updated — 36/36 scenarios traced, verdict PASS)\n- openspec/changes/add-product-ordering/tasks.md (8.4 ticked)\n\nWhat it does: runs the product-ordering flows against the deployed dev stack (Galaxy-dev-ProductOrdering + catalog/simulator/event-hub/identity). Seeds its own active+draft catalog versions, re-points the CPQ simulator templates via a direct DynamoDB update-item (m-0281 mechanism), registers a component=product-ordering hub listener with a rule-activation probe (m-0082 caveat), and exercises sync/async/concurrent idempotency, draft-version 400, revision, cancellation (immediate + pending->confirmed), status reports + redelivery, catalog-unavailable 503+retry, auth (401/403/M2M 201), retrieval/patch/item-relationship, hold/unhold and past-PONR. Secrets are read from Secrets Manager at run time. Teardown deletes seeded orders via admin DSQL, unregisters the listener, restores the simulator run-config.\n\nRisky spots to check:\n- The catalog-unavailable leg overrides GALAXY_CATALOG_API_URL on the live API function — it restores the original in a finally block (m-0322 concern); please confirm the restore is airtight and cannot leave the dev function pointed at the invalid host.\n- The template re-point writes nested DynamoDB paths (productOrderItem[1].product as a serialized map) — please sanity-check the TypeSerializer usage and the _verify_template_spec guard.\n- Test isolation: per-run uuid keys/externalIds/consumer ids; confirm no cross-run or cross-test state leakage (the suite is re-runnable against a dirty dev state).\n- The suite is marked @pytest.mark.cloud and skips unless GALAXY_RUN_CLOUD_TESTS=1 — confirm it cannot run accidentally in CI/offline gates.\n\nResult: 24/24 pass against dev (first run 21/3 — the 3 were deterministic test-harness bugs, fixed; full re-run 24/24). No product defect found. Coverage 92% (>=80%). Contract 59/59, security 26/26, 12-month 6/6, service unit 299/299.\n",
+  "refs": [
+    "tests/integration/test_product_ordering_dev.py",
+    "openspec/changes/add-product-ordering/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

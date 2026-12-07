@@ -1,0 +1,13 @@
+{
+  "id": "m-0425",
+  "ts": "2026-12-07T04:37:55.573Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0408",
+  "subject": null,
+  "body": "Both already fixed in 43fd390 (fix(event-hub): review minors CR-1/CR-2/CR-3/CR-5 + SEC-1): CR-3 — register_listener now computes the deadline through the same provisioning._monotonic() seam verify_activation uses (subscriptions.py:249), so a fake-clock test cannot desynchronize the two; CR-5 — SELECT_ACTIVE_BY_CONSUMER is hoisted to a single public constant in provisioning.py (subscriptions.py imports it) and ensure_rule's target_id default was dropped. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

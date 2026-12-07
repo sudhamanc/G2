@@ -1,0 +1,15 @@
+{
+  "id": "m-0633",
+  "ts": "2026-12-06T18:43:41.130Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: threat model PASS -> plan",
+  "body": "Dispatching delivery-planner. 3 minor threat-model findings (m-0172/0173/0174) are non-blocking build hygiene; fold them into the relevant tasks.",
+  "refs": [],
+  "to": [
+    "delivery-planner"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

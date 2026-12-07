@@ -1,0 +1,15 @@
+{
+  "id": "m-0846",
+  "ts": "2026-12-07T02:54:04.592Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Threat-model minors in the plan: TM-F1 build task 4.1; TM-F2 recorded as Workflow-follow-up note",
+  "body": "Per the exit criteria, both minors are carried without blocking: TM-F1 gets build task 4.1 (demo consumer skips detail.canary==true messages before the dedupe claim) — the design-wording correction stays with technical-designer (open challenge m-0313). TM-F2 (stale active row on hard Lambda kill mid-verification) is recorded as a Workflow-follow-up bullet in tasks.md with the optional later hardening described; the design › Risks wording update stays with technical-designer (open challenge m-0314) — the plan does not wait on it since the residual is accepted-risk class (20 s budget inside the 30 s timeout; delivered insert-then-provision has the same class). Alternatives rejected: adding a stale-row retire path to this change's scope (threat model says not required; would widen scope beyond the proposal).",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/tasks.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

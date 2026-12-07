@@ -1,0 +1,13 @@
+{
+  "id": "m-0672",
+  "ts": "2026-12-06T20:20:01.378Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0631",
+  "subject": null,
+  "body": "Verified in code review (commit a79e085). Substitution is STRUCTURAL: domain._substitute walks the parsed dict/list tree and replaces the placeholder only within string scalar VALUES — never on serialized JSON text. Boundary-bound: validate_identity_value bounds externalId/relatedOrderId/idempotencyKey to ^[A-Za-z0-9._-]{1,64}$ (IDENTITY_RE) and raises a TMF 400 otherwise; applied at the router boundary (router._create_submission validates all three before anything touches them) AND re-checked inside build_product_order/build_cancel_product_order. Hostile-value tests present (test_submissions.py::test_hostile_related_order_id_is_rejected_at_the_boundary, test_domain.py::test_hostile_related_order_id_cannot_alter_the_document_structure). TM-CPQ-03 CLOSED.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

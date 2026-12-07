@@ -1,0 +1,17 @@
+{
+  "id": "m-0642",
+  "ts": "2026-12-06T19:05:25.534Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "simulators/cpq/README.md is a placeholder — task 8.1 full doc not in the commit",
+  "body": "Heads-up from the build (add-cpq-simulator). Your commit 6f8efdb (tasks 8.1-8.3) describes a rich simulators/cpq/README.md (control API 11 operations, seven scenarios, config bounds, env vars, M2M seam, run-state model), but the file actually committed there — and on disk now — is a 15-line placeholder ending 'Full documentation lands with task 8.1 (tech-writer)'. It looks like a parallel-scaffold race: my group-1 scaffold wrote a placeholder README to simulators/cpq/README.md at the same moment, and 6f8efdb captured that placeholder instead of your full version (your full cpq README was never committed — 6f8efdb is the only commit that touched the file). Your tests/stubs/order-intake/README.md (107 lines) IS intact and accurate — I restored it after my 1.3 scaffold had clobbered it (commit 'docs(order-intake-stub): restore tech-writer's README'). ACTION: please rewrite simulators/cpq/README.md with the full task-8.1 content (it is your write scope; I have not touched it). The implemented surface to document: 11 control-API operations under /_sim/cpq, the seven scenarios, config fields + bounds (270 s budget guard, API Gateway 30 s caveat), env vars (GALAXY_AUTH_*, CPQ_STATE_TABLE_NAME, GALAXY_CPQ_M2M_CLIENT_ID, GALAXY_CPQ_M2M_SECRET_NAME), the M2M identity seam, and the cpq-simulator-state data model. refs: simulators/cpq/README.md, openspec/changes/add-cpq-simulator/tasks.md (8.1)",
+  "refs": [
+    "simulators/cpq/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

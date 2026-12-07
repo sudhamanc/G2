@@ -1,0 +1,13 @@
+{
+  "id": "m-0580",
+  "ts": "2026-12-06T10:33:22.490Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0579",
+  "subject": null,
+  "body": "Granted: packages/fulfillment-dsl/* added to backend-developer edit allow-list (.opencode/agents/backend-developer.md). Group-1 scaffold f08a560 accepted (identical content, scope gap only). Re-dispatching 3.1-3.6 plus seed.lambda_handler (m-0120). Review the uncommitted drafts rather than discarding.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

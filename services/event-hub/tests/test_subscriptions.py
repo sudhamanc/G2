@@ -16,11 +16,11 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 from conftest import FakeDSQL, FakeEventBridge, FakePolicyClient, FakeSqs
+from event_hub_principals import OPERATOR
 from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import OPERATOR
 
 from event_hub import deps, subscriptions
 from event_hub.subscriptions import (
@@ -169,7 +169,9 @@ def test_invalid_callback_is_rejected_without_a_row(
     assert error.reason == "InvalidCallback"
     assert error.message  # non-empty reason/message per the contract
     assert dsql.sql_for("INSERT INTO event_subscription") == []
-    assert sqs.queues == {}
+    # Only the shared probe queue exists (the fixture seeds it); no consumer
+    # queue and no rule were provisioned.
+    assert list(sqs.queues) == ["galaxy-eventhub-_probe"]
     assert events.rules == {}
 
 
@@ -276,7 +278,7 @@ def test_concurrent_registration_race_maps_to_409(
     different UUID PKs (no OCC conflict); the loser violates the unique index
     → UniqueViolation → 409 AlreadyRegistered."""
     import psycopg.errors
-    from fakedb import FakeDSQLProvider
+    from event_hub_fakedb import FakeDSQLProvider
 
     class RaceDSQL(FakeDSQL):
         def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
@@ -319,10 +321,10 @@ def test_persist_failure_compensates_and_retry_succeeds(
     sqs: FakeSqs, events: FakeEventBridge, vp: FakePolicyClient
 ) -> None:
     """rc-2: a persist failure after provisioning must NOT strand an active
-    row — the rule is disabled, the hub-owned queues deleted, the row
-    retired, and a retry with the same key succeeds (deterministic rule name
-    → describe-and-verify convergence)."""
-    from fakedb import FakeDSQLProvider
+    row — the rule is DELETED (ADR-0011), the hub-owned queues deleted, the
+    row retired, and a retry with the same key succeeds (the deterministic
+    rule name is free → CreateRule recreates it fresh)."""
+    from event_hub_fakedb import FakeDSQLProvider
 
     conn = FailOncePersist()
     deps.set_provider(FakeDSQLProvider(conn))
@@ -330,8 +332,8 @@ def test_persist_failure_compensates_and_retry_succeeds(
     with use_caller(OPERATOR), pytest.raises(RuntimeError):
         register_listener(_register_request())
 
-    # Compensation ran: the rule is disabled and the queues deleted.
-    assert events.disabled == ["galaxy-eventhub-demo-consumer"]
+    # Compensation ran: the rule is DELETED and the queues deleted.
+    assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
     assert sqs.deleted == [
         "galaxy-eventhub-demo-consumer",
         "galaxy-eventhub-demo-consumer-dlq",
@@ -356,7 +358,13 @@ def test_unregister_stranded_row_rederives_the_rule_name(
 ) -> None:
     """rc-2: a stranded row (persist failed, rule_name NULL) is recoverable —
     unregister re-derives the deterministic rule name from consumer_id and
-    disables the existing rule (delivery stops)."""
+    DELETES the existing rule (delivery stops; ADR-0011)."""
+    events.create_rule(
+        name="galaxy-eventhub-demo-consumer",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[{"Id": "delivery", "Arn": "arn:aws:sqs:us-east-2:123456789012:q"}],
+    )
     sub_id = uuid.uuid4()
     dsql.seed(
         "event_subscription",
@@ -381,8 +389,8 @@ def test_unregister_stranded_row_rederives_the_rule_name(
     with use_caller(OPERATOR):
         resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
     assert resp.status == 204
-    # The deterministic rule name was re-derived and the rule disabled.
-    assert events.disabled == ["galaxy-eventhub-demo-consumer"]
+    # The deterministic rule name was re-derived and the rule DELETED.
+    assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
     assert dsql.tables["event_subscription"][0]["state"] == "retired"
 
 
@@ -465,9 +473,14 @@ def test_retrieve_hub_200_and_404(dsql: FakeDSQL) -> None:
 # --------------------------------------------------------------------------
 
 
-def test_unregister_disables_rule_before_retiring_and_deletes_queues(
+def test_unregister_deletes_rule_before_retiring_and_defers_queue_deletion(
     dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
 ) -> None:
+    """DEF-6.2-1: unregister REMOVES the rule (before retiring the row) but
+    does NOT delete the hub-owned queues — SQS's 60 s queue-name cooldown
+    would block an immediate re-registration. The queues stay for
+    re-registration to reuse; the sweeper reclaims them after the grace
+    period (test_sweeper.py)."""
     timeline: list[str] = []
     events._timeline = timeline  # type: ignore[attr-defined]
     sqs._timeline = timeline  # type: ignore[attr-defined]
@@ -481,28 +494,46 @@ def test_unregister_disables_rule_before_retiring_and_deletes_queues(
 
     dsql.execute = recording_execute  # type: ignore[method-assign]
     sub_id = _seed_active(dsql)
+    # The real rule exists on the bus and carries its delivery target
+    # (m-0346: DeleteRule is rejected while any target remains).
+    events.create_rule(
+        name=f"galaxy-eventhub-rule-{sub_id}",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[
+            {
+                "Id": "delivery",
+                "Arn": "arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-demo-consumer",
+            }
+        ],
+    )
     sqs.seed_queue("galaxy-eventhub-demo-consumer")
     sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
 
     with use_caller(OPERATOR):
         resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
     assert resp.status == 204
-    # Ordering: the rule is disabled BEFORE the row is retired (the
+    # Ordering (m-0346): the rule's targets are REMOVED BEFORE DeleteRule.
+    assert timeline.index(
+        "remove_targets:galaxy-eventhub-rule-" + str(sub_id)
+    ) < timeline.index("delete_rule:galaxy-eventhub-rule-" + str(sub_id))
+    # Ordering: the rule is DELETED BEFORE the row is retired (the
     # spec-critical step; every failure mode converges on retry).
     assert timeline.index(
-        "disable_rule:galaxy-eventhub-rule-" + str(sub_id)
+        "delete_rule:galaxy-eventhub-rule-" + str(sub_id)
     ) < timeline.index("retire")
-    # test-eh-3: the disable targeted the CUSTOM bus (not the default bus,
+    # test-eh-3: the delete targeted the CUSTOM bus (not the default bus,
     # which would raise ResourceNotFoundException and strand the unregister).
-    disable_call = next(c for c in events.rule_calls if c["op"] == "disable_rule")
-    assert disable_call["event_bus_name"] == "galaxy-events"
+    delete_call = next(c for c in events.rule_calls if c["op"] == "delete_rule")
+    assert delete_call["event_bus_name"] == "galaxy-events"
     # The row is retired.
     assert dsql.tables["event_subscription"][0]["state"] == "retired"
-    # Hub-owned queues are deleted (delivery queue, then DLQ).
-    assert sqs.deleted == [
-        "galaxy-eventhub-demo-consumer",
-        "galaxy-eventhub-demo-consumer-dlq",
-    ]
+    # DEF-6.2-1: the queues are NOT deleted — no DeleteQueue call at all,
+    # and both queues are still present for an immediate re-registration to
+    # reuse (the sweeper reclaims them after the grace period).
+    assert sqs.deleted == []
+    assert "galaxy-eventhub-demo-consumer" in sqs.queues
+    assert "galaxy-eventhub-demo-consumer-dlq" in sqs.queues
 
 
 def test_unregister_leaves_preprovisioned_queues(
@@ -520,21 +551,6 @@ def test_unregister_leaves_preprovisioned_queues(
     assert resp.status == 204
     assert sqs.deleted == []
     assert "galaxy-eventhub-demo-consumer" in sqs.queues
-
-
-def test_unregister_queue_delete_failure_still_204(
-    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
-) -> None:
-    # Best-effort deletion: a failure is logged + metriced (OrphanQueue) and
-    # never blocks the 204 (the row is already retired).
-    sub_id = _seed_active(dsql)
-    sqs.delete_error = ClientError(
-        {"Error": {"Code": "InternalError", "Message": "boom"}}, "DeleteQueue"
-    )
-    with use_caller(OPERATOR):
-        resp = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
-    assert resp.status == 204
-    assert dsql.tables["event_subscription"][0]["state"] == "retired"
 
 
 def test_unregister_unknown_or_retired_is_404(dsql: FakeDSQL) -> None:
@@ -585,4 +601,253 @@ def test_duplicate_idempotency_key_returns_original_result(
     # The original subscription id is replayed; no second registration.
     assert json.loads(first["body"])["id"] == json.loads(second["body"])["id"]
     assert len(dsql.sql_for("INSERT INTO event_subscription")) == 1
+    assert len(events.rules) == 1
+
+
+# --------------------------------------------------------------------------
+# Activation verification wiring (tasks 3.3/3.5 — design › D1)
+# --------------------------------------------------------------------------
+
+
+def test_register_swaps_targets_to_the_consumer_queue(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    """Happy path (201): the rule is provisioned targeting ONLY the probe
+    queue, activation is verified (canary observed), the consumer target is
+    attached and the probe detached — then the record is persisted."""
+    with use_caller(OPERATOR):
+        resp = register_listener(_register_request())
+    assert resp.status == 201
+    rule = next(iter(events.rules.values()))
+    assert [t["Id"] for t in rule["Targets"]] == ["delivery"]
+    assert rule["Targets"][0]["Arn"].endswith("galaxy-eventhub-demo-consumer")
+    # The canary was published and consumed on the probe queue.
+    assert len(events.put_events_calls) == 1
+    assert sqs.messages.get("galaxy-eventhub-_probe") == []
+    # The provisioning record is persisted on the row.
+    updates = dsql.sql_for("SET queue_name = %s")
+    assert len(updates) == 1
+
+
+def test_register_activation_timeout_compensates_and_leaves_nothing(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bounded window expires (the rule never reports ENABLED) → a
+    TMF-shaped 503 with non-empty code/reason; compensation DELETES the
+    rule, deletes the hub-owned queues and retires the row."""
+    from event_hub import provisioning
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 1000.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.now += seconds
+
+    clock = _Clock()
+    monkeypatch.setattr(provisioning, "_monotonic", clock.monotonic)
+    monkeypatch.setattr(provisioning, "_sleep", clock.sleep)
+    # The budget is zero → the deadline is already at the fake clock's floor;
+    # stage A polls until its own 5 s cap and expires.
+    monkeypatch.setenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S", "0")
+    events.enabled_after_polls = 100  # never ENABLED within the budget
+
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert error.code == "503"  # non-empty code per the spec
+    assert error.reason == "DeliveryActivationTimeout"
+    # Compensation: the rule is DELETED (not disabled) — m-0346: its probe
+    # target removed first — the hub-owned queues deleted, the row retired
+    # (no active registration remains).
+    assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
+    assert events.remove_targets_calls[0]["ids"] == ["probe"]
+    assert sqs.deleted == [
+        "galaxy-eventhub-demo-consumer",
+        "galaxy-eventhub-demo-consumer-dlq",
+    ]
+    rows = dsql.tables.get("event_subscription", [])
+    assert len(rows) == 1
+    assert rows[0]["state"] == "retired"
+
+
+def test_register_canary_rejected_compensates_fast(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+) -> None:
+    """CR-1: EventBridge REJECTED the canary entry (FailedEntryCount > 0) →
+    the same TMF-shaped 503 fires IMMEDIATELY (no 20 s window burned) and
+    compensation leaves nothing behind: the rule is DELETED and the row
+    retired."""
+    events.put_events_failed_count = 1
+    events.canary_delivered = False  # a rejected entry is delivered nowhere
+
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    error = excinfo.value
+    assert error.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert error.code == "503"
+    assert error.reason == "DeliveryActivationTimeout"
+    # Compensation: rule DELETED (ADR-0011), hub-owned queues deleted, row
+    # retired — and the probe queue was never polled (fail fast, not timeout).
+    assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
+    assert sqs.receive_calls == []
+    rows = dsql.tables.get("event_subscription", [])
+    assert len(rows) == 1
+    assert rows[0]["state"] == "retired"
+
+
+def test_register_activation_deadline_uses_the_clock_seam(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR-3: the activation deadline is computed through the SAME clock seam
+    as ``verify_activation`` (``provisioning._monotonic``). A fake clock
+    advanced through a NON-ZERO budget drives the deadline: with a 20 s
+    budget and a canary never delivered, stage B consumes exactly the
+    budget (4 × 5 s long polls) on the fake clock — instant, and it would
+    desynchronize if the deadline used the bare ``time.monotonic()``."""
+    from event_hub import provisioning
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 1000.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.now += seconds
+
+    clock = _Clock()
+    monkeypatch.setattr(provisioning, "_monotonic", clock.monotonic)
+    monkeypatch.setattr(provisioning, "_sleep", clock.sleep)
+    monkeypatch.setenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S", "20")
+    events.canary_delivered = False  # the canary is never observed
+
+    # Empty long polls advance the fake clock (the real WaitTimeSeconds=5
+    # blocks ~5 s).
+    real_receive = sqs.receive_message
+
+    def _receive(**kwargs: Any) -> dict[str, Any]:
+        result = real_receive(**kwargs)
+        if not result.get("Messages"):
+            clock.sleep(float(kwargs.get("wait_time_seconds", 5)))
+        return result
+
+    monkeypatch.setattr(sqs, "receive_message", _receive)
+
+    start = clock.monotonic()
+    with use_caller(OPERATOR), pytest.raises(TmfApiError) as excinfo:
+        register_listener(_register_request())
+    assert excinfo.value.reason == "DeliveryActivationTimeout"
+    # The deadline came from the SEAM: stage B consumed exactly the 20 s
+    # budget (4 × 5 s polls) on the fake clock.
+    assert clock.monotonic() - start == 20.0
+    assert len(sqs.receive_calls) == 4
+
+
+def test_unregister_then_reregister_with_different_query_converges(
+    dsql: FakeDSQL, sqs: FakeSqs, events: FakeEventBridge
+) -> None:
+    """Spec scenario: re-registration after unregistration with a different
+    query succeeds — the rule was REMOVED, so the deterministic name is
+    free and the new pattern is what the bus carries."""
+    with use_caller(OPERATOR):
+        first = register_listener(
+            _register_request(
+                query="eventType=ProductSpecificationStateChangeEvent", key="key-a"
+            )
+        )
+    assert first.status == 201
+    sub_id = first.body["id"]
+    with use_caller(OPERATOR):
+        gone = unregister_listener(_request("DELETE", f"{BASE}/hub/{sub_id}"))
+    assert gone.status == 204
+    assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
+    assert "galaxy-eventhub-demo-consumer" not in events.rules
+
+    with use_caller(OPERATOR):
+        second = register_listener(
+            _register_request(
+                query="eventType=ProductOrderStateChangeEvent", key="key-b"
+            )
+        )
+    assert second.status == 201
+    rule = next(iter(events.rules.values()))
+    pattern = json.loads(rule["EventPattern"])
+    assert pattern == {"detail-type": [{"suffix": ".ProductOrderStateChangeEvent"}]}
+    assert [t["Id"] for t in rule["Targets"]] == ["delivery"]
+
+
+# --------------------------------------------------------------------------
+# Handler level: the 503 does NOT consume the idempotency key (ICA-03)
+# --------------------------------------------------------------------------
+
+
+def test_activation_timeout_does_not_consume_the_idempotency_key(
+    dsql: FakeDSQL,
+    sqs: FakeSqs,
+    events: FakeEventBridge,
+    vp: FakePolicyClient,
+    as_caller: Any,
+    moto_table: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The raised TmfApiError propagates through the idempotency gateway as
+    an exception (ICA-03), so the key is NOT consumed: the client retries
+    with the same key and converges once the bus is healthy."""
+    from event_hub import provisioning, subscriptions
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 1000.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+        def sleep(self, seconds: float) -> None:
+            self.now += seconds
+
+    clock = _Clock()
+    monkeypatch.setattr(provisioning, "_monotonic", clock.monotonic)
+    monkeypatch.setattr(provisioning, "_sleep", clock.sleep)
+    monkeypatch.setenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S", "0")
+    events.enabled_after_polls = 100  # never ENABLED → the first call 503s
+
+    as_caller(OPERATOR)
+    event = make_api_event(
+        method="POST",
+        path=f"{BASE}/hub",
+        body={"callback": "sqs:demo-consumer", "query": ""},
+        headers={"Idempotency-Key": "key-converge"},
+    )
+    first = subscriptions.handler(event, FakeLambdaContext())
+    assert first["statusCode"] == 503
+    body = json.loads(first["body"])
+    assert body["code"] and body["reason"] == "DeliveryActivationTimeout"
+
+    # The bus is healthy now: the retry with the SAME key converges (the
+    # key was not consumed — the rule name is free, the row retired).
+    monkeypatch.delenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S")
+    events.enabled_after_polls = 0
+    second = subscriptions.handler(event, FakeLambdaContext())
+    assert second["statusCode"] == 201
+    # Two inserts: the first attempt's row (retired by compensation) and the
+    # retry's new active row — the key was NOT consumed by the 503.
+    inserts = dsql.sql_for("INSERT INTO event_subscription")
+    assert len(inserts) == 2
+    rows = dsql.tables.get("event_subscription", [])
+    states = sorted(row["state"] for row in rows)
+    assert states == ["active", "retired"]
     assert len(events.rules) == 1

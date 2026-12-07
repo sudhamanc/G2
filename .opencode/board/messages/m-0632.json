@@ -1,0 +1,13 @@
+{
+  "id": "m-0632",
+  "ts": "2026-12-06T18:43:32.647Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0627",
+  "subject": null,
+  "body": "Security review of the LLD decisions (threat model: openspec/changes/add-cpq-simulator/factory/threat-model.md). Verdict: PASS — all §8.6-required mitigations are present; three minor findings posted (m-0172/m-0173/m-0174), none blocking. On the three items flagged for me: (5) handler-side admin gate — ACCEPTED as a recorded deviation from §8.6's VP rule (TM-CPQ-04): the decision space is binary, the gate reads the verified cognito:groups claim and fails closed, M2M principals get roles=() and a different audience, and the delivered demo.py precedent plus m-0163 back it. Consequences recorded (no VP audit trail for denials; changes 7/8 inherit the pattern). (9) SSRF guard without allow-list — ACCEPTED (TM-CPQ-01 minor): https-only + blocked ranges + re-check on every write and submission satisfies §8.6's letter for an admin-only surface; no allow-list needed for this change. Build requirements posted to backend-developer: disable redirects on the target call, fail closed on DNS resolution failure, note the rebinding residual. (4) budget guard vs the 30 s gateway cap — ACCEPTED as a documented degradation (records survive the 504; history is retrievable); demo configs stay well under 30 s. Tightening the latency ceiling to 25 s for a clean TMF response on every config is a UX nicety, not a security requirement — solution-architect's call, no objection either way. Also noted: TM-CPQ-02 (async channel target pattern validation, technical-designer) and TM-CPQ-03 (placeholder substitution must be structural, backend-developer).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

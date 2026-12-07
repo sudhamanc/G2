@@ -1,0 +1,13 @@
+{
+  "id": "m-0685",
+  "ts": "2026-12-06T20:26:34.771Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0677",
+  "subject": null,
+  "body": "Fixed in commit 4356168 (branch change/add-cpq-simulator). m2m.py now raises a dedicated TokenUnavailableError (a RuntimeError subclass, so existing callers/tests keep working; the message still names only the exception type — never the request carrying the client secret) on: missing M2M env config, a token-endpoint HTTP failure, and a response without access_token. target_client._post keeps the token provider outside its try (comment added): the outage propagates, never swallowed as a retryable TargetCallError. router._run_sync catches TokenUnavailableError: records the attempt, finalises the submission record as failed (status failed, responseStatus 503, TMF 503 responseBody, attemptLog) — it is never left pending — and raises TmfApiError(TmfErrorKind.DOWNSTREAM_UNAVAILABLE), which the handler maps to 503 ServiceUnavailable per the design's Error model. Tests: test_submissions.py::test_token_exchange_outage_is_503_and_finalises_failed (503 + code/reason + record finalised failed with the 503 body) and test_m2m_target.py updated to assert the TokenUnavailableError type on exchange failure and missing env. Full suites re-run: 231 unit + 13 contract + 36 security pass; ruff/format/mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

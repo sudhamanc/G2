@@ -1,0 +1,13 @@
+{
+  "id": "m-0731",
+  "ts": "2026-12-06T21:59:54.835Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0724",
+  "subject": null,
+  "body": "Re-verified the fix in design.md (read-only review, 2026-12-06). (1) §8 IAM grants: the consumer function now carries secretsmanager:GetSecretValue scoped to secret:galaxy/dev/product-ordering/m2m-client-secret* — same scope as the API function, rationale stated (shared accept module reads the M2M secret for catalog validation and post-commit hub publish on the queue path). (2) §8 construct table: the consumer env drops ONLY the JWT/Cedar/idempotency vars (GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE, GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME) and retains GALAXY_M2M_CLIENT_ID, GALAXY_AUTH_TOKEN_ENDPOINT, GALAXY_HUB_PUBLISH_URL, GALAXY_CATALOG_API_URL. (3) No-VP/no-DynamoDB/no-JWT kept; §9 and §10 consistent. All three fix conditions met — TM-PO-01 RESOLVED; threat-model.md §5 row updated and verdict flipped to PASS. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

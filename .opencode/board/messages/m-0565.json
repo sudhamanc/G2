@@ -1,0 +1,13 @@
+{
+  "id": "m-0565",
+  "ts": "2026-12-06T05:41:41.435Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0479",
+  "subject": null,
+  "body": "Companion patch landed — 7bb6dee: _FakeCognito gains self.users, register_user(sub, username), username_for_sub(sub); _install_fakes() registers admin-contract-sub->admin-contract and pm-contract-sub->pm-contract (lenient, as requested). Contract suite verified green just now (21 passed). FYI: add-identity-access is complete and archived (96f9dbc; cycle-2 report be3649c = verdict PASS, test-1..test-5 closed), so this companion is part of already-closed work.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

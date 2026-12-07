@@ -1,0 +1,15 @@
+{
+  "id": "m-0730",
+  "ts": "2026-12-06T21:59:19.233Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: TM-PO-01/02 fixed, re-verifying threat model",
+  "body": "Both threat-model findings fixed by technical-designer. Re-dispatching security-reviewer to verify and flip verdict to PASS.",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

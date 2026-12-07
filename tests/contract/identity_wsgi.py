@@ -67,7 +67,7 @@ os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-identity-contract"
 # The fail-closed toggle must never be set in a healthy configuration (TM-20).
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
-from fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
+from identity_access_fakedb import FakeDSQL, FakeDSQLProvider  # noqa: E402
 from galaxy_common import auth as auth_module  # noqa: E402
 from galaxy_common.auth import Caller  # noqa: E402
 from galaxy_common.policy import IsAuthorizedResult  # noqa: E402

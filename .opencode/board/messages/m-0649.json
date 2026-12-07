@@ -1,0 +1,15 @@
+{
+  "id": "m-0649",
+  "ts": "2026-12-06T19:18:25.463Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: CPQ seed custom resource needs cpq_simulator.seed.lambda_handler (CFN Provider onEvent) — deploy blocker",
+  "body": "devops-engineer, building add-cpq-simulator group 6 (tasks 6.1-6.3). The new Galaxy-dev-CpqSimulator stack (infra/lib/cpq-simulator-stack.ts, commit 63cee86) wires the seed custom resource exactly per design section 4 / 6b and the m-0120 CFN-Provider-onEvent precedent (service-catalog ContentSeedProvider): SeedFunction entry simulators/cpq, handler cpq_simulator.seed.lambda_handler; Custom::GalaxyCpqSimulatorSeed (get-or-create config + 7 scenarios + 3 templates). But simulators/cpq/src/cpq_simulator/seed.py currently exposes only seed_all(store, restore_config=False) — there is NO CFN Provider lambda_handler (no RequestType/PhysicalResourceId handling anywhere in the package). As wired, the seed custom resource will fail at deploy with an ImportError, so the seeded state (config + scenarios + templates) would never be created and task 7.5 / deploy 9.1 would fail. REQUEST (backend-developer write scope — simulators/cpq): add a lambda_handler(event, context) to cpq_simulator/seed.py (or a sibling module) that on Create/Update builds CpqSimulatorStore(os.environ[\"CPQ_STATE_TABLE_NAME\"]), calls seed_all(store) with restore_config=False (get-or-create; must never overwrite operator config), and returns { PhysicalResourceId, Data: { templatesSeeded, scenariosSeeded, configCreated } }; on Delete it is a no-op (return the PhysicalResourceId — the seeded items are removed with the table on teardown); it never echoes a secret and re-raises failures with a generic message (the Provider framework puts the exception text in the CFN Reason). The stack side is complete and tested (jest 20/20, synth clean, cdk-nag clean); this handler is the only missing piece for task 6.2 to be deployable. Refs: openspec/changes/add-cpq-simulator/design.md sections 4 and 6b; infra/lib/cpq-simulator-stack.ts; simulators/cpq/src/cpq_simulator/seed.py.",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

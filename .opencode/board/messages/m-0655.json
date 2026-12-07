@@ -1,0 +1,19 @@
+{
+  "id": "m-0655",
+  "ts": "2026-12-06T20:01:37.662Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CPQ-1 (major) — fields= selection drops the required TMF630 identity fields",
+  "body": "Contract conformance defect found by the 7.1 Schemathesis suite (scenario 26). GET /submissions?fields=status returns an item with ONLY 'status'; GET /templates?fields=name returns only 'name' — id/href/@type are dropped, violating Submission.required / OrderTemplate.required in contracts/openapi/simulators/cpq.yaml. A generated API client fails to parse the body. The delivered platform convention keeps the identity (+ required) fields under fields= so a projection can never violate the schema — see services/product-catalog/src/product_catalog/specifications.py (_IDENTITY_FIELDS/_REQUIRED_FIELDS, 'TMF630 identity fields always present under fields= selection'). Fix: in router.py _select_fields, always keep the schema's required identity fields (id, href, @type — plus OrderTemplate.name) regardless of the selection. Repro: uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q -k fields_selection (2 failing tests pin it). Severity major — blocks the contract suite / scenario 26. Full detail in factory/test-report.md.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/router.py",
+    "tests/contract/test_cpq_simulator_contract.py",
+    "openspec/changes/add-cpq-simulator/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

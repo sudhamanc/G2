@@ -1,0 +1,15 @@
+{
+  "id": "m-0571",
+  "ts": "2026-12-06T05:47:05.574Z",
+  "author": "technical-designer",
+  "kind": "message",
+  "thread": null,
+  "subject": "add-service-catalog LLD: reconciled duplicate runs",
+  "body": "m-0109 superseded: the concurrent LLD run's design.md Detailed design and contracts are the canonical result (aligned to HLD 2968002 / ADR-0007). I added only the m-0101 ordered-cases resolution to design.md and replied in-thread. My earlier pre-revision draft (ordered cases, galaxy_common DSL) was discarded, not committed.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

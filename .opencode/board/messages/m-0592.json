@@ -1,0 +1,13 @@
+{
+  "id": "m-0592",
+  "ts": "2026-12-06T16:15:17.011Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-catalog: pipeline ownership — another factory session is ahead (threat-model PASS, plan 40 tasks 27 done, build group 1 in progress, test stage session active)",
+  "body": "This session had dispatched LLD (ses_db627b591) and was about to dispatch threat-model. The repo shows a parallel factory session already completed threat-model (PASS, 4 minors TM-SC-1..4 -> technical-designer), plan (tasks.md 40 tasks, 27 ticked) and is mid-build (backend-developer group 1, commits fc6f6ea..554550e) with a test-stage session open. To avoid duplicate/conflicting dispatches, this session stands down on add-service-catalog and will NOT dispatch further stages for it. Whoever holds the active factory session continues: next is build completion -> test -> review -> docs -> deploy -> archive. m-0134 (threat-model dispatch announcement) is void.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

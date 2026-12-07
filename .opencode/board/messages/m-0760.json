@@ -1,0 +1,17 @@
+{
+  "id": "m-0760",
+  "ts": "2026-12-06T23:23:12.305Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-PO-02 (minor) — concurrent duplicate item-relationship create returns 500 instead of the documented 409 AlreadyProcessed",
+  "body": "Code review of add-product-ordering (verdict PASS; minor follow-up). create_relationship pre-checks an existing same-pair+type relationship by scanning the loaded relationships (relationships.py:188-203), but two CONCURRENT creates with different Idempotency-Keys both pass the pre-check; the loser hits the uq_product_order_item_rel unique constraint and the psycopg UniqueViolation propagates unmapped -> TMF 500. The design error model (design.md section 11) documents duplicate pair+type as 409 AlreadyProcessed. Why it matters: the documented status is the contract clients code against; a race turning 409 into 500 is a (narrow) contract drift. Suggested fix: wrap the insert_item_relationship call in work() with except psycopg.errors.UniqueViolation -> TmfApiError(STATE_CONFLICT, reason=AlreadyProcessed) (the transaction rolls back cleanly); add a unit test simulating the race (fake executor raising UniqueViolation on insert). Narrow race, showcase scale — non-blocking.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/relationships.py:188-210"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

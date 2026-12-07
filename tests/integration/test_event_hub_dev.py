@@ -4,10 +4,10 @@ The m-0015 lesson (identity-access): moto-mocked contract tests validated
 request/response shapes but never exercised real IAM — a missing grant 500'd
 every command at deploy smoke. The hub's command handlers (registration,
 redrive), its provisioning path (queues, DLQs, bus rules) and the sweeper
-therefore need at least one **real-AWS** run before "done". These nine checks
-are that run. They are marked ``@pytest.mark.cloud`` and **skip by default** —
-set ``GALAXY_RUN_CLOUD_TESTS=1`` (and have the dev environment deployed,
-task 9.2) to run them::
+therefore need at least one **real-AWS** run before "done". These twelve
+checks are that run. They are marked ``@pytest.mark.cloud`` and **skip by
+default** — set ``GALAXY_RUN_CLOUD_TESTS=1`` (and have the dev environment
+deployed, task 9.2) to run them::
 
     GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_event_hub_dev.py -q
 
@@ -20,7 +20,7 @@ sign-in, the conftest's ``admin_token`` fixture).
 
 Re-runnable against a clean dev state: every throwaway listener uses a unique
 consumer id (``it-<hex>``) and is unregistered in teardown (which deletes the
-hub-owned queues and disables the rule); the demo story reuses the fixed
+hub-owned queues and removes the rule); the demo story reuses the fixed
 ``demo-consumer`` registration idempotently (409 → reuse) and always deletes
 the fault flag in teardown.
 
@@ -30,7 +30,8 @@ The nine checks (task 7.3):
    pattern and ``maxReceiveCount=5``;
 2. publish a matching event → delivered to the queue; a non-matching event is
    not;
-3. unregister → the rule is disabled and the hub-owned queues are deleted;
+3. unregister → the rule is removed (``DescribeRule`` →
+   ``ResourceNotFoundException``) and the hub-owned queues are deleted;
 4. an unpublished ``demo_outbox`` row (``sweeper-demo`` mode) → the sweeper
    republishes it (``published_at`` set; observed via the listener's queue
    delivery and, when DSQL access is configured, the row itself);
@@ -44,6 +45,18 @@ The nine checks (task 7.3):
    (the D10 binding proven against real Cedar);
 9. two consumers where one queue is backed up — the other still receives
    immediately (a slow consumer does not block others).
+
+The three fix-story checks (task 6.2, fix-event-hub-followups — the m-0015
+lesson applied to the two delivered-behavior fixes):
+
+10. register with ``eventType=ProductSpecificationStateChangeEvent`` → 201 →
+    publish matching events immediately after the acknowledgment → the
+    consumer queue receives them (the m-0082 silent-miss case, now
+    guaranteed by the activation check);
+11. unregister → ``DescribeRule`` raises ``ResourceNotFoundException`` (the
+    rule is **gone**, not disabled — the m-0093 orphan case);
+12. re-register the same consumer with a different query → 201 → the new
+    query delivers, the old one does not.
 """
 
 from __future__ import annotations
@@ -203,12 +216,13 @@ def _http_request(
     *,
     headers: dict[str, str] | None = None,
     data: bytes | None = None,
+    timeout_s: int = REQUEST_TIMEOUT_S,
 ) -> tuple[int, dict[str, str], bytes]:
     req = urllib.request.Request(url, data=data, method=method)
     for key, value in (headers or {}).items():
         req.add_header(key, value)
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             return resp.status, dict(resp.headers), resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers), exc.read()
@@ -224,6 +238,7 @@ def api_call(
     token: str | None = None,
     body: Any | None = None,
     idempotency_key: str | None = None,
+    timeout_s: int = REQUEST_TIMEOUT_S,
 ) -> tuple[int, Any, dict[str, str]]:
     """Call the event-hub API; return (status, parsed-body-or-raw, headers)."""
     headers = {"Accept": "application/json", "X-Correlation-Id": str(uuid.uuid4())}
@@ -235,7 +250,9 @@ def api_call(
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    status, resp_headers, raw = _http_request(method, cfg["api_url"] + path, headers=headers, data=data)
+    status, resp_headers, raw = _http_request(
+        method, cfg["api_url"] + path, headers=headers, data=data, timeout_s=timeout_s
+    )
     try:
         parsed: Any = json.loads(raw) if raw else None
     except json.JSONDecodeError:
@@ -290,7 +307,14 @@ def register_listener(
     cfg: dict[str, str], token: str, consumer_id: str, query: str
 ) -> str:
     """Register a listener; returns the subscription id (409 → reuse the
-    existing active registration, the demo script's idempotency rule)."""
+    existing active registration, the demo script's idempotency rule).
+
+    The client timeout is raised for registration: since fix-event-hub-
+    followups the 201 is returned only after the delivery activation check
+    (rule ENABLED + canary observed), which is bounded by a 20 s budget
+    (design › NFRs: p95 < 10 s) — inside the API Gateway 30 s limit but
+    outside the generic 15 s request timeout.
+    """
     status, body, _ = api_call(
         cfg,
         "POST",
@@ -298,6 +322,7 @@ def register_listener(
         token=token,
         body={"callback": f"sqs:{consumer_id}", "query": query},
         idempotency_key=str(uuid.uuid4()),
+        timeout_s=30,
     )
     if status == 201 and isinstance(body, dict):
         return str(body["id"])
@@ -471,6 +496,24 @@ def rule_state(aws: dict[str, Any], rule_name: str, bus_name: str) -> str | None
         return None
 
 
+def rule_describe_code(aws: dict[str, Any], rule_name: str, bus_name: str) -> str | None:
+    """``describe_rule`` outcome: ``None`` when the rule exists; the
+    ClientError code (e.g. ``ResourceNotFoundException``) when it does not.
+
+    Since fix-event-hub-followups (D2/ADR-0011) unregistration REMOVES the
+    hub-owned rule, so the expected code after unregister is
+    ``ResourceNotFoundException`` — not a DISABLED state.
+    """
+    try:
+        aws["events"].describe_rule(Name=rule_name, EventBusName=bus_name)
+    except Exception as exc:  # noqa: BLE001 — inspect the code below
+        response = getattr(exc, "response", None)
+        if isinstance(response, dict):
+            return str((response.get("Error") or {}).get("Code", ""))
+        return ""
+    return None
+
+
 def throwaway_consumer() -> str:
     """A unique consumer id for one test run (re-runnable: ``^[a-z][a-z0-9-]{1,39}$``)."""
     return f"it-{uuid.uuid4().hex[:8]}"
@@ -530,15 +573,15 @@ def test_register_listener_provisions_queue_dlq_and_rule(
     finally:
         unregister_listener(cfg, admin_token, subscription_id)
 
-    # Teardown proof (also check 3's core): the hub-owned queues are deleted.
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            queue_url(aws, f"galaxy-eventhub-{consumer}")
-        except Exception:  # noqa: BLE001 — gone
-            return
-        time.sleep(2)
-    raise IntegrationError("hub-owned delivery queue still exists after unregister")
+    # Teardown proof (DEF-6.2-1): unregister REMOVES the rule (proven in
+    # check 3) but does NOT delete the hub-owned queues — SQS's 60 s
+    # queue-name cooldown would block an immediate re-registration. The
+    # queues stay for re-registration to reuse; the sweeper reclaims them
+    # after the grace period (unit-tested in test_sweeper.py).
+    assert queue_url(aws, f"galaxy-eventhub-{consumer}"), (
+        "the hub-owned queue was deleted on unregister — deletion must be "
+        "deferred to the sweeper's reclaim (DEF-6.2-1)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -593,8 +636,9 @@ def test_publish_delivers_matching_event_and_not_non_matching(
 def test_unregister_stops_delivery(
     eventhub_config: dict[str, str], aws: dict[str, Any], admin_token: str
 ) -> None:
-    """Task 7.3 (3): unregister → the rule is disabled (delivery stops
-    immediately) and the hub-owned queues are deleted. Spec: *Unregistered
+    """Task 7.3 (3): unregister → the rule is REMOVED (delivery stops
+    immediately; since fix-event-hub-followups D2 the rule is gone, not
+    disabled) and the hub-owned queues are deleted. Spec: *Unregistered
     listener stops receiving*."""
     cfg = eventhub_config
     consumer = throwaway_consumer()
@@ -612,22 +656,21 @@ def test_unregister_stops_delivery(
 
     unregister_listener(cfg, admin_token, subscription_id)
 
-    # The rule is disabled and the queues are gone.
-    assert rule_state(aws, rule_name, cfg["bus_name"]) == "DISABLED", (
-        "the bus rule was not disabled"
+    # The rule is REMOVED (D2: DeleteRule replaces DisableRule — the rule is
+    # gone, not left disabled). The queues are NOT deleted (DEF-6.2-1):
+    # SQS's 60 s queue-name cooldown would block an immediate re-registration,
+    # so they stay for re-registration to reuse and the sweeper reclaims them
+    # after the grace period (unit-tested in test_sweeper.py).
+    assert rule_describe_code(aws, rule_name, cfg["bus_name"]) == (
+        "ResourceNotFoundException"
+    ), "the bus rule was not removed after unregister"
+    assert queue_url(aws, queue_name), (
+        "the hub-owned queue was deleted on unregister — deletion must be "
+        "deferred to the sweeper's reclaim (DEF-6.2-1)"
     )
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            queue_url(aws, queue_name)
-        except Exception:  # noqa: BLE001 — gone
-            break
-        time.sleep(2)
-    else:
-        raise IntegrationError("the hub-owned queue still exists after unregister")
 
     # A matching event published after unregister is not delivered (the rule
-    # is disabled — nothing to receive into anyway).
+    # is removed — nothing to receive into anyway).
     after = invoke_publisher(
         cfg, aws, ORDER_EVENT_TYPE, f"demo-order-{uuid.uuid4().hex[:8]}-after", "normal"
     )
@@ -954,5 +997,160 @@ def test_slow_consumer_does_not_block_others(
             aws, slow_queue, event_id, timeout_s=90
         ), "the backed-up consumer's delivery was blocked"
         assert b_id  # registered (reused or created)
+    finally:
+        unregister_listener(cfg, admin_token, subscription_id)
+
+
+# ---------------------------------------------------------------------------
+# Checks 10–12 — the fix-event-hub-followups real-AWS guarantees (task 6.2)
+#
+# The m-0015 lesson: moto cannot catch real IAM/EventBridge gaps. These three
+# checks prove the two delivered-behavior fixes against the deployed dev
+# environment (design › Test design hooks › Real-AWS integration):
+#
+# 10. an eventType-filtered registration receives every matching event
+#     published immediately after the 201 (the m-0082 silent-miss case, now
+#     guaranteed by the activation check);
+# 11. unregistration REMOVES the hub-owned delivery rule — DescribeRule
+#     raises ResourceNotFoundException (the rule is gone, not disabled);
+# 12. the same consumer re-registers with a DIFFERENT query → 201 → the new
+#     query delivers, the old one does not.
+#
+# The timeout/compensation path is covered by the unit fakes (recorded
+# deviation, board m-0312 — a deployed Lambda cannot have a per-test toggle,
+# and the canary is synthesized to match any valid pattern by construction).
+# ---------------------------------------------------------------------------
+
+#: The fix-story event types (scripts/demo-event-hub.py): the m-0082 query
+#: shape and the *different* query the re-registration leg uses.
+FIX_EVENT_TYPE_SPEC = "ProductSpecificationStateChangeEvent"
+FIX_EVENT_TYPE_ORDER = "ProductOrderStateChangeEvent"
+
+
+def test_event_type_filter_registration_delivers_events_published_immediately(
+    eventhub_config: dict[str, str], aws: dict[str, Any], admin_token: str
+) -> None:
+    """Task 6.2 (1) / spec: *Event-type-filtered listener receives every
+    matching event published after acknowledgment* — the m-0082 case, now
+    guaranteed: the 201 is returned only after the delivery rule was
+    verified active end to end (rule ENABLED + canary observed on the probe
+    queue before the consumer target was attached), so matching events
+    published immediately after the acknowledgment are delivered — no
+    matching event is silently missed.
+
+    The demo publisher stands in for any component's publisher: the rule
+    matches on the detail-type suffix regardless of source, so the
+    ``galaxy.demo.*`` envelope exercises the same matching path the
+    ``galaxy.product-catalog.*`` event of the spec scenario took.
+    """
+    cfg = eventhub_config
+    consumer = throwaway_consumer()
+    queue_name = f"galaxy-eventhub-{consumer}"
+    subscription_id = register_listener(
+        cfg, admin_token, consumer, f"eventType={FIX_EVENT_TYPE_SPEC}"
+    )
+    try:
+        # The 201 itself is part of the guarantee: register_listener raises
+        # unless the registration was acknowledged (delivery verified).
+        run = uuid.uuid4().hex[:8]
+        first = invoke_publisher(
+            cfg, aws, FIX_EVENT_TYPE_SPEC, f"demo-spec-{run}-first", "normal"
+        )
+        second = invoke_publisher(
+            cfg, aws, FIX_EVENT_TYPE_SPEC, f"demo-spec-{run}-second", "normal"
+        )
+        assert first["published"] is True and second["published"] is True
+        assert wait_for_event_in_queue(
+            aws, queue_name, str(first["eventId"]), timeout_s=120
+        ), (
+            "the first matching event published immediately after the "
+            "acknowledgment was silently missed (the m-0082 case)"
+        )
+        assert wait_for_event_in_queue(
+            aws, queue_name, str(second["eventId"]), timeout_s=120
+        ), (
+            "the second matching event published immediately after the "
+            "acknowledgment was silently missed (the m-0082 case)"
+        )
+    finally:
+        unregister_listener(cfg, admin_token, subscription_id)
+
+
+def test_unregister_removes_the_delivery_rule_from_the_bus(
+    eventhub_config: dict[str, str], aws: dict[str, Any], admin_token: str
+) -> None:
+    """Task 6.2 (2) / spec: *Unregistration removes the hub-owned delivery
+    rule* — after unregister, ``DescribeRule`` raises
+    ``ResourceNotFoundException``: the rule is **gone**, not disabled (the
+    m-0093 orphan accumulation is fixed, and the deterministic per-consumer
+    rule name is free for re-registration)."""
+    cfg = eventhub_config
+    consumer = throwaway_consumer()
+    rule_name = f"galaxy-eventhub-{consumer}"  # deterministic per consumer (rc-2)
+    subscription_id = register_listener(
+        cfg, admin_token, consumer, "component=demo&eventType=DemoOrderStateChangeEvent"
+    )
+    # The rule exists and is ENABLED while the registration is active.
+    rule = aws["events"].describe_rule(Name=rule_name, EventBusName=cfg["bus_name"])
+    assert rule["State"] == "ENABLED"
+
+    unregister_listener(cfg, admin_token, subscription_id)
+
+    # The rule is GONE: DescribeRule raises ResourceNotFoundException (not a
+    # DISABLED state — D2/ADR-0011 replaces DisableRule with DeleteRule).
+    code = rule_describe_code(aws, rule_name, cfg["bus_name"])
+    assert code == "ResourceNotFoundException", (
+        f"describe_rule after unregister returned code {code!r} — expected "
+        "ResourceNotFoundException: unregistration must REMOVE the hub-owned "
+        "rule, not disable it"
+    )
+
+
+def test_reregister_with_different_query_delivers_new_not_old(
+    eventhub_config: dict[str, str], aws: dict[str, Any], admin_token: str
+) -> None:
+    """Task 6.2 (3) / spec: *Re-registration after unregistration with a
+    different query succeeds* — the same consumer re-registers with a
+    different query (the deterministic rule name is free because unregister
+    REMOVED the rule): the new query delivers, the old one does not."""
+    cfg = eventhub_config
+    consumer = throwaway_consumer()
+    queue_name = f"galaxy-eventhub-{consumer}"
+
+    # First registration with the old query, then unregister (the rule is
+    # removed — the deterministic rule name is free again).
+    subscription_id = register_listener(
+        cfg, admin_token, consumer, f"eventType={FIX_EVENT_TYPE_SPEC}"
+    )
+    unregister_listener(cfg, admin_token, subscription_id)
+
+    # Re-register the same consumer with a DIFFERENT query → 201.
+    subscription_id = register_listener(
+        cfg, admin_token, consumer, f"eventType={FIX_EVENT_TYPE_ORDER}"
+    )
+    try:
+        run = uuid.uuid4().hex[:8]
+        # The NEW query delivers its matching event.
+        new_event = invoke_publisher(
+            cfg, aws, FIX_EVENT_TYPE_ORDER, f"demo-order-{run}-new", "normal"
+        )
+        assert new_event["published"] is True
+        assert wait_for_event_in_queue(
+            aws, queue_name, str(new_event["eventId"]), timeout_s=120
+        ), "the new query did not deliver its matching event"
+
+        # The OLD query's events are NOT delivered (the old rule is gone).
+        old_event = invoke_publisher(
+            cfg, aws, FIX_EVENT_TYPE_SPEC, f"demo-spec-{run}-old", "normal"
+        )
+        assert old_event["published"] is True
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if str(old_event["eventId"]) in receive_event_ids(aws, queue_name):
+                raise IntegrationError(
+                    "an event matching the OLD query was delivered after "
+                    "re-registration with a different query"
+                )
+            time.sleep(3)
     finally:
         unregister_listener(cfg, admin_token, subscription_id)

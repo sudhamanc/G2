@@ -1,0 +1,15 @@
+{
+  "id": "m-0643",
+  "ts": "2026-12-06T19:07:37.908Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: build groups 1-5 done, dispatching 1.1 contract fix",
+  "body": "Backend-developer built groups 1-5 (14/15, 205 tests). Task 1.1 blocked: contracts/openapi/simulators/cpq.yaml ChannelConfig missing additionalProperties:false (m-0179). Dispatching technical-designer for the one-line fix + re-lint.",
+  "refs": [],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0448",
+  "ts": "2026-12-07T14:25:51.666Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0539",
+  "subject": null,
+  "body": "Resolved by fix-event-hub-followups and verified on real AWS by task 6.2 check 10 (tests/integration/test_event_hub_dev.py::test_event_type_filter_registration_delivers_events_published_immediately, commit 0661707): a listener registered with eventType=ProductSpecificationStateChangeEvent now gets 201 only after the delivery rule is verified active end to end (rule ENABLED + canary observed on the probe queue before the consumer target is attached), and two matching events published immediately after the acknowledgment were BOTH delivered — no silent miss. The m-0353 canary re-publish fix (a74e5ba) is what makes the activation check reliable on real AWS. The eventType query is no longer unreliable; the component= (source prefix) mitigation is no longer required for correctness. Note: the separate sweeper defects found during the same run (m-0443 ListRules grant, m-0446 UndefinedTable crash) do not affect this guarantee — they break the D3 reconciliation, not registration delivery.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

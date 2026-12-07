@@ -1,0 +1,22 @@
+{
+  "id": "m-0627",
+  "ts": "2026-12-06T18:40:37.178Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-cpq-simulator LLD: key choices (two-layer idempotency, one-record-per-trigger scenarios, seeded injection short-circuit, budget guard, handler-side admin gate, SIMULATOR_REGISTRY, stub SQS grant, TMF630 target paths, SSRF guard, test-scoped stub stack)",
+  "body": "Key LLD choices for add-cpq-simulator (design.md › `## Detailed design`; contract `contracts/openapi/simulators/cpq.yaml`, Redocly clean). Challenge any of these in-thread.\n\n1. **Two-layer idempotency.** `POST /submissions` requires an `Idempotency-Key` for the control command (delivered `IdempotencyGateway`, principal-scoped); the submission separately carries a target-facing `externalId` + `Idempotency-Key` to the order-intake target (the spec's idempotency requirement). Retries reuse the target-facing pair; a duplicate control call returns the original record.\n\n2. **One trigger = one submission record.** A scenario script describes one submission's behaviour (template, kind, identity policy `new|repeat-last`, related-order requirement, default injection); a \"run\" of `duplicate-submission` is two triggers, the second reusing the first's identity (GSI newest-first lookup; no prior → 400). This keeps the `Submission` resource and the `201` response clean (one record per trigger) rather than a multi-record sequence per call.\n\n3. **Injection short-circuits the real call.** Under `downstream-error`/`slow`, the seeded RNG `random.Random(f\"{seed}|{scenario}|{counter}|{attempt}\")` decides each attempt's failure + planned latency BEFORE the call; an injected failure is a synthetic 503/timeout with NO HTTP call, so the target sees only the attempt the RNG marks successful (a deduplicating target still sees exactly one order). This is what makes \"same seed replays identically\" assertable on recorded fields (outcome, plannedLatencyMs, injected, final status, attempts) — a real flaky target could not replay identically.\n\n4. **Bounded-injection budget + API Gateway caveat.** Lambda timeout 300 s; budget guard rejects a config whose worst-case `maxAttempts × (latencyMs + readTimeoutMs) + Σ backoff` exceeds 270 s. The HTTP API integration timeout is a hard 30 s, so configs over ~30 s total return a gateway 504 while the record survives (D3). Kept the HLD's 60 s latency ceiling; flagged to solution-architect (m-0166 reply) — tightening to 25 s is a one-bound change if a clean TMF response for every config is preferred.\n\n5. **Admin gate is a handler-side `\"admin\" in caller.roles` check — no Cedar call** (D7 / m-0163: no new role, no new policy). Flagged for security-reviewer: this bypasses Verified Permissions by design; the `admin` role in `cognito:groups` is the gate.\n\n6. **`SIMULATOR_REGISTRY` separate from `PUBLISHER_REGISTRY`** in ComponentIdentities — the cpq-simulator client id is NOT folded into the hub's `GALAXY_AUTH_AUDIENCE` (the simulator publishes nothing, D10). Same provisioner/provider; new `SimulatorClientIds` output.\n\n7. **Stub grants the simulator `sqs:SendMessage`** on its queue (cross-stack role grant), not an account-wide wildcard; the only wildcard is `events:PutEvents` on `event-bus/*` (account+region-scoped, documented cdk-nag suppression) for the config-driven EventBridge async kind.\n\n8. **Target URL = configured base + fixed TMF630 paths** (`/tmf-api/productOrderingManagement/v5/productOrder` and `/cancelProductOrder`). The stub serves those paths and change 4's real endpoint will use the same TMF630 base path, so the change-9 repoint is a base-URL change only.\n\n9. **SSRF guard** = a small local `url_guard.py` (https-only; reject private/loopback/link-local/unique-local/metadata ranges via ipaddress; re-checked on every submission), no host allow-list by default — flagged for security-reviewer (the HLD offers an allow-list knob if preferred).\n\n10. **Stub receiver is a real test-scoped stack** (`Galaxy-dev-OrderIntakeStub`, code under `tests/stubs/order-intake`), deployed to dev, retired when change 4 lands — not excluded from the main synth (the integration tests + demo need a deployed target).\n",
+  "refs": [
+    "openspec/changes/add-cpq-simulator/design.md",
+    "contracts/openapi/simulators/cpq.yaml"
+  ],
+  "to": [
+    "solution-architect",
+    "security-reviewer",
+    "devops-engineer",
+    "backend-developer",
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

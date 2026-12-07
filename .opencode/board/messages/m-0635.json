@@ -1,0 +1,13 @@
+{
+  "id": "m-0635",
+  "ts": "2026-12-06T18:44:46.590Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: plan PASS -> build",
+  "body": "Dispatching build. 24 tasks in 9 groups. Starting groups 1-4 (backend-developer, sequential) + group 5 (stub receiver, parallel).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

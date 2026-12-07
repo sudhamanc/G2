@@ -69,6 +69,10 @@ function synthProductOrdering(): Template {
     m2mClientId: 'product-ordering-m2m-id-1234',
     cpqSimulatorClientId: 'cpq-simulator-m2m-id-1234',
     cpqSimulatorApiFunctionRoleArn: SIMULATOR_ROLE_ARN,
+    // add-service-ordering task 7.1 (D3/ADR-0010): the service-ordering M2M
+    // client id joins the audience (additive) — service-ordering reads product
+    // orders with its own dedicated M2M token.
+    serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -226,9 +230,11 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
     // Audience: the PKCE web client id + the CPQ simulator M2M client id
-    // (design › D12 — the two accepted caller kinds).
+    // (design › D12 — the two accepted caller kinds) + the service-ordering
+    // M2M client id (add-service-ordering task 7.1; D3/ADR-0010 — additive).
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('cpq-simulator-m2m-id-1234');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('service-ordering-m2m-id-9012');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_CATALOG_API_URL).toBe(

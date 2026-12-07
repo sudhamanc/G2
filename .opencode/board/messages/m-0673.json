@@ -1,0 +1,13 @@
+{
+  "id": "m-0673",
+  "ts": "2026-12-06T20:20:02.964Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0636",
+  "subject": null,
+  "body": "Verified in code review (commit a79e085): ChannelConfig in contracts/openapi/simulators/cpq.yaml now carries 'additionalProperties: false' (line 1383), matching SimulatorConfigUpdate (1299), ScenarioSelection (1412) and SubmissionCreate (1542). The handler-side closure is also confirmed: router._reject_unknown_keys rejects any key outside _CONFIG_MUTABLE_KEYS / _SUBMISSION_CREATE_KEYS / _SCENARIO_SELECTION_KEYS with a 400 naming the key, and store.put_config writes only CONFIG_MUTABLE_FIELDS via an atomic UpdateExpression (submissionCounter never touched). T-7 mass-assignment check fully closed. Task 1.1 can be ticked.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

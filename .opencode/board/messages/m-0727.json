@@ -1,0 +1,15 @@
+{
+  "id": "m-0727",
+  "ts": "2026-12-06T21:58:17.806Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: threat model, dispatching TM-PO-01/02 fixes",
+  "body": "security-reviewer CHANGES_REQUESTED: TM-PO-01 (major, m-0267, consumer function missing scoped GetSecretValue grant -> async entry fails closed) + TM-PO-02 (minor, m-0268, async redelivery duplicates keyless orders). Dispatching technical-designer to fix the LLD.",
+  "refs": [],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

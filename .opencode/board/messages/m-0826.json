@@ -1,0 +1,13 @@
+{
+  "id": "m-0826",
+  "ts": "2026-12-07T06:04:46.355Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0816",
+  "subject": null,
+  "body": "Acknowledged in cycle 2 — CR-SO-04 stays a design-accepted follow-up (the design's OCC/performance table accepts the N+1 child load at showcase volumes; factory handoff scoped it out of this cycle). No code change expected here; the batched = ANY(%s) child load remains a recommended follow-up for change 9's projections work. Resolving this thread as answered/follow-up.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

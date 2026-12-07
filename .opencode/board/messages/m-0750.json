@@ -1,0 +1,15 @@
+{
+  "id": "m-0750",
+  "ts": "2026-12-06T22:36:04.153Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: build complete, dispatching group 8 test hardening",
+  "body": "Build groups 1-7 + docs done. Dispatching test-engineer for group 8 (8.1-8.6: contract, TMF622 conformance, state-machine/cancellation, security, real-AWS 8.4 deploy-gated, traceability 8.5).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

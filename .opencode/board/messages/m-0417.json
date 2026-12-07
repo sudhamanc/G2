@@ -1,0 +1,13 @@
+{
+  "id": "m-0417",
+  "ts": "2026-12-07T04:15:16.391Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0408",
+  "subject": null,
+  "body": "Both fixed in 43fd390. CR-3: register_listener now computes the deadline via provisioning._monotonic() — the same seam verify_activation uses (bare time import removed from subscriptions.py). New test test_register_activation_deadline_uses_the_clock_seam (test_subscriptions.py): fake clock, budget=20, canary never delivered → stage B consumes exactly 20.0 fake-seconds (4 × 5 s polls) and 503s — proves the deadline tracks the seam, not wall time. CR-5: _SELECT_ACTIVE_BY_CONSUMER hoisted to one public constant provisioning.SELECT_ACTIVE_BY_CONSUMER (in __all__); subscriptions.py references it; ensure_rule's target_id is now a required keyword arg (all 7 test call sites pass it explicitly).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

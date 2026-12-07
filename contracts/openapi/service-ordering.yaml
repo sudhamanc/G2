@@ -1,0 +1,2286 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Service Ordering Management API
+  summary: TMF641 serviceOrder management — rule-driven decomposition of accepted product orders (dual entry, one idempotent handler), TMF641 state machine, PONR-aware revision and cancellation propagation
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `service-ordering` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-ServiceOrdering` stack. It is the platform's
+    decomposition edge: accepted product orders (TMF622, delivered
+    product-ordering) become TMF641 `ServiceOrder` resources by evaluating the
+    service catalog's decomposition rules, and every later lifecycle change
+    (progression, hold, revision, cancellation) flows through this component.
+
+    - **TMF641-shaped `ServiceOrder` resource** following the TMF630
+      conventions: `id` / `href` / `@type` identity fields, `offset` / `limit`
+      paging with `X-Total-Count` and `X-Result-Count` response headers,
+      `fields=` attribute selection, `PATCH` with
+      `application/merge-patch+json`, the TMF `Error` schema for failures, an
+      `Idempotency-Key` header on the commands, and an `X-Correlation-Id`
+      header on every request and response.
+    - **TMF version note:** TM Forum publishes TMF641 v5.0 as a specification
+      document but no v5 OpenAPI artifact in `tmforum-apis`; per the platform
+      rule ("v5 shapes where published, else v4") the resource shapes follow
+      the published **TMF641 v4.2** OAS (`tmforum-apis/TMF641_ServiceOrder`,
+      the latest published artifact), and the base path follows the Galaxy
+      convention `/tmf-api/serviceOrderingManagement/v5` (the TMF641 v5.0
+      title). The state set is identical in both versions.
+    - **State machine:** `acknowledged → inProgress → completed | failed |
+      partial | cancelled`, plus `pending`, `held`, `rejected` and the
+      cancellation states `assessingCancellation` / `pendingCancellation`.
+      Any transition not allowed by the TMF641 state machine is rejected with
+      a TMF `409` (`StateConflict`) and leaves the state unchanged. Service
+      orders are **never** force-closed or aged out: an order open for more
+      than 12 months stays valid and trackable (structural — no TTL, no
+      sweeper, no expiry anywhere; the 1-year durable-execution rollover
+      guard is a plan-item concern of orchestration, change 6).
+    - **Decomposition (the creation path):** service orders are created
+      **only** by the decomposition command — this contract deliberately
+      exposes no `POST /serviceOrder` direct-creation surface (the TMF641
+      v4.2 direct-create operation is not offered in this change). The
+      command runs on **two entries over one idempotent handler**: this sync
+      REST command, and the async hub-delivered
+      `galaxy.product-ordering.ProductOrderCreateEvent` (not an HTTP
+      operation — see the async entry note below). The handler reads the
+      **current** product order from product-ordering (events are triggers,
+      not data sources), evaluates the service catalog's
+      `POST /decompositionEvaluation` seam per item (the single `active` rule
+      version of the cited product specification version; per-site targets
+      expand one item per site in site order, per-item targets produce
+      exactly one), checks the `fulfillable` flag of every target service
+      specification, and writes **one** `ServiceOrder` (state `acknowledged`)
+      with one item per result — each item recording the source product order
+      item id, the rule version used, its mapped characteristics and its
+      site. Decomposition is deterministic: the same order and catalog data
+      always yield the same items.
+    - **Idempotency:** the `decomposition_run` unique key on the product
+      order id is the **cross-entry, cross-principal** guard: a duplicate
+      trigger on either entry (redelivered event, retried or concurrent sync
+      call) returns the original result and never creates a second set. The
+      `Idempotency-Key` header additionally covers the same caller retrying
+      the same sync command.
+    - **Whole-order failure semantics:** decomposition is all-or-nothing. A
+      missing rule (`NO_ACTIVE_RULE`), a condition that matched nothing
+      (`NO_APPLICABLE_RULE`) or a non-fulfillable target fails the **whole**
+      order with a TMF `400` naming the offending item and reason; no
+      partial service orders are stored; a durable failure report is
+      retrievable per product order (`GET /decomposition/{productOrderId}`)
+      and exactly one `DecompositionFailedEvent` is published. If the product
+      order or the catalog cannot be read, decomposition fails with a TMF
+      `503` and stores **nothing**, so the trigger can be retried.
+    - **Revisions (supplements):** when the trigger order carries an
+      `orderRelationship` entry with `relationshipType: "supplements"` (the
+      delivered product-ordering revision mechanism), the same handler runs
+      the **revision path**: it evaluates the revision's items, diffs them
+      against the current service order items (matched by source item +
+      service specification + site) and updates pre-PONR work in place,
+      traceably to the revision id. Items **past PONR** are not modified —
+      the situation is durably reported (retrievable per product order) for
+      follow-on handling or amendment rejection. PONR facts are reported by
+      downstream fulfillment via the status report; until then all items are
+      before PONR. PONR is never decided here.
+    - **Cancellation:** `CancelProductOrderCreateEvent` (delivered
+      product-ordering) propagates cancellation to every service order of
+      that order: `acknowledged` with no fulfillment activity reaches
+      `cancelled` immediately; `inProgress` moves to `pendingCancellation`
+      (or `assessingCancellation` when fulfillment work must first be
+      stopped) and reaches `cancelled` only when downstream confirms via the
+      status report. Items past PONR are **reported, never silently
+      cancelled**. The direct TMF641 `cancelServiceOrder` command is also
+      exposed and runs the same per-order logic.
+    - **Galaxy extensions** (marked per operation, not published TMF641
+      operations): the decomposition command and per-order status read
+      (`POST /decomposition`, `GET /decomposition/{productOrderId}`), the
+      fulfillment status report
+      (`POST /serviceOrder/{id}/fulfillmentStatusReport` — the internal path
+      by which fulfillment components drive state progression, PONR facts
+      and cancellation confirmation), and hold/unhold
+      (`POST /serviceOrder/{id}/hold`, `.../unhold`).
+    - **Events:** every accepted state change publishes exactly one
+      `ServiceOrderStateChangeEvent`; creation publishes
+      `ServiceOrderCreateEvent`; cancellation publishes
+      `CancelServiceOrderCreateEvent` and
+      `CancelServiceOrderStateChangeEvent`; a whole-order decomposition
+      failure publishes `DecompositionFailedEvent` (a component event — no
+      TMF641 event covers it) — all on the platform event hub in the
+      platform envelope convention, contracted in
+      `contracts/asyncapi/service-ordering.yaml`.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users or the client-credentials grant for machine clients.
+
+    Authentication is enforced platform-wide: every operation requires a valid
+    access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. **Commands** (decomposition,
+    cancellation, hold/unhold, status report, merge-patch) additionally
+    require the `manageServiceOrder` authorization (Amazon Verified
+    Permissions / Cedar), **fail closed** — an unavailable policy service
+    yields a TMF-shaped `503`, never access. **Reads** require authentication
+    only (no customer-scoping dimension exists yet — the delivered posture of
+    the catalog's and product-ordering's read APIs).
+
+    **Async entry (not an HTTP operation):** the same decomposition runs from
+    the hub-delivered `galaxy.product-ordering.ProductOrderCreateEvent` —
+    the ServiceOrdering stack owns its SQS delivery queue + DLQ
+    (`maxReceiveCount` 5) + event-source mapping at deploy time, and the hub
+    registration (query `component=product-ordering`) is ensured idempotently
+    at deploy time. The consumer dedupes on `data.eventId` (the platform
+    dedupe table) and runs the **same** idempotent decomposition module as
+    the sync entry. The consumer validates `detail.orderid` as a UUID at this
+    boundary (a non-UUID value is permanent: log + ack, no redelivery), and
+    the decomposition **state gate** applies to both entries: an order in a
+    cancellation or final state is a permanent no-op — the sync entry answers
+    `409` (`StateConflict`) naming the order state; the async entry logs and
+    acks with no run row. The product-order cancellation events
+    (`CancelProductOrderCreateEvent`, `CancelProductOrderStateChangeEvent`)
+    arrive on the same channel: the create event triggers cancellation
+    propagation; the state-change events are deduped and logged (no spec
+    behavior depends on them in this change).
+servers:
+  - url: /tmf-api/serviceOrderingManagement/v5
+    description: >
+      Base path of the deployed service-ordering HTTP API. The concrete host is
+      the `galaxy-dev-service-ordering` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: serviceOrder
+    description: >
+      TMF641 service orders — created only by decomposition (the direct
+      create surface is not offered in this change); TMF630 retrieval
+      conventions; TMF641 state machine enforced.
+  - name: cancelServiceOrder
+    description: >
+      TMF641 cancellations — a `CancelServiceOrder` resource per accepted
+      cancellation request, driving the service order through the
+      cancellation states.
+  - name: galaxyExtensions
+    description: >
+      Galaxy-extension operations that are not published TMF641 operations:
+      the decomposition command and per-order status read, the fulfillment
+      status report (internal state-progression path) and hold/unhold.
+paths:
+  /serviceOrder:
+    get:
+      operationId: listServiceOrder
+      summary: List service orders
+      description: >
+        Returns a paginated list of service orders, newest first. Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering
+        by `state` (exact match) and by `productOrderId` (the product order
+        the service order was decomposed from — a Galaxy filter parameter
+        over the `relatedEntity` product-order link). Authentication only —
+        any caller with a valid access token may read service orders.
+      tags: [serviceOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ServiceOrderFields"
+        - $ref: "#/components/parameters/StateFilter"
+        - $ref: "#/components/parameters/ProductOrderFilter"
+      responses:
+        "200":
+          description: A page of service orders.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrderCollection"
+              examples:
+                list:
+                  summary: Two service orders in different states
+                  value:
+                    - id: "b1c2d3e4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                      "@type": "ServiceOrder"
+                      state: "acknowledged"
+                      category: "enterprise"
+                      orderDate: "2026-12-06T18:02:00Z"
+                      relatedEntity:
+                        - role: "productOrder"
+                          "@type": "ProductOrderRef"
+                          id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    - id: "b1c2d3e4-0000-4000-8000-000000000002"
+                      href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000002"
+                      "@type": "ServiceOrder"
+                      state: "inProgress"
+                      orderDate: "2026-12-06T18:20:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /serviceOrder/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceOrderId"
+    get:
+      operationId: getServiceOrder
+      summary: Read one service order
+      description: >
+        Returns the service order with the given id, including its items —
+        each item carrying its service specification reference, its site
+        (per-site items), its mapped characteristics and the Galaxy
+        traceability fields (source product order item id, decomposition rule
+        version, last applied revision id, PONR fact). An unknown id is
+        rejected with a TMF-shaped `404`. Authentication only.
+      tags: [serviceOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ServiceOrderFields"
+      responses:
+        "200":
+          description: The service order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                decomposed:
+                  summary: A decomposed three-site order (inProgress)
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "inProgress"
+                    category: "enterprise"
+                    orderDate: "2026-12-06T18:02:00Z"
+                    lastUpdate: "2026-12-06T18:30:00Z"
+                    relatedEntity:
+                      - role: "productOrder"
+                        "@type": "ProductOrderRef"
+                        id: "a1b2c3d4-0000-4000-8000-000000000001"
+                        href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    relatedParty:
+                      - role: "customer"
+                        "@type": "PartyRef"
+                        id: "party-acme"
+                        name: "Acme Corp"
+                    serviceOrderItem:
+                      - id: "item-1"
+                        action: "add"
+                        state: "acknowledged"
+                        service:
+                          "@type": "Service"
+                          serviceSpecification:
+                            id: "5a1c2d3e-0000-4000-8000-000000000001"
+                            name: "CFS_SDWAN_SITE"
+                            "@type": "ServiceSpecificationRef"
+                          place:
+                            - id: "site-a"
+                              name: "Site A"
+                              "@type": "GeographicSiteRef"
+                          serviceCharacteristic:
+                            - name: "bandwidthMbps"
+                              valueType: "integer"
+                              value: 500
+                        productOrderItemId: "1"
+                        decompositionRuleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                        decompositionRuleVersionNumber: 1
+                        lastAppliedRevisionId: null
+                        pastPONR: false
+                        pastPonrDetails: null
+                      - id: "item-4"
+                        action: "add"
+                        state: "acknowledged"
+                        service:
+                          "@type": "Service"
+                          serviceSpecification:
+                            id: "5a1c2d3e-0000-4000-8000-000000000002"
+                            name: "RFS_OTT_SECURITY"
+                            "@type": "ServiceSpecificationRef"
+                          serviceCharacteristic: []
+                        productOrderItemId: "1"
+                        decompositionRuleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                        decompositionRuleVersionNumber: 1
+                        lastAppliedRevisionId: null
+                        pastPONR: false
+                        pastPonrDetails: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: updateServiceOrder
+      summary: Merge-patch a service order — patchable fields only
+      description: >
+        Updates the service order with `application/merge-patch+json`. The
+        payload is **closed** against the explicit patchable-field allowlist
+        `{description, category, priority, requestedStartDate,
+        requestedCompletionDate, relatedParty}`: any other key — including
+        `state`, `relatedEntity`, `serviceOrderItem`, `id`, `href` and
+        `orderDate` — is rejected with a TMF `400` (`InvalidInput`) naming
+        the offending key; keys are never silently ignored. State changes
+        travel on the dedicated operations (status report, hold/unhold,
+        cancellation), never on PATCH; item changes travel on revisions,
+        never on PATCH.
+
+        **State guard.** A patch is accepted only while the service order is
+        in state `acknowledged` or `inProgress`. Any other state — including
+        every final state (`completed`, `failed`, `partial`, `cancelled`,
+        `rejected`), `held` (frozen until resumed), `pending` and the
+        cancellation states — is rejected with a TMF `409` (`StateConflict`)
+        and leaves the service order unchanged. Arrays are **replaced**
+        wholesale when present; `null` values are rejected with a TMF `400`.
+
+        The `Idempotency-Key` header is optional on this operation (the patch
+        is state-idempotent by domain design); when present, a duplicate
+        submission returns the original result. Requires the
+        `manageServiceOrder` authorization (Cedar, fail closed).
+      tags: [serviceOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ServiceOrderUpdate"
+            examples:
+              completionDate:
+                summary: Change the requested completion date
+                value:
+                  requestedCompletionDate: "2027-02-01T00:00:00Z"
+      responses:
+        "200":
+          description: The updated service order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                patched:
+                  summary: The completion date is updated
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "inProgress"
+                    requestedStartDate: "2026-12-15T00:00:00Z"
+                    requestedCompletionDate: "2027-02-01T00:00:00Z"
+                    orderDate: "2026-12-06T18:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /serviceOrder/{id}/fulfillmentStatusReport:
+    parameters:
+      - $ref: "#/components/parameters/ServiceOrderId"
+    post:
+      operationId: reportFulfillmentStatus
+      summary: (Galaxy extension) Deliver a fulfillment status report
+      description: >
+        **Galaxy extension — not a published TMF641 operation.** The internal
+        REST command by which fulfillment components (today the test harness;
+        change 6's plan coordinator later) drive service-order state
+        progression, report PONR facts and confirm cancellations. The report
+        carries a **status signal** mapped to service-order states in the
+        domain layer:
+
+        | signal | effect (when the transition is allowed) |
+        |---|---|
+        | `firstActivity` | `acknowledged → inProgress` |
+        | `workComplete` | `inProgress → completed` |
+        | `workFailed` | `inProgress → failed` |
+        | `workPartial` | `inProgress → partial` |
+        | `informationRequired` | `acknowledged \| inProgress → pending` |
+        | `informationProvided` | `pending → inProgress` |
+        | `orderRejected` | `acknowledged \| inProgress → rejected` |
+        | `workMustStop` | `pendingCancellation → assessingCancellation` (fulfillment work must first be stopped) |
+        | `assessmentComplete` | `assessingCancellation → pendingCancellation` |
+        | `cancellationConfirmed` | `pendingCancellation → cancelled` |
+
+        A report whose mapped transition is **not allowed** by the TMF641
+        state machine — including any state-changing report while the service
+        order is `held` — is rejected with a TMF `409` and leaves the service
+        order unchanged. A report referencing an unknown service order is a
+        TMF `404`.
+
+        **PONR facts (per item, orthogonal to the signal).** The optional
+        `items[]` entries report per-item PONR facts (`itemId` must be an
+        item of this service order — otherwise TMF `400`): the fact is
+        **stored on the item** (retrievable on the service order read,
+        reported for follow-on handling) and **never** moves a state to
+        `cancelled` by itself. PONR is decided by downstream fulfillment
+        (orchestration, change 6) and merely reported here; a fact may arrive
+        at any time (not only during a cancellation). Facts are monotonic:
+        `pastPONR` is `true`-only — an item once reported past PONR is never
+        un-reported by this component.
+
+        **Idempotency.** Requires an `Idempotency-Key`; a redelivered report
+        returns the original result — no second state change, no second
+        event. Requires the `manageServiceOrder` authorization (Cedar, fail
+        closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FulfillmentStatusReport"
+            examples:
+              firstActivity:
+                summary: Fulfillment has begun
+                value:
+                  signal: "firstActivity"
+              cancellationConfirmed:
+                summary: All fulfillment work has stopped
+                value:
+                  signal: "cancellationConfirmed"
+              ponrFacts:
+                summary: Progress plus a per-item PONR fact
+                value:
+                  signal: "firstActivity"
+                  items:
+                    - itemId: "item-1"
+                      pastPONR: true
+                      reportedBy: "cosmos-simulator"
+                      details: "Installation crew dispatched; materials consumed."
+      responses:
+        "200":
+          description: >
+            The service order after the report was applied (or the original
+            result on a redelivered report).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                inProgress:
+                  summary: The service order is now inProgress
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "inProgress"
+                    orderDate: "2026-12-06T18:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /serviceOrder/{id}/hold:
+    parameters:
+      - $ref: "#/components/parameters/ServiceOrderId"
+    post:
+      operationId: holdServiceOrder
+      summary: (Galaxy extension) Place a hold on an in-progress service order
+      description: >
+        **Galaxy extension — not a published TMF641 operation.** Moves the
+        service order `inProgress → held`. A held service order is **frozen
+        until resumed**: state-changing fulfillment status reports are
+        rejected with a TMF `409` while it is held, and patches are rejected
+        (the patch state guard). Every successful hold publishes exactly one
+        `ServiceOrderStateChangeEvent`. A hold from any other state
+        (including an already-held service order) is rejected with a TMF
+        `409` and leaves the service order unchanged. The `Idempotency-Key`
+        header is optional (the transition is state-guarded); when present, a
+        duplicate submission returns the original result. Requires the
+        `manageServiceOrder` authorization (Cedar, fail closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The held service order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                held:
+                  summary: The service order is now held
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "held"
+                    orderDate: "2026-12-06T18:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /serviceOrder/{id}/unhold:
+    parameters:
+      - $ref: "#/components/parameters/ServiceOrderId"
+    post:
+      operationId: unholdServiceOrder
+      summary: (Galaxy extension) Release a hold on a service order
+      description: >
+        **Galaxy extension — not a published TMF641 operation.** Moves the
+        service order `held → inProgress` (the hold is released). Every
+        successful release publishes exactly one
+        `ServiceOrderStateChangeEvent`. An unhold from any other state is
+        rejected with a TMF `409` and leaves the service order unchanged. The
+        `Idempotency-Key` header is optional; when present, a duplicate
+        submission returns the original result. Requires the
+        `manageServiceOrder` authorization (Cedar, fail closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The service order, back inProgress.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                resumed:
+                  summary: The service order is inProgress again
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "inProgress"
+                    orderDate: "2026-12-06T18:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /decomposition:
+    post:
+      operationId: runDecomposition
+      summary: (Galaxy extension) Decompose an accepted product order (idempotent, rule-driven)
+      description: >
+        **Galaxy extension — not a published TMF641 operation.** The sync
+        entry of the decomposition path; the async entry is the
+        hub-delivered `ProductOrderCreateEvent` running the **same**
+        idempotent handler (see the async entry note in the API description).
+
+        The handler reads the **current** product order from
+        product-ordering (`GET /productOrder/{id}` — events are triggers, not
+        data sources), then:
+
+        - **Create path** (the order is not a revision): for every product
+          order item, evaluate the service catalog's
+          `POST /decompositionEvaluation` seam with the item's cited product
+          specification version, characteristics and ordered sites — the
+          endpoint selects the single `active` rule version and returns
+          ordered results (per-site expansion in site order, per-item single
+          results, mapped characteristics, rule version stamped). Every
+          target service specification is then read and its `fulfillable`
+          flag checked. On success, **one** `ServiceOrder` (state
+          `acknowledged`) is created with one item per result — each item
+          recording the source product order item id, the rule version used,
+          its mapped characteristics and its site — plus the run record and
+          the `ServiceOrderCreateEvent` outbox row, in **one** transaction.
+        - **Revision path** (the order carries an `orderRelationship` entry
+          with `relationshipType: "supplements"`): the revision's items are
+          evaluated the same way, then diffed against the current service
+          order items (matched by source item + service specification +
+          site): unchanged items untouched; new items added; changed or
+          removed items **before PONR** updated in place, every update
+          stamped with the revision id; items **past PONR** not modified —
+          the situation is durably reported on the run record for follow-on
+          handling or amendment rejection.
+
+        **Whole-order failure semantics.** A missing rule (`NO_ACTIVE_RULE`),
+        a condition that matched nothing (`NO_APPLICABLE_RULE`) or a
+        non-fulfillable target fails the **whole** order: a TMF `400` naming
+        the offending item and reason, **no** partial service orders, a
+        durable failure report (retrievable via
+        `GET /decomposition/{productOrderId}`) and exactly one
+        `DecompositionFailedEvent`. If the product order or the catalog
+        cannot be read (5xx / timeout), decomposition fails with a TMF `503`
+        and stores **nothing** — the trigger can be retried and a retry
+        after recovery produces exactly one set.
+
+        **State gate.** The handler inspects the state of the order it read:
+        when the product order is in a cancellation state
+        (`assessingCancellation`, `pendingCancellation`) or a final state
+        (`completed`, `failed`, `partial`, `rejected`, `cancelled`),
+        decomposition is a **permanent no-op** — a TMF `409` (`StateConflict`)
+        naming the order state, with **nothing** created and **no** event
+        published. On the async entry the same condition is a permanent
+        no-op (log + ack; no run row — a redelivery re-reads and no-ops).
+        This guarantees a delayed or redelivered `ProductOrderCreateEvent`
+        arriving after cancellation cannot create service orders for a
+        cancelled order. The `productOrderId` is validated as a UUID at this
+        boundary and at every boundary carrying it (command body, path
+        parameter, collection filter, async `orderid` extension): a non-UUID
+        value is rejected with a TMF `400` (`InvalidInput`) naming the field,
+        before any outbound call.
+
+        **Idempotency.** Requires an `Idempotency-Key` (the same caller
+        retrying the same key gets the original result). Independently, the
+        `decomposition_run` unique key on the product order id is the
+        **cross-entry, cross-principal** guard: a duplicate trigger on either
+        entry — redelivered event, retried or concurrent sync call — returns
+        the original result and never creates a second set. Concurrent
+        triggers execute once by construction.
+
+        **Response status.** The **create path** answers `201 Created` with
+        the new service order and a `Location` header; the **revision path**
+        answers `200 OK` with the **updated** existing service order (no
+        `Location` — the resource already exists). A duplicate trigger returns
+        the original result (same status and body as the original run).
+
+        Requires the `manageServiceOrder` authorization (Cedar, fail closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecompositionCommand"
+            examples:
+              decompose:
+                summary: Decompose the accepted order po-1
+                value:
+                  productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: >
+            **Revision path.** The trigger order carried an `orderRelationship`
+            entry with `relationshipType: "supplements"`, so the handler ran
+            the revision path and **updated the existing** service order in
+            place (pre-PONR work; items past PONR reported, not modified) —
+            the updated service order is returned (no `Location` header; the
+            resource already exists). A duplicate revision trigger returns the
+            **original** result. The per-item diff outcome (updated / added /
+            unchanged / reported) is retrievable via
+            `GET /decomposition/{productOrderId}`.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                revised:
+                  summary: The revision updated the existing service order
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "acknowledged"
+                    category: "enterprise"
+                    orderDate: "2026-12-06T18:02:00Z"
+                    lastUpdate: "2026-12-06T18:40:00Z"
+                    relatedEntity:
+                      - role: "productOrder"
+                        "@type": "ProductOrderRef"
+                        id: "a1b2c3d4-0000-4000-8000-000000000001"
+        "201":
+          description: >
+            **Create path.** The created service order (state `acknowledged`).
+            The `Location` header carries the new resource's URI. A duplicate
+            trigger (same `Idempotency-Key`, or the same product order on
+            either entry) returns the **original** result — same status and
+            body, same service order id — and creates no second set.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceOrder"
+              examples:
+                created:
+                  summary: Decomposed, state acknowledged
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "acknowledged"
+                    category: "enterprise"
+                    orderDate: "2026-12-06T18:02:00Z"
+                    relatedEntity:
+                      - role: "productOrder"
+                        "@type": "ProductOrderRef"
+                        id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    serviceOrderItem:
+                      - id: "item-1"
+                        action: "add"
+                        state: "acknowledged"
+                        service:
+                          "@type": "Service"
+                          serviceSpecification:
+                            id: "5a1c2d3e-0000-4000-8000-000000000001"
+                            name: "CFS_SDWAN_SITE"
+                            "@type": "ServiceSpecificationRef"
+                          place:
+                            - id: "site-a"
+                              name: "Site A"
+                              "@type": "GeographicSiteRef"
+                          serviceCharacteristic:
+                            - name: "bandwidthMbps"
+                              valueType: "integer"
+                              value: 500
+                        productOrderItemId: "1"
+                        decompositionRuleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                        decompositionRuleVersionNumber: 1
+                        lastAppliedRevisionId: null
+                        pastPONR: false
+                        pastPonrDetails: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /decomposition/{productOrderId}:
+    parameters:
+      - $ref: "#/components/parameters/ProductOrderIdPath"
+    get:
+      operationId: getDecomposition
+      summary: (Galaxy extension) Read the decomposition run record for a product order
+      description: >
+        **Galaxy extension — not a published TMF641 operation.** Returns the
+        durable decomposition run record for the product order: the outcome
+        (`succeeded` | `failed`), the kind of run (`create` | `revision`),
+        the created service order (on success), the rule versions used, the
+        acting correlation id and — on failure — the **failure report**
+        naming the offending item and reason; on a revision, the revision
+        report (per-item `updated` / `added` / `unchanged` / `reported`
+        outcomes — `reported` means the item is past PONR and was **not**
+        modified). An unknown product order id (no run recorded) is rejected
+        with a TMF-shaped `404`. Authentication only.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The decomposition run record.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecompositionRun"
+              examples:
+                succeeded:
+                  summary: A successful create run
+                  value:
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    kind: "create"
+                    status: "succeeded"
+                    referencedProductOrderId: null
+                    serviceOrder:
+                      id: "b1c2d3e4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                      "@type": "ServiceOrderRef"
+                    ruleVersionsUsed:
+                      - productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                        ruleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                        ruleVersionNumber: 1
+                    correlationId: "corr-abc-123"
+                    completedAt: "2026-12-06T18:02:00Z"
+                failed:
+                  summary: A failed run — the failure report names the item
+                  value:
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000002"
+                    kind: "create"
+                    status: "failed"
+                    referencedProductOrderId: null
+                    failureReport:
+                      productOrderItemId: "item-2"
+                      reasonCode: "NO_ACTIVE_RULE"
+                      reason: "no applicable rule — product specification version '6b1c2d3e-0000-4000-8000-000000000003' has no active decomposition rule"
+                      productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    ruleVersionsUsed: []
+                    correlationId: "corr-def-456"
+                    completedAt: "2026-12-06T18:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /cancelServiceOrder:
+    post:
+      operationId: createCancelServiceOrder
+      summary: Request cancellation of a service order (TMF641)
+      description: >
+        Creates a `CancelServiceOrder` resource for the referenced service
+        order — the TMF641 cancellation command. It runs the same
+        per-order cancellation logic the `CancelProductOrderCreateEvent`
+        propagation uses:
+
+        - service order in `acknowledged` (no fulfillment activity): the
+          service order reaches `cancelled` **immediately**;
+        - service order in `inProgress`: the service order moves to
+          `pendingCancellation` and remains there until downstream confirms
+          all work has stopped (the `cancellationConfirmed` status report);
+          if downstream reports that fulfillment work must first be stopped
+          (`workMustStop`), the service order moves to
+          `assessingCancellation`, and the `assessmentComplete` report
+          returns it to `pendingCancellation`;
+        - service order in a **final state** (`completed`, `failed`,
+          `partial`, `cancelled`, `rejected`): rejected with a TMF `409`,
+          state unchanged;
+        - a service order with an **active cancellation** already: rejected
+          with a TMF `409`;
+        - **any item past PONR**: the service order is **not** cancelled —
+          the situation is durably reported on the cancellation record
+          (`pastPonrReport`) for follow-on handling, and the state is
+          unchanged.
+
+        Each accepted cancellation publishes `CancelServiceOrderCreateEvent`
+        and a `CancelServiceOrderStateChangeEvent` for each cancellation
+        state change; the service order's own state change additionally
+        publishes exactly one `ServiceOrderStateChangeEvent`.
+
+        Requires an `Idempotency-Key`; requires the `manageServiceOrder`
+        authorization (Cedar, fail closed).
+      tags: [cancelServiceOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelServiceOrderCreate"
+            examples:
+              cancel:
+                summary: Cancel the in-flight service order so-1
+                value:
+                  "@type": "CancelServiceOrder"
+                  serviceOrder:
+                    "@type": "ServiceOrderRef"
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                  cancellationReason: "Customer withdrew the request"
+                  requestedCancellationDate: "2026-12-07T00:00:00Z"
+      responses:
+        "201":
+          description: >
+            The created cancellation resource, and the referenced service
+            order in its new cancellation state — the service order's state
+            is reported in the `X-ServiceOrderState` response header. The
+            `Location` header carries the cancellation resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-ServiceOrderState:
+              $ref: "#/components/headers/XServiceOrderState"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelServiceOrder"
+              examples:
+                pendingCancellation:
+                  summary: The service order is now pendingCancellation
+                  value:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/cancelServiceOrder/c2d3e4f5-0000-4000-8000-000000000001"
+                    "@type": "CancelServiceOrder"
+                    serviceOrder:
+                      "@type": "ServiceOrderRef"
+                      id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    cancellationReason: "Customer withdrew the request"
+                    requestedCancellationDate: "2026-12-07T00:00:00Z"
+                    creationDate: "2026-12-06T19:00:00Z"
+                    state: "accepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /cancelServiceOrder/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CancelServiceOrderId"
+    get:
+      operationId: getCancelServiceOrder
+      summary: Read one cancellation resource
+      description: >
+        Returns the cancellation resource with the given id, including its
+        state and — when a cancellation was blocked by work past the point of
+        no return — the **PONR report** (`pastPonrReport`): the situation is
+        reported here for follow-on handling, never silently dropped. An
+        unknown id is rejected with a TMF-shaped `404`. Authentication only.
+      tags: [cancelServiceOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The cancellation resource.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelServiceOrder"
+              examples:
+                blockedByPonr:
+                  summary: A cancellation blocked by work past PONR
+                  value:
+                    id: "c2d3e4f5-0000-4000-8000-000000000002"
+                    href: "/tmf-api/serviceOrderingManagement/v5/cancelServiceOrder/c2d3e4f5-0000-4000-8000-000000000002"
+                    "@type": "CancelServiceOrder"
+                    serviceOrder:
+                      "@type": "ServiceOrderRef"
+                      id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    cancellationReason: "Customer withdrew the request"
+                    requestedCancellationDate: "2026-12-07T00:00:00Z"
+                    creationDate: "2026-12-06T19:30:00Z"
+                    state: "accepted"
+                    pastPonrReport:
+                      pastPONR: true
+                      items:
+                        - serviceOrderItemId: "item-1"
+                          details: "Installation crew dispatched; materials consumed."
+                      reportedAt: "2026-12-06T19:30:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant (the service-ordering
+        M2M client is the decomposition/status-report machine caller). The token's
+        `aud` claim — or, when absent (as for client-credentials tokens, which cannot
+        carry `aud`), its `client_id` claim — must be one of the registered
+        platform clients. User tokens carry the user's roles in the
+        `cognito:groups` claim; machine tokens have no `cognito:groups`.
+
+        This is the **standard security scheme** every Galaxy component contract
+        references (for example via
+        `$ref: 'identity-access.yaml#/components/securitySchemes/cognitoBearer'`).
+        Requests with a missing, expired, malformed or tampered token are rejected
+        with a TMF-shaped `401` whose `code` and `reason` are non-empty.
+  parameters:
+    ServiceOrderId:
+      name: id
+      in: path
+      required: true
+      description: The service order id.
+      schema:
+        type: string
+        minLength: 1
+    CancelServiceOrderId:
+      name: id
+      in: path
+      required: true
+      description: The cancellation resource id.
+      schema:
+        type: string
+        minLength: 1
+    ProductOrderIdPath:
+      name: productOrderId
+      in: path
+      required: true
+      description: >
+        The product order id the decomposition run belongs to.
+        Product-ordering ids are server-assigned UUIDs, so this parameter is
+        validated as a UUID (`format: uuid`) at the boundary: a value that is
+        not a UUID — including anything containing `/`, `..` or other
+        path-significant characters — is rejected with a TMF `400`
+        (`InvalidInput`) naming the field, before any lookup.
+      schema:
+        type: string
+        format: uuid
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not
+        a rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header, carried through logs and
+        audit entries, and set as the event's `correlationid` extension on any
+        state change this request causes.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated principal,
+        so two callers presenting the same key value get independent records; the
+        `decomposition_run` unique key on the product order id is the
+        **cross-entry, cross-principal** guard for decomposition (see
+        `runDecomposition`). A failed command does not consume its key.
+        The gateway hashes the key, so no length bound is enforced; none is
+        declared.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional idempotency key for a state-guarded command (PATCH, hold,
+        unhold). When present, a duplicate submission returns the original
+        result; a key must never be reused across different payloads. When
+        absent the command executes without idempotency protection (the
+        operation is guarded by the state machine: re-applying the same
+        transition has no further effect). The gateway hashes the key, so no
+        length bound is enforced; none is declared.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    ServiceOrderFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the `ServiceOrder` schema (including nested
+        `serviceOrderItem`, `relatedEntity` and `relatedParty` members); an
+        unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    StateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the collection by service-order state (exact match). Every
+        returned item reports this state; no item in another state is
+        returned.
+      schema:
+        type: string
+        enum:
+          - pending
+          - held
+          - acknowledged
+          - inProgress
+          - assessingCancellation
+          - pendingCancellation
+          - partial
+          - completed
+          - failed
+          - rejected
+          - cancelled
+    ProductOrderFilter:
+      name: productOrderId
+      in: query
+      required: false
+      description: >
+        Filter the collection by the product order the service order was
+        decomposed from (a Galaxy filter parameter over the `relatedEntity`
+        product-order link — the service order's `relatedEntity` entry with
+        `role: "productOrder"` carries the product order id). Every returned
+        item belongs to the product order; no item of another product order
+        is returned. Product-ordering ids are server-assigned UUIDs, so the
+        filter value is validated as a UUID (`format: uuid`) at the boundary:
+        a non-UUID value is rejected with a TMF `400` (`InvalidInput`) naming
+        the field.
+      schema:
+        type: string
+        format: uuid
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    XServiceOrderState:
+      description: >
+        The referenced service order's state after the cancellation was
+        accepted (`pendingCancellation`, `assessingCancellation` or
+        `cancelled`).
+      schema:
+        type: string
+        enum:
+          - assessingCancellation
+          - pendingCancellation
+          - cancelled
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation. TMF-shaped `400` with non-empty `code`
+        and `reason` (reason `InvalidInput` unless noted); the error message
+        names the offending field, item or characteristic. Cases:
+
+        - **Payload validation:** a missing required field (`productOrderId`
+          on the decomposition command, `signal` on a status report, an
+          unknown `signal`, a status-report `items[].itemId` that is not an
+          item of the service order), a key outside a closed payload's
+          allowlist (including `state` on a create — the message names the
+          offending key), a `null` in a merge-patch, an unknown `fields=`
+          attribute, a malformed `X-Correlation-Id` that cannot be honoured;
+        - **ID format:** a `productOrderId` that is not a UUID — on the
+          decomposition command body, the `GET /decomposition/{productOrderId}`
+          path parameter or the `productOrderId` collection filter (message
+          names the field; no outbound call is made and nothing is stored);
+        - **Decomposition business failure (whole order):** no applicable
+          rule (`NO_ACTIVE_RULE`), no rule condition matched
+          (`NO_APPLICABLE_RULE`) or a non-fulfillable target service
+          specification (`NOT_FULFILLABLE`) — the message names the
+          offending item and reason; **no service orders are stored**, a
+          durable failure report is recorded and one
+          `DecompositionFailedEvent` is published;
+        - **Status report:** a `pastPONR` fact for an item that is not an
+          item of this service order.
+
+        A creation command submitted without its required `Idempotency-Key`
+        header is rejected with reason `MissingIdempotencyKey` (per
+        AGENTS.md §8.2). Nothing is stored on any `400` except the durable
+        decomposition failure report (which is the committed failure result,
+        not partial work).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "signal is required"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+            invalidProductIdFormat:
+              summary: productOrderId is not a UUID
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderId must be a UUID"
+                status: "400"
+            noActiveRule:
+              summary: Decomposition business failure — no applicable rule
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "decomposition failed for product order 'a1b2c3d4-0000-4000-8000-000000000002': item 'item-2' — no applicable rule (product specification version '6b1c2d3e-0000-4000-8000-000000000003' has no active decomposition rule)"
+                status: "400"
+            notFulfillable:
+              summary: Decomposition business failure — non-fulfillable target
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "decomposition failed for product order 'a1b2c3d4-0000-4000-8000-000000000002': item 'item-1' — target service specification '5a1c2d3e-0000-4000-8000-000000000009' is not fulfillable (no published fulfillment pattern)"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason` (reasons: `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`);
+        no protected data is returned and nothing is created.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for
+        example an authenticated caller without the service-ordering
+        authorization attempting a command). TMF-shaped `403` with non-empty
+        `code` and `reason`; nothing is changed. The denial is audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced service order, cancellation or decomposition run does
+        not exist. TMF-shaped `404` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with
+        non-empty `code` and `reason`. The conflicts this API produces:
+
+        - **Invalid state transition** — reason `StateConflict`: the requested
+          transition is not in the TMF641 state machine's allowed set (e.g. a
+          transition from a final state, a status report whose mapped
+          transition is not allowed, any state-changing report while `held`, a
+          hold from a non-`inProgress` state); the state remains unchanged and
+          no event is published.
+        - **Patch state guard** — reason `StateConflict`: a merge-patch on a
+          service order not in `acknowledged` / `inProgress` (including every
+          final state); the service order is unchanged.
+        - **Cancellation on a final state** — reason `StateConflict`: the
+          service order is in a final state; the state is unchanged.
+        - **Active cancellation** — reason `StateConflict`: the service order
+          already has an active cancellation.
+        - **Decomposition of a product order in a cancellation or final
+          state** — reason `StateConflict`: the trigger order is no longer
+          active (e.g. a delayed `ProductOrderCreateEvent` arriving after
+          cancellation); the message names the order state; **nothing** is
+          created and **no** event is published. On the async entry the same
+          condition is a permanent no-op (log + ack).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidTransition:
+              summary: Invalid state transition
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Transition completed -> inProgress is not allowed"
+                status: "409"
+            heldReport:
+              summary: Report rejected while held
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Service order is held; state-changing reports are rejected until the hold is released"
+                status: "409"
+            cancelFinalState:
+              summary: Cancellation on a final state
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Service order in state 'completed' cannot be cancelled"
+                status: "409"
+            decomposeCancelledOrder:
+              summary: Decomposition of a product order in a cancellation state
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Product order 'a1b2c3d4-0000-4000-8000-000000000001' is in state 'cancelled'; decomposition is not allowed"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable or timed out: the **product
+        order** or the **service catalog** (decomposition fails cleanly —
+        nothing is stored, so the trigger can be retried; reason
+        `DependencyUnavailable`), the policy service (decisions **fail
+        closed** — access is never granted without an explicit allow, so the
+        request is denied; reason `PolicyServiceUnavailable`), or the database
+        (OCC retries exhausted; reason `ServiceUnavailable`). TMF-shaped
+        `503`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            catalogUnavailable:
+              summary: Catalog unreadable — decomposition fails cleanly
+              value:
+                code: "503"
+                reason: DependencyUnavailable
+                message: "Service catalog is unavailable; decomposition not run, retry the trigger"
+                status: "503"
+            policyUnavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    ServiceOrder:
+      type: object
+      description: >
+        A TMF641 `ServiceOrder` — the service-order resource, created only by
+        decomposition (this contract exposes no direct create). Galaxy's
+        state set is the 11 states below (identical to the published TMF641
+        v4.2 `ServiceOrderStateType`). A service order is never force-closed
+        or aged out: an order open for more than 12 months stays valid and
+        trackable. The product-order link is the `relatedEntity` entry with
+        `role: "productOrder"` (TMF641 v4.2 `RelatedEntityRefOrValue`; Galaxy
+        defines the role value).
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the service order (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the service order resource.
+        "@type":
+          type: string
+          description: The resource type, `ServiceOrder`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        state:
+          $ref: "#/components/schemas/ServiceOrderState"
+        category:
+          type: string
+          description: Business category of the service order (for example `enterprise`).
+        description:
+          type: string
+          description: Description of the service order.
+        priority:
+          type: string
+          description: Order priority (0 highest to 4 lowest).
+        requestedStartDate:
+          type: string
+          format: date-time
+          description: The date the service order is requested to start.
+        requestedCompletionDate:
+          type: string
+          format: date-time
+          description: The date the service order is requested to complete.
+        orderDate:
+          type: string
+          format: date-time
+          description: The date the service order was created (decomposed).
+        lastUpdate:
+          type: string
+          format: date-time
+          description: The date and time of the last update.
+        cancellationDate:
+          type: string
+          format: date-time
+          description: The date the service order was cancelled (set on cancellation).
+        cancellationReason:
+          type: string
+          description: The reason the service order was cancelled (set on cancellation).
+        relatedEntity:
+          type: array
+          description: >
+            Entities related to the service order. Galaxy carries the
+            product-order link here: one entry with `role: "productOrder"`
+            and `@type: "ProductOrderRef"` whose `id` is the product order
+            the service order was decomposed from.
+          items:
+            $ref: "#/components/schemas/RelatedEntity"
+        relatedParty:
+          type: array
+          description: The parties related to the service order (customer).
+          items:
+            $ref: "#/components/schemas/RelatedParty"
+        serviceOrderItem:
+          type: array
+          description: The service order items — one per decomposition result.
+          items:
+            $ref: "#/components/schemas/ServiceOrderItem"
+    ServiceOrderCollection:
+      type: array
+      description: A page of service orders.
+      items:
+        $ref: "#/components/schemas/ServiceOrder"
+    ServiceOrderState:
+      type: string
+      description: >
+        The TMF641 `ServiceOrder` state (identical to the published TMF641
+        v4.2 `ServiceOrderStateType`). Final states: `completed`, `failed`,
+        `partial`, `cancelled`, `rejected`.
+      enum:
+        - pending
+        - held
+        - acknowledged
+        - inProgress
+        - assessingCancellation
+        - pendingCancellation
+        - partial
+        - completed
+        - failed
+        - rejected
+        - cancelled
+    ServiceOrderItemState:
+      type: string
+      description: >
+        The TMF641 `ServiceOrderItem` state (identical to the published
+        TMF641 v4.2 `ServiceOrderItemStateType`). Items start `acknowledged`
+        at decomposition; this change does not drive item states independently
+        of the order (item-level progression is an orchestration concern).
+      enum:
+        - pending
+        - held
+        - acknowledged
+        - inProgress
+        - assessingCancellation
+        - pendingCancellation
+        - partial
+        - completed
+        - failed
+        - rejected
+        - cancelled
+    ServiceOrderUpdate:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the explicit
+        patchable-field allowlist `{description, category, priority,
+        requestedStartDate, requestedCompletionDate, relatedParty}`: any
+        other key — including `state`, `relatedEntity`, `serviceOrderItem`,
+        `id`, `href` and `orderDate` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key, in **every** state; keys
+        are never silently ignored. Arrays are replaced wholesale when
+        present; `null` values are rejected with a TMF `400`.
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          description: Description of the service order.
+        category:
+          type: string
+          description: Business category of the service order.
+        priority:
+          type: string
+          description: Order priority (0 highest to 4 lowest).
+        requestedStartDate:
+          type: string
+          format: date-time
+          description: The date the service order is requested to start.
+        requestedCompletionDate:
+          type: string
+          format: date-time
+          description: The date the service order is requested to complete.
+        relatedParty:
+          type: array
+          description: The full replacement set of related parties.
+          items:
+            $ref: "#/components/schemas/RelatedParty"
+    ServiceOrderItem:
+      type: object
+      description: >
+        A service order item as returned on reads — one per decomposition
+        result. The TMF641 v4.2 shape (`id`, `action`, `state`, `service`)
+        plus the **Galaxy extension traceability fields** (marked per field
+        below): the source product order item id, the decomposition rule
+        version used, the revision id last applied and the PONR fact.
+      required:
+        - id
+        - action
+        - state
+        - service
+        - productOrderItemId
+        - decompositionRuleVersionId
+        - decompositionRuleVersionNumber
+        - pastPONR
+      properties:
+        id:
+          type: string
+          description: >
+            Identifier of the individual line item — a **server-assigned UUID**
+            (the `service_order_item.id` primary key; the examples below use
+            readable placeholders). Service-order items have no
+            caller-supplied id.
+        name:
+          type: string
+          description: Name of the order item.
+        action:
+          type: string
+          description: >
+            The action to be carried out on the service (TMF641 v4.2
+            `ServiceOrderItemActionType`). Galaxy produces `add` only —
+            decomposition creates new work; changes travel on revisions.
+          enum:
+            - add
+            - modify
+            - delete
+            - noChange
+            - other
+        state:
+          $ref: "#/components/schemas/ServiceOrderItemState"
+        service:
+          $ref: "#/components/schemas/ServiceOrderItemService"
+        productOrderItemId:
+          type: string
+          minLength: 1
+          description: >
+            **Galaxy extension.** The caller-supplied `id` of the product
+            order item this item was decomposed from (the traceability link
+            the spec requires).
+        decompositionRuleVersionId:
+          type: string
+          description: >
+            **Galaxy extension.** The id of the decomposition rule version
+            used for this item (stamped by the evaluation endpoint).
+        decompositionRuleVersionNumber:
+          type: integer
+          description: >
+            **Galaxy extension.** The number of the decomposition rule
+            version used for this item.
+        lastAppliedRevisionId:
+          type:
+            - string
+            - "null"
+          description: >
+            **Galaxy extension.** The id of the product-order revision last
+            applied to this item (`null` until a revision touches it); every
+            in-place update is traceable to the revision id.
+        pastPONR:
+          type: boolean
+          description: >
+            **Galaxy extension.** The PONR fact reported by downstream
+            fulfillment (via the status report): `true` once the item's work
+            is past the point of no return. Monotonic — never un-reported by
+            this component. PONR is decided downstream and merely reported
+            here.
+        pastPonrDetails:
+          type:
+            - object
+            - "null"
+          description: >
+            **Galaxy extension.** The details attached to the PONR fact when
+            reported (who reported, free-text detail, when).
+          properties:
+            reportedBy:
+              type: string
+              description: The system or caller that reported the fact.
+            details:
+              type: string
+              description: Free-text detail of the work past PONR.
+            reportedAt:
+              type: string
+              format: date-time
+              description: When the fact was reported.
+    ServiceOrderItemService:
+      type: object
+      description: >
+        The service acted on by the order item — a subset of the TMF641 v4.2
+        `ServiceRefOrValue`: the service specification reference, the site
+        (per-site items carry one `place` entry; per-item results carry
+        none) and the mapped characteristics.
+      required:
+        - serviceSpecification
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `Service`.
+        serviceSpecification:
+          $ref: "#/components/schemas/ServiceSpecificationRef"
+        place:
+          type: array
+          maxItems: 1
+          description: >
+            The site this item belongs to (per-site decomposition results
+            carry exactly one entry; per-item results carry none).
+          items:
+            $ref: "#/components/schemas/GeographicSiteRef"
+        serviceCharacteristic:
+          type: array
+          maxItems: 100
+          description: The mapped characteristics of the item (from the rule's mapping).
+          items:
+            $ref: "#/components/schemas/ServiceCharacteristic"
+    ServiceSpecificationRef:
+      type: object
+      description: A reference to a service specification (TMF633, delivered service-catalog).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: The service specification id.
+        name:
+          type: string
+          description: The service specification name (when known).
+        "@type":
+          type: string
+          description: The resource type, `ServiceSpecificationRef`.
+    GeographicSiteRef:
+      type: object
+      description: A reference to a site (the product order's `place` entries; service-ordering references them, never owns them).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: The site id.
+        name:
+          type: string
+          description: The site name (when known).
+        "@type":
+          type: string
+          description: The resource type, `GeographicSiteRef`.
+    ServiceCharacteristic:
+      type: object
+      description: A characteristic of a service order item (name → scalar value; the rule's mapping produces these).
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+          description: The characteristic name.
+        valueType:
+          type: string
+          description: The characteristic value type (informational).
+          enum:
+            - string
+            - integer
+            - number
+            - boolean
+        value:
+          oneOf:
+            - type: string
+              maxLength: 256
+            - type: number
+            - type: boolean
+          description: The characteristic value.
+    RelatedEntity:
+      type: object
+      description: >
+        An entity related to the service order (TMF641 v4.2
+        `RelatedEntityRefOrValue`). Galaxy carries the product-order link
+        here: `role: "productOrder"`, `@type: "ProductOrderRef"`.
+      required:
+        - role
+      properties:
+        id:
+          type: string
+          description: The related entity id (the product order id for the product-order link).
+        href:
+          type: string
+          description: The related entity href (when known).
+        name:
+          type: string
+          description: The related entity name (when known).
+        role:
+          type: string
+          description: The role of the related entity. Galaxy uses `productOrder`.
+          enum:
+            - productOrder
+        "@type":
+          type: string
+          description: The resource type, `ProductOrderRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    RelatedParty:
+      type: object
+      description: A party related to the service order (TMF641 v4.2 `RelatedParty` shape, simplified).
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          description: The party's role (for example `customer`).
+        "@type":
+          type: string
+          description: The resource type, `PartyRef`.
+        id:
+          type: string
+          description: The party id.
+        name:
+          type: string
+          description: The party name.
+    CancelServiceOrder:
+      type: object
+      description: >
+        A TMF641 `CancelServiceOrder` resource — one per accepted
+        cancellation request. Galaxy produces the task states `accepted`
+        (accepted), `inProgress` (the service order is in a cancellation
+        state) and `done` (the service order reached `cancelled`); the
+        published TMF641 v4.2 `TaskStateType` additionally lists
+        `terminatedWithError`, which this change does not produce. The
+        optional `pastPonrReport` is a **Galaxy extension**: a cancellation
+        blocked by work past the point of no return is reported here for
+        follow-on handling, never silently dropped.
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+        - serviceOrder
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the cancellation resource.
+        href:
+          type: string
+          description: Hyperlink reference.
+        "@type":
+          type: string
+          description: The resource type, `CancelServiceOrder`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        serviceOrder:
+          $ref: "#/components/schemas/ServiceOrderRef"
+        state:
+          $ref: "#/components/schemas/CancelServiceOrderState"
+        cancellationReason:
+          type: string
+          description: Reason why the service order is cancelled.
+        requestedCancellationDate:
+          type: string
+          format: date-time
+          description: Date when the submitter wants the service order to be cancelled.
+        effectiveCancellationDate:
+          type: string
+          format: date-time
+          description: Date when the service order was cancelled.
+        completionMessage:
+          type: string
+          description: An optional message describing the completion of the cancellation task.
+        creationDate:
+          type: string
+          format: date-time
+          description: Date and time when the cancellation resource was created.
+        pastPonrReport:
+          type:
+            - object
+            - "null"
+          description: >
+            **Galaxy extension.** The PONR report attached when a cancellation
+            was blocked by work past the point of no return: the affected
+            items and the situation, reported for follow-on handling or
+            amendment rejection — the service order is **not** cancelled.
+          properties:
+            pastPONR:
+              type: boolean
+              description: Always `true` when the report is present.
+            items:
+              type: array
+              description: The service order items past PONR.
+              items:
+                type: object
+                required:
+                  - serviceOrderItemId
+                properties:
+                  serviceOrderItemId:
+                    type: string
+                    description: The service order item id past PONR.
+                  details:
+                    type: string
+                    description: Free-text detail of the work past PONR.
+            reportedAt:
+              type: string
+              format: date-time
+              description: When the report was attached.
+    CancelServiceOrderCreate:
+      type: object
+      description: >
+        Payload to request cancellation of a service order (TMF641 v4.2
+        `CancelServiceOrder_Create` shape). The payload is **closed**
+        (`additionalProperties: false`) against
+        `{serviceOrder, cancellationReason, requestedCancellationDate,
+        completionMessage}` plus the identity field `@type` (optional; when
+        present it must be `CancelServiceOrder`): any other key — including
+        `state`, `id`, `href` and `creationDate` — is rejected with a TMF
+        `400` naming the offending key.
+      required:
+        - serviceOrder
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `CancelServiceOrder` (optional identity field).
+        serviceOrder:
+          $ref: "#/components/schemas/ServiceOrderRef"
+        cancellationReason:
+          type: string
+          description: Reason why the service order is cancelled.
+        requestedCancellationDate:
+          type: string
+          format: date-time
+          description: Date when the submitter wants the service order to be cancelled.
+        completionMessage:
+          type: string
+          description: An optional message describing the completion of the cancellation task.
+    CancelServiceOrderState:
+      type: string
+      description: >
+        The cancellation task state (TMF641 v4.2 `TaskStateType`). Galaxy
+        produces `accepted`, `inProgress` and `done`; `terminatedWithError`
+        is not produced by this component.
+      enum:
+        - accepted
+        - inProgress
+        - done
+        - terminatedWithError
+    ServiceOrderRef:
+      type: object
+      description: A reference to a service order (TMF641 v4.2 `ServiceOrderRef`).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: The service order id.
+        href:
+          type: string
+          description: Hyperlink reference (when known).
+        name:
+          type: string
+          description: Name of the related service order (when known).
+        "@type":
+          type: string
+          description: The resource type, `ServiceOrderRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    DecompositionCommand:
+      type: object
+      description: >
+        Payload of the decomposition command (Galaxy extension). The payload
+        is **closed** (`additionalProperties: false`) against
+        `{productOrderId}`: any other key is rejected with a TMF `400` naming
+        the offending key.
+      required:
+        - productOrderId
+      additionalProperties: false
+      properties:
+        productOrderId:
+          type: string
+          format: uuid
+          description: >
+            The id of the accepted product order to decompose.
+            Product-ordering ids are server-assigned UUIDs, so the value is
+            validated as a UUID (`format: uuid`) at the boundary: a
+            non-UUID value — including anything containing `/`, `..` or other
+            path-significant characters — is rejected with a TMF `400`
+            (`InvalidInput`) naming the field, before any outbound call.
+    DecompositionRun:
+      type: object
+      description: >
+        The durable decomposition run record (Galaxy extension resource) —
+        the outcome of one decomposition trigger for one product order, the
+        idempotency guard's committed result and the durable failure report
+        in one structure. Optional members that do not apply
+        (`serviceOrder`, `failureReport`, `revisionReport`) are **omitted**
+        from the response, not serialized as `null`.
+      required:
+        - productOrderId
+        - kind
+        - status
+        - correlationId
+        - completedAt
+      properties:
+        productOrderId:
+          type: string
+          format: uuid
+          description: The product order the run belongs to.
+        kind:
+          type: string
+          description: >
+            `create` — the original order was decomposed; `revision` — a
+            revision (supplement) was diffed against the current service
+            orders.
+          enum:
+            - create
+            - revision
+        status:
+          type: string
+          description: The committed outcome — `succeeded` or `failed`.
+          enum:
+            - succeeded
+            - failed
+        referencedProductOrderId:
+          type:
+            - string
+            - "null"
+          description: >
+            For a `revision` run: the id of the original product order being
+            amended (`null` for a `create` run).
+        serviceOrder:
+          type:
+            - object
+            - "null"
+          description: The created (or updated) service order on success; **omitted** on failure.
+          required:
+            - id
+            - href
+            - "@type"
+          properties:
+            id:
+              type: string
+              description: The service order id.
+            href:
+              type: string
+              description: The service order href.
+            "@type":
+              type: string
+              description: The resource type, `ServiceOrderRef`.
+        failureReport:
+          type:
+            - object
+            - "null"
+          description: >
+            The failure report on a `failed` run: the offending item and
+            reason (the whole order failed; no partial service orders
+            exist). **Omitted** on success.
+          required:
+            - productOrderItemId
+            - reasonCode
+            - reason
+          properties:
+            productOrderItemId:
+              type: string
+              description: The caller-supplied id of the offending product order item.
+            reasonCode:
+              type: string
+              description: >
+                The failure reason code: `NO_ACTIVE_RULE` (no applicable
+                rule), `NO_APPLICABLE_RULE` (no rule condition matched) or
+                `NOT_FULFILLABLE` (a target service specification is not
+                fulfillable).
+              enum:
+                - NO_ACTIVE_RULE
+                - NO_APPLICABLE_RULE
+                - NOT_FULFILLABLE
+            reason:
+              type: string
+              description: Human-readable reason naming the item and the cause.
+            productSpecificationVersionId:
+              type:
+                - string
+                - "null"
+              description: The cited product specification version (when the failure is rule- or fulfillability-related).
+        ruleVersionsUsed:
+          type: array
+          description: The rule versions used by the run (empty on a rule failure before any rule was selected).
+          items:
+            $ref: "#/components/schemas/RuleVersionUsed"
+        revisionReport:
+          type:
+            - object
+            - "null"
+          description: >
+            The revision report on a `revision` run: the per-item diff
+            outcome. **Omitted** for a `create` run.
+          required:
+            - outcome
+            - items
+          properties:
+            outcome:
+              type: string
+              description: >
+                `updated` — pre-PONR work was updated in place (at least one
+                item changed or added); `reported` — some or all affected
+                items are past PONR and were **not** modified (an order whose
+                items are all reported past PONR is reported as not amendable
+                in place).
+              enum:
+                - updated
+                - reported
+            items:
+              type: array
+              description: The per-item diff outcome.
+              items:
+                type: object
+                required:
+                  - outcome
+                properties:
+                  serviceOrderItemId:
+                    type:
+                      - string
+                      - "null"
+                    description: The service order item id (`null` for a new item — then `productOrderItemId` names the source).
+                  productOrderItemId:
+                    type:
+                      - string
+                      - "null"
+                    description: The source product order item id (for new items).
+                  outcome:
+                    type: string
+                    description: The diff outcome for this item.
+                    enum:
+                      - updated
+                      - added
+                      - unchanged
+                      - reported
+                  details:
+                    type:
+                      - string
+                      - "null"
+                    description: "Detail (for `reported`: why the item was not modified)."
+        correlationId:
+          type: string
+          description: The acting request's (or trigger event's) correlation id.
+        completedAt:
+          type: string
+          format: date-time
+          description: When the run committed.
+    RuleVersionUsed:
+      type: object
+      description: A decomposition rule version used by a run.
+      required:
+        - productSpecificationVersionId
+        - ruleVersionId
+        - ruleVersionNumber
+      properties:
+        productSpecificationVersionId:
+          type: string
+          description: The cited product specification version.
+        ruleVersionId:
+          type: string
+          description: The decomposition rule version id.
+        ruleVersionNumber:
+          type: integer
+          description: The decomposition rule version number.
+    FulfillmentStatusReport:
+      type: object
+      description: >
+        Payload of the fulfillment status report (Galaxy extension). The
+        payload is **closed** (`additionalProperties: false`) against
+        `{signal, items}`: any other key is rejected with a TMF `400` naming
+        the offending key.
+      required:
+        - signal
+      additionalProperties: false
+      properties:
+        signal:
+          type: string
+          description: >
+            The status signal mapped to service-order states in the domain
+            layer (see `reportFulfillmentStatus`).
+          enum:
+            - firstActivity
+            - workComplete
+            - workFailed
+            - workPartial
+            - informationRequired
+            - informationProvided
+            - orderRejected
+            - workMustStop
+            - assessmentComplete
+            - cancellationConfirmed
+        items:
+          type: array
+          maxItems: 100
+          description: >
+            Optional per-item PONR facts (orthogonal to the signal). Each
+            `itemId` must be an item of this service order; the fact is
+            stored on the item and never moves a state to `cancelled` by
+            itself.
+          items:
+            type: object
+            required:
+              - itemId
+              - pastPONR
+            additionalProperties: false
+            properties:
+              itemId:
+                type: string
+                minLength: 1
+                description: The service order item id.
+              pastPONR:
+                type: boolean
+                const: true
+                description: >
+                  The PONR fact — `true`-only (monotonic): an item once
+                  reported past PONR is never un-reported by this component.
+              reportedBy:
+                type: string
+                description: The system or caller reporting the fact.
+              details:
+                type: string
+                maxLength: 2000
+                description: Free-text detail of the work past PONR.

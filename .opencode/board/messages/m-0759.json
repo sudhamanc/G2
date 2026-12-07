@@ -1,0 +1,18 @@
+{
+  "id": "m-0759",
+  "ts": "2026-12-06T23:23:09.938Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-PO-01 (minor) — duplicate nested item-relationship entry in a create payload surfaces as 500, not 400",
+  "body": "Code review of add-product-ordering (verdict PASS; minor follow-up, not blocking). A create payload whose nested productOrderItemRelationship entries contain a duplicate pair+type (item 1 relates to item 2 with bundles twice) raises psycopg UniqueViolation from repository.insert_item_relationship (accept.py:353-359 — no in-payload duplicate pre-check, unlike the standalone endpoint). It escapes work() into the outer except psycopg.errors.UniqueViolation (accept.py:390-401), which treats it as a natural-key collision: for a FIRST submission with that externalId the original lookup returns None and the error is re-raised -> TMF 500 instead of a 400 naming the duplicate. Why it matters: a malformed-but-plausible payload should get a deterministic 400 (design error model maps every invalid-payload case to 400 naming the offender; a 500 on caller input is contract drift and pollutes error metrics). Suggested fix: pre-check duplicate (item_id, related_item_id, relationshipType) within the payload before the insert loop (mirror the standalone endpoint pattern), or catch UniqueViolation around insert_item_relationship inside work() and map to a 400 naming the duplicated pair; add a unit test for the duplicate-nested-entry payload.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py:336-359",
+    "services/product-ordering/src/product_ordering/accept.py:390-401"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

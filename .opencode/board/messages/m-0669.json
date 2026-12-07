@@ -1,0 +1,13 @@
+{
+  "id": "m-0669",
+  "ts": "2026-12-06T20:18:32.433Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: test PASS -> dispatching code + security reviews",
+  "body": "Test gate PASS (TEST-CPQ-1/2 fixed, contract 13/13, coverage above threshold). Dispatching code-reviewer + security-reviewer in parallel.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

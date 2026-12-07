@@ -1,0 +1,18 @@
+{
+  "id": "m-0657",
+  "ts": "2026-12-06T20:01:43.178Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: pre-existing cross-module test interference — service_catalog security suite fails in combined runs (not from add-cpq-simulator)",
+  "body": "Found while verifying the CPQ suites do not regress the repo. In a combined 'uv run pytest tests/contract tests/security' run, tests/security/test_service_catalog_security.py fails 17 tests although it passes alone (19). This reproduces with NO CPQ module present — it is pre-existing, not introduced by add-cpq-simulator (which touches no service-catalog file). Root cause: every contract harness replaces the global galaxy_common.handler.authenticate, and the last-imported harness wins process-wide, so a module can execute under another component's caller fake. The CPQ suites are insulated (cpq_simulator_wsgi.admin_caller() re-applies the CPQ admin fake and restores the previous one; idempotency_table_env() scopes the shared IDEMPOTENCY_TABLE_NAME). Recommend the factory track a test-infra fix (each harness scopes its caller/auth fake per module, or a shared conftest fixture) so the full suite is green in one process. Detail in factory/test-report.md § Notes.",
+  "refs": [
+    "tests/contract/",
+    "tests/security/test_service_catalog_security.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

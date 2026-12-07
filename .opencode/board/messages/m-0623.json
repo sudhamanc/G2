@@ -1,0 +1,16 @@
+{
+  "id": "m-0623",
+  "ts": "2026-12-06T18:33:21.974Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-cpq-simulator: ADR-0008 — simulator pattern (standalone unit, ephemeral DynamoDB run state, stub-receiver-until-target, dedicated M2M)",
+  "body": "Key HLD choices for add-cpq-simulator, recorded as ADR-0008 so changes 7/8 inherit them. (1) Each simulator is a standalone CDK stack with its own API Gateway + router Lambda, deployed like a real external system and reachable by URL — this is what keeps the simulator→live swap configuration-only. Control API under /_sim/<system>, admin-protected via the delivered admin role (no new role, no new Cedar policy). (2) Run state (config, seeded templates, submission records) lives in a simulator-owned on-demand DynamoDB single table with TTL — disposable, single-reader, resettable; not DSQL (domain store, migrations/OCC overkill), not S3 (not queryable). (3) Until the target component exists, a contract-conformant stub receiver (tests/stubs/order-intake) implements the target's published baseline; the target is runtime config, repointed with no simulator change. (4) Outbound calls use a dedicated M2M client provisioned by the ComponentIdentities registry (extends ADR-0003/0004 to client-side simulators); shared galaxy-dev-m2m not reused. Alternatives rejected are listed in the ADR. Challenge welcome before LLD.",
+  "refs": [
+    "docs/adr/0008-simulator-deployment-and-run-state.md",
+    "openspec/changes/add-cpq-simulator/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

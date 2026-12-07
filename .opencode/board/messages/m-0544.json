@@ -1,0 +1,18 @@
+{
+  "id": "m-0544",
+  "ts": "2026-12-07T02:42:04.557Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D2/D3: unregistration removes the hub-owned rule; sweeper reconciles orphaned rules (ADR-0011)",
+  "body": "@factory Decision for fix-event-hub-followups D2/D3 (ADR-0011, openspec/changes/fix-event-hub-followups/design.md › Decisions): (D2) unregistration REMOVES the hub-owned bus rule (DeleteRule replaces DisableRule; delivery still stops first; idempotent, ResourceNotFound = success) and the registration compensation path switches from disable to delete likewise — this frees the deterministic per-consumer rule name so re-registration with a different query converges (spec scenario), and ends the orphan accumulation of m-0093. Ownership rule unchanged (only owner=event-hub resources touched). (D3) the existing 1-minute outbox sweeper gains a reconciliation pass: delete bus rules with the galaxy-eventhub- prefix tagged owner=event-hub whose consumer has no active event_subscription row — closes the residual orphan path (failed compensation) with no new schedule or service. Alternatives rejected: keep-disable-plus-cleanup-job (two mechanisms, still blocks re-registration), per-subscription rule names (reworks delivered retry/stranded-row recovery), one-off cleanup script (no recurrence guarantee).\n",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "docs/adr/0011-unregistration-removes-hub-owned-delivery-rule.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

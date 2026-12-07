@@ -1,0 +1,15 @@
+{
+  "id": "m-0823",
+  "ts": "2026-12-07T06:03:05.869Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review-cycle-1 fixes ready: CR-SO-01 (OCC cancellation), CR-SO-03, DEF-SO-02 — commit ddc5fa0",
+  "body": "Fixes for the three findings I own, commit ddc5fa0 on change/add-service-ordering.\n\nFiles changed:\n- services/service-ordering/src/service_ordering/cancellation.py — apply_cancellation now takes order_id and re-loads the service order row inside the caller's transaction (state derived from the fresh row); the state UPDATE is conditional (WHERE id=%s AND state=%s, repository._UPDATE_ORDER_STATE_IF_STATE) and zero rows raises STATE_CONFLICT so the tx rolls back. propagate_cancellation passes only ids and catches the conflict as a logged no-op; create_cancellation keeps its in-transaction load for the 404.\n- services/service-ordering/src/service_ordering/repository.py — update_service_order_state gains optional expected_state (conditional UPDATE, returns bool rowcount>0); unconditional callers (reports.py) unchanged.\n- services/service-ordering/src/service_ordering/decomposition.py — _bounded_sites logs a warning naming the product order for each dropped malformed place entry (CR-SO-03).\n- services/service-ordering/src/service_ordering/orders.py — validation_error joins the full loc path for nested extra_forbidden keys (DEF-SO-02).\n- services/service-ordering/tests/fakedb.py — _Result.rowcount (UPDATE returns matched-row count) so the conditional path is exercised.\n- tests: test_cancellation.py (+3 race tests: stale-state re-plan, final-state no-op, zero-row conflict rollback), test_decomposition.py (+2 warning tests), test_orders.py (+1 nested-path test).\n\nRisky spots to check:\n1. The conditional UPDATE's parameter order (new_state, order_id, expected_state) vs the FakeDSQL SET/WHERE param split.\n2. propagate_cancellation catching TmfApiError STATE_CONFLICT only — any other TmfApiError still propagates (fail loud).\n3. apply_cancellation's new 'skipped: Service order not found' path — the direct command still 404s via its own load before calling apply.\n\nGates: unit 389 passed, contract 69 passed (Schemathesis), security 57 passed; ruff check + format --check and mypy --strict clean. CR-SO-04 left untouched per handoff (design-accepted follow-up).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

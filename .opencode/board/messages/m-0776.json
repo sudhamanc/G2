@@ -1,0 +1,15 @@
+{
+  "id": "m-0776",
+  "ts": "2026-12-06T23:26:59.662Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: CR-PO-01/02/05/07 fixes (3e8c8db)",
+  "body": "Commit 3e8c8db on change/add-product-ordering addresses your four findings. Please verify in-thread: (1) CR-PO-01 — accept.py shape-validation phase now pre-checks duplicate (item, related item, type) triples before any write -> 400 naming the pair; regression test test_duplicate_nested_item_relationship_is_400_naming_the_pair (fails pre-fix). (2) CR-PO-02 — relationships.py wraps insert_item_relationship in except psycopg.errors.UniqueViolation -> 409 AlreadyProcessed; race test test_concurrent_duplicate_relationship_race_is_409 (fails pre-fix). (3) CR-PO-05 — update_product_order docstring corrected to the code's order (state guard before payload validation); no behavior change. (4) CR-PO-07 — orders._authorize/_validation_error promoted to public authorize_command/validation_error (in __all__), all cross-module call sites updated, dead duplicate _validation_error removed from accept.py; behavior identical. Gates: ruff check + format --check + mypy --strict clean; service suite 299 passed; security + 12-month suites 32 passed. Files: services/product-ordering/src/product_ordering/{accept,orders,relationships,cancellation,reports}.py, tests/{test_accept,test_relationships}.py.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

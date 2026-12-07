@@ -1,0 +1,20 @@
+{
+  "id": "m-0408",
+  "ts": "2026-12-07T04:11:09.133Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-3 + CR-5 (nits, non-blocking) — activation deadline bypasses the _monotonic seam; small duplication in provisioning/subscriptions",
+  "body": "Code review of fix-event-hub-followups (factory/review-code.md CR-3, CR-5). CR-3 (nit): services/event-hub/src/event_hub/subscriptions.py:246 computes the activation deadline with bare time.monotonic() while verify_activation uses the monkeypatchable provisioning._monotonic() seam — the timeout tests only work because budget=0 makes the deadline already-past on the real clock; a future test advancing the fake clock through a non-zero budget would desynchronize the two clocks. Route the deadline through the same seam. CR-5 (nit): _SELECT_ACTIVE_BY_CONSUMER is defined identically in subscriptions.py:94 and provisioning.py:125 (hoist to one constant), and ensure_rule carries an unused target_id='probe' default (the only caller passes it explicitly — drop the default). Both non-blocking — verdict stays PASS; fold into a follow-up.",
+  "refs": [
+    "services/event-hub/src/event_hub/subscriptions.py:246",
+    "services/event-hub/src/event_hub/subscriptions.py:94",
+    "services/event-hub/src/event_hub/provisioning.py:125",
+    "services/event-hub/src/event_hub/provisioning.py:357"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

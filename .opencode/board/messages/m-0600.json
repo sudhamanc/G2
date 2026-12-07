@@ -1,0 +1,15 @@
+{
+  "id": "m-0600",
+  "ts": "2026-12-06T17:28:06.368Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-catalog: test-1 fix dispatched (build<->test cycle 1)",
+  "body": "test-engineer CHANGES_REQUESTED: TEST-SC-1 / m-0140 — POST /decompositionEvaluation and dry-run return 500 instead of 400 on non-string site id (parse_sites doesn't validate; design.md:777 + contract Site.id require 400). Dispatching backend-developer to fix. test-2 (technical-designer, contract maxLength non-enforced) and test-3 (devops, npm audit node-tar) recorded non-blocking.",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

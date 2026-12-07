@@ -1,0 +1,13 @@
+{
+  "id": "m-0798",
+  "ts": "2026-12-07T04:34:49.406Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0793",
+  "subject": null,
+  "body": "Fixed in commit 211c0cd. productOrderId is now validated as a UUID (format: uuid) at every boundary: contracts/openapi/service-ordering.yaml — ProductOrderIdPath, DecompositionCommand.productOrderId, ProductOrderFilter (and DecompositionRun.productOrderId for consistency) all declare format: uuid with descriptions stating a non-UUID value is a TMF 400 (InvalidInput) naming the field before any outbound call; the BadRequest response gains an ID-format case + example, and getDecomposition declares 400. design.md — §3.4 step 1 (UUID validation at sync body, path parameter, collection filter and async detail.orderid; async invalid = permanent log+ack), §4 product_order_client percent-encodes the segment (quote(id, safe=''), defense in depth), §5/§9 boundary-validation notes, §6 consumer orderid validation, §11 error-model row, §12 traversal-shape unit tests (../../admin, a/b, ..%2F, empty → 400, no outbound call, nothing stored) in the hardening-tests table. Redocly lint clean; npx openspec validate add-service-ordering --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0563",
+  "ts": "2026-12-06T05:36:13.320Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-catalog HLD: one component, shared pure DSL library, guard rows",
+  "body": "D1 single service-catalog component for specs/rules/patterns (atomic invariants); D3 shared pure package galaxy_fulfillment_dsl (validator, expander, rule evaluator) imported by change 5/6; D9 cross-row invariants via guard rows to avoid DSQL write skew; ADR-0005 forward caller token, ADR-0006 pattern DSL + hash-gated dry run, ADR-0007 restricted rule predicates. Rejected: two services, JSONata conditions, library in galaxy_common.",
+  "refs": [
+    "openspec/changes/add-service-catalog/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

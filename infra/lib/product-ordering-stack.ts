@@ -102,6 +102,14 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
    * own stack grants no SQS.
    */
   readonly cpqSimulatorApiFunctionRoleArn: string;
+  /**
+   * The service-ordering M2M client id (ComponentIdentities PUBLISHER_REGISTRY,
+   * add-service-ordering task 7.1; D3/ADR-0010) — part of
+   * `GALAXY_AUTH_AUDIENCE` so service-ordering's product-order READ tokens
+   * (its own dedicated M2M identity, forward-caller-token) pass audience
+   * validation. Additive.
+   */
+  readonly serviceOrderingM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF622 v5). */
@@ -117,6 +125,14 @@ const M2M_SECRET_NAME = 'galaxy/dev/product-ordering/m2m-client-secret';
 const INTAKE_QUEUE_NAME = 'galaxy-dev-product-ordering-intake';
 
 export class ProductOrderingStack extends cdk.Stack {
+  /**
+   * The product-ordering HTTP API endpoint (add-service-ordering task 7.2:
+   * the ServiceOrdering stack derives `GALAXY_PRODUCT_ORDERING_API_URL` from
+   * it — D3/ADR-0010 product-order reads). A code-level exposure only: it
+   * adds no resource to the template.
+   */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ProductOrderingStackProps) {
     super(scope, id, props);
 
@@ -233,8 +249,12 @@ export class ProductOrderingStack extends cdk.Stack {
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE web client id + the CPQ simulator's
         // M2M client id (design › D12 — the two accepted caller kinds; both
-        // are ComponentIdentities/Identity tokens resolved at deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId}`,
+        // are ComponentIdentities/Identity tokens resolved at deploy) + the
+        // service-ordering M2M client id (add-service-ordering task 7.1;
+        // D3/ADR-0010 — service-ordering reads product orders with its OWN
+        // dedicated M2M token, so its client id must pass audience
+        // validation). Additive.
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
@@ -432,6 +452,7 @@ export class ProductOrderingStack extends cdk.Stack {
     intakeQueue.grantSendMessages(simulatorRole);
 
     // ---------------------------------------------------------------- outputs
+    this.apiEndpoint = orderingApi.api.apiEndpoint;
     new CfnOutput(this, 'ApiEndpoint', {
       value: orderingApi.api.apiEndpoint,
       description: 'Product-ordering HTTP API endpoint (the simulator targetUrl points here)',

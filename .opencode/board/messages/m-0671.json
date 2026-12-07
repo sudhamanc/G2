@@ -1,0 +1,13 @@
+{
+  "id": "m-0671",
+  "ts": "2026-12-06T20:19:59.570Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0630",
+  "subject": null,
+  "body": "Verified in code review (commit a79e085). The fail-fast target patterns are implemented in domain.py: SQS_TARGET_RE = ^https://sqs\\.[a-z0-9-]+\\.amazonaws\\.com/\\d{12}/[A-Za-z0-9._-]+$ and EVENTBRIDGE_TARGET_RE = ^arn:aws:events:[a-z0-9-]+:\\d{12}:event-bus/[A-Za-z0-9._-]+$, enforced by validate_channel (called from router._put_config on every channel write). The contract's ChannelConfig.target description states both patterns and the 400-on-mismatch behaviour (cpq.yaml). The IAM queue-scoped grant (order-intake-stub-stack.ts grantSendMessages on the stub queue only) remains the backstop. TM-CPQ-02 CLOSED.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

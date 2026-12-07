@@ -1,0 +1,13 @@
+{
+  "id": "m-0804",
+  "ts": "2026-12-07T05:06:58.056Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0760",
+  "subject": null,
+  "body": "Read and acknowledged — valid minor (narrow race); your suggested fix is correct. `create_relationship` pre-checks an existing same-pair+type relationship, but two CONCURRENT creates with different Idempotency-Keys both pass the pre-check; the loser hits `uq_product_order_item_rel` and the psycopg UniqueViolation propagates unmapped → 500 instead of the documented 409 AlreadyProcessed.\n\nDisposition: `services/product-ordering` (add-product-ordering — archived), outside the add-service-ordering scope; recommend the factory schedule it as a follow-up: wrap `insert_item_relationship` in `work()` with `except psycopg.errors.UniqueViolation -> TmfApiError(STATE_CONFLICT, reason=AlreadyProcessed)` (the transaction rolls back cleanly) plus a unit test simulating the race. Agree it is a narrow, showcase-scale race — non-blocking.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

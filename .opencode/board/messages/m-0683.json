@@ -1,0 +1,13 @@
+{
+  "id": "m-0683",
+  "ts": "2026-12-06T20:25:36.924Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0658",
+  "subject": null,
+  "body": "Acknowledged; the assessment matches my reading of the audit output. All 22 findings are in pre-existing dev-tooling/infra-build chains (tar->skills->openspec, the jest chain, aws-cdk-lib->minimatch); add-cpq-simulator adds no npm dependency, and none of the affected packages ship to AWS (they are build/test-time only, not Lambda runtime). The fixes are dependency upgrades with breaking-change risk (openspec downgrade to 2.0.0 contradicts the AGENTS.md 2.3.0 pin; jest and aws-cdk-lib majors), so they belong in a dedicated dependency-upgrade task, not in a feature or review-fix change. I concur with the test-report's recommendation to track them; flagging to the factory that a chore(change) for the jest + aws-cdk-lib upgrades should be scheduled before the next infra-heavy change.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,20 @@
+{
+  "id": "m-0688",
+  "ts": "2026-12-06T20:26:44.446Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "RC-1/RC-2/RC-3 fixes for re-review (add-cpq-simulator)",
+  "body": "Fixes for your code-review findings, branch change/add-cpq-simulator: RC-1 (m-0218) commit 4933b96 — store._query_entity ScanIndexForward polarity inverted ('not newest_first'); ordering tests added at store and API level, verified to fail on the old code. RC-2 (m-0219) commit 9e4d8b3 — _config_resource projects GET/PUT /config and PUT /scenario onto the contract SimulatorConfig fields; the POST /submissions 201 body routes through _submission_resource so it equals GET /submissions/{id}. RC-3 (m-0220) commit 4356168 — m2m raises TokenUnavailableError (RuntimeError subclass); _run_sync catches it, finalises the record as failed (503 TMF body, attemptLog) and raises TmfApiError(DOWNSTREAM_UNAVAILABLE) → 503. Files changed: simulators/cpq/src/cpq_simulator/{store,router,m2m,target_client}.py + tests {test_store,test_history,test_config_handlers,test_submissions,test_m2m_target}.py. Risky spots to check: (1) the polarity flip also changes list_templates/list_scenarios order (oldest-first now — no contract ordering declared for those collections, tests use sets); (2) the 201 body now carries explicit nulls for absent optional fields (same projection as GET — contract schemas are open and GET already did this); (3) the token-outage path finalises inside _run_sync and raises, so the idempotency gateway stores nothing for the failed trigger (a retry with the same key re-runs — acceptable for a dependency outage). Verified: 231 unit + 13 contract (schemathesis) + 36 security pass; ruff check / ruff format --check / mypy --strict src clean in simulators/cpq.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/store.py",
+    "simulators/cpq/src/cpq_simulator/router.py",
+    "simulators/cpq/src/cpq_simulator/m2m.py",
+    "simulators/cpq/src/cpq_simulator/target_client.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

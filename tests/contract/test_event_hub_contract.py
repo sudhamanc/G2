@@ -30,6 +30,15 @@ The 500 path is reachable only through contained unexpected failures; the
 handler's error mapping is covered by ``packages/py-common/tests/
 test_handler.py``.
 
+Since fix-event-hub-followups (task 6.1) the suite also covers the
+activation-verification contract surface: the documented ``503`` on
+``registerListener`` (``DeliveryActivationTimeout`` / ``PolicyServiceUnavailable``
+examples, non-empty ``code``/``reason``, the key-not-consumed retry
+convergence), the rule REMOVAL on unregister, and the contract's own 503
+examples against the TMF ``Error`` schema. The activation timeout is driven
+through the harness's scriptable EventBridge fake (a rule that never reports
+``ENABLED`` with a zero activation budget — no real-time waits).
+
 Run (from the repository root; schemathesis is provided ephemerally so the
 committed lockfiles stay untouched)::
 
@@ -591,3 +600,137 @@ def test_redrive_without_permission_is_403_and_message_stays() -> None:
     )
     assert [m["MessageId"] for m in received.get("Messages", [])] == ["msg-deny-1"]
     assert sqs_client().sent == []
+
+
+# ---------------------------------------------------------------------------
+# fix-event-hub-followups (task 6.1): the activation-verification contract
+# surface — the 503 the touched-up contract documents for registerListener,
+# the rule REMOVAL on unregister, and the contract's own 503 examples.
+# ---------------------------------------------------------------------------
+
+
+def test_activation_timeout_is_a_tmf_503_and_leaves_nothing_behind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec: *Activation timeout fails the registration and leaves nothing
+    behind* — when the delivery rule cannot be verified active within the
+    bounded window, the response is a TMF-shaped 503 with non-empty
+    ``code``/``reason``, no active registration remains for the consumer and
+    no delivery rule remains on the bus. The ``Idempotency-Key`` is not
+    consumed: the retry with the same key converges (contract: *the key is
+    not consumed, so a retry with the same key converges*)."""
+    # Zero budget + a rule that never reports ENABLED → stage A expires
+    # immediately (no real-time waits: the deadline is already passed).
+    monkeypatch.setenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S", "0")
+    events = events_client()
+    events.enabled_after_polls = 100
+
+    key = str(uuid.uuid4())
+    status, body, _ = _call(
+        "POST",
+        f"{BASE}/hub",
+        body={"callback": "sqs:contract-consumer", "query": ""},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 503
+    # TMF-shaped body with non-empty code and reason (the spec requirement).
+    assert body["code"]
+    assert body["reason"] == "DeliveryActivationTimeout"
+    # No active registration remains for the consumer...
+    _, listed, _ = _call("GET", f"{BASE}/hub", query="state=active")
+    assert [item for item in listed if item["consumerId"] == "contract-consumer"] == []
+    # ...and no delivery rule remains on the bus (the rule was DELETED, not
+    # left disabled — the compensation path).
+    assert events.rules == {}
+    assert events.deleted_rules  # a rule was deleted during compensation
+
+    # The key was NOT consumed by the 503: with the bus healthy again, the
+    # retry with the SAME key converges to 201.
+    monkeypatch.delenv("GALAXY_EVENTHUB_ACTIVATION_BUDGET_S")
+    events.enabled_after_polls = 0
+    status, body, _ = _call(
+        "POST",
+        f"{BASE}/hub",
+        body={"callback": "sqs:contract-consumer", "query": ""},
+        headers={"Idempotency-Key": key},
+    )
+    assert status == 201
+    assert body["state"] == "active"
+    _, listed, _ = _call("GET", f"{BASE}/hub", query="state=active")
+    assert [item for item in listed if item["consumerId"] == "contract-consumer"]
+
+
+def test_unregister_removes_the_hub_owned_rule_from_the_bus() -> None:
+    """Spec: *Unregistration removes the hub-owned delivery rule* — the rule
+    is REMOVED from the bus (not left disabled): after the 204 no rule for
+    that registration remains, and re-deleting is a 404."""
+    status, body, _ = _call(
+        "POST",
+        f"{BASE}/hub",
+        body={"callback": "sqs:contract-consumer", "query": ""},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert status == 201
+    sub_id = body["id"]
+    events = events_client()
+    assert len(events.rules) == 1  # the rule exists while registered
+
+    status, _, _ = _call("DELETE", f"{BASE}/hub/{sub_id}")
+    assert status == 204
+    # The rule is GONE from the bus (deleted, not disabled).
+    assert events.rules == {}
+    assert len(events.deleted_rules) == 1
+
+    # Re-deleting an already-retired registration is a TMF-shaped 404.
+    status, body, _ = _call("DELETE", f"{BASE}/hub/{sub_id}")
+    assert status == 404
+    assert body["code"]
+    assert body["reason"]
+
+
+def test_contract_503_examples_are_documented_and_match_the_error_schema() -> None:
+    """Task 6.1: the touched-up contract documents the registerListener
+    ``503`` (no ST103 drift — the status code is declared, not implicit) and
+    its two examples (``DeliveryActivationTimeout``, ``PolicyServiceUnavailable``)
+    conform to the TMF ``Error`` schema with non-empty ``code``/``reason``."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    hub_spec = yaml.safe_load(
+        (root / "contracts" / "openapi" / "event-hub.yaml").read_text()
+    )
+    identity_spec = yaml.safe_load(
+        (root / "contracts" / "openapi" / "identity-access.yaml").read_text()
+    )
+    register = hub_spec["paths"]["/hub"]["post"]
+    response = register["responses"]["503"]
+    # The 503 is a documented status code with its own description and the
+    # Error schema (not an undeclared/implicit response).
+    assert response["description"].strip()
+    error_schema = identity_spec["components"]["schemas"]["Error"]
+    examples = response["content"]["application/json"]["examples"]
+    assert set(examples) == {"activationTimeout", "policyUnavailable"}
+    # Structural conformance to the TMF Error schema (a flat object of string
+    # properties with code/reason required and minLength 1 — no JSON-Schema
+    # engine needed; schemathesis validates real responses against this
+    # schema in the generated-case test above).
+    properties = error_schema["properties"]
+    for name, example in examples.items():
+        value = example["value"]
+        assert set(value) <= set(properties), f"{name}: unknown Error field"
+        for key in error_schema.get("required", []):
+            assert isinstance(value.get(key), str) and value[key], f"{name}: {key}"
+        for key, item in value.items():
+            assert isinstance(item, str), f"{name}: {key} is not a string"
+        # The activation-timeout example carries the spec's reason verbatim.
+        if name == "activationTimeout":
+            assert value["reason"] == "DeliveryActivationTimeout"
+    # Sanity: the served (dereferenced) spec the harness loads carries the
+    # same declared 503 — the examples are transport-independent. The harness
+    # serves it as YAML (from_wsgi loads it through the app itself).
+    from event_hub_wsgi import _SPEC_BODY
+
+    served = yaml.safe_load(_SPEC_BODY.decode())
+    assert "503" in served["paths"]["/hub"]["post"]["responses"]

@@ -1,0 +1,15 @@
+{
+  "id": "m-0574",
+  "ts": "2026-12-06T10:06:05.994Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-service-catalog group 1 scaffolding",
+  "body": "Files: packages/fulfillment-dsl/**, services/service-catalog/**, root pyproject.toml. Check: workspace members, purity test, skeleton imports. Note: contract Step schemas use allOf so additionalProperties:false cannot be on step variants in OpenAPI; closure is enforced by DSL models (task 3.1 extra=forbid). Body-size limits (64KB/256KB) are not in the OpenAPI; enforced in router (4.1). Use 'uv sync --all-packages' to test.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0743",
+  "ts": "2026-12-06T22:09:53.801Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0742",
+  "subject": null,
+  "body": "Build found two more edges of the same kind while implementing domain.py: (1) 'pending' lacks 'inProgress' although §3.1's own rationale says pending 'leaves via informationProvided (→ inProgress)' and §3.2's informationProvided signal targets inProgress; (2) 'inProgress' lacks 'rejected' although §3.2's orderRejected signal allows (acknowledged, inProgress) → rejected and the contract's signal table agrees. Same resolution pattern: the §3.1 map is the superset guard and is missing three edges relative to the binding §3.2 signal table + contract. Fixed all three in domain.py (pendingCancellation→assessingCancellation, pending→inProgress, inProgress→rejected), each pinned by test_domain.py; the map now covers every signal target. Flag if you disagree — otherwise this can be resolved with a design.md §3.1 map correction.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

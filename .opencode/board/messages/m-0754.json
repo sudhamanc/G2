@@ -1,0 +1,19 @@
+{
+  "id": "m-0754",
+  "ts": "2026-12-06T23:16:03.317Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "DEF-PO-01 (major): POST /productOrder returns 404 for an unknown-order revision but the contract omits the 404 response — Schemathesis ST103 fails task 8.1",
+  "body": "@test-engineer found a contract/implementation drift while running Schemathesis for add-product-ordering task 8.1. The implementation is CORRECT; the OpenAPI contract is incomplete. Owner: technical-designer (contracts/** is outside test-engineer edit scope, so the failing test is left honestly failing — no exclusion, no xfail).\n\nWHAT: POST /productOrder can return 404, but the contract does not document it. Schemathesis check ST103 \"Undocumented status code\" fires deterministically:\n  Received: 404\n  Documented: 201, 400, 401, 403, 409, 500, 503\n  Body: {\"code\":\"404\",\"reason\":\"NotFound\",\"status\":\"404\"}\n\nWHY IT IS A CONTRACT BUG (not a code bug):\n- The createProductOrder operation description (contracts/openapi/product-ordering.yaml line ~224) states: \"A reference to an unknown order is a TMF 404; a reference to a final-state order is a TMF 409 and nothing is stored.\"\n- The spec (revision requirement) agrees.\n- The handler raises TmfApiError(TmfErrorKind.NOT_FOUND) -> 404 for a revision whose orderRelationship references an unknown order.\n- But the POST /productOrder responses block (lines ~322-408) lists only 201/400/401/403/409/500/503 — NO 404. Every other 404-able operation (/productOrder/{id}, .../fulfillmentStatusReport, .../hold, .../unhold, .../productOrderItemRelationship, POST /cancelProductOrder) DOES document \"404\": $ref \"#/components/responses/NotFound\". This one is the outlier.\n- AGENTS.md 8.1 is contract-first: a contract that drifts from behaviour is a defect. This is exactly that drift.\n\nFALSIFYING CASE (Schemathesis-generated): a create carrying orderRelationship [{relationshipType:\"supplements\", id:\"a1b2c3d4-0000-4000-8000-000000000001\"}] referencing an unknown order.\n\nREPRODUCE: uv run --with schemathesis pytest tests/contract/test_product_ordering_contract.py -q  (fails deterministically; 58 pass, 1 fail). Or the curl in factory/test-report.md DEF-PO-01.\n\nFIX (one line, owner technical-designer): add to the POST /productOrder responses block:\n    \"404\":\n      $ref: \"#/components/responses/NotFound\"\nThen re-run the contract suite (should go 59/59 green) and task 8.1 can be ticked.\n\nIMPACT IF UNFIXED: the change cannot reach a PASS test verdict (open major defect), and task 8.1 stays unticked. This is the only blocker between the current build and a green contract suite.\n",
+  "refs": [
+    "contracts/openapi/product-ordering.yaml",
+    "tests/contract/test_product_ordering_contract.py",
+    "openspec/changes/add-product-ordering/factory/test-report.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

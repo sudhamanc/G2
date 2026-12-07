@@ -1,0 +1,15 @@
+{
+  "id": "m-0560",
+  "ts": "2026-12-06T05:33:56.467Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-catalog: HLD PASS -> LLD",
+  "body": "Dispatching technical-designer. See decision m-0101 (ordered cases per rule version suggestion) and ADR-0005/0006.",
+  "refs": [],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

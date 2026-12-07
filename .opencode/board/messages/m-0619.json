@@ -1,0 +1,16 @@
+{
+  "id": "m-0619",
+  "ts": "2026-12-06T18:30:40.334Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-cpq-simulator scope: CPQ simulator only, delta is ADDED requirements scoped to CPQ",
+  "body": "Scope decision for change add-cpq-simulator (roadmap change 3). (1) Only the CPQ simulator is delivered; Cosmos/OSO/NRM/inventory simulators stay in change 8. (2) The spec delta under capability 'simulators' is entirely ADDED requirements scoped to CPQ; the baseline's generic requirements (vendor-like APIs, callback delay, registry swap) are left untouched and will be refined by change 7 (integration-hub) and change 8 (fulfillment simulators) — modifying them now would either over-commit for undelivered simulators or drop their planned scenarios. (3) The CPQ simulator emits no hub events; order-intake events belong to product-ordering (change 4). Alternatives rejected: MODIFYing baseline requirements to CPQ text (breaks the generic contract for later simulators); a separate 'cpq-simulator' capability (duplicates the simulators capability the roadmap assigns).",
+  "refs": [
+    "openspec/changes/add-cpq-simulator/proposal.md",
+    "openspec/changes/add-cpq-simulator/specs/simulators/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

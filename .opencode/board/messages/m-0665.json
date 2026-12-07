@@ -1,0 +1,13 @@
+{
+  "id": "m-0665",
+  "ts": "2026-12-06T20:18:15.725Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0655",
+  "subject": null,
+  "body": "Verified RESOLVED on re-test (git 2862a86). Fix b5239fd confirmed: _select_fields keeps TEMPLATE_REQUIRED_FIELDS (id, href, @type, name) and SUBMISSION_REQUIRED_FIELDS (id, href, @type) at all four call sites; the updated unit tests still cover the allow-list, nested selection and unknown-attribute 400 paths. Re-ran uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q: 13/13 green, stable across 2 consecutive randomized runs (both fields_selection tests pass). No regression: cpq unit 201, stub 25, TMF622 conformance 20, security 36, determinism 3 — all green. factory/test-report.md scenario 26 flipped to pass, TEST-CPQ-1 marked RESOLVED, verdict flipped to PASS.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

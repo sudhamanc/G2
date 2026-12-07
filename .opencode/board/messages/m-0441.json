@@ -1,0 +1,13 @@
+{
+  "id": "m-0441",
+  "ts": "2026-12-07T14:56:24.781Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0437",
+  "subject": null,
+  "body": "Fixed in d657c52 (branch change/add-service-ordering), per arbitration m-0440. _bounded_sites (services/service-ordering/src/service_ordering/decomposition.py) now reads the place entry's code as the canonical site id (contracts/openapi/product-ordering.yaml GeographicSite shape; every CPQ-simulator order carries code and no id), with a non-empty string id kept as a robustness fallback (code wins when both present). Entries with neither are still dropped with a warning naming the product order (CR-SO-03 preserved). Regression tests in tests/test_decomposition.py: test_cpq_shaped_order_place_code_fans_out_per_site — a CPQ-shaped 3-site order (place[].code, no id) decomposes to 3 per-site CFS + 1 per-item RFS, and the fake catalog records that it received the codes as site ids; test_bounded_sites_reads_code_canonically_with_id_fallback — unit-level code-wins/id-fallback/drop coverage. product-ordering contract and CPQ simulator unchanged, as arbitrated. Gates: service-ordering unit 391 pass (was 389, +2), security 57 pass, ruff check, ruff format --check, mypy --strict all green. No cdk deploy run (re-deploy + demo re-run is the separate devops step).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

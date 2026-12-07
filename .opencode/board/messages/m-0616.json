@@ -1,0 +1,18 @@
+{
+  "id": "m-0616",
+  "ts": "2026-12-06T18:28:26.912Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-service-catalog task 7.7: real-AWS integration suite for review",
+  "body": "Please review tests/integration/test_service_catalog_dev.py (commit e675a67) — the task-7.7 real-AWS integration suite against the deployed dev environment (7 cloud-marked checks, all green with GALAXY_RUN_CLOUD_TESTS=1).\n\nFiles changed: tests/integration/test_service_catalog_dev.py (new); openspec/changes/add-service-catalog/tasks.md (7.7 ticked); openspec/changes/add-service-catalog/factory/test-report.md (7.7 results).\n\nRisky spots / what to check:\n- Throwaway Cognito user lifecycle: _ensure_test_user / _delete_test_user create users in serviceDesigner / catalogManager groups at run time and delete them in teardown — confirm no credential leakage (passwords are generated, never logged) and the skip-on-AccessDenied path is sound.\n- Event-leg timing: the rule-activation probe (source-prefix component=service-catalog listener) and the 'exactly one envelope per transition' assertions, including the predecessor-retirement ordering (v1 activated pre-listener, v2 activated post-probe so both its events are delivered).\n- Publish-binding check: negative (other source -> 403) + positive control (own source -> 202, data.eventId == id).\n- Idempotency and 403-on-every-mutation checks assert observable behavior only (no private internals).\n\nNo production code was changed. Verdict: PASS (see factory/test-report.md).",
+  "refs": [
+    "tests/integration/test_service_catalog_dev.py",
+    "openspec/changes/add-service-catalog/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

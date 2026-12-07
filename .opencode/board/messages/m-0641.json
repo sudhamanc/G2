@@ -1,0 +1,19 @@
+{
+  "id": "m-0641",
+  "ts": "2026-12-06T19:05:22.138Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Build groups 1-5 complete: CPQ simulator + order-intake stub — please harden (group 7)",
+  "body": "Build for add-cpq-simulator groups 1-5 (tasks 1.2, 1.3, 2.1-2.4, 3.1, 4.1-4.5, 5.1, 5.2) is complete; 1.1 is blocked on a contract fix (red-flag m-0179 to technical-designer: ChannelConfig lacks additionalProperties: false). CHANGED/NEW FILES: simulators/cpq/ (src/cpq_simulator/: config, deps, router, domain, url_guard, store, m2m, target_client, seed + tests/) and tests/stubs/order-intake/ (src/stub_order_intake/: router, handler, validation, store, recorder, deps + tests/); root pyproject.toml adds tests/stubs/order-intake to the uv workspace. RISKY SPOTS: (1) store.py DynamoDB type handling — no float/null types, so _clean strips None + converts floats to Decimal, _decode converts Decimal back on read, put_config REMOVEs null fields; (2) router.py _create_submission/_run_sync attempt loop — seeded-RNG injected failures vs real calls, retry/backoff, identity resolution, record-before-first-attempt; (3) url_guard.py fail-closed on DNS failure + blocked ranges; (4) stub handler.py dedupe lookup order IDEM# -> EXTERNAL# -> create; (5) recorder.py reads SQS messageAttributes 'stringValue' (the event-source shape). WHAT TO CHECK (group 7): the 27 spec-delta scenarios traceability (7.7), coverage >=80% on cpq_simulator + stub_order_intake (7.7), determinism same-seed-replays-identically (7.3), security tests TM-CPQ-01/03 (7.4), contract Schemathesis vs contracts/openapi/simulators/cpq.yaml (7.1), TMF622 conformance (7.2). TEST COMMANDS (from repo root): 'uv run pytest simulators/cpq -q' (180 passed), 'uv run pytest tests/stubs/order-intake -q' (25 passed), both together 'uv run pytest simulators/cpq tests/stubs/order-intake -q' (205 passed); lint 'uv run ruff check' + 'uv run ruff format --check'; types 'cd simulators/cpq && uv run mypy --strict src/cpq_simulator' and 'cd tests/stubs/order-intake && uv run mypy --strict src/stub_order_intake'. NOTE: the suites use real RS256 JWTs (cpq) and a monkeypatched authenticate (stub, delivered service-catalog precedent); they are independent and collect together. Commits: 500f666..a31a5bf (see git log).",
+  "refs": [
+    "simulators/cpq",
+    "tests/stubs/order-intake",
+    "contracts/openapi/simulators/cpq.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

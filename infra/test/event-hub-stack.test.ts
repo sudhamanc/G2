@@ -20,6 +20,10 @@ import { EventHubStack } from '../lib/event-hub-stack';
  *  - 6.3 (TM-02): the three internal Lambdas (demo-publisher, demo-consumer,
  *    event-hub-sweeper) have ZERO FunctionUrl/Url resources and no API Gateway
  *    route — none of them is a public endpoint.
+ *  - fix-event-hub-followups 5.1: the shared activation probe queue
+ *    (galaxy-eventhub-_probe), the API function's rule-lifecycle IAM deltas
+ *    (DeleteRule + RemoveTargets in, DisableRule out) and the sweeper's
+ *    reconciliation grants (ListRules/ListTagsForResource/DeleteRule).
  */
 
 // Synth once and reuse: the stack bundles six Python Lambdas (uv), so
@@ -302,8 +306,10 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // registry (additive; nothing else in EventHub changes).
     // add-party-account task 8.1: party_account_outbox joins the registry
     // (additive; nothing else in EventHub changes).
+    // add-service-ordering task 7.1: service_ordering_outbox joins too (the
+    // table exists — Galaxy-dev-ServiceOrdering deployed; m-0367 option (a)).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,party_account_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox',
     );
   });
 
@@ -375,5 +381,183 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // folds into the audience automatically (the ComponentIdentities
     // PUBLISHER_REGISTRY list is the source).
     expect(audience).toContain('party-account-m2m-id-9012');
+  });
+});
+
+/** One IAM policy statement as it appears in the synthesized template. */
+interface RoleStatement {
+  Action?: string | string[];
+  Resource?: unknown;
+}
+
+/**
+ * The IAM policy statements attached to a Lambda function's execution role
+ * (GalaxyPythonFunction attaches `policyStatements` via `role.addToPolicy`,
+ * which renders each statement as a separate AWS::IAM::Policy resource bound
+ * to the role the function's `Role` property references).
+ */
+function statementsForFunction(handler: string): RoleStatement[] {
+  const template = synthEventHub();
+  const ids = functionIdsByHandler([handler]);
+  expect(ids).toHaveLength(1);
+  const functions = template.findResources('AWS::Lambda::Function');
+  // The function's Role is a Ref or Fn::GetAtt on the execution role.
+  const roleProp = (functions[ids[0]].Properties as {
+    Role?: { Ref?: string; 'Fn::GetAtt'?: [string, string] };
+  }).Role;
+  const roleLogicalId = roleProp?.Ref ?? roleProp?.['Fn::GetAtt']?.[0];
+  expect(roleLogicalId).toBeDefined();
+  const policies = template.findResources('AWS::IAM::Policy');
+  return Object.values(policies)
+    .filter((p) =>
+      JSON.stringify((p.Properties as { Roles?: unknown }).Roles).includes(roleLogicalId as string),
+    )
+    .flatMap((p) => {
+      const stmts =
+        (p.Properties as { PolicyDocument?: { Statement?: RoleStatement | RoleStatement[] } })
+          .PolicyDocument?.Statement ?? [];
+      return Array.isArray(stmts) ? stmts : [stmts];
+    });
+}
+
+function actionsOf(statement: RoleStatement): string[] {
+  return Array.isArray(statement.Action) ? statement.Action : [statement.Action ?? ''];
+}
+
+/**
+ * fix-event-hub-followups task 5.1 (design › Security and IAM › CDK changes;
+ * threat-model T-13/T-14): the shared activation probe queue, the API
+ * function's rule-lifecycle deltas (DeleteRule + RemoveTargets in,
+ * DisableRule out) and the sweeper's reconciliation grants.
+ */
+describe('EventHubStack — activation probe queue + IAM deltas (fix-event-hub-followups 5.1)', () => {
+  test('the probe queue galaxy-eventhub-_probe: 300 s retention, 5 s visibility, no DLQ, owner=event-hub', () => {
+    const queues = synthEventHub().findResources('AWS::SQS::Queue');
+    const probe = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-eventhub-_probe',
+    );
+    expect(probe).toBeDefined();
+    const props = probe?.Properties as {
+      MessageRetentionPeriod?: number;
+      VisibilityTimeout?: number;
+      RedrivePolicy?: unknown;
+      Tags?: Array<{ Key?: string; Value?: string }>;
+    };
+    // 300 s retention, 5 s visibility timeout (design › Security and IAM).
+    expect(props.MessageRetentionPeriod).toBe(300);
+    expect(props.VisibilityTimeout).toBe(5);
+    // NO DLQ: an internal probe has nothing to redrive.
+    expect(props.RedrivePolicy).toBeUndefined();
+    // Hub-owned: the owner tag is what lets the hub delete it on registration
+    // compensation (the demo queue deliberately carries no owner tag).
+    expect(props.Tags).toContainEqual({ Key: 'owner', Value: 'event-hub' });
+  });
+
+  test('the probe queue policy: EventBridge delivery (this account, TLS) + SSL-only deny', () => {
+    // The probe queue's policy document references its ARN via Fn::GetAtt on
+    // the ProbeQueue logical id.
+    const policies = synthEventHub().findResources('AWS::SQS::QueuePolicy');
+    const probeDocs = Object.values(policies)
+      .map((p) => JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument))
+      .filter((d) => d.includes('ProbeQueue'));
+    expect(probeDocs.length).toBeGreaterThan(0);
+    // The EventBridge delivery grant (events.amazonaws.com, this account, TLS)
+    // — mirrors the delivered demo-queue pattern.
+    expect(
+      probeDocs.some((d) => d.includes('events.amazonaws.com') && d.includes('aws:SourceAccount')),
+    ).toBe(true);
+    // The SSL-only Deny (AwsSolutions-SQS4).
+    expect(
+      probeDocs.some((d) => d.includes('"Deny"') && d.includes('aws:SecureTransport')),
+    ).toBe(true);
+  });
+
+  test('the API function policy adds DeleteRule + RemoveTargets and contains NO DisableRule', () => {
+    const stmts = statementsForFunction('event_hub.router.handler');
+    const all = JSON.stringify(stmts);
+    // T-13 build-verify: the rule-lifecycle deltas landed exactly.
+    expect(all).toContain('events:DeleteRule');
+    expect(all).toContain('events:RemoveTargets');
+    // m-0346: the delete path removes a rule's targets before DeleteRule
+    // (ListTargetsByRule → RemoveTargets → DeleteRule).
+    expect(all).toContain('events:ListTargetsByRule');
+    // DisableRule is REMOVED — no code path calls it after D2 (least privilege).
+    expect(all).not.toContain('events:DisableRule');
+    // The unchanged rule-lifecycle grants stay.
+    for (const action of [
+      'events:PutRule',
+      'events:TagResource',
+      'events:PutTargets',
+      'events:DescribeRule',
+    ]) {
+      expect(all).toContain(action);
+    }
+    // Both rule ARN forms stay in the scoped resource list, as delivered.
+    expect(all).toContain('galaxy-eventhub-*');
+    expect(all).toContain('galaxy-events/galaxy-eventhub-*');
+  });
+
+  test('the sweeper grants ListRules on rule/<bus>/* (DEF-6.2-3), the reconciliation actions, and the SQS queue-reclaim pair (m-0372)', () => {
+    const stmts = statementsForFunction('event_hub.sweeper.handler');
+    // DEF-6.2-3 (board m-0364): EventBridge evaluates events:ListRules against
+    // `rule/<bus-name>/*` — NOT the bus ARN. ListRules gets its OWN statement
+    // scoped to exactly that form (as narrow as the service requires).
+    const listRules = stmts.filter((s) =>
+      actionsOf(s).includes('events:ListRules'),
+    );
+    expect(listRules).toHaveLength(1);
+    expect(actionsOf(listRules[0])).toEqual(['events:ListRules']);
+    expect(JSON.stringify(listRules[0])).toContain('rule/galaxy-events/*');
+    // The reconciliation actions live in a SEPARATE statement (no ListRules).
+    const reconciliation = stmts.filter((s) => {
+      const actions = actionsOf(s);
+      return (
+        actions.includes('events:ListTagsForResource') &&
+        actions.includes('events:DeleteRule') &&
+        !actions.includes('events:ListRules')
+      );
+    });
+    expect(reconciliation).toHaveLength(1);
+    // m-0346: the orphan deletion removes a rule's targets before DeleteRule
+    // (ListTargetsByRule → RemoveTargets → DeleteRule).
+    const reconActions = actionsOf(reconciliation[0]);
+    expect(reconActions).toContain('events:ListTargetsByRule');
+    expect(reconActions).toContain('events:RemoveTargets');
+    // No DisableRule anywhere in the sweeper policy (D2 deletes, never disables).
+    expect(JSON.stringify(stmts)).not.toContain('events:DisableRule');
+    const reconDoc = JSON.stringify(reconciliation[0]);
+    // The rule grants use the hub namespace, including the `rule/<bus>/<name>`
+    // tag-check ARN form for ListTagsForResource.
+    expect(reconDoc).toContain('galaxy-eventhub-*');
+    expect(reconDoc).toContain('galaxy-events/galaxy-eventhub-*');
+    // m-0372: the queue-reclaim pair (GetQueueUrl + DeleteQueue) on the hub
+    // queue namespace — exactly those two actions, nothing more.
+    const reclaim = stmts.filter((s) => {
+      const actions = actionsOf(s);
+      return (
+        actions.includes('sqs:GetQueueUrl') || actions.includes('sqs:DeleteQueue')
+      );
+    });
+    expect(reclaim).toHaveLength(1);
+    expect(actionsOf(reclaim[0]).sort()).toEqual([
+      'sqs:DeleteQueue',
+      'sqs:GetQueueUrl',
+    ]);
+    expect(JSON.stringify(reclaim[0])).toContain(
+      'arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-*',
+    );
+  });
+
+  test('the API function env carries the activation budget + probe queue name', () => {
+    const apiIds = functionIdsByHandler(['event_hub.router.handler']);
+    const functions = synthEventHub().findResources('AWS::Lambda::Function');
+    const env =
+      (functions[apiIds[0]].Properties as {
+        Environment?: { Variables?: Record<string, string> };
+      }).Environment?.Variables ?? {};
+    // design › Configuration: the activation window (seconds) and the probe
+    // queue name (test seam) are set by CDK.
+    expect(env.GALAXY_EVENTHUB_ACTIVATION_BUDGET_S).toBe('20');
+    expect(env.GALAXY_EVENTHUB_PROBE_QUEUE).toBe('galaxy-eventhub-_probe');
   });
 });

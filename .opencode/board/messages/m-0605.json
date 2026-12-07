@@ -1,0 +1,17 @@
+{
+  "id": "m-0605",
+  "ts": "2026-12-06T17:31:56.922Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: add-service-catalog work is stacked on branch change/add-identity-access",
+  "body": "AGENTS.md §8.8 requires one branch per change (change/<change-id>), but the add-service-catalog test work (4ec44a5, 9438573, 0f13d31, f0f3a8c) is committed on change/add-identity-access; no change/add-service-catalog branch exists. If the stacking is intentional, fine — but the branch name no longer identifies the change and archive/merge ordering could get tangled when add-identity-access lands. Please confirm the intended branch strategy or create/rename the branch.",
+  "refs": [
+    "openspec/changes/add-service-catalog/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

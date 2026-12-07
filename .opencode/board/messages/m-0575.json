@@ -1,0 +1,15 @@
+{
+  "id": "m-0575",
+  "ts": "2026-12-06T10:27:33.515Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-service-catalog group 2 (data)",
+  "body": "Files: services/service-catalog/{migrations,outbox,src/service_catalog/repository.py,seed.py,tests/fakedb.py,test_*.py}. Risky: G1/G2/G3 guard-write order in activate_rule/attach_pattern/create_pattern (CT-1..CT-4 need a real conflict-injecting fake; mine is ScriptedDB); ON CONFLICT upserts (fallback documented); seed uses galaxy_fulfillment_dsl.canonical.canonical_document (task 3.1 must provide it, returns (canonical_dict, sha256)); outbox index named service_catalog_outbox_published_at_idx (OUTBOX_DDL parity) rather than design's idx_sc_outbox_published_at; name/familyName filters on spec have no index (design's 15 only) - table scan accepted.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

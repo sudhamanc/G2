@@ -1,0 +1,18 @@
+{
+  "id": "m-0501",
+  "ts": "2026-12-07T04:30:53.635Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: TM-SO-01 (minor) — decomposition of a cancelled/terminal product order is unspecified (design.md §3.4 never inspects the order state)",
+  "body": "Threat model of add-service-ordering (verdict PASS; this is a minor hardening finding, non-blocking). The HLD Risks section claims the stale-event risk is eliminated because 'a cancellation that lands between the event and the read makes the handler see the current state and act on it' — but LLD §3.4's algorithm reads the order (step 2) and branches only on the supplements reference (step 3); it never inspects the order's state. Consequences: (a) a delayed/redelivered ProductOrderCreateEvent arriving after cancellation decomposes a cancelled order into service orders; (b) a cancellation event processed before the decomposition transaction commits finds no service orders to propagate to, and the commit then creates an acknowledged service order for an already-cancelled product order. Impact is bounded (visible, cancellable via the cancel command; no data corruption; the spec does not cover this case), but the design's own stated guarantee is not backed by the algorithm. Fix guidance: add a state check to §3.4 step 2/3 — when the read order is in a cancellation/final state (pendingCancellation, cancelled, rejected, completed), decomposition is a permanent no-op: async entry -> log + ack (no run row; a redelivery re-reads and no-ops); sync entry -> 409 StateConflict (or 400) naming the order state. State the choice explicitly so the §3.6 classification tests cover it. Full detail: factory/threat-model.md §5 TM-SO-01 / STRIDE T-20.",
+  "refs": [
+    "openspec/changes/add-service-ordering/design.md",
+    "openspec/changes/add-service-ordering/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

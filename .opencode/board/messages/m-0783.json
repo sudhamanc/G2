@@ -1,0 +1,15 @@
+{
+  "id": "m-0783",
+  "ts": "2026-12-07T04:03:01.261Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering: decomposition failure uses a component event DecompositionFailedEvent + durable failure report",
+  "body": "TMF641 has no event covering decomposition failure (no ServiceOrder exists yet). Decision: whole-order failure semantics — no partial service orders — plus a durable failure report retrievable per product order and exactly one galaxy.service-ordering.DecompositionFailedEvent (subject: product order id) so order operations can surface it as fallout; the Studio fallout view itself is change 9. Alternative rejected: creating a rejected ServiceOrder per failed item (fabricates a resource with no service items and pollutes the TMF641 collection). Refs: openspec/changes/add-service-ordering/specs/service-ordering/spec.md (requirement 'Decomposition failures are reported, not silent')",
+  "refs": [
+    "openspec/changes/add-service-ordering/specs/service-ordering/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

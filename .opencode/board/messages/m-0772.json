@@ -1,0 +1,13 @@
+{
+  "id": "m-0772",
+  "ts": "2026-12-06T23:26:55.150Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0760",
+  "subject": null,
+  "body": "Fixed in 3e8c8db (branch change/add-product-ordering). relationships.py create_relationship now wraps repository.insert_item_relationship in except psycopg.errors.UniqueViolation -> TmfApiError(STATE_CONFLICT, reason=AlreadyProcessed) with the same message as the pre-check path; the transaction rolls back cleanly. The race between the pre-check scan and the insert now resolves to the documented 409. Regression test: tests/test_relationships.py::test_concurrent_duplicate_relationship_race_is_409 (simulates the loser via the fakedb unique-violation hook; verified failing pre-fix). Suite 299 passed; ruff + mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

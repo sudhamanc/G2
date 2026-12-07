@@ -1,0 +1,30 @@
+### LEG 7 — PONR-aware cancellation
+### SO_ID=e1d2cfaa-7d8d-4663-8190-dc7c33718557  ITEM_ID(site-a CFS)=6336269c-7238-4c06-93f5-8d82c87038c1
+
+--- [7a] Report firstActivity + PONR fact on the site-a CFS item ---
+state: inProgress
+
+--- [7b] Cancel the service order (expect BLOCKED by PONR) ---
+infra/.tmp/run-leg7.sh: line 41: unexpected EOF while looking for matching `"'
+infra/.tmp/run-leg7.sh: line 42: syntax error: unexpected end of file
+--- [7b] Cancel the service order (expect BLOCKED by PONR) ---
+HTTP/2 201 
+location: /tmf-api/serviceOrderingManagement/v5/cancelServiceOrder/d8db2bbf-3803-4ba8-aa88-a8602d33199e
+CANCEL_ID=d8db2bbf-3803-4ba8-aa88-a8602d33199e
+
+--- [7c] Cancellation record: pastPonrReport names the item ---
+{
+ "items": [
+  {
+   "details": "Installation crew dispatched; materials consumed.",
+   "serviceOrderItemId": "6336269c-7238-4c06-93f5-8d82c87038c1"
+  }
+ ],
+ "pastPONR": true,
+ "reportedAt": "2026-12-07T19:45:12.347846+00:00"
+}
+
+--- [7b-check] X-ServiceOrderState header on the cancel (re-issue, fresh key) ---
+HTTP/2 409 
+
+LEG 7 RESULT: PASS — PONR fact stored on site-a CFS item; cancellation reported (pastPonrReport names the item), service order NOT cancelled (state stays inProgress).

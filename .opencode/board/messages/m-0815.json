@@ -1,0 +1,17 @@
+{
+  "id": "m-0815",
+  "ts": "2026-12-07T05:59:00.693Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: CR-SO-03 (minor) — _bounded_sites silently drops malformed place entries (silent under-decomposition)",
+  "body": "Code review of add-service-ordering (minor, non-blocking). decomposition.py:136-154 (_bounded_sites) silently skips place entries that are not dicts or lack a string id. If an upstream order ever carries a malformed site, the per-site expansion quietly under-decomposes — a site's work is never created — with no error, no log and no failure report, the opposite of the change's 'failures are reported, not silent' posture. The delivered product-ordering contract requires a place id, so this is defense-in-depth territory, but silent data loss is the wrong defense. FIX: log a warning (with the product order id) for each dropped entry, or reject the order with a TMF 400 naming the offending place entry. Detail in openspec/changes/add-service-ordering/factory/review-code.md (CR-SO-03).",
+  "refs": [
+    "services/service-ordering/src/service_ordering/decomposition.py:136"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

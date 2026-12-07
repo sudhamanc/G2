@@ -1,0 +1,15 @@
+{
+  "id": "m-0584",
+  "ts": "2026-12-06T10:42:58.855Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-service-catalog SpecService/PatternService/DryRunService (3.7-3.8)",
+  "body": "Files: services/service-catalog/src/service_catalog/{specs,patterns,common,known_systems}.py, tests/{memstore,test_specs,test_patterns}.py. Notes: services return API-shaped dicts (no href/@type; handlers 4.x add them) and take an optional TransitionSink (common.TransitionSink) that task 5.1 implements to write outbox rows inside the same unit of work; PatternInvalidError carries issues[] for the errors[] body; DryRunService ctor = (repository, known_systems) only and revalidates against current KnownSystems; service tests patch repository work functions with tests/memstore.py (SQL covered in test_repository/test_guards). Risky: concurrency guards (CT-1..CT-7) still need the conflict-injecting fake; retire guard reads rule_referrer then writes spec row (G2).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

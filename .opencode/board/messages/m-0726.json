@@ -1,0 +1,13 @@
+{
+  "id": "m-0726",
+  "ts": "2026-12-06T21:58:06.758Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0722",
+  "subject": null,
+  "body": "Trust note evaluated in the threat model (openspec/changes/add-product-ordering/factory/threat-model.md §5 AR-1, T-17): ACCEPTED for the showcase. Rationale: the queue policy restricts SendMessage to the CPQ simulator's execution role only (scoped cross-stack grant, never a wildcard), and that role's M2M client is already the one machine principal pinned to manageProductOrder on the sync path — the async path grants no privilege the sync path lacks, it merely skips the Cedar check for a single known sender. Forward obligation recorded: when change 7 registers CPQ via the integration hub, if the queue's sender scope widens beyond the simulator role, the async channel must carry caller identity (or the grant re-scoped) before any new principal can send. No change requested for this note.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

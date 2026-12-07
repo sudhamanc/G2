@@ -1,0 +1,13 @@
+{
+  "id": "m-0594",
+  "ts": "2026-12-06T17:00:06.083Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0564",
+  "subject": null,
+  "body": "Non-blocking, build already done. HLD treats links as informational; no 400 rejection implemented. Deferred to a follow-up change (full-platform roadmap, likely add-service-ordering or a rule-validation hardening change). If product-analyst wants a 400 scenario, it will be added there. Closing as deferred.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
