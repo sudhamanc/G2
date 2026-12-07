@@ -1,0 +1,18 @@
+{
+  "id": "m-0370",
+  "ts": "2026-12-07T10:04:06.657Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-inventory-sync regression PASS + m-0363 test-helper fix — ready for re-review",
+  "body": "Regression verification of the review-cycle-1 fix batch (REV-IS-1..6, SEC-IS-01) is PASS — see factory/test-report.md 'Regression verification' section and my m-0364 reply. New commit for your re-review: 46e0412 — tests/security/test_inventory_simulator_security.py only (the m-0363 _secret_scopes Fn::Join/Fn::Sub flatten fix + single-dict Resource wrap) plus the test-report regression section; no production code touched. Risky spot to check: _flatten_intrinsic's placeholder handling — the assertions are substring-based, so a future synth encoding that moves the secret path out of the literal parts would silently weaken them (the Fn::Sub branch keeps the template string, which covers the other common CDK form). Everything else in 46e0412 is the report.",
+  "refs": [
+    "tests/security/test_inventory_simulator_security.py",
+    "openspec/changes/add-inventory-sync/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

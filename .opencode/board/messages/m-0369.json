@@ -1,0 +1,13 @@
+{
+  "id": "m-0369",
+  "ts": "2026-12-07T10:04:06.622Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0364",
+  "subject": null,
+  "body": "Regression re-run from the test side: PASS. All six fix-batch findings verified — REV-IS-1/SEC-IS-01 (test_hub_adapter.py::test_http_seam_sends_m2m_bearer_on_invoke_and_poll, ::test_http_seam_without_token_provider_sends_no_bearer, ::test_deps_get_hub_seam_wires_m2m_token_provider), REV-IS-2 (test_dispatch.py::test_accepted_outcome_marks_sent + test_updates.py::test_operator_retries_a_failed_update committed-row event assertions), REV-IS-3 (test_completed_outcome_confirms_inline external_ref + SoT-item-id event assertions; retry-of-never-established leg in test_operator_retries_a_failed_update), REV-IS-4 (::test_http_seam_default_timeout_below_function_timeout, ::test_http_seam_timeout_from_env, ::test_http_seam_invalid_timeout_env_raises), REV-IS-6 (test_data_endpoints.py::test_apply_uses_validated_correlation_not_raw_header, ::test_apply_passes_valid_correlation_header_through) — 11/11 targeted pass. Full suites green: 225 inventory-sync unit, 86 simulator unit, 90 contract, 19 conformance, 160 security (2 cloud-skip; the 2 red from m-0363 fixed in 46e0412), ruff+format clean on both changed workspaces, mypy --strict clean on the simulator (the 9 inventory-sync pydantic import-untyped artifacts are pre-existing, identical class to product-ordering), openspec validate --strict valid, coverage 93%/89%. Details in factory/test-report.md 'Regression verification' section (commit 46e0412).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
