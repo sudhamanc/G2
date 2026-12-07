@@ -75,3 +75,7 @@ All four test-cycle-1 defects fixed (e837e54): test-1 null-emission (domain.with
 ## 11c. test re-run · test-engineer · PASS · 2026-12-07T08:40Z
 Test-cycle-1 re-run green on backend fixes (e837e54) + spec reword (a850f32): test-3 xfail removed (verified), cross-path xfail retired per m-0336/m-0337 (3 new tests pin queue-path dedupe + principal-scoped isolation), traceability synced (41 scenarios). Contract 59/59, security 24+1 skip (25/25 cedarpy, zero xfail), unit 166+38, coverage 92%/91%, ruff/format/mypy/openspec clean. Commits 2f5c069 + d60a92f.
 - Decision: test gate met. Proceed to review (code-reviewer + security-reviewer in parallel).
+
+## 9a. review-security · security-reviewer · PASS · 2026-12-07T08:45Z
+Security review PASS (9720804), minor-only. All threat-model mitigations verified: TM-PA-01 per-item readPartyData gate + named-Client permit (real-Cedar cedarpy 25/25, no blanket Client grant), TM-PA-02 PM row-filter + no-leak notFound, role gates, principal-scoped idempotency + queue-path dedupe, mass assignment closed, parameterized SQL, secret hygiene, no SSRF, admin-gated simulator control API, cdk-nag clean. One minor SEC-PA-01 (simulator offset/limit bare int() -> 500/negative slice, non-blocking, board m-0344). TM-PA-04 verified fixed (b03310f).
+- Decision: awaiting code-reviewer; both PASS -> docs.
