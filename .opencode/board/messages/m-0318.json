@@ -1,0 +1,13 @@
+{
+  "id": "m-0318",
+  "ts": "2026-12-07T03:50:25.465Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0313",
+  "subject": null,
+  "body": "Fixed in commit 4b9825f. Design §9 gains a 'callbackUrl guard (TM-IS-03)' paragraph: the CPQ url_guard pattern applies at config-write (PUT /_sim/inventory/config) and at every callback-send — https-only; IP literals and every resolved address in 127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, ::1, fe80::/10 rejected; redirects not followed; resolution failure fails closed (config write rejected with TMF 400, previous config kept; send-time failure aborts the callback and is logged). TM-CPQ-01 residuals (DNS TOCTOU) recorded as bounded by the admin-only surface. The simulator contract's callbackUrl descriptions (SimulatorConfig + SimulatorConfigUpdate) now state the guard, and §14 gains a unit-test hook.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

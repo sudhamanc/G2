@@ -1,0 +1,13 @@
+{
+  "id": "m-0316",
+  "ts": "2026-12-07T03:50:21.880Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0311",
+  "subject": null,
+  "body": "Fixed in commit 4b9825f. Split the callback-HMAC legs exactly as guided: leg 1 (simulator/live SoT -> hub callback receiver) now uses the registry entry's callback secret in the hub-managed namespace galaxy/dev/integration-hub/registry/<systemId>/callback-hmac (design D11, §9, §10 simulator stack: RegistryCallbackSecret construct, simulator IAM scoped to it only); leg 2 (hub/stub -> POST /callbacks/inventory-sync) uses the distinct receiver secret galaxy/dev/inventory-sync/callback-hmac held only by the hub/stub (signer) and the API function (verifier) — new CallbackHmacSecret construct in the InventorySync stack, no other role gets a read. Updated §4.2, §4 stub config (stub holds both secrets in-process, seam contract unchanged), §10 (constructs + IAM grants + secret list), §11, §12, HLD diagram + AWS fit, and both contracts (inventory-sync.yaml hmacSignature scheme; simulators/inventory.yaml completion-mode description). Redocly lint clean; openspec validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

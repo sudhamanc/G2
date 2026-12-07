@@ -1,0 +1,13 @@
+{
+  "id": "m-0317",
+  "ts": "2026-12-07T03:50:25.416Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0312",
+  "subject": null,
+  "body": "Fixed in commit 4b9825f — chose option (a): the divergence is recorded, not silent. Design §3.2 (new 'Cancel-vs-in-flight-dispatch race' bullet) and §3.6 step 2: whenever a guarded confirmation transition (inline dispatch, callback or poll) finds the instruction 'cancelled' instead of 'sent'/'accepted', the handler records it — structured log + InventorySyncDivergence metric + fallout item 'sot-applied-instruction-cancelled' naming the order item and system — with no projection change and no state-change event. The Risks section now carries the race and this handling, and notes the fallout item is the forward obligation's hook for the future reconciliation change (pull-based reconciliation stays out of scope). §14 gains a unit-test hook for the divergence recording.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
