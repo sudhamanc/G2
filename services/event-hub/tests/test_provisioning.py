@@ -794,8 +794,52 @@ def test_verify_activation_stage_b_timeout(monkeypatch: pytest.MonkeyPatch) -> N
             deadline=start + 20,
         )
     assert excinfo.value.reason == "DeliveryActivationTimeout"
-    # The whole bounded window elapsed (stage B took the remainder).
+    # The whole bounded window elapsed (stage B took the remainder)...
     assert clock.monotonic() - start >= 12.0
+    # ...and the canary was RE-PUBLISHED during the window (m-0353: a single
+    # publish races the EventBridge rule-propagation delay).
+    assert len(events.put_events_calls) > 1
+
+
+def test_verify_activation_reputs_canary_until_observed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-0353: EventBridge takes a few seconds to propagate a newly-ENABLED
+    rule for matching — the canary published before propagation is delivered
+    nowhere. The activation check RE-PUBLISHES it until observed: here the
+    fake delivers only after the second publish, so the first two publishes
+    are delivered nowhere and the third is observed."""
+    clock = _wire_activation(monkeypatch)
+    sqs = ClockSqs(clock)
+    events = FakeEventBridge()
+    deps.set_sqs(sqs)
+    deps.set_events(events)
+    _seed_probe(sqs)
+    events.canary_deliver_after_puts = 2  # propagation delay: 2 empty publishes
+
+    def _sink(bodies: list[dict[str, Any]]) -> None:
+        sqs.seed_messages(
+            "galaxy-eventhub-_probe",
+            [sqs.message(f"canary-{i}", b) for i, b in enumerate(bodies)],
+        )
+
+    events.canary_sink = _sink
+    events.create_rule(
+        name="galaxy-eventhub-demo-consumer",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[],
+    )
+    verify_activation(
+        subscription_id="sub-1",
+        rule_name="galaxy-eventhub-demo-consumer",
+        parsed_query={},
+        deadline=clock.monotonic() + 20,
+    )
+    # The first two publishes were delivered nowhere; the third was observed.
+    assert len(events.put_events_calls) == 3
+    # The observed canary was consumed from the probe queue.
+    assert sqs.messages.get("galaxy-eventhub-_probe") == []
 
 
 def test_verify_activation_marker_discrimination(

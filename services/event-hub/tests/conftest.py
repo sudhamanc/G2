@@ -104,6 +104,10 @@ class FakeEventBridge:
         self.enabled_after_polls = 0
         #: Scriptable: whether a canary put_events is delivered to the sink.
         self.canary_delivered = True
+        #: Scriptable (m-0353): the rule-propagation delay — the canary is
+        #: delivered only after MORE THAN this many put_events calls
+        #: (0 = delivered on the first publish, the default).
+        self.canary_deliver_after_puts = 0
         #: Receives the EventBridge→SQS delivery bodies when a canary is
         #: delivered (the test wires it to the probe queue's messages).
         self.canary_sink: Callable[[list[dict[str, Any]]], None] | None = None
@@ -129,7 +133,11 @@ class FakeEventBridge:
         self.put_events_calls.append(entries)
         if self.put_events_error is not None:
             raise self.put_events_error
-        if self.canary_delivered and self.canary_sink is not None:
+        if (
+            self.canary_delivered
+            and self.canary_sink is not None
+            and len(self.put_events_calls) > self.canary_deliver_after_puts
+        ):
             bodies: list[dict[str, Any]] = []
             for entry in entries:
                 raw = entry.get("Detail")

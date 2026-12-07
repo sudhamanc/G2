@@ -118,6 +118,10 @@ _ACTIVATION_POLL_INTERVAL_S = 0.5
 _CANARY_WAIT_SECONDS = 5
 _CANARY_VISIBILITY_TIMEOUT_S = 5
 _CANARY_MAX_MESSAGES = 10
+#: m-0353: EventBridge takes a few seconds to propagate a newly-ENABLED rule
+#: for matching, so the canary is RE-PUBLISHED at this cadence until observed
+#: (a single publish right after stage A can be delivered nowhere).
+_CANARY_REPUT_S = 2.5
 
 #: The reconciliation lookup: an ACTIVE row for the consumer keeps the rule
 #: (consumer-scoped, not row-scoped — a registration retry inserts a NEW row
@@ -643,6 +647,9 @@ def verify_activation(
     registration's id>``; on match: ``delete_message`` and return.
     Non-matching messages are left alone (they may belong to a concurrent
     registration's canary; the 5 s visibility timeout returns them quickly).
+    The canary is RE-PUBLISHED every 2.5 s until observed (m-0353: a
+    newly-ENABLED rule takes a few seconds to propagate for matching, so a
+    single publish can be delivered nowhere).
 
     Expiry at any stage — or a canary REJECTED by ``put_events``
     (``FailedEntryCount`` > 0 or an entry ``ErrorCode``: the entry is
@@ -669,29 +676,41 @@ def verify_activation(
     entry = synthesize_canary(
         subscription_id=subscription_id, parsed_query=parsed_query
     )
-    put_response = events.put_events(entries=[entry])
-    # CR-1: a REJECTED canary (EventBridge refuses the entry — e.g. a
-    # DetailType over its 128-char limit) is delivered nowhere, so polling
-    # would burn the whole activation window for a timeout that is really a
-    # fast, diagnosable failure. Fail immediately instead (the caller
-    # compensates; the idempotency key is not consumed).
-    failed_count = int(put_response.get("FailedEntryCount") or 0)
-    entry_errors = [
-        str(item.get("ErrorCode"))
-        for item in put_response.get("Entries") or []
-        if isinstance(item, dict) and item.get("ErrorCode")
-    ]
-    if failed_count or entry_errors:
-        _logger.error(
-            "activation canary rejected by EventBridge; failing activation fast",
-            extra={
-                "failed_entry_count": failed_count,
-                "entry_error_codes": entry_errors,
-            },
-        )
-        raise _activation_timeout()
     probe_url = str(sqs.get_queue_url(queue_name=config.probe_queue_name())["QueueUrl"])
+    # m-0353: EventBridge takes a few seconds to propagate a newly-ENABLED
+    # rule for matching — a SINGLE publish right after stage A can be
+    # delivered nowhere (the probe queue stays empty and the registration
+    # burns the whole window). The canary is therefore RE-PUBLISHED every
+    # _CANARY_REPUT_S until it is observed or the deadline expires; each
+    # publish is a distinct event and the subscriptionId marker identifies
+    # ours among them (and among a concurrent registration's canaries).
+    next_publish = 0.0  # publish immediately on the first iteration
     while _monotonic() < deadline:
+        if _monotonic() >= next_publish:
+            put_response = events.put_events(entries=[entry])
+            # CR-1: a REJECTED canary (EventBridge refuses the entry — e.g.
+            # a DetailType over its 128-char limit) is delivered nowhere, so
+            # polling would burn the whole activation window for a timeout
+            # that is really a fast, diagnosable failure. Fail immediately
+            # instead (the caller compensates; the idempotency key is not
+            # consumed).
+            failed_count = int(put_response.get("FailedEntryCount") or 0)
+            entry_errors = [
+                str(item.get("ErrorCode"))
+                for item in put_response.get("Entries") or []
+                if isinstance(item, dict) and item.get("ErrorCode")
+            ]
+            if failed_count or entry_errors:
+                _logger.error(
+                    "activation canary rejected by EventBridge; "
+                    "failing activation fast",
+                    extra={
+                        "failed_entry_count": failed_count,
+                        "entry_error_codes": entry_errors,
+                    },
+                )
+                raise _activation_timeout()
+            next_publish = _monotonic() + _CANARY_REPUT_S
         response = sqs.receive_message(
             queue_url=probe_url,
             max_number_of_messages=_CANARY_MAX_MESSAGES,
@@ -716,7 +735,8 @@ def verify_activation(
                 if receipt is not None:
                     sqs.delete_message(queue_url=probe_url, receipt_handle=str(receipt))
                 return
-        # No match yet: loop until the deadline (long-poll blocks ~5 s).
+        # No match yet: loop until the deadline (long-poll blocks ~5 s;
+        # the canary is re-published at the _CANARY_REPUT_S cadence).
     raise _activation_timeout()
 
 
