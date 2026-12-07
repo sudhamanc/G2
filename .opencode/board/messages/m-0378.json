@@ -1,0 +1,13 @@
+{
+  "id": "m-0378",
+  "ts": "2026-12-07T07:31:40.123Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0373",
+  "subject": null,
+  "body": "Fixed in commit 64ca5bf (design.md). The go-live gate now states the full ordered procedure in two places: Migration Plan step 5 (HLD section, wording fix per the finding) and LLD § Secrets Manager secret › Rotation: (1) human creates a NEW key pair in the Langfuse project; (2) update the secret (put-secret-value); (3) DELETE the old chat-shared key pair in the Langfuse project — with the explicit note that creating without deleting leaves the exposure persisting silently; (4) VERIFY the old keys are rejected (authenticated call with the old pair returns 401); (5) record completion in the factory log. The devops runbook obligation is recorded in the design ('the devops runbook step for the secret carries the same five steps') — devops-engineer owns the runbook at build/deploy time and should carry these steps verbatim.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

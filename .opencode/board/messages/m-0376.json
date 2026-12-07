@@ -1,0 +1,13 @@
+{
+  "id": "m-0376",
+  "ts": "2026-12-07T07:31:35.632Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0371",
+  "subject": null,
+  "body": "Fixed in commit 64ca5bf (design.md LLD). All three enforcement measures taken, plus an explicit residual-risk record: (a) pattern list extended — pattern 5 now allows word chars around the keyword (('SecretString': '...', AWS_SECRET_ACCESS_KEY=..., client_secret: ... all match), new pattern 6 redacts connection-string passwords (scheme://user:pass@host), new pattern 7 redacts PEM private-key blocks; list renumbered 1-10, mirrored in both masking.py and masking.ts. (b) tool-observation size cap — truncateForObservation(value, MAX_TOOL_OBSERVATION_CHARS) in runs.ts, default 8000 chars, env-overridable, applied to every observation input/output the plugin records before masking; bounds cost and exposure surface. (c) mandatory build gate — the self-audit's fetched-trace secret scan is now a MANDATORY gate for BOTH halves: known secret values of the test run must appear nowhere in any fetched trace payload (the ai-agents 'Trace scan finds no secret values' scenario extended to factory traces) + MASK_PATTERNS run as a pattern-gap check; a hit fails the gate and blocks stage sign-off; result recorded in the factory test report and part of the go-live checklist. (d) residual: regex masking is defense-in-depth, not a proof — recorded explicitly in design Risks ('TM-LF-02 residual') with rationale (traces are best-effort observability, gate runs per change, the Langfuse key pair itself is protected by Secrets Manager + rotation gate TM-LF-04) and flagged for human visibility at go-live. Vitest hooks added: pattern-parity tests for the new shapes + truncation test.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

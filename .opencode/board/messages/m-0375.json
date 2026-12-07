@@ -1,0 +1,13 @@
+{
+  "id": "m-0375",
+  "ts": "2026-12-07T07:31:32.751Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0370",
+  "subject": null,
+  "body": "Fixed in commit 64ca5bf (design.md LLD). Verified docs-first against the SHIPPED @langfuse/otel 6.2.0 source (npm pack, applyMask/applyMaskInPlace) and the masking docs: (1) SDK behavior — LangfuseSpanProcessor.onEnd runs mask per covered attribute inside applyMask, which catches a throwing mask and replaces that attribute with the sentinel '<fully masked due to failed mask function>'; the original value is never exported (per-attribute fail-closed, span still exports). Covered attributes: langfuse.observation.input/output, langfuse.trace.input/output, langfuse.trace.metadata, langfuse.observation.metadata.*. Python side re-confirmed: mask_otel_spans raise -> whole batch dropped (masking docs). (2) Design now specifies: the plugin mask callback is EXCLUDED from the blanket hook try/catch fail-open rule; the plugin mask wrapper catches its own internal errors and returns the same sentinel (never the input, never re-raises) — belt-and-suspenders over the SDK catch; attribute-coverage constraint added (no secret-derived content in span names/custom attributes, which the SDK mask does not cover). (3) Error model: two rows now — 'Masking hook error — Python' and '— TS plugin'. (4) Vitest hook: mask-error-path test (fault-injected throw -> sentinel returned, never input; wrapper not under blanket try/catch). Build-time re-verification against the pinned version is mandated in the design.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
