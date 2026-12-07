@@ -54,6 +54,10 @@ class TracingHandle:
     flush_on_request: bool = False
     """Carried from TracingConfig so run_agent can honour it (design › Flush/shutdown)."""
 
+    environment: str = "dev"
+    """Carried from TracingConfig so agent_trace_scope can tag the trace
+    (design › Shared contract: environment=<dev|demo>)."""
+
     _shutdown_done: bool = False
 
     def __init__(
@@ -62,10 +66,12 @@ class TracingHandle:
         enabled: bool,
         client: Any | None = None,
         flush_on_request: bool = False,
+        environment: str = "dev",
     ) -> None:
         self.enabled = enabled
         self.client = client
         self.flush_on_request = flush_on_request
+        self.environment = environment
         self._shutdown_done = False
 
     def flush(self) -> None:
@@ -175,6 +181,7 @@ def setup_tracing(
         handle = TracingHandle(
             enabled=False,
             flush_on_request=resolved.flush_on_request,
+            environment=resolved.environment,
         )
         try:
             client = client_factory(resolved, credentials)
@@ -199,6 +206,7 @@ def setup_tracing(
             enabled=True,
             client=client,
             flush_on_request=resolved.flush_on_request,
+            environment=resolved.environment,
         )
         atexit.register(handle.shutdown)
         return handle
