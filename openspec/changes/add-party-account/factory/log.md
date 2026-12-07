@@ -26,3 +26,9 @@ All three findings fixed (commit 3c65294): tm-1 resolveReferenceByExternalId per
 - Artifacts: openspec/changes/add-party-account/design.md, contracts/openapi/party-account.yaml
 - Issues: none
 - Decision: re-run the threat model (security-reviewer), cycle 1 of 2.
+
+## 6. threat-model · security-reviewer · PASS · 2026-12-07T05:20Z (re-run)
+All three fixes verified (commit 04a5073): TM-PA-01 per-item readPartyData gate with named-Client permit (no blanket principal-is-Client); TM-PA-02 row-filtered resolvePartyContext; TM-PA-03 idempotency gateway restored. Board m-0310..m-0312 verified and resolved. One new minor: TM-PA-04 (stale HLD Flow 1 diagram, documentation-only, board m-0320, owner technical-designer) — non-blocking, fold into the next design touch.
+- Artifacts: openspec/changes/add-party-account/factory/threat-model.md
+- Issues: tm-4 (minor, technical-designer, documentation-only)
+- Decision: proceed to plan (delivery-planner); planner records TM-PA-04 as a follow-up note.
