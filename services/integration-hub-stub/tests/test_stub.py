@@ -214,7 +214,10 @@ def test_callback_secret_arn_env_name_is_read(
     import types
 
     monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/deployed")
-    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET_ARN", "arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub-stub/callback-hmac-AbCdEf")
+    monkeypatch.setenv(
+        "GALAXY_STUB_CALLBACK_SECRET_ARN",
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub-stub/callback-hmac-AbCdEf",
+    )
     monkeypatch.delenv("GALAXY_STUB_CALLBACK_SECRET", raising=False)
     fetched: list[str] = []
 
@@ -233,7 +236,9 @@ def test_callback_secret_arn_env_name_is_read(
     )
     response = handler(_event("POST", "/services/activations"), None)
     assert response["statusCode"] == 202
-    assert fetched == ["arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub-stub/callback-hmac-AbCdEf"]
+    assert fetched == [
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub-stub/callback-hmac-AbCdEf"
+    ]
     _, raw, headers = poster.calls[0]
     timestamp = headers["X-Galaxy-Timestamp"]
     canonical = f"{timestamp}.{raw.decode('utf-8')}".encode()
@@ -252,7 +257,9 @@ def test_seed_env_makes_activation_ids_deterministic(
     def _first_ids() -> list[str]:
         poster = RecordingPoster()
         handler = make_handler(
-            state=StubState(), poster=poster, sleep=lambda _s: None,
+            state=StubState(),
+            poster=poster,
+            sleep=lambda _s: None,
             sync_callback=True,
         )
         ids: list[str] = []

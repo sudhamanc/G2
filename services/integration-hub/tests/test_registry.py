@@ -314,7 +314,7 @@ def test_secret_arn_with_namespace_mid_string_is_rejected(
     # region/account-scoped).
     for bad_arn in (
         f"arn:aws:secretsmanager:eu-west-1:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-x",
-        f"arn:aws:secretsmanager:us-east-2:999999999999:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-x",
+        "arn:aws:secretsmanager:us-east-2:999999999999:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-x",
     ):
         with pytest.raises(TmfApiError):
             registry.create_system(

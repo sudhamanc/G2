@@ -272,9 +272,7 @@ def test_two_test_calls_by_one_actor_reach_the_target_as_distinct_operations(
                 status="completed", http_status=200, body={"state": "active"}
             )
 
-    monkeypatch.setattr(
-        transports, "RestTransport", lambda **kw: _RecordingTransport()
-    )
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _RecordingTransport())
 
     first = onboarding.create_test_call(
         {"systemId": "cosmos", "operation": "getStatus", "payload": {}},

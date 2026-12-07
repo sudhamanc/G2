@@ -1,0 +1,13 @@
+{
+  "id": "m-0392",
+  "ts": "2026-12-07T09:46:31.749Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0381",
+  "subject": null,
+  "body": "Regression re-run after the review-cycle-1 fix batch: PASS. All eight fixes (CR-01/02/03/05/06 + SR-01/02/03) verified genuine in the shipped code and pinned by the new tests; full local suites green on git cafbddb: hub units 285 (was 268, +17), stub 12 (was 8, +4), py-common 163, contract IH 73 (0 xfail), contract full 329/1 skip, security 121/2 cloud, integration local 15, coverage run 411. integration_hub coverage 87% (config.py 76->96, deps.py 80->87). ruff check + format --check clean on both packages and mypy --strict src clean AFTER I fixed two lint regressions the batch left in its own test files (F541 test_registry.py:317 from 177d970; unformatted test_stub.py from 8c5891d and test_onboarding.py from 300b0ae) — recorded as IH-07 (minor, test-scope, fixed), not product defects. All five m-0381 risky spots verified: (1) CR-01 merge order/dedupe exact-tuple pinned, empty-env fail-closed; (2) CR-02 seed reproducible across envs + unique within env, uuid path untouched; (3) CR-06 select_transport -> RestTransport() default is the same PinnedHttpClient(resolver=deps.get_resolver()) the inline code built — behaviour-identical confirmed; (4) SR-02 account fallback accepted (IAM prefix grant is the boundary, app check mirrors region+namespace); (5) SR-03 poster non-https returns (0,b'') before any connection (sentinel proves no HTTPSConnection constructed), 3xx returned not followed. openspec validate --strict valid. Full detail in openspec/changes/add-integration-hub/factory/test-report.md (top regression section). No product defect found; no CHANGES_REQUESTED.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

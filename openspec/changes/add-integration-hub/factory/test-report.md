@@ -1,8 +1,7 @@
 # Test report: add-integration-hub
 
-Verdict: **PASS** (regression re-test, build⇄test cycle 1 — IH-01…IH-05 fixed and verified; see the
-regression section below). The original build-group-8 run was **CHANGES_REQUESTED** on IH-01…IH-05.
-Run: 2026-12-07 UTC · git `dd7705e` (branch `change/add-integration-hub`)
+Verdict: **PASS** (regression re-test, review-cycle-1 fix batch — CR-01/02/03/05/06 + SR-01/02/03 fixed and verified; see the top regression section). The build⇄ test cycle-1 regression (IH-01…IH-05) was **PASS**; the original build-group-8 run was **CHANGES_REQUESTED** on IH-01…IH-05.
+Run: 2026-12-07 UTC · git `cafbddb` (branch `change/add-integration-hub`)
 Scope: build group 8 test hardening — **local portions** of tasks **8.1, 8.2, 8.3, 8.5, 8.6**.
 Task **8.4** (real-AWS / deployed-stack checks) is **pending-AWS** — intentionally left unticked
 (the `aws-toolkit` login is expired and the deploy is task 10.1; see the pending-AWS note below).
@@ -14,6 +13,94 @@ production code, `contracts/**` or `infra/**`; the five defects found (IH-01…I
 not worked around** — each is pinned by a strict-`xfail` proof test that flips to a failure the
 moment the owning developer fixes it.
 
+---
+
+## Regression re-test — review-cycle-1 fix batch (CR-01/02/03/05/06 + SR-01/02/03)
+
+Verdict: **PASS** · Run: 2026-12-07 09:45 UTC · git `cafbddb` (branch `change/add-integration-hub`)
+
+Full local suites re-run after the backend's review-cycle-1 fix batch (commits `187a0f8`, `8c5891d`,
+`300b0ae`, `38ee824`, `21ed21f`/`f69b039`/`a1f0baa`, `4ea41ab`, `177d970`/`e3ee30c`, `711adf8`;
+board m-0381). **All eight fixes are genuine, pinned by new tests, and broke nothing.** The only
+residue was two lint regressions in the batch's own **test files** (F541 in `test_registry.py`,
+unformatted `test_stub.py`/`test_onboarding.py`) — the backend's "ruff clean" claim covered `src`
+only; fixed in-scope by the test-engineer (test files only, no behaviour change), suites re-run green.
+
+### Fix verification (in the shipped code + new pinning tests)
+
+| Finding | Commit | Fix verified | Pinning test(s) |
+|---|---|---|---|
+| CR-01 (blocker) — JWT audience read from `GALAXY_HUB_AUDIENCE_CLIENT_IDS` only; the stack sets `GALAXY_AUTH_AUDIENCE` (PKCE web client + caller ids) → every user token would 401 after deploy | `187a0f8` | `config.auth_config()` reads `GALAXY_AUTH_AUDIENCE` first, merges `GALAXY_HUB_AUDIENCE_CLIENT_IDS` as additional entries, order-preserving dedupe, empty-safe | U `test_config.py` ×6 (stack's exact env shape, merge/dedupe order, caller-ids-only backward compat, empty-env fail-closed, jwks derivation, HubConfig snapshot) |
+| CR-02 (major) — stub read `STUB_*` env names while the deployed stack sets `GALAXY_*` → deployed stub never delivered its signed callback | `8c5891d` | Handler reads exactly `GALAXY_HUB_CALLBACK_URL` / `GALAXY_STUB_CALLBACK_SECRET_ARN` / `GALAXY_STUB_CALLBACK_SECRET` (test-only fallback) / `GALAXY_STUB_SEED`; local suites aligned to the same names | U stub `test_callback_url_and_signature_come_from_the_galaxy_env_names`, `test_callback_secret_arn_env_name_is_read`; `test_stub_e2e.py` + integration envs realigned |
+| CR-03 (major) — test call forwarded a fixed per-actor idempotency key (`test-call:{actor}`); a deduping target returned the first call's stale result on re-test | `300b0ae` | Forwarded key is `test-call:{actor}:{correlation_id}` (unique per call); resubmission idempotency still served by the tmf_handler gateway before `create_test_call` | U `test_two_test_calls_by_one_actor_reach_the_target_as_distinct_operations` (two distinct operations recorded at the transport) |
+| CR-05 (minor) — health-interval jsonb deviation undocumented | `38ee824` | Deviation recorded at `_SELECT_HEALTH_DUE` + `list_health_due` (docs-only; code re-review accepted, design note `e0fcce3`) | n/a (documentation) |
+| CR-06 (minor) — dead code + `select_transport` seam dead in the shipped path | `21ed21f` | `RECEIVER_SECRET_ARNS`/`correlation_id_of` dropped; `run_invoke` routes through `transports.select_transport`; `RestTransport()`'s default is the same `PinnedHttpClient(resolver=deps.get_resolver())` the inline code built (behaviour-identical) | S F-03 redirect test adapted to the seam (`a1f0baa`) — passes; U invoke/transport suites green |
+| SR-01 (minor) — malformed port (`https://host:abc`) and non-compilable `externalRefPath` surfaced as contained 500 | `4ea41ab` | `ssrf.parse_url` contains the port `ValueError` as `SsrfBlockedError`; `externalRefPath` compile-validated at save time | U `test_malformed_port_base_url_is_a_400_not_a_500`, `test_non_compilable_external_ref_path_is_rejected_at_save`, `test_malformed_port_is_blocked_not_a_raw_value_error[*]` |
+| SR-02 (minor) — `_check_secret_arn` substring check let a mid-string namespace pass the app check only to fail IAM at fetch | `177d970`/`e3ee30c` | Check mirrors the prefix-based IAM grant: region + account + `secret:galaxy/dev/integration-hub/registry/<systemId>/` prefix (namespace wording kept in the message) | U `test_secret_arn_with_namespace_mid_string_is_rejected` (mid-string, wrong region, wrong account → 400, no row written) |
+| SR-03 (minor) — completion poster used `urllib.request.urlopen`: followed redirects (re-sending the signed body) and accepted `http://` (cleartext) | `711adf8` | Poster is `http.client`-based: non-https → `(0, b'')` **before any connection** (sweeper bounded-retry path); 3xx returned as-is, never followed | U `test_delivery.py` ×4 (non-https sentinel proves no `HTTPSConnection` constructed; redirect returned not followed; success; failure → `(0, b'')`) |
+
+### m-0381 risky-spot verification
+
+1. **CR-01 audience merge order/dedupe — no duplicate/empty regression.** `GALAXY_AUTH_AUDIENCE`
+   entries come first (stack shape: web client, then caller ids), `GALAXY_HUB_AUDIENCE_CLIENT_IDS`
+   merges after; duplicates collapse; empty/whitespace parts dropped; empty envs → empty audience
+   (fail-closed). Pinned by `test_audience_merges_the_hub_caller_ids_and_dedupes` (exact tuple
+   order) and the caller-ids-only backward-compat test.
+2. **CR-02 stub seed — unique within an environment, uuid path untouched.** Seeded ids are
+   `sha256(seed:counter)`-derived with a per-environment counter: two fresh environments with the
+   same seed produce the same id sequence, ids stay unique within one environment; without a seed
+   the `act-<uuid>` path is unchanged. Pinned by `test_seed_env_makes_activation_ids_deterministic`
+   and `test_without_seed_activation_ids_are_unique`.
+3. **CR-06 select_transport wiring — behaviour-identical claim holds.** `select_transport` returns
+   `RestTransport()` for non-queue operations; `RestTransport.__init__` defaults `http_client` to
+   `PinnedHttpClient(resolver=deps.get_resolver())` — the exact object the removed inline code
+   built. The F-03 redirect security test (adapted to the seam in `a1f0baa`) passes.
+4. **SR-02 account fallback — accepted.** The delivered stack does not set `GALAXY_AWS_ACCOUNT_ID`,
+   so the app check accepts any 12-digit account segment; the prefix-based IAM `GetSecretValue`
+   grant (scoped to the real account) remains the boundary — the app check mirrors region +
+   namespace prefix, which is what the finding asked for. The wrong-account test pins the
+   configured-account case. No change requested.
+5. **SR-03 poster — no redirect machinery, non-https rejected pre-connection.** `http.client` has
+   no redirect handling; a 3xx is returned to the caller as-is. The non-https test installs a
+   sentinel that raises if `HTTPSConnection` is constructed at all — proving `(0, b'')` returns
+   before any connection for `http://`, `ftp://`, non-URL and empty inputs.
+
+### Regression suite results (post-fix-batch)
+
+| Suite | Command | Passed | Failed | Skipped/Xfail |
+|---|---|---|---|---|
+| Service unit (hub) | `uv run pytest services/integration-hub/tests -q` | 285 | 0 | 0 |
+| Service unit (stub) | `uv run pytest services/integration-hub-stub/tests -q` | 12 | 0 | 0 |
+| py-common | `uv run pytest packages/py-common/tests -q` | 163 | 0 | 0 |
+| Contract (IH) | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py -q` | 73 | 0 | 0 xfail |
+| Contract — full dir | `uv run --with schemathesis pytest tests/contract -q` | 329 | 0 | 1 skip |
+| Security — full dir | `uv run pytest tests/security -q` | 121 | 0 | 2 (cloud-marked) |
+| Integration local | `uv run pytest tests/integration/test_integration_hub_local.py -q` | 15 | 0 | 0 |
+| Coverage run (C-first order) | contract + U + S + I in one run | 411 | 0 | 0 |
+
+- Hub units grew 268 → **285** (+17: CR-01 ×6, CR-03 ×1, SR-01 ×4 incl. params, SR-02 ×1, SR-03 ×4,
+  minus reorganisations); stub units 8 → **12** (+4 CR-02/CR-06 seed tests).
+- **Lint / types:** `ruff check` + `ruff format --check` clean on **both** packages (hub and stub,
+  including tests) and `mypy --strict src` clean (18 files) **after** the test-engineer's three
+  test-file lint fixes (F541 `test_registry.py`; formatting `test_stub.py`, `test_onboarding.py`).
+  The batch's own claim of "ruff clean" held for `src` only — the two test-file regressions are
+  recorded here, fixed in test scope, **not** product defects. The `tests/` directory is not in the
+  mypy gate (pre-existing error classes — workspace-package `import-untyped`, `FakeDSQL` exports —
+  identical in untouched test files; unchanged by the batch).
+- **Coverage (changed package):** `integration_hub` **87%** line coverage (was 86%) —
+  `config.py` 76% → **96%** (CR-01 tests), `deps.py` 80% → **87%** (SR-03 tests), `registry.py` 91%,
+  `router.py` 86%. Threshold 80% met.
+- **`npx openspec validate add-integration-hub --strict`:** valid.
+- **No flaky tests** — every suite green on the first run; no re-run was needed.
+
+### Defects found in this regression
+
+| Id | Severity | Status | Detail |
+|---|---|---|---|
+| IH-07 | minor | ✅ fixed by test-engineer (test scope) | Two lint regressions in the fix batch's test files: ruff F541 (f-string without placeholders, `test_registry.py:317`, from `177d970`) and unformatted `test_stub.py` (`8c5891d`) / `test_onboarding.py` (`300b0ae`). No behaviour impact; fixed in the test-engineer's write scope (test files only), suites re-run green. |
+
+No product defect found in the fix batch. The eight fixes are genuine, the new tests pin the fixed
+behaviour (not the implementation), and the full local suites are green.
 ---
 
 ## Regression re-test — defect fixes IH-01…IH-05 (build⇄test cycle 1)
