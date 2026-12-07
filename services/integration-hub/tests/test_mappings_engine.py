@@ -36,6 +36,18 @@ def test_compile_rejects_an_invalid_expression() -> None:
         compile_expression("$unknownFunction(")
 
 
+def test_compile_rejects_raw_parser_errors_as_invalid_expression() -> None:
+    """IH-02: the jsonata parser raises raw non-JException errors (KeyError)
+    for some malformed inputs; those are InvalidMappingExpression (400), never
+    a 500. A user-supplied expression must never produce a 500."""
+    for expression in ["!", "~~~"]:
+        with pytest.raises(InvalidMappingExpressionError):
+            compile_expression(expression)
+        # The guarded evaluation path maps it the same way (400, not 500).
+        with pytest.raises(InvalidMappingExpressionError):
+            evaluate_expression(expression, {"a": 1}, timeout_ms=2000)
+
+
 def test_slow_expression_trips_the_timeout_with_no_partial_payload() -> None:
     """A guardrail trip fails the evaluation before any payload exists —
     the mapped payload is built in memory and only sent after successful

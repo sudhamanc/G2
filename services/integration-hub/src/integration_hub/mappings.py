@@ -99,6 +99,14 @@ def compile_expression(expression: str) -> Jsonata:
         raise InvalidMappingExpressionError(
             f"mapping expression does not compile ({exc.get_error()})"
         ) from exc
+    except Exception as exc:  # IH-02: the jsonata parser raises
+        # raw non-JException errors for some malformed inputs (e.g. KeyError for
+        # ``!`` / ``~~~`` — its symbol-table lookup misses). A user-supplied
+        # expression must never produce a 500: every parse-time error at this
+        # compile boundary is an InvalidMappingExpression (400).
+        raise InvalidMappingExpressionError(
+            "mapping expression does not compile"
+        ) from exc
 
 
 def evaluate_expression(expression: str, data: Any, *, timeout_ms: int) -> Any:
@@ -119,6 +127,12 @@ def evaluate_expression(expression: str, data: Any, *, timeout_ms: int) -> Any:
     except JException as exc:
         raise InvalidMappingExpressionError(
             f"mapping expression does not compile ({exc.get_error()})"
+        ) from exc
+    except Exception as exc:  # IH-02: see compile_expression —
+        # a raw parser error (e.g. KeyError) on a user-supplied expression is
+        # an InvalidMappingExpression (400), never a 500.
+        raise InvalidMappingExpressionError(
+            "mapping expression does not compile"
         ) from exc
     try:
         return compiled.evaluate(data)
