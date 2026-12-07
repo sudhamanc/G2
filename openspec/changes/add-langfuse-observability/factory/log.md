@@ -25,3 +25,7 @@ All five TM-LF findings fixed (64ca5bf): TM-LF-01 TS mask fail-closed (verified 
 ## 6. threat-model re-run · security-reviewer · PASS · 2026-12-07T11:35Z
 All five cycle-1 fixes verified in design.md @ 64ca5bf (de56a63): TM-LF-01 SDK claim independently re-verified vs shipped @langfuse/otel 6.2.0; TM-LF-02 accepted-risk recording judged adequate (no escalation); TM-LF-03/04/05 hold. Challenges m-0370..m-0374 confirmed + resolved (m-0380..m-0384). Build obligations carried: re-verify pinned SDK mask behavior, mandatory secret-scan build gate, five-step rotation in devops runbook.
 - Decision: threat-model gate PASS. Proceed to plan (delivery-planner). No --checkpoint plan requested, so continue automatically.
+
+## 7. plan · delivery-planner · PASS · 2026-12-07T11:55Z
+tasks.md written (46539d4): 23 owner-tagged tasks in 7 dependency-ordered groups. backend-developer 7 (packages/agent-tracing foundation), agent-developer 6 (galaxy-factory-tracing TS plugin — decision m-0385), devops 3 (secret, rotation runbook, deploy report), test-engineer 4 (self-audit, secret-scan gate, traceability, dep audits), tech-writer 3. All threat-model build obligations explicit; all 21 scenarios trace; go-live key-rotation gate recorded. openspec --strict passes.
+- Decision: plan gate met (no --checkpoint plan requested). Proceed to build group 1: dispatch 1.1 (backend, packages/agent-tracing) + 1.2 (agent-developer, plugin) in parallel; 1.3 (devops secret) blocked on AWS login.

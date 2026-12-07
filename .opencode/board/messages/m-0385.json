@@ -1,0 +1,16 @@
+{
+  "id": "m-0385",
+  "ts": "2026-12-07T07:34:42.058Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Owner tags for add-langfuse-observability: foundation=backend-developer, plugin=agent-developer",
+  "body": "tasks.md owner decisions, challengeable: (a) packages/agent-tracing (Python foundation) -> backend-developer: pure Python uv-workspace library (pytest/moto/ruff/mypy), same language/tooling as packages/py-common; ADR-0017 keeps it out of py-common but that does not move it out of backend-developer's language scope; agent-developer is the consumer contract. (b) .opencode/plugins/galaxy-factory-tracing (TypeScript, opencode-side) -> agent-developer, NOT frontend-developer: it is not a React app/ui-kit/api-client; it is opencode-process tooling whose domain is AI-agent factory runs (handoff blocks, stage/role semantics, subagent sessions, Langfuse traces). Alternatives rejected: frontend-developer (wrong domain — apps only), backend-developer for the plugin (Python engineer, opencode plugin API is TS/agent-factory domain). Refs: openspec/changes/add-langfuse-observability/tasks.md, design.md, ADR-0017.",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/tasks.md",
+    "openspec/changes/add-langfuse-observability/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
