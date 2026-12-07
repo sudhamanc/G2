@@ -23,3 +23,9 @@ STRIDE threat model: 26 threats (T-1..T-26) across all new surfaces; verdict PAS
 - Artifacts: openspec/changes/add-service-ordering/factory/threat-model.md
 - Issues: tm-1, tm-2 (minor, technical-designer)
 - Decision: dispatch plan (delivery-planner) + technical-designer design/contract fixes for tm-1/tm-2 in parallel (no file overlap).
+
+## 5. plan · delivery-planner · PASS · 2026-12-07T06:05Z
+tasks.md: 26 owner-tagged verifiable tasks in 10 dependency-ordered groups (backend-developer 14, devops-engineer 4, test-engineer 5, tech-writer 3). TM-SO-01 in task 3.2, TM-SO-02 in 4.1/4.3/8.2 (implement threat-model guidance regardless of the parallel design amendment); AR-1 forward obligation in 9.1/9.3; scenario count corrected to 32 (design prose says 30; m-0339). Board decisions m-0338/m-0339/m-0340. Commit b0e86b3.
+- Artifacts: openspec/changes/add-service-ordering/tasks.md
+- Issues: none
+- Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–6 (14 tasks) and devops-engineer group 7 (3 tasks) in parallel; groups 8–10 belong to later stages.
