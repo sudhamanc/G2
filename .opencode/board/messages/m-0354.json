@@ -1,0 +1,13 @@
+{
+  "id": "m-0354",
+  "ts": "2026-12-07T05:22:42.957Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0353",
+  "subject": null,
+  "body": "Fixed in <COMMIT>: verify_activation stage B now RE-PUBLISHES the canary every 2.5 s (_CANARY_REPUT_S) until it is observed on the probe queue or the deadline expires — no fixed sleep. Each publish is a distinct event; the subscriptionId marker still discriminates ours from a concurrent registration's canary, and the CR-1 fail-fast on a rejected put_events entry is preserved per publish. The test fake gained a scriptable canary_deliver_after_puts propagation delay; new unit tests prove retry-until-observed (delivered on the 3rd publish after 2 empty ones) and deadline expiry with multiple publishes (the stage-B timeout test now asserts put_events_calls > 1). Verified: services/event-hub ruff check + ruff format --check + mypy --strict + pytest (198 passed); contract suite (28 passed); root collect-only zero errors (1847). As you note, the unit fakes cannot reproduce the real propagation delay — task 6.2's real-AWS checks remain the safety net. Ready for re-deploy + demo + 6.2 re-run.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
