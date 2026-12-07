@@ -83,3 +83,8 @@ Security review PASS (9720804), minor-only. All threat-model mitigations verifie
 ## 9b. review-code · code-reviewer · PASS · 2026-12-07T08:55Z
 Code review PASS (fe2b865), no blocker/major. All suites re-ran green on HEAD (unit 166+38, contract 59/59, security 24+1, ruff/mypy/openspec clean); TMF630/idempotency/DSQL/code standards hold; migration SQL byte-identical. Seven minor/nit follow-ups posted (CR-1 design §2 OCC row stale [technical-designer]; CR-2 non-deterministic cross-source external-id lookup, CR-3 stale running sync-run, CR-4..7 hygiene nits [backend-developer]). SEC-PA-01 already covered by security review (m-0344).
 - Decision: both reviews PASS. Proceed to docs (tech-writer). Minor follow-ups CR-1..CR-7 + SEC-PA-01 to be batched post-docs.
+
+## 10. docs · tech-writer · PASS · 2026-12-07T09:00Z
+Docs complete: 10.1 component READMEs (party-account 13-op API surface + party simulator), 10.2 demo script docs/demo/add-party-account.md (~5 min curl walkthrough), 10.3 deploy/teardown runbook §3j + §5, plus docs/architecture/party-account.md + CHANGELOG. Tasks 10.1-10.3 ticked.
+- Issues: docs-1 minor (factory) — proposal demo story claims a customer rename fires PartyRoleAttributeValueChangeEvent, but delivered/tested behavior is customer/account changes publish NO events (the event requires a party-role attribute change). Tech-writer documented delivered behavior + raised challenge m-0354.
+- Decision: ruling — delivered behavior is correct (the event is party-role-specific); proposal demo-story wording to be corrected. party-account build/test/review/docs all PASS; deploy blocked on AWS login.
