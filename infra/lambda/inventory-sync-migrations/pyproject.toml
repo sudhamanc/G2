@@ -1,0 +1,40 @@
+[project]
+name = "galaxy-inventory-sync-migrations"
+version = "0.1.0"
+description = "CFN custom resource: apply the inventory-sync DSQL migrations (inventory_update, inventory_projection, inventory_assignment, inventory_fallout + async indexes) and the inventory_sync_outbox table, and seed the three inventory assignments (add-inventory-sync task 8.2)"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.35,<2",
+    # The `[psycopg]` extra is REQUIRED: the connector's `aurora_dsql_psycopg`
+    # module does `import psycopg` and subclasses `psycopg.Connection`, but its
+    # base metadata declares only boto3 — psycopg/psycopg-pool ship as an
+    # optional extra. Without it `uv export` omits psycopg and the Lambda fails
+    # at import with ModuleNotFoundError: No module named 'psycopg'.
+    "aurora-dsql-python-connector[psycopg]>=0.2.7,<0.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_inventory_sync_migrations"]
+
+[tool.mypy]
+strict = true
+
+# boto3 and the DSQL connector ship no type stubs; the Lambda runtime provides
+# boto3 and the connector is a runtime dependency.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "aurora_dsql_psycopg.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+src = ["src"]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]

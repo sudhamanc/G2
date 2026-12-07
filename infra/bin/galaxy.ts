@@ -8,6 +8,8 @@ import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
+import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
+import { InventorySyncStack } from '../lib/inventory-sync-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
@@ -225,6 +227,56 @@ new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
   // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+});
+
+// 4j. The inventory-simulator stack (add-inventory-sync task 8.3; design › §9,
+// ADR-0008 shape): the inventory source-of-truth stand-in — its own HTTP API +
+// router Lambda, the `/_sim/inventory` control API (authorizer seam unset —
+// handler-side admin JWT), the `inventory-simulator-state` run-state table and
+// the two scoped secrets (its API key + the hub-managed registry callback
+// secret — TM-IS-01). The simulator has NO M2M client (a target, not a client)
+// and publishes no hub events. Independent of InventorySync. Deploy order:
+// Foundation → Identity → ComponentIdentities → EventHub → … →
+// InventorySimulator.
+new InventorySimulatorStack(app, 'Galaxy-dev-InventorySimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 4k. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
+// the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
+// intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
+// (Scheduler rate(1 minute), ADR-0010 plain Lambda), the DSQL-migration +
+// assignment-seed custom resource and its three additive Cedar policies. The
+// dedicated M2M publisher client is CONSUMED from ComponentIdentities
+// (ADR-0004); the submitter client id is the same ComponentIdentities
+// `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
+// InventorySync.
+new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated inventory-sync M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // inventorySyncPublishBinding interpolation).
+  m2mClientId: componentIdentities.inventorySyncClientId,
+  // The submitter system client id (audience + inventorySubmitUpdate pin) — the
+  // same ComponentIdentities `inventory-sync` entry for this change (the future
+  // orchestration M2M client arrives with change 6; board m-0329).
+  submitterClientId: componentIdentities.inventorySyncClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one
