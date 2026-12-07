@@ -1,0 +1,16 @@
+{
+  "id": "m-0321",
+  "ts": "2026-12-07T04:23:17.289Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-party-account plan: 11 groups, 27 tasks; groups 7/8/10 parallel; TM-PA-04 recorded as workflow follow-up",
+  "body": "tasks.md written for add-party-account (11 groups, 27 tasks). Key choices: (1) Group order follows the configured dependency order; no workflow/agents/UI groups (proposal scope — none in this change). (2) Group 7 (party simulator, simulators/party/) and group 8 (infra, infra/) are marked (parallel) — folders disjoint from groups 2-6 (services/party-account/) and from each other; group 10 (docs) parallel with 9. (3) Deploy group 11 is deploy-stage only; the real-AWS suite (9.3) runs after 11.1. (4) TM-PA-04 (stale HLD Flow 1 diagram) is NOT a build task — it is documentation-only and owned by technical-designer; recorded as a Workflow follow-up bullet for the next design touch, per the threat-model's own disposition. (5) Threat-model mitigations T-1..T-18 and TM-PA-01/02/03 are each mapped to specific tasks in the header note; the named-Client permit name/partyResolveReferenceClient lands in 8.3 with the real-Cedar verification in 9.2. (6) Event legs register listeners with component=party-account per the m-0082 caveat (never eventType). Alternatives rejected: folding the simulator into the service groups (couples deployable units); making TM-PA-04 a build task (design/contract are already correct — a build task would imply a code change).",
+  "refs": [
+    "openspec/changes/add-party-account/tasks.md",
+    "openspec/changes/add-party-account/factory/threat-model.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
