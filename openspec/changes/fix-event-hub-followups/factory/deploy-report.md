@@ -170,3 +170,21 @@ npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit
 (Only on the human's decision, AGENTS.md §4.4. Destroying it leaves the shared
 Foundation/Identity stacks and the probe queue's absence; the probe queue is
 stack-owned and is removed with the stack.)
+
+## DEF-6.2-4 surgical re-deploy — ResourceARN fix (16bc49a) live · 2026-12-07
+
+**Why surgical (not a full `cdk deploy`).** The deployed `Galaxy-dev-EventHub` was built from the merged `change/add-service-ordering` branch, which adds the service-ordering M2M client to `GALAXY_AUTH_AUDIENCE`. `change/fix-event-hub-followups` predates that, so a full deploy from this branch would strip service-ordering from the audience and 401 its live hub publish (audience strictly enforced — `packages/py-common/src/galaxy_common/auth.py`). Factory decision (board m-0376, option b): carry 16bc49a via approval-gated `aws lambda update-function-code`, leaving the stack template untouched.
+
+**What was done.**
+- Built the event-hub Lambda bundle from this branch (carries 16bc49a): **32,443,208 bytes**, sha256 `bf49546e…`, `CodeSha256` (base64) `v0lUbtkmTBg66BVvqWMKitCvLmTv2XPLmRmvS+d77oY=`. Verified complete — `jwt/`, `galaxy_common/`, `event_hub/` present and the m-0353 canary (`_CANARY_REPUT_S = 2.5`) intact; this is the ~32.6 MB asset, **not** the truncated 13.7 MB bundle.
+- `aws lambda update-function-code --zip-file` applied to the four EventHub functions sharing this bundle: `EventHubSweeperFunction`, `EventHubApiFunction`, `DemoPublisherFunction`, `DemoConsumerFunction`. All reached `LastUpdateStatus=Successful` with `CodeSha256` matching the built asset.
+- `Seed`/`Migration` functions use different bundles (not the event-hub service bundle) and were not touched.
+
+**Verification.**
+- `npm run smoke` green: health 200 + event-hub / product-catalog / service-catalog TMF 401 probes pass.
+- Sweeper CloudWatch logs after the update (from 21:03:26Z): **0 `ParamValidationError`, 0 `list_tags_for_resource` errors, 0 `[ERROR]` lines** across ~7 scheduled runs — previously every run raised `ParamValidationError: Missing required parameter "ResourceARN"`.
+- The bus now carries 5 `galaxy-eventhub` rules (m-0364 recorded 12, 10 disabled orphans): the D3 orphan-rule reconciliation is deleting orphans again — it was dead on the ResourceARN error.
+
+**Benign CF drift.** The stack template still references the prior asset S3Key (the deployed template was not modified); the live function code is the new bundle. This drift is benign and is reconciled by the next full `cdk deploy` from a merged branch (which will carry both the 4-client audience and 16bc49a). No resource was replaced or deleted.
+
+**Rollback.** Re-point the four functions at the template's prior asset S3Key via `update-function-code`, or let the next full deploy from the merged branch reconcile.
