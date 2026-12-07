@@ -133,6 +133,24 @@ See proposal.md — Why. Current state and constraints that shape the approach:
 - [Two implementations of one contract drift] → shared spec language (tags,
   placeholder form, fail-open), shared secret, and the same self-audit
   requirement on both sides.
+- **[TM-LF-02 residual, board m-0371] Regex masking is defense in depth, not
+  a proof.** The primary control is that secret values never enter payloads
+  (the `[secret:NAME]` convention + opencode's substitution); the extended
+  pattern list (§ Masking, patterns 1–10) and the 8000-char observation cap
+  shrink but do not eliminate the surface of raw tool observations. A novel
+  secret shape that matches no pattern could pass through masking.
+  **Enforcement of the spec's absolute MUST NOT:** the mandatory build-gate
+  secret scan (§ Test design hooks › Self-audit) — fetched traces from both
+  halves are scanned for the known secret values used in the test run and
+  for pattern-list matches; a hit fails the build gate and blocks stage
+  sign-off. **Residual accepted risk:** secret shapes that appear only in
+  runs *after* sign-off, matching no pattern and no scanned known value, are
+  not covered by the gate. Rationale: traces are best-effort observability
+  (never the audit record — TM-LF-06), the scan gate runs per change, and
+  the highest-value credential (the Langfuse key pair itself) is protected
+  by Secrets Manager + the rotation gate (TM-LF-04) regardless of what
+  traces contain. Recorded here for human visibility at go-live; the
+  go-live checklist includes the scan results.
 
 ## Migration Plan
 
@@ -149,7 +167,12 @@ See proposal.md — Why. Current state and constraints that shape the approach:
 4. **Self-audit:** emit real traces (product + factory), fetch them, audit
    against the Langfuse best-practices page (fetched fresh), fix gaps — the
    langfuse skill's required loop — before stage sign-off.
-5. **Go-live gate:** human rotates the Langfuse keys → update the secret only.
+5. **Go-live gate (TM-LF-04, board m-0373):** the human rotates the Langfuse
+   keys — full procedure: create a **new key pair** in the Langfuse project →
+   update the secret only (`put-secret-value`) → **delete the old chat-shared
+   key pair in the Langfuse project** → **verify the old keys are rejected**
+   (authenticated call with the old pair returns 401) → record in the factory
+   log. The devops runbook step carries the same procedure.
 6. **Rollback:** set the disable switches (config / plugin option); no data
    migration, no schema, no deploy dependency beyond the secret.
 
@@ -422,7 +445,12 @@ shape below was resolved against current Langfuse docs fetched 2026-12-07
 (Python SDK v5.3.0, JS/TS SDK v6.2.0, `openinference-instrumentation-google-adk`
 1.1.10, `google-adk` 2.16.0) and current opencode plugin docs
 (`@opencode/plugin` 2.4.5, matching the installed opencode v2.4.5). Build-time
-re-validation is mandated by the langfuse skill and recorded in Test design.)*
+re-validation is mandated by the langfuse skill and recorded in Test design.
+Threat-model cycle-1 fixes (TM-LF-01..05, board m-0370..m-0374) folded in
+2026-12-07: the `@langfuse/otel` 6.2.0 mask error behavior was verified
+against the **shipped package source** (`npm pack @langfuse/otel@6.2.0`,
+`applyMask` catch → per-attribute sentinel replacement) and the masking docs
+(`mask_otel_spans` raise → batch drop), not from memory.)*
 
 ### Contracts
 
@@ -449,8 +477,8 @@ shared artifact both READMEs cite.
 | Trace naming | product: `<agent-name>:<operation>` (e.g. `order-intake:chat`); factory: `factory-stage:<change-id>:<stage>` |
 | Observation naming | product: ADK instrumentation names agent/generation/tool observations (no foundation code); factory: subagent role names (`backend-developer`, distinct per dispatch), `<tool>` for tool calls, `<role>:model-call` for generations |
 | Secret placeholder | `[secret:NAME]` only; secret values never enter payloads |
-| Masking | pattern set in § Masking (Python `mask_otel_spans`, TS `mask` on `LangfuseSpanProcessor`) |
-| Fail-open | export is async batch; every failure path degrades to "untraced" + local log; nothing blocks or fails the agent/factory |
+| Masking | pattern set in § Masking (Python `mask_otel_spans`, TS `mask` on `LangfuseSpanProcessor`); **fail-closed on both sides** — mask error never exports unmasked data (§ Secrets › Mask error behavior) |
+| Fail-open | export is async batch; every failure path degrades to "untraced" + local log; nothing blocks or fails the agent/factory — **sole exception: masking errors are fail-closed** (drop/mask the data, never leak it) |
 | Disable | product: `GALAXY_TRACING_ENABLED=false` / `TracingConfig(enabled=False)`; factory: `GALAXY_FACTORY_TRACING_DISABLED=1`, plugin option `enabled: false`, or opencode plugin control `-galaxy-factory-tracing` |
 | Environment attribute | `langfuse.environment` span attribute = `GALAXY_TRACING_ENV` (product) / `GALAXY_FACTORY_TRACING_ENV` (factory), default `dev`, `demo` for demo deployments |
 | Correlation | product: trace id = `create_trace_id(seed=X-Correlation-Id)` + `correlation_id`/`order_id` metadata; factory: trace id = `createTraceId("galaxy-factory:<change>:<stage>")` + `change`/`stage` metadata — both deterministic and recomputable from Galaxy-side ids |
@@ -509,6 +537,9 @@ class TracingConfig:
     mask_pii: bool = True                   # mask emails/phones (masking.py)
     flush_on_request: bool = False          # see Flush/shutdown
     service_name: str = "galaxy-agent"
+    allowed_hosts: tuple[str, ...] = ("us.cloud.langfuse.com",)  # TM-LF-03:
+    # host pinning at resolution; tests override via the constructor seam,
+    # never via env (an env knob would re-open the redirect hole)
 
     @classmethod
     def from_env(cls, **overrides: object) -> TracingConfig: ...
@@ -522,9 +553,11 @@ only:
 class LangfuseCredentials:
     public_key: str      # must start with "pk-lf-"
     secret_key: str      # must start with "sk-lf-"
-    base_url: str        # must be https:// (validated; a compromised secret
-                         # cannot redirect trace data to a plain-HTTP or
-                         # arbitrary endpoint)
+    base_url: str        # must be https:// AND its hostname must be in
+                         # config.allowed_hosts (TM-LF-03, board m-0372:
+                         # host pinning — a compromised secret cannot
+                         # redirect trace data to a plain-HTTP URL or to an
+                         # arbitrary HTTPS endpoint)
 
 def resolve_credentials(
     config: TracingConfig,
@@ -534,9 +567,12 @@ def resolve_credentials(
     """GetSecretValue(config.secret_id) with botocore Config(
     connect_timeout=2, read_timeout=3, retries={"max_attempts": 1},
     region_name=config.region) — total bound ≤ config.credential_timeout_seconds.
-    Parse JSON {publicKey, secretKey, baseUrl}; validate the three fields and
-    the https base URL. ANY failure (missing secret, access denied, timeout,
-    malformed JSON, non-HTTPS URL) → log one WARNING (no values) and return
+    Parse JSON {publicKey, secretKey, baseUrl}; validate the three fields, the
+    https scheme, and the hostname pin: urlsplit(baseUrl).hostname (lowercased)
+    must be in config.allowed_hosts — default ("us.cloud.langfuse.com",), the
+    US cloud endpoint the human provisioned (proposal Assumptions). ANY failure
+    (missing secret, access denied, timeout, malformed JSON, non-HTTPS URL,
+    disallowed host) → log one WARNING (no values) and return
     None. Never raises."""
 ```
 
@@ -711,7 +747,11 @@ def galaxy_mask_otel_spans(
 Pattern list (shared contract; mirrored verbatim in the plugin's
 `masking.ts`; deliberately self-contained — no py-common import, per ADR-0017;
 the same shapes py-common's `SECRET_VALUE_PATTERNS` rejects, plus Langfuse and
-PII classes):
+PII classes). **Extended 2026-12-07 per threat model TM-LF-02** (board
+m-0371): pattern 5 now matches keyword-embedded JSON keys (`"SecretString":
+"…"`, `"aws_secret_access_key": …`), and new patterns 6–7 close the two known
+gaps in the factory tool-observation path — connection-string credentials and
+PEM private-key blocks:
 
 | # | Pattern | Replacement |
 |---|---|---|
@@ -719,10 +759,12 @@ PII classes):
 | 2 | `sk-lf-[A-Za-z0-9-]{8,}` | `[REDACTED LANGFUSE SECRET KEY]` |
 | 3 | `(AKIA\|ASIA)[0-9A-Z]{16}` | `[REDACTED AWS ACCESS KEY ID]` |
 | 4 | `Bearer\s+[A-Za-z0-9\-._~+/]{16,}={0,2}` | `Bearer [REDACTED]` |
-| 5 | `(?i)(password\|secret\|token\|api[_-]?key\|client[_-]?secret)["']?\s*[:=]\s*["']?[^\s"',}]{6,}` | key kept, value `[REDACTED]` |
-| 6 | bare 40-char base64-alphabet token, skipped for strings containing `://` (same narrowing as py-common TM-03) | `[REDACTED]` |
-| 7 | email (`mask_pii` only) | `[REDACTED EMAIL]` |
-| 8 | phone (`mask_pii` only) | `[REDACTED PHONE]` |
+| 5 | `(?i)[\w.-]*(?:password\|passwd\|pwd\|secret\|token\|api[_-]?key\|client[_-]?secret\|access[_-]?key\|credential\|private[_-]?key)[\w.-]*["']?\s*[:=]\s*["']?[^\s"',}]{6,}` — the keyword may carry word characters before and after it, so `"SecretString": "…"`, `AWS_SECRET_ACCESS_KEY=…` and `client_secret: …` all match | key kept, value `[REDACTED]` |
+| 6 | connection-string credentials: `(?i)([a-z][a-z0-9+.-]*:\/\/[^\/\s:@]+:)[^@\s\/]+(@)` — redacts the password in `scheme://user:pass@host` (postgres, mysql, amqp, https, …) | `\1[REDACTED]\2` |
+| 7 | PEM private-key block: `-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----` | `[REDACTED PRIVATE KEY]` |
+| 8 | bare 40-char base64-alphabet token, skipped for strings containing `://` (same narrowing as py-common TM-03; connection strings are handled by pattern 6) | `[REDACTED]` |
+| 9 | email (`mask_pii` only) | `[REDACTED EMAIL]` |
+| 10 | phone (`mask_pii` only) | `[REDACTED PHONE]` |
 
 Scope: **all string attributes** (input, output, metadata and everything
 else) — `mask_otel_spans` sees raw attributes, so there is no need to
@@ -839,6 +881,14 @@ the factory log: every subagent prompt begins with it and carries `change:`,
    that session's agent observation → `asType: "tool"` observations named by
    tool id, input/output masked. Tool calls in the factory root session nest
    under a `factory` agent observation in the current segment.
+   **Size cap (TM-LF-02 fix, board m-0371):** every observation input/output
+   the plugin records (tool input/output, subagent handoff-summary output)
+   passes through `truncateForObservation(value, MAX_TOOL_OBSERVATION_CHARS)`
+   in `runs.ts` **before** it is set on the span — default **8000 chars**,
+   head kept + `…[truncated N chars]…` marker, env-overridable
+   (`GALAXY_FACTORY_TRACING_MAX_OBSERVATION_CHARS`). The cap bounds export
+   cost and, more importantly, bounds the secret-exposure surface of raw tool
+   observations: masking (the pattern list) then runs on the truncated value.
 5. **Model calls:** `session.hook("context")` starts a generation observation
    (`asType: "generation"`, name `<role>:model-call`, `model` from the event)
    under the session's agent observation; `http.response` (same `sessionID`,
@@ -854,17 +904,55 @@ output as `[secret:NAME]` (the placeholder the spec requires); the plugin's
 input/output/metadata by `LangfuseSpanProcessor`) is defense in depth. The
 plugin never logs credential values and never writes them to disk.
 
+**Mask error behavior — fail-closed on both sides (TM-LF-01 fix, board
+m-0370).** The plugin's `mask` callback is **not** a hook or event handler and
+is therefore **excluded from the blanket try/catch fail-open rule** below; it
+is the one path where swallowing an error could export unmasked data. Its
+contract:
+
+1. **Verified SDK behavior (docs-first, 2026-12-07, `@langfuse/otel` 6.2.0
+   shipped source — re-verify at build time against the pinned version):**
+   `LangfuseSpanProcessor.onEnd` → `applyMaskInPlace` runs the `mask` callback
+   per covered attribute inside `applyMask`, which **catches a throwing mask
+   and replaces that attribute with the literal sentinel
+   `<fully masked due to failed mask function>`** — the original value is
+   never exported. The span itself still exports (with sentinel values), so
+   this is per-attribute fail-closed, not batch-drop. The covered attributes
+   are exactly `langfuse.observation.input`, `langfuse.trace.input`,
+   `langfuse.observation.output`, `langfuse.trace.output`,
+   `langfuse.trace.metadata` and `langfuse.observation.metadata.*`.
+2. **Plugin mask wrapper:** applies `MASK_PATTERNS` to the `data` string; on
+   any internal error it catches and returns the same sentinel string (belt) —
+   it never returns the input unmasked and never re-raises into the SDK's
+   catch (suspenders), so the behavior is deterministic and does not depend
+   on SDK catch semantics alone.
+3. **Attribute-coverage constraint:** because the SDK mask only covers the
+   attributes listed in (1), the plugin **must not write secret-derived
+   content into any other attribute** (span names, custom attributes such as
+   `change`/`stage`/`worktree`). Custom attributes are non-secret identifiers
+   by design; tool inputs/outputs and handoff summaries go only into
+   observation input/output/metadata.
+4. The Python side is unchanged and independently fail-closed:
+   `galaxy_mask_otel_spans` raises → the SDK drops the whole export batch
+   (masking docs: "If `mask_otel_spans` raises an exception … Langfuse drops
+   the whole export batch").
+
 **Credential resolution** (`credentials.ts`): `SecretsManagerClient`
 (region `us-east-2`, `requestHandler: { requestTimeout: 5000 }`,
 `maxAttempts: 1`) using the default credential chain — the developer's
 `aws-toolkit` profile per the machine convention (`AWS_PROFILE` or
-`~/.aws/config`). Same JSON shape and https validation as the Python side.
-Resolution failure → WARNING + tracing disabled for the session; the factory
-starts and runs normally (spec scenario).
+`~/.aws/config`). Same JSON shape, https validation and **host pinning** as
+the Python side (TM-LF-03, board m-0372): `ALLOWED_HOSTS =
+["us.cloud.langfuse.com"]` is a module constant (test seam: an optional
+parameter, never an env var); the parsed URL's hostname must match, or
+resolution fails. Resolution failure → WARNING + tracing disabled for the
+session; the factory starts and runs normally (spec scenario).
 
 **Fail-open.** Every hook body and event handler is wrapped in try/catch —
 a plugin error can never surface as a factory failure (spec: "no trace export
-error surfaces as a stage failure"). Export runs through the OTel batch
+error surfaces as a stage failure"). **The `mask` callback is the sole
+exception** (see § Secrets › Mask error behavior): it is fail-closed, never
+swallowed fail-open. Export runs through the OTel batch
 processor (async, non-blocking). Local log: `console.error` with a
 `[galaxy-factory-tracing]` prefix → opencode server log.
 
@@ -889,17 +977,35 @@ disabled the plugin loads, logs nothing, and emits nothing.
   with the current key pair). The values never enter the repo, CDK code or
   committed env files (§8.5) — CDK must not own the secret string, because
   rotation is a `put-secret-value` ops action that CDK would fight.
-- **Grants:** when the first agent stack exists, devops imports the secret by
-  name (`Secret.fromSecretNameV2`) in the agent/foundation stack and grants
-  `secretsmanager:GetSecretValue` on
-  `arn:aws:secretsmanager:us-east-2:<account>:secret:galaxy/langfuse-*` to the
-  AgentCore execution role(s) only. The developer profile read for the plugin
-  is documented in the plugin README (no IAM change — the human already has
-  `aws-toolkit` access). Tags: `project=galaxy`, `env=dev`,
-  `component=ai-agents`.
-- **Rotation:** `aws secretsmanager put-secret-value` only; both sides pick up
-  the new keys at next runtime/plugin start (no cache, no deploy). Go-live
-  gate: the human rotates the chat-shared keys (factory log scope-2).
+- **Grants (TM-LF-05 fix, board m-0374):** when the first agent stack exists,
+  devops imports the secret by name (`Secret.fromSecretNameV2`) in the
+  agent/foundation stack and grants `secretsmanager:GetSecretValue` to the
+  AgentCore execution role(s) only — **on the exact resolved secret ARN that
+  the CDK lookup returns, never on a hand-written wildcard**. Note: a bare
+  `arn:…:secret:galaxy/langfuse` would NOT match either — Secrets Manager
+  appends a random 6-character suffix to every secret's ARN at creation
+  (AWS docs: identity-based policies), so the earlier
+  `galaxy/langfuse-*` wildcard was broader than needed (it would also match
+  any future `galaxy/langfuse-…` secret). `Secret.fromSecretNameV2` resolves
+  the actual secret and `grantRead` emits a policy on its fully resolved ARN
+  (suffix included) — exact, least privilege, and stable across deploys. If
+  the secret is ever deleted and recreated, the grant must be refreshed (new
+  suffix) — a deploy-time lookup failure, loud rather than silent. The
+  developer profile read for the plugin is documented in the plugin README
+  (no IAM change — the human already has `aws-toolkit` access). Tags:
+  `project=galaxy`, `env=dev`, `component=ai-agents`.
+- **Rotation (TM-LF-04 fix, board m-0373):** `aws secretsmanager
+  put-secret-value` only; both sides pick up the new keys at next
+  runtime/plugin start (no cache, no deploy). **Go-live gate — the full
+  procedure, in order:** (1) the human creates a **new key pair** in the
+  Langfuse project; (2) update the secret (`put-secret-value`); (3)
+  **delete the old (chat-shared) key pair in the Langfuse project** —
+  creating a new pair without deleting the old one leaves the chat-exposed
+  keys valid and the exposure persists silently; (4) **verify the old keys
+  are rejected** (an authenticated API call with the old key pair returns
+  401); (5) record completion in the factory log. The devops runbook step
+  for the secret carries the same five steps as an obligation (devops owns
+  the runbook at build/deploy time).
 
 ### Error model
 
@@ -909,11 +1015,12 @@ verdicts or committed artifacts:
 
 | Failure | Detected by | Behavior | Log |
 |---|---|---|---|
-| Credential resolution failure (missing secret, denied, timeout, malformed JSON, non-HTTPS URL) | `resolve_credentials` / `credentials.ts` | tracing disabled for the runtime/session; agent/factory run normally | one WARNING, no values |
+| Credential resolution failure (missing secret, denied, timeout, malformed JSON, non-HTTPS URL, **host not in `allowed_hosts`** — TM-LF-03) | `resolve_credentials` / `credentials.ts` | tracing disabled for the runtime/session; agent/factory run normally | one WARNING, no values |
 | Instrumentation failure (`GoogleADKInstrumentor().instrument()` raises) | `setup_tracing` | disabled handle; agent runs untraced | WARNING |
 | Export failure (Langfuse unreachable, auth rejected, timeout) | SDK internals (batch processor) | batch dropped; no retry, no durable state | SDK logger (`langfuse`), local only |
-| Masking hook error | `galaxy_mask_otel_spans` raises | SDK drops the batch (fail-closed: lose observability, never leak); agent unaffected | ERROR |
-| Plugin hook/handler error | plugin try/catch | swallowed; factory unaffected | `[galaxy-factory-tracing]` console.error |
+| Masking hook error — **Python** (TM-LF-01) | `galaxy_mask_otel_spans` raises | SDK drops the whole export batch (fail-closed: lose observability, never leak; masking docs verified 2026-12-07); agent unaffected | ERROR |
+| Masking hook error — **TS plugin** (TM-LF-01) | plugin mask wrapper catches its own internal error → returns the sentinel `<fully masked due to failed mask function>`; the SDK's own per-attribute catch (`@langfuse/otel` 6.2.0 `applyMask`, verified in shipped source) is the backstop | the affected attribute exports as the sentinel — **never unmasked**; the span still exports; fail-closed | ERROR (wrapper) / SDK WARN (backstop) |
+| Plugin hook/handler error | plugin try/catch (**excludes the mask callback** — see § Secrets › Mask error behavior) | swallowed; factory unaffected | `[galaxy-factory-tracing]` console.error |
 | Plugin dependency/import failure | dynamic import try/catch in `setup` | plugin disables itself; opencode starts normally | WARNING |
 
 ### NFRs
@@ -941,8 +1048,10 @@ verdicts or committed artifacts:
 **Foundation (pytest, no network):**
 
 - `moto` `mock_secretsmanager` for `resolve_credentials`: success; missing
-  secret; `AccessDenied`; malformed JSON; `http://` base URL → all failure
-  cases return `None` + one WARNING; success case validates field parsing.
+  secret; `AccessDenied`; malformed JSON; `http://` base URL; **base URL on a
+  disallowed host (TM-LF-03: `https://evil.example.com` with default
+  `allowed_hosts` → `None`)** → all failure cases return `None` + one
+  WARNING; success case validates field parsing.
 - `setup_tracing` with an injected fake client factory (seam in `setup.py`):
   disabled-config path creates no client and no instrumentor; credential
   failure yields a disabled handle; instrumentor failure yields a disabled
@@ -964,19 +1073,44 @@ verdicts or committed artifacts:
 
 **Plugin (vitest in the plugin directory, no network):** handoff-parser
 fixtures (well-formed block, missing fields, non-handoff prompts); masking
-pattern parity with the Python list; the `runs.ts` state machine driven by a
-fake event stream (created → idle → error → deleted; same-role twice → `#2`;
-two stages → two segment traces with deterministic ids); disable-switch
-precedence; credential-failure → disabled.
+pattern parity with the Python list (including the TM-LF-02 extensions:
+`"SecretString": "…"`, `scheme://user:pass@host`, PEM block); **mask-error
+path (TM-LF-01): a mask invocation whose pattern application throws (fault
+injected via a test seam) returns the sentinel
+`<fully masked due to failed mask function>` and never the input — the
+wrapper is fail-closed, and it is not wrapped by the blanket hook
+try/catch**; **observation truncation: a 20 000-char tool result is capped
+to `MAX_TOOL_OBSERVATION_CHARS` with the truncation marker**; the `runs.ts`
+state machine driven by a fake event stream (created → idle → error →
+deleted; same-role twice → `#2`; two stages → two segment traces with
+deterministic ids); disable-switch precedence; credential-failure →
+disabled; **disallowed `baseUrl` host → disabled (TM-LF-03)**.
 
 **Self-audit (required by the langfuse skill, both halves):** emit real
 traces (reference agent + a real factory run with the plugin), fetch them with
 `@langfuse/cli`, audit against
 `https://langfuse.com/docs/observability/best-practices` **fetched fresh**,
 fix gaps, re-run until clean; record what was audited and changed in the
-factory test report. Fail-open verification: point `baseUrl` at an unreachable
-host (config override in a test) and confirm the agent/factory completes
-normally with the export failure logged locally.
+factory test report.
+
+**Mandatory secret-scan build gate (TM-LF-02 fix, board m-0371) — BOTH
+halves, not optional:** for the traces fetched in the self-audit, run a
+secret scan over the fetched payloads: (1) every secret value known to the
+test run (the Langfuse key pair, fixture AWS keys, any `[secret:NAME]`
+values resolved during the run) must appear **nowhere** in any trace payload
+— this is the ai-agents spec scenario "Trace scan finds no secret values",
+extended to the factory traces (the factory-observability spec's absolute
+MUST NOT); (2) the MASK_PATTERNS list is run over the payloads as a
+pattern-gap check (a match indicates a masking gap to fix, not necessarily a
+leak). **A hit fails the build gate and blocks stage sign-off** — the scan
+result (clean/hit, per half) is recorded in the factory test report and is
+part of the go-live checklist (see § Risks › TM-LF-02 residual).
+
+Fail-open verification: point `baseUrl` at an unreachable host **with the
+matching `allowed_hosts` test override** (the config seam — host pinning
+means a bare unreachable host would now fail resolution, TM-LF-03) and
+confirm the agent/factory completes normally with the export failure logged
+locally.
 
 ### Answers to the HLD "For detailed design" questions
 
@@ -994,9 +1128,13 @@ normally with the export failure logged locally.
    one-line test; `run_agent` is the only sanctioned entry point and only
    iterates `run_async`.
 4. **Masking:** pattern list in § Masking (Langfuse keys, AWS key ids, bare
-   40-char tokens, bearer, key=value secrets, optional email/phone PII);
-   applied to **all** string attributes (not just input/output/metadata);
-   fail-closed on hook error.
+   40-char tokens, bearer, keyword-embedded key=value secrets incl.
+   `"SecretString"`, connection-string credentials, PEM private-key blocks,
+   optional email/phone PII); applied to **all** string attributes (not just
+   input/output/metadata); **fail-closed on both sides** — Python: hook
+   raises → SDK drops the batch; TS: mask wrapper returns the fully-masked
+   sentinel on internal error, backed by the verified `@langfuse/otel` 6.2.0
+   per-attribute catch (§ Secrets › Mask error behavior).
 5. **Plugin internals:** hook surface validated against opencode 2.4.5
    (§ Factory plugin); factory-run boundary = the `factory` root session;
    change id + stage extracted from the FACTORY HANDOFF block in child-session
@@ -1014,7 +1152,10 @@ normally with the export failure logged locally.
    § Shared contract (`source=`, `agent=`, `change=`, `stage=`,
    `environment=`).
 9. **Test strategy:** § Test design hooks — moto + injected client seams for
-   credential/export failures without network; vitest state-machine tests for
-   the plugin; the langfuse-skill self-audit loop on both halves before
+   credential/export failures without network (incl. the TM-LF-03
+   disallowed-host case); vitest state-machine, mask-error-path and
+   truncation tests for the plugin; the langfuse-skill self-audit loop on
+   both halves before sign-off, **plus the mandatory secret-scan build gate
+   over the fetched traces of both halves (TM-LF-02)** — a hit blocks stage
    sign-off.
 
