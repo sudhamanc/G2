@@ -80,3 +80,7 @@ All six review findings fixed per finding: REV-IS-1/SEC-IS-01 (8330996) hub seam
 ## 15. test regression (post review-fixes) · test-engineer · PASS · 2026-12-07T17:15Z
 Regression re-run green (46e0412): all 11 REV-IS pinning tests pass; full local suites hold (225+86 unit, 90 contract, 19 conformance, 160 security, ruff/format + mypy clean on changed workspaces, openspec --strict valid, coverage 93%/89%). m-0363 test-helper defect fixed — _secret_scopes now flattens CDK Fn::Join/Fn::Sub ARN intrinsics + wraps single-dict Resources, so TM-IS-01/TM-IS-04 read the real ARNs and pass (secret-split property holds as built). m-0363/m-0364 answered + resolved; review-request m-0370.
 - Decision: re-run both reviewers (code + security requested changes) in parallel to close the review loop.
+
+## 16. review-security cycle 2 · security-reviewer · PASS · 2026-12-07T17:25Z
+Security re-review PASS (3ae098a): SEC-IS-01 genuinely fixed — deps.get_hub_seam() wires HttpHubSeam with token_provider=m2m.m2m_token_provider() (8330996), bearer sent on both /invoke + /poll, header-assertion tests pin it; m-0363 helper fix (46e0412) makes TM-IS-01/TM-IS-04 read real ARNs and pass. Suites green: security 160/2 cloud-skip, inventory-sync 225, simulator 86. m-0348 answered (m-0371). No new findings.
+- Decision: awaiting code-reviewer cycle 2; both PASS -> docs.
