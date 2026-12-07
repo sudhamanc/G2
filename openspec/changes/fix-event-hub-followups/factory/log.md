@@ -88,3 +88,7 @@ Task 8.3 complete after the human cleared the credential block (board m-0360/m-0
 ## 12. deploy · devops-engineer · PASS · 2026-12-07T18:05Z
 Galaxy-dev-EventHub converged (UPDATE_COMPLETE, diff 0) with the m-0346 + m-0353 fixes. Fixed a truncated-bundle code drift on the four EventHub Lambdas (approval-gated update-function-code). npm run smoke green; --fix-story demo ran end-to-end (exit 0) confirming both real-AWS fixes. Deploy report -> PASS, transcript committed.
 - Decision: fix-event-hub-followups deploy PASS. Check task 6.2 (test-engineer real-AWS) then archive.
+
+## 13. deploy (IAM fixes) · devops-engineer · PASS (report truncated) · 2026-12-07T19:05Z
+DEF-6.2-3 (ListRules on rule/<bus>/*) + m-0372 (SQS reclaim grants) committed 4be7462; Galaxy-dev-EventHub UPDATE_COMPLETE 2026-12-07T14:19Z. Agent truncated before updating the report; verification deferred to the task-6.2 re-run (checks 10-12 + full cloud suite).
+- Decision: commit board m-0370..m-0374; dispatch service-ordering re-deploy (must merge this branch first), then re-run task 6.2.

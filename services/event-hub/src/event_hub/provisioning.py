@@ -23,11 +23,15 @@ left to their owning stack (no drift, no destructive surprise — T-17).
 **Retirement ordering** (design › Unregister, ADR-0011): ``DeleteRule``
 first (stops delivery immediately — the spec-critical step; the rule is
 REMOVED, not left disabled, so no orphaned rules accumulate and
-re-registration with a different query converges), then the row is retired,
-then hub-owned queues are deleted best-effort. Every failure mode converges
-on retry: a failure before the retire leaves the row ``active`` (retry
-re-runs; ``DeleteRule`` is idempotent — ``ResourceNotFoundException`` =
-success); retiring first would strand a rule-but-no-row state that retry
+re-registration with a different query converges), then the row is retired.
+Hub-owned queues are **NOT** deleted synchronously (DEF-6.2-1): SQS enforces
+a 60 s cooldown on a deleted queue's NAME, so a synchronous delete would
+block an immediate re-registration. The queues are left in place for
+re-registration to reuse and the **sweeper reclaims them** after a grace
+period (> 60 s; ``sweeper._reclaim_retired_queues``). Every failure mode
+converges on retry: a failure before the retire leaves the row ``active``
+(retry re-runs; ``DeleteRule`` is idempotent — ``ResourceNotFoundException``
+= success); retiring first would strand a rule-but-no-row state that retry
 could never clean (retry would 404).
 
 **Registration activation** (design › D1, ADR-0010): the rule is provisioned
@@ -308,6 +312,17 @@ def _ensure_queue(sqs: Any, queue_name: str, retention_s: int) -> str:
     accept the queue as-is: it keeps its owning stack's attributes and tags,
     so it is **not** hub-owned (the caller's ownership check then routes it
     down the verify-don't-mutate path).
+
+    ``QueueDeletedRecently`` (DEF-6.2-1): SQS enforces a 60 s cooldown on a
+    queue NAME after it is deleted, so a re-registration landing inside the
+    window cannot create the queue. The registration cannot wait it out (the
+    activation budget is bounded), so the error is surfaced as a TMF-shaped
+    **retryable 503** (``DOWNSTREAM_UNAVAILABLE``, reason
+    ``QueueNameInCooldown``) instead of an unhandled 500 — the client retries
+    after the cooldown and converges. The primary defense is that unregister
+    no longer deletes the queues synchronously (the sweeper reclaims them
+    after a grace period > 60 s), so an immediate re-registration reuses the
+    still-present queue and never reaches this path.
     """
     try:
         response = sqs.create_queue(
@@ -325,6 +340,23 @@ def _ensure_queue(sqs: Any, queue_name: str, retention_s: int) -> str:
             # as-is and resolve its URL; the caller's ownership check then
             # routes it down the verify-don't-mutate path.
             return str(sqs.get_queue_url(queue_name=queue_name)["QueueUrl"])
+        if code in (
+            "QueueDeletedRecently",
+            "AWS.SimpleQueueService.QueueDeletedRecently",
+        ):
+            # DEF-6.2-1: the queue name is in SQS's 60 s post-deletion
+            # cooldown — retryable, a TMF-shaped 503, never an unhandled 500.
+            # (Both the short code and the wire-prefixed form are handled,
+            # the same way delete_hub_queues handles the queue-does-not-exist
+            # pair.)
+            raise TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="QueueNameInCooldown",
+                message=(
+                    "the delivery queue name is in the SQS post-deletion "
+                    "cooldown; retry after 60 seconds"
+                ),
+            ) from exc
         raise
 
 

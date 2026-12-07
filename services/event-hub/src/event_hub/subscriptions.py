@@ -32,9 +32,12 @@ key is **not consumed** and the client retry converges.
 
 Unregistration flow (design › Unregister, ADR-0011): read the row (404 when
 unknown or already retired) → ``DeleteRule`` (delivery stops immediately; the
-rule is REMOVED, not left disabled) → retire the row → best-effort hub-owned
-queue deletion (``OrphanQueue`` metric on failure, never blocks the 204).
-Pre-provisioned queues are left to their owning stack.
+rule is REMOVED, not left disabled) → retire the row. The hub-owned queues
+are **NOT** deleted here (DEF-6.2-1): SQS's 60 s queue-name cooldown would
+block an immediate re-registration, so the queues are left for re-registration
+to reuse and the sweeper reclaims them after a grace period
+(``sweeper._reclaim_retired_queues``). Pre-provisioned queues are left to
+their owning stack.
 """
 
 from __future__ import annotations
@@ -45,7 +48,6 @@ import uuid
 from typing import Any
 
 import psycopg
-from aws_lambda_powertools import Metrics
 from galaxy_common import (
     IdempotencySpec,
     TmfApiError,
@@ -76,7 +78,6 @@ from event_hub.tmf_helpers import (
 __all__ = ["HubCreate", "handler", "hub_business"]
 
 _logger = logging.getLogger(__name__)
-_metrics = Metrics()
 
 _ACTIONS = {
     "register": "registerHub",
@@ -410,20 +411,15 @@ def unregister_listener(request: TmfRequest) -> TmfResponse:
 
     db.transaction(retire, provider=deps.get_provider())
 
-    # Best-effort queue retirement — only queues the hub created (the
-    # ownership tag decided at registration, persisted on the row). A
-    # failure is logged + metriced and never blocks the 204 (T-17).
-    if bool(row[9]):
-        queue_name = row[6]
-        dlq_name = row[7]
-        if queue_name and dlq_name:
-            try:
-                provisioning.delete_hub_queues(
-                    queue_name=str(queue_name), dlq_name=str(dlq_name)
-                )
-            except Exception:
-                _metrics.add_metric("OrphanQueue", "Count", 1)
-                _logger.exception("hub-owned queue deletion failed; queue orphaned")
+    # Queue retirement is DEFERRED (DEF-6.2-1): the hub-owned queues are
+    # NOT deleted here. SQS enforces a 60 s cooldown on a deleted queue's
+    # NAME, so a synchronous delete would make an immediate re-registration
+    # of the same consumer fail (the deterministic queue name cannot be
+    # re-created yet). The queues stay in place for re-registration to
+    # reuse (``_ensure_queue`` is ensure-idempotent) and the sweeper
+    # reclaims them after a grace period > 60 s
+    # (``sweeper._reclaim_retired_queues``). Pre-provisioned queues were
+    # never touched (T-17 — the owning stack owns them).
 
     return TmfResponse(204)
 

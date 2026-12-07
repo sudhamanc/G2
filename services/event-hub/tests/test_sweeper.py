@@ -12,7 +12,8 @@ from types import TracebackType
 from typing import Any
 
 import pytest
-from conftest import FakeEventBridge
+from botocore.exceptions import ClientError
+from conftest import FakeEventBridge, FakeSqs
 from galaxy_common.testing import FakeResult
 
 from event_hub import deps, sweeper
@@ -61,12 +62,28 @@ class FakeSweeperConn:
         #: rc-4: when set, the NEXT sweep-state bookkeeping statement raises
         #: (the containment test); the flag clears after the first raise.
         self.fail_first_state_txn = False
+        #: DEF-6.2-1: the queue-reclaim candidate rows
+        #: (``(id, queue_name, dlq_name)``) the reclaim SELECT returns, the
+        #: rows the reclaim claim UPDATE cleared, and a flag that makes the
+        #: reclaim SELECT raise (the containment test).
+        self.reclaim_candidates: list[tuple[Any, Any, Any]] = []
+        self.claimed: list[Any] = []
+        self.fail_reclaim_select = False
 
     def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
         self.executed.append((sql, params))
         params = tuple(params or ())
         if "SELECT id, payload FROM" in sql:
             return FakeResult(list(self.eligible_rows))
+        if "SELECT s.id, s.queue_name, s.dlq_name FROM event_subscription s" in sql:
+            # DEF-6.2-1: the queue-reclaim candidate SELECT.
+            if self.fail_reclaim_select:
+                raise RuntimeError("DSQL hiccup on the reclaim select")
+            return FakeResult(list(self.reclaim_candidates))
+        if "UPDATE event_subscription SET queue_name = NULL" in sql:
+            # DEF-6.2-1: the reclaim claim (queue names cleared).
+            self.claimed.append(params[0])
+            return FakeResult([])
         if "FROM event_subscription WHERE consumer_id" in sql:
             consumer_id = str(params[0])
             if consumer_id in self.active_consumers:
@@ -200,6 +217,7 @@ def test_unpublished_row_is_recovered(
         "republished": 1,
         "failures": 0,
         "quarantined": 0,
+        "queues_reclaimed": 0,
         "rules_seen": 0,
         "orphans_deleted": 0,
     }
@@ -517,3 +535,163 @@ def test_reconciliation_failure_does_not_affect_republish_totals(
     assert totals["rules_seen"] == 0
     assert totals["orphans_deleted"] == 0
     assert metrics.count("ReconcileErrors") == 1
+
+
+# --------------------------------------------------------------------------
+# DEF-6.2-2: per-TABLE containment — one missing table never aborts the sweep
+# --------------------------------------------------------------------------
+
+
+def test_one_missing_table_does_not_abort_the_sweep(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    metrics: FakeMetrics,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DEF-6.2-2: an ``UndefinedTable`` for a registered table that is not
+    (yet) deployed is contained per table — the remaining tables are still
+    swept AND the D3 reconciliation still runs (it sits after the loop)."""
+    deps.set_provider(FakeProvider(conn))
+    # The missing table is registered FIRST — the failure must not skip the
+    # valid table that follows it.
+    monkeypatch.setenv("GALAXY_OUTBOX_TABLES", "missing_outbox,demo_outbox")
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    original_execute = conn.execute
+
+    def flaky_execute(sql: str, params: tuple[Any, ...] | None = None) -> Any:
+        if "FROM missing_outbox" in sql:
+            raise RuntimeError(
+                'UndefinedTable: relation "missing_outbox" does not exist'
+            )
+        return original_execute(sql, params)
+
+    conn.execute = flaky_execute  # type: ignore[method-assign]
+    _seed_hub_rule(events, "orphan-consumer")
+
+    totals = sweeper.sweep_once()
+
+    # The valid table was still swept...
+    assert totals["republished"] == 1
+    # ...the failure is metriced...
+    assert metrics.count("TableSweepFailures") == 1
+    # ...and the reconciliation after the loop still ran (the orphan rule
+    # was deleted — the crash that DEF-6.2-2 describes used to skip it).
+    assert totals["orphans_deleted"] == 1
+    assert events.deleted_rules == ["galaxy-eventhub-orphan-consumer"]
+
+
+# --------------------------------------------------------------------------
+# DEF-6.2-1: queue reclaim for retired registrations
+# --------------------------------------------------------------------------
+
+
+def test_retired_queues_are_reclaimed_after_the_grace_period(
+    conn: FakeSweeperConn, events: FakeEventBridge, sqs: FakeSqs
+) -> None:
+    """A retired registration's hub-owned queues are deleted by the sweeper
+    (after the grace period) and the row is claimed (queue names cleared)."""
+    deps.set_provider(FakeProvider(conn))
+    conn.reclaim_candidates = [
+        (
+            "sub-1",
+            "galaxy-eventhub-demo-consumer",
+            "galaxy-eventhub-demo-consumer-dlq",
+        )
+    ]
+    sqs.seed_queue("galaxy-eventhub-demo-consumer")
+    sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["queues_reclaimed"] == 1
+    # Delivery queue first, then the DLQ (delete_hub_queues' ordering).
+    assert sqs.deleted == [
+        "galaxy-eventhub-demo-consumer",
+        "galaxy-eventhub-demo-consumer-dlq",
+    ]
+    assert conn.claimed == ["sub-1"]
+    # The candidate query only looks at retired, hub-owned rows retired
+    # before the grace-period cutoff, and never at a consumer with an
+    # active registration (its queue is in use).
+    candidates = conn.sql_for("SELECT s.id, s.queue_name, s.dlq_name")
+    assert candidates, "the reclaim candidate SELECT must run"
+    assert "state = 'retired'" in candidates[0][0]
+    assert "queue_hub_owned" in candidates[0][0]
+    assert "retired_at <" in candidates[0][0]
+    assert "NOT EXISTS" in candidates[0][0]
+
+
+def test_reclaim_failure_is_contained_per_row(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    sqs: FakeSqs,
+    metrics: FakeMetrics,
+) -> None:
+    """One row's queue deletion failing is contained per row — the other
+    row is still reclaimed and the failed row is NOT claimed (it is retried
+    on the next sweep)."""
+    deps.set_provider(FakeProvider(conn))
+    conn.reclaim_candidates = [
+        ("sub-1", "q-one", "q-one-dlq"),
+        ("sub-2", "q-two", "q-two-dlq"),
+    ]
+    original_delete = sqs.delete_queue
+
+    def flaky_delete(*, queue_url: str) -> dict[str, Any]:
+        if queue_url.endswith("q-one"):
+            raise ClientError(
+                {"Error": {"Code": "InternalError", "Message": "boom"}}, "DeleteQueue"
+            )
+        return original_delete(queue_url=queue_url)
+
+    sqs.delete_queue = flaky_delete  # type: ignore[method-assign]
+    sqs.seed_queue("q-one")
+    sqs.seed_queue("q-one-dlq")
+    sqs.seed_queue("q-two")
+    sqs.seed_queue("q-two-dlq")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["queues_reclaimed"] == 1
+    assert conn.claimed == ["sub-2"]  # sub-1 stays unclaimed — retried next sweep
+    assert metrics.count("QueueReclaimFailures") == 1
+
+
+def test_reclaim_select_failure_does_not_affect_the_sweep(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    sqs: FakeSqs,
+    metrics: FakeMetrics,
+) -> None:
+    """The reclaim pass has its own try/except in sweep_once: a failure
+    logs + metrics and never affects the republish totals — and the
+    reconciliation after it still runs."""
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    conn.fail_reclaim_select = True
+    _seed_hub_rule(events, "orphan-consumer")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["republished"] == 1
+    assert totals["queues_reclaimed"] == 0
+    assert metrics.count("QueueReclaimFailures") == 1
+    assert totals["orphans_deleted"] == 1  # reconciliation still ran
+
+
+def test_queue_reclaim_grace_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The grace period defaults, parses and is clamped ABOVE SQS's 60 s
+    queue-name cooldown (a grace inside the cooldown would re-create the
+    very problem the deferral fixes — DEF-6.2-1)."""
+    monkeypatch.delenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", raising=False)
+    assert sweeper._queue_reclaim_grace_seconds() == (
+        sweeper.DEFAULT_QUEUE_RECLAIM_GRACE_S
+    )
+    monkeypatch.setenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "600")
+    assert sweeper._queue_reclaim_grace_seconds() == 600
+    monkeypatch.setenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "10")
+    assert sweeper._queue_reclaim_grace_seconds() == 61
+    monkeypatch.setenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "not-an-int")
+    assert sweeper._queue_reclaim_grace_seconds() == (
+        sweeper.DEFAULT_QUEUE_RECLAIM_GRACE_S
+    )

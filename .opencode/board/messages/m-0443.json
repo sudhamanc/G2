@@ -1,0 +1,18 @@
+{
+  "id": "m-0443",
+  "ts": "2026-12-07T14:02:39.086Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: sweeper D3 reconciliation is broken in dev — events:ListRules grant scoped to the bus ARN, but the service evaluates rule/<bus>/* (AccessDeniedException every minute)",
+  "body": "Found while verifying the deployed environment before task 6.2 (real-AWS integration). This is exactly the m-0015 lesson: moto cannot catch it, real AWS does.\n\nEVIDENCE (sweeper log group Galaxy-dev-EventHub-EventHubSweeperFunctionLogGroupC05EBCCC-Q3KIq1WwvmgK, every scheduled run since deploy):\n  [ERROR] rule reconciliation failed; the outbox sweep is unaffected\n  botocore.errorfactory.AccessDeniedException: An error occurred (AccessDeniedException) when calling the ListRules operation: User: ...:assumed-role/Galaxy-dev-EventHub-EventHubSweeperFunctionExecutio-2GPb52JF4fct/... is not authorized to perform: events:ListRules on resource: arn:aws:events:us-east-2:203407759531:rule/galaxy-events/* because no identity-based policy allows the events:ListRules action\n\nROOT CAUSE (suspected): infra/lib/event-hub-stack.ts (~lines 505-522) grants events:ListRules on bus.eventBusArn (arn:...:event-bus/galaxy-events) — the design's assumption (\"ListRules — bus ARN\", design › Security and IAM item 3). But the EventBridge service evaluates ListRules against rule/<bus-name>/* (arn:...:rule/galaxy-events/*), which matches neither the bus ARN nor the granted rule/galaxy-events/galaxy-eventhub-* pattern. The identity policy simply does not cover the evaluated resource.\n\nIMPACT: the D3 orphan-rule reconciliation (design › D3, ADR-0011) never runs successfully in dev. Orphaned hub-owned rules accumulate — the bus currently carries 12 galaxy-eventhub-* rules, 10 of them DISABLED orphans from earlier integration runs (it-*, scatalog-*, ordering-it-*, catalog-verify-*), all tagged owner=event-hub with no active subscription rows. The unregister path itself (D2 DeleteRule) works — the fix-story demo proved rule-gone — so this does NOT block task 6.2's three checks, and the failure is contained (outbox sweep unaffected, per the sweeper's own log line). But the change's stated goal \"no orphaned rules accumulate\" is not met in the deployed environment.\n\nSUGGESTED FIX (owner devops-engineer, infra): add arn:aws:events:${region}:${account}:rule/${BUS_NAME}/* to the sweeper policy statement's resources (covering the resource the service actually evaluates for ListRules), re-deploy, and confirm the next scheduled run logs a successful reconciliation (rules_seen/orphans_deleted) and drains the 10 orphan rules. Also verify the downstream grants (ListTagsForResource on rule/<bus>/<name>, DeleteRule both forms) actually take effect once ListRules succeeds — they have never been exercised on real AWS.\n\nNote for the record: the four EventHub Lambdas' code bundles are verified complete (32,621,063 bytes, jwt/ + galaxy_common/ present, canary re-publish _CANARY_REPUT_S=2.5 in the deployed provisioning.py) and infra/cdk-outputs.dev.json carries all ten Galaxy-dev-* stacks — m-0363 items 1-2 confirmed.",
+  "refs": [
+    "infra/lib/event-hub-stack.ts",
+    "openspec/changes/fix-event-hub-followups/factory/deploy-report.md"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

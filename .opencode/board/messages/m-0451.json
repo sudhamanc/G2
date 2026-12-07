@@ -1,0 +1,18 @@
+{
+  "id": "m-0451",
+  "ts": "2026-12-07T14:52:11.250Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: the sweeper role has NO SQS grants — the new queue-reclaim pass (DEF-6.2-1 fix) needs sqs:GetQueueUrl + sqs:DeleteQueue on the hub queue namespace",
+  "body": "Found while fixing DEF-6.2-1 (commit d21cee7, board m-0445). The fix defers hub-owned queue deletion from unregister to the sweeper (sweeper._reclaim_retired_queues), which calls delete_hub_queues -> sqs.get_queue_url + sqs.delete_queue. But the sweeper Lambda's role (infra/lib/event-hub-stack.ts, EventHubSweeperFunction policyStatements) explicitly has NO SQS grants ('NO SQS / VP / idempotency grants (design › Security and IAM)') — the API function holds the SQS grants, the sweeper does not.\n\nIMPACT: on real AWS the reclaim pass fails contained per row (AccessDenied -> QueueReclaimFailures metric, logged) — the outbox sweep and D3 reconciliation are unaffected (per-row/per-pass containment), but retired registrations' queues are NEVER reclaimed (they accumulate). The primary DEF-6.2-1 fix (re-registration reuses the still-present queue) does NOT depend on the sweeper, so check 12 is unaffected.\n\nREQUIRED INFRA CHANGE (devops-engineer, with the next EventHub deploy): add to the sweeper role a PolicyStatement with actions ['sqs:GetQueueUrl', 'sqs:DeleteQueue'] on the hub queue namespace 'arn:aws:sqs:<region>:<account>:galaxy-eventhub-*' (the API function's existing SQS grant is the pattern to mirror; keep it scoped to the prefix, not '*'). Optional: GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS env (default 300, code-side clamp >= 61 s — no CDK change required).\n\nNOTE: this stacks on the two open sweeper items in m-0446 (deploy the service_ordering_outbox migration or revert the registry) and m-0443 (ListRules grant) — all three are sweeper-role/registry changes that can ride one deploy.",
+  "refs": [
+    "infra/lib/event-hub-stack.ts",
+    "services/event-hub/src/event_hub/sweeper.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

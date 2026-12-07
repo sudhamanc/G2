@@ -302,8 +302,9 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
         Environment?: { Variables?: Record<string, unknown> };
       }).Environment?.Variables ?? {};
     // add-product-ordering task 7.1: product_ordering_outbox joins the
-    // registry; add-service-ordering task 7.1: service_ordering_outbox joins
-    // it too (additive; nothing else in EventHub changes).
+    // registry (additive; nothing else in EventHub changes).
+    // add-service-ordering task 7.1: service_ordering_outbox joins too (the
+    // table exists — Galaxy-dev-ServiceOrdering deployed; m-0367 option (a)).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
       'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox',
     );
@@ -489,34 +490,55 @@ describe('EventHubStack — activation probe queue + IAM deltas (fix-event-hub-f
     expect(all).toContain('galaxy-events/galaxy-eventhub-*');
   });
 
-  test('the sweeper grants ListRules + ListTagsForResource + ListTargetsByRule + RemoveTargets + DeleteRule for reconciliation', () => {
+  test('the sweeper grants ListRules on rule/<bus>/* (DEF-6.2-3), the reconciliation actions, and the SQS queue-reclaim pair (m-0372)', () => {
     const stmts = statementsForFunction('event_hub.sweeper.handler');
+    // DEF-6.2-3 (board m-0364): EventBridge evaluates events:ListRules against
+    // `rule/<bus-name>/*` — NOT the bus ARN. ListRules gets its OWN statement
+    // scoped to exactly that form (as narrow as the service requires).
+    const listRules = stmts.filter((s) =>
+      actionsOf(s).includes('events:ListRules'),
+    );
+    expect(listRules).toHaveLength(1);
+    expect(actionsOf(listRules[0])).toEqual(['events:ListRules']);
+    expect(JSON.stringify(listRules[0])).toContain('rule/galaxy-events/*');
+    // The reconciliation actions live in a SEPARATE statement (no ListRules).
     const reconciliation = stmts.filter((s) => {
       const actions = actionsOf(s);
       return (
-        actions.includes('events:ListRules') &&
         actions.includes('events:ListTagsForResource') &&
-        actions.includes('events:DeleteRule')
+        actions.includes('events:DeleteRule') &&
+        !actions.includes('events:ListRules')
       );
     });
-    // Exactly one new statement carries the reconciliation actions.
     expect(reconciliation).toHaveLength(1);
     // m-0346: the orphan deletion removes a rule's targets before DeleteRule
     // (ListTargetsByRule → RemoveTargets → DeleteRule).
     const reconActions = actionsOf(reconciliation[0]);
     expect(reconActions).toContain('events:ListTargetsByRule');
     expect(reconActions).toContain('events:RemoveTargets');
-    const doc = JSON.stringify(reconciliation[0]);
     // No DisableRule anywhere in the sweeper policy (D2 deletes, never disables).
     expect(JSON.stringify(stmts)).not.toContain('events:DisableRule');
-    // ListRules targets the bus itself (Fn::GetAtt on the EventBus resource).
-    const buses = synthEventHub().findResources('AWS::Events::EventBus');
-    const busLogicalId = Object.keys(buses)[0];
-    expect(JSON.stringify(reconciliation[0].Resource)).toContain(busLogicalId);
+    const reconDoc = JSON.stringify(reconciliation[0]);
     // The rule grants use the hub namespace, including the `rule/<bus>/<name>`
     // tag-check ARN form for ListTagsForResource.
-    expect(doc).toContain('galaxy-eventhub-*');
-    expect(doc).toContain('galaxy-events/galaxy-eventhub-*');
+    expect(reconDoc).toContain('galaxy-eventhub-*');
+    expect(reconDoc).toContain('galaxy-events/galaxy-eventhub-*');
+    // m-0372: the queue-reclaim pair (GetQueueUrl + DeleteQueue) on the hub
+    // queue namespace — exactly those two actions, nothing more.
+    const reclaim = stmts.filter((s) => {
+      const actions = actionsOf(s);
+      return (
+        actions.includes('sqs:GetQueueUrl') || actions.includes('sqs:DeleteQueue')
+      );
+    });
+    expect(reclaim).toHaveLength(1);
+    expect(actionsOf(reclaim[0]).sort()).toEqual([
+      'sqs:DeleteQueue',
+      'sqs:GetQueueUrl',
+    ]);
+    expect(JSON.stringify(reclaim[0])).toContain(
+      'arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-*',
+    );
   });
 
   test('the API function env carries the activation budget + probe queue name', () => {
