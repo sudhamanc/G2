@@ -7,10 +7,10 @@ written now, run after the deploy stage task 10.1 — its task stays unticked un
 
 The specs are the oracle. Every `#### Scenario:` in
 `openspec/changes/add-service-ordering/specs/service-ordering/spec.md` (32 scenarios across 9
-requirements) is mapped below to at least one automated test. **24 of the 32 scenarios have a
+requirements) is mapped below to at least one automated test. **30 of the 32 scenarios have a
 real-AWS leg** (`tests/integration/test_service_ordering_dev.py`, task 8.3 — written, runs after
-deploy); the remaining 8 are covered by contract/unit/security tests that exercise the same
-observable behaviour offline (noted per row).
+deploy); the remaining 2 (#4 identical-data determinism, #21 invalid-transition rejection) are
+covered by contract/unit tests that exercise the same observable behaviour offline (noted per row).
 
 ---
 
@@ -204,14 +204,14 @@ tech-writer task 9.1.)
 | 8.1 Contract tests (Schemathesis) | **ticked** | 69/69 pass (10 generated + 59 explicit); harness `service_ordering_wsgi.py` follows the `product_ordering_wsgi.py` pattern + the m-0200 `caller_injection()` scoping. |
 | 8.2 Security tests | **ticked** | 57 service-ordering tests pass; full `tests/security` green (140 passed, 2 cloud-skipped). Real-Cedar legs are cloud-marked in the D suite (post-deploy). |
 | 8.3 Real-AWS integration suite | **written, unticked** | `tests/integration/test_service_ordering_dev.py` — 22 cloud-marked tests, **runs after task 10.1** (task stays unticked until the deployed run, per the exit criteria). |
-| 8.4 Traceability matrix + coverage ≥ 80% | **ticked** | 32/32 scenarios mapped (24 with a real-AWS leg); coverage 92% (≥ 80%), every module ≥ 85%. |
+| 8.4 Traceability matrix + coverage ≥ 80% | **ticked** | 32/32 scenarios mapped (30 with a real-AWS leg); coverage 92% (≥ 80%), every module ≥ 85%. |
 | 8.5 Dependency audits | **ticked** | pip-audit clean; npm audit characterized (pre-existing dev-tool risk, justified — no `--force`). |
 
 ---
 
 ## Verdict rationale
 
-- **32 of 32 scenarios** have at least one passing automated test; **24 also have a real-AWS leg**
+- **32 of 32 scenarios** have at least one passing automated test; **30 also have a real-AWS leg**
   (written; runs after deploy).
 - **Coverage 92%** on the changed package (≥ 80%), every module ≥ 85% (the two client modules were
   raised from 64%/68% by the new transport tests, closing the m-0289-class gap).
