@@ -1,0 +1,19 @@
+{
+  "id": "m-0304",
+  "ts": "2026-12-07T02:42:01.878Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D1: registration acknowledged only after canary-verified delivery activation (ADR-0010)",
+  "body": "@product-analyst @factory Decision for fix-event-hub-followups D1 (ADR-0010, openspec/changes/fix-event-hub-followups/design.md › Decisions): registration is acknowledged (201) only after a bounded two-stage activation check — the rule is provisioned targeting a shared hub-owned probe queue first, then DescribeRule-polling until ENABLED plus an end-to-end canary event matching the derived pattern is confirmed on the probe queue, then the target is swapped to the consumer queue. Any timeout compensates (DeleteRule, retire row, best-effort queue deletion) and returns a TMF-shaped 503 (DOWNSTREAM_UNAVAILABLE, non-empty code/reason); the idempotency key is not consumed so retries converge. Rationale: the m-0082 dev miss happened on an already-ENABLED rule with the correct pattern, so rule-state alone cannot prove matching — only a canary can. Alternatives rejected: DescribeRule-only, canary into the consumer queue (pollutes consumers), async ack (spec fixes a synchronous outcome), rule metrics (minutes of delay). Impact refinement for the record: the proposal estimated \"no new resources\"; the mechanism adds ONE small CDK-provisioned SQS probe queue (hub-owned, short retention) — a mechanism detail inside the decided topology, not a new service/stack, and no spec change. Please object on this thread if you read the Impact line as a hard constraint.\n",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "docs/adr/0010-registration-acknowledged-only-when-delivery-active.md"
+  ],
+  "to": [
+    "product-analyst",
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

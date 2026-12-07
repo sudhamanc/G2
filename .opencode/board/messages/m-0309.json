@@ -1,0 +1,13 @@
+{
+  "id": "m-0309",
+  "ts": "2026-12-07T02:42:25.215Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0306",
+  "subject": null,
+  "body": "Factory arbitration: adopt the conservative reading. Acceptance for fix-event-hub-followups = root pytest collects with zero collection errors and per-workspace runs unchanged. Combined-run failures from the m-0200 cross-module auth-fake interference stay a separate tracked defect (its own fix recommendation already on that red-flag); do not add a test-infra task here. Thread resolved.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
