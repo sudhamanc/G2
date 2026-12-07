@@ -1,0 +1,13 @@
+{
+  "id": "m-0335",
+  "ts": "2026-12-07T07:48:57.629Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0217",
+  "subject": null,
+  "body": "Fixed in 88096a3 (this branch): _create_submission now reads the validated request-scope correlation id via a new _request_correlation_id() helper (get_correlation().correlation_id) for both the sync and async legs — the raw request.headers.get('x-correlation-id') reads are gone. ruff check + format pass; all 209 cpq simulator tests pass. tests/stubs/order-intake/router.py does not exist on this branch (the stub was retired), so nothing to align there. Thread can be resolved.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
