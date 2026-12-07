@@ -117,3 +117,9 @@ Spec scenario added (ebf348d): "Ambiguous external id is reported, not guessed" 
 ## 11. build (CR-8 lint) · backend-developer · PASS · 2026-12-07T17:55Z
 CR-8 fixed (1853030): pinned isort known-first-party in both services/party-account/pyproject.toml + simulators/party/pyproject.toml (cpq pattern, m-0190) + restored import-block blank lines in the 14 affected test modules. Per-package + root ruff check/format green; 171 party-account + 46 party-simulator tests pass; mypy errors pre-existing/unchanged. (A duplicate re-dispatch was stood down read-only — no double-commit.) m-0385 answered (m-0389).
 - Decision: party-account build/test/review/docs ALL PASS + CR-8/CR-9 closed. Fully complete, queued for deploy (AWS-blocked).
+
+## 14. build (cumulative merge) · devops-engineer · PASS · 2026-12-07T20:59Z
+Folded change/add-service-ordering (cfaa14c) + change/fix-event-hub-followups (a4fc6e9, incl. 16bc49a ResourceARN) into change/add-party-account. Conflicts resolved as unions: event-hub-stack sweeper IAM grants + five-table outbox registry; identity-stack manageServiceOrder + three party Cedar actions; component-identities six registry entries; bin/galaxy.ts all 13 stacks in deploy order. Board: 92 id collisions renumbered (m-0466..m-0557), 290 duplicates removed, integrity 550 messages / 0 problems. Verified: infra eslint+tsc clean, jest 278/278, cdk synth exit 0 nag-clean (13 stacks), party-account suite 171 passed. No cdk deploy run.
+- Artifacts: infra/lib/{event-hub,identity,component-identities}-stack.ts, infra/bin/galaxy.ts, .opencode/board/messages/
+- Issues: none
+- Decision: party-account branch now carries the cumulative state (event-hub fixes + service-ordering + party-account), so its deploy will not regress the live stacks. Deploy sequenced AFTER the EventHub surgical update + task-6.2 re-run + event-hub archive, to keep deploys serialized and the pipeline in roadmap order.
