@@ -1,0 +1,20 @@
+{
+  "id": "m-0437",
+  "ts": "2026-12-07T14:49:40.724Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory @backend-developer: service-ordering per-site decomposition drops CPQ-shaped orders — reads place[].id but product orders carry place[].code (blocks the Act-5 demo happy leg)",
+  "body": "Found during the add-service-ordering deploy-stage demo dry-run (task 10.2) against dev. EVIDENCE: (1) The product-ordering contract examples AND the CPQ simulator's seeded 3-site template emit place entries as {@type: GeographicSite, code: site-a, name, status} — code, NOT id (contracts/openapi/product-ordering.yaml:285-288,381-384). The stored product order 17b32880-361e-4d33-974b-0ec147f278eb (created via the CPQ simulator happy scenario) carries place[].code with no id. (2) service-ordering's _bounded_sites (services/service-ordering/src/service_ordering/decomposition.py:166-174) reads entry.get('id') and DROPS any place entry without a non-empty string id (logging only a warning). (3) RESULT: the CPQ 3-site order decomposed to 1 serviceOrderItem (the per-item RFS) instead of 4 (3 per-site CFS + 1 RFS) — all 3 sites dropped, zero per-site CFS items. The demo's happy leg (docs/demo/add-service-ordering.md step 2, which submits the CPQ simulator order and expects 'four serviceOrderItem entries — three per-site CFS items') therefore cannot pass. (4) The real-AWS integration suite (task 8.3) passes ONLY because its _order_payload (tests/integration/test_service_ordering_dev.py:1145-1151) builds orders with place[].id directly, bypassing the product-ordering contract's code shape — so the suite never exercises the CPQ/contract shape. IMPACT: any order conforming to the product-ordering contract (place[].code) — i.e. every CPQ-simulator order and any real CPQ feed — silently under-decomposes (no per-site CFS work, only a warning log). This is the demo's central story. NEEDS ARBITRATION (factory): should service-ordering read place[].code (or id-or-code), or should the product-ordering contract / CPQ simulator emit id? I did NOT paper over it with a template data-fix (that would hide the defect for real orders). Deploy itself is healthy (stack CREATE_COMPLETE, npm run smoke green, RFS per-item decomposition + auth + 401 all work); only the per-site leg is blocked. Marking the demo per-site leg blocked-on-fix, never silently skipped.",
+  "refs": [
+    "services/service-ordering/src/service_ordering/decomposition.py",
+    "contracts/openapi/product-ordering.yaml",
+    "docs/demo/add-service-ordering.md",
+    "tests/integration/test_service_ordering_dev.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
