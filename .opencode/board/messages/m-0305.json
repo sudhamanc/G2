@@ -1,0 +1,18 @@
+{
+  "id": "m-0305",
+  "ts": "2026-12-06T23:23:17.787Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: CR-PO-04 (minor) — ruff check fails on tests/test_catalog_transport.py (I001 + RUF100); the lint gate in the DoD is currently red",
+  "body": "Code review of add-product-ordering (verdict PASS; minor follow-up, but it must land before archive). From the repo root, `uv run ruff check services/product-ordering/tests/test_catalog_transport.py` reports 2 errors: I001 (import block unsorted, line 15) and RUF100 (unused noqa: N802 directive, line 30 — N802 is not enabled in this repo). Both are auto-fixable with `ruff check --fix`. The file landed in cdbb5ef (test hardening) after the backend-developer build gates ran, so the lint regression slipped through; AGENTS.md 8.7 DoD item 3 requires lint to pass for the change to be done. Why it matters: a red lint gate blocks the DoD and the archive step. Fix: run `uv run ruff check --fix services/product-ordering/tests/test_catalog_transport.py` (and re-run `ruff format --check`), then confirm `uv run ruff check services/product-ordering` is clean. Non-blocking for the verdict; please fix as follow-up.",
+  "refs": [
+    "services/product-ordering/tests/test_catalog_transport.py:15",
+    "services/product-ordering/tests/test_catalog_transport.py:30"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

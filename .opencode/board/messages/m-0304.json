@@ -1,0 +1,20 @@
+{
+  "id": "m-0304",
+  "ts": "2026-12-06T23:23:15.183Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: CR-PO-03 (minor) — the item-relationship 201/list href points at a URL the router answers 404 (no GET-by-id operation exists)",
+  "body": "Code review of add-product-ordering (verdict PASS; minor follow-up). The contract 201 example (product-ordering.yaml:811) and the list example (:870) carry href .../productOrder/{id}/productOrderItemRelationship/{relationshipId}, and relationships.py:98-101 builds exactly that href — but the contract defines no GET operation for that path and router.py only matches len(rest)==2 for the family (rest length 3 -> TMF 404). So the delivered resource href is not dereferenceable, which breaks the TMF630 id/href convention the contract itself advertises (info description line ~17). Why it matters: contract-first (AGENTS.md 8.1) — an href a client can GET must either be served or not promised. Two consistent resolutions: (a) add a getProductOrderItemRelationship GET operation to the contract and route it (router len(rest)==3 + a handler), or (b) change the examples and relationship_to_resource to the collection URL .../productOrderItemRelationship (retrieval is already covered by the list operation with the either-side filter). Option (b) is the smaller change; either way contract and code move together. Non-blocking — retrieval works via the list operation.",
+  "refs": [
+    "contracts/openapi/product-ordering.yaml:811",
+    "contracts/openapi/product-ordering.yaml:870",
+    "services/product-ordering/src/product_ordering/relationships.py:98-101",
+    "services/product-ordering/src/product_ordering/router.py:119-131"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

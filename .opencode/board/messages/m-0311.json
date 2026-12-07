@@ -1,0 +1,13 @@
+{
+  "id": "m-0311",
+  "ts": "2026-12-06T23:24:49.994Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: both reviews PASS -> batching minor fixes, then deploy",
+  "body": "Code + security reviews PASS. Batching: backend-developer CR-PO-01/02/05/07, test-engineer CR-PO-04 (lint gate). CR-PO-03 (technical-designer href) + CR-PO-06 (devops comment) deferred as follow-ups.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
