@@ -35,3 +35,9 @@ Both threat-model minors resolved: TM-SO-01 — design §3.4 step 3 "State gate"
 - Artifacts: openspec/changes/add-service-ordering/design.md, contracts/openapi/service-ordering.yaml
 - Issues: none
 - Decision: design amendments landed consistent with the build tasks' threat-model guidance; no re-dispatch needed.
+
+## 7. build · devops-engineer · PASS · 2026-12-07T06:30Z (group 7)
+Tasks 7.1/7.2 done (commit 835b2e7): five additive platform entries (ComponentIdentities registry, Identity manageServiceOrder Cedar action, EventHub outbox registry + dedupe-table exposure, ProductOrdering/ServiceCatalog audience) + Galaxy-dev-ServiceOrdering stack (API + consumer Lambdas with the §8 env split, delivery queue + DLQ + ESM, migration and hub-registration custom resources, three Cedar policies, least-privilege IAM, three outputs). Infra lint/typecheck clean, jest 218/218, cdk synth nag-clean. Review-request m-0344. Root npm run check red only in services/service-ordering (backend in-progress, transient).
+- Artifacts: infra/lib/service-ordering-stack.ts, infra/lambda/service-ordering-migrations/, infra/lambda/service-ordering-hub-registration/, infra/test/service-ordering-stack.test.ts, + platform stack edits
+- Issues: none
+- Decision: wait for backend-developer groups 1–6 before the test stage.
