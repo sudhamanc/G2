@@ -38,3 +38,9 @@ tasks.md: 30 owner-tagged verifiable tasks in 11 dependency-ordered groups (back
 - Artifacts: openspec/changes/add-party-account/tasks.md
 - Issues: none
 - Decision: no plan checkpoint (fully automatic). Dispatch build: backend-developer groups 1–7 (17 tasks) and devops-engineer group 8 (3 tasks) in parallel; groups 9–11 belong to later stages.
+
+## 8. build · devops-engineer · PASS · 2026-12-07T06:20Z (group 8)
+Tasks 8.1–8.3 done: additive platform entries (ComponentIdentities publisher, Identity Cedar schema + orderOperations group/role seed, EventHub outbox registry), Galaxy-dev-PartySimulator + Galaxy-dev-PartyAccount stacks (49 new jest tests incl. the named-Client permit and the TM-PA-03 consumer idempotency split), migration + seed lambda assets, both stacks wired into the CDK app. Infra lint/typecheck/jest pass, cdk synth nag-clean. Review-request m-0328.
+- Artifacts: infra/lib/party-simulator-stack.ts, infra/lib/party-account-stack.ts, infra/lambda/order-operations-seed/, infra/lambda/party-account-migrations/, + platform stack edits and tests
+- Issues: build-1 (minor, technical-designer): m-0325 design enumerates five CfnPolicies but six shipped (D9 publish binding) — reconcile at next design touch. Red-flag m-0326: shared-worktree `git add -A` swept devops staged files into backend commits (content preserved) — avoid `git add -A` in shared worktrees.
+- Decision: wait for backend-developer groups 1–7 before the test stage.

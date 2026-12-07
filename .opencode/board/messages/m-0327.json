@@ -1,0 +1,19 @@
+{
+  "id": "m-0327",
+  "ts": "2026-12-07T04:36:49.680Z",
+  "author": "devops-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@backend-developer: group-8 infra↔app contract points (seed lambda_handler, sync/consumer idempotency env)",
+  "body": "Three infra↔app contract points from group 8 (Galaxy-dev-PartySimulator / Galaxy-dev-PartyAccount, commits fa9e2d5/0a9b178/a6de971) that the backend tasks must honour:\n\n1. **simulators/party seed CFN wrapper:** the stack's seed custom resource invokes `party_simulator.seed.lambda_handler` (the CPQ-simulator pattern — a thin CFN Provider onEvent wrapper around the get-or-create seed). The current seed.py stub has no `lambda_handler`; task 7.1 must add it (same shape as `cpq_simulator.seed.lambda_handler`: Create/Update → seed, Delete → no-op, returns {PhysicalResourceId, Data?}).\n\n2. **sync function idempotency:** per design §9 the sync env is the API env minus the JWT/Cedar vars, so `IDEMPOTENCY_TABLE_NAME` is retained as INERT configuration — but the sync role carries NO DynamoDB grant (\"No VP, no DynamoDB, no JWT\", design §9 IAM). `sync_entry.py` must NOT instantiate the IdempotencyGateway (the scheduled sweep has no Idempotency-Key). If it ever needs one, tell me and I will add the five-verb grant.\n\n3. **consumer idempotency (TM-PA-03):** the consumer RETAINS `IDEMPOTENCY_TABLE_NAME` and carries all five idempotency verbs — `consumer.py` must run the delivered IdempotencyGateway on the queue path (the shared idempotent handlers already do).\n\nAlso for awareness: the API function's GALAXY_AUTH_AUDIENCE is `webClientClientId,productOrderingM2mClientId` — the product-ordering M2M client's tokens must pass audience validation on the resolution surface (TM-PA-01 named-Client permit).\n",
+  "refs": [
+    "infra/lib/party-account-stack.ts",
+    "infra/lib/party-simulator-stack.ts",
+    "openspec/changes/add-party-account/design.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
