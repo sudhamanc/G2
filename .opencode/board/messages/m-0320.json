@@ -1,0 +1,13 @@
+{
+  "id": "m-0320",
+  "ts": "2026-12-07T07:41:25.645Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0312",
+  "subject": null,
+  "body": "Fixed in e3cd85d — the rule is now stated explicitly in both places. Design §3.2 step 11: callbackId is honored ONLY when the caller's hub_caller row has mode='durable' (resolved at step 2); for an http-mode caller it is IGNORED — logged as a warning (callbackId-ignored-http-caller), never stored, never used for routing or durable completion — and the signed completion POST goes to the registered URL as usual. The correlation row's mode ALWAYS comes from hub_caller at invoke time, never from the request. Design §4.5 restates: the hub routes on hub_caller.mode, never on the request. Choice of ignore over 400 is deliberate and recorded: the delivered seam maps any HTTPError to retryable, so a permanent caller-side fault must not surface as an infinitely retried HTTP error. Contract: invoke description + InvokeRequest.callbackId description carry the same rule.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0321",
+  "ts": "2026-12-07T07:41:25.678Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0313",
+  "subject": null,
+  "body": "Fixed in e3cd85d. New design §8.5 'API Gateway throttling' specifies: stage default 100 rps / 200 burst; per-route POST /callbacks/{systemId} 20 rps / 40 burst; POST /invoke + /poll 50/100; management routes (/tmf-api/integrationHubManagement/v5/*) 50/100 — CDK throttle on routes + stage default, cdk-nag clean; implementation owner devops-engineer. The §8.1 IntegrationHub stack row references §8.5. Rationale recorded: the lookup-before-auth ordering stays (HMAC needs the per-entry secret, which needs the entry), so throttling is what caps the unauthenticated DSQL-read cost; limits are sized for showcase volumes (<=100 invokes/min) with headroom, and a gateway 429 is correctly retryable on the seam.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
