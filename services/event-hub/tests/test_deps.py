@@ -106,9 +106,32 @@ def test_event_bus_client_passes_event_bus_name_on_every_rule_call() -> None:
     assert client.last("list_rules")["NextToken"] == "tok"
 
     adapter.list_tags_for_resource(resource_arn="arn:aws:events:r:1:rule/bus/r")
+    # DEF-6.2-4 (m-0443): the EventBridge parameter is ``ResourceARN`` (all
+    # caps). The old assertion pinned the wrong ``ResourceArn``, which is why
+    # the unit suite stayed green while real AWS raised ParamValidationError.
     assert client.last("list_tags_for_resource") == {
-        "ResourceArn": "arn:aws:events:r:1:rule/bus/r"
+        "ResourceARN": "arn:aws:events:r:1:rule/bus/r"
     }
+
+
+def test_list_tags_for_resource_passes_botocore_validation_under_moto() -> None:
+    """DEF-6.2-4 regression: drive the adapter over a REAL boto3 client under
+    moto, so botocore's own parameter validation — the check that raised
+    ParamValidationError on real AWS — pins the ``ResourceARN`` spelling
+    offline. A wrong-cased parameter fails here before any request."""
+    import boto3
+
+    with mock_aws():
+        seed = boto3.client("events", region_name="us-east-2")
+        seed.create_event_bus(Name="bus")
+        seed.put_rule(Name="r", EventBusName="bus", EventPattern="{}")
+        adapter = deps.Boto3EventBusClient(
+            boto3.client("events", region_name="us-east-2")
+        )
+        result = adapter.list_tags_for_resource(
+            resource_arn="arn:aws:events:us-east-2:123456789012:rule/bus/r"
+        )
+    assert result["Tags"] == []
 
 
 def test_event_bus_client_put_events_translates_entries() -> None:

@@ -241,7 +241,12 @@ class Boto3EventBusClient:
         return _as_dict(self._client.list_rules(**kwargs))
 
     def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]:
-        return _as_dict(self._client.list_tags_for_resource(ResourceArn=resource_arn))
+        # DEF-6.2-4 (m-0443): the EventBridge API parameter is ``ResourceARN``
+        # (all caps, REQUIRED). ``ResourceArn`` raises a botocore
+        # ParamValidationError before any request — which broke the D3
+        # orphan-rule reconciliation on real AWS while the unit suite (a
+        # hand-written stub) stayed green.
+        return _as_dict(self._client.list_tags_for_resource(ResourceARN=resource_arn))
 
 
 class Boto3SqsClient:

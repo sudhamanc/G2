@@ -443,6 +443,66 @@ def test_reconciliation_runs_after_the_outbox_sweep(
     assert reconcile_metrics.count("OrphanRulesDeleted") == 1
 
 
+class _Boto3Recorder:
+    """Records the boto3 kwargs the adapter sends (DEF-6.2-4: pins the
+    EventBridge parameter spelling on the D3 reconciliation path)."""
+
+    def __init__(self, responses: dict[str, Any]) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self._responses = responses
+
+    def __getattr__(self, name: str) -> Any:
+        def call(**kwargs: Any) -> Any:
+            self.calls.append((name, kwargs))
+            return self._responses.get(name, {})
+
+        return call
+
+    def last(self, name: str) -> dict[str, Any]:
+        matching = [kwargs for op, kwargs in self.calls if op == name]
+        assert matching, f"no call to {name}"
+        return matching[-1]
+
+
+def test_reconciliation_tag_call_uses_the_boto3_resource_arn_spelling(
+    conn: FakeSweeperConn, reconcile_metrics: FakeMetrics
+) -> None:
+    """DEF-6.2-4 (m-0443): the D3 reconciliation's ListTagsForResource call
+    goes through the boto3 adapter, and the EventBridge parameter is
+    ``ResourceARN`` (all caps) — the old ``ResourceArn`` raised a botocore
+    ParamValidationError on real AWS every sweep while the in-memory fakes
+    (snake_case protocol) stayed green. Drive ``reconcile_rules_once`` over
+    the REAL adapter on a recording boto3 stub and pin the spelling on the
+    path that failed."""
+    from event_hub import provisioning
+
+    rule_name = "galaxy-eventhub-orphan-consumer"
+    rule_arn = "arn:aws:events:us-east-2:123456789012:rule/galaxy-events/" + rule_name
+    recorder = _Boto3Recorder(
+        {
+            "list_rules": {"Rules": [{"Name": rule_name, "Arn": rule_arn}]},
+            "list_tags_for_resource": {
+                "Tags": [{"Key": "owner", "Value": "event-hub"}],
+            },
+        }
+    )
+    deps.set_events(deps.Boto3EventBusClient(recorder))
+    deps.set_provider(FakeProvider(conn))
+
+    result = provisioning.reconcile_rules_once()
+
+    assert result == {"rules_seen": 1, "orphans_deleted": 1, "errors": 0}
+    tag_call = recorder.last("list_tags_for_resource")
+    assert tag_call == {"ResourceARN": rule_arn}
+    assert "ResourceArn" not in tag_call
+    # The orphan was deleted through the adapter (targets removed first).
+    assert recorder.last("delete_rule") == {
+        "Name": rule_name,
+        "EventBusName": "galaxy-events",
+    }
+    assert reconcile_metrics.count("OrphanRulesDeleted") == 1
+
+
 def test_reconciliation_keeps_rules_with_an_active_row(
     conn: FakeSweeperConn, events: FakeEventBridge
 ) -> None:
