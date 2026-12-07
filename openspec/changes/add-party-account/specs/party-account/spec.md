@@ -29,6 +29,12 @@ The component SHALL expose `Customer` (TMF629), `PartyRole` (TMF632) and `Accoun
 - **WHEN** the component is asked to resolve an external id that exists in no registered system
 - **THEN** it returns a TMF-shaped 404 error naming the id, and no reference is invented
 
+#### Scenario: Ambiguous external id is reported, not guessed
+
+- **GIVEN** the same external id `r-a` is projected under more than one registered system of record
+- **WHEN** the component is asked to resolve the reference with external id `r-a` directly
+- **THEN** it returns a TMF-shaped 409 error with reason `StateConflict` reporting the reference as ambiguous across systems of record, and no row is picked arbitrarily
+
 #### Scenario: Collection retrieval reports totals and honors field selection
 
 - **GIVEN** more customer references exist than the requested page size
