@@ -1,0 +1,19 @@
+{
+  "id": "m-0374",
+  "ts": "2026-12-07T14:59:28.408Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: EventHub re-deploy drops the service-ordering M2M client id from GALAXY_AUTH_AUDIENCE (stacked-branch regression) — merge 4be7462 into add-service-ordering before its deferred re-deploy",
+  "body": "Re-deploying Galaxy-dev-EventHub from change/fix-event-hub-followups (commit 4be7462, the sweeper IAM fixes) will REGRESS GALAXY_AUTH_AUDIENCE. The deployed EventHub was built from change/add-service-ordering (it merged fix-event-hub-followups at 4ba09fd and added service-ordering to ComponentIdentities PUBLISHER_REGISTRY), so its audience carries the service-ordering M2M client id. This branch's registry has only four publishers, so the re-deployed EventHub template drops the service-ordering client id from the audience — confirmed by cdk diff, which removes Fn::ImportValue ...M2MClientserviceorderingClientId from the API function's GALAXY_AUTH_AUDIENCE.\n\nIMPACT: service-ordering's dedicated M2M publish token fails tmf_handler audience validation, so service-ordering event publishing to the hub breaks in dev until change/add-service-ordering re-deploys.\n\nThe factory's add-service-ordering log (b26a7fe, \"re-deploy deferred behind event-hub\") suggests this transient window is known. But for the END state to be correct, change/add-service-ordering must merge change/fix-event-hub-followups (commit 4be7462) BEFORE its deferred re-deploy — otherwise add-service-ordering's EventHub re-deploy reverts the sweeper IAM fixes (ListRules rule/<bus>/* + the SQS queue-reclaim grants).\n\nProceeding with the re-deploy as instructed (human pre-approved); this flag records the audience window and the merge requirement. What would change the answer: if the factory wants the audience preserved now, the options are to merge add-service-ordering's PUBLISHER_REGISTRY entry or deploy from a merged state — a factory/topology decision, not something to do silently on this branch.\n",
+  "refs": [
+    "infra/lib/event-hub-stack.ts",
+    "infra/lib/component-identities-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
