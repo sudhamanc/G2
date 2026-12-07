@@ -198,16 +198,26 @@ change 6's LLD.
   never blocks calls (the spec's scenario).
 - **D11 — AuthN/AuthZ: management API = Cognito JWT + fail-closed Cedar;
   invoke/poll = M2M bearer; callback receiver = per-entry HMAC or OAuth.**
-  Two new Cedar actions (`manageIntegrationSystem` — registry CRUD, mode
+  Four Cedar actions (`manageIntegrationSystem` — registry CRUD, mode
   switch, OpenAPI upload, test call; `manageMapping` — mapping CRUD and
-  activation) registered additively in the identity-access schema, granted to
+  activation; `viewIntegrationSystem` and `viewMapping` — the management
+  reads) registered additively in the identity-access schema, granted to
   the **integrationEngineer** role (seeded additively as a Cognito group +
   Cedar role attribute — the delivered seeded set is `admin` +
   `customerProjectManager`; the proposal's "no new role" means no new persona:
   integration-engineer is the AGENTS.md §1.2 persona) and to `admin` via the
-  delivered blanket permit. Reads are auth-only (the delivered pattern — the
-  registry is platform configuration, no per-customer scoping dimension
-  exists). The hub API's audience includes the caller components' M2M client
+  delivered blanket permit. **Reads are Cedar-gated too** (threat-model
+  cycle 1, F-01): `viewIntegrationSystem` (registry entries, version history,
+  uploaded OpenAPI descriptions) and `viewMapping` (mappings) are granted to
+  integrationEngineer + admin and **not** to `customerProjectManager` — the
+  registry exposes internal system topology (endpoints, auth config, secret
+  ARNs, operation paths, payload shapes), so auth-only reads would be
+  internal-topology reconnaissance for an external persona. Reads fail closed
+  like commands (deny → 403, VP error → 503). The alternative — restricting
+  the hub API's audience so portal tokens are rejected — was rejected:
+  invoke/poll share the API and the audience must include caller client ids;
+  a role-based read gate is the precise instrument. The hub API's audience
+  includes the caller components' M2M client
   ids (imported from ComponentIdentities — no cycle: the hub stack depends on
   ComponentIdentities, which deploys first). No anonymous endpoints; the
   callback receiver authenticates systems by signature/token, never user
@@ -307,10 +317,12 @@ change 6's LLD.
 Additive delivery — no existing behavior changes; rollback is `cdk destroy` of
 the new stacks plus flipping the seam back.
 
-1. **Identity (additive):** register the `manageIntegrationSystem` and
-   `manageMapping` Cedar actions in the identity-access schema; seed the
-   `integrationEngineer` Cognito group + role attribute; seed the two Cedar
-   grants (integrationEngineer + admin blanket).
+1. **Identity (additive):** register the `manageIntegrationSystem`,
+   `manageMapping`, `viewIntegrationSystem` and `viewMapping` Cedar actions
+   in the identity-access schema; seed the `integrationEngineer` Cognito
+   group + role attribute; seed the Cedar grants (integrationEngineer +
+   admin blanket — all four actions; the read actions are **not** granted to
+   `customerProjectManager`).
 2. **`Galaxy-dev-IntegrationHub` (new):** HTTP API (`GalaxyHttpApi`,
    authorizer seam unset — handler-side auth, the delivered pattern), router
    Lambda (management API + invoke/poll + callback receiver, per-route auth),
@@ -744,13 +756,15 @@ The security reviewer builds the threat model from this section.
 - **AuthN:** Cognito JWT (RS256, cached JWKS, `token_use=access`, audience =
   PKCE client + caller M2M client ids) for the management API; M2M client
   credentials for invoke/poll; HMAC signature or OAuth bearer for callbacks.
-- **AuthZ:** one fail-closed Cedar decision per management **command**
-  (`manageIntegrationSystem`, `manageMapping`; integrationEngineer role +
-  admin blanket; deny → 403 + audit, VP error → 503 + audit). Reads are
-  auth-only (D11 — no per-customer scoping dimension exists for platform
-  configuration). Invoke/poll are authorized by the M2M client identity bound
-  in `hub_caller` (a caller can only invoke, and completions route only to
-  its registered target).
+- **AuthZ:** one fail-closed Cedar decision per management operation —
+  commands (`manageIntegrationSystem`, `manageMapping`) **and reads**
+  (`viewIntegrationSystem`, `viewMapping`; integrationEngineer role + admin
+  blanket; deny → 403 + audit, VP error → 503 + audit). Reads are gated
+  because the registry is internal platform configuration (endpoints, secret
+  ARNs, operation paths, payload shapes) — `customerProjectManager` is not
+  granted the read actions (threat-model cycle 1, F-01; D11). Invoke/poll are
+  authorized by the M2M client identity bound in `hub_caller` (a caller can
+  only invoke, and completions route only to its registered target).
 - **Secrets:** values live **only** in Secrets Manager; the registry stores
   ARNs only and rejects inline secret values (400); the hub's
   `GetSecretValue` grant is scoped to `galaxy/dev/integration-hub/registry/*`
@@ -902,9 +916,9 @@ management API lives under `/tmf-api/integrationHubManagement/v5`).
 
 | Family | Operations (operationId) | Auth |
 |---|---|---|
-| Management — `integrationSystem` | `listIntegrationSystem`, `createIntegrationSystem`, `getIntegrationSystem`, `patchIntegrationSystem`, `deleteIntegrationSystem`, `listIntegrationSystemVersions` | Cognito JWT; mutations + `manageIntegrationSystem` Cedar |
-| Management — `mapping` | `listMapping`, `createMapping`, `getMapping`, `createMappingVersion`, `activateMapping`, `retireMapping` | Cognito JWT; mutations + `manageMapping` Cedar |
-| Management — `openApiDescription` | `listOpenApiDescription`, `createOpenApiDescription`, `getOpenApiDescription`, `getOpenApiDescriptionContent` | Cognito JWT; upload + `manageIntegrationSystem` Cedar |
+| Management — `integrationSystem` | `listIntegrationSystem`, `createIntegrationSystem`, `getIntegrationSystem`, `patchIntegrationSystem`, `deleteIntegrationSystem`, `listIntegrationSystemVersions` | Cognito JWT; reads + `viewIntegrationSystem`, mutations + `manageIntegrationSystem` Cedar |
+| Management — `mapping` | `listMapping`, `createMapping`, `getMapping`, `createMappingVersion`, `activateMapping`, `retireMapping` | Cognito JWT; reads + `viewMapping`, mutations + `manageMapping` Cedar |
+| Management — `openApiDescription` | `listOpenApiDescription`, `createOpenApiDescription`, `getOpenApiDescription`, `getOpenApiDescriptionContent` | Cognito JWT; reads + `viewIntegrationSystem`, upload + `manageIntegrationSystem` Cedar |
 | Management — `testCall` | `createTestCall` | Cognito JWT + `manageIntegrationSystem` Cedar |
 | Seam (Galaxy extensions) | `invoke` (`POST /invoke`), `poll` (`POST /poll`) | M2M bearer + `hub_caller` gate |
 | Callback receiver | `receiveCallback` (`POST /callbacks/{systemId}`) | Per-entry HMAC (`X-Galaxy-Signature` + `X-Galaxy-Timestamp`) **or** OAuth bearer |
@@ -939,9 +953,11 @@ management API lives under `/tmf-api/integrationHubManagement/v5`).
   Conditional requirements (runtime-enforced, `400 InvalidInput`): `rest`
   requires `method`+`path`; `callback`/`poll` require `externalRefPath`;
   `poll` requires `status`; `queue` requires the entry's `queue` config;
-  auth type `api-key` requires `headerName`+`secretArn`, `basic` requires
-  `secretArn`, `oauth2-client-credentials` requires `tokenUrl`+`secretArn`;
-  `verification: hmac-sha256` requires `secretArn`.
+   auth type `api-key` requires `headerName`+`secretArn`, `basic` requires
+   `secretArn`, `oauth2-client-credentials` requires `tokenUrl`+`secretArn`;
+  `verification: hmac-sha256` requires `secretArn`, `verification:
+  oauth-bearer` requires `tokenUrl` (the introspection endpoint, pinned to
+  the entry's registered host — §4.2/§5).
 - **Mapping resource fields.** `id` (caller-chosen kebab-case, globally
   unique), `systemId`, `direction` (`request`|`response`), `version`,
   `status` (`proposed`|`active`|`retired`), `expression` (JSONata),
@@ -1177,9 +1193,9 @@ body). Route table:
 
 | Route | Handler | Auth |
 |---|---|---|
-| `GET/POST /tmf-api/integrationHubManagement/v5/integrationSystem[/{id}[/versions]]`, `PATCH`, `DELETE` | registry service | Cognito JWT; mutations → Cedar `manageIntegrationSystem` (fail closed) |
-| `GET/POST …/mapping`, `…/mapping/{id}[/versions\|/activate\|/retire]` | mapping service | Cognito JWT; mutations → Cedar `manageMapping` |
-| `GET/POST …/openApiDescription[/{id}[/content]]` | onboarding service | Cognito JWT; upload → Cedar `manageIntegrationSystem` |
+| `GET/POST /tmf-api/integrationHubManagement/v5/integrationSystem[/{id}[/versions]]`, `PATCH`, `DELETE` | registry service | Cognito JWT; reads → Cedar `viewIntegrationSystem`, mutations → Cedar `manageIntegrationSystem` (fail closed) |
+| `GET/POST …/mapping`, `…/mapping/{id}[/versions\|/activate\|/retire]` | mapping service | Cognito JWT; reads → Cedar `viewMapping`, mutations → Cedar `manageMapping` |
+| `GET/POST …/openApiDescription[/{id}[/content]]` | onboarding service | Cognito JWT; reads → Cedar `viewIntegrationSystem`, upload → Cedar `manageIntegrationSystem` |
 | `POST …/testCall` | test-call service → invoke pipeline | Cognito JWT + Cedar `manageIntegrationSystem` |
 | `POST /invoke`, `POST /poll` | seam service | M2M bearer (JWKS RS256, audience = hub client ids + caller client ids) → `hub_caller` lookup by `client_id` (`enabled=true`) → `403 CallerNotRegistered` otherwise |
 | `POST /callbacks/{systemId}` | callback receiver | per-entry HMAC or OAuth bearer (§4.2) — never user tokens |
@@ -1236,7 +1252,17 @@ ComponentIdentities, which deploys first; no cycle).
     attribute_not_exists(pk)` **before** the invoke response is returned (the
     target only learns the external ref from that response, so the
     correlation exists before any callback can arrive). Condition failure →
-    the late-completion / duplicate-ref handling of §4.3.
+    the late-completion / duplicate-ref handling of §4.3. **`callbackId`
+    rule (F-06):** the request's `callbackId` is honored **only** when the
+    caller's `hub_caller` row has `mode='durable'` (step 2). For an http-mode
+    caller it is **ignored** — logged as a warning
+    (`callbackId-ignored-http-caller`), never stored, never used for routing
+    or durable completion — and the signed completion POST goes to the
+    caller's registered URL as usual. Ignoring (not `400`) is deliberate:
+    the delivered seam maps any HTTPError to retryable, so a permanent
+    caller-side fault must not surface as an infinitely retried HTTP error.
+    The correlation row's `mode` **always** comes from `hub_caller` at invoke
+    time, never from the request.
 12. **Result envelope** — `200 {status, externalRef?, data?, error?}`; the
     idempotency gateway stores it unless it is `failed` (§3.3).
 
@@ -1316,6 +1342,12 @@ no code change per system:
   the entry's `queue` destination — SQS `SendMessage` (externalRef =
   `MessageId`) or EventBridge `PutEvents` on the configured bus (externalRef
   = event id; `detailType` from the queue config) — result `accepted`.
+  **Destination validation (F-02):** `queue.destination` is save-time
+  validated against the account/region-pinned `galaxy-*` pattern (SQS: queue
+  ARN `arn:aws:sqs:us-east-2:<acct>:galaxy-*`; EventBridge: bus name
+  `galaxy-*`; anything else → `400 InvalidInput`), and the router's
+  `sqs:SendMessage` / `events:PutEvents` grants cover exactly those ARNs
+  (§8.2) — the transport can never be aimed at an arbitrary queue or bus.
   Completion arrives later through the callback receiver; the system echoes
   the transport message id and `externalRefPath` locates it in the callback
   payload. (This is outbound integration with a system's channel — not a
@@ -1324,7 +1356,9 @@ no code change per system:
 All transports run through the **SSRF pinning transport** (§5) for `rest-*`
 (the queue destinations are AWS SDK calls — SQS/EventBridge endpoints are
 AWS-owned and not user-registered hosts, so the pinning transport does not
-apply; the destination comes from audited registry data).
+apply; the destination is not free-form audited data but save-time-validated
+against the account/region-pinned `galaxy-*` pattern and IAM-scoped to
+exactly those ARNs, F-02).
 
 **Error classification predicate (the §3 domain-model answer).** Applied to
 every `TransportOutcome` and hub-side failure:
@@ -1430,7 +1464,13 @@ completed by the **late registration** path (§4.3) or expire via TTL.
      and `|now - timestamp| > 300 s` → `401 InvalidSignature`, logged with
      the correlation id, **no state change** (spec scenarios).
    - `oauth-bearer`: verify the bearer against the entry's configured token
-     endpoint; invalid → `401`.
+     introspection endpoint (`callback.tokenUrl`, required for this
+     verification at save time). **The endpoint is pinned:** its host must
+     equal the entry's registered `baseUrl` host (save-time validation
+     rejects any other origin, and the host is re-checked per call), and the
+     verification call runs through the SSRF guard (§5) like every other
+     outbound call — an unguarded outbound call to registry-controlled data
+     would be an SSRF vector. Invalid token or failed verification → `401`.
 3. **Operation match + external ref extraction** — evaluate each
    `callback`-mode operation's `externalRefPath` (declaration order); the
    first non-null extraction wins → `externalRef`. No operation yields a
@@ -1511,6 +1551,12 @@ the current AWS docs — Durable Execution SDK callback reference):
 - failure: `send_durable_execution_callback_failure(CallbackId=…,
   ErrorType=…, ErrorMessage=…)` for a classified target failure.
 
+**The hub routes on `hub_caller.mode`, never on the request (F-06):** the
+durable completion path runs only for correlation rows whose `mode` came from
+a `hub_caller` row with `mode='durable'` at invoke time (§3.2 step 11); an
+http-mode caller's request-supplied `callbackId` is ignored and can never
+complete a durable wait.
+
 The `{kind: "result", …}` envelope lets the caller distinguish a result from
 **control commands** — the same primitive carries `{kind: "control", …}`
 payloads from the coordinator/Studio (cancel, amend, retry, skip); change
@@ -1555,8 +1601,13 @@ throwaway durable function.
 
 Every outbound `rest-*` call (and every save-time `baseUrl` validation):
 
-1. **Scheme:** https only — `http://` → rejected `400 SsrfBlocked` /
-   `ssrf-blocked` before any network request (spec scenario).
+1. **Parse + scheme:** parse the URL and **reject userinfo**
+   (`https://user:pass@host` — credentials in a URL are a parsing-ambiguity
+   and credential-leak vector) and any port other than **443** (no
+   allow-listed exceptions in this change); normalize the host (lowercase,
+   IDNA-encode to ASCII) before comparison and resolution. https only —
+   `http://` → rejected `400 SsrfBlocked` / `ssrf-blocked` before any
+   network request (spec scenario).
 2. **Registered host:** the host must equal the host of the entry's
    registered `baseUrl` — the entry **is** the registration; operations can
    vary the path only, never the host. This is the `live`-mode allow-list
@@ -1570,7 +1621,12 @@ Every outbound `rest-*` call (and every save-time `baseUrl` validation):
    `is_private` (covers 10/8, 172.16/12, 192.168/16, fc00::/7),
    `is_loopback` (127/8, ::1), `is_link_local` (169.254/16 — **includes the
    cloud-metadata address 169.254.169.254** — and fe80::/10),
-   `is_reserved`, `is_multicast` or `is_unspecified` (0.0.0.0/8, ::).
+   `is_reserved`, `is_multicast` or `is_unspecified` (0.0.0.0/8, ::),
+   **or the explicit deny prefix `2002::/16`** (6to4 — its embedded IPv4 can
+   carry a blocked address while passing every `ipaddress` property check;
+   re-verify on the pinned Python 3.13 that IPv4-mapped
+   `::ffff:169.254.169.254` → `is_private` and NAT64 `64:ff9b::` →
+   `is_reserved` still catch those forms).
 5. **Pin:** open the socket to the **validated IP** (not a re-resolved
    hostname) and wrap it with `ssl.create_default_context().wrap_socket(
    sock, server_hostname=<hostname>)` — TLS SNI and the `Host` header carry
@@ -1581,12 +1637,22 @@ Every outbound `rest-*` call (and every save-time `baseUrl` validation):
 6. **Re-check on every DNS resolution:** resolution happens **per call**
    (no DNS cache in the hub), so every call re-runs steps 3–5; a hostname
    that starts resolving to a private address is rejected on the next call
-   (spec's re-resolution scenario). Redirects are never followed (3xx →
+   (spec's re-resolution scenario). **No connection reuse across
+   validations:** every call resolves and pins fresh — no connection pooling,
+   keep-alive or socket reuse between calls, so a socket can never outlive
+   (or bypass) the validation that produced it; each call opens a new socket
+   to its own freshly validated IP. Redirects are never followed (3xx →
    `target-redirect`, non-retryable) — a redirect to a new host would
    otherwise bypass the guard.
 
 Save-time validation (create/patch `baseUrl`) runs steps 1–4 (resolve +
-validate; no request is made) — a blocked target is `400 SsrfBlocked`.
+validate; no request is made) — a blocked target is `400 SsrfBlocked`. The
+same URL hardening applies to every other outbound URL the entry declares:
+`auth.tokenUrl` (OAuth2 client-credentials token endpoint) and
+`callback.tokenUrl` (oauth-bearer verification endpoint) must be on the
+entry's registered `baseUrl` host (step 2) and are fetched through the
+pinning transport — an off-host token endpoint is `400 SsrfBlocked` at save
+time (F-04 extended to both OAuth legs).
 
 ### 6. Health checks (D10)
 
@@ -1612,15 +1678,26 @@ create one rule per entry). Per invocation:
 
 ### 7. Onboarding-wizard backend (D14)
 
-- **OpenAPI upload** (`POST /openApiDescription`): parse the content
-  (`yaml.safe_load` / `json.loads` — never a full OpenAPI validation library;
-  the check is "parsable OpenAPI 3.x": the `openapi` field matches `^3\.`
-  and a `paths` object exists) → invalid: `400 InvalidOpenApiDescription`,
-  nothing stored → valid: `PutObject` to
+- **OpenAPI upload** (`POST /openApiDescription`): **size cap first** —
+  content over **1 MiB** (the contract's `maxLength: 1048576`) → `400`
+  before parsing (an oversized document must not reach the parser or exhaust
+  Lambda memory). Parse the content under **alias/depth guards**
+  (`yaml.safe_load` alone is bomb-vulnerable: a billion-laughs-style
+  alias-expansion document explodes memory — the parser is wrapped to reject
+  documents exceeding the alias-count and nesting-depth limits → `400
+  InvalidOpenApiDescription`; never a full OpenAPI validation library; the
+  check is "parsable OpenAPI 3.x": the `openapi` field matches `^3\.` and a
+  `paths` object exists) → invalid: `400 InvalidOpenApiDescription`, nothing
+  stored → valid: `PutObject` to
   `openapi/<systemId>/<version>.<ext>` (version = `max+1` per system,
   assigned in the same transaction as the `hub_openapi` insert) → `201`
   metadata. The stored document is retrievable (`GET …/{id}/content`) and is
   the input the future onboarding agent reads for mapping proposals.
+  **Retrieval is safe-by-construction (F-05):** the response carries the
+  explicit content type of the upload's format (`application/yaml` or
+  `application/json` — never `text/html`) plus
+  `X-Content-Type-Options: nosniff`, so the untrusted stored bytes can never
+  render inline as HTML (stored-XSS closed).
 - **Mapping proposals:** `POST /mapping` with `status: proposed` **is** the
   proposal endpoint (the future agent writes here; a human activates via
   `POST /mapping/{id}/activate`). No separate proposal resource — the
@@ -1630,6 +1707,13 @@ create one rule per entry). Per invocation:
   original result and the target is not called twice (spec scenario —
   guaranteed by §3.3 for every outcome except `failed`, which re-invokes by
   design; the test-call idempotency scenario uses a successful call).
+  **Audit (F-08):** every test call writes an audit record — actor (user
+  sub), `systemId`, `operation`, outcome (result status or error code) and
+  correlation id — as a structured log record (`event: hub.testCall`) plus
+  the `HubTestCall` CloudWatch metric (dimensions: systemId, outcome). At
+  showcase scale a structured log + metric is the audit trail for test
+  calls; no DSQL audit row (test calls change no registry state, and
+  `hub_system_version` stays a registry-version trail).
 - **Binding a system to a fulfillment-pattern step** is
   service-catalog/orchestration territory — the hub only guarantees the
   registry `id` is stable (D14).
@@ -1640,8 +1724,8 @@ create one rule per entry). Per invocation:
 
 | Stack | Contents |
 |---|---|
-| `Galaxy-dev-Identity` (additive) | Cedar actions `manageIntegrationSystem`, `manageMapping`; `integrationEngineer` Cognito group + role attribute seed; the two Cedar grants (integrationEngineer + admin blanket via the delivered permit) |
-| `Galaxy-dev-IntegrationHub` (new) | `GalaxyHttpApi` (handler-side auth); router Lambda; health-sweeper + delivery-sweeper Lambdas + two Scheduler rules (1-min cadence); DSQL migrations (5 tables) + seed custom resource (`hub_caller`: inventory-sync — http mode, callback URL from the InventorySync stack output, receiver-secret ARN `galaxy/dev/inventory-sync/callback-hmac`); DynamoDB `galaxy-hub-callback-correlation` (TTL attribute `ttl`) + `galaxy-hub-rate-limit`; S3 bucket; outputs: `apiUrl` (the consumers' `GALAXY_HUB_URL`), bucket name |
+| `Galaxy-dev-Identity` (additive) | Cedar actions `manageIntegrationSystem`, `manageMapping`, `viewIntegrationSystem`, `viewMapping`; `integrationEngineer` Cognito group + role attribute seed; the Cedar grants (integrationEngineer + admin blanket via the delivered permit — all four actions; the read actions are **not** granted to `customerProjectManager`) |
+| `Galaxy-dev-IntegrationHub` (new) | `GalaxyHttpApi` (handler-side auth); router Lambda; health-sweeper + delivery-sweeper Lambdas + two Scheduler rules (1-min cadence); DSQL migrations (5 tables) + seed custom resource (`hub_caller`: inventory-sync — http mode, callback URL from the InventorySync stack output, receiver-secret ARN `galaxy/dev/inventory-sync/callback-hmac`); DynamoDB `galaxy-hub-callback-correlation` (TTL attribute `ttl`) + `galaxy-hub-rate-limit`; S3 bucket; outputs: `apiUrl` (the consumers' `GALAXY_HUB_URL`), bucket name; API Gateway throttling per §8.5 |
 | `Galaxy-dev-IntegrationHubStub` (new, test-scoped, D15) | One Lambda + HTTP API behaving like a vendor fulfillment system: `POST /services/activations` (accept → `202 {activationId}`, then callback to the hub's receiver with a valid HMAC), `GET /services/activations/{id}` (status: `pending` → `completed`), `GET /health`; scenario controls via request headers (`X-Stub-Scenario: happy\|reject\|never-callback\|slow\|flaky`, `X-Stub-Callback-Delay-Ms`, `X-Stub-Latency-Ms`) and a deterministic seed env — retired or absorbed when the change-8 simulators land |
 | `Galaxy-dev-InventorySync` (additive edit, D16, factory-scheduled) | `GALAXY_HUB_SEAM='http'` + `GALAXY_HUB_URL` from the IntegrationHub stack output; delete the test-scoped hub stub; resolves board red-flag m-0345 |
 
@@ -1655,7 +1739,11 @@ no VPC anywhere.
 
 | Function | Grants |
 |---|---|
-| Router | DSQL connect (shared cluster endpoint — the delivered IAM-auth pattern); DynamoDB `Get/Put/Update/Scan/Query` on `galaxy-hub-callback-correlation` + `galaxy-hub-rate-limit` + shared `galaxy-idempotency`; S3 `PutObject`/`GetObject` on the openapi bucket; `secretsmanager:GetSecretValue` on `arn:aws:secretsmanager:us-east-2:<acct>:secret:galaxy/dev/integration-hub/registry/*` **plus** the explicitly registered receiver-secret ARNs (CDK resolves inventory-sync's secret from its stack output — a cross-stack reference, D12); `verifiedpermissions:IsAuthorized`; CloudWatch Logs |
+| Router | DSQL connect (shared cluster endpoint — the delivered IAM-auth pattern); DynamoDB `Get/Put/Update/Scan/Query` on `galaxy-hub-callback-correlation` + `galaxy-hub-rate-limit` + shared `galaxy-idempotency`; S3 `PutObject`/`GetObject` on the openapi bucket; `secretsmanager:GetSecretValue` on `arn:aws:secretsmanager:us-east-2:<acct>:secret:galaxy/dev/integration-hub/registry/*` **plus** the explicitly registered receiver-secret ARNs (CDK resolves inventory-sync's secret from its stack output — a cross-stack reference, D12); `verifiedpermissions:IsAuthorized`; **queue transport only (F-02):**
+`sqs:SendMessage` on `arn:aws:sqs:us-east-2:<acct>:galaxy-*` and
+`events:PutEvents` on `arn:aws:events:us-east-2:<acct>:event-bus/galaxy-*` —
+exactly the destinations save-time validation accepts, so the grant is
+bounded to the `galaxy-*` namespace in this account/region; CloudWatch Logs |
 | Health sweeper | DSQL read + single-row update on `hub_system`; `secretsmanager:GetSecretValue` (registry namespace only — health checks use the entry's auth config); Logs |
 | Delivery sweeper | DynamoDB scan/update on `galaxy-hub-callback-correlation`; `secretsmanager:GetSecretValue` (receiver-secret ARNs only); Logs; (change 6 adds `lambda:SendDurableExecutionCallbackSuccess`/`…Failure` scoped to the registered durable function ARNs) |
 | Stub target | its own registry callback secret (created by its stack in the hub-managed namespace for the test entry); no cross-component grants |
@@ -1704,6 +1792,29 @@ No new SSM parameters (configuration is env + registry data; secrets are
 Secrets Manager only). **No feature flags** — the hub has no toggles; the
 `GALAXY_HUB_SEAM` toggle is consumer-side (ADR-0011).
 
+#### 8.5 API Gateway throttling (F-07)
+
+The callback receiver performs a DSQL system lookup **before**
+authentication (HMAC verification needs the entry's secret, which needs the
+entry), so an unauthenticated flood of `/callbacks/{systemId}` converts
+directly into DSQL reads/cost; the management API likewise needs an inbound
+ceiling. API Gateway HTTP API throttling — CDK `throttle` on the routes plus
+a stage default, cdk-nag clean (implementation owner devops-engineer):
+
+| Scope | Rate limit | Burst limit |
+|---|---|---|
+| Stage default (all routes) | 100 rps | 200 |
+| `POST /callbacks/{systemId}` | 20 rps | 40 |
+| `POST /invoke`, `POST /poll` | 50 rps | 100 |
+| Management routes (`/tmf-api/integrationHubManagement/v5/*`) | 50 rps | 100 |
+
+Exceeding a limit is a gateway `429` — on the seam the delivered adapter
+classifies any HTTPError retryable, which is correct for throttling; the
+limits are sized for showcase volumes (≤ 100 invokes/min, trivial callback
+rates) with headroom, so legitimate traffic never hits them. Throttling caps
+the unauthenticated cost of the lookup-before-auth ordering; the ordering
+itself stays (HMAC needs the per-entry secret, which needs the entry).
+
 ### 9. Error model (HLD question group 1, TMF mapping)
 
 **Management API** — TMF `Error` (`code`/`reason`/`message`/`status`), the
@@ -1749,13 +1860,13 @@ test (the `factory/test-report.md` matrix):
 
 | Spec scenario group | Tests |
 |---|---|
-| Registry management (register/read-without-secret/401/403/404/400/pagination) | Schemathesis contract suite against the OpenAPI (management paths) + unit tests for the Cedar gate and the secret-ARN namespace check |
+| Registry management (register/read-without-secret/401/403/404/400/pagination) | Schemathesis contract suite against the OpenAPI (management paths) + unit tests for the Cedar command **and read** gates (a `customerProjectManager` token gets `403` on reads too — F-01) and the secret-ARN namespace check |
 | Entry shape (complete entry, invalid enum, inline secret) | contract suite (schema `400`s) + unit (save-time validation) |
 | Versioning + audit (update creates version, audit retrievable) | integration tests against the dev DSQL cluster (version rows, changed fields, actor) |
-| Transports (sync/callback/poll/queue, error classification, one-connection-retry, rate limit, idempotency forward, correlation propagation) | unit tests per transport (moto for SQS/EventBridge) + integration tests against the stub target (scenarios `happy`/`reject`/`flaky`) |
+| Transports (sync/callback/poll/queue, error classification, one-connection-retry, rate limit, idempotency forward, correlation propagation) | unit tests per transport (moto for SQS/EventBridge) + integration tests against the stub target (scenarios `happy`/`reject`/`flaky`) + queue-destination validation unit tests (off-pattern destination → `400` — F-02) |
 | Mappings (edit without deploy, proposal activation, version immutability, invalid expression, timeout) | unit (compile validation, guardrail trip with a deliberately slow expression) + integration (activate → next call uses it) |
-| Onboarding (simulator→live no deploy, test call, test-call idempotency, OpenAPI upload) | integration against the stub (patch mode+baseUrl → next invoke hits the new URL) + contract suite |
-| SSRF (metadata address, unregistered host, plain http, re-resolution) | unit tests of the pinning transport with a resolver stub (public → private re-resolution); integration: an entry whose host resolves to 169.254.169.254 is rejected with **no** network request (asserted via a mock that fails the test if called) |
+| Onboarding (simulator→live no deploy, test call, test-call idempotency, OpenAPI upload) | integration against the stub (patch mode+baseUrl → next invoke hits the new URL) + contract suite + upload-guard unit tests (oversize → `400`, alias bomb → `400` — F-05) + a test-call audit-record assertion (F-08) |
+| SSRF (metadata address, unregistered host, plain http, re-resolution, 6to4 `2002::/16`, userinfo/port rejection — F-03) | unit tests of the pinning transport with a resolver stub (public → private re-resolution); integration: an entry whose host resolves to 169.254.169.254 is rejected with **no** network request (asserted via a mock that fails the test if called) |
 | Callbacks (exactly-once, unsigned, stale, unknown ref 202, mapping failure, unregistered system 404) | integration against the stub's signed callbacks (replay, tamper, stale timestamp legs) + unit for the state machine |
 | Health (healthy visible, unhealthy warns but calls attempted, interval change) | unit (due-query, status update) + integration (stub `/health` failure → entry unhealthy, invoke still attempted) |
 
@@ -1782,3 +1893,20 @@ tests: the health endpoint and one invoke round-trip against the stub target
    mandatory on callbacks (`400 MissingExternalRef` otherwise) and
    `correlationId` is logged for tracing but never used to correlate — the
    exactly-once invariant stays deterministic on one key.
+
+### 12. Threat-model cycle 1 fixes (F-01…F-08)
+
+The threat model (`factory/threat-model.md`, board threads m-0307…m-0314)
+requested eight design fixes; each is folded in above and mirrored in
+`contracts/openapi/integration-hub.yaml`:
+
+| Finding | Fix | Where |
+|---|---|---|
+| **F-01** (major) management reads auth-only | Two additive Cedar **read** actions — `viewIntegrationSystem` (registry, versions, OpenAPI descriptions) and `viewMapping` (mappings) — granted to integrationEngineer + admin, **not** customerProjectManager; reads fail closed like commands. Audience-restriction alternative rejected (invoke/poll share the API). | D11; Security §AuthZ; §1 table; §3.1; §8.1; contract info + every read operation |
+| **F-02** (major) queue destination unvalidated, no IAM grants | Save-time validation of `queue.destination` against the account/region-pinned `galaxy-*` pattern (SQS queue ARN / bus name; else `400 InvalidInput`); router `sqs:SendMessage` / `events:PutEvents` grants scoped to exactly those ARNs. | §3.5; §8.2; contract `QueueConfig` |
+| **F-03** SSRF residuals | Explicit deny prefix `2002::/16` (6to4) + re-verification note; reject userinfo, port 443 only, IDNA-normalize the host; no connection reuse across validations (fresh resolve+pin per call). | §5 steps 1/4/6 |
+| **F-04** OAuth token endpoint origin | Token/introspection endpoints (`auth.tokenUrl`, `callback.tokenUrl` — the latter now a required field for `oauth-bearer`) pinned to the entry's registered `baseUrl` host and fetched through the SSRF guard. | §4.2; §5; contract `SystemAuth`, `SystemCallback`, `receiveCallback`, `callbackOAuth` |
+| **F-05** OpenAPI upload abuse | 1 MiB size cap checked before parsing; alias-count/depth guard on YAML parsing (bomb → `400`); retrieval serves explicit content type + `X-Content-Type-Options: nosniff`, never `text/html`. | §7; contract `createOpenApiDescription`, `getOpenApiDescriptionContent` |
+| **F-06** `callbackId` routing rule | Honored **only** when `hub_caller.mode='durable'`; http-mode callers' `callbackId` is ignored (logged, never stored/routed) — ignore rather than `400` because the seam maps any HTTPError to retryable; the correlation row's mode always comes from `hub_caller`. | §3.2 step 11; §4.5; contract `invoke`, `InvokeRequest.callbackId` |
+| **F-07** no API Gateway throttling | Stage default 100 rps/200 burst; per-route: `/callbacks/*` 20/40, `/invoke` + `/poll` 50/100, management 50/100; cdk-nag clean (devops-engineer implements). | §8.5 |
+| **F-08** test calls unaudited | Structured log record (`event: hub.testCall`) + `HubTestCall` metric with actor, systemId, operation, outcome, correlation id. | §7; contract `createTestCall` |

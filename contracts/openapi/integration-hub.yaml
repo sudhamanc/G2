@@ -53,12 +53,18 @@ info:
     committed: response bodies are built inside the mutation transaction.
 
     **Authentication/authorization.** The management API requires a valid
-    Cognito access token (user PKCE flow); **mutations** additionally require
-    the `integrationEngineer` role (Cedar actions `manageIntegrationSystem`
-    for registry/OpenAPI/test-call commands and `manageMapping` for mapping
-    commands; fail closed → `503 PolicyServiceUnavailable`; `admin` inherits).
-    Reads are auth-only (the registry is platform configuration; no
-    per-customer scoping dimension exists). `/invoke` and `/poll` require the
+    Cognito access token (user PKCE flow); **every management operation —
+    reads and mutations alike — additionally requires a Cedar decision**
+    (fail closed → `503 PolicyServiceUnavailable`; `admin` inherits):
+    mutations require `manageIntegrationSystem` (registry/OpenAPI/test-call
+    commands) or `manageMapping` (mapping commands); reads require
+    `viewIntegrationSystem` (registry entries, version history and uploaded
+    OpenAPI descriptions) or `viewMapping` (mappings). Both read actions are
+    granted to the `integrationEngineer` role only — **not** to
+    `customerProjectManager` — because the registry exposes internal system
+    topology (endpoints, auth config, secret ARNs, operation paths, payload
+    shapes) and is platform configuration, not customer-facing data.
+    `/invoke` and `/poll` require the
     M2M bearer of a caller registered and enabled in the hub's `hub_caller`
     registry (a caller can only invoke; completions route only to its
     registered target — never a request-supplied URL). The callback receiver
@@ -118,7 +124,8 @@ paths:
       description: >
         Paginated list of live (non-deleted) registry entries ordered by
         `id` (stable paging). Filters (exact match, ANDed): `kind`, `mode`.
-        Authentication only.
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits).
       tags: [integrationSystem]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -349,7 +356,8 @@ paths:
       description: >
         Reads the current (live) entry. A deleted or unknown `id` is `404`.
         The response shows secret **references** only — never secret values.
-        Authentication only.
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits).
       tags: [integrationSystem]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -559,7 +567,8 @@ paths:
         Paginated list of the entry's immutable versions, newest first, each
         with the acting identity, timestamp, changed fields and the full
         snapshot. This is the audit trail the spec's audit scenario reads.
-        Authentication only.
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits).
       tags: [integrationSystem]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -629,7 +638,8 @@ paths:
       description: >
         Paginated list of mapping versions ordered by `id, version`. Filters
         (exact match, ANDed): `systemId`, `id` (the mapping id), `status`,
-        `direction`. Authentication only.
+        `direction`. Requires a Cognito JWT and the Cedar action
+        `viewMapping` (fail closed; `admin` inherits).
       tags: [mapping]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -780,8 +790,9 @@ paths:
         Reads the mapping's **active** version; with `version=n` reads that
         specific version (prior versions remain readable with their own
         content). A mapping with no active version and no `version` selector
-        is `404`; an unknown `id` or unknown version is `404`. Authentication
-        only.
+        is `404`; an unknown `id` or unknown version is `404`. Requires a
+        Cognito JWT and the Cedar action `viewMapping` (fail closed; `admin`
+        inherits).
       tags: [mapping]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1056,7 +1067,9 @@ paths:
       summary: List uploaded OpenAPI descriptions
       description: >
         Paginated list ordered by `systemId, version`, newest first per
-        system. Filter (exact match): `systemId`. Authentication only.
+        system. Filter (exact match): `systemId`. Requires a Cognito JWT and
+        the Cedar action `viewIntegrationSystem` (fail closed; `admin`
+        inherits).
       tags: [openApiDescription]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1114,7 +1127,12 @@ paths:
         these for mapping proposals). The content must be a parsable OpenAPI
         3.x document (a JSON or YAML document whose `openapi` field matches
         `3.x` and which contains a `paths` object); anything else is `400
-        InvalidOpenApiDescription` and nothing is stored. The document is
+        InvalidOpenApiDescription` and nothing is stored. Upload-abuse guards:
+        the content is capped at **1 MiB** (`maxLength: 1048576` on `content`
+        → `400` above the cap, checked before parsing), and YAML parsing runs
+        under an alias-expansion and nesting-depth guard — a billion-laughs-
+        style bomb is rejected `400 InvalidOpenApiDescription`, never
+        expanded. The document is
         stored in the hub's S3 bucket (encrypted, public access blocked) and
         its metadata (system, version, checksum, size) in the registry. An
         unknown `systemId` is `400 UnknownReference`. Requires the
@@ -1196,7 +1214,9 @@ paths:
     get:
       operationId: getOpenApiDescription
       summary: Read upload metadata
-      description: Authentication only. An unknown `id` is `404`.
+      description: >
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits). An unknown `id` is `404`.
       tags: [openApiDescription]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1240,7 +1260,12 @@ paths:
       summary: Download the stored description
       description: >
         Returns the stored document verbatim (YAML or JSON per the upload's
-        `format`). Authentication only. An unknown `id` is `404`.
+        `format`). Requires a Cognito JWT and the Cedar action
+        `viewIntegrationSystem` (fail closed; `admin` inherits). An unknown
+        `id` is `404`. The stored document is untrusted third-party content:
+        it is served **only** as `application/yaml` or `application/json`
+        (never `text/html`) with `X-Content-Type-Options: nosniff`, so it can
+        never render inline in a browser as HTML.
       tags: [openApiDescription]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1250,6 +1275,11 @@ paths:
           headers:
             X-Correlation-Id:
               $ref: "#/components/headers/XCorrelationId"
+            X-Content-Type-Options:
+              description: Always `nosniff` — the stored document is untrusted and must never be MIME-sniffed or rendered inline as HTML.
+              schema:
+                type: string
+                const: nosniff
           content:
             application/yaml:
               schema:
@@ -1295,7 +1325,11 @@ paths:
         time. An unknown `systemId` or `operation` is `404` (management
         semantics); every other business outcome — including target failures —
         is a `200` result envelope. Requires the `manageIntegrationSystem`
-        Cedar action.
+        Cedar action. Every test call is recorded in the hub's audit trail —
+        actor (user sub), `systemId`, `operation` and outcome (result status
+        or error code) as a structured log record plus the `HubTestCall`
+        metric — so outbound-path exercises are attributable even though they
+        change no registry state.
       tags: [testCall]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1390,9 +1424,14 @@ paths:
         records the callback correlation **before returning** (race close).
         When the optional `callbackId` is present (durable callers, change 6),
         the hub records it on the correlation and completes the Durable
-        Functions wait instead of an HTTP delivery; http-mode callers omit it
-        and receive the signed completion POST at their registered callback
-        URL.
+        Functions wait instead of an HTTP delivery. **The `callbackId` is
+        honored only when the caller's `hub_caller` row has
+        `mode='durable'`** — the correlation row's mode always comes from
+        `hub_caller` at invoke time, never from the request. For an http-mode
+        caller a `callbackId` is ignored (logged as a warning, never stored,
+        never used for routing or durable completion) and the signed
+        completion POST is delivered to its registered callback URL as
+        usual.
       tags: [hubSeam]
       security:
         - m2mBearer: []
@@ -1576,7 +1615,14 @@ paths:
           compared in constant time; `X-Galaxy-Timestamp` is a Unix epoch
           seconds value and signatures older than **5 minutes** are rejected.
         - **OAuth bearer** (`verification: oauth-bearer`): a bearer token
-          verified against the entry's configured token endpoint.
+          verified against the entry's configured token introspection
+          endpoint (`callback.tokenUrl`, required for this verification at
+          save time). **The endpoint is pinned:** its host must equal the
+          entry's registered `baseUrl` host (any other origin is rejected at
+          save time and re-checked per call), and the verification call runs
+          through the SSRF guard like every other outbound call — an
+          unguarded outbound call to registry-controlled data would be an
+          SSRF vector. Invalid token or failed verification → `401`.
 
         The payload is validated against the matched operation's response
         mapping and the external ref is extracted at the operation's
@@ -1779,7 +1825,10 @@ components:
       description: |
         OAuth bearer token for entries configured with
         `callback.verification: oauth-bearer`, verified against the entry's
-        configured token endpoint. An invalid token is `401`.
+        configured token introspection endpoint — pinned to the entry's
+        registered `baseUrl` host and reached through the SSRF guard (an
+        off-host token endpoint is rejected at save time). An invalid token
+        is `401`.
   parameters:
     SystemId:
       name: id
@@ -2159,7 +2208,10 @@ components:
         tokenUrl:
           type: string
           format: uri
-          description: "Required for `oauth2-client-credentials`: the token endpoint."
+          description: >
+            Required for `oauth2-client-credentials`: the token endpoint.
+            Pinned to the entry's registered `baseUrl` host (save-time
+            validation; the token fetch runs through the SSRF guard)."
         scopes:
           type: array
           items:
@@ -2174,10 +2226,12 @@ components:
       type: object
       description: >
         Inbound callback verification configuration for this system's
-        callbacks to the hub's receiver. Conditional requirement (enforced at
-        save time, `400 InvalidInput` otherwise): `verification: hmac-sha256`
-        requires `secretArn`, which must live in the hub-managed registry
-        namespace.
+        callbacks to the hub's receiver. Conditional requirements (enforced
+        at save time, `400 InvalidInput` otherwise): `verification:
+        hmac-sha256` requires `secretArn`, which must live in the
+        hub-managed registry namespace; `verification: oauth-bearer` requires
+        `tokenUrl`, the introspection endpoint the hub verifies the bearer
+        against.
       required: [mode, verification]
       properties:
         mode:
@@ -2190,6 +2244,14 @@ components:
           type: string
           pattern: "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:galaxy/dev/integration-hub/registry/"
           description: "Required for `hmac-sha256`: the ARN of the inbound callback HMAC secret."
+        tokenUrl:
+          type: string
+          format: uri
+          description: >
+            Required for `oauth-bearer`: the token introspection endpoint the
+            hub verifies the bearer against. Pinned to the entry's registered
+            `baseUrl` host (save-time validation; the verification call runs
+            through the SSRF guard)."
     Timeouts:
       type: object
       required: [connectMs, readMs]
@@ -2248,6 +2310,16 @@ components:
         message id as the external ref. Completion arrives later through the
         callback receiver. Conditional requirement (enforced at save time):
         `type: eventbridge` requires `detailType`.
+
+        **Destination shape rule (save-time validated, `400 InvalidInput`
+        otherwise).** The destination is pinned to this account and region
+        with the `galaxy-` namespace prefix, matching the hub's IAM grants
+        exactly: `type: sqs` requires the queue **ARN**
+        `arn:aws:sqs:us-east-2:<account-id>:galaxy-<name>` (a queue URL is
+        rejected — the hub derives the URL from the ARN); `type:
+        eventbridge` requires a bus **name** matching `galaxy-<name>`. Any
+        other destination is rejected at save time, so the queue transport
+        can never be aimed at an arbitrary queue or bus.
       required: [type, destination]
       properties:
         type:
@@ -2256,7 +2328,12 @@ components:
         destination:
           type: string
           minLength: 1
-          description: The SQS queue URL or the EventBridge event bus name.
+          description: >
+            The SQS queue ARN (`arn:aws:sqs:us-east-2:<account-id>:galaxy-*`)
+            or the EventBridge bus name (`galaxy-*`) — validated against this
+            account/region-pinned pattern at save time (`400 InvalidInput`
+            otherwise); the hub's `sqs:SendMessage` / `events:PutEvents`
+            grants cover exactly these ARNs.
         detailType:
           type: string
           description: "Required for `type: eventbridge`: the event detail-type."
@@ -2739,10 +2816,13 @@ components:
           minLength: 1
           description: >
             Optional — the durable-caller extension (change 6): the Durable
-            Functions callback id. When present the hub records it on the
-            correlation and completes the durable wait instead of an HTTP
-            delivery. Absent for http-mode callers (the delivered adapter is
-            unaffected).
+            Functions callback id. Honored **only** when the caller's
+            `hub_caller` row has `mode='durable'` (the correlation row's mode
+            always comes from `hub_caller` at invoke time, never from the
+            request); for an http-mode caller it is ignored (logged, never
+            used for routing) and the signed completion POST goes to the
+            registered callback URL. Absent for http-mode callers (the
+            delivered adapter is unaffected).
       additionalProperties: false
     ConnectorError:
       type: object
