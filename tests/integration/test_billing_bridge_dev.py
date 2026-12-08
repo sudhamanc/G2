@@ -133,11 +133,14 @@ EVENT_WAIT_POLL_S = 5
 
 #: The rule-activation probe: a freshly-registered listener's EventBridge rule
 #: only matches events published *after* it activates, and activation is
-#: variable and slow in this (free-plan) environment (observed 3–12 min — the
+#: variable and slow in this (free-plan) environment (observed 3–12+ min — the
 #: product-catalog task-7.2 finding). The probe publishes a dedicated event
 #: (distinct subject) repeatedly until one lands — proving the rule is active —
-#: before the event under test is published.
-RULE_PROBE_TIMEOUT_S = 720
+#: before the event under test is published. 900 s matches the product-catalog
+#: precedent; a 720 s window proved insufficient (the 9.3 isolated re-run of the
+#: happy-path leg skipped on the probe timeout — the probe *publish* itself
+#: succeeds, HTTP 202, so this is pure activation latency, not an audience gate).
+RULE_PROBE_TIMEOUT_S = 900
 RULE_PROBE_POLL_S = 20
 
 #: The async leg's queue-drain wait (SQS → consumer Lambda).

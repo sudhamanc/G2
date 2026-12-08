@@ -490,11 +490,16 @@ tests/integration/test_billing_bridge_dev.py -q` against dev (2026-12-08):
   `test_slow_scenario_retries_with_same_key_one_confirmed_change`,
   `test_late_confirmation_scenario_polling_fallback_applied_once`,
   `test_down_scenario_fails_with_fallout_and_no_charge`.
-- **1 error** — `test_happy_path_lifecycle_projection_charge_and_events` (the only leg using
-  the `event_listener` + `bridge_m2m_token` fixtures). The fixtures are confirmed working in
-  isolation (the leg runs its body — the rule-activation probe — when run alone), so this is a
-  teardown/transient fixture error, not a suite defect; it will be re-verified once BB-DEV-1 is
-  fixed and the leg can reach its assertions.
+- **1 error (full run) / skip (isolated re-run)** —
+  `test_happy_path_lifecycle_projection_charge_and_events` (the only leg using the
+  `event_listener` + `bridge_m2m_token` fixtures). In the full run it errored on a transient
+  fixture issue; the isolated re-run ran its body and **skipped on the rule-activation probe
+  timeout** (the listener's EventBridge rule did not activate within the 720 s window — the
+  m-0082 free-plan latency). The probe *publish* itself is confirmed working (the billing-bridge
+  M2M token gets **HTTP 202** from the event-hub `/publish`), so this is pure activation latency,
+  not a second audience gate. The probe window has been raised to 900 s (the product-catalog
+  precedent). The leg is additionally blocked by BB-DEV-1 at its submit; it will be re-verified
+  once BB-DEV-1 is fixed and the suite re-runs.
 
 **Root cause confirmed (BB-DEV-1):** the billing-bridge M2M token (client
 `75iusbfge690luj5mqibeo7jfo`) read against the hub registry
@@ -550,7 +555,7 @@ then re-deploy `Galaxy-dev-IntegrationHub`. No code change to billing-bridge or 
 
 | Task 9.3 leg | Test | Result (dev run 2026-12-08) |
 |---|---|---|
-| 1 happy-path lifecycle + state + one charge + events | `test_happy_path_lifecycle_projection_charge_and_events` | ERROR — BB-DEV-1 (fixture/teardown; re-verify post-fix) |
+| 1 happy-path lifecycle + state + one charge + events | `test_happy_path_lifecycle_projection_charge_and_events` | SKIP — rule-activation probe timeout (m-0082; probe publish confirmed 202); also blocked by BB-DEV-1 at submit; probe window raised to 900 s; re-verify post-fix |
 | 2 duplicate key over the async entry | `test_async_entry_same_key_creates_no_second_instruction` | FAILED — 503 BB-DEV-1 |
 | 3 reject → failed + fallout, no charge | `test_reject_scenario_raises_fallout_and_operator_retry_confirms` (first half) | FAILED — 503 BB-DEV-1 |
 | 4 operator retry → active same key, fallout resolved, no double-bill | `test_reject_scenario_raises_fallout_and_operator_retry_confirms` (second half) | FAILED — 503 BB-DEV-1 |
