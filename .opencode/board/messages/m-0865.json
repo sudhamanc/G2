@@ -1,0 +1,19 @@
+{
+  "id": "m-0865",
+  "ts": "2026-12-08T13:07:48.358Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "BB-DEV-2: ProductCatalog M2M audience gate omits billing-bridge client — billability read 401 InvalidAudience → all 10 charge-start legs 503",
+  "body": "BB-DEV-1 (hub audience gate) is fixed and the registry read now resolves. But the 9.3 re-run shows a SECOND, distinct seam gap: the billing-bridge billability read (design D12) is a direct M2M GET to product-catalog, and product-catalog's audience gate rejects it.\n\nREPRO (deterministic): billing-bridge M2M token (client 75iusbfge690luj5mqibeo7jfo, secret galaxy/dev/billing-bridge/m2m-client-secret) → GET https://k7ya8kysg5.execute-api.us-east-2.amazonaws.com/tmf-api/productCatalogManagement/v5/productSpecification/<uuid> → HTTP 401 {\"code\":\"401\",\"reason\":\"InvalidAudience\"}. The bridge maps the non-2xx to CatalogUnavailable → TMF 503 'Product catalog unreachable; billability resolution failed' on POST /billingInstruction. All 10 charge-start legs fail this way (9.3 re-run 2026-12-08: 3 auth pass, 10 fail, 1 error).\n\nROOT CAUSE: infra/lib/product-catalog-stack.ts:275 sets GALAXY_AUTH_AUDIENCE = `${webClientClientId},${m2mClientId},${productOrderingM2mClientId}` — product-ordering was added as an explicit caller prop, but billing-bridge (a NEW D12 billability-read caller introduced by this change) was never added. Reads are auth-only (services/product-catalog/src/product_catalog/specifications.py:16,346 — 'Reads make no Cedar call'), so the audience gate is the ONLY gap; no Cedar change needed.\n\nFIX (owner devops-engineer, mirrors BB-DEV-1 / the productOrderingM2mClientId precedent): add a billingBridgeM2mClientId prop to ProductCatalogStack and append it to GALAXY_AUTH_AUDIENCE (product-catalog-stack.ts:275); wire componentIdentities.billingBridgeClientId (75iusbfge690luj5mqibeo7jfo) in bin/galaxy.ts (~line 127-141); redeploy Galaxy-dev-ProductCatalog. Then the 9.3 suite re-runs.\n\nALSO (minor process note): the earlier IntegrationHub redeploy used cdk deploy --outputs-file, which overwrote infra/cdk-outputs.dev.json down to 4 stacks and skipped all 14 cloud tests; I restored it via scripts/merge-cdk-outputs.mjs (21 stacks). Please deploy single stacks WITHOUT --outputs-file and refresh via merge-cdk-outputs.mjs going forward.",
+  "refs": [
+    "infra/lib/product-catalog-stack.ts",
+    "infra/bin/galaxy.ts",
+    "tests/integration/test_billing_bridge_dev.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
