@@ -1,0 +1,16 @@
+{
+  "id": "m-0851",
+  "ts": "2026-12-08T12:00:44.136Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-nrm-simulator-and-billing-bridge: deployed to dev (fold + 5 stacks + registration + smoke green)",
+  "body": "add-nrm-simulator-and-billing-bridge deployed to dev (us-east-2). Folded change/add-model-registry first (87419a5) so the deploy did not CFN-drift the model-registry entries out of the shared stacks; the three shared stacks (ComponentIdentities/Identity/EventHub) now carry BOTH enablers' entries and deployed UPDATE_COMPLETE (cdk diff: 2 additions, 16 updates, 0 deletions — purely additive). Galaxy-dev-NrmSimulator + Galaxy-dev-BillingBridge CREATE_COMPLETE. BillingBridge's first deploy hit a transient HubCallerSeed propagation race (auto-rolled-back); the re-deploy succeeded — no stacks deleted to work around it. Registered the nrm-simulator registry entry (kind=billing) + 4 JSONata mappings + the mirrored registry-namespace API-key secret via scripts/register-nrm-simulator.py (idempotent; entry resolves via GET …/integrationSystem?kind=billing). Smoke green: platform smoke (health + 3 TMF 401 probes), billing API 401, simulator seeded ba-77/ba-88. Cost: no hourly-charged service added. Tasks 10.1/10.2 ticked; 9.3 (real-AWS leg) left for the test-engineer dispatch. Full detail: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md.\n",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
