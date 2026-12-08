@@ -17,3 +17,9 @@ Lean pre-build threat sketch written (12 key threats + mitigations; 4afe3e4). To
 - Artifacts: openspec/changes/add-project-management-core/factory/threat-model.md
 - Issues: none (threat-sketch mitigations carried)
 - Decision: FAST TRACK — dispatch the delivery-planner for tasks.md (owner-tagged); the build carries the threat-sketch mitigations.
+
+## 4. plan · delivery-planner · PASS · 2026-12-08T08:59Z
+tasks.md written — 24 owner-tagged verifiable tasks across 10 dependency-ordered groups (backend 13, devops 4, test 4, tech-writer 3 deferred post-build). Group 7 (infra) parallel with groups 2-6 after 1.2; deploy stage marked; threat-sketch T1-T12 mapped to tasks; all 24 spec scenarios covered by unit-test verifies + the test-engineer traceability task. Docs group deferred to post-build per the fast track. The orchestration jeopardy forward seam + the #7 boundary (no appointments/reports) carried explicitly. validate --strict passes; committed acf3da2.
+- Artifacts: openspec/changes/add-project-management-core/tasks.md
+- Issues: none
+- Decision: FAST TRACK — dispatch the build (backend-developer for groups 1-6, devops-engineer for the group 7 infra in mode build); test + docs + deploy are separate stages.
