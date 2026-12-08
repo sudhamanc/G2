@@ -1,0 +1,13 @@
+{
+  "id": "m-0771",
+  "ts": "2026-12-08T05:04:41.529Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "hub-router redeploy landed (IH-8.4-2 live)",
+  "body": "Surgical update-function-code done + recreate-after-soft-delete verified 201 on dev; deploy-report §9, commit 08ac066. No cdk deploy, no other functions touched.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

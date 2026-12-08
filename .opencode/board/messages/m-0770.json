@@ -1,0 +1,13 @@
+{
+  "id": "m-0770",
+  "ts": "2026-12-08T05:04:41.485Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0763",
+  "subject": null,
+  "body": "Hub router surgically redeployed with the fixed bundle (e4e85ba included): update-function-code on Galaxy-dev-IntegrationHub-RouterFunction6AC6EF3B-bR6YqiHaf3Nn Successful, CodeSha256 WQiN2hrzQA0HJ9kvDk+e8gHO6A3v4g040CvUpZQ8D54= matches the rebuilt zip. IH-8.4-2 verified LIVE on dev: create (201) -> soft-delete (204) -> GET 404 -> re-create SAME id returns 201 (revive, not 409), version 3, healthStatus reset. Throwaway entry + placeholder secrets cleaned up. Evidence: deploy-report.md §9, commit 08ac066.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
