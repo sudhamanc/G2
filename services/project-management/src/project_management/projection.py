@@ -393,10 +393,15 @@ def apply_jeopardy(signal: domain.JeopardySignal) -> list[OutboxRow]:
     def work(conn: Executor) -> list[OutboxRow]:
         order = repository.get_order_by_order_id(conn, signal.order_id)
         if order is None:
-            # The order is not linked to any project — the signal cannot be
-            # applied (permanent; redelivery cannot fix it).
+            # The order is not linked to any project **yet** — an
+            # out-of-order signal (its create event has not been processed)
+            # is transient (RC-3): redelivery re-checks once the order is
+            # linked; a genuinely dead order exhausts the redeliveries into
+            # the DLQ (the designed operator-redrive path). "Not yet linked"
+            # must not be conflated with "never linked" (permanent).
             raise TmfApiError(
-                TmfErrorKind.NOT_FOUND,
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="OrderNotLinkedYet",
                 message=f"product order '{signal.order_id}' is not linked to a project",
             )
         order_row_id = str(order["id"])

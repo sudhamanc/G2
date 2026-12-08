@@ -453,9 +453,13 @@ def test_jeopardy_clears_on_recovery(orders: Any, dsql: Any, publisher: Any) -> 
     assert len(publisher.published) == 1  # the clear is a change → one event
 
 
-def test_jeopardy_for_unknown_order_is_permanent(
+def test_jeopardy_for_unknown_order_is_transient(
     orders: Any, dsql: Any, publisher: Any
 ) -> None:
+    """RC-3: an order not (yet) linked to a project is **transient** — an
+    out-of-order signal must not be permanently acked; redelivery re-checks
+    once the order is linked, and a genuinely dead order lands in the DLQ
+    (the designed operator-redrive path)."""
     with pytest.raises(TmfApiError) as excinfo:
         projection.apply_jeopardy(
             domain.JeopardySignal(
@@ -466,8 +470,8 @@ def test_jeopardy_for_unknown_order_is_permanent(
                 at=None,
             )
         )
-    assert excinfo.value.kind is TmfErrorKind.NOT_FOUND
-    assert domain.is_permanent(excinfo.value)
+    assert excinfo.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert not domain.is_permanent(excinfo.value)
 
 
 def test_jeopardy_for_unknown_item_is_permanent_no_partial_write(
