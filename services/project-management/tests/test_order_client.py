@@ -98,7 +98,9 @@ def test_malformed_order_id_is_400_without_a_request() -> None:
 def test_non_absolute_base_url_is_rejected(base: str) -> None:
     """The base URL must be an absolute http(s) URL (SSRF guard)."""
     with pytest.raises(ValueError):
-        OrderClient(base_url=base, token_provider=lambda: "t", transport=FakeTransport([]))
+        OrderClient(
+            base_url=base, token_provider=lambda: "t", transport=FakeTransport([])
+        )
 
 
 def test_upstream_404_is_a_permanent_not_found() -> None:
