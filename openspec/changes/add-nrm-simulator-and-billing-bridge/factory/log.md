@@ -23,3 +23,9 @@ tasks.md written — 32 owner-tagged verifiable tasks in 11 dependency-ordered g
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/tasks.md
 - Issues: none
 - Decision: FAST TRACK — dispatch the build (backend-developer for the service + simulator groups, devops-engineer for the infra group in mode build); test + docs + deploy are separate stages.
+
+## 5. build (infra group 8) · devops-engineer · PASS · 2026-12-08T09:05Z
+Group 8 (8.1-8.3) built + committed: additive entries (PUBLISHER_REGISTRY, Cedar schema actions submitBillingInstruction/manageBillingInstruction, outbox table billing_bridge_outbox), Galaxy-dev-BillingBridge (TM-IS-04 env/grant split, scoped submitter queue grant, migration CR with byte-identical SQL parity, HubCallerSeed CR, 4 CfnPolicies, receiver-secret TM-IS-01 split) + Galaxy-dev-NrmSimulator (hub-managed registry callback secret, never the receiver secret). Infra lint+tsc+jest 405/405 (57 new assertions) + cdk synth nag-clean. Root infra:check fails only on the backend in-progress services/billing-bridge lint (their scope). Not deployed.
+- Artifacts: infra/lib/{billing-bridge-stack,nrm-simulator-stack}.ts, infra/lambda/billing-bridge-migrations/, infra/bin/galaxy.ts, infra/test/{billing-bridge,nrm-simulator}-stack.test.ts
+- Issues: none
+- Decision: build partial — infra (group 8) done; backend (groups 1-7) still building. Test stage waits for the backend.
