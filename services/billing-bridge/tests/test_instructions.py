@@ -100,6 +100,23 @@ def test_collection_filterable_by_state_and_kind(
     assert result["headers"]["x-result-count"] == "1"
 
 
+def test_collection_empty_id_filter_is_400(
+    as_caller: Any, db_conn: Any, provider: Any
+) -> None:
+    """BB-02: a present-but-empty id filter (contract ``minLength: 1``) is a
+    400 naming the parameter — not a silent 200 empty page from a bound
+    parameter that matches nothing."""
+    _seed_instruction(db_conn, key="key-1")
+    as_caller(SUBMITTER_M2M)
+    for query in ("billingAccountId=", "orderId=", "orderItemId="):
+        result = router.handler(
+            make_api_event(method="GET", path=COLLECTION, query_string=query),
+            None,
+        )
+        assert result["statusCode"] == 400, query
+        assert _body(result)["reason"] == "InvalidInput", query
+
+
 def test_collection_paging_and_totals_headers(
     as_caller: Any, db_conn: Any, provider: Any
 ) -> None:

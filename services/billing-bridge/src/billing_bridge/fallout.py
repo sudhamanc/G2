@@ -95,14 +95,19 @@ def _list_core(request: TmfRequest) -> TmfResponse:
             reason="InvalidInput",
             message=f"Unknown fallout state '{state}'",
         )
+    # BB-02: the id filters are contract minLength-1 — a present-but-empty
+    # value is a 400, not a silent 200 empty page.
+    order_id = instructions.query_filter(request, "orderId")
+    order_item_id = instructions.query_filter(request, "orderItemId")
+    instruction_id = instructions.query_filter(request, "instructionId")
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
         return repository.list_fallout(
             conn,
             state=state,
-            order_id=request.query.get("orderId"),
-            order_item_id=request.query.get("orderItemId"),
-            instruction_id=request.query.get("instructionId"),
+            order_id=order_id,
+            order_item_id=order_item_id,
+            instruction_id=instruction_id,
             offset=offset,
             limit=limit,
         )

@@ -54,6 +54,7 @@ __all__ = [
     "paging",
     "parse_fields",
     "path_param",
+    "query_filter",
     "retry_handler",
     "select_fields",
 ]
@@ -161,6 +162,24 @@ def paging(request: TmfRequest) -> tuple[int, int]:
 def parse_fields(request: TmfRequest) -> list[str]:
     raw = request.query.get("fields", "")
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def query_filter(request: TmfRequest, name: str) -> str | None:
+    """A string collection filter (TMF630; contract ``minLength: 1``).
+
+    Absent → ``None`` (no filtering). Present-but-empty (``?name=``) → 400:
+    a schema-violating filter is rejected, not silently bound as a parameter
+    that matches nothing and returns a misleading 200 empty page (BB-02)."""
+    value = request.query.get(name)
+    if value is None:
+        return None
+    if not value:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"'{name}' must be a non-empty string",
+        )
+    return value
 
 
 def select_fields(
@@ -278,15 +297,20 @@ def _list_core(request: TmfRequest) -> TmfResponse:
             reason="InvalidInput",
             message=f"Unknown kind '{kind}'",
         )
+    # BB-02: the id filters are contract minLength-1 — a present-but-empty
+    # value is a 400, not a silent 200 empty page.
+    order_id = query_filter(request, "orderId")
+    order_item_id = query_filter(request, "orderItemId")
+    billing_account_id = query_filter(request, "billingAccountId")
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
         return repository.list_instructions(
             conn,
             state=state,
             kind=kind,
-            order_id=request.query.get("orderId"),
-            order_item_id=request.query.get("orderItemId"),
-            billing_account_id=request.query.get("billingAccountId"),
+            order_id=order_id,
+            order_item_id=order_item_id,
+            billing_account_id=billing_account_id,
             offset=offset,
             limit=limit,
         )

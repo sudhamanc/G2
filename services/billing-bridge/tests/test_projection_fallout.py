@@ -105,6 +105,24 @@ def test_billing_state_collection_filters_and_totals(
     assert _body(filtered)[0]["billingAccountId"] == "ba-88"
 
 
+def test_billing_state_empty_id_filter_is_400(
+    as_caller: Any, db_conn: Any, provider: Any
+) -> None:
+    """BB-02: a present-but-empty id filter (contract ``minLength: 1``) is a
+    400 naming the parameter — not a silent 200 empty page."""
+    _seed_state(db_conn, order_item_id="oi-9", state="active")
+    as_caller(SUBMITTER_M2M)
+    for query in ("billingAccountId=", "orderId=", "orderItemId="):
+        result = router.handler(
+            make_api_event(
+                method="GET", path=f"{BASE}/billingState", query_string=query
+            ),
+            None,
+        )
+        assert result["statusCode"] == 400, query
+        assert _body(result)["reason"] == "InvalidInput", query
+
+
 def test_in_flight_instruction_is_surfaced(
     as_caller: Any, db_conn: Any, provider: Any
 ) -> None:
@@ -250,6 +268,40 @@ def test_fallout_collection_filters(
     )
     assert len(_body(by_instruction)) == 1
     assert _body(by_instruction)[0]["instructionId"] == "instr-1"
+
+
+def test_fallout_empty_id_filter_is_400(
+    as_caller: Any, db_conn: Any, provider: Any
+) -> None:
+    """BB-02: a present-but-empty id filter (contract ``minLength: 1``) is a
+    400 naming the parameter — not a silent 200 empty page."""
+    now = datetime.now(UTC)
+    db_conn.seed(
+        "billing_fallout",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "instruction_id": "instr-1",
+                "order_id": "po-77",
+                "order_item_id": "oi-9",
+                "system_id": "nrm-simulator",
+                "reason": "rejected",
+                "state": "open",
+                "created_at": now.isoformat(),
+                "resolved_at": None,
+            }
+        ],
+    )
+    as_caller(SUBMITTER_M2M)
+    for query in ("instructionId=", "orderId=", "orderItemId="):
+        result = router.handler(
+            make_api_event(
+                method="GET", path=f"{BASE}/billingFallout", query_string=query
+            ),
+            None,
+        )
+        assert result["statusCode"] == 400, query
+        assert _body(result)["reason"] == "InvalidInput", query
 
 
 def test_unknown_fallout_is_404(as_caller: Any, db_conn: Any, provider: Any) -> None:
