@@ -480,9 +480,10 @@ Contract: `contracts/asyncapi/billing-bridge.yaml`.
   (D5); registry entry kind `billing`, auth `api-key` (`X-Api-Key`, secret in
   the hub-managed namespace), completion callback (start) + sync (stop),
   status path for the poll fallback.
-- **Mappings (JSONata, registry artifacts):** `nrm/startCharge-req`
-  (TMF-shaped payload → vendor body), `nrm/startCharge-resp`,
-  `nrm/stopCharge-req`, `nrm/stopCharge-resp` (§4.3).
+- **Mappings (JSONata, registry artifacts):** `startcharge-req`
+  (TMF-shaped payload → vendor body), `startcharge-resp`,
+  `stopcharge-req`, `stopcharge-resp` (§4.3 — bare kebab-case ids, root-form
+  expressions: the delivered hub's valid forms).
 - **Simulator scenarios:** `happy`, `slow`, `reject-charge-start`,
   `late-confirmation`, `down` — each mapped to the platform path it
   exercises (§9.2).
@@ -949,16 +950,16 @@ operations:
     method: POST
     path: /v1/charges
     completion: callback
-    requestMapping: nrm/startCharge-req
-    responseMapping: nrm/startCharge-resp
+    requestMapping: startcharge-req
+    responseMapping: startcharge-resp
     externalRefPath: $.chargeId
     status: { path: /v1/charges/{id} }           # the poll fallback ({id} → external ref)
   stopCharge:
     method: POST
     path: /v1/charge-stops
     completion: sync
-    requestMapping: nrm/stopCharge-req
-    responseMapping: nrm/stopCharge-resp
+    requestMapping: stopcharge-req
+    responseMapping: stopcharge-resp
 health: { path: /v1/billingAccounts, intervalMinutes: 5 }
 ```
 
@@ -975,10 +976,17 @@ for Cosmos/OSO):
 
 | Mapping | Direction | Expression (JSONata) |
 |---|---|---|
-| `nrm/startCharge-req` | bridge → vendor | `{ "billingAccountId": payload.billingAccount.id, "orderItemRef": payload.orderItemId, "chargeStartDate": payload.chargeStartDate, "chargeType": "recurring" }` |
-| `nrm/startCharge-resp` | vendor → bridge | `{ "chargeId": payload.chargeId, "status": payload.status }` (externalRefPath `$.chargeId` on the raw response) |
-| `nrm/stopCharge-req` | bridge → vendor | `{ "chargeId": payload.externalChargeRef }` |
-| `nrm/stopCharge-resp` | vendor → bridge | `{ "chargeId": payload.chargeId, "status": payload.status, "stoppedAt": payload.stoppedAt }` |
+| `startcharge-req` | bridge → vendor | `{ "billingAccountId": billingAccount.id, "orderItemRef": orderItemId, "chargeStartDate": chargeStartDate, "chargeType": "recurring" }` |
+| `startcharge-resp` | vendor → bridge | `{ "chargeId": chargeId, "status": status }` (externalRefPath `$.chargeId` on the raw response) |
+| `stopcharge-req` | bridge → vendor | `{ "chargeId": externalChargeRef }` |
+| `stopcharge-resp` | vendor → bridge | `{ "chargeId": chargeId, "status": status, "stoppedAt": stoppedAt }` |
+
+Mapping ids must be bare kebab-case (`^[a-z][a-z0-9-]{1,62}[a-z0-9]$` — no
+`<systemId>/` prefix; the delivered hub rejects the older
+`nrm/startCharge-req` form) and expressions evaluate against the payload /
+response **root** (the hub passes `request.payload` / the response body
+directly — no `payload.` wrapper). This is the form
+`scripts/register-nrm-simulator.py` registers and the deployed hub accepts.
 
 Mappings run against data only (no network/file access, evaluation time
 limit — delivered hub behavior). The onboarding agent can propose these from
@@ -1162,7 +1170,7 @@ deterministic script over the apply path:
 | `happy` | 201 + charge (`pending`) | signed callback after `callbackDelayMs` (default 500 ms) | the happy path: accept → sent → confirmed → `active` |
 | `slow` | high injected latency (`latencyMs`, default 16000 ms — beyond the hub's 15 s read timeout) | the call times out at the hub; a same-key retry returns the original | retryable timeout → bounded retries, at most one confirmed change |
 | `reject-charge-start` | vendor-style 409 `CHARGE_START_REJECTED` (non-empty reason), no charge created | none | rejection → bounded retries (spec-literal, §3.3) → failed + fallout |
-| `late-confirmation` | 201 + charge (`pending`) immediately | callback after `callbackDelayMs` configured **longer than the platform's confirmation deadline** (default 300000 ms) | the polling fallback retrieves the confirmation (§7.1) |
+| `late-confirmation` | 201 + charge (`pending`) immediately | callback after `callbackDelayMs` configured **longer than the platform's confirmation deadline** (default 180000 ms — must stay below the simulator function's 300 s timeout or the callback never fires; CR-SIM-02) | the polling fallback retrieves the confirmation (§7.1) |
 | `down` | vendor-style 503 `NRM_UNAVAILABLE` on every data call | none | retryable failure → bounded retries → failed + fallout; no state changes |
 
 `stopCharge` behavior: `happy`/`slow`/`late-confirmation` stop normally;
@@ -1523,7 +1531,7 @@ existed — the combined pass resolves them here):
    the bridge resolves the active charge's external ref from the order
    item's billing state (the payload may carry it for validation); the
    charge-stop instruction references it through the hub mapping
-   (`nrm/stopCharge-req`).
+   (`stopcharge-req`).
 6. **Does the simulator's API need path parameters?** → §4.2/§9.1: no — the
    delivered hub uses an operation's path verbatim on invoke (only the poll
    status path substitutes `{id}`), so charge stop posts to a fixed path
