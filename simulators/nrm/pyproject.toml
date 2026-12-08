@@ -1,0 +1,33 @@
+[project]
+name = "galaxy-nrm-simulator"
+version = "0.1.0"
+description = "NRM simulator: stands in for the Netcracker Revenue Management (billing) system with a vendor-style billing API (billing accounts, charges, charge status), idempotent charge application, five scripted deterministic scenarios and an admin-protected control API (add-nrm-simulator-and-billing-bridge, ADR-0008 shape)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nrm_simulator"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0190 pattern — see the
+# inventory-sync service's pyproject for the rationale).
+[tool.ruff.lint.isort]
+known-first-party = ["nrm_simulator"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]
