@@ -1,6 +1,6 @@
 # Test report: add-project-management-core
 
-Verdict: **CHANGES_REQUESTED** — one open **major** product defect (PM-DEFECT-1) blocks the
+Verdict: **FAIL** (handoff status: CHANGES_REQUESTED) — one open **major** product defect (PM-DEFECT-1) blocks the
 contract-conformance gate. Every one of the 24 spec-delta scenarios is covered by at least
 one **passing** test; the unit (233) and security (23) suites are green; coverage is 91%
 (>= 80%). The contract suite (Schemathesis) is **red** solely because of PM-DEFECT-1. The
@@ -189,7 +189,8 @@ catch IAM gaps). It is deliberately **not** run and **not** ticked in this pre-d
 - The contract-conformance gate (Schemathesis) is **red** due to **PM-DEFECT-1** (major,
   open) — the contract is unsatisfiable as written under `fields=` selection.
 
-Per the verdict rules (no open blocker/major defect for PASS), the verdict is
-**CHANGES_REQUESTED**: backend-developer must align the `fields=` projection with the
+Per the verdict rules (PASS requires all suites green and no open blocker/major defect),
+the test verdict is **FAIL** — the contract-conformance suite is red due to PM-DEFECT-1.
+The handoff status is **CHANGES_REQUESTED**: backend-developer must align the `fields=` projection with the
 contract `required` lists (PM-DEFECT-1), after which the contract suite re-runs green and
 the stage can be re-tested.
