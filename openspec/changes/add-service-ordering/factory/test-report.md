@@ -1,8 +1,9 @@
 # Test report: add-service-ordering
 
-Verdict: **PASS** (regression-verified after review-cycle-1 fixes — see "Regression re-run" at the end)
+Verdict: **PASS** (regression-verified after review-cycle-1 fixes — see "Regression re-run"; real-AWS suite **22/22 green** post-deploy — see "Real-AWS integration suite" at the end)
 Run: 2026-12-07 05:47 UTC · git `c56dc64` + task-8 test-hardening commit (branch `change/add-service-ordering`)
 Regression re-run: 2026-12-07 · git `54560aa` (after fixes `5b142ee`, `d1f8b15`, `ddc5fa0`) — all green
+Real-AWS run: 2026-12-08 · git `588cc8b` — **22/22 passed** (task 8.3 ticked)
 Scope: test hardening (tasks **8.1, 8.2, 8.4, 8.5**) and the real-AWS integration suite (**task 8.3**,
 written now, run after the deploy stage task 10.1 — its task stays unticked until then).
 
@@ -250,3 +251,71 @@ Test-side change in this re-run (tests only, no production code): `tests/securit
 Coverage delta after the fixes: `cancellation.py` 91% → 90% (150 stmts, +12 from the OCC re-load), `decomposition.py` 88% → 89%, `orders.py` 90% → 91%, `repository.py` 96% → 97%; total stays **92%**, every module ≥ 85%.
 
 **No regressions found. No new defects.** The real-AWS suite (task 8.3) remains written-and-ready, to run after deploy.
+---
+
+## Real-AWS integration suite (task 8.3) — deployed run
+
+Run: 2026-12-08 · git `588cc8b` (branch `change/add-service-ordering`) · dev environment (us-east-2),
+secrets read from Secrets Manager at run time · `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest
+tests/integration/test_service_ordering_dev.py -q`.
+
+**Verdict: PASS — 22/22 passed in 320.24s (5m20s).** Task 8.3 ticked.
+
+### Background — the async-leg defect (board m-0459, deploy-1)
+
+The R9 full run was 20/22: the async-channel leg failed at `async submission carried no orderId`
+and the sync-trigger leg flaked once (`expected exactly one create event, got 0`, passed on
+isolated re-run). Root cause of the async failure was **test-side, not product**: the CPQ
+simulator's async channel is **fire-and-forget by design** (design §5.3 — one delivery, the
+acceptance recorded; `_run_async` returns `orderId: None`; the simulator spec records the
+submission "with the asynchronous channel marker and the acceptance result" — no order id). The
+product order id only exists after the order-intake consumer creates it from the SQS message.
+The simulator fix (73fd545, the `InvalidParameterValue` ClientError) was deployed and verified
+working by devops (deploy-report R9) before this fix.
+
+**Fix (tests only, commit `588cc8b`):** the async leg now resolves the created product order by
+its external identifier — new helper `_wait_for_order_by_external_id` polls
+`GET /productOrder?limit=100&fields=id,externalId` (newest first) for an order whose
+`externalId` entry matches `it-async-<run_id>` (mirrors the product-ordering async-leg pattern,
+whose suite is 24/24 green). The leg's intent and assertions are unchanged and unweakened:
+async submission → product-ordering intake → decomposition → service order (state
+`acknowledged`, 4 items = 3 CFS + 1 RFS) → exactly one `ServiceOrderCreateEvent` on the
+`component=service-ordering` listener.
+
+### Per-leg results (22/22)
+
+| Leg | Test | Result |
+|---|---|---|
+| 1 sync trigger | `…__sync_trigger__traceable_per_site_service_order_create_event` | ✅ |
+| 2 duplicate sync command | `…__duplicate_sync_command__original_result_no_second_set` | ✅ |
+| 3 async channel | `…__async_channel__service_orders_created_create_event` | ✅ (isolated re-run 61.61s, then full run) |
+| 4 redelivered event | `…__redelivered_event__no_duplicates` | ✅ |
+| 5 concurrent triggers | `…__concurrent_triggers__execute_once` | ✅ |
+| 6 missing rule | `…__missing_rule__400_failed_event_report_retrievable` | ✅ |
+| 7 condition mismatch | `…__condition_mismatch__400_no_service_orders` | ✅ |
+| 8 non-fulfillable target | `…__non_fulfillable_target__400_naming_spec` | ✅ |
+| 9 revision pre/post PONR | `…__revision__pre_ponr_updated_post_ponr_reported` | ✅ |
+| 10 revision fully past PONR | `…__revision_fully_past_ponr__reported_not_amendable` | ✅ |
+| 11 cancellation event | `…__cancellation_event__pending_then_confirmed_cancelled` | ✅ |
+| 12 immediate cancel | `…__immediate_cancel__acknowledged_to_cancelled_events` | ✅ |
+| 13 cancel past PONR | `…__cancel_past_ponr__reported_not_cancelled` | ✅ |
+| 14 status report | `…__status_report__one_event_with_request_correlation` | ✅ |
+| 15 redelivered report | `…__redelivered_report__no_change_no_second_event` | ✅ |
+| 16 hold/unhold | `…__held_order__frozen_until_resumed` | ✅ |
+| 17 catalog unavailable | `…__catalog_unavailable__503_retry_one_set` | ✅ |
+| 18 unauthenticated | `…__unauthenticated__401_tmf_shape_no_service_order` | ✅ |
+| 19 CPM-role caller | `…__caller_without_action__403_command_200_read` | ✅ |
+| 20 M2M caller | `…__authorized_machine_caller__201` | ✅ |
+| 21 publisher impersonation | `…__publisher_impersonation__rejected_at_hub_boundary` | ✅ |
+| 22 collection leg | `…__collection__paginated_filtered_read_by_id_unknown_404` | ✅ |
+
+### Notes
+
+- **Flake watch:** the sync-trigger leg (leg 1) flaked once in the R9 full run and passed on
+  isolated re-run; it passed again in this full run (no flake recurrence observed across the two
+  full runs since). If it recurs, it is a timing defect to raise — not quarantined.
+- **No product defects found in this run.** The only defect was the test-side async-leg
+  expectation (m-0459), fixed in `588cc8b`.
+- All 9 spec-delta requirements are exercised against the deployed stack (30 real-AWS legs across
+  the 22 tests; the 2 offline-only scenarios remain covered by contract/unit tests per the
+  traceability matrix above).
