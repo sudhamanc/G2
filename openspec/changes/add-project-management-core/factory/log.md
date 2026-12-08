@@ -11,3 +11,9 @@ Combined fast-track design + 2 contracts landed (d8b2da0). design.md: High-level
 - Artifacts: openspec/changes/add-project-management-core/design.md, contracts/openapi/project-management.yaml, contracts/asyncapi/project-management.yaml
 - Issues: none (forward seam noted)
 - Decision: FAST TRACK — dispatch the security-reviewer for the lean pre-build threat sketch (Cedar PM scoping, event-fed projection, the customerProject API); then plan.
+
+## 3. threat-model (fast-track lean sketch) · security-reviewer · PASS · 2026-12-08T08:57Z
+Lean pre-build threat sketch written (12 key threats + mitigations; 4afe3e4). Top pre-build concerns: T1/T2 Cedar PM scoping fail-closed on all 16 ops (403 with no data); T3/T4 mass assignment + injection via closed models + parameterized SQL; T5/T6 event-fed projection treats events as triggers only (M2M read-back, dedupe, validated jeopardy seam). Plus secrets hygiene, least-privilege IAM, the #7 boundary. Full STRIDE model + security review deferred to post-build.
+- Artifacts: openspec/changes/add-project-management-core/factory/threat-model.md
+- Issues: none (threat-sketch mitigations carried)
+- Decision: FAST TRACK — dispatch the delivery-planner for tasks.md (owner-tagged); the build carries the threat-sketch mitigations.
