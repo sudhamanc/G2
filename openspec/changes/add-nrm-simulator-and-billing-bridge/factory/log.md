@@ -5,3 +5,9 @@ Scoped as a single change per roadmap #4. proposal.md + delta specs: billing-bri
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/{proposal.md,specs/billing-bridge/spec.md,specs/simulators/spec.md}
 - Issues: none
 - Decision: FAST TRACK — dispatch the technical-designer for ONE combined HLD+LLD design pass; keep the key contracts (contract-first).
+
+## 2. design (fast-track combined HLD+LLD) · technical-designer · PASS · 2026-12-08T08:30Z
+Combined fast-track design delivered: design.md with High-level design (D1-D13: registry-resolved billing system, PONR-at-dispatch state machine, dual-entry idempotency, fallout, events) + Detailed design (16 sections: DSQL data model, hub seam, handlers, sweeper, NRM simulator, CDK/IAM, error model, test hooks). 3 contract-first files (billing-bridge OpenAPI, NRM simulator OpenAPI, billing-bridge AsyncAPI), all Redocly-clean; openspec validate --strict passes. Commits d226493 + 1663305. Board threads answered/resolved; design decisions posted for challenge.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/design.md, contracts/openapi/billing-bridge.yaml, contracts/openapi/simulators/nrm.yaml, contracts/asyncapi/billing-bridge.yaml
+- Issues: none
+- Decision: FAST TRACK — dispatch the security-reviewer for the lean pre-build threat sketch (full threat model + security review come after build, before archive); then plan.
