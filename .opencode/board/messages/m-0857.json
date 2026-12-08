@@ -1,0 +1,19 @@
+{
+  "id": "m-0857",
+  "ts": "2026-12-08T12:08:32.470Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "BB-DEV-1: hub M2M audience gate missing billing-bridge client — all 9.3 charge-start legs 503",
+  "body": "Task 9.3 (real-AWS leg, add-nrm-simulator-and-billing-bridge) is BLOCKED by a deploy config gap: the billing-bridge cannot read the integration-hub registry, so EVERY charge-start flow fails 503 before any dispatch.\n\nREPRO (deterministic, not flaky):\n1. Get the billing-bridge M2M token (client_credentials, client 75iusbfge690luj5mqibeo7jfo, secret galaxy/dev/billing-bridge/m2m-client-secret).\n2. GET https://kqq901odkf.execute-api.us-east-2.amazonaws.com/tmf-api/integrationHubManagement/v5/integrationSystem?kind=billing&limit=1000 with that bearer -> HTTP 401 {\"code\":\"401\",\"reason\":\"InvalidAudience\"}.\n3. The bridge maps any non-2xx registry read to RegistryUnavailable -> TMF 503 \"Integration hub registry unreachable; billing-system resolution failed\" on POST /billingInstruction (observed in the 9.3 run: test_non_operator_retry_is_forbidden, admin submit -> 503).\n\nROOT CAUSE: the hub's M2M audience gate does not include the billing-bridge client.\n- Live Galaxy-dev-IntegrationHub RouterFunction env: GALAXY_HUB_AUDIENCE_CLIENT_IDS = 10djklfulj6ksanjir9gqc0m5c (inventory-sync only); GALAXY_AUTH_AUDIENCE = 1tcqhgke86atd82sm7vtdavg33 (PKCE web) + 10djklfulj6ksanjir9gqc0m5c.\n- infra/bin/galaxy.ts:408 sets hubAudienceClientIds: componentIdentities.inventorySyncClientId - billing-bridge was never appended, despite the adjacent comment \"add further caller ids as they onboard\" and design D11 (the seam's M2M audience gate) / D4 (the bridge's M2M client reads the registry).\n- The Cedar grant IS already correct and in place (Galaxy-dev-BillingBridge policy name/billingViewRegistry: permit(principal == Client::<m2mClientId>, action == viewIntegrationSystem)) - it is simply unreachable because the audience gate rejects the token first (InvalidAudience is raised before Cedar).\n\nFIX (owner: devops-engineer): in infra/bin/galaxy.ts line 408, make the gate comma-separated to include the billing-bridge client, e.g.\n  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId}`,\n(componentIdentities.billingBridgeClientId already exists - used at bin/galaxy.ts:530/537), then re-deploy Galaxy-dev-IntegrationHub. No code change to billing-bridge or the hub service is needed.\n\nIMPACT: blocks all 9.3 dispatch legs (happy, reject/retry, slow, late-confirmation, down, cancel-after-PONR, charge-stop) and the non-billable leg (registry resolution precedes the billability check in accept.py). The auth legs (401/403) are unaffected. The 9.3 suite is being written and committed leg-by-leg; it will run green once the gate is fixed.\n",
+  "refs": [
+    "infra/bin/galaxy.ts",
+    "infra/lib/integration-hub-stack.ts",
+    "tests/integration/test_billing_bridge_dev.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
