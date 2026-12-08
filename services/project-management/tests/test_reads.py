@@ -431,3 +431,127 @@ def test_get_subresource_by_id_per_item_decision(
     )
     assert response["statusCode"] == 403
     assert "Site X" not in response["body"]
+
+
+# --------------------------------------------------------------------------
+# Test-stage hardening (task 8.x): the get-by-id handlers for milestone /
+# raItem / projectTask and the filter/paging validation error paths — the
+# error paths and per-item decisions the build left uncovered.
+# --------------------------------------------------------------------------
+
+
+def _first_id(handler: Any, path: str) -> str:
+    """The id of the single seeded resource of one collection (via its list
+    handler — the public read path)."""
+    import json
+
+    listed = _get(handler, path)
+    assert listed["statusCode"] == 200
+    body = json.loads(listed["body"])
+    assert len(body) == 1
+    return str(body[0]["id"])
+
+
+def test_get_milestone_by_id_and_unknown_is_404(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """GET /milestone/{id}: the assigned caller reads it; an unknown id is a
+    404 naming it."""
+    import json
+
+    as_caller(ADMIN)
+    milestone_id = _first_id(reads.list_milestone_handler, f"{BASE_PATH}/milestone")
+
+    response = _get(reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["id"] == milestone_id
+    assert body["state"] == "pending"
+
+    # An unknown id is a 404 naming it.
+    missing = str(uuid.uuid4())
+    response = _get(reads.get_milestone_handler, f"{BASE_PATH}/milestone/{missing}")
+    assert response["statusCode"] == 404
+    assert missing in response["body"]
+
+
+def test_get_ra_item_by_id_and_unknown_is_404(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """GET /raItem/{id}: the assigned caller reads it; an unknown id is a 404
+    naming it."""
+    import json
+
+    as_caller(ADMIN)
+    ra_id = _first_id(reads.list_ra_item_handler, f"{BASE_PATH}/raItem")
+
+    response = _get(reads.get_ra_item_handler, f"{BASE_PATH}/raItem/{ra_id}")
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["id"] == ra_id
+    assert body["raType"] == "risk"
+
+    missing = str(uuid.uuid4())
+    response = _get(reads.get_ra_item_handler, f"{BASE_PATH}/raItem/{missing}")
+    assert response["statusCode"] == 404
+    assert missing in response["body"]
+
+
+def test_get_project_task_by_id_and_unknown_is_404(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """GET /projectTask/{id}: the assigned caller reads it; an unknown id is a
+    404 naming it."""
+    import json
+
+    as_caller(ADMIN)
+    task_id = _first_id(reads.list_project_task_handler, f"{BASE_PATH}/projectTask")
+
+    response = _get(
+        reads.get_project_task_handler, f"{BASE_PATH}/projectTask/{task_id}"
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["id"] == task_id
+    assert body["title"] == "Survey site"
+
+    missing = str(uuid.uuid4())
+    response = _get(
+        reads.get_project_task_handler, f"{BASE_PATH}/projectTask/{missing}"
+    )
+    assert response["statusCode"] == 404
+    assert missing in response["body"]
+
+
+@pytest.mark.parametrize(
+    "handler,path,query",
+    [
+        # An out-of-enum state filter is a 400 (no silent ignore).
+        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "state=bogus"),
+        (reads.list_milestone_handler, f"{BASE_PATH}/milestone", "state=bogus"),
+        # An out-of-enum raType / status filter is a 400.
+        (reads.list_ra_item_handler, f"{BASE_PATH}/raItem", "raType=bogus"),
+        (reads.list_ra_item_handler, f"{BASE_PATH}/raItem", "status=bogus"),
+        (reads.list_project_task_handler, f"{BASE_PATH}/projectTask", "status=bogus"),
+        # Out-of-range / malformed paging is a 400 (bounded, no clamping).
+        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "offset=-1"),
+        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "limit=0"),
+        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "limit=1001"),
+        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "offset=abc"),
+        # A present-but-empty filter value violates minLength: 1 → 400.
+        (
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            "customerExternalId=",
+        ),
+    ],
+)
+def test_invalid_filter_and_paging_are_400(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any, handler: Any, path: str, query: str
+) -> None:
+    """The filter/paging validation rejects an out-of-enum value, an
+    out-of-range page or an empty filter with a TMF 400 (no silent clamping or
+    ignoring)."""
+    as_caller(ADMIN)
+    response = _get(handler, path, query)
+    assert response["statusCode"] == 400, f"{query} should be a 400"
