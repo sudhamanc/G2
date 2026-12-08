@@ -10,10 +10,25 @@ success and every failure branch are covered (TM-IS-03 / threat-model 5).
 
 from __future__ import annotations
 
+import importlib
 import urllib.error
 from typing import Any
 
+import pytest
+
 from nrm_simulator import callback
+
+
+@pytest.fixture(autouse=True)
+def _ensure_real_callback_module() -> None:
+    """The contract harness (``tests/contract/nrm_simulator_wsgi.py``) rebinds
+    ``nrm_simulator.callback.send_signed_callback`` to a recorder for its runs
+    (process-wide — the m-0200 last-imported-harness-wins class). This unit
+    suite tests the **real** send path, so reload the module before each test:
+    the attribute is then the real function regardless of collection order.
+    (Harmless no-op when the suite runs alone; the contract tests re-install
+    their recorder per test via ``reset_harness()``, so they are unaffected.)"""
+    importlib.reload(callback)
 
 
 class _FakeResponse:
