@@ -355,3 +355,50 @@ issues: []
 questions: []
 next: factory
 ```
+
+---
+
+# Re-review addendum — post-review product-code fixes (cycle 3)
+
+Reviewed after the cycle-2 PASS above: two product-code commits landed post-gate.
+Scope limited to these commits and what they touch; cycle-2-reviewed changes not re-litigated.
+
+## d657c52 — `fix(service-ordering): read place[].code for decomposition sites (m-0437)`
+
+**Verdict: correct, no findings.**
+
+- Implements factory arbitration m-0440 exactly: `_bounded_sites` (services/service-ordering/src/service_ordering/decomposition.py:171-190) now reads `place[].code` as the canonical site id, with a non-empty string `id` kept as a robustness fallback and `code` winning when both are present. Verified against contracts/openapi/product-ordering.yaml — `Place` entries are TMF622 v5 `GeographicSite` carrying `code` (examples at :288, :384); the product-ordering contract and CPQ simulator are unchanged, as arbitrated.
+- The bounded-sites / malformed-entry handling is intact: non-list `place`, non-object entries and entries with neither `code` nor `id` are still dropped, each with a warning naming the product order (CR-SO-03 preserved; the drop message now names both fields).
+- Regression tests are behavioral, not implementation-coupled: `test_cpq_shaped_order_place_code_fans_out_per_site` proves a CPQ-shaped 3-site order (code, no id) fans out to 3 per-site CFS + 1 per-item RFS and that the catalog receives the codes as site ids (new `FakeServiceCatalogClient.site_calls` recording); `test_bounded_sites_reads_code_canonically_with_id_fallback` covers code-wins / id-fallback / drop-with-warning in one unit test.
+- Gates re-run by me on this worktree: service-ordering unit **391 passed** (was 389, +2 as claimed); `ruff check` and `mypy --strict src` clean.
+
+## 73fd545 — `fix(cpq-simulator): async channel used an empty correlation id`
+
+**Verdict: correct, no findings.**
+
+- Root cause confirmed: the async channel read `request.headers.get("x-correlation-id", "")` — an absent header yielded `""`, and SQS rejects an empty String message-attribute value (`InvalidParameterValue`) at target_client.py:231-234. The fix (simulators/cpq/src/cpq_simulator/router.py:730-743) uses `get_correlation()` — the context `tmf_handler` activates via `use_correlation` before dispatch (packages/py-common/src/galaxy_common/handler.py:238-240), already validated by `resolve_correlation_id` (TM-02/TM-03) or freshly generated — so the channel now carries the SAME id the request logs carry, never empty.
+- The `new_correlation_id()` fallback is sound (non-empty UUID; only reachable if no context is active, which cannot happen through `tmf_handler`). Both call sites (async and sync channels) use it.
+- No empty-value path remains: I grepped the whole repo for raw `x-correlation-id` header reads with empty defaults — the only other hit (services/product-catalog/src/product_catalog/router.py:134) is the TM-03 length-bound check, not an attribute value. No secrets in the change (correlation ids only).
+- Gates re-run by me: cpq-simulator unit **209 passed**; `ruff check` and `mypy --strict src` clean. Cloud suite 22/22 and demo legs 2+7 verified by the factory per the handoff (not re-run here — real-AWS).
+
+## Board
+
+- `threads --open --to code-reviewer` — none open.
+- m-0437 (red-flag) / m-0440 (arbitration) / m-0441 (backend-developer answer) — the answer cites d657c52 and matches what I verified; no finding threads to open.
+
+## Final verdict
+
+**PASS.** No new findings. The change's code carries a clean review verdict; the only open items are the design-accepted follow-ups already recorded (CR-SO-04).
+
+```handoff
+status: PASS
+change: add-service-ordering
+stage: review-code
+agent: code-reviewer
+summary: Re-review of the two post-review product fixes: d657c52 correctly implements arbitration m-0440 (place[].code canonical, id fallback, CR-SO-03 drop-logging intact, behavioral regression tests) and 73fd545 correctly fixes the empty-correlation-id async-channel defect via the active correlation context with a sound non-empty fallback; no empty-value path remains anywhere and no secrets are involved. Gates re-run by me: service-ordering unit 391, cpq-simulator unit 209, ruff and mypy --strict clean on both. No findings; no open board threads addressed to me.
+artifacts:
+  - openspec/changes/add-service-ordering/factory/review-code.md
+issues: []
+questions: []
+next: factory
+```
