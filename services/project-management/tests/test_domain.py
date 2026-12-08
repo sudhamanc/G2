@@ -235,6 +235,23 @@ def test_minimal_jeopardy_payload_without_reason_and_at() -> None:
     assert signal.at is None
 
 
+def test_jeopardy_reason_is_normalized_before_storage() -> None:
+    """S-1: the raw external reason is never stored verbatim — control
+    characters are stripped and the length capped."""
+    signal = domain.validate_jeopardy_payload(
+        {
+            "orderId": "po-1",
+            "orderItemId": "oi-9",
+            "jeopardy": True,
+            "reason": "x\x00\x1b[31m" + "y" * 600,
+        }
+    )
+    assert signal.reason is not None
+    assert "\x00" not in signal.reason
+    assert "\x1b" not in signal.reason
+    assert len(signal.reason) <= 500
+
+
 @pytest.mark.parametrize(
     "payload",
     [

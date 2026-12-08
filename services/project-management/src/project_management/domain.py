@@ -350,6 +350,18 @@ class JeopardySignal:
     at: str | None
 
 
+#: The stored jeopardy reason is capped and stripped of control characters
+#: (S-1 — the raw external signal string is never stored verbatim; a future
+#: surface that exposes item-level reasons inherits a bounded, safe value).
+_JEOPARDY_REASON_MAX_LEN = 500
+
+
+def _normalize_jeopardy_reason(reason: str) -> str:
+    """Strip control characters and cap the length (S-1)."""
+    cleaned = "".join(ch for ch in reason if ord(ch) >= 32 and ord(ch) != 127)
+    return cleaned[:_JEOPARDY_REASON_MAX_LEN]
+
+
 def validate_jeopardy_payload(payload: Any) -> JeopardySignal:
     """Validate the pinned payload shape ``{orderId, orderItemId, jeopardy,
     reason, at}`` **before applying** (T6 — a malformed signal is a permanent
@@ -376,7 +388,7 @@ def validate_jeopardy_payload(payload: Any) -> JeopardySignal:
         order_id=order_id,
         order_item_id=order_item_id,
         jeopardy=jeopardy,
-        reason=reason,
+        reason=_normalize_jeopardy_reason(reason) if reason is not None else None,
         at=at,
     )
 
