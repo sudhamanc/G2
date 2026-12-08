@@ -441,6 +441,57 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     }
   });
 
+  test('registers GalaxyIdentity::Action readProjectData (add-project-management-core 7.1, design §5)', () => {
+    // The project-data read action. Users only — PMs via the
+    // projectManagementReadCollection / projectManagementReadAssignedRecord
+    // permits (the ProjectManagement stack's CfnPolicies), admins via the
+    // delivered blanket permit. The project-management M2M client is
+    // deliberately NOT granted it (it publishes, it does not read). The
+    // resource types match the delivered service's
+    // `resource="ProjectCollection"` / `"ProjectRecord"` decisions.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.readProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProjectCollection', 'ProjectRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action manageProjectData (add-project-management-core 7.1, design §5)', () => {
+    // The project-data write action — PM and order-operations, scoped to
+    // assigned customers by the projectManagementManageRecord permit. The
+    // M2M client is deliberately NOT granted it (the consumer runs no Cedar
+    // step — AR-1); User principals only.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProjectRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
 });
 
 describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1, F-01)', () => {

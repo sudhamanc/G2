@@ -131,6 +131,17 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-inventory-sync-m2m',
     secretName: 'galaxy/dev/inventory-sync/m2m-client-secret',
   },
+  // add-project-management-core (task 7.1; design › Migration Plan 3): one
+  // additive registry entry. Its client id joins the hub's
+  // GALAXY_AUTH_AUDIENCE automatically (componentM2mClientIdList is derived
+  // from the whole registry — ADR-0004) and is CONSUMED by
+  // Galaxy-dev-ProjectManagement (GALAXY_M2M_CLIENT_ID + the
+  // projectManagementPublishBinding interpolation, T8).
+  {
+    component: 'project-management',
+    clientName: 'galaxy-dev-project-management-m2m',
+    secretName: 'galaxy/dev/project-management/m2m-client-secret',
+  },
 ];
 
 /**
@@ -214,6 +225,14 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * cedar pin). Part of the hub audience (PUBLISHER_REGISTRY entry).
    */
   public readonly inventorySyncClientId: string;
+  /**
+   * The project-management publisher client id (add-project-management-core
+   * task 7.1; design › Migration Plan 3 — consumed by ProjectManagement:
+   * GALAXY_M2M_CLIENT_ID + the projectManagementPublishBinding
+   * interpolation + the projectManagementRegisterHub grant). Part of the hub
+   * audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly projectManagementClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -294,6 +313,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.partyAccountClientId = this.clientIds['party-account'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
     this.inventorySyncClientId = this.clientIds['inventory-sync'];
+    this.projectManagementClientId = this.clientIds['project-management'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

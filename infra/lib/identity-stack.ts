@@ -867,6 +867,25 @@ function buildCedarSchema(): Record<string, unknown> {
         manageInventoryAssignment: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['InventoryAssignment'] },
         },
+        // add-project-management-core (task 7.1; design › §5): the project-data
+        // read action. Users only — PMs via the projectManagementReadCollection
+        // / projectManagementReadAssignedRecord permits, admins via the
+        // delivered blanket permit. The project-management M2M client is
+        // deliberately NOT granted this action (it publishes, it does not
+        // read). Reference-only (validation is OFF). Resource types match the
+        // delivered service's `resource="ProjectCollection"` /
+        // `"ProjectRecord"` decisions (design › §5).
+        readProjectData: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectCollection', 'ProjectRecord'] },
+        },
+        // add-project-management-core (task 7.1; design › §5): the project-data
+        // write action — PM and order-operations, scoped to assigned customers
+        // by the projectManagementManageRecord permit (the M2M client is
+        // deliberately NOT granted it; the consumer runs no Cedar step —
+        // AR-1). User principals only. Reference-only (validation is OFF).
+        manageProjectData: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectRecord'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -910,6 +929,12 @@ function buildCedarSchema(): Record<string, unknown> {
         // reference schema matches the code).
         InventoryUpdate: entityType(),
         InventoryAssignment: entityType(),
+        // add-project-management-core (task 7.1; design › §5): the project
+        // decision resources (the delivered service passes
+        // `resource="ProjectCollection"` / `"ProjectRecord"` — the
+        // collection-decision-once + row-filter and per-item patterns).
+        ProjectCollection: entityType(),
+        ProjectRecord: entityType(),
       },
     },
   };
