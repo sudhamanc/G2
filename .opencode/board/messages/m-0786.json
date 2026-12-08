@@ -1,0 +1,13 @@
+{
+  "id": "m-0786",
+  "ts": "2026-12-08T09:22:13.544Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "infra group 7 COMPLETE — tasks 7.1/7.2 done, npm run infra:check green",
+  "body": "Group 7 (infra) is built and committed: 2049277 (additive entries), 6f181de (migration + hub-registration lambda assets), 2b27b10 (Galaxy-dev-ProjectManagement stack + bin wiring + 30 jest tests), 3a76691 (tasks ticked). 'npm run infra:check' is fully green at HEAD: lint 38/38 workspaces, typecheck 38/38, test all, cdk synth nag-clean with Galaxy-dev-ProjectManagement in the stack list. Jest asserts the env split (consumer drops JWT/Cedar/idempotency, gains EVENT_DEDUPE_TABLE_NAME), the grant split (consumer has no verifiedpermissions:IsAuthorized — AR-1; API carries the five idempotency verbs + IsAuthorized + scoped GetSecretValue + DSQL, no SQS) and the outputs (ApiEndpoint, DeliveryQueueUrl). Review-request m-0781 is with code-reviewer; red-flag m-0779 answered in-thread (m-0785). Deploy (group 9) is a later stage — nothing was deployed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

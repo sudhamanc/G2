@@ -183,6 +183,23 @@ seam this design consumes but does not own.
   The 1-year rollover guard, PONR, saga compensation and jeopardy timers are
   plan-item (orchestration) concerns and are deliberately absent.
 
+- **D12 — The project's customer is resolved through party-account, never read
+  off the order's `relatedParty` directly.** The order's `relatedParty` customer
+  id is an **unvalidated external reference** from the order source (CPQ); the
+  party-account registry is the authoritative source of truth for customer
+  references, and the PM-assignment key (`identity_customer_assignment.customer_key`)
+  is the **registered** customer external id. Attributing a project to an
+  unregistered id would silently create a project **no PM is assigned to** —
+  scoping broken with no error. So the consumer resolves the relatedParty
+  external id via `resolveReferenceByExternalId` (`resourceType=Customer`, §3
+  step 2, §6) and uses the resolved `Customer`'s canonical `externalId` + `name`;
+  an unresolvable customer (`404`/`409`/`5xx`/timeout) is transient → redelivery →
+  DLQ, never a phantom project. *Alternative rejected:* read the relatedParty id
+  directly (the build-1 deviation) — rejected because it trusts an unvalidated
+  external reference, cannot exercise the spec's "customer reference service
+  unavailable" scenario, and leaves the delivered CPQ seed (`party-acme`, not a
+  registered customer) silently mis-scoped.
+
 ## Risks / Trade-offs
 
 - **[Jeopardy is a forward seam]** Orchestration (skeleton #6) is undelivered, so
@@ -320,7 +337,7 @@ graph TD
     ORCH -.->|publishes jeopardy signal| BUS
     HUB -.->|sweeper republishes unpublished rows<br/>GALAXY_OUTBOX_TABLES += project_outbox| PDB
     CI -.->|deploys: project-management publisher client + secret| SEC
-    PA -.->|customer references (read-only)| PFN
+    CFN -.->|resolve customer reference<br/>resolveReferenceByExternalId (M2M)| PA
 ```
 
 **Deployment view.** One new stack plus three additive platform entries, in this
@@ -574,7 +591,9 @@ CREATE INDEX ASYNC project_customer_project_customer_idx
 ```
 
 **`project_site`** — one row per (project, site). `site_code` is the dedup key
-(D6); `place_ref` is the opaque TMF place snapshot (`jsonb`, never filtered on).
+(D6); `place_ref` is the opaque TMF place snapshot (`jsonb`, never filtered on);
+`rolled_up_status` is the typed per-site roll-up status (recomputed from the
+states of the site's order items — cancelled items excluded; D4 / Flow 2).
 
 ```sql
 CREATE TABLE project_site (
@@ -583,6 +602,7 @@ CREATE TABLE project_site (
   site_code           text NOT NULL,
   site_name           text NOT NULL,
   place_ref           jsonb NOT NULL DEFAULT '{}'::jsonb,
+  rolled_up_status    text NOT NULL DEFAULT 'pending',
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT uq_project_site_code UNIQUE (customer_project_id, site_code)
@@ -773,10 +793,24 @@ one DSQL transaction:
 1. Read the **current** order from product-ordering (`GET /productOrder/{id}`,
    M2M) — the event is a trigger, not a data source (ADR-0015), so a stale or
    out-of-order event cannot create a project from stale data.
-2. Resolve the customer from the order's `relatedParty` (role `customer`) via
-   party-account (the customer reference's external id). An unresolvable
-   customer is a **transient** failure (raise → redelivery → DLQ); it never
-   blocks order acceptance (the consumer is asynchronous).
+2. **Resolve the customer via party-account — the authoritative registry.** Take
+   the order's `relatedParty` entry with role `customer` and its
+   `partyOrPartyRole.id` (the external id the order source carries), then
+   **resolve it through party-account** `resolveReferenceByExternalId`
+   (`GET /galaxy/party-account/v1/reference/Customer/{externalId}`, §6) with the
+   component's M2M token. The resolved `Customer`'s `externalId` (canonical) and
+   `name` become the project's `customer_external_id` / name. **Why resolve, not
+   read the relatedParty id directly:** the order's relatedParty id is an
+   *unvalidated external reference* from the order source (CPQ); party-account is
+   the authoritative registry of customer references and the PM-assignment key
+   (`identity_customer_assignment.customer_key`) is the registered customer
+   external id. Attributing a project to an unregistered id would silently create
+   a project **no PM is assigned to** (scoping broken with no error). Resolving
+   makes that a visible, fail-safe failure instead. An unresolvable customer —
+   `404` (exists in no registered system), `409` (ambiguous across systems of
+   record), or a `5xx`/timeout — is a **transient** failure (raise → redelivery →
+   DLQ); it never blocks order acceptance (the consumer is asynchronous) and never
+   writes a project.
 3. Find-or-create the order-fed project for the customer (D2): `SELECT` the
    active `orderFeed` project; if none, `INSERT` (the partial unique index +
    OCC retry resolve a concurrent create).
@@ -817,10 +851,11 @@ publishes the signal (D5).
 
 **Error classification (layered, AGENTS.md §2.4).** **Permanent** failures
 (malformed envelope, unknown event type with no behavior, an order that no
-longer exists) are logged and acked. **Transient** failures (product-ordering or
-party-account 5xx/timeout, DSQL/OCC exhaustion) raise → SQS redelivery → DLQ
-after 5 attempts, where the Studio redrive (change 9) picks them up. Every
-message emits a structured outcome log (`outcome=processed|duplicate|rejected-
+longer exists) are logged and acked. **Transient** failures (product-ordering
+5xx/timeout; party-account customer resolution failing with `404`/`409`/`5xx`/
+timeout — §3 step 2; DSQL/OCC exhaustion) raise → SQS redelivery → DLQ after 5
+attempts, where the Studio redrive (change 9) picks them up. Every message emits
+a structured outcome log (`outcome=processed|duplicate|rejected-
 permanent|failed-transient` + `order_id` / `correlation_id` / attempt).
 
 ### 4. Handlers
@@ -844,6 +879,8 @@ services/project-management/
     events.py          # EventSpec construction + post-commit publish ordering
     projection.py      # ensure_project / refresh_rollup / apply_jeopardy (the consumer's logic)
     order_client.py    # the product-ordering read client (fixed base URL, M2M token, timeouts)
+    party_client.py    # the party-account resolution client — resolveReferenceByExternalId
+                       #   (Customer), fixed PARTY_ACCOUNT_BASE_URL, M2M token, timeouts (§3 step 2)
     m2m.py             # dedicated M2M token provider (product-ordering pattern)
     consumer.py        # the SQS event-source entry (dedupe + branch + projection)
   migrations/          # 0001..0008 (eight tables) + async indexes
@@ -966,9 +1003,14 @@ are:
   (auth-only read) with the component's dedicated M2M token, to resolve each
   trigger to the current order (D3, ADR-0015). The base URL is fixed from stack
   config (`PRODUCT_ORDERING_BASE_URL`) — no caller-supplied URL, no SSRF surface.
-- **party-account** — the customer reference resolution used to attribute a
-  project to its customer (the customer's external id from the order's
-  `relatedParty`). Read-only.
+- **party-account** — customer-reference resolution used to attribute a project
+  to its customer (§3 step 2): the consumer calls `resolveReferenceByExternalId`
+  (`GET /galaxy/party-account/v1/reference/Customer/{externalId}`) with the
+  order's relatedParty customer external id and the component's M2M token, and
+  uses the resolved `Customer`'s canonical `externalId` + `name`. Read-only.
+  (`resolvePartyContext` is **not** used — it resolves party roles and accounts,
+  not customers.) The base URL is fixed from stack config
+  (`PARTY_ACCOUNT_BASE_URL`, §8) — no caller-supplied URL, no SSRF surface.
 - **event-hub** — the hub-boundary publish endpoint (`GALAXY_HUB_PUBLISH_URL`)
   for the outbox, with the dedicated M2M token.
 
@@ -992,6 +1034,17 @@ Trust boundaries and controls, concrete:
   ComponentIdentities provisioner, read at run time by `m2m.py` — from the API
   **and** consumer functions, each with `GetSecretValue` scoped to the secret
   path; `assert_no_secrets` on every outbox envelope before the row is written;
+- **the consumer's party-account resolution grant (§3 step 2, §6):**
+  `resolveReferenceByExternalId` makes a per-item `readPartyData` decision, and
+  the project-management M2M client is **not** covered by the delivered
+  `PartyResolveReferenceClient` permit (that pins the product-ordering client
+  only — TM-PA-01, never a blanket `principal is Client`). An **additive
+  named-Client permit** pinning the project-management M2M client id
+  (`permit(principal == Client::<project-management m2m>, action ==
+  "readPartyData", resource)`, the delivered `PartyResolveReferenceClient`
+  pattern) is required in the party-account/identity policy set; without it the
+  consumer's resolution is a Cedar deny and every order dead-letters. The
+  consumer itself makes **no** Cedar call (party-account decides);
 - **per-function least-privilege IAM:**
   - **router Lambda** — DSQL `dsql:DbConnect` + `dsql:DbConnectAdmin` (the
     delivered ICA-12 admin-role pattern) on the shared cluster; `ExecuteAPI:GalaxyIdentity`
@@ -1007,8 +1060,8 @@ Trust boundaries and controls, concrete:
 - parameterized SQL only; closed Pydantic models at every boundary;
   `X-Correlation-Id` substitution (never echoed, never logged raw);
 - **no caller-supplied URL is ever fetched** (the only outbound calls are the
-  fixed product-ordering base URL and the hub publish URL from stack config — no
-  SSRF surface);
+  fixed product-ordering base URL, the fixed party-account base URL and the hub
+  publish URL from stack config — no SSRF surface);
 - **no inbound callbacks** (no callback authentication needed in this change);
 - data classification: project data is **internal/confidential** — RAID item
   content and task descriptions can be sensitive; never logged in full; outbox
@@ -1025,6 +1078,7 @@ Trust boundaries and controls, concrete:
 | `EVENT_DEDUPE_TABLE_NAME` | this stack (EventHub output) | consumer event-dedupe table (consumer function) |
 | `GALAXY_HUB_PUBLISH_URL` | this stack (EventHub output) | hub-boundary publish endpoint (API + consumer) |
 | `PRODUCT_ORDERING_BASE_URL` | this stack (ProductOrdering output) | the order-context read base URL (fixed — no SSRF); consumer + API |
+| `PARTY_ACCOUNT_BASE_URL` | this stack (PartyAccount `ApiEndpoint` output) | the customer-reference resolution base URL for `resolveReferenceByExternalId` (§3 step 2, §6) — fixed, no SSRF; **consumer only** |
 | `GALAXY_M2M_CLIENT_ID` | this stack (ComponentIdentities output — consumed, not provisioned; ADR-0004) | the dedicated publisher client |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | this stack (Identity output) | client-credentials token exchange |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
@@ -1048,12 +1102,17 @@ flags: none.
 | Concurrent duplicate command still in progress | 503 | `503` / `CommandInProgress` |
 | Any unexpected failure | 500 | `500` / `InternalServerError` — contained, no internal detail |
 
-**Downstream-error mapping:** product-ordering / party-account unavailability on
-a **read** maps to the TMF error above (503 `ServiceUnavailable` for the API;
-the consumer treats it as transient → redelivery → DLQ). The hub publish failure
-is **not** an API error (absorbed post-commit, recovered by the sweeper, D10).
-On the **consumer**, permanent failures (malformed envelope, unknown order) are
-logged + acked; transient failures raise → SQS redelivery → DLQ after 5 attempts.
+**Downstream-error mapping:** product-ordering unavailability on a **read** maps
+to the TMF error above (503 `ServiceUnavailable` for the API; the consumer treats
+it as transient → redelivery → DLQ). **party-account customer resolution (§3 step
+2, consumer only):** a `404` (customer in no registered system), `409` (ambiguous
+across systems of record), `5xx` or timeout is a **transient** failure → SQS
+redelivery → DLQ after 5 attempts — it never writes a project and never blocks
+order acceptance (spec scenario "Downstream unavailability does not affect order
+acceptance"). The hub publish failure is **not** an API error (absorbed
+post-commit, recovered by the sweeper, D10). On the **consumer**, permanent
+failures (malformed envelope, unknown order) are logged + acked; transient
+failures raise → SQS redelivery → DLQ after 5 attempts.
 
 ### 10. Test design hooks
 
