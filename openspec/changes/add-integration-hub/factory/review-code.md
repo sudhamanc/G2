@@ -262,3 +262,118 @@ fix diff. One non-blocking follow-up for the factory: correct `design.md` §2.1'
 note (owner: technical-designer) to acknowledge the recorded CR-05 deviation.
 
 **Loop budget:** review cycle 2 of 2 — verdict final.
+
+---
+
+## 6. Re-review addendum — post-review infra (hub_caller seed `54c3694` + standalone HubSeed stack `e44b4e1`)
+
+**Scope:** the two post-review infra commits on `change/add-integration-hub`, dispatched as a re-review
+(board m-0748): `54c3694` (the deferred hub_caller seed — task 7.2 remainder) and `e44b4e1` (move the seed
+to a standalone `Galaxy-dev-HubSeed` stack, per the m-0745 arbitration of the m-0744 red-flag). This does
+**not** re-litigate the original change; it reviews only these two commits and what they touch.
+
+**Method:** read both diffs and the shipped code; cross-checked the seed's IAM grant, idempotency,
+cross-stack references and audience wiring against design §8 and AGENTS.md §8; re-ran the three affected
+jest suites (53 tests) and the seed package's pytest (11 tests) + ruff + `mypy --strict`; inspected the
+synthesized `Galaxy-dev-IntegrationHub` template and `cdk.out/manifest.json` for the stack-dependency edges.
+
+### 6.1 What is clean
+
+- **Seed idempotency:** the seed is an UPSERT (`ON CONFLICT (component) DO UPDATE`), safe to re-run and
+  keeps the row in sync with the stack outputs; fail-closed env validation; Delete is a no-op. 11 pytest
+  cases green; ruff + `mypy --strict` clean.
+- **Seed IAM least-privilege:** DSQL-connect-only grant (`dsql:DbConnect` + `dsql:DbConnectAdmin` on the
+  cluster ARN); no Secrets Manager / DynamoDB / queues / VP. The receiver-secret ARN is a reference, never
+  a secret value. Matches design §8.2.
+- **Audience wiring:** `GALAXY_HUB_AUDIENCE_CLIENT_IDS` = `componentIdentities.inventorySyncClientId`, the
+  same id the hub folds into its audience gate. Matches the ComponentIdentities export.
+- **Jest:** the seed CR, its env, its dependency and its grants are pinned (`hub-seed-stack.test.ts`); the
+  three affected suites pass (53 tests).
+- **Current graph:** synth is a DAG across 18 stacks, nag-clean. The two commits do not introduce a cycle
+  today, and the deploy order in `bin/galaxy.ts` (InventorySync → IntegrationHub → HubSeed) is correct.
+
+### 6.2 Finding
+
+**RR-01 (major) — the m-0745 cycle-break is incomplete: the `IntegrationHub → InventorySync` edge survives
+via `receiverSecretArns`, so the cycle task 10.3 would create is deferred, not broken.**
+
+`e44b4e1` moves the hub_caller seed (its `callbackUrl` + `receiver_secret_arn` references) out of
+IntegrationHubStack, but the `receiverSecretArns` prop — the router + delivery-sweeper
+`secretsmanager:GetSecretValue` grants (`integration-hub-stack.ts:295-299, 418-422`) — still references
+`inventorySync.callbackHmacSecretArn` (`bin/galaxy.ts`). That is a hard cross-stack reference: the
+synthesized `Galaxy-dev-IntegrationHub` template carries
+`Fn::ImportValue: Galaxy-dev-InventorySync:ExportsOutputRefCallbackHmacSecret…` in both the router and the
+delivery-sweeper role policies, and `cdk.out/manifest.json` lists
+`Galaxy-dev-IntegrationHub → deps: […, 'Galaxy-dev-InventorySync', …]`.
+
+Task 10.3 sets `GALAXY_HUB_URL` from the IntegrationHub `ApiUrl` output (`integration-hub-stack.ts:475`),
+adding the reverse `InventorySync → IntegrationHub` edge. With the `receiverSecretArns` edge still present,
+the two stacks form the exact cycle m-0744/m-0745 set out to break, and CloudFormation will refuse to
+deploy. The `e44b4e1` commit message and the m-0746 answer ("Task 10.3's seam flip can now reference the
+IntegrationHub apiUrl output from InventorySync without a cycle") overstate the fix: moving the seed removes
+only the seed's references, not the `receiverSecretArns` grant. The m-0744 option (a) premise —
+"IntegrationHub then has no InventorySync reference" — is false for the same reason. This is not a defect in
+the seed or the stack move (both are correct); it is that the chosen topology does not remove all
+`IntegrationHub → InventorySync` edges.
+
+**Why it matters:** the cycle is latent, not gone. It surfaces as a CloudFormation deploy failure at task
+10.3 (deploy stage), after this change is otherwise done — the most expensive place to discover it.
+
+**Suggested fix (owner: devops-engineer; needs factory re-arbitration of m-0745):** the `receiverSecretArns`
+grant is required (the router/sweeper must fetch the receiver secret), so it cannot simply be deleted.
+Options: (i) re-arbitrate to m-0744 option (b) — pass `GALAXY_HUB_URL` to InventorySync via a non-reference
+mechanism (SSM parameter / CDK context / deploy-time token) so no `InventorySync → IntegrationHub` edge is
+created; or (ii) give the hub API a stable URL that needs no cross-stack reference. Either way the m-0745
+decision should be revisited before task 10.3.
+
+**Refs:** `infra/lib/integration-hub-stack.ts:295-299,418-422,475`, `infra/bin/galaxy.ts` (receiverSecretArns
+wiring), `infra/cdk.out/Galaxy-dev-IntegrationHub.template.json` + `manifest.json` (the surviving edge),
+`openspec/changes/add-integration-hub/tasks.md` (10.3), board m-0744/m-0745/m-0746.
+
+### 6.3 Re-review verdict
+
+**CHANGES_REQUESTED.** The seed, its IAM, idempotency, audience wiring and tests are all correct, and the
+two commits do not break the current build (DAG, synth-green). But the `e44b4e1` commit's stated goal —
+breaking the CFN cycle task 10.3 would create — is not achieved: the `receiverSecretArns` edge keeps
+`IntegrationHub → InventorySync`, so the cycle is deferred to task 10.3 rather than broken. One major
+finding (RR-01), owned by devops-engineer with factory re-arbitration of m-0745.
+
+---
+
+## 7. Re-review cycle 2 — RR-01 fix verification (commit `e32581f`, board m-0753)
+
+**Scope:** verify RR-01 (§6.2) is genuinely fixed per the m-0751 re-arbitration (cut the grant edge with a
+deterministic secret-name ARN). Read-only review of `e32581f` + the synthesized tree; no code edited.
+
+### 7.1 Verification (checked the tree, not the summary)
+
+1. **No InventorySync edge in the synthesized IntegrationHub template.** Fresh `npm run infra:check` synth
+   (18 stacks, green): `Galaxy-dev-IntegrationHub.template.json` has **0** occurrences of `InventorySync`
+   (case-sensitive) and **17** `Fn::ImportValue`s, none of them an InventorySync export (only Foundation,
+   Identity, ComponentIdentities). The dev's claim reproduces exactly.
+2. **Deterministic ARN grants are correctly scoped.** Both the router and delivery-sweeper
+   `secretsmanager:GetSecretValue` grants are now unconditional statements over
+   `arn:aws:secretsmanager:${region}:${account}:secret:galaxy/dev/inventory-sync/callback-hmac-*`, built from
+   the stack's own `this.region`/`this.account` tokens + the `RECEIVER_SECRET_NAMESPACE` constant — not
+   hardcoded (synth resolves to `us-east-2:203407759531`). The `-` before the `*` matches the real ARN shape
+   (Secrets Manager appends `-<6-char suffix>` to the name `galaxy/dev/inventory-sync/callback-hmac`), and the
+   wildcard cannot reach outside the inventory-sync receiver namespace. The old conditional
+   `receiverSecretArns` prop, its `bin/galaxy.ts` wiring and the stale comments are gone.
+3. **The no-ImportValue guard test actually guards.** The new test walks the whole synthesized template for
+   every `Fn::ImportValue` and asserts none contains `InventorySync`. A regression (re-adding the prop) would
+   re-introduce `Galaxy-dev-InventorySync:ExportsOutputRefCallbackHmacSecret…`, which the filter catches — the
+   test would fail. The pattern assertion (`RECEIVER_SECRET_ARN_PATTERN`) pins the exact grant string, and the
+   health-sweeper negative assertion still holds.
+4. **No other IntegrationHub → InventorySync edge reintroduced; flip direction intact.** HubSeed's template
+   still carries the two InventorySync ImportValues (apiEndpoint + callback-hmac secret) — the intended
+   HubSeed → InventorySync leaf edge. IntegrationHub has none. Task 10.3's flip (InventorySync →
+   IntegrationHub apiUrl) therefore remains the only possible direction; no cycle.
+5. **Suites green as claimed.** `npx jest test/integration-hub-stack.test.ts` → 21/21 pass; full
+   `npm run infra:check` (lint + typecheck + workspace tests + synth) exits green, synth 18 stacks.
+
+### 7.2 Cycle-2 verdict
+
+**PASS.** RR-01 is genuinely fixed: the `IntegrationHub → InventorySync` grant edge is cut and replaced by a
+correctly-scoped deterministic ARN, the guard test prevents regression, and the m-0745 cycle-break is now
+complete — task 10.3's seam flip can add the reverse edge without a CFN cycle. No new findings. Minor
+follow-up (non-blocking): the test file lacks a trailing newline. Board: answered m-0753, resolved m-0749.
