@@ -74,6 +74,7 @@ from model_registry_wsgi import (
     REASONING_ID,
     app,
     call,
+    caller_injection,
     probe_transport,
     published_envelopes,
     reset_harness,
@@ -125,6 +126,15 @@ def _isolate_operation_state() -> None:
     """Fresh seeded DSQL + fakes before every test (per-operation isolation —
     the identity/party-account precedent)."""
     reset_harness()
+
+
+@pytest.fixture(autouse=True)
+def _model_registry_caller_active() -> None:
+    """Keep the model-registry caller injection active for every test — the
+    last-imported harness would otherwise win process-wide and inject the
+    wrong principal (the m-0200 lesson; the service-ordering precedent)."""
+    with caller_injection():
+        yield
 
 
 # The harness serves the contract at /openapi.json (see model_registry_wsgi.py);

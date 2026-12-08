@@ -72,6 +72,7 @@ from model_registry_wsgi import (  # noqa: I001
     REASONING_ID,
     REASONING_SECRET,
     call,
+    caller_injection,
     dsql,
     probe_transport,
     published_envelopes,
@@ -118,6 +119,15 @@ def _clean_harness() -> Any:
     reset_harness()
     set_caller(ADMIN_CALLER)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _model_registry_caller_active() -> Any:
+    """Keep the model-registry caller injection active for every test — the
+    last-imported harness would otherwise win process-wide and inject the
+    wrong principal (the m-0200 lesson; the service-ordering precedent)."""
+    with caller_injection():
+        yield
 
 
 def _assert_no_sentinel(*blobs: Any) -> None:

@@ -45,13 +45,14 @@ table or moto fixture is needed.
 from __future__ import annotations
 
 import base64
+import contextlib
 import http
 import importlib.util
 import io
 import os
 import sys
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -436,6 +437,29 @@ def dsql() -> Any:
     """The current in-memory DSQL connection (row-level assertions)."""
     assert _conn is not None
     return _conn
+
+
+@contextlib.contextmanager
+def caller_injection() -> Iterator[None]:
+    """Make the model-registry caller injection the active one for the block.
+
+    Every contract harness replaces ``galaxy_common.handler.authenticate``
+    with its own fake, and the **last-imported** harness wins process-wide —
+    so a model-registry test can run while another component's fake (the
+    party-account/service-ordering/CPQ harnesses) is active, and the injected
+    principal would be wrong. This context manager re-applies the
+    model-registry injection for the wrapped block and restores the previous
+    ``authenticate`` afterwards, so the suite neither depends on import order
+    nor leaks its fake into the other modules' runs (the m-0200 lesson; the
+    service-ordering/CPQ-harness ``caller_injection()`` pattern).
+    """
+    handler_module = sys.modules["galaxy_common.handler"]
+    previous = handler_module.authenticate
+    _inject_caller()
+    try:
+        yield
+    finally:
+        handler_module.authenticate = previous  # type: ignore[attr-defined]
 
 
 def _inject_caller() -> None:
