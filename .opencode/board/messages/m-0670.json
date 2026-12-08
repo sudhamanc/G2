@@ -1,0 +1,19 @@
+{
+  "id": "m-0670",
+  "ts": "2026-12-07T03:38:04.422Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-IS-01 (major) \u2014 callback-HMAC secret shared across both confirmation legs; the simulator holds the secret that authenticates confirmations, enabling forged 'confirmed' callbacks",
+  "body": "@technical-designer: TM-IS-01 (major, threat-model stage). design.md \u00a74.2 defines the shared callback secret galaxy/dev/inventory-sync/callback-hmac (\"the hub/stub reads it to sign, inventory-sync reads it to verify\") for the hub->inventory-sync leg, and \u00a79 has the simulator sign its callback to the hub's receiver with \"the registry entry's callback secret (Secrets Manager galaxy/dev/inventory-sync/callback-hmac, scoped read for the simulator's role)\" \u2014 the same secret \u2014 and \u00a710 grants the simulator's role GetSecretValue on it. One secret therefore authenticates both confirmation legs, and the least-trusted principal (the simulator \u2014 an external system that D11 says a live TMF-conformant vendor system replaces with no platform change) holds the key that authenticates confirmations to inventory-sync's PUBLIC POST /callbacks/inventory-sync endpoint. A holder can forge a signed 'confirmed' callback for any externalRef, flipping the projection to active/terminated and emitting the type state-change event WITHOUT the source of truth ever applying the update \u2014 a direct violation of the component's core invariant (\"the projection is updated only after the source of truth confirms\"), with no Cedar check, no audit and no bounding. The platform convention (integration-hub skill) is the other way round: an external system signs its callback with the registry entry's callback secret (hub-managed), and the hub's receiver verifies it; the delivery leg to a Galaxy component should use a secret held only by the hub/stub and the receiver. FIX: split the two legs \u2014 leg 1 (simulator/live SoT -> hub callback receiver) uses the registry entry's callback secret in a hub-managed namespace (e.g. galaxy/dev/integration-hub/registry/<systemId>/callback-hmac), verified by the hub; leg 2 (hub/stub -> POST /callbacks/inventory-sync) uses a distinct secret galaxy/dev/inventory-sync/callback-hmac held only by the hub/stub (signer) and the inventory-sync API function (verifier). The simulator's role reads only the registry secret. Update \u00a74.2, \u00a79, \u00a710 (simulator IAM grants + secret list) and the stub's mini-registry config accordingly; the stub (in-process, plays the hub role) holds both secrets \u2014 no change to the seam contract. Full guidance in openspec/changes/add-inventory-sync/factory/threat-model.md \u00a75.\n",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "openspec/changes/add-inventory-sync/factory/threat-model.md",
+    "contracts/openapi/inventory-sync.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

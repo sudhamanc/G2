@@ -304,6 +304,121 @@ spec folders (AGENTS.md §2.1).
   (`uv run pytest services/<c>/tests`) unchanged; combined-run failures from
   the pre-existing auth-fake interference stay board m-0200, tracked
   separately (factory arbitration, board m-0309).
+## add-inventory-sync (2026-12-07)
+
+### Added
+
+- **inventory-sync** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): the inventory-update lifecycle that closes the
+  order-to-activate loop (`services/inventory-sync`,
+  `Galaxy-dev-InventorySync`: HTTP API `galaxy-dev-inventory-sync`, base path
+  `/tmf-api/inventorySyncManagement/v5`, contracts
+  `contracts/openapi/inventory-sync.yaml` +
+  `contracts/asyncapi/inventory-sync.yaml`).
+  - **13-operation API surface** under TMF630 conventions: `inventoryUpdate`
+    (list with paging/totals/`fields=`/filters, create, get, cancel, retry —
+    the last two marked Galaxy extensions), `inventoryProjection` (list/get
+    by order, order item, site and inventory type), `inventoryAssignment`
+    (list/get + a marked Galaxy-extension `PUT` replace), `inventoryFallout`
+    (list/get) and the internal HMAC-authenticated callback receiver
+    (`POST /callbacks/inventory-sync`). Closed create/PUT payloads
+    (mass-assignment guard, T-5/T-6); TMF `Error` bodies on every failure.
+  - **Dual entry, one idempotent handler**: sync REST create and an async SQS
+    channel (standard queue + DLQ, `maxReceiveCount` 5) share one accept
+    module; dedupe on the principal-scoped `Idempotency-Key` gateway **and**
+    the global `UNIQUE(idempotency_key)` constraint — cross-entry,
+    cross-principal duplicates return the original result, never a second
+    instruction; failed commands do not consume their key.
+  - **Instruction lifecycle** `accepted → sent → confirmed | failed`,
+    `cancelled` before dispatch (**PONR = dispatch** — cancel past it is a 409
+    `PastPointOfNoReturn`, the update never recalled; a post-confirmation
+    cancellation sends a new `terminate` instruction), operator retry from
+    `failed` with the **same idempotency key**; every mutation a guarded
+    atomic transition; the cancel-vs-dispatch divergence is recorded (log +
+    `InventorySyncDivergence` metric + fallout), never dropped silently.
+  - **Dispatch through the integration-hub seam** (`hub_adapter.py` — the
+    only code that touches the hub): invoke with the caller's idempotency key,
+    signed HMAC callback receiver (5-minute replay window, constant-time
+    compare), status poll; outbound **TMF637 v4 `Product` / TMF638 v4
+    `Service` / TMF639 v4 `Resource`** bodies built from the instruction
+    (order item via `galaxyOrderItemRef`). Test-scoped hub stub until
+    skeleton change 7; retirement = `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL`.
+  - **Per-type source-of-truth assignment** (product/service/resource): one
+    `inventoryAssignment` entry per type naming a registered hub system id
+    (never a URL or credential); resolution at submission (unassigned → 400
+    `NoSourceOfTruthAssigned`, no instruction created); switching redirects
+    subsequent updates with **no code change**; system clients excluded from
+    assignment changes by design.
+  - **Confirmed-state projection**: updated only after the source of truth
+    confirms (same transaction), grain order item × type × site, `pending` →
+    `active`/`terminated` with the confirmation timestamp; failed/cancelled/
+    unconfirmed updates never touch it.
+  - **Failure handling**: bounded retries with the same key (configured
+    policy: 3 attempts, jittered exponential backoff, 30 s confirmation
+    deadline), permanent rejections exhausted at attempt 1, exhausted policy →
+    `failed` + a visible `inventoryFallout` item naming the order item, system
+    and reason; operator retry resolves the fallout on confirmation.
+  - **Reconciliation sweeper** (ADR-0010 — **no durable executions**): plain
+    Lambda on `rate(1 minute)`, bounded-page scan of past-deadline
+    `accepted`/`sent` instructions, poll-first confirmation fallback,
+    same-key re-dispatch, guarded transitions only (no locks).
+  - **Events**: exactly one `InventoryUpdateStateChangeEvent` per committed
+    transition (including the initial `accepted`) plus
+    `ProductStateChangeEvent`/`ServiceStateChangeEvent`/
+    `ResourceStateChangeEvent` on confirmation — all order-scoped
+    (`orderid` + `correlationid` extensions), written through the
+    transactional outbox (`inventory_sync_outbox`, additive sweeper-registry
+    entry) and published via the hub boundary with the dedicated M2M
+    publisher client (ADR-0003/4).
+  - **Auth**: handler-side Cognito JWT; fail-closed Cedar per command —
+    `submitInventoryUpdate` (order-operations + pinned system clients) and
+    `manageInventoryAssignment` (admin/order-operations **only**); reads
+    auth-only; the async entry's boundary is the queue's IAM policy
+    (SendMessage only from the submitter role — AR-1).
+  - **Data**: five DSQL tables (`inventory_update`, `inventory_projection`,
+    `inventory_assignment`, `inventory_fallout`, `inventory_sync_outbox`) +
+    nine async indexes; no TTL/expiry on the instruction table
+    (audit-relevant); the migration seeds the three assignments.
+  - Infrastructure: `Galaxy-dev-InventorySync` stack (HTTP API + router +
+    consumer + sweeper Lambdas, intake queue/DLQ, submitter role, migration
+    custom resource, three additive Cedar policies, receiver callback secret
+    scoped to the API role — TM-IS-01/TM-IS-04 split) plus three **additive**
+    entries (ComponentIdentities `PUBLISHER_REGISTRY`, Identity Cedar-schema
+    actions, EventHub outbox registry). No VPC, no hourly-charged service;
+    idle cost ≈ $0 (+ four Secrets Manager secrets ≈ $1.60/month).
+- **simulators** (§2.1 capability — second delivered instance): the inventory
+  simulator (`simulators/inventory`, `Galaxy-dev-InventorySimulator`) — the
+  product/service/resource inventory **sources of truth** stand-in:
+  - TMF637/638/639 v4 conformant endpoints (`POST` apply keyed on the order
+    item reference, **idempotent on `Idempotency-Key`** — a duplicate returns
+    the original result and applies nothing; `GET /{id}` the polling target;
+    `PATCH /{id}` for conformance); deterministic item ids
+    (`inv-<sha256(seed|type|orderId|orderItemId|siteId)[:12]>`).
+  - **Four scripted, deterministic scenarios** (`happy-path`, `reject`,
+    `timeout`, `late-confirm`); seeded RNG from `(seed, scenario, counter,
+    attempt)` — same seed + scenario replays the same outcome pattern.
+  - **Configurable without redeployment**: scenario, seed, latency, failure
+    rate, callback delay, completion mode and callback URL through the
+    admin-protected `/_sim/inventory` control API (config, scenario
+    selection, update history, items, reset); invalid config → 400 with the
+    previous config kept.
+  - **Split callback-secret topology** (TM-IS-01): the simulator signs its
+    callback to the hub receiver with the **registry entry's** secret
+    (`galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`,
+    hub-managed namespace — created by this stack until change 7's hub adopts
+    it) and **never** holds the receiver secret; `X-Api-Key` registry auth
+    with constant-time comparison (TM-IS-05); SSRF-guarded `callbackUrl`
+    (TM-IS-03, the CPQ `url_guard` pattern at config-write and every send).
+  - Publishes **no** hub events (CPQ precedent); no M2M client (a target, not
+    a client); DynamoDB run-state table with TTL.
+  - Infrastructure: `Galaxy-dev-InventorySimulator` stack (HTTP API + router
+    Lambda, state table, two scoped secrets). Independent of InventorySync.
+  - Docs: `services/inventory-sync/README.md`,
+    `simulators/inventory/README.md`,
+    `docs/demo/add-inventory-sync.md`,
+    `docs/runbooks/deploy-dev.md` (§3j deploy + smoke + operations knobs, §5
+    teardown incl. the explicit M2M client/secret removal and the change-7
+    handover note).
 
 ## add-product-ordering (2026-12-06)
 

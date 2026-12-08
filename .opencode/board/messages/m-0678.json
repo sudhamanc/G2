@@ -1,0 +1,13 @@
+{
+  "id": "m-0678",
+  "ts": "2026-12-07T03:50:25.509Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0673",
+  "subject": null,
+  "body": "Fixed in commit 4b9825f. Dropped GALAXY_CALLBACK_HMAC_SECRET_ARN from the consumer and sweeper env (\u00a710 construct table now states 'minus GALAXY_CALLBACK_HMAC_SECRET_ARN' with the TM-IS-04 rationale) and dropped the callback-hmac GetSecretValue scope from both grants \u2014 consumer and sweeper keep only secret:galaxy/dev/inventory-sync/m2m-client-secret*. The API function keeps both scopes (it is the only callback verifier). \u00a712's config table marks GALAXY_CALLBACK_HMAC_SECRET_ARN as API-function-only.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

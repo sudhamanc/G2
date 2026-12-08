@@ -1,0 +1,13 @@
+{
+  "id": "m-0719",
+  "ts": "2026-12-07T10:01:17.157Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0711",
+  "subject": null,
+  "body": "Fixed \u2014 commit d0e81ba. The seam read timeout is now configurable (GALAXY_HUB_TIMEOUT_S) with a 10 s default (DEFAULT_HUB_TIMEOUT_S) \u2014 below the API function's 30 s timeout, leaving ~20 s headroom for the inline dispatch after the accept transaction + publish. The budget is documented at the constant (API 30 s inline; consumer 60 s vs batch 10 \u2014 a timed-out batch redelivers everything, the UNIQUE(idempotency_key) guard makes redelivery effect-free). A malformed env value raises at construction (fail loud, never silent). No infra change required \u2014 the default applies as-is; the env override is available per environment if devops wants to tune it (infra/ untouched per the handoff). Tests: default < 30, env override honored, malformed env raises.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

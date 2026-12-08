@@ -1,0 +1,18 @@
+{
+  "id": "m-0711",
+  "ts": "2026-12-07T09:55:02.613Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: REV-IS-4 (minor) \u2014 timeout budgets leave no headroom: the seam's 30 s urlopen timeout equals the API function's 30 s timeout, so a hung hub kills the invocation after the 201 committed",
+  "body": "Code review of add-inventory-sync. HttpHubSeam._post hardcodes urlopen(timeout=30) (services/inventory-sync/src/inventory_sync/hub_adapter.py:131) and the API function's Lambda timeout is 30 s (infra/lib/inventory-sync-stack.ts:281). The inline dispatch runs synchronously in the same invocation after the accept transaction + publish (accept.py:334-361), so a hub that hangs for its full 30 s consumes the entire function budget: the caller gets a gateway 502 even though the instruction committed (the idempotent retry recovers \u2014 bounded, but the design's NFR says the dispatch 'never gates the 201'). Same shape on the consumer: 60 s function timeout vs batch 10 \u00d7 30 s worst case (a timed-out batch redelivers everything; the UNIQUE guard makes it safe, just wasteful). FIX: make the seam read timeout configurable (env, e.g. GALAXY_HUB_TIMEOUT_S) and default it below the function timeout (10-15 s), or raise the function timeouts; document the budget. Owner: backend-developer.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/hub_adapter.py:131",
+    "infra/lib/inventory-sync-stack.ts:281"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

@@ -17,6 +17,8 @@ members = [
     "galaxy-identity-access",
     "galaxy-integration-hub",
     "galaxy-integration-hub-stub",
+    "galaxy-inventory-simulator",
+    "galaxy-inventory-sync",
     "galaxy-party-account",
     "galaxy-party-simulator",
     "galaxy-product-catalog",
@@ -722,6 +724,7 @@ dev = [
     { name = "moto", specifier = ">=5,<6" },
 ]
 
+
 [[package]]
 name = "galaxy-integration-hub-stub"
 version = "0.1.0"
@@ -741,6 +744,51 @@ requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
+
+[[package]]
+name = "galaxy-inventory-simulator"
+version = "0.1.0"
+source = { editable = "simulators/inventory" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+
+[[package]]
+name = "galaxy-inventory-sync"
+version = "0.1.0"
+source = { editable = "services/inventory-sync" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+
 [[package]]
 name = "galaxy-party-account"
 version = "0.1.0"
@@ -756,6 +804,7 @@ requires-dist = [
     { name = "psycopg", specifier = ">=3.3,<4" },
 ]
 
+
 [[package]]
 name = "galaxy-party-simulator"
 version = "0.1.0"
@@ -766,6 +815,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
 
 [[package]]
 name = "galaxy-product-catalog"

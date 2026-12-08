@@ -1,0 +1,2059 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Inventory Sync Management API
+  summary: >
+    Galaxy-extension inventory-update lifecycle in TMF630 style — update
+    instructions (sync + async, one idempotent handler), per-type
+    source-of-truth assignment, the confirmed-state projection, fallout and
+    the internal signed callback receiver. Outbound updates use the
+    TMF637/638/639 v4 resource shapes.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `inventory-sync` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-InventorySync` stack. Galaxy **updates** the
+    product, service and resource inventory sources of truth but never owns
+    them, so this is a **Galaxy-extension API in TMF630 style** under the base
+    path `/tmf-api/inventorySyncManagement/v5` (Galaxy owns none of
+    TMF637/638/639). It follows the TMF630 conventions throughout:
+    `id` / `href` / `@type` identity fields, `offset` / `limit` paging with
+    `X-Total-Count` and `X-Result-Count` response headers, `fields=`
+    attribute selection, the TMF `Error` schema for failures, an
+    `Idempotency-Key` header on the creation command, and an
+    `X-Correlation-Id` header on every request and response.
+
+    - **The instruction lifecycle.** An `inventoryUpdate` instruction moves
+      `accepted → sent → confirmed | failed`, or to `cancelled` before
+      dispatch. **PONR is dispatch**: cancelling a `sent`, `confirmed` or
+      `failed` instruction is a TMF `409` reporting past the point of no
+      return — the update is never recalled; when the order is cancelled
+      after confirmation, the submitter sends a **new** instruction with
+      action `terminate` (same accept path, its own idempotency key), and on
+      confirmation the projection moves to `terminated`. An authorized
+      operator may **retry** a `failed` instruction (`POST
+      /inventoryUpdate/{id}/retry`), which re-enters the lifecycle with the
+      **same idempotency key** — the source of truth applies the update
+      exactly once.
+    - **Dual entry, one idempotent handler.** The same instruction is
+      accepted over sync REST (`POST /inventoryUpdate`) and over the
+      platform's asynchronous channel — a standard SQS queue + DLQ whose
+      event-source consumer runs the **same** accept module. Message
+      contract: `MessageBody` = the `InventoryUpdateCreate` JSON;
+      `MessageAttributes` = `Idempotency-Key` (**required** on this entry)
+      and `X-Correlation-Id`. A duplicate submission on either entry — same
+      `Idempotency-Key` — returns the original result and never creates a
+      second instruction: the `IdempotencyGateway` covers the same caller
+      retrying on the sync entry, and the **global `UNIQUE(idempotency_key)`
+      constraint** on the instruction table is the cross-entry,
+      cross-principal guard (the async consumer's principal differs from the
+      submitter's). A failed command does not consume its key.
+    - **Source-of-truth assignment.** One `inventoryAssignment` entry per
+      inventory type (product | service | resource) names the registered
+      integration-hub system that is the source of truth for that type.
+      Changing an assignment (admin or order-operations only — system
+      clients are deliberately excluded) redirects subsequent updates with
+      **no code change**. Resolution happens at submission: an unassigned
+      type is rejected with a TMF `400` naming the type and **no
+      instruction is created**. inventory-sync points at registry entry ids
+      only — it never holds a URL, credential or mapping.
+    - **The projection is confirmed-state only.** `inventoryProjection`
+      entries (grain: order item × inventory type × site) are updated
+      **only after** the source of truth confirms, in the same transaction
+      as the confirmation: the last confirmed state (`pending` before the
+      first confirmation, then `active` or `terminated`), the confirmation
+      timestamp, and the in-flight update while one is pending. A failed,
+      cancelled or unconfirmed update never changes the confirmed state.
+    - **Failure handling.** A rejected or timed-out update is retried within
+      the configured policy with the same idempotency key; when the policy is
+      exhausted the instruction becomes `failed`, an `inventoryFallout` item
+      naming the order item, the target system and the reason is recorded,
+      and the projection stays at the previous state. Fallout items are
+      retrievable; an authorized operator retries a failed update.
+    - **Outbound shapes.** Dispatch sends TMF637 v4 `Product`, TMF638 v4
+      `Service` and TMF639 v4 `Resource` resource bodies (built by
+      inventory-sync from the instruction, referencing the originating order
+      item) through the integration hub to the assigned system. Galaxy is
+      the updater/client, never the owner.
+    - **Events.** Every committed instruction state change publishes exactly
+      one `InventoryUpdateStateChangeEvent`; every confirmed projection
+      change publishes the corresponding TMF637/638/639 event
+      (`ProductStateChangeEvent`, `ServiceStateChangeEvent`,
+      `ResourceStateChangeEvent`) — all on the platform event hub in the
+      platform envelope convention, contracted in
+      `contracts/asyncapi/inventory-sync.yaml`.
+    - **The security scheme** declared below (`cognitoBearer`) is the
+      standard security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users or the client-credentials grant for machine clients.
+
+    Authentication is enforced platform-wide: every operation requires a
+    valid access token and is rejected with a TMF-shaped `401` when the token
+    is missing, expired, malformed or tampered. **Commands** (create, cancel,
+    retry, assignment replacement) additionally require a fail-closed Cedar
+    decision — `submitInventoryUpdate` (granted to the order-operations role
+    and to pinned system clients) or `manageInventoryAssignment` (granted to
+    admin and order-operations only; system clients are excluded — a machine
+    never repoints a source of truth) — an unavailable policy service yields
+    a TMF-shaped `503`, never access. **Reads** require authentication only
+    (customer-scoped visibility arrives with the UIs, changes 19–23).
+
+    **The callback endpoint** (`POST /callbacks/inventory-sync`) is an
+    **internal** Galaxy-extension operation, not a TMF operation: it is the
+    integration hub's delivery target for connector completions of
+    `accepted` dispatches. It is authenticated by HMAC signature (not by
+    Cognito JWT) and is the only operation on this API without the
+    `cognitoBearer` scheme.
+
+    **Async entry (not an HTTP operation):** see the dual-entry note above.
+servers:
+  - url: /tmf-api/inventorySyncManagement/v5
+    description: >
+      Base path of the deployed inventory-sync HTTP API. The concrete host is
+      the `galaxy-dev-inventory-sync` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: inventoryUpdate
+    description: >
+      Galaxy-extension inventory-update instructions — the lifecycle edge.
+      Accepted over sync REST and the async SQS channel with one idempotent
+      handler; dispatched to the per-type assigned source of truth;
+      cancellable before dispatch (PONR = dispatch), retryable by an
+      authorized operator after failure.
+  - name: inventoryProjection
+    description: >
+      Galaxy-extension local projection of confirmed inventory state —
+      queryable by order, order item, site and inventory type; updated only
+      after the source of truth confirms.
+  - name: inventoryAssignment
+    description: >
+      Galaxy-extension per-type source-of-truth assignments — one entry per
+      inventory type naming the registered integration-hub system; switching
+      redirects subsequent updates with no code change.
+  - name: inventoryFallout
+    description: >
+      Galaxy-extension fallout items — the ops queue of exhausted updates,
+      naming the order item, the target system and the reason.
+  - name: callbacks
+    description: >
+      Internal signed callback receiver (integration-hub delivery target) —
+      not a TMF operation; HMAC-authenticated.
+paths:
+  /inventoryUpdate:
+    get:
+      operationId: listInventoryUpdate
+      summary: List inventory update instructions
+      description: >
+        Returns a paginated list of inventory update instructions, newest
+        first. Supports `offset` / `limit` paging, `fields=` attribute
+        selection and filtering by `state` (exact match), `orderId`,
+        `orderItemId` and `inventoryType`. Authentication only — any caller
+        with a valid access token may read instructions.
+      tags: [inventoryUpdate]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/UpdateFields"
+        - $ref: "#/components/parameters/StateFilter"
+        - $ref: "#/components/parameters/OrderIdFilter"
+        - $ref: "#/components/parameters/OrderItemIdFilter"
+        - $ref: "#/components/parameters/InventoryTypeFilter"
+      responses:
+        "200":
+          description: A page of inventory update instructions.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InventoryUpdate"
+              examples:
+                list:
+                  summary: One confirmed activation and one failed update
+                  value:
+                    - id: "b2c3d4e5-0000-4000-8000-000000000001"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryUpdate/b2c3d4e5-0000-4000-8000-000000000001"
+                      "@type": "InventoryUpdate"
+                      inventoryType: "product"
+                      action: "activate"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      orderItemId: "1"
+                      siteId: "site-a"
+                      state: "confirmed"
+                      attempts: 1
+                      assignedSystemId: "inventory-simulator"
+                      externalRef: "inv-a1b2c3d4e5f6"
+                      createdAt: "2026-12-06T18:00:00Z"
+                      updatedAt: "2026-12-06T18:00:02Z"
+                      sentAt: "2026-12-06T18:00:01Z"
+                      confirmedAt: "2026-12-06T18:00:02Z"
+                    - id: "b2c3d4e5-0000-4000-8000-000000000002"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryUpdate/b2c3d4e5-0000-4000-8000-000000000002"
+                      "@type": "InventoryUpdate"
+                      inventoryType: "service"
+                      action: "activate"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      orderItemId: "2"
+                      siteId: "site-b"
+                      state: "failed"
+                      attempts: 3
+                      assignedSystemId: "inventory-simulator"
+                      lastError: "Source of truth rejected the update: product 'ott-security' is blocked for activation"
+                      createdAt: "2026-12-06T18:05:00Z"
+                      updatedAt: "2026-12-06T18:06:30Z"
+                      sentAt: "2026-12-06T18:05:01Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      operationId: createInventoryUpdate
+      summary: Accept an inventory update instruction (idempotent)
+      description: >
+        Accepts an inventory update instruction. The instruction is validated
+        (closed payload, per-type inventory reference) and the source of
+        truth for its inventory type is resolved from the per-type
+        **assignment**: an unassigned type is rejected with a TMF `400`
+        naming the type and **no instruction is created**.
+
+        **Idempotency.** Requires an `Idempotency-Key`; a duplicate
+        submission with the same key returns the original result (same
+        status and body) and creates exactly one instruction — on **either
+        entry** (sync REST or the async SQS channel): the key's
+        `UNIQUE(idempotency_key)` constraint is the cross-entry,
+        cross-principal guard. A failed command does not consume its key.
+
+        **State.** An accepted instruction starts in state `accepted`; the
+        creation payload does **not** accept `state` (a request carrying it
+        is rejected with a TMF `400`). After the accept transaction commits,
+        the handler attempts an **inline dispatch** through the integration
+        hub (bounded by the registry read timeout): the `201` always reports
+        the creation state (`accepted`) — the dispatch outcome is never
+        reflected in this response and never gates it. The instruction is
+        then tracked through `sent → confirmed | failed` (confirmation via
+        the sync response, the hub's signed callback, or the reconciliation
+        sweeper's poll) until an operator retries it from `failed`.
+
+        **Authorization.** Requires the `submitInventoryUpdate` Cedar
+        decision (order-operations role or a pinned system client), fail
+        closed.
+      tags: [inventoryUpdate]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InventoryUpdateCreate"
+            examples:
+              productActivation:
+                summary: Product activation for order item 1 at site A
+                value:
+                  "@type": "InventoryUpdate"
+                  inventoryType: "product"
+                  action: "activate"
+                  orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                  orderItemId: "1"
+                  siteId: "site-a"
+                  inventory:
+                    "@type": "ProductInventoryInput"
+                    productSpecification:
+                      id: "6b1c2d3e-0000-4000-8000-000000000001"
+                      version: "1"
+                    productCharacteristic:
+                      - name: "bandwidthMbps"
+                        valueType: "integer"
+                        value: 1000
+              serviceActivation:
+                summary: Service activation at a site
+                value:
+                  inventoryType: "service"
+                  action: "activate"
+                  orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                  orderItemId: "2"
+                  siteId: "site-b"
+                  inventory:
+                    "@type": "ServiceInventoryInput"
+                    serviceSpecification:
+                      id: "sd-wan-cfs-1"
+              termination:
+                summary: Termination of a confirmed activation (new instruction)
+                value:
+                  inventoryType: "product"
+                  action: "terminate"
+                  orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                  orderItemId: "1"
+                  siteId: "site-a"
+                  inventory:
+                    "@type": "ProductInventoryInput"
+                    productSpecification:
+                      id: "6b1c2d3e-0000-4000-8000-000000000001"
+      responses:
+        "201":
+          description: >
+            The accepted instruction (state `accepted`). The `Location`
+            header carries the new resource's URI. A duplicate submission
+            (same `Idempotency-Key`, either entry) returns the **original**
+            result — same status and body, same instruction id — and creates
+            no second instruction.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryUpdate"
+              examples:
+                created:
+                  summary: Accepted, state accepted
+                  value:
+                    id: "b2c3d4e5-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryUpdate/b2c3d4e5-0000-4000-8000-000000000001"
+                    "@type": "InventoryUpdate"
+                    inventoryType: "product"
+                    action: "activate"
+                    orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    orderItemId: "1"
+                    siteId: "site-a"
+                    state: "accepted"
+                    attempts: 0
+                    assignedSystemId: "inventory-simulator"
+                    createdAt: "2026-12-06T18:00:00Z"
+                    updatedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /inventoryUpdate/{id}:
+    get:
+      operationId: getInventoryUpdate
+      summary: Read one inventory update instruction
+      description: >
+        Returns the instruction with the given id, including its state,
+        attempt count, assigned system, external reference, last error and
+        lifecycle timestamps. Authentication only.
+      tags: [inventoryUpdate]
+      parameters:
+        - $ref: "#/components/parameters/InventoryUpdateId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The instruction.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryUpdate"
+              examples:
+                confirmed:
+                  summary: A confirmed activation
+                  value:
+                    id: "b2c3d4e5-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryUpdate/b2c3d4e5-0000-4000-8000-000000000001"
+                    "@type": "InventoryUpdate"
+                    inventoryType: "product"
+                    action: "activate"
+                    orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    orderItemId: "1"
+                    siteId: "site-a"
+                    inventory:
+                      "@type": "ProductInventoryInput"
+                      productSpecification:
+                        id: "6b1c2d3e-0000-4000-8000-000000000001"
+                        version: "1"
+                    state: "confirmed"
+                    attempts: 1
+                    assignedSystemId: "inventory-simulator"
+                    externalRef: "inv-a1b2c3d4e5f6"
+                    confirmationId: "conf-7f3a9c2e"
+                    createdAt: "2026-12-06T18:00:00Z"
+                    updatedAt: "2026-12-06T18:00:02Z"
+                    sentAt: "2026-12-06T18:00:01Z"
+                    confirmedAt: "2026-12-06T18:00:02Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /inventoryUpdate/{id}/cancel:
+    post:
+      operationId: cancelInventoryUpdate
+      summary: Cancel an instruction before dispatch (PONR = dispatch)
+      description: >
+        Cancels an instruction that has **not** been dispatched: `accepted →
+        cancelled` in one guarded transaction (with its `InventoryUpdate
+        StateChangeEvent`); **no call is made to the source of truth** and
+        the projection's confirmed state is unchanged (the in-flight
+        reference is cleared). Once dispatched — the **point of no return** —
+        the update is never recalled: cancelling a `sent`, `confirmed` or
+        `failed` instruction is a TMF `409` reporting past the point of no
+        return, the instruction is unchanged, and if it confirms, termination
+        follows as a **new** instruction (action `terminate`, same accept
+        path). Cancelling an already-`cancelled` instruction is a no-op
+        returning the original resource (`200`). Requires the
+        `submitInventoryUpdate` Cedar decision.
+      tags: [inventoryUpdate]
+      parameters:
+        - $ref: "#/components/parameters/InventoryUpdateId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: >
+            The instruction after cancellation (state `cancelled`), or the
+            unchanged resource when it was already cancelled (no-op).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryUpdate"
+              examples:
+                cancelled:
+                  summary: Cancelled before dispatch
+                  value:
+                    id: "b2c3d4e5-0000-4000-8000-000000000003"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryUpdate/b2c3d4e5-0000-4000-8000-000000000003"
+                    "@type": "InventoryUpdate"
+                    inventoryType: "product"
+                    action: "activate"
+                    orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    orderItemId: "3"
+                    siteId: "site-a"
+                    state: "cancelled"
+                    attempts: 0
+                    assignedSystemId: "inventory-simulator"
+                    createdAt: "2026-12-06T18:10:00Z"
+                    updatedAt: "2026-12-06T18:10:05Z"
+                    cancelledAt: "2026-12-06T18:10:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /inventoryUpdate/{id}/retry:
+    post:
+      operationId: retryInventoryUpdate
+      summary: Retry a failed update (operator, same idempotency key)
+      description: >
+        Re-enters a `failed` instruction into the lifecycle: the attempt
+        count resets, the instruction moves to `sent` (guarded transaction +
+        `InventoryUpdateStateChangeEvent`) and the update is **re-sent with
+        the same idempotency key** — the source of truth applies it exactly
+        once. On confirmation the projection updates and the instruction's
+        open fallout item is resolved in the same transaction. Retrying an
+        instruction that is not `failed` is a TMF `409` (state unchanged).
+        Requires the `submitInventoryUpdate` Cedar decision (order-operations
+        role or a pinned system client); an unauthorized caller is rejected
+        with `403` and the update is unchanged.
+      tags: [inventoryUpdate]
+      parameters:
+        - $ref: "#/components/parameters/InventoryUpdateId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: >
+            The instruction after the retry was accepted — state `sent`
+            (awaiting confirmation) or `confirmed` when the re-dispatch
+            completed synchronously.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryUpdate"
+              examples:
+                reDispatched:
+                  summary: Re-dispatched, awaiting confirmation
+                  value:
+                    id: "b2c3d4e5-0000-4000-8000-000000000002"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryUpdate/b2c3d4e5-0000-4000-8000-000000000002"
+                    "@type": "InventoryUpdate"
+                    inventoryType: "service"
+                    action: "activate"
+                    orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    orderItemId: "2"
+                    siteId: "site-b"
+                    state: "sent"
+                    attempts: 1
+                    assignedSystemId: "inventory-simulator"
+                    externalRef: "inv-9f8e7d6c5b4a"
+                    createdAt: "2026-12-06T18:05:00Z"
+                    updatedAt: "2026-12-06T18:20:00Z"
+                    sentAt: "2026-12-06T18:20:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /inventoryProjection:
+    get:
+      operationId: listInventoryProjection
+      summary: List projection entries (confirmed inventory state)
+      description: >
+        Returns a paginated list of projection entries, newest first. Each
+        entry carries the last confirmed state (`pending` before the first
+        confirmation, then `active` or `terminated`), the confirmation
+        timestamp and the in-flight update while one is pending. Supports
+        `offset` / `limit` paging, `fields=` attribute selection and
+        filtering by `orderId`, `orderItemId`, `siteId` and `inventoryType`.
+        Authentication only.
+      tags: [inventoryProjection]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ProjectionFields"
+        - $ref: "#/components/parameters/OrderIdFilter"
+        - $ref: "#/components/parameters/OrderItemIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/InventoryTypeFilter"
+      responses:
+        "200":
+          description: A page of projection entries.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InventoryProjection"
+              examples:
+                list:
+                  summary: Two entries for one order
+                  value:
+                    - id: "c3d4e5f6-0000-4000-8000-000000000001"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryProjection/c3d4e5f6-0000-4000-8000-000000000001"
+                      "@type": "InventoryProjection"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      orderItemId: "1"
+                      siteId: "site-a"
+                      inventoryType: "product"
+                      state: "active"
+                      lastConfirmedAt: "2026-12-06T18:00:02Z"
+                      inFlightUpdateId: null
+                      createdAt: "2026-12-06T18:00:00Z"
+                      updatedAt: "2026-12-06T18:00:02Z"
+                    - id: "c3d4e5f6-0000-4000-8000-000000000002"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryProjection/c3d4e5f6-0000-4000-8000-000000000002"
+                      "@type": "InventoryProjection"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      orderItemId: "2"
+                      siteId: "site-b"
+                      inventoryType: "service"
+                      state: "pending"
+                      lastConfirmedAt: null
+                      inFlightUpdateId: "b2c3d4e5-0000-4000-8000-000000000002"
+                      createdAt: "2026-12-06T18:05:00Z"
+                      updatedAt: "2026-12-06T18:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /inventoryProjection/{id}:
+    get:
+      operationId: getInventoryProjection
+      summary: Read one projection entry
+      description: >
+        Returns the projection entry with the given id. Authentication only.
+      tags: [inventoryProjection]
+      parameters:
+        - $ref: "#/components/parameters/InventoryProjectionId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The projection entry.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryProjection"
+              examples:
+                active:
+                  summary: Confirmed active entry
+                  value:
+                    id: "c3d4e5f6-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryProjection/c3d4e5f6-0000-4000-8000-000000000001"
+                    "@type": "InventoryProjection"
+                    orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    orderItemId: "1"
+                    siteId: "site-a"
+                    inventoryType: "product"
+                    state: "active"
+                    lastConfirmedAt: "2026-12-06T18:00:02Z"
+                    inFlightUpdateId: null
+                    createdAt: "2026-12-06T18:00:00Z"
+                    updatedAt: "2026-12-06T18:00:02Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /inventoryAssignment:
+    get:
+      operationId: listInventoryAssignment
+      summary: List the per-type source-of-truth assignments
+      description: >
+        Returns one entry per inventory type (product, service, resource) —
+        always all three, each naming the assigned registered system or an
+        explicit unassigned marker (`systemId: null`). Authentication only.
+      tags: [inventoryAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The three assignments.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 3
+                minItems: 3
+                items:
+                  $ref: "#/components/schemas/InventoryAssignment"
+              examples:
+                list:
+                  summary: Product and service assigned, resource unassigned
+                  value:
+                    - id: "product"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryAssignment/product"
+                      "@type": "InventoryAssignment"
+                      inventoryType: "product"
+                      systemId: "inventory-simulator"
+                      updatedAt: "2026-12-06T17:00:00Z"
+                      updatedBy: "galaxy-admin"
+                    - id: "service"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryAssignment/service"
+                      "@type": "InventoryAssignment"
+                      inventoryType: "service"
+                      systemId: "inventory-simulator"
+                      updatedAt: "2026-12-06T17:00:00Z"
+                      updatedBy: "galaxy-admin"
+                    - id: "resource"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryAssignment/resource"
+                      "@type": "InventoryAssignment"
+                      inventoryType: "resource"
+                      systemId: null
+                      updatedAt: "2026-12-06T17:00:00Z"
+                      updatedBy: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /inventoryAssignment/{inventoryType}:
+    parameters:
+      - $ref: "#/components/parameters/InventoryTypePath"
+    get:
+      operationId: getInventoryAssignment
+      summary: Read one type's assignment
+      description: >
+        Returns the assignment for the given inventory type, naming the
+        assigned registered system or the explicit unassigned marker. An
+        unknown inventory type is a TMF `404`. Authentication only.
+      tags: [inventoryAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The assignment.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryAssignment"
+              examples:
+                assigned:
+                  summary: Product inventory assigned to the simulator
+                  value:
+                    id: "product"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryAssignment/product"
+                    "@type": "InventoryAssignment"
+                    inventoryType: "product"
+                    systemId: "inventory-simulator"
+                    updatedAt: "2026-12-06T17:00:00Z"
+                    updatedBy: "galaxy-admin"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      operationId: replaceInventoryAssignment
+      summary: Replace a type's source-of-truth assignment
+      description: >
+        Replaces the assignment for the given inventory type with a
+        different registered integration-hub system: subsequent updates for
+        that type are sent to the new system and **no call is made to the
+        previous one**, with no code change. The body names the registry
+        entry id; inventory-sync stores the id only (registration validity
+        is enforced at dispatch by the hub's registry lookup and SSRF guard —
+        an unknown id fails the instruction into fallout, never at assignment
+        time). Requires the `manageInventoryAssignment` Cedar decision —
+        **admin and order-operations only; system clients are deliberately
+        excluded** (a machine never repoints a source of truth); an
+        unauthorized caller is rejected with `403` and the assignment is
+        unchanged. `PUT` is a full replace (the spec's "replaces the product
+        assignment"); it is idempotent by construction — no
+        `Idempotency-Key` is required.
+      tags: [inventoryAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InventoryAssignmentReplace"
+            examples:
+              switch:
+                summary: Point product inventory at a second registered system
+                value:
+                  "@type": "InventoryAssignment"
+                  systemId: "inventory-simulator-2"
+      responses:
+        "200":
+          description: The assignment after replacement.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryAssignment"
+              examples:
+                replaced:
+                  summary: Assignment switched
+                  value:
+                    id: "product"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryAssignment/product"
+                    "@type": "InventoryAssignment"
+                    inventoryType: "product"
+                    systemId: "inventory-simulator-2"
+                    updatedAt: "2026-12-06T18:30:00Z"
+                    updatedBy: "galaxy-admin"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /inventoryFallout:
+    get:
+      operationId: listInventoryFallout
+      summary: List fallout items
+      description: >
+        Returns a paginated list of fallout items, newest first — the ops
+        queue of updates whose retry policy is exhausted. Each item names
+        the instruction, the order item, the target system and the failure
+        reason. Supports `offset` / `limit` paging, `fields=` attribute
+        selection and filtering by `state` (`open` / `resolved`), `orderId`,
+        `orderItemId` and `systemId`. Authentication only.
+      tags: [inventoryFallout]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/FalloutFields"
+        - $ref: "#/components/parameters/FalloutStateFilter"
+        - $ref: "#/components/parameters/OrderIdFilter"
+        - $ref: "#/components/parameters/OrderItemIdFilter"
+        - $ref: "#/components/parameters/SystemIdFilter"
+      responses:
+        "200":
+          description: A page of fallout items.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InventoryFallout"
+              examples:
+                list:
+                  summary: One open fallout item
+                  value:
+                    - id: "d4e5f6a7-0000-4000-8000-000000000001"
+                      href: "/tmf-api/inventorySyncManagement/v5/inventoryFallout/d4e5f6a7-0000-4000-8000-000000000001"
+                      "@type": "InventoryFallout"
+                      updateId: "b2c3d4e5-0000-4000-8000-000000000002"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      orderItemId: "2"
+                      systemId: "inventory-simulator"
+                      reason: "Source of truth rejected the update: product 'ott-security' is blocked for activation"
+                      state: "open"
+                      createdAt: "2026-12-06T18:06:30Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /inventoryFallout/{id}:
+    get:
+      operationId: getInventoryFallout
+      summary: Read one fallout item
+      description: >
+        Returns the fallout item with the given id. Authentication only.
+      tags: [inventoryFallout]
+      parameters:
+        - $ref: "#/components/parameters/InventoryFalloutId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The fallout item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryFallout"
+              examples:
+                open:
+                  summary: An open fallout item
+                  value:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/inventoryFallout/d4e5f6a7-0000-4000-8000-000000000001"
+                    "@type": "InventoryFallout"
+                    updateId: "b2c3d4e5-0000-4000-8000-000000000002"
+                    orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    orderItemId: "2"
+                    systemId: "inventory-simulator"
+                    reason: "Source of truth rejected the update: product 'ott-security' is blocked for activation"
+                    state: "open"
+                    createdAt: "2026-12-06T18:06:30Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /callbacks/inventory-sync:
+    post:
+      operationId: inventorySyncCallback
+      summary: Internal signed callback receiver (integration-hub delivery)
+      description: >
+        **Internal Galaxy-extension operation — not a TMF operation.** The
+        integration hub delivers connector completions of `accepted`
+        dispatches here (HLD D5.2). Authentication is the hub's HMAC
+        signature, **not** a Cognito JWT: the request must carry
+        `X-Galaxy-Signature` (HMAC-SHA256 over `"<timestamp>.<raw body>"`
+        with the shared callback secret) and `X-Galaxy-Timestamp` (ISO
+        8601); the signature is verified with a 5-minute replay window and a
+        constant-time comparison before any state change. A missing,
+        malformed or mismatched signature is rejected with a TMF-shaped
+        `401` and logged with its correlation id; no state changes.
+
+        The payload carries the external reference (the source of truth's
+        update/inventory-item id), the confirmation identifier and the
+        result. Processing is the **same guarded transition** as every other
+        confirmation path (`sent → confirmed`, projection + events in one
+        transaction): a confirmation for an unknown external reference is
+        rejected (`404`) and logged; a **redelivered confirmation is a
+        no-op** (`200`, the instruction is already confirmed — no second
+        projection change, no second event). A `failed` result is classified
+        like an invoke failure: retryable → the instruction stays `sent` for
+        the sweeper's retry; non-retryable → `failed` + fallout.
+      tags: [callbacks]
+      security:
+        - hmacSignature: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/GalaxyTimestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallbackConfirmation"
+            examples:
+              confirmed:
+                summary: A confirmed update
+                value:
+                  externalRef: "inv-a1b2c3d4e5f6"
+                  confirmationId: "conf-7f3a9c2e"
+                  result:
+                    status: "confirmed"
+                    completedAt: "2026-12-06T18:00:02Z"
+      responses:
+        "200":
+          description: >
+            The confirmation was applied (the instruction is now `confirmed`
+            and the projection updated), or it was a redelivery of an
+            already-applied confirmation (no-op — the projection state and
+            the confirmation timestamp are unchanged).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - applied
+                properties:
+                  applied:
+                    type: boolean
+                    description: >
+                      `true` when this delivery applied the confirmation;
+                      `false` when it was a duplicate of an already-applied
+                      confirmation (no-op).
+                  instructionId:
+                    type: string
+                    description: The instruction the confirmation resolved to.
+              examples:
+                applied:
+                  summary: Confirmation applied
+                  value:
+                    applied: true
+                    instructionId: "b2c3d4e5-0000-4000-8000-000000000001"
+                duplicate:
+                  summary: Redelivered confirmation — no-op
+                  value:
+                    applied: false
+                    instructionId: "b2c3d4e5-0000-4000-8000-000000000001"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant (the future
+        orchestration caller's dedicated M2M client is the instruction submitter).
+        The token's `aud` claim — or, when absent (as for client-credentials
+        tokens, which cannot carry `aud`), its `client_id` claim — must be one of
+        the registered platform clients. User tokens carry the user's roles in the
+        `cognito:groups` claim; machine tokens have no `cognito:groups`.
+
+        This is the **standard security scheme** every Galaxy component contract
+        references. Requests with a missing, expired, malformed or tampered token
+        are rejected with a TMF-shaped `401` whose `code` and `reason` are
+        non-empty.
+    hmacSignature:
+      type: apiKey
+      in: header
+      name: X-Galaxy-Signature
+      description: |
+        The integration hub's HMAC signature for the internal callback
+        receiver (mirrors the hub's own callback-receiver pattern):
+        `X-Galaxy-Signature` = HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw
+        request body>"` with the **receiver** callback secret (Secrets Manager
+        `galaxy/dev/inventory-sync/callback-hmac` — held **only** by the
+        hub/stub, which signs, and the inventory-sync API function, which
+        verifies; external systems such as the inventory simulator never hold
+        this secret — they sign their callback to the hub's receiver with the
+        registry entry's callback secret in the hub-managed namespace
+        `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`).
+        `X-Galaxy-Timestamp` is an ISO 8601 timestamp; signatures older than 5
+        minutes are rejected (replay window). Comparison is constant-time.
+        This scheme is used by the callback operation **only** — every other
+        operation on this API uses `cognitoBearer`.
+  parameters:
+    InventoryUpdateId:
+      name: id
+      in: path
+      required: true
+      description: The inventory update instruction id.
+      schema:
+        type: string
+        minLength: 1
+    InventoryProjectionId:
+      name: id
+      in: path
+      required: true
+      description: The projection entry id.
+      schema:
+        type: string
+        minLength: 1
+    InventoryFalloutId:
+      name: id
+      in: path
+      required: true
+      description: The fallout item id.
+      schema:
+        type: string
+        minLength: 1
+    InventoryTypePath:
+      name: inventoryType
+      in: path
+      required: true
+      description: The inventory type — one of `product`, `service`, `resource`.
+      schema:
+        type: string
+        enum:
+          - product
+          - service
+          - resource
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not
+        a rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header, carried through logs and
+        audit entries, and set as the event's `correlationid` extension on any
+        state change this request causes.
+      schema:
+        type: string
+    GalaxyTimestamp:
+      name: X-Galaxy-Timestamp
+      in: header
+      required: true
+      description: >
+        ISO 8601 timestamp of the signed callback (part of the HMAC
+        signature input; 5-minute replay window). Required on the callback
+        operation only.
+      schema:
+        type: string
+        format: date-time
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect — **on either entry** (sync REST or the async SQS
+        channel): the key's `UNIQUE(idempotency_key)` constraint on the
+        instruction table is the cross-entry, cross-principal guard, and the
+        principal-scoped `IdempotencyGateway` is the sync-entry fast path. The
+        same key is forwarded to the source of truth, so a retried update is
+        applied exactly once there. A failed command does not consume its key.
+        The gateway hashes the key, so no length bound is enforced; none is
+        declared.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional idempotency key for a state-guarded command (cancel, retry).
+        When present, a duplicate submission returns the original result; a key
+        must never be reused across different payloads. When absent the command
+        executes without idempotency protection (the operation is guarded by the
+        state machine: re-applying the same transition has no further effect).
+        The gateway hashes the key, so no length bound is enforced; none is
+        declared.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    UpdateFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the `InventoryUpdate` schema; an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
+    ProjectionFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the `InventoryProjection` schema; an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
+    FalloutFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the `InventoryFallout` schema; an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
+    StateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the instruction collection by instruction state (exact match).
+        Every returned item reports this state; no item in another state is
+        returned.
+      schema:
+        $ref: "#/components/schemas/InventoryUpdateState"
+    FalloutStateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the fallout collection by item state (exact match): `open` or
+        `resolved`.
+      schema:
+        type: string
+        enum:
+          - open
+          - resolved
+    OrderIdFilter:
+      name: orderId
+      in: query
+      required: false
+      description: Filter by the originating product order id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    OrderItemIdFilter:
+      name: orderItemId
+      in: query
+      required: false
+      description: Filter by the originating order item id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    SiteIdFilter:
+      name: siteId
+      in: query
+      required: false
+      description: >
+        Filter by site id (exact match). Entries with no site (the empty
+        sentinel) are returned only when this filter is omitted.
+      schema:
+        type: string
+        minLength: 1
+    InventoryTypeFilter:
+      name: inventoryType
+      in: query
+      required: false
+      description: Filter by inventory type (exact match).
+      schema:
+        $ref: "#/components/schemas/InventoryType"
+    SystemIdFilter:
+      name: systemId
+      in: query
+      required: false
+      description: Filter by the target system's registry entry id (exact match).
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation. TMF-shaped `400` with non-empty `code`
+        and `reason` (reason `InvalidInput` unless noted); the error message
+        names the offending field or type. Cases:
+
+        - **Payload validation:** a missing required field (`inventoryType`,
+          `action`, `orderId`, `orderItemId` or the type's `inventory`
+          reference), an unsupported `action`, a key outside a closed payload's
+          allowlist (including `state`, `id` or `href` on a create — the
+          message names the offending key), an unknown `fields=` attribute, a
+          malformed `X-Correlation-Id` that cannot be honoured;
+        - **Unassigned source of truth (create):** no source of truth is
+          assigned for the instruction's inventory type — reason
+          `NoSourceOfTruthAssigned`, the message names the type, and **no
+          instruction is created**;
+        - **Callback:** a malformed callback body (missing `externalRef`,
+          `confirmationId` or `result`).
+
+        A creation command submitted without its required `Idempotency-Key`
+        header is rejected with reason `MissingIdempotencyKey` (per AGENTS.md
+        §8.2). Nothing is stored on any `400`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "inventoryType is required"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+            unassignedType:
+              summary: No source of truth assigned for the type
+              value:
+                code: "400"
+                reason: NoSourceOfTruthAssigned
+                message: "No source of truth is assigned for resource inventory; assign one via PUT /inventoryAssignment/resource"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered (or, on
+        the callback operation, the HMAC signature is missing, malformed or
+        outside the replay window). TMF-shaped `401` with non-empty `code`
+        and `reason` (reasons: `MissingToken`, `InvalidToken`,
+        `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`,
+        `InvalidSignature`); no protected data is returned and nothing is
+        created or changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+            invalidSignature:
+              summary: Callback signature rejected
+              value:
+                code: "401"
+                reason: InvalidSignature
+                message: "Callback signature is missing, malformed or outside the replay window"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for
+        example an authenticated caller without the `submitInventoryUpdate`
+        authorization submitting an instruction, or a **system client**
+        attempting an assignment change — system clients are deliberately
+        excluded from `manageInventoryAssignment`). TMF-shaped `403` with
+        non-empty `code` and `reason`; nothing is changed. The denial is
+        audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced instruction, projection entry, fallout item or
+        assignment does not exist — or, on the callback operation, the
+        external reference matches no instruction (the callback is rejected
+        and logged with its correlation id). TMF-shaped `404` with non-empty
+        `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with
+        non-empty `code` and `reason`. The conflicts this API produces:
+
+        - **Cancellation past the point of no return** — reason
+          `PastPointOfNoReturn`: the instruction is `sent`, `confirmed` or
+          `failed` (dispatch is the PONR); the instruction is **unchanged**
+          and the update is never recalled — if it confirms, termination
+          follows as a new instruction.
+        - **Retry of a non-failed instruction** — reason `StateConflict`: the
+          instruction is not `failed`; it is unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            pastPonr:
+              summary: Cancellation past the point of no return
+              value:
+                code: "409"
+                reason: PastPointOfNoReturn
+                message: "Instruction 'b2c3d4e5-0000-4000-8000-000000000002' is in state 'sent' — past the point of no return; the update is not recalled. If the order is cancelled after confirmation, submit a terminate instruction"
+                status: "409"
+            retryNotFailed:
+              summary: Retry of a non-failed instruction
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Only a 'failed' instruction can be retried; instruction is in state 'sent'"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable or timed out: the policy
+        service (decisions **fail closed** — access is never granted without
+        an explicit allow, so the request is denied; reason
+        `PolicyServiceUnavailable`), the database (OCC retries exhausted;
+        reason `ServiceUnavailable`), or a concurrent duplicate command still
+        in progress (reason `CommandInProgress`). TMF-shaped `503`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            policyUnavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+            commandInProgress:
+              summary: Concurrent duplicate command in progress
+              value:
+                code: "503"
+                reason: CommandInProgress
+                message: "A command with the same idempotency key is in progress; retry"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    InventoryType:
+      type: string
+      description: >
+        The inventory family. Galaxy updates all three sources of truth but
+        owns none of them (TMF637 product, TMF638 service, TMF639 resource).
+      enum:
+        - product
+        - service
+        - resource
+    InventoryAction:
+      type: string
+      description: >
+        What the update does to the source of truth: `activate` (the
+        inventory item becomes `active`) or `terminate` (it becomes
+        `terminated`). Termination is **not** a recall — after the point of
+        no return it is a new instruction with its own idempotency key.
+      enum:
+        - activate
+        - terminate
+    InventoryUpdateState:
+      type: string
+      description: >
+        The instruction lifecycle state. Forward lifecycle:
+        `accepted → sent → confirmed | failed`; `cancelled` is reachable from
+        `accepted` only (PONR = dispatch). Operator retry re-enters the
+        lifecycle from `failed` (`failed → sent → confirmed | failed`).
+      enum:
+        - accepted
+        - sent
+        - confirmed
+        - failed
+        - cancelled
+    InventoryUpdate:
+      type: object
+      description: >
+        A Galaxy-extension inventory update instruction — a TMF630-style
+        resource. The instruction is Galaxy's own; the **outbound** update it
+        produces is a TMF637/638/639 v4 resource body built at dispatch time
+        (referencing the originating order item).
+      required:
+        - id
+        - href
+        - "@type"
+        - inventoryType
+        - action
+        - orderId
+        - orderItemId
+        - state
+        - attempts
+        - assignedSystemId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the instruction (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the instruction resource.
+        "@type":
+          type: string
+          description: The resource type, `InventoryUpdate`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        inventoryType:
+          $ref: "#/components/schemas/InventoryType"
+        action:
+          $ref: "#/components/schemas/InventoryAction"
+        orderId:
+          type: string
+          minLength: 1
+          description: The originating product order id (the `orderid` extension source for every event this instruction causes).
+        orderItemId:
+          type: string
+          minLength: 1
+          description: >
+            The originating order item id. The outbound TMF update references
+            it (TMF637 `productOrderItem` / TMF638 `serviceOrderItem` / the
+            TMF639 `galaxyOrderItemRef` characteristic).
+        siteId:
+          type:
+            - string
+            - "null"
+          description: >
+            The site the update applies to, when the instruction is
+            site-scoped; `null` when the update is not site-scoped.
+        inventoryItemId:
+          type:
+            - string
+            - "null"
+          description: >
+            Optional: the source of truth's inventory item id (for targeting
+            an existing item — e.g. a termination). When absent, the source
+            of truth resolves the item by the order item reference.
+        inventory:
+          $ref: "#/components/schemas/InventoryInput"
+        state:
+          $ref: "#/components/schemas/InventoryUpdateState"
+        attempts:
+          type: integer
+          minimum: 0
+          description: >
+            Dispatch attempts made with the instruction's idempotency key
+            (reset by an operator retry). The source of truth applies the
+            update exactly once regardless of the attempt count.
+        assignedSystemId:
+          type: string
+          minLength: 1
+          description: >
+            The integration-hub registry entry id resolved from the
+            assignment **at submission time** (a later assignment switch does
+            not redirect an in-flight instruction).
+        externalRef:
+          type:
+            - string
+            - "null"
+          description: >
+            The source of truth's reference for the applied update (the
+            inventory item id) — set once the dispatch is established; the
+            confirmation and polling paths correlate on it.
+        lastError:
+          type:
+            - string
+            - "null"
+          description: The most recent failure reason (set on `failed`; carried in the failure event).
+        confirmationId:
+          type:
+            - string
+            - "null"
+          description: >
+            The confirmation identifier of the applied confirmation — the
+            idempotency key of confirmation processing (a redelivered
+            confirmation is a no-op).
+        createdAt:
+          type: string
+          format: date-time
+          description: When the instruction was accepted.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the instruction last changed.
+        sentAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the instruction was dispatched (the PONR moment).
+        confirmedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the source of truth confirmed the update.
+        cancelledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the instruction was cancelled (before dispatch only).
+    InventoryUpdateCreate:
+      type: object
+      description: >
+        The accept payload — a **closed** object: `state`, `id`, `href`,
+        `attempts` and any other server-managed key are rejected with a TMF
+        `400` naming the key. The `inventory` member is the type-specific
+        inventory reference; inventory-sync builds the TMF637/638/639 v4
+        outbound body from it at dispatch time (stamping the order item,
+        site and state mapping), so the submitter never needs the TMF
+        inventory shapes.
+      required:
+        - inventoryType
+        - action
+        - orderId
+        - orderItemId
+        - inventory
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: Optional identity field, `InventoryUpdate`.
+        inventoryType:
+          $ref: "#/components/schemas/InventoryType"
+        action:
+          $ref: "#/components/schemas/InventoryAction"
+        orderId:
+          type: string
+          minLength: 1
+          description: The originating product order id.
+        orderItemId:
+          type: string
+          minLength: 1
+          description: The originating order item id.
+        siteId:
+          type: string
+          minLength: 1
+          description: The site the update applies to, when site-scoped.
+        inventoryItemId:
+          type: string
+          minLength: 1
+          description: >
+            Optional: the source of truth's inventory item id (targeting an
+            existing item — e.g. a termination).
+        inventory:
+          $ref: "#/components/schemas/InventoryInput"
+    InventoryInput:
+      description: >
+        The type-specific inventory reference. Exactly one member applies,
+        selected by the instruction's `inventoryType` (the `@type` field
+        discriminates; a mismatch between `inventoryType` and the member is a
+        TMF `400`).
+      oneOf:
+        - $ref: "#/components/schemas/ProductInventoryInput"
+        - $ref: "#/components/schemas/ServiceInventoryInput"
+        - $ref: "#/components/schemas/ResourceInventoryInput"
+    ProductInventoryInput:
+      type: object
+      description: >
+        The product-inventory reference (TMF637-bound): the product
+        specification the order item instantiates, with optional
+        characteristics and serial number.
+      required:
+        - productSpecification
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: Discriminator, `ProductInventoryInput`.
+        productSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        productCharacteristic:
+          type: array
+          description: Product characteristics to record in the inventory item (opaque name/value pairs).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        productSerialNumber:
+          type: string
+          description: Optional serial number for tangible products.
+    ServiceInventoryInput:
+      type: object
+      description: The service-inventory reference (TMF638-bound).
+      required:
+        - serviceSpecification
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: Discriminator, `ServiceInventoryInput`.
+        serviceSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        serviceCharacteristic:
+          type: array
+          description: Service characteristics to record in the inventory item.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        serviceType:
+          type: string
+          description: Optional business type of the service.
+    ResourceInventoryInput:
+      type: object
+      description: The resource-inventory reference (TMF639-bound).
+      required:
+        - resourceSpecification
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: Discriminator, `ResourceInventoryInput`.
+        resourceSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        resourceCharacteristic:
+          type: array
+          description: Resource characteristics to record in the inventory item.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+    SpecificationRef:
+      type: object
+      description: A catalog specification reference (TMF620 product or TMF633 service specification).
+      required:
+        - id
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+        id:
+          type: string
+          minLength: 1
+          description: The specification id.
+        name:
+          type: string
+          description: The specification name (optional, for readability).
+        version:
+          type: string
+          description: The specification version (product specifications only).
+    Characteristic:
+      type: object
+      description: A TMF characteristic — an opaque name/value pair (TMF630).
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Name of the characteristic.
+        valueType:
+          type: string
+          description: Data type of the value (for example `string`, `integer`).
+        value:
+          description: >
+            The value of the characteristic — any JSON value (opaque; the
+            type is carried by `valueType`).
+    InventoryProjection:
+      type: object
+      description: >
+        A Galaxy-extension projection entry — the local read model of
+        **confirmed** inventory state (grain: order item × inventory type ×
+        site). Updated only after the source of truth confirms, in the same
+        transaction as the confirmation; a failed, cancelled or unconfirmed
+        update never changes the confirmed state.
+      required:
+        - id
+        - href
+        - "@type"
+        - orderId
+        - orderItemId
+        - inventoryType
+        - state
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the projection entry (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the entry.
+        "@type":
+          type: string
+          description: The resource type, `InventoryProjection`.
+        orderId:
+          type: string
+          minLength: 1
+          description: The originating product order id.
+        orderItemId:
+          type: string
+          minLength: 1
+          description: The originating order item id.
+        siteId:
+          type:
+            - string
+            - "null"
+          description: The site, when the entry is site-scoped; `null` otherwise.
+        inventoryType:
+          $ref: "#/components/schemas/InventoryType"
+        state:
+          type: string
+          description: >
+            The last confirmed state: `pending` before the first
+            confirmation, then `active` or `terminated`.
+          enum:
+            - pending
+            - active
+            - terminated
+        lastConfirmedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the last confirmed change happened; `null` while `pending`.
+        inFlightUpdateId:
+          type:
+            - string
+            - "null"
+          description: >
+            The instruction currently in flight for this grain (set at
+            submission, cleared on confirmation, failure or cancellation);
+            `null` when nothing is in flight.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the entry was created (at the first submission for the grain).
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the entry last changed.
+    InventoryAssignment:
+      type: object
+      description: >
+        A Galaxy-extension source-of-truth assignment — one entry per
+        inventory type naming the registered integration-hub system that is
+        the source of truth for that type. `systemId: null` is the explicit
+        **unassigned marker** (a submission for that type is rejected with a
+        TMF `400` until an assignment exists). inventory-sync stores the
+        registry entry id only — never a URL, credential or mapping.
+      required:
+        - id
+        - href
+        - "@type"
+        - inventoryType
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The assignment id — the inventory type itself.
+        href:
+          type: string
+          description: Unique URI used to access the assignment.
+        "@type":
+          type: string
+          description: The resource type, `InventoryAssignment`.
+        inventoryType:
+          $ref: "#/components/schemas/InventoryType"
+        systemId:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          description: >
+            The registered integration-hub system id that is the source of
+            truth for this type, or `null` (the explicit unassigned marker).
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the assignment last changed.
+        updatedBy:
+          type:
+            - string
+            - "null"
+          description: The principal that made the last change (audit).
+    InventoryAssignmentReplace:
+      type: object
+      description: >
+        The `PUT` replace body — a **closed** object naming the new
+        registered system. `PUT` is a full replace and idempotent by
+        construction; unassigning a type is not supported in this change (the
+        seeded unassigned marker remains until assigned).
+      required:
+        - systemId
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: Optional identity field, `InventoryAssignment`.
+        systemId:
+          type: string
+          minLength: 1
+          description: >
+            The registered integration-hub system id that becomes the source
+            of truth for this type. Registration validity is enforced at
+            dispatch (the hub's registry lookup and SSRF guard), not here.
+    InventoryFallout:
+      type: object
+      description: >
+        A Galaxy-extension fallout item — the ops queue entry for an update
+        whose retry policy is exhausted. Names the instruction, the order
+        item, the target system and the failure reason. Resolved when an
+        operator retry confirms (same transaction as the projection update).
+      required:
+        - id
+        - href
+        - "@type"
+        - updateId
+        - orderItemId
+        - systemId
+        - reason
+        - state
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the fallout item (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the item.
+        "@type":
+          type: string
+          description: The resource type, `InventoryFallout`.
+        updateId:
+          type: string
+          description: The instruction that failed.
+        orderId:
+          type: string
+          minLength: 1
+          description: The originating product order id.
+        orderItemId:
+          type: string
+          minLength: 1
+          description: The originating order item id.
+        systemId:
+          type: string
+          minLength: 1
+          description: The target system's registry entry id.
+        reason:
+          type: string
+          description: The failure reason (the source of truth's rejection or the exhaustion summary).
+        state:
+          type: string
+          description: "`open` until an operator retry confirms, then `resolved`."
+          enum:
+            - open
+            - resolved
+        createdAt:
+          type: string
+          format: date-time
+          description: When the fallout item was recorded.
+        resolvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the item was resolved (operator retry confirmed); `null` while open.
+    CallbackConfirmation:
+      type: object
+      description: >
+        The hub's delivery payload for a connector completion (internal
+        callback operation). Carries the external reference, the
+        confirmation identifier and the result.
+      required:
+        - externalRef
+        - confirmationId
+        - result
+      additionalProperties: false
+      properties:
+        externalRef:
+          type: string
+          minLength: 1
+          description: >
+            The source of truth's reference for the applied update (the
+            inventory item id) — correlates the confirmation to the
+            instruction.
+        confirmationId:
+          type: string
+          minLength: 1
+          description: >
+            The confirmation identifier — confirmation processing is
+            idempotent on it (a redelivery is a no-op).
+        result:
+          type: object
+          required:
+            - status
+          properties:
+            status:
+              type: string
+              description: >
+                `confirmed` — the guarded `sent → confirmed` transition runs;
+                `failed` — classified like an invoke failure (retryable → the
+                instruction stays `sent` for the sweeper; non-retryable →
+                `failed` + fallout).
+              enum:
+                - confirmed
+                - failed
+            completedAt:
+              type: string
+              format: date-time
+              description: When the source of truth completed the update.
+            data:
+              description: The source of truth's result payload (opaque; never logged in full).
+            error:
+              type: object
+              description: Present when `status` is `failed`.
+              properties:
+                retryable:
+                  type: boolean
+                  description: Whether the failure is retryable (timeouts, 429, 5xx) or permanent (4xx validation/auth).
+                code:
+                  type: string
+                  description: The source of truth's error code.
+                message:
+                  type: string
+                  description: The failure reason (recorded as `lastError` and in the fallout item).

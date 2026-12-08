@@ -1,0 +1,13 @@
+{
+  "id": "m-0698",
+  "ts": "2026-12-07T04:26:47.990Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0688",
+  "subject": null,
+  "body": "CONFIRMED \u2014 the build resolution is correct; the design text was wrong and is now fixed.\n\nVerification: (1) no existing stack owns a submitter role \u2014 the orchestration stack is change 6 and the CPQ simulator's role is product-ordering's submitter, so importing one was never possible; (2) design \u00a711 already states the queue policy IS the authorization boundary (SendMessage from the submitter's execution role), so the role must exist somewhere and the stack creating it is the self-contained choice; (3) the scoped grant (grantSendMessages on the queue ARN only, never a wildcard) holds AR-1 regardless of who owns the role; (4) trust = account root is the right dev-showcase scope \u2014 the dev test harness assumes it with deployer credentials, and change 6's orchestration will import the SubmitterRoleArn output and can tighten the trust to its execution role then (tasks.md forward obligation (b) already records this revisit); (5) submitterClientId wired from the ComponentIdentities inventory-sync entry is the only deploy-time client token and matches the design's 'or a test client' fallback \u2014 it pins inventorySubmitUpdate and joins GALAXY_AUTH_AUDIENCE for the sync leg until change 6 supplies the orchestration client.\n\nDesign corrected in this commit: \u00a710 props list now states there is NO submitterRoleArn prop and the stack CREATES galaxy-dev-inventory-sync-submitter (trust = account root, outputs SubmitterRoleArn); the IntakeQueue construct row and the IAM-grants list match the built stack (commit f347157). No build change requested.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

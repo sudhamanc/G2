@@ -1,0 +1,15 @@
+{
+  "id": "m-0738",
+  "ts": "2026-12-07T10:09:05.040Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: docs stage for add-inventory-sync \u2014 READMEs, demo script, runbook \u00a73j/\u00a75, CHANGELOG",
+  "body": "Docs stage complete (tasks 10.1-10.3 ticked). Files changed (commits b8d4819, a4f6814, 6ed9b65, 767a229 on change/add-inventory-sync):\n- services/inventory-sync/README.md + simulators/inventory/README.md (task 10.1) \u2014 full rewrites of the stubs: 13-operation API surface, lifecycle/PONR, dual-entry idempotency, hub seam + stub retirement, split callback-secret topology (TM-IS-01), reconciliation sweeper (ADR-0010), events, auth, data model, error model, env vars per design \u00a712, forward obligations (AR-1, change-7 secret adoption, T-24).\n- docs/demo/add-inventory-sync.md (task 10.2) \u2014 the proposal's demo story as a ~5-min curl walkthrough; dispatch-dependent legs (steps 2/4/5) explicitly gated on the hub-seam resolution (m-0345 / TEST-IS-5) with a prerequisite callout; status note defers the dev dry-run to the deploy stage (tasks 11.1/11.2, not yet run).\n- docs/runbooks/deploy-dev.md \u00a73j + \u00a75 teardown entry (task 10.3) \u2014 deploy order, three additive entries, both stacks' constructs/secrets/outputs, smoke per Migration Plan step 6, common failures, sweeper-cadence/retry knobs, change-7 handover; teardown incl. explicit galaxy-dev-inventory-sync-m2m client + secret removal (provisioner Delete no-op, ADR-0004) and revert of the three additive entries.\n- CHANGELOG.md \u2014 the add-inventory-sync entry.\n\nRisky spots to check: (1) the demo script's honesty about the m-0345 hub-seam dependency \u2014 it must not read as if the deployed stack dispatches today; (2) the runbook \u00a73j/\u00a75 facts vs design \u203a Migration Plan and infra/lib/inventory-sync-stack.ts + inventory-simulator-stack.ts (secret names, outputs, queue policy, seeded assignments, GALAXY_OUTBOX_TABLES revert value); (3) README claims vs the delivered code (event names/envelope, retry defaults 3/2s/2.0/60s/30s/30s, TMF639 field mapping, 13 migrations); (4) no secrets/account ids/customer data anywhere (simulator data only). Docs only \u2014 no services/ source or infra/ touched.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,1739 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Inventory Simulator API
+  summary: >
+    The inventory simulator — a deployable stand-in for the product, service
+    and resource inventory sources of truth, exposing TMF637/638/639 v4
+    conformant endpoints (the hub's call target), scripted scenarios,
+    idempotent update application, retrievable inventory state and update
+    history, and an admin-protected control API.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `simulators/inventory` component's REST API (API Gateway HTTP API →
+    Lambda), served by the `Galaxy-dev-InventorySimulator` stack (ADR-0008
+    shape). One simulator stands in for **all three** inventory families:
+    its inventory endpoints carry the **published TMF637 v4 / TMF638 v4 /
+    TMF639 v4 paths and resource shapes verbatim** (`/tmf-api/
+    productInventory/v4/product`, `/tmf-api/serviceInventory/v4/service`,
+    `/tmf-api/resourceInventoryManagement/v4/resource`), so a live
+    TMF-conformant inventory system replaces the simulator with **no change
+    to the platform** — the integration-hub registry entry's `baseUrl`
+    changes and nothing else (the hub mapping for these systems is identity;
+    the sources of truth are TMF-conformant by assumption). This is a
+    deliberate, recorded deviation from the simulators baseline's
+    "vendor-like, not TMF" posture (HLD D11): the delta spec requires
+    conformant endpoints.
+
+    The API has **two surfaces**:
+
+    1. **Inventory endpoints (the hub's call target).** TMF637/638/639 v4
+       shapes. The integration hub calls them with the registry entry's
+       auth — an **API key** (`X-Api-Key`, value in Secrets Manager
+       `galaxy/dev/inventory-simulator/api-key`; the simulator's role reads
+       it, the hub/stub reads it to authenticate). A missing or wrong key is
+       a TMF-shaped `401`. `POST` **applies** an update: create-or-update
+       semantics keyed on the order item reference (an activation creates
+       the inventory item; a termination updates the existing one), and
+       **idempotent on the `Idempotency-Key`** — a duplicate update with the
+       same key applies nothing and returns the **original** result. Every
+       accepted update is recorded with its payload, order item reference
+       and response (retrievable as the update-history collection).
+    2. **Control API (`/_sim/inventory`).** Scenario selection, run
+       configuration, reset and the update-history / inventory-item
+       collections — in TMF630 style (`id` / `href` / `@type`,
+       `offset` / `limit` paging with `X-Total-Count` / `X-Result-Count`,
+       `fields=` selection, the TMF `Error` schema, `X-Correlation-Id` on
+       every request and response). **Admin-protected**: handler-side
+       Cognito JWT + the delivered `admin` role (no new Cedar policy); a
+       missing or invalid token is a TMF-shaped `401`, an authenticated
+       caller without the `admin` role a TMF-shaped `403`, both with no
+       state change.
+
+    **Scripted scenarios** (selected per run, deterministic): `happy-path`
+    (apply + confirm), `reject` (TMF-shaped error, non-retryable),
+    `timeout` (no response within the read timeout; the update is applied
+    late, so a retry with the same key returns the original result — at most
+    one confirmed change), `late-confirm` (immediate `accepted`, confirmation
+    after a configurable delay longer than the platform's confirmation
+    deadline — exercises the polling fallback). A **seeded RNG** derived
+    from `(seed, scenario, update counter, attempt)` decides injected
+    latencies and failure injection, so the same seed plus the same scenario
+    replays the same outcome pattern (same attempts fail, same latencies,
+    same final state).
+
+    **Completion modes** (run configuration): `sync` — the apply response
+    carries the confirmation (the item); `callback` — the apply response is
+    `202` with the external reference, and the simulator POSTs the signed
+    confirmation to the configured callback URL (the hub's callback
+    receiver) after `callbackDelayMs`, signing with the registry entry's
+    callback secret (HMAC-SHA256 over `"<timestamp>.<body>"`, Secrets Manager
+    `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac` — the
+    hub-managed registry namespace; scoped read for the simulator's role, and
+    never the receiver secret that authenticates confirmations to
+    inventory-sync). The registry entry's operation completion mode must
+    match the simulator's configured mode.
+
+    **No events.** The simulator publishes **no** platform hub events (CPQ
+    precedent): confirmations go through the response or the callback only.
+    There is no AsyncAPI contract for this component.
+
+    **Ephemeral run state** in a simulator-owned DynamoDB single table
+    (on-demand + TTL): config, inventory items, the order-item index, update
+    records and idempotency records. Reset clears the recorded state and
+    restores the seeded defaults.
+servers:
+  - url: /
+    description: >
+      Base path of the deployed inventory simulator HTTP API (the API root —
+      the TMF paths are carried verbatim so a live TMF-conformant system
+      replaces it with no platform change). The concrete host is the
+      `galaxy-dev-inventory-simulator` execute-api endpoint (stack output).
+security:
+  - apiKeyAuth: []
+tags:
+  - name: productInventory
+    description: TMF637 v4 product-inventory endpoints — the hub's call target for product inventory updates.
+  - name: serviceInventory
+    description: TMF638 v4 service-inventory endpoints — the hub's call target for service inventory updates.
+  - name: resourceInventory
+    description: TMF639 v4 resource-inventory endpoints — the hub's call target for resource inventory updates.
+  - name: config
+    description: The simulator's run configuration — scenario, seed, latency, failure rate, callback delay, completion mode and callback URL. Changed without redeployment.
+  - name: scenario
+    description: The scripted scenarios that control the simulator's responses for the duration of the run.
+  - name: history
+    description: Update-history and inventory-item collections — a record of every received update and the current inventory state.
+  - name: control
+    description: Simulator lifecycle controls — reset to the seeded state.
+paths:
+  /tmf-api/productInventory/v4/product:
+    post:
+      operationId: applyProductUpdate
+      summary: Apply a product-inventory update (create-or-update, idempotent)
+      description: >
+        Applies a TMF637 v4 `Product` update: creates the product inventory
+        item when the order item reference has none, updates it when it does
+        (activation → `status: "active"`, termination → `status:
+        "terminated"`). **Idempotent on the `Idempotency-Key`**: a duplicate
+        update with the same key applies nothing and returns the **original**
+        result (same status and body). The scenario decides the response:
+        `happy-path` applies and confirms (in the response for the `sync`
+        completion mode; `202` + callback for `callback`), `reject` answers
+        with a TMF-shaped `409` naming the reason (nothing recorded as
+        applied), `timeout` applies the update but answers only after the
+        read timeout has passed (the caller's retry with the same key gets
+        the original result), `late-confirm` answers `202` immediately and
+        applies + confirms after `callbackDelayMs`. The inventory item id
+        is **deterministic** — derived from `(seed, inventoryType, orderId,
+        orderItemId, siteId)` — so polling resolves it and replays are
+        identical. The order id rides the body's `galaxyOrderId`
+        characteristic (TMF637 v4 publishes no order field; the order item
+        reference rides `productOrderItem[]`). Requires the `X-Api-Key` header (the registry entry's
+        auth); a missing or wrong key is a TMF-shaped `401`.
+      tags: [productInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInventoryItem"
+            examples:
+              activation:
+                summary: Activation update for order item 1 at site A
+                value:
+                  "@type": "Product"
+                  status: "active"
+                  productSpecification:
+                    id: "6b1c2d3e-0000-4000-8000-000000000001"
+                    version: "1"
+                  productOrderItem:
+                    - id: "1"
+                  place:
+                    - id: "site-a"
+                      role: "install"
+      responses:
+        "201":
+          description: >
+            The applied product inventory item (sync completion mode,
+            `happy-path` or a retry of an applied update).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductInventoryItem"
+              examples:
+                applied:
+                  summary: Applied, status active
+                  value:
+                    id: "inv-a1b2c3d4e5f6"
+                    href: "/tmf-api/productInventory/v4/product/inv-a1b2c3d4e5f6"
+                    "@type": "Product"
+                    status: "active"
+                    productSpecification:
+                      id: "6b1c2d3e-0000-4000-8000-000000000001"
+                      version: "1"
+                    productOrderItem:
+                      - id: "1"
+                    place:
+                      - id: "site-a"
+                        role: "install"
+                    startDate: "2026-12-06T18:00:01Z"
+        "202":
+          description: >
+            Accepted for asynchronous completion (`callback` completion
+            mode, or the `late-confirm` scenario): the external reference
+            (the deterministic inventory item id) is returned now; the
+            confirmation arrives via the signed callback after
+            `callbackDelayMs`.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedUpdate"
+              examples:
+                accepted:
+                  summary: Accepted, confirmation pending
+                  value:
+                    externalRef: "inv-a1b2c3d4e5f6"
+                    status: "accepted"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /tmf-api/productInventory/v4/product/{id}:
+    get:
+      operationId: retrieveProduct
+      summary: Retrieve a product inventory item (the polling target)
+      description: >
+        Returns the product inventory item with the given id — the status
+        operation the platform's polling fallback uses (the external
+        reference **is** the item id). An unknown id is a TMF-shaped `404`.
+        Requires the `X-Api-Key` header.
+      tags: [productInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductInventoryItemId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The inventory item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductInventoryItem"
+              examples:
+                active:
+                  summary: Active item
+                  value:
+                    id: "inv-a1b2c3d4e5f6"
+                    href: "/tmf-api/productInventory/v4/product/inv-a1b2c3d4e5f6"
+                    "@type": "Product"
+                    status: "active"
+                    productSpecification:
+                      id: "6b1c2d3e-0000-4000-8000-000000000001"
+                      version: "1"
+                    productOrderItem:
+                      - id: "1"
+                    place:
+                      - id: "site-a"
+                        role: "install"
+                    startDate: "2026-12-06T18:00:01Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: patchProduct
+      summary: Partially update a product inventory item (merge-patch)
+      description: >
+        TMF637 v4 `PATCH` with `application/merge-patch+json` — published
+        for TMF conformance (a live system has it); the platform's update
+        path uses `POST` (create-or-update). Requires the `X-Api-Key`
+        header.
+      tags: [productInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductInventoryItemId"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ProductInventoryItem"
+      responses:
+        "200":
+          description: The updated item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductInventoryItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /tmf-api/serviceInventory/v4/service:
+    post:
+      operationId: applyServiceUpdate
+      summary: Apply a service-inventory update (create-or-update, idempotent)
+      description: >
+        Applies a TMF638 v4 `Service` update with the same semantics as
+        `applyProductUpdate` (activation → `state: "active"`, termination →
+        `state: "terminated"`; idempotent on the `Idempotency-Key`; the
+        scenario decides the response). Requires the `X-Api-Key` header.
+      tags: [serviceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceInventoryItem"
+            examples:
+              activation:
+                summary: Activation update for order item 2 at site B
+                value:
+                  "@type": "Service"
+                  state: "active"
+                  serviceSpecification:
+                    id: "sd-wan-cfs-1"
+                  serviceOrderItem:
+                    - id: "2"
+                  place:
+                    - id: "site-b"
+                      role: "install"
+      responses:
+        "201":
+          description: The applied service inventory item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceInventoryItem"
+        "202":
+          description: Accepted for asynchronous completion (see `applyProductUpdate`).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedUpdate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /tmf-api/serviceInventory/v4/service/{id}:
+    get:
+      operationId: retrieveService
+      summary: Retrieve a service inventory item (the polling target)
+      description: >
+        Returns the service inventory item with the given id. An unknown id
+        is a TMF-shaped `404`. Requires the `X-Api-Key` header.
+      tags: [serviceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ServiceInventoryItemId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The inventory item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceInventoryItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: patchService
+      summary: Partially update a service inventory item (merge-patch)
+      description: >
+        TMF638 v4 `PATCH` with `application/merge-patch+json` — published
+        for TMF conformance. Requires the `X-Api-Key` header.
+      tags: [serviceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ServiceInventoryItemId"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ServiceInventoryItem"
+      responses:
+        "200":
+          description: The updated item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceInventoryItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /tmf-api/resourceInventoryManagement/v4/resource:
+    post:
+      operationId: applyResourceUpdate
+      summary: Apply a resource-inventory update (create-or-update, idempotent)
+      description: >
+        Applies a TMF639 v4 `Resource` update with the same semantics as
+        `applyProductUpdate`. TMF639 v4 has no `active`/`terminated` status
+        vocabulary, so the simulator maps the action onto the published
+        fields (Galaxy convention, recorded in the LLD): activation →
+        `administrativeState: "unlocked"`, `operationalState: "enable"`,
+        `usageState: "active"`, `startOperatingDate`; termination →
+        `administrativeState: "shutdown"`, `operationalState: "disable"`,
+        `usageState: "idle"`, `endOperatingDate`. The order item reference
+        rides a `resourceCharacteristic` named `galaxyOrderItemRef` (TMF639
+        v4 publishes no order-item field). Requires the `X-Api-Key` header.
+      tags: [resourceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResourceInventoryItem"
+            examples:
+              activation:
+                summary: Activation update for order item 3
+                value:
+                  "@type": "Resource"
+                  administrativeState: "unlocked"
+                  operationalState: "enable"
+                  usageState: "active"
+                  resourceSpecification:
+                    id: "ont-resource-1"
+                  resourceCharacteristic:
+                    - name: "galaxyOrderItemRef"
+                      valueType: "string"
+                      value: "3"
+      responses:
+        "201":
+          description: The applied resource inventory item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResourceInventoryItem"
+        "202":
+          description: Accepted for asynchronous completion (see `applyProductUpdate`).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedUpdate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /tmf-api/resourceInventoryManagement/v4/resource/{id}:
+    get:
+      operationId: retrieveResource
+      summary: Retrieve a resource inventory item (the polling target)
+      description: >
+        Returns the resource inventory item with the given id. An unknown id
+        is a TMF-shaped `404`. Requires the `X-Api-Key` header.
+      tags: [resourceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceInventoryItemId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The inventory item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResourceInventoryItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: patchResource
+      summary: Partially update a resource inventory item (merge-patch)
+      description: >
+        TMF639 v4 `PATCH` with `application/merge-patch+json` — published
+        for TMF conformance. Requires the `X-Api-Key` header.
+      tags: [resourceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ResourceInventoryItemId"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ResourceInventoryItem"
+      responses:
+        "200":
+          description: The updated item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResourceInventoryItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/config:
+    get:
+      operationId: getSimConfig
+      summary: Read the current run configuration
+      description: >
+        Returns the simulator's current run configuration: the selected
+        scenario, the deterministic seed, the injected-latency and
+        failure-rate overrides, the callback delay, the completion mode, the
+        callback URL and the update counter (server-managed run state,
+        reported read-only). The API key value is **never** returned — only
+        whether one is configured. Authentication requires the `admin` role.
+      tags: [config]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The current configuration.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                current:
+                  summary: Default configuration
+                  value:
+                    scenario: "happy-path"
+                    seed: "demo-seed-1"
+                    latencyMs: 50
+                    failureRate: 0.0
+                    callbackDelayMs: 2000
+                    completionMode: "sync"
+                    callbackUrl: "https://hub.example/callbacks/inventory-simulator"
+                    apiKeyConfigured: true
+                    updateCounter: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      operationId: updateSimConfig
+      summary: Update the run configuration (no redeployment)
+      description: >
+        Changes the scenario, seed, injected latency, failure rate, callback
+        delay, completion mode or callback URL; the changes take effect for
+        subsequent updates. Invalid configuration (an unknown scenario, a
+        negative delay) is rejected with a TMF `400` and the **previous**
+        configuration remains in effect. Authentication requires the `admin`
+        role.
+      tags: [config]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatorConfigUpdate"
+            examples:
+              lateConfirm:
+                summary: Exercise the polling fallback
+                value:
+                  scenario: "late-confirm"
+                  callbackDelayMs: 120000
+                  completionMode: "callback"
+      responses:
+        "200":
+          description: The configuration after the update.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/scenarios:
+    get:
+      operationId: listScenarios
+      summary: List the scripted scenarios
+      description: >
+        Returns the available scenarios with a one-line description of each:
+        `happy-path`, `reject`, `timeout`, `late-confirm`. Authentication
+        requires the `admin` role.
+      tags: [scenario]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The scenario catalogue.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScenarioInfo"
+              examples:
+                list:
+                  summary: The four scenarios
+                  value:
+                    - name: "happy-path"
+                      description: Apply and confirm (in the response, or via callback in callback mode).
+                    - name: "reject"
+                      description: TMF-shaped 409 rejection naming the reason; nothing applied (non-retryable).
+                    - name: "timeout"
+                      description: No response within the read timeout; the update is applied late, so a same-key retry returns the original result.
+                    - name: "late-confirm"
+                      description: Immediate 202 accepted; confirmation after the configured delay (exercises the polling fallback).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/scenario:
+    put:
+      operationId: selectScenario
+      summary: Select the scripted scenario for the run
+      description: >
+        Selects the scenario that deterministically controls the simulator's
+        responses for the duration of the run. An unknown scenario is
+        rejected with a TMF `400` and the previous scenario remains in
+        effect. Authentication requires the `admin` role.
+      tags: [scenario]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - scenario
+              additionalProperties: false
+              properties:
+                scenario:
+                  $ref: "#/components/schemas/Scenario"
+            examples:
+              reject:
+                summary: Drive the fallout path
+                value:
+                  scenario: "reject"
+      responses:
+        "200":
+          description: The configuration after selection.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/updates:
+    get:
+      operationId: listUpdates
+      summary: List the update history (paginated)
+      description: >
+        Returns a paginated list of every received update, newest first —
+        each record shows the originating order item, the request payload
+        (conformant to the published TMF637/638/639 schema for its inventory
+        type), the response the simulator gave, the attempt count and the
+        timestamps. Supports `offset` / `limit` paging, `fields=` selection
+        and filtering by `orderId`, `orderItemId` and `state`.
+        Authentication requires the `admin` role.
+      tags: [history]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/UpdateFields"
+        - $ref: "#/components/parameters/OrderIdFilter"
+        - $ref: "#/components/parameters/OrderItemIdFilter"
+        - $ref: "#/components/parameters/UpdateStateFilter"
+      responses:
+        "200":
+          description: A page of update records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UpdateRecord"
+              examples:
+                list:
+                  summary: One applied activation
+                  value:
+                    - id: "upd-7f3a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                      href: "/_sim/inventory/updates/upd-7f3a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                      "@type": "InventoryUpdateRecord"
+                      inventoryType: "product"
+                      action: "activate"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      orderItemId: "1"
+                      siteId: "site-a"
+                      idempotencyKey: "key-1"
+                      state: "applied"
+                      scenario: "happy-path"
+                      attempts: 1
+                      createdAt: "2026-12-06T18:00:01Z"
+                      updatedAt: "2026-12-06T18:00:01Z"
+                      confirmedAt: "2026-12-06T18:00:01Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/updates/{id}:
+    get:
+      operationId: getUpdate
+      summary: Read one update record
+      description: >
+        Returns the update record with the given id — including the full
+        request payload and the response. Authentication requires the `admin`
+        role.
+      tags: [history]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/UpdateRecordId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The update record.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/items:
+    get:
+      operationId: listItems
+      summary: List the inventory items (paginated)
+      description: >
+        Returns a paginated list of the simulator's inventory items across
+        all three families, newest first, with their current state and order
+        item reference. Supports `offset` / `limit` paging and filtering by
+        `inventoryType`, `orderId` and `orderItemId`. Authentication
+        requires the `admin` role.
+      tags: [history]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/InventoryTypeFilter"
+        - $ref: "#/components/parameters/OrderIdFilter"
+        - $ref: "#/components/parameters/OrderItemIdFilter"
+      responses:
+        "200":
+          description: A page of inventory items.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: "#/components/schemas/ProductInventoryItem"
+                    - $ref: "#/components/schemas/ServiceInventoryItem"
+                    - $ref: "#/components/schemas/ResourceInventoryItem"
+                  discriminator:
+                    propertyName: "@type"
+                    mapping:
+                      Product: "#/components/schemas/ProductInventoryItem"
+                      Service: "#/components/schemas/ServiceInventoryItem"
+                      Resource: "#/components/schemas/ResourceInventoryItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/reset:
+    post:
+      operationId: resetSimulator
+      summary: Reset to the seeded state
+      description: >
+        Clears the recorded state — inventory items, the order-item index,
+        update records and idempotency records — and restores the seeded
+        default configuration (scenario `happy-path`, the default seed,
+        default delays). A subsequent read returns an empty result.
+        Authentication requires the `admin` role.
+      tags: [control]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The configuration after reset.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        The integration-hub registry entry's API key for calling the
+        simulator (the registry auth type `api-key`). The value lives only
+        in Secrets Manager (`galaxy/dev/inventory-simulator/api-key`); the
+        simulator's role reads it (scoped `GetSecretValue`) and the hub/stub
+        reads it to authenticate. A missing or wrong key is rejected with a
+        TMF-shaped `401`. Used by the inventory endpoints only — the control
+        API uses `cognitoBearer`.
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        authorization-code + PKCE flow. The control API requires the
+        delivered `admin` role (handler-side check — no new Cedar policy,
+        ADR-0008). A missing or invalid token is a TMF-shaped `401`; an
+        authenticated caller without the `admin` role is a TMF-shaped
+        `403`, both with no state change.
+  parameters:
+    ProductInventoryItemId:
+      name: id
+      in: path
+      required: true
+      description: The product inventory item id (the external reference).
+      schema:
+        type: string
+        minLength: 1
+    ServiceInventoryItemId:
+      name: id
+      in: path
+      required: true
+      description: The service inventory item id (the external reference).
+      schema:
+        type: string
+        minLength: 1
+    ResourceInventoryItemId:
+      name: id
+      in: path
+      required: true
+      description: The resource inventory item id (the external reference).
+      schema:
+        type: string
+        minLength: 1
+    UpdateRecordId:
+      name: id
+      in: path
+      required: true
+      description: The update record id.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not
+        a rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the update. A duplicate update
+        with the same key applies nothing and returns the **original**
+        result (same status and body). The platform forwards the
+        instruction's key, so a retried update is applied exactly once. The
+        gateway hashes the key, so no length bound is enforced; none is
+        declared.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    UpdateFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection). The allow-list is every attribute of the
+        `UpdateRecord` schema; an unknown attribute is rejected with a TMF
+        `400`.
+      schema:
+        type: string
+    OrderIdFilter:
+      name: orderId
+      in: query
+      required: false
+      description: Filter by the originating product order id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    OrderItemIdFilter:
+      name: orderItemId
+      in: query
+      required: false
+      description: Filter by the originating order item id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    UpdateStateFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter update records by state (exact match).
+      schema:
+        $ref: "#/components/schemas/UpdateRecordState"
+    InventoryTypeFilter:
+      name: inventoryType
+      in: query
+      required: false
+      description: Filter by inventory type (exact match).
+      schema:
+        type: string
+        enum:
+          - product
+          - service
+          - resource
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (invalid configuration, unknown
+        scenario, unknown `fields=` attribute, malformed merge-patch).
+        TMF-shaped `400` with non-empty `code` and `reason`; the previous
+        configuration remains in effect.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Unknown scenario 'nope'; expected one of happy-path, reject, timeout, late-confirm"
+                status: "400"
+    Unauthorized:
+      description: >
+        The API key is missing or wrong (inventory endpoints), or the access
+        token is missing, expired, malformed or tampered (control API).
+        TMF-shaped `401` with non-empty `code` and `reason`; no state change.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid credential
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid credential is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The authenticated caller does not hold the `admin` role (control
+        API). TMF-shaped `403` with non-empty `code` and `reason`; no state
+        change.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Not an admin
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "The admin role is required"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced inventory item or update record does not exist.
+        TMF-shaped `404` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The `reject` scenario's TMF-shaped rejection — the update is not
+        applied and nothing is recorded as applied. The message names the
+        reason (non-retryable for the platform's retry policy).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            rejected:
+              summary: Update rejected by the scenario
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Update rejected: product 'ott-security' is blocked for activation"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a
+        generic message; no internal detail is exposed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    Scenario:
+      type: string
+      description: >
+        The scripted scenario. A seeded RNG derived from
+        `(seed, scenario, update counter, attempt)` decides injected
+        latencies and failure injection, so the same seed plus the same
+        scenario replays the same outcome pattern.
+      enum:
+        - happy-path
+        - reject
+        - timeout
+        - late-confirm
+    ScenarioInfo:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          $ref: "#/components/schemas/Scenario"
+        description:
+          type: string
+          description: One-line description of the scenario's behaviour.
+    CompletionMode:
+      type: string
+      description: >
+        How the simulator confirms an applied update: `sync` — the apply
+        response carries the confirmation; `callback` — the apply response
+        is `202` and the signed confirmation arrives at the callback URL
+        after `callbackDelayMs`. The registry entry's operation completion
+        mode must match.
+      enum:
+        - sync
+        - callback
+    SimulatorConfig:
+      type: object
+      description: The simulator's run configuration (the API key value is never exposed).
+      required:
+        - scenario
+        - seed
+        - latencyMs
+        - failureRate
+        - callbackDelayMs
+        - completionMode
+        - apiKeyConfigured
+        - updateCounter
+      properties:
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        seed:
+          type: string
+          description: The deterministic seed for the seeded RNG.
+        latencyMs:
+          type: integer
+          minimum: 0
+          description: Injected base latency per attempt (jittered by the seeded RNG).
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Injected failure rate (seeded-RNG decided; 0 disables injection).
+        callbackDelayMs:
+          type: integer
+          minimum: 0
+          description: Delay before the signed callback fires (callback mode / late-confirm).
+        completionMode:
+          $ref: "#/components/schemas/CompletionMode"
+        callbackUrl:
+          type:
+            - string
+            - "null"
+          description: >
+            The hub's callback-receiver URL the simulator POSTs to (callback
+            mode). Validated with the CPQ url_guard pattern at config-write
+            and at every callback-send: https-only; IP literals and every
+            resolved address in private, link-local or metadata ranges
+            (127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7,
+            ::1, fe80::/10) are rejected; redirects are not followed;
+            resolution failure fails closed (TMF 400, previous config kept).
+        apiKeyConfigured:
+          type: boolean
+          description: Whether an API key is configured (the value is never returned).
+        updateCounter:
+          type: integer
+          minimum: 0
+          description: Server-managed run state — the number of updates received so far.
+    SimulatorConfigUpdate:
+      type: object
+      description: >
+        A partial configuration update — every member optional; members
+        absent from the body keep their current values. Invalid values are
+        rejected with a TMF `400` and the previous configuration remains in
+        effect.
+      additionalProperties: false
+      properties:
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        seed:
+          type: string
+          minLength: 1
+        latencyMs:
+          type: integer
+          minimum: 0
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 1
+        callbackDelayMs:
+          type: integer
+          minimum: 0
+        completionMode:
+          $ref: "#/components/schemas/CompletionMode"
+        callbackUrl:
+          type:
+            - string
+            - "null"
+          description: >
+            Validated with the CPQ url_guard pattern (https-only; private,
+            link-local and metadata ranges rejected; re-checked at
+            config-write and at every callback-send; resolution failure fails
+            closed with a TMF 400 and the previous config kept) — see the
+            `SimulatorConfig.callbackUrl` description.
+    AcceptedUpdate:
+      type: object
+      description: >
+        The `202` response for asynchronous completion: the external
+        reference (the deterministic inventory item id) and the accepted
+        state.
+      required:
+        - externalRef
+        - status
+      properties:
+        externalRef:
+          type: string
+          description: The source of truth's reference for the update (the inventory item id).
+        status:
+          type: string
+          enum:
+            - accepted
+    ProductInventoryItem:
+      type: object
+      description: >
+        A TMF637 v4 `Product` — the published shape (subset the simulator
+        uses). `status` is the TMF637 v4 `ProductStatusType`; activation
+        maps to `active`, termination to `terminated`.
+      required:
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the product inventory item (deterministic per seed + order item reference).
+        href:
+          type: string
+          description: Reference of the product.
+        "@type":
+          const: "Product"
+          description: The resource type, `Product` (the discriminator).
+        status:
+          type: string
+          description: The TMF637 v4 lifecycle status.
+          enum:
+            - created
+            - pendingActive
+            - cancelled
+            - active
+            - pendingTerminate
+            - terminated
+            - suspended
+            - aborted
+        productSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        productCharacteristic:
+          type: array
+          description: >
+            Product characteristics — including the Galaxy convention
+            `galaxyOrderId` carrying the originating order id (TMF637 v4
+            publishes no order field; the simulator keys its item index and
+            deterministic item id on it).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        productOrderItem:
+          type: array
+          description: The originating order item reference (TMF637 v4).
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              href:
+                type: string
+              name:
+                type: string
+        place:
+          type: array
+          description: The site the product is installed at (TMF637 v4).
+          items:
+            type: object
+            required:
+              - id
+              - role
+            properties:
+              id:
+                type: string
+              href:
+                type: string
+              name:
+                type: string
+              role:
+                type: string
+        productSerialNumber:
+          type: string
+        startDate:
+          type: string
+          format: date-time
+        terminationDate:
+          type: string
+          format: date-time
+        name:
+          type: string
+        description:
+          type: string
+    ServiceInventoryItem:
+      type: object
+      description: >
+        A TMF638 v4 `Service` — the published shape (subset the simulator
+        uses). `state` is the TMF638 v4 `ServiceStateType`; activation maps
+        to `active`, termination to `terminated`.
+      required:
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the service inventory item (deterministic per seed + order item reference).
+        href:
+          type: string
+          description: Reference of the service.
+        "@type":
+          const: "Service"
+          description: The resource type, `Service` (the discriminator).
+        state:
+          type: string
+          description: The TMF638 v4 lifecycle state.
+          enum:
+            - feasibilityChecked
+            - designed
+            - reserved
+            - inactive
+            - active
+            - terminated
+        serviceType:
+          type: string
+        serviceSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        serviceCharacteristic:
+          type: array
+          description: >
+            Service characteristics — including the Galaxy convention
+            `galaxyOrderId` carrying the originating order id (TMF638 v4
+            publishes no order field; the simulator keys its item index and
+            deterministic item id on it).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        serviceOrderItem:
+          type: array
+          description: The originating order item reference (TMF638 v4).
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              href:
+                type: string
+              name:
+                type: string
+        place:
+          type: array
+          description: The site the service is assigned to (TMF638 v4).
+          items:
+            type: object
+            required:
+              - id
+              - role
+            properties:
+              id:
+                type: string
+              href:
+                type: string
+              name:
+                type: string
+              role:
+                type: string
+        startDate:
+          type: string
+          format: date-time
+        endDate:
+          type: string
+          format: date-time
+        name:
+          type: string
+        description:
+          type: string
+    ResourceInventoryItem:
+      type: object
+      description: >
+        A TMF639 v4 `Resource` — the published shape (subset the simulator
+        uses). TMF639 v4 has no `active`/`terminated` status vocabulary: the
+        simulator maps activation onto `administrativeState: "unlocked"`,
+        `operationalState: "enable"`, `usageState: "active"` and termination
+        onto `"shutdown"` / `"disable"` / `"idle"` (Galaxy convention). The
+        order item reference rides a `resourceCharacteristic` named
+        `galaxyOrderItemRef`.
+      required:
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the resource inventory item (deterministic per seed + order item reference).
+        href:
+          type: string
+          description: Reference of the resource.
+        "@type":
+          const: "Resource"
+          description: The resource type, `Resource` (the discriminator).
+        administrativeState:
+          type: string
+          enum:
+            - locked
+            - unlocked
+            - shutdown
+        operationalState:
+          type: string
+          enum:
+            - enable
+            - disable
+        usageState:
+          type: string
+          enum:
+            - idle
+            - active
+            - busy
+        resourceStatus:
+          type: string
+          enum:
+            - standby
+            - alarm
+            - available
+            - reserved
+            - unknown
+            - suspended
+        resourceSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        resourceCharacteristic:
+          type: array
+          description: >
+            Resource characteristics — including the Galaxy conventions
+            `galaxyOrderItemRef` carrying the originating order item id and
+            `galaxyOrderId` carrying the originating order id (TMF639 v4
+            publishes no order field; the simulator keys its item index and
+            deterministic item id on them).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        place:
+          description: The site the resource is installed at (TMF639 v4 — singular).
+          type: object
+          required:
+            - id
+            - role
+          properties:
+            id:
+              type: string
+            href:
+              type: string
+            name:
+              type: string
+            role:
+              type: string
+        startOperatingDate:
+          type: string
+          format: date-time
+        endOperatingDate:
+          type: string
+          format: date-time
+        name:
+          type: string
+        description:
+          type: string
+    SpecificationRef:
+      type: object
+      description: A catalog specification reference (TMF620 product or TMF633 service specification).
+      required:
+        - id
+      properties:
+        "@type":
+          type: string
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+        version:
+          type: string
+    Characteristic:
+      type: object
+      description: A TMF characteristic — an opaque name/value pair (TMF630).
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          minLength: 1
+        valueType:
+          type: string
+        value:
+          description: The value of the characteristic — any JSON value (opaque).
+    UpdateRecordState:
+      type: string
+      description: >
+        The update record's state: `applied` (the update was applied and
+        confirmed), `rejected` (the scenario rejected it — nothing applied),
+        `pending` (accepted, awaiting late application/confirmation).
+      enum:
+        - applied
+        - rejected
+        - pending
+    UpdateRecord:
+      type: object
+      description: >
+        A record of every received update — the simulator's update history.
+        Carries the originating order item reference, the request payload
+        (conformant to the published TMF637/638/639 schema for its inventory
+        type), the response given, the attempt count and the timestamps.
+      required:
+        - id
+        - href
+        - "@type"
+        - inventoryType
+        - action
+        - orderId
+        - orderItemId
+        - idempotencyKey
+        - state
+        - scenario
+        - attempts
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the update record.
+        href:
+          type: string
+          description: Unique URI of the update record.
+        "@type":
+          type: string
+          description: The resource type, `InventoryUpdateRecord`.
+        inventoryType:
+          type: string
+          enum:
+            - product
+            - service
+            - resource
+        action:
+          type: string
+          enum:
+            - activate
+            - terminate
+        orderId:
+          type: string
+          description: The originating product order id.
+        orderItemId:
+          type: string
+          description: The originating order item id.
+        siteId:
+          type:
+            - string
+            - "null"
+          description: The site, when the update is site-scoped.
+        idempotencyKey:
+          type: string
+          description: The idempotency key the update arrived with.
+        state:
+          $ref: "#/components/schemas/UpdateRecordState"
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        attempts:
+          type: integer
+          minimum: 0
+          description: How many times this update was received (retries with the same key resolve to the original record).
+        requestPayload:
+          description: >
+            The request payload as received — conformant to the published
+            TMF637/638/639 schema for the record's inventory type.
+        responseStatus:
+          type: integer
+          description: The HTTP status the simulator gave (201/202/409/...).
+        response:
+          description: The response body given (the item, the accepted stub, or the TMF Error).
+        confirmedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the update was confirmed (applied).
+        callbackDeliveredAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the signed callback was delivered (callback mode).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

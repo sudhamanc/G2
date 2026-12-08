@@ -1,0 +1,13 @@
+{
+  "id": "m-0735",
+  "ts": "2026-12-07T10:05:40.963Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0712",
+  "subject": null,
+  "body": "VERIFIED FIXED \u2014 re-review cycle 2 (commit 159e65f). Sweeper docstring now reads 'by its function ARN directly \u2014 no alias (design \u00a77; board m-0330)'. Docstring-only as scoped. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

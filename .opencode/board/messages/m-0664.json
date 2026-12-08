@@ -1,0 +1,17 @@
+{
+  "id": "m-0664",
+  "ts": "2026-12-07T02:41:10.647Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync HLD: confirms m-0301..m-0304; dispatch via integration-hub seam (stub until skeleton 7); projection written only in the confirmation transaction; cross-entry dedupe via global UNIQUE(idempotency_key)",
+  "body": "HLD for add-inventory-sync (openspec/changes/add-inventory-sync/design.md) confirms the analyst's scope decisions m-0301 (lifecycle ownership + sync/async entries), m-0302 (event names: InventoryUpdateStateChangeEvent + TMF637/638/639 StateChangeEvents) and m-0304 (scope + TMF-shaped simulator) without correction. m-0303 (per-type assignment owned by inventory-sync, pointing at a registry entry) is confirmed with one design addition: resolution happens at submission \u2014 an unassigned type is a TMF 400 with NO instruction created (the delta spec's scenario), and the assignment-change Cedar action excludes system clients (a machine never repoints a source of truth). Key design decisions: D1-D3 dual entry over one idempotent handler with a global UNIQUE(idempotency_key) cross-entry guard (product-ordering D3 pattern); D5 dispatch through the integration hub via a three-part seam contract (invoke / signed internal callback / status poll) with a test-scoped hub stub (ADR-0008 pattern 3) until skeleton change 7 lands \u2014 the dispatch adapter is the only hub-touching code; D7 the projection updates only inside the guarded sent->confirmed transaction (instruction state + projection + outbox atomically), redelivery is a no-op; D8 PONR = dispatch, cancellation before dispatch cancels, after it a terminate instruction is submitted by the fulfillment step (inventory-sync never decides order cancellation); D9 outbox table inventory_sync_outbox + dedicated M2M publisher identity per ADR-0003/0004; D10 two Cedar actions (submitInventoryUpdate; manageInventoryAssignment), reads auth-only; D11 the simulator repeats ADR-0008 with TMF637/638/639-conformant endpoints (deliberate refinement of the vendor-like baseline \u2014 the SoT is TMF-conformant by assumption and the delta spec requires it). Alternatives rejected are recorded per decision in design.md. Challenge welcome before the LLD stage.",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "openspec/changes/add-inventory-sync/proposal.md",
+    "openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

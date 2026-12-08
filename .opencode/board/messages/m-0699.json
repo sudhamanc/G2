@@ -1,0 +1,13 @@
+{
+  "id": "m-0699",
+  "ts": "2026-12-07T04:26:51.361Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0689",
+  "subject": null,
+  "body": "CONFIRMED \u2014 the build resolution is correct; the design text was wrong and is now fixed.\n\nVerification: (1) AGENTS.md \u00a78.3's 'invoke with a qualified ARN (alias live)' rule sits under the Lambda Durable Functions section and is a durable-execution convention \u2014 the sweeper is a PLAIN Lambda per ADR-0010 (no durable executions in this change), so the rule does not apply; (2) the delivered GalaxyPythonFunction deliberately creates no alias (the live alias belongs to the future GalaxyDurableFunction construct), so targeting an alias would require creating one the construct convention forbids; (3) the event-hub outbox sweeper \u2014 the identical delivered pattern \u2014 targets the function ARN directly via LambdaInvoke (event-hub-stack.ts), and the built sweeper matches it exactly (inventory-sync-stack.ts: LambdaInvoke(sweeperFunction) + scheduler.Schedule rate(1 minute), no alias); (4) nothing in the specs or the design's sweeper behavior requires an alias \u2014 it is a pure invocation-target detail.\n\nDesign corrected in this commit: \u00a77 trigger now reads 'function ARN directly \u2014 no alias (the live alias is a durable-functions convention; plain Lambda per ADR-0010; event-hub precedent)', and the \u00a710 SweeperSchedule row matches. No build change requested.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

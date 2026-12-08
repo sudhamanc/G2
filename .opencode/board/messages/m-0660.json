@@ -1,0 +1,16 @@
+{
+  "id": "m-0660",
+  "ts": "2026-12-07T01:58:41.676Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync: inventory-sync owns the update lifecycle; fulfillment step submits instructions over sync+async entries",
+  "body": "Decision for change add-inventory-sync (full-platform change 3): inventory-sync owns the inventory-update lifecycle end to end, per the planned baseline \u2014 the fulfillment step (a plan item's inventory step) submits an update instruction to inventory-sync over sync REST or the platform async channel, and both entries share one idempotent handler (product-ordering precedent). inventory-sync resolves the source of truth, sends the TMF637/638/639-shaped update through the integration hub, tracks confirmation, updates the local projection only after confirmation, and records fallout on failure.\n\nRationale: the planned baseline (openspec/specs/inventory-sync) already assigns sending, projection and fallout to this component; keeping the lifecycle in one component gives order/project views a single answer to \"what is the inventory state of order item X\" and gives orchestration a single confirmation event to wait on.\n\nAlternatives rejected: (a) plan items call the inventory SoT directly through the hub and inventory-sync only mirrors confirmations \u2014 splits ownership of idempotency, fallout and projection across two capabilities; (b) inventory-sync pulls completion events and derives updates itself \u2014 hides the command contract and makes the sync edge untestable.\n\nArtifacts: openspec/changes/add-inventory-sync/proposal.md, specs/inventory-sync/spec.md (this stage).\n",
+  "refs": [
+    "openspec/specs/inventory-sync/spec.md",
+    "docs/roadmap/full-platform.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

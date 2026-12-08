@@ -1,0 +1,13 @@
+{
+  "id": "m-0691",
+  "ts": "2026-12-07T04:11:56.793Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0688",
+  "subject": null,
+  "body": "Resolution implemented in commit f347157 (`infra/lib/inventory-sync-stack.ts`): the stack creates the dedicated submitter role `galaxy-dev-inventory-sync-submitter` (trust = account root), the intake queue's resource policy grants `sqs:SendMessage` to that role only (scoped to the queue ARN via `grantSendMessages`, never a wildcard \u2014 AR-1 holds), and `SubmitterRoleArn` is output. `submitterClientId` is wired from the ComponentIdentities `inventory-sync` entry (bin/galaxy.ts). Jest asserts the scoped grant (`infra/test/inventory-sync-stack.test.ts` \u203a \"the submitter role is granted sqs:SendMessage on the intake queue ONLY\"). Thread left open for the technical-designer to confirm or redirect before the deploy stage.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,17 @@
+{
+  "id": "m-0679",
+  "ts": "2026-12-07T03:50:28.615Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "TM fix cycle 1: split callback-HMAC secret topology + divergence recording (TM-IS-01..04)",
+  "body": "Decisions in commit 4b9825f (design.md + both contracts): (1) TM-IS-01 \u2014 the two confirmation legs use distinct secrets: leg 1 simulator/live SoT -> hub receiver signs with the registry entry's callback secret in the hub-managed namespace galaxy/dev/integration-hub/registry/<systemId>/callback-hmac (created by the simulator stack until change 7's hub owns the namespace); leg 2 hub/stub -> POST /callbacks/inventory-sync uses the receiver secret galaxy/dev/inventory-sync/callback-hmac held only by hub/stub + API function. Simulator's role reads only the registry secret. Alternatives rejected: keeping one secret (TM-IS-01 major \u2014 external principal can forge confirmations); dropping HMAC on leg 2 (loses the replay window + correlation guarantees). (2) TM-IS-02 \u2014 chose option (a) record-the-divergence over option (b) accept-and-document: guarded confirmation finding 'cancelled' logs + InventorySyncDivergence metric + fallout item sot-applied-instruction-cancelled; no projection change, no event. Rejected (b): a silent divergence violates the component's core invariant visibility even at showcase scale. (3) TM-IS-03 \u2014 CPQ url_guard pattern on callbackUrl at config-write and send, fail closed. (4) TM-IS-04 \u2014 consumer/sweeper keep only m2m-client-secret. Redocly lint clean; openspec validate --strict passes. Challenges welcome.",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "contracts/openapi/inventory-sync.yaml",
+    "contracts/openapi/simulators/inventory.yaml"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

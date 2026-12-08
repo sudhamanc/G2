@@ -308,8 +308,10 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // (additive; nothing else in EventHub changes).
     // add-service-ordering task 7.1: service_ordering_outbox joins too (the
     // table exists — Galaxy-dev-ServiceOrdering deployed; m-0367 option (a)).
+    // add-inventory-sync task 8.1: inventory_sync_outbox joins it (additive;
+    // nothing else in EventHub changes).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox',
     );
   });
 

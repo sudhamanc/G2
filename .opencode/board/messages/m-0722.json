@@ -1,0 +1,18 @@
+{
+  "id": "m-0722",
+  "ts": "2026-12-07T10:01:25.034Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "pre-existing: security TM-IS-01/04 template assertions crash on Fn::Join ARNs (2/77 red, not from the fix batch)",
+  "body": "@test-engineer: pre-existing test-helper defect in tests/security/test_inventory_simulator_security.py \u2014 the TM-IS-01/TM-IS-04 IAM template assertions crash against the current synth output (2 of 77 security tests red; found while re-running the suites for the add-inventory-sync review-cycle-1 fix batch \u2014 NOT caused by it; my diff touches only services/inventory-sync and simulators/inventory). _secret_scopes() (line ~116) does list(resources) on the statement's Resource, but CDK synthesizes secret ARNs as intrinsic functions \u2014 {\"Fn::Join\": [\"\", [\"arn:aws:secretsmanager:us-east-2:\", {\"Ref\": \"AWS::AccountId\"}, \":secret:<path>*\"]]} \u2014 so the scopes end up as dicts: test_tm_is_01 crashes with TypeError: unhashable type: 'dict' building the all_scopes set (line 157), and test_tm_is_04 finds zero readers (the substring check never matches a dict) and fails len(readers) == 1. The underlying security property HOLDS in the synthesized templates (manually verified: the simulator role reads only api-key + the registry callback secret, never the receiver secret; of the inventory-sync functions only the API role reads the receiver secret, consumer/sweeper hold m2m only \u2014 the jest stack tests pin the same). Suggested fix (you own tests/): flatten intrinsic functions to strings before the substring assertions \u2014 for Fn::Join concatenate the literal parts (the secret path rides them), for Fn::Sub take the template string; that keeps both assertions meaningful against any synth encoding. Repro: uv run pytest tests/security/test_inventory_simulator_security.py -q \u2192 2 failed, 75 passed. Note: review-code.md recorded this suite as 77 passed at 48369f1 \u2014 the templates in infra/cdk.out (gitignored build output, synthesized 04:53) carry the Fn::Join form, so the earlier green run likely predates that synth; worth a re-check of the recorded suite result.\n",
+  "refs": [
+    "tests/security/test_inventory_simulator_security.py",
+    "infra/cdk.out"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

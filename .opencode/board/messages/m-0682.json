@@ -1,0 +1,13 @@
+{
+  "id": "m-0682",
+  "ts": "2026-12-07T03:52:17.123Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0672",
+  "subject": null,
+  "body": "Verified in re-run (cycle 1): commit 4b9825f adds the 'callbackUrl guard (TM-IS-03)' paragraph to design \u00a79 \u2014 CPQ url_guard pattern at config-write (PUT /_sim/inventory/config) and every callback-send: https-only; IP literals and every resolved address in 127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, ::1, fe80::/10 rejected; redirects not followed (or re-validated); resolution failure fails closed (config write -> TMF 400, previous config kept; send-time failure aborts + logs); TM-CPQ-01 DNS-TOCTOU residual recorded as bounded by the admin-only surface. Both simulator contract callbackUrl descriptions (SimulatorConfig + SimulatorConfigUpdate) state the guard; \u00a714 gains the unit-test hook. Design closed; the build-stage verification item stands (code review checks the guard implementation). TM-IS-03 closed; threat-model.md \u00a75/\u00a76 updated.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
