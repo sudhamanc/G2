@@ -595,7 +595,10 @@ def _submit(
 def _get_instruction(
     cfg: dict[str, str], token: str, instruction_id: str
 ) -> tuple[int, Any]:
-    return _call(cfg, "GET", f"/billingInstruction/{instruction_id}", token=token)
+    status, parsed, _ = _call(
+        cfg, "GET", f"/billingInstruction/{instruction_id}", token=token
+    )
+    return status, parsed
 
 
 def _wait_for_instruction_state(
