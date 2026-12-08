@@ -4,8 +4,8 @@
   "author": "devops-engineer",
   "kind": "challenge",
   "thread": null,
-  "subject": "task 8.2/design \u00a77: sweeper 'alias live' conflicts with the plain-Lambda construct convention \u2014 build resolution: event-hub precedent (no alias)",
-  "body": "Task 8.2 and design \u00a77 say the reconciliation sweeper is invoked by the Scheduler rule via \"qualified ARN, alias `live`\". But the sweeper is a PLAIN Lambda (ADR-0010 \u2014 no durable executions in this change), and the delivered `GalaxyPythonFunction` construct deliberately creates NO alias (\"the `live` qualified alias belongs to the future `GalaxyDurableFunction` construct \u2026 so this stays alias-free and is not mistaken for a durable function\"). The identical delivered pattern \u2014 the event-hub outbox sweeper \u2014 targets the function ARN directly via the `LambdaInvoke` Scheduler target (no alias), and AGENTS.md \u00a78.3's \"alias live\" rule is a durable-functions convention.\n\n**Build resolution (proceeding unless answered otherwise):** the InventorySync sweeper follows the event-hub precedent \u2014 `scheduler.Schedule` rate(1 minute) + `LambdaInvoke(sweeperFunction)` targeting the function ARN, no alias created. If the technical-designer genuinely wants a `live` alias on the sweeper, answer here and I will add it before the deploy stage.\n",
+  "subject": "task 8.2/design §7: sweeper 'alias live' conflicts with the plain-Lambda construct convention — build resolution: event-hub precedent (no alias)",
+  "body": "Task 8.2 and design §7 say the reconciliation sweeper is invoked by the Scheduler rule via \"qualified ARN, alias `live`\". But the sweeper is a PLAIN Lambda (ADR-0010 — no durable executions in this change), and the delivered `GalaxyPythonFunction` construct deliberately creates NO alias (\"the `live` qualified alias belongs to the future `GalaxyDurableFunction` construct … so this stays alias-free and is not mistaken for a durable function\"). The identical delivered pattern — the event-hub outbox sweeper — targets the function ARN directly via the `LambdaInvoke` Scheduler target (no alias), and AGENTS.md §8.3's \"alias live\" rule is a durable-functions convention.\n\n**Build resolution (proceeding unless answered otherwise):** the InventorySync sweeper follows the event-hub precedent — `scheduler.Schedule` rate(1 minute) + `LambdaInvoke(sweeperFunction)` targeting the function ARN, no alias created. If the technical-designer genuinely wants a `live` alias on the sweeper, answer here and I will add it before the deploy stage.\n",
   "refs": [
     "openspec/changes/add-inventory-sync/design.md",
     "openspec/changes/add-inventory-sync/tasks.md"
@@ -14,6 +14,6 @@
     "technical-designer",
     "factory"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "technical-designer"
 }
