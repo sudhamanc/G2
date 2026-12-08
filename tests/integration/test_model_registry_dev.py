@@ -210,7 +210,7 @@ def delete_model_secret(aws: dict[str, Any], name: str) -> None:
         aws["secretsmanager"].delete_secret(
             SecretId=name, ForceDeleteWithoutRecovery=True
         )
-    except Exception:  # noqa: BLE001 — best-effort teardown
+    except Exception:  # noqa: BLE001, S110 — best-effort teardown
         pass
 
 
@@ -385,7 +385,7 @@ def test_audit_trail_is_admin_only(
     cfg = modelregistry_config
     status, _, _ = api_call(cfg, "GET", f"{API_BASE}/registryAuditEntry?limit=5", token=pm_token)
     assert status == 403, f"non-admin audit list returned HTTP {status}, expected 403"
-    status, body, _ = api_call(
+    status, _body, _ = api_call(
         cfg, "GET", f"{API_BASE}/registryAuditEntry/{uuid.uuid4()}", token=pm_token
     )
     assert status == 403, f"non-admin audit get returned HTTP {status}, expected 403"
