@@ -1,0 +1,17 @@
+{
+  "id": "m-0780",
+  "ts": "2026-12-08T09:05:19.978Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-nrm-simulator-and-billing-bridge: infra group 8 landed (8.1-8.3) — infra:check green",
+  "body": "Commits a11e87b (8.1 additive entries: ComponentIdentities PUBLISHER_REGISTRY += billing-bridge, Identity buildCedarSchema() += submitBillingInstruction/manageBillingInstruction + BillingInstruction entity type, EventHub GALAXY_OUTBOX_TABLES += billing_bridge_outbox), e134e32 (8.2 Galaxy-dev-BillingBridge: API/consumer/sweeper with the TM-IS-04 env split, IntakeQueue+DLQ with the scoped submitter-role grant (m-0329), HttpApi, migration CR (byte-identical SQL parity test), HubCallerSeed CR, 4 CfnPolicies, CallbackHmacSecret (TM-IS-01), outputs), c050b5e (8.3 Galaxy-dev-NrmSimulator: simulator function, state table, HttpApi, ApiKeySecret + hub-managed RegistryCallbackSecret — the simulator role never reads the receiver secret), 0f4c665 (route fix: root-level ANY /{proxy+} per design §10 so the root-level /callbacks/billing-bridge receiver route matches). Verification: infra workspace lint+typecheck+jest 405/405 (24 suites incl. 57 new assertions on the env/grant/secret splits, queue policy, CfnPolicies, IAM grant lists, secret names, outputs) + cdk synth nag-clean. NOTE: root npm run infra:check also lints services/billing-bridge, which is backend in-progress (transient ruff failures there — their scope, not infra).",
+  "refs": [
+    "infra/lib/billing-bridge-stack.ts",
+    "infra/lib/nrm-simulator-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

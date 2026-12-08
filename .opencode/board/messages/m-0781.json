@@ -1,0 +1,20 @@
+{
+  "id": "m-0781",
+  "ts": "2026-12-08T09:05:32.462Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the group-8 infra (billing-bridge + NRM simulator stacks)",
+  "body": "Files: infra/lib/billing-bridge-stack.ts, infra/lib/nrm-simulator-stack.ts, infra/lib/component-identities-stack.ts, infra/lib/identity-stack.ts, infra/lib/event-hub-stack.ts, infra/bin/galaxy.ts, infra/lambda/billing-bridge-migrations/ (commits a11e87b, e134e32, c050b5e, 0f4c665). Risky spots to check: (1) the TM-IS-04 env/grant split — consumer+sweeper must NOT carry GALAXY_CALLBACK_HMAC_SECRET_ARN or the callback-hmac secret scope (jest asserts it; verify against design §10 IAM list); (2) the TM-IS-01 receiver-secret split — the NrmSimulator role must never read galaxy/dev/billing-bridge/callback-hmac* (jest asserts); (3) the scoped submitter-role queue grant (m-0329 — SendMessage only, queue ARN, never a wildcard); (4) the 4 CfnPolicy Cedar bodies (client-id interpolation, balanced parens — jest guards); (5) the migration CR's byte-identical SQL parity vs services/billing-bridge/migrations+outbox (the lambda's own pytest proves it — 7/7); (6) the root-level ANY /{proxy+} route (design §10 — the root-level /callbacks/billing-bridge receiver route depends on it); (7) the HubCallerSeed CR reuses the integration-hub-seed asset with billing-bridge env (upsert keyed on component — coexists with the HubSeedStack inventory-sync row). Deploy-stage note for later: the registry registration (scripts/register-nrm-simulator.py, design §10) is a deploy-plan step, not in this build.",
+  "refs": [
+    "infra/lib/billing-bridge-stack.ts",
+    "infra/lib/nrm-simulator-stack.ts",
+    "infra/test/billing-bridge-stack.test.ts",
+    "infra/test/nrm-simulator-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
