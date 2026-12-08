@@ -144,6 +144,12 @@ const productCatalog = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog',
   // reads the catalog with its OWN dedicated M2M token (forward-caller-token,
   // ADR-0005), so its client id must pass audience validation. Additive.
   productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+  // BB-DEV-2 (board m-0865): the billing-bridge M2M client id joins the
+  // catalog's GALAXY_AUTH_AUDIENCE — billing-bridge's billability read (D12)
+  // is a direct M2M GET to product-catalog (auth-only, no Cedar), so its
+  // client id must pass audience validation or the read 401s and every
+  // charge-start leg 503s. Additive.
+  billingBridgeM2mClientId: componentIdentities.billingBridgeClientId,
 });
 
 // 4f. The service-catalog stack (add-service-catalog): the TMF633 service
