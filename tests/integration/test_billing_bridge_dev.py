@@ -1143,3 +1143,49 @@ def test_happy_path_lifecycle_projection_charge_and_events(
         "no CustomerBillStateChangeEvent with the order-item subject arrived on the "
         "listener queue"
     )
+
+
+# ===========================================================================
+# Leg 2 — duplicate Idempotency-Key over the other (async) entry
+# ===========================================================================
+
+
+def test_async_entry_same_key_creates_no_second_instruction(
+    billing_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+    seeded_specs: dict[str, str],
+) -> None:
+    """Task 9.3 (2 + async): a charge-start submitted synchronously, then the
+    **same Idempotency-Key** submitted over the async (SQS) entry, creates **no
+    second instruction** — the global ``UNIQUE(idempotency_key)`` guard resolves
+    the redelivery to the original. Spec: *Async submission with the same key
+    returns the original result* + *Duplicate instructions are idempotent*.
+
+    The async entry runs the same accept module (no gateway); the unique
+    constraint is the complete cross-entry guard (D2/D3).
+    """
+    cfg = billing_config
+    order_id = _unique_order_id()
+    order_item_id = _unique_order_item_id()
+    key = f"bb-cross-entry-{uuid.uuid4().hex[:10]}"
+    body = _charge_start_body(order_id, seeded_specs["billable"], order_item_id=order_item_id)
+
+    # 1. Sync submission with the key.
+    status, instruction = _submit(cfg, admin_token, body, key=key)
+    assert status == 201, tmf_error_detail(instruction)
+    sync_id = str(instruction["id"])
+    assert _instruction_count(cfg, admin_token, order_id) == 1
+
+    # 2. The SAME key over the async entry (the submitter role → the queue).
+    _submit_via_queue(cfg, aws, body, key)
+    _wait_for_queue_drain(cfg, aws, QUEUE_DRAIN_TIMEOUT_S)
+
+    # 3. Still exactly one instruction (the unique guard resolved the redelivery).
+    assert _instruction_count(cfg, admin_token, order_id) == 1, (
+        "the async entry with the same key created a SECOND instruction"
+    )
+    # The original instruction is intact.
+    after_status, after = _get_instruction(cfg, admin_token, sync_id)
+    assert after_status == 200
+    assert after.get("id") == sync_id
