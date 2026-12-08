@@ -31,6 +31,7 @@ import uuid
 from typing import Any
 
 from galaxy_common.db import Executor, _rows_of
+from galaxy_common.secrets import assert_no_secrets
 
 __all__ = [
     "bindings_referencing_profile",
@@ -396,8 +397,14 @@ def insert_audit(
     correlation_id: str,
 ) -> dict[str, Any]:
     """INSERT one audit row and return it. ``changed_fields`` is the opaque
-    jsonb (never indexed — DSQL rule 5); the caller guards it with
-    ``assert_no_secrets`` **before** calling this (T-6)."""
+    jsonb (never indexed — DSQL rule 5). The payload is guarded with
+    ``assert_no_secrets`` **before** the row is written (fail closed — T-6:
+    no audit row can carry a credential-shaped value; a ``secretReference``
+    change records the old/new reference identifiers, never a value)."""
+    if changed_fields is not None:
+        assert_no_secrets(
+            {"changedFields": changed_fields}, context="audit changed_fields"
+        )
     audit_id = str(uuid.uuid4())
     conn.execute(
         "INSERT INTO model_registry_audit "

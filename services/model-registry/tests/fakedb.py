@@ -28,6 +28,15 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: returns a dict, exactly as the real DSQL connector does.
 _JSONB_COLUMNS = frozenset({"changed_fields", "payload"})
 
+#: The natural-key unique constraints of this schema (design §2, D4): the
+#: fake enforces them on INSERT exactly as the real DSQL does, so the
+#: duplicate-create path (UniqueViolation → 409) is exercised without a
+#: cluster.
+_UNIQUE_KEYS: dict[str, str] = {
+    "model_registry_profile": "name",
+    "model_registry_binding": "agent",
+}
+
 _INSERT_RE = re.compile(
     r"INSERT INTO (?P<table>\w+)\s*\((?P<cols>[^)]*)\)\s*VALUES\s*\((?P<ph>[^)]*)\)",
     re.IGNORECASE | re.DOTALL,
@@ -247,6 +256,26 @@ class FakeDSQL:
     def _insert(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")
         cols = _split_cols(match.group("cols"))
+        unique_col = _UNIQUE_KEYS.get(table)
+        if unique_col is not None:
+            # The natural-key unique constraint (design §2, D4): a duplicate
+            # raises UniqueViolation (SQLSTATE 23505) and aborts the
+            # transaction — the handler maps it to the documented 409.
+            existing = {str(row.get(unique_col)) for row in self.tables.get(table, [])}
+            value_idx = 0
+            key_value: Any = None
+            for col in cols:
+                expr = match.group("ph").split(",")[cols.index(col)].strip()
+                if expr == "%s":
+                    if col == unique_col:
+                        key_value = params[value_idx]
+                    value_idx += 1
+            if key_value is not None and str(key_value) in existing:
+                import psycopg
+
+                raise psycopg.errors.UniqueViolation(
+                    f'duplicate key value violates unique constraint "uq_{table}_{unique_col}"'
+                )
         value_exprs = [v.strip() for v in match.group("ph").split(",")]
         row: dict[str, Any] = {}
         param_idx = 0
@@ -259,6 +288,12 @@ class FakeDSQL:
                 param_idx += 1
             else:
                 row[col] = _parse_literal(expr)
+        # The schema's ``DEFAULT now()`` timestamp columns (every table in
+        # this schema declares ``created_at``/``updated_at`` with it) — the
+        # real DSQL fills them on INSERT; the fake mirrors that.
+        for default_col in ("created_at", "updated_at"):
+            if default_col not in row:
+                row[default_col] = datetime.now(UTC)
         self.tables.setdefault(table, []).append(row)
         return _Result([])
 
