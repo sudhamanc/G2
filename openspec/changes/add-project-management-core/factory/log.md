@@ -5,3 +5,9 @@ Scoped as one change (roadmap #6). proposal.md + specs/project-management/spec.m
 - Artifacts: openspec/changes/add-project-management-core/{proposal.md,specs/project-management/spec.md}
 - Issues: none (note: 1 REMOVED requirement with migration — the spec sync at archive handles it)
 - Decision: FAST TRACK — dispatch the technical-designer for ONE combined HLD+LLD design pass; keep the key contracts (contract-first).
+
+## 2. design (fast-track combined HLD+LLD) · technical-designer · PASS · 2026-12-08T08:56Z
+Combined fast-track design + 2 contracts landed (d8b2da0). design.md: High-level + Detailed (11 decisions D1-D11; 9-table DSQL model + outbox; event-fed consumer projection; Cedar PM scoping; error model; test hooks). Contracts: contracts/openapi/project-management.yaml (TMF630 customerProject + projectSite/milestone read-only + raItem/projectTask, 16 operations) + contracts/asyncapi/project-management.yaml (the five galaxy.project-management events + consumed product-ordering channels + orchestration jeopardy forward-seam) — both Redocly-valid. openspec validate --strict passes. Forward seam flagged: the milestone-jeopardy trigger is an event owned by orchestration (skeleton #6, undelivered) — the roll-up logic is delivered + unit-tested, tests seed the signal directly. The #7 boundary (appointments TMF646 + exportable reports) is noted.
+- Artifacts: openspec/changes/add-project-management-core/design.md, contracts/openapi/project-management.yaml, contracts/asyncapi/project-management.yaml
+- Issues: none (forward seam noted)
+- Decision: FAST TRACK — dispatch the security-reviewer for the lean pre-build threat sketch (Cedar PM scoping, event-fed projection, the customerProject API); then plan.
