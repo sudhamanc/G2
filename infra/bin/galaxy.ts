@@ -3,6 +3,7 @@ import * as cdk from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
+import { BillingBridgeStack } from '../lib/billing-bridge-stack';
 import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
 import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
@@ -455,6 +456,61 @@ const hubSeed = new HubSeedStack(app, 'Galaxy-dev-HubSeed', {
 hubSeed.addStackDependency(
   integrationHub,
   'HubSeed seeds the hub_caller row created by IntegrationHub migrations',
+);
+
+// 4j-quater. The billing-bridge stack (add-nrm-simulator-and-billing-bridge
+// task 8.2; design › §10): the NRM billing edge — HTTP API + router Lambda,
+// SQS intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
+// (Scheduler rate(1 minute), plain Lambda per D6), the DSQL-migration custom
+// resource, the `hub_caller` seed custom resource (the HubSeedStack pattern —
+// HubSeedStack itself stays the inventory-sync instance) and its four
+// additive Cedar policies. The dedicated M2M publisher client is CONSUMED
+// from ComponentIdentities (ADR-0004); the submitter client id is the same
+// ComponentIdentities `billing-bridge` entry for this change (the m-0329
+// precedent — change 6 supplies the orchestration client). The stack depends
+// on IntegrationHub (GALAXY_HUB_URL from its ApiUrl output — one-way edge,
+// the hub's grants are deterministic ARNs per m-0751; the `hub_caller` table
+// is created by its migrations CR — the stack-level dependency below carries
+// the HubSeedStack ordering precedent). Independent of NrmSimulator. Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub → … →
+// IntegrationHub → BillingBridge.
+const billingBridge = new BillingBridgeStack(app, 'Galaxy-dev-BillingBridge', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The hub seam: the fixed hub base URL (the /invoke + /poll + management
+  // base — the dispatch adapter's only outbound target; no SSRF surface).
+  hubUrl: integrationHub.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the inventory-sync stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated billing-bridge M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // billingBridgePublishBinding / billingViewRegistry interpolations).
+  m2mClientId: componentIdentities.billingBridgeClientId,
+  // D12: the product-catalog API base (the billability read — fixed, no SSRF).
+  productCatalogUrl: productCatalog.apiEndpoint,
+  // The submitter system client id (audience + billingSubmitInstruction /
+  // billingManageInstruction pins) — the same ComponentIdentities
+  // `billing-bridge` entry for this change (the m-0329 precedent; change 6
+  // supplies the orchestration client).
+  submitterClientId: componentIdentities.billingBridgeClientId,
+});
+// The `hub_caller` table is created by the IntegrationHub stack's migrations
+// custom resource; the stack-level dependency orders BillingBridge after
+// IntegrationHub (the HubSeedStack ordering precedent — the seed CR lives in
+// this stack per design › §10).
+billingBridge.addStackDependency(
+  integrationHub,
+  'BillingBridge hub_caller seed + GALAXY_HUB_URL require IntegrationHub (migrations CR creates hub_caller)',
 );
 
 // 4j-bis. The integration-hub STUB stack (add-integration-hub task 7.3;
