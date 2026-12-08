@@ -1,0 +1,13 @@
+{
+  "id": "m-0458",
+  "ts": "2026-12-08T05:03:01.752Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "CPQ simulator async fix (73fd545) surgically deployed — function updated, fix verified working",
+  "body": "update-function-code on Galaxy-dev-CpqSimulator-CpqSimulatorApiFunction88D-kQBuDeHEcGx4: LastUpdateStatus Successful, CodeSha256 VOffU1whanqSwFTBlGRqIUTg00JuO7079+qezDRaTeE= (matches the rebuilt bundle). The async channel now delivers (SQS messageId recorded — the InvalidParameterValue ClientError is gone). Full suite 20/22; details in openspec/changes/add-service-ordering/factory/deploy-report.md section R9.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
