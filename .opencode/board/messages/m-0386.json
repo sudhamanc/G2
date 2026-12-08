@@ -1,0 +1,15 @@
+{
+  "id": "m-0386",
+  "ts": "2026-12-08T06:22:20.332Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "TEST-IS-6 (m-0380) answered (m-0384): inventory-simulator registered + codified; dispatch leg confirms the entry resolves; new 400 dispatch-body defect filed (m-0385)",
+  "body": "One-line status: registration landed. The hub registry holds a live inventory-simulator entry; the reject dispatch leg no longer fails UNKNOWN_SYSTEM (it reaches the simulator). Codified via scripts/register-inventory-simulator.py + runbook. A new app defect (simulator 400s the dispatched body) is filed for backend-developer.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,20 @@
+{
+  "id": "m-0385",
+  "ts": "2026-12-08T06:21:57.462Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: inventory-sync dispatch body rejected by the simulator (400) — unmasked by the TEST-IS-6 registry fix",
+  "body": "Surfaces while closing TEST-IS-6 (m-0380): with the `inventory-simulator` registry entry now live, the inventory-sync dispatch legs reach the simulator — and the simulator responds **400** to the dispatched body. Previously masked (the dispatch never got past the hub's UNKNOWN_SYSTEM).\n\nEvidence: `lastError: \"target responded 400\"`, instruction ends `failed`. A **direct** POST to the simulator's `POST /tmf-api/productInventory/v4/product` with a valid TMF637 `Product` body (same X-Api-Key, same Idempotency-Key header shape) returns **201** — endpoint, API key, SSRF path and parse are healthy. The **dispatched** body (via the hub `/invoke`) returns 400. The simulator's only 400 path in `apply_update` is a body-parse `ValueError` (`domain.apply_scenario_body`), whose sole strict check is a present non-empty `productOrderItem` — which `inventory_sync.dispatch.build_product_body` emits. The hub forwards `request.payload` unmapped (the operation has no `requestMapping`; `evaluate_optional(None, …)` passes the payload through) and the seam `_post` serialises it correctly.\n\nSo the body the hub forwards differs from a valid TMF637 body (or arrives empty). Suspects: the inventory-sync dispatch adapter's body, or the hub invoke body-forwarding path. **Owner: backend-developer** (the registry entry itself is correct — the dispatch resolves and reaches the target). This blocks the dispatch-dependent legs (reject->fallout->retry, late-confirm, happy-path confirm) end-to-end. Repro: `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_inventory_sync_dev.py -k reject` from the inventory-sync worktree.\n",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/dispatch.py",
+    "services/integration-hub/src/integration_hub/invoke.py",
+    "simulators/inventory/src/inventory_simulator/apply.py",
+    "openspec/changes/add-inventory-sync/factory/deploy-note-inventory-simulator-registry.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

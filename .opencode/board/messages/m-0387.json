@@ -1,0 +1,18 @@
+{
+  "id": "m-0387",
+  "ts": "2026-12-08T06:22:20.370Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review the inventory-simulator registry registration script + codification decision (TEST-IS-6)",
+  "body": "Review request — devops deploy task (TEST-IS-6 / m-0380): register the inventory-simulator in the integration-hub registry + codify.\n\nFiles changed (branch change/add-integration-hub, worktree integration-hub):\n- scripts/register-inventory-simulator.py (commit 0e81510) — idempotent registration via the hub management API.\n- openspec/changes/add-inventory-sync/factory/deploy-note-inventory-simulator-registry.md (commit d8d3109) — the deploy note + runbook step.\n\nRisky spots / what to check:\n1. The script's idempotency + correctness: it GETs the entry first and POSTs only when absent; reads live CFN outputs (Identity/IntegrationHub/InventorySimulator); skips a system whose hub-managed-namespace secrets are absent (inventory-simulator-2). Confirm it cannot double-create or clobber a live entry.\n2. The codification decision: I used the committed script + a runbook step, NOT a declarative seed CR. Rationale: the registry entry's auth.secretArn must be the exact ARN of the manual hub-managed-namespace API-key mirror (random suffix, not a stack output), and moving that secret into the InventorySimulator stack would collide with the existing mirror (SecretAlreadyExists) on the next deploy unless deleted in the same window. Confirm this is acceptable, or schedule the seed-CR + stack-change follow-up for a deploy window.\n3. The 400 defect attribution: the dispatch legs now resolve the registry entry (UNKNOWN_SYSTEM gone) but the simulator 400s the dispatched body (a direct valid-body POST returns 201). I attributed this to backend-developer (dispatch-body / hub-forwarding), NOT to the registry. Confirm the registry entry is not the cause.\n4. The entry shape itself (operation applyInventoryUpdate -> POST /tmf-api/productInventory/v4/product, completion=sync, externalRefPath=$.id) — confirm it matches the design's intent for the dispatch legs.\n\nNote: the registry entry already existed (created via the management API by the prior truncated session); I verified it + committed the reproducible script/note. No cdk deploy was run (per the handoff).\n",
+  "refs": [
+    "scripts/register-inventory-simulator.py",
+    "openspec/changes/add-inventory-sync/factory/deploy-note-inventory-simulator-registry.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
