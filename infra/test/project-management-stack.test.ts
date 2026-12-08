@@ -36,6 +36,7 @@ let cachedTemplate: Template | undefined;
 const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
 const HUB_API_URL = 'https://hub-api.example.com';
 const PRODUCT_ORDERING_API_URL = 'https://product-ordering-api.example.com';
+const PARTY_ACCOUNT_API_URL = 'https://party-account-api.example.com';
 const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 
@@ -63,6 +64,9 @@ function synthProjectManagement(): Template {
     hubApiUrl: HUB_API_URL,
     productOrderingApiUrl: PRODUCT_ORDERING_API_URL,
     authTokenEndpoint: AUTH_TOKEN_ENDPOINT,
+    // D12: the party-account API endpoint (PARTY_ACCOUNT_BASE_URL, consumer
+    // only — the customer-reference resolution base URL).
+    partyAccountApiUrl: PARTY_ACCOUNT_API_URL,
     // ADR-0004: the dedicated M2M client id is CONSUMED from ComponentIdentities
     // (a deploy-time token in production; a literal here for the template test).
     m2mClientId: 'project-management-m2m-id-9012',
@@ -223,6 +227,9 @@ describe('ProjectManagementStack — consumer env split (7.2, design §8)', () =
     );
     // GAINS the shared event-dedupe table (dedupe before any side effect).
     expect(env.EVENT_DEDUPE_TABLE_NAME).toBe('galaxy-event-dedupe');
+    // D12 (design › §6/§8): the customer-reference resolution base URL —
+    // the consumer resolves the relatedParty customer through party-account.
+    expect(env.PARTY_ACCOUNT_BASE_URL).toBe(PARTY_ACCOUNT_API_URL);
   });
 
   test('the consumer DROPS only the JWT/Cedar/idempotency vars', () => {
@@ -259,6 +266,8 @@ describe('ProjectManagementStack — consumer env split (7.2, design §8)', () =
     // The client SECRET is never an env var; the dedupe table is consumer-only.
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
     expect(env.EVENT_DEDUPE_TABLE_NAME).toBeUndefined();
+    // D12: PARTY_ACCOUNT_BASE_URL is consumer-only (design › §8).
+    expect(env.PARTY_ACCOUNT_BASE_URL).toBeUndefined();
   });
 
   test('the migration Lambda connects as the admin DSQL role', () => {

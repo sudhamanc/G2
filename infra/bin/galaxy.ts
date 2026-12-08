@@ -308,7 +308,7 @@ const partySimulator = new PartySimulatorStack(app, 'Galaxy-dev-PartySimulator',
 // PARTY_SYSTEM_BASE_URL is the PartySimulator API endpoint (D10). Deploy
 // order: Foundation → Identity → ComponentIdentities → EventHub →
 // PartySimulator → PartyAccount.
-new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
+const partyAccount = new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -366,6 +366,10 @@ new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
   // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
   // (the delivered derivation — same shape as the service-ordering stack).
   authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // D12 (design › §6/§8): the customer-reference resolution base URL —
+  // PARTY_ACCOUNT_BASE_URL on the consumer (PartyAccount ApiEndpoint output;
+  // the client appends /galaxy/party-account/v1/reference/Customer/{id}).
+  partyAccountApiUrl: partyAccount.apiEndpoint,
   // ADR-0004: the dedicated project-management M2M publisher client id,
   // consumed from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID +
   // the projectManagementPublishBinding / projectManagementRegisterHub

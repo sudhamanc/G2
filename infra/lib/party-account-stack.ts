@@ -114,6 +114,11 @@ const M2M_SECRET_NAME = 'galaxy/dev/party-account/m2m-client-secret';
 const COMMANDS_QUEUE_NAME = 'galaxy-dev-party-account-commands';
 
 export class PartyAccountStack extends cdk.Stack {
+  /** The party-account HTTP API endpoint (the ApiEndpoint output; consumed
+   * cross-stack by Galaxy-dev-ProjectManagement's PARTY_ACCOUNT_BASE_URL —
+   * add-project-management-core D12 customer-reference resolution). */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: PartyAccountStackProps) {
     super(scope, id, props);
 
@@ -541,6 +546,7 @@ export class PartyAccountStack extends cdk.Stack {
     }
 
     // ---------------------------------------------------------------- outputs
+    this.apiEndpoint = partyApi.api.apiEndpoint;
     new CfnOutput(this, 'ApiEndpoint', {
       value: partyApi.api.apiEndpoint,
       description: 'Party-account HTTP API endpoint',

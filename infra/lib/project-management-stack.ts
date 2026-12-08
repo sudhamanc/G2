@@ -82,6 +82,14 @@ export interface ProjectManagementStackProps extends cdk.StackProps {
   /** The client-credentials token endpoint (Identity) — `GALAXY_AUTH_TOKEN_ENDPOINT`. */
   readonly authTokenEndpoint: string;
   /**
+   * The party-account API endpoint (PartyAccount output) —
+   * `PARTY_ACCOUNT_BASE_URL` (design › §8, D12: the customer-reference
+   * resolution base URL for `resolveReferenceByExternalId` — the client
+   * appends `/galaxy/party-account/v1/reference/Customer/{externalId}`;
+   * fixed — no SSRF surface; **consumer only**).
+   */
+  readonly partyAccountApiUrl: string;
+  /**
    * The dedicated project-management M2M publisher client id — **consumed**
    * from the `ComponentIdentities` registry stack (ADR-0004), not provisioned
    * here. `GALAXY_M2M_CLIENT_ID` + the `projectManagementPublishBinding` /
@@ -469,6 +477,13 @@ export class ProjectManagementStack extends cdk.Stack {
         PRODUCT_ORDERING_BASE_URL: `${props.productOrderingApiUrl}${PRODUCT_ORDERING_API_BASE}`,
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // D12 (design › §6/§8): the customer-reference resolution base URL —
+        // the consumer resolves the order's relatedParty customer through
+        // party-account `resolveReferenceByExternalId` (the client appends
+        // `/galaxy/party-account/v1/reference/Customer/{externalId}`). Fixed
+        // — no SSRF surface; CONSUMER ONLY (the API function never resolves
+        // customer references).
+        PARTY_ACCOUNT_BASE_URL: props.partyAccountApiUrl,
         // The shared event-dedupe table (dedupe on detail.data.eventId
         // BEFORE any side effect — design › §3).
         EVENT_DEDUPE_TABLE_NAME: props.dedupeTableName,
