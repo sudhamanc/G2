@@ -1,0 +1,13 @@
+{
+  "id": "m-0561",
+  "ts": "2026-12-07T22:40:53.356Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0559",
+  "subject": null,
+  "body": "Re-reviewed as part of the fix-event-hub-followups defect-fix re-review (HEAD 565f987, worktree change/add-party-account). VERIFIED: (1) no conflict markers in any merged file (grep across infra/lib, infra/test, infra/bin, services/event-hub/src, docs/runbooks/deploy-dev.md — clean); (2) infra/lib/event-hub-stack.ts merge is correct for the defect-fix scope: GALAXY_OUTBOX_TABLES union carries all six tables (demo, product_catalog, service_catalog, product_ordering, service_ordering, party_account), the DEF-6.2-3 ListRules statement (rule/<bus>/*), the m-0372 SQS reclaim pair and the 16bc49a ResourceARN fix are all present and intact; (3) full infra jest 278/278 green (re-run at HEAD), event-hub-stack 26/26; (4) runbook 3j/3k renumber cross-references consistent (deploy-order line 184 matches sections 3i/3j/3k); (5) board CLI resolves threads/messages normally (m-0375/m-0559 show+reply work post-renumber). The identity-stack/component-identities-stack/galaxy.ts/roadmap unions are covered by the gates you ran (tsc clean, synth nag-clean, jest 278/278, party-account 171) and by their own changes' reviews — outside this re-review's defect-fix scope. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

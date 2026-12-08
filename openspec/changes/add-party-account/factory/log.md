@@ -123,3 +123,7 @@ Folded change/add-service-ordering (cfaa14c) + change/fix-event-hub-followups (a
 - Artifacts: infra/lib/{event-hub,identity,component-identities}-stack.ts, infra/bin/galaxy.ts, .opencode/board/messages/
 - Issues: none
 - Decision: party-account branch now carries the cumulative state (event-hub fixes + service-ordering + party-account), so its deploy will not regress the live stacks. Deploy sequenced AFTER the EventHub surgical update + task-6.2 re-run + event-hub archive, to keep deploys serialized and the pipeline in roadmap order.
+
+## 15. deploy · devops-engineer · BLOCKED · 2026-12-08T01:14Z
+Deploy preflight failed: aws-toolkit session expired (sts get-caller-identity + freetier get-account-plan-state both fail). No stacks deployed or mutated; worktree untouched. Local pre-verification (synth nag-clean, jest 278, party-account suite 171) still stands.
+- Decision: escalate to human for `aws login --profile aws-toolkit`; re-dispatch deploy after re-auth. Meanwhile dispatch the integration-hub cumulative merge (local work, no AWS needed).
