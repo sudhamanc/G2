@@ -73,9 +73,7 @@ from nrm_simulator_wsgi import (
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
     ignored_auth,
-    negative_data_rejection,
     positive_data_acceptance,
-    response_schema_conformance,
     unsupported_method,
 )
 
@@ -104,10 +102,6 @@ _DATA_PATHS = frozenset(
 
 #: The control API's config path (the SSRF-guarded ``callbackUrl``).
 CONFIG = "/_sim/nrm/config"
-
-#: The data commands with a request body (DEFECT TEST-NRM-2 — a malformed
-#: body answers a TMF-shaped 400, not the declared vendor-style 400).
-_DATA_COMMAND_PATHS = frozenset({"/v1/charges", "/v1/charge-stops"})
 
 #: A valid charge-start body (the contract's example shape).
 CHARGE_START_BODY: dict[str, Any] = {
@@ -205,49 +199,32 @@ def test_nrm_simulator_api_conforms_to_contract(case) -> None:
     security control the generator cannot satisfy. The guard's ranges are
     pinned by ``test_url_guard.py`` and the security suite.
 
-    ``negative_data_rejection`` (ST201) is excluded: its premise — every
-    schema-violating request is rejected — does not hold for the **list filter
-    parameters** (``listSimCharges``' ``orderItemRef``/``billingAccountId``/
+    ``negative_data_rejection`` (ST201) is **active** — **TEST-NRM-1** (minor,
+    owner backend-developer, fixed 157453b) is resolved: the list filter
+    parameters (``listSimCharges``' ``orderItemRef``/``billingAccountId``/
     ``status`` and ``listSimChargeRecords``' ``kind``/``status``/
-    ``orderItemRef``): a schema-violating filter value is a bound parameter
-    that matches nothing, so the collection answers 200 with an empty page (no
-    injection surface). Recorded as defect TEST-NRM-1 (minor, owner
-    backend-developer: validate the filters like the paging parameters, or the
-    contract owner relaxes the declarations) — the same finding class as the
-    inventory-simulator suite's TEST-IS-3 (board precedent).
+    ``orderItemRef``) are now validated like the paging parameters — a
+    schema-violating filter value answers a vendor 400 naming the parameter
+    instead of a misleading 200 empty page.
 
-    ``response_schema_conformance`` (ST108) is excluded for the **two data
-    commands** (``startSimCharge`` / ``stopSimCharge``) and the **two config
-    operations** (``getSimConfig`` / ``putSimConfig``):
+    ``response_schema_conformance`` (ST108) is **active** — the two findings
+    that once forced its exclusion are fixed:
 
-    - **DEFECT TEST-NRM-2** (minor, owner technical-designer): a malformed
-      (non-object) JSON body on a data command fails ``parse_request`` with a
-      **TMF-shaped** 400 (``{code, reason}``) *before* the handler runs, but
-      the contract declares the data commands' 400 as the **vendor-style**
-      ``VendorError`` (``{error: {code, reason}}``) — the TMF body violates
-      the vendor schema (repro: ``POST /v1/charges -d '[null, null]'`` → 400
-      ``{code: "400", reason: "InvalidInput"}``). The same finding class as
-      the inventory-simulator suite's TEST-IS-2. The 201/409 shapes are pinned
-      by the explicit shape tests below.
-    - **DEFECT TEST-NRM-3** (minor, owner technical-designer): the contract's
-      ``SimulatorConfig`` declares ``callbackUrl`` as a **required string**
-      (``format: uri``), but the simulator's seeded default has **no**
-      callbackUrl (``null``) — the config operations answer
-      ``callbackUrl: null``, violating the required-string schema. The
-      callbackUrl is admin-configurable and optional (the simulator serves
-      sync/polling without it), so the response schema should allow null. The
-      delivered shape is pinned by the explicit shape tests below.
+    - **TEST-NRM-2** (minor, fixed 027f449): a malformed (non-object) JSON
+      body on a data command answered a **TMF-shaped** 400 before the handler
+      ran, violating the contract's declared **vendor-style** ``VendorError``
+      400. The data surface now answers **every** 400 as the vendor shape
+      (``_vendor_400`` wraps the six data cores; a body pre-check answers the
+      malformed-body case before the shared parse).
+    - **TEST-NRM-3** (minor, fixed 539d581): the contract's ``SimulatorConfig``
+      declared ``callbackUrl`` as a required string, but the seeded default has
+      **no** callbackUrl (``null``). The contract now declares it optional and
+      ``[string, "null"]`` (``null`` clears it); the delivered shape matches.
     """
     path = case.operation.path
-    excluded = [unsupported_method, ignored_auth, negative_data_rejection]
+    excluded = [unsupported_method, ignored_auth]
     if path in _DATA_PATHS or (path == CONFIG and case.method == "PUT"):
         excluded.append(positive_data_acceptance)
-    # TEST-NRM-2: the two data COMMANDS (POST) — a malformed body answers a
-    # TMF-shaped 400, not the declared vendor-style 400. TEST-NRM-3: the two
-    # config operations — ``callbackUrl: null`` violates the required-string
-    # schema.
-    if (path in _DATA_COMMAND_PATHS and case.method == "POST") or path == CONFIG:
-        excluded.append(response_schema_conformance)
     case.call_and_validate(excluded_checks=excluded)
 
 
@@ -463,6 +440,22 @@ def test_charge_start_without_idempotency_key_is_vendor_400() -> None:
     """The charge command requires an ``Idempotency-Key`` (AGENTS.md §8.2)."""
     result = call("POST", "/v1/charges", json_body=CHARGE_START_BODY)
     _assert_vendor_error(result, 400)
+
+
+def test_data_get_routes_answer_schema_violating_input_as_vendor_400() -> None:
+    """TEST-NRM-2 (027f449): the data GET routes are wrapped in ``_vendor_400``,
+    so a schema-violating query (non-integer paging, an out-of-enum or
+    minLength-1-violating filter) answers the **vendor** 400 shape — not the TMF
+    shape and never a silent 200. (m-0810 verification.)"""
+    # GET /v1/billingAccounts: non-integer paging is a vendor 400.
+    _assert_vendor_error(call("GET", "/v1/billingAccounts?offset=abc"), 400)
+    _assert_vendor_error(call("GET", "/v1/billingAccounts?limit=0"), 400)
+    _assert_vendor_error(call("GET", "/v1/billingAccounts?limit=1001"), 400)
+    # GET /v1/charges: an out-of-enum status and an empty minLength-1 filter are
+    # vendor 400s (the contract's ChargeStatus enum / minLength-1 constraints).
+    _assert_vendor_error(call("GET", "/v1/charges?status=bogus"), 400)
+    _assert_vendor_error(call("GET", "/v1/charges?orderItemRef="), 400)
+    _assert_vendor_error(call("GET", "/v1/charges?billingAccountId="), 400)
 
 
 def test_unknown_billing_account_is_vendor_409() -> None:

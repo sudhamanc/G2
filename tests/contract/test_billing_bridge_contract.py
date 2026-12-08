@@ -95,9 +95,7 @@ from billing_bridge.hub_adapter import ConnectorError, ConnectorResult
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
     ignored_auth,
-    negative_data_rejection,
     positive_data_acceptance,
-    response_schema_conformance,
     unsupported_method,
 )
 
@@ -119,13 +117,6 @@ COLLECTION = f"{BASE}/billingInstruction"
 STATES = f"{BASE}/billingState"
 FALLOUT = f"{BASE}/billingFallout"
 CALLBACK = f"{BASE}/callbacks/billing-bridge"
-
-#: The three collection paths (DEFECT BB-01 — the contract declares a
-#: wrapper-object response; the delivered handlers answer the bare TMF630
-#: array). ``case.operation.path`` is the path relative to the server URL.
-_COLLECTION_PATHS = frozenset(
-    {"/billingInstruction", "/billingState", "/billingFallout"}
-)
 
 #: A valid charge-start create body (the contract's example shape).
 CHARGE_START_BODY: dict[str, object] = {
@@ -302,33 +293,22 @@ def test_billing_bridge_api_conforms_to_contract(case) -> None:
     validation is covered by the explicit tests below and
     ``services/billing-bridge/tests/``.
 
-    ``response_schema_conformance`` (ST108) is excluded for the **three
-    collection GET operations** (``listBillingInstruction`` /
-    ``listBillingState`` / ``listBillingFallout``): **DEFECT BB-01** — the
-    contract declares a wrapper-object collection response
-    (``{"billingInstruction": [...]}``), but the delivered handlers answer the
-    **bare TMF630 array** (the platform precedent — the party-account /
-    inventory-sync contracts and the unit suite pin it; TMF630 collections are
-    bare arrays). The mismatch is arbitrated separately (owner
-    technical-designer: align the contract to the bare array); the delivered
-    shape is pinned by the explicit shape tests below. The check stays active
-    for every other operation (the item GETs, the commands and the callback).
+    ``response_schema_conformance`` (ST108) and ``negative_data_rejection``
+    (ST201) are **active for every operation, including the three collection
+    GETs** — the two findings that once forced their exclusion are fixed:
 
-    ``negative_data_rejection`` (ST201) is excluded for the **three collection
-    GET operations**: **DEFECT BB-02** (minor, same finding class as the
-    inventory-simulator suite's TEST-IS-3 / the NRM suite's TEST-NRM-1, owner
-    backend-developer) — a schema-violating **filter parameter** (e.g.
-    ``billingAccountId=`` violating ``minLength: 1``, or an out-of-enum
-    ``state``/``kind``) is a bound parameter that matches nothing, so the
-    collection answers 200 with an empty page instead of a 400 (no injection
-    surface — the filters are parameterized). Recorded for arbitration:
-    validate the filters like the paging parameters, or relax the declarations.
+    - **BB-01 (major, fixed c764c61):** the contract declared wrapper-object
+      collection responses while the delivered handlers answer the bare TMF630
+      array. Arbitration: align the contract to the bare array (the platform
+      precedent — TMF630 collections are bare arrays; the party-account /
+      inventory-sync contracts and the unit suite pin it).
+    - **BB-02 (minor, fixed e12f697):** a schema-violating filter parameter
+      (e.g. ``billingAccountId=`` violating ``minLength: 1``) answered a 200
+      empty page. The three collection GETs now validate the id filters like
+      the paging parameters (present-but-empty → 400 naming the parameter);
+      the ``state``/``kind`` enum filters were already validated.
     """
-    path = case.operation.path
     excluded = [unsupported_method, ignored_auth, positive_data_acceptance]
-    if path in _COLLECTION_PATHS and case.method == "GET":
-        excluded.append(response_schema_conformance)
-        excluded.append(negative_data_rejection)
     case.call_and_validate(excluded_checks=excluded)
 
 
@@ -729,14 +709,10 @@ def test_collection_paging_headers_and_fields_selection() -> None:
     ``X-Total-Count`` / ``X-Result-Count`` and ``fields=`` selection (identity
     fields always survive).
 
-    **DEFECT BB-01 (contract mismatch):** the delivered handler answers the
-    collection with the **bare TMF630 array** (the platform precedent — the
-    party-account/inventory-sync contracts and the unit suite pin it), while
-    ``contracts/openapi/billing-bridge.yaml`` declares a wrapper object
-    (``{"billingInstruction": [...]}``). This test pins the **delivered**
-    shape; the Schemathesis conformance test fails on the three list
-    operations until the mismatch is arbitrated (see factory/test-report.md
-    and the board red-flag).
+    The collection shape is the **bare TMF630 array** — the contract was
+    aligned to it in c764c61 (BB-01 arbitration: the platform precedent; the
+    party-account / inventory-sync contracts and the unit suite pin it). The
+    Schemathesis conformance test (ST108) now validates the same shape.
     """
     _create(CHARGE_START_BODY)
     result = call("GET", f"{COLLECTION}?offset=0&limit=1&fields=state")
@@ -763,8 +739,7 @@ def test_unknown_fields_attribute_is_400() -> None:
 def test_collection_filters_by_state_and_kind() -> None:
     """Spec: 'Collection is filterable by state and kind' — the exact-match
     filters AND; every returned item reports the filter's value. (The bare-
-    array shape is the delivered behavior — DEFECT BB-01 in the module
-    docstring above.)"""
+    array shape is the contract shape since c764c61 — BB-01 resolved.)"""
     _create(CHARGE_START_BODY)
     by_state = call("GET", f"{COLLECTION}?state=sent")
     assert by_state.status == 200

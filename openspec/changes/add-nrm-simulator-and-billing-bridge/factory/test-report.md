@@ -7,20 +7,43 @@
 
 ## 1. Verdict
 
-**CHANGES_REQUESTED.**
+**CHANGES_REQUESTED** — regression after the fix batch (re-test 2026-12-08).
 
-The test-hardening deliverables are complete and green: contract tests (Schemathesis +
-explicit shapes + AsyncAPI envelope validation) for both components, the full security
-suite (threat-model items a–j), the 44-scenario traceability matrix, coverage ≥ 80% on
-both changed packages (90% / 90%), and the dependency audits. **However**, the contract
-testing surfaced one **major** defect (BB-01 — the published OpenAPI collection-response
-schema does not match the delivered handlers) plus four minor contract/implementation
-findings, and the broader `tests/contract` / `tests/security` runs are blocked by
-**pre-existing** breakage unrelated to this change (recorded in §6). BB-01 must be
-arbitrated and fixed before the change can pass; the issues are listed in §5 with owners.
+The fix batch resolved the five contract/implementation findings this stage raised:
+**BB-01** (collection responses aligned to the bare TMF630 array, c764c61), **BB-02**
+(schema-violating collection filters now 400, e12f697), **TEST-NRM-1** (schema-violating
+NRM list filters now 400, 157453b), **TEST-NRM-2** (data-route 400s vendor-mapped to
+`VendorError`, 027f449) and **TEST-NRM-3** (`SimulatorConfig.callbackUrl` nullable, 539d581).
+The §5 Schemathesis `response_schema_conformance` (ST108) / `negative_data_rejection` (ST201)
+exclusions are **re-enabled**. billing-bridge is fully green: contract **54/54**, unit
+**189**, security **71** (+1 skipped, real-Cedar **1**). NRM unit **77**.
+
+**However**, re-running with the exclusions re-enabled surfaced **one regression introduced
+by the fix batch** and **one pre-existing defect**, so the NRM contract suite is **not green**
+(64/66):
+
+- **TEST-NRM-4 (major, regression):** the TEST-NRM-1 filter-validation fix (157453b) added
+  `_RECORD_STATUSES = {pending, active, stopped}` — **missing `rejected`**, which the
+  contract's `ChargeRecordStatus` enum includes. A schema-valid
+  `GET /_sim/nrm/chargeRecords?status=rejected` now answers **400** "Unknown 'status' filter
+  value" instead of 200. Owner: **backend-developer**. (§5)
+- **TEST-NRM-5 (minor, pre-existing):** `PUT /_sim/nrm/config` with a schema-valid tiny
+  `failureRate` (e.g. `1.68e-283`) raises an uncaught `decimal.Underflow` in the DynamoDB
+  serializer → **500**. Present **before** the fix batch (reproduced at f64ce24). Owner:
+  **backend-developer**. (§5)
+
+The original verdict (§1.1) is retained for history; the issues it listed are resolved.
 
 Task **9.3 (real-AWS integration) is deliberately NOT run and NOT ticked** — it is a
 post-deploy task (runs after task 10.1; moto cannot catch IAM gaps). Noted for the factory.
+
+### 1.1 Original verdict (superseded — findings resolved by the fix batch)
+
+**CHANGES_REQUESTED.** The test-hardening deliverables were complete and green (contract +
+security + 44-scenario traceability + coverage 90%/90% + dependency audits), but contract
+testing surfaced BB-01 (major) plus four minor findings, and the broader `tests/contract` /
+`tests/security` runs were blocked by pre-existing breakage (§6). BB-01 was arbitrated and
+fixed (c764c61); the four minor findings were fixed (e12f697, 157453b, 027f449, 539d581).
 
 ---
 
@@ -110,6 +133,22 @@ The two new contract modules were verified in **both** command-line orders (bill
 first and NRM first) — 120 passed each way — after adding per-test `caller_injection`
 fixtures (the m-0200 last-imported-harness-wins lesson; see §6.3).
 
+### 3.1 Re-test after the fix batch (2026-12-08, §5 exclusions re-enabled)
+
+| Suite | Command | Result |
+|-------|---------|--------|
+| billing-bridge contract | `uv run --with schemathesis pytest tests/contract/test_billing_bridge_contract.py -q` | **54 passed** (BB-01/BB-02 fixed; ST108/ST201 active) |
+| NRM-simulator contract | `uv run --with schemathesis pytest tests/contract/test_nrm_simulator_contract.py -q` | **65 passed, 2 failed** — TEST-NRM-4 (chargeRecords `status=rejected`) + TEST-NRM-5 (config `failureRate` underflow); +1 new vendor-400 verification test (m-0810) |
+| billing-bridge + NRM contract (combined) | `uv run --with schemathesis pytest tests/contract/test_billing_bridge_contract.py tests/contract/test_nrm_simulator_contract.py -q` | **119 passed, 2 failed** (order-independent; billing-bridge unaffected by NRM) |
+| billing-bridge unit | `uv run pytest services/billing-bridge/tests -q` | **189 passed** |
+| NRM-simulator unit | `uv run pytest simulators/nrm/tests -q` | **77 passed** |
+| billing-bridge security | `uv run pytest tests/security/test_billing_bridge_security.py -q` | **71 passed, 1 skipped** |
+| real-Cedar engine | `uv run --with cedarpy pytest tests/security/test_billing_bridge_security.py -q -k real_cedar` | **1 passed** |
+
+The two NRM contract failures are the open defects TEST-NRM-4 (regression) and TEST-NRM-5
+(pre-existing) in §5. billing-bridge and all unit/security suites are green — no regression
+from the fix batch outside the NRM `_RECORD_STATUSES` enum.
+
 ---
 
 ## 4. Coverage (threshold: 80% lines on changed packages)
@@ -133,6 +172,60 @@ Per-module notes:
 ## 5. Defects
 
 Severity scale: blocker / major / minor. Reproduction commands run from the repo root.
+
+### Resolution status of the original findings (fix batch, 2026-12-08)
+
+All five findings below are **RESOLVED** by the fix batch and verified by re-running the
+contract suites with the §5 Schemathesis exclusions re-enabled:
+
+| Id | Severity | Fix | Verified |
+|----|----------|-----|----------|
+| BB-01 | major | contract aligned to the bare TMF630 array (c764c61) | billing-bridge contract 54/54, ST108 active on the 3 collection GETs |
+| BB-02 | minor | collection id filters validated → 400 (e12f697) | ST201 active on the 3 collection GETs |
+| TEST-NRM-1 | minor | NRM list filters validated → 400 (157453b) | ST201 active on the NRM list routes — **but see TEST-NRM-4** |
+| TEST-NRM-2 | minor | data-route 400s vendor-mapped to `VendorError` (027f449) | ST108 active on the data commands |
+| TEST-NRM-3 | minor | `SimulatorConfig.callbackUrl` nullable (539d581) | ST108 active on the config operations |
+
+The two **open** defects from this re-test are TEST-NRM-4 and TEST-NRM-5 below.
+
+### TEST-NRM-4 — charge-record `status=rejected` filter rejected (regression from TEST-NRM-1) — **major**
+
+- **Failing scenario:** simulators › "Deployed API matches the published description"
+  (the `listSimChargeRecords` filter leg); billing-bridge-analogous "Collection is filterable".
+- **Observed:** `GET /_sim/nrm/chargeRecords?status=rejected` answers **400**
+  `{"code":"400","reason":"InvalidInput","message":"Unknown 'status' filter value"}`. The
+  contract's `ChargeRecordStatus` enum is `pending | active | stopped | rejected`
+  (`contracts/openapi/simulators/nrm.yaml`), so `rejected` is schema-valid and must be accepted.
+- **Root cause:** the TEST-NRM-1 fix (157453b) added `_RECORD_STATUSES = frozenset({"pending",
+  "active", "stopped"})` in `simulators/nrm/src/nrm_simulator/router.py` — **`rejected` is
+  missing**. `_enum_filter` therefore rejects a valid value. (The sibling `_CHARGE_STATUSES`
+  for `listSimCharges` is correct — the contract's `ChargeStatus` has no `rejected`.)
+- **Expected:** 200 (the record matches, or an empty page); the filter value is in the enum.
+- **Reproduction:**
+  `uv run --with schemathesis pytest tests/contract/test_nrm_simulator_contract.py -q -k chargeRecords`
+  → ST202 "Schema-valid request rejected" (`status=rejected` → 400).
+- **Suspected file / owner:** `simulators/nrm/src/nrm_simulator/router.py` (`_RECORD_STATUSES`)
+  — **backend-developer**. Fix: add `"rejected"` to `_RECORD_STATUSES`.
+- **Note:** the developer's TEST-NRM-1 unit test only exercised `status=bogus` (out-of-enum →
+  400); it never asserted the in-enum values are accepted, which is how this slipped through.
+
+### TEST-NRM-5 — tiny `failureRate` on config PUT raises an uncaught `decimal.Underflow` → 500 — minor (pre-existing)
+
+- **Failing scenario:** simulators › "Invalid configuration is rejected" / "Deployed API
+  matches the published description" (the config operations).
+- **Observed:** `PUT /_sim/nrm/config` with a schema-valid tiny `failureRate` (e.g.
+  `1.6822990588798368e-283`, within the contract's `minimum: 0`) raises
+  `decimal.Underflow` inside boto3's DynamoDB `TypeSerializer` (`store.put_config` →
+  `_ddb_value` → `Decimal(str(value))` → serialize), which is uncaught → **500**
+  `InternalServerError`.
+- **Expected:** a 2xx (config stored) or a clean 4xx — never an uncaught 500 on valid input.
+- **Reproduction:**
+  `uv run --with schemathesis pytest tests/contract/test_nrm_simulator_contract.py -q -k config`
+  → ST101 "Server error" (500). Also reproduced at **f64ce24** (before the fix batch), so this
+  is **pre-existing**, not a fix-batch regression.
+- **Suspected file / owner:** `simulators/nrm/src/nrm_simulator/store.py` (`_ddb_value` /
+  `put_config`) or the config validation in `router.py` — **backend-developer**. Fix: clamp /
+  validate `failureRate` to a representable range, or contain the serialization error as a 400.
 
 ### BB-01 — collection-response schema mismatch (contract vs delivered handlers) — **major**
 
