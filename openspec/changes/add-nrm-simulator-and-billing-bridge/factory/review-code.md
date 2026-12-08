@@ -135,3 +135,43 @@ issues:
 questions: []
 next: factory
 ```
+
+---
+
+## Cycle-2 verification addendum (fix batch) — 2026-12-08
+
+Reviewer: code-reviewer · Scope: the fix commits on `change/add-nrm-simulator-and-billing-bridge` (43ce5e5, 94116cc, 9ef42c1, 5c9f9d4, cfb593f, 9069317, e12f697, 157453b, 027f449, c764c61, 539d581) against the cycle-1 findings, the security-review minors (SEC-01/SEC-02) and the test-stage findings (BB-01, BB-02, TEST-NRM-1/2/3). The original build was NOT re-litigated.
+
+### Verdict: **PASS**
+
+All cycle-1 blockers/majors/minors in the batch are genuinely fixed; the suites are green; no regressions found in the new diff.
+
+### Per-finding verification (checked in the tree, not the summaries)
+
+| Finding | Commit | Verified |
+|---|---|---|
+| CR-BB-01 (major) — charge-stop 201 with empty `billingAccount.id` | 43ce5e5 | ✅ `_resolve_charge_stop` returns `(ref, recorded_billing_account_id)` from `billing_state`; omitted account resolves from the recorded state, submitted account validated against it (disagreement → 409), unresolvable → 409. `billing_account_id` is never `""`; m-0778 verbatim preserved. Tests: stop-without-account → `ba-77`, matching/disagreeing/unresolvable cases. |
+| CR-BB-02 / SEC-02 — callback correlation ambiguity | 94116cc | ✅ `list_instructions_by_external_ref` returns all matches (`ORDER BY created_at ASC`); `_correlate` scopes a confirmed callback to the charge-start only (sent → guarded transition; confirmed → redelivery no-op; never a sent stop) and a failed callback to the in-flight sent row. Test: redelivered start callback is a no-op on a confirmed start + sent stop sharing the ref. |
+| CR-BB-03 — sweeper poll-failed / stop polling | 9ef42c1 | ✅ Poll runs only for `kind == charge-start`; a definitive poll `failed` routes to `callback.fail_instruction` (§3.5: backoff or failed+fallout) with a target-detail `last_error`, not an immediate re-dispatch. Both tests present. |
+| CR-SIM-01 — stop record overwrites start record | 5c9f9d4 + 539d581 | ✅ Stop record id is `<chargeId>#stop`; start record keeps the charge id; both coexist (test `test_start_and_stop_records_coexist`). Contract `ChargeRecord.id` description updated by technical-designer. |
+| CR-SIM-02 — late-confirmation delay ≥ timeout | cfb593f | ✅ Default `callbackDelayMs` 300000 → 180000 (< 300 s function timeout, > 120 s platform deadline); interaction documented in the seed comment; test pins 120 s < delay < 300 s. |
+| SEC-01 — unencoded catalog spec id (path injection) | 9069317 | ✅ `urllib.parse.quote(spec_id, safe='')` on the path segment; test pins `../../admin?x=1#frag` → fully encoded, no raw `/ ? #`. |
+| BB-01 (test-stage major) — contract wrapper vs bare array | c764c61 | ✅ Contract aligned to the bare TMF630 array (`type: array, items: $ref` + bare-array examples) per factory arbitration; headers/`fields=` semantics unchanged; no handler touched. |
+| BB-02 — present-but-empty id filters → misleading 200 | e12f697 | ✅ `query_filter` (absent → no filter; present-but-empty → 400 naming the parameter) applied to all three billing-bridge collection GETs; tests pin the 400s. |
+| TEST-NRM-1 — simulator list filters | 157453b | ✅ `_query_filter` / `_enum_filter` (minLength-1 + contract enums) on `listSimCharges` / `listSimChargeRecords`; tests pin the 400s. |
+| TEST-NRM-2 — data-route 400 shape | 027f449 + 539d581 | ✅ Data cores wrapped in `_vendor_400` (every data-surface 400 answers the vendor `{error:{code,reason}}` shape, incl. malformed/non-object bodies via `_data_body_is_object` before the shared TMF parse); control API stays TMF-shaped; contract declares `VendorBadRequest` on the collection GETs. |
+| TEST-NRM-3 — nullable `callbackUrl` | 539d581 | ✅ Contract: `SimulatorConfig.callbackUrl` optional `[string, null]`; update accepts null; examples show the delivered null default. |
+
+### Regression check
+
+- `uv run pytest services/billing-bridge/tests` → **189 passed** (as claimed).
+- `uv run pytest simulators/nrm/tests` → **77 passed** (as claimed).
+- The CR-BB-05 Powertools `outcome`-dimension warning is still visible in the billing-bridge run — consistent with the deferred nit (below), not a regression.
+
+### Deferred follow-ups (non-blocking, unchanged from cycle 1)
+
+CR-BB-04 (backoff jitter/doc mismatch + off-by-one), CR-BB-05 (consumer metrics dimension overwrite), CR-BB-06 (sweeper worst-case time budget), CR-SIM-03 (slow-scenario jitter under the hub 15 s timeout) — deferred to a follow-up batch per m-0802; factory to schedule.
+
+### Board
+
+Threads m-0785..m-0790 answered in-thread with the verification and resolved; m-0783/m-0784 (SEC-01/SEC-02, security-reviewer's threads) answered with verification; m-0791 (BB-01, technical-designer's) was already resolved and its contract fix independently verified here.
