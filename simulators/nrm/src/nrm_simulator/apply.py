@@ -359,9 +359,13 @@ def stop_charge(
     now_iso = _now_iso()
     stopped_charge = {**charge, "status": "stopped", "stoppedAt": now_iso}
     store.update_charge(charge_id, {"status": "stopped", "stoppedAt": now_iso})
+    # CR-SIM-01: the stop record gets a DISTINCT id — the start record is
+    # keyed on RECORD#<charge_id>, so reusing the charge id here would
+    # OVERWRITE the start's history (idempotency key, timestamps, kind). The
+    # stop's record id is "<charge_id>#stop"; the charge id stays embedded.
     store.write_record(
         {
-            "id": charge_id,
+            "id": f"{charge_id}#stop",
             "kind": "charge-stop",
             "status": "stopped",
             "orderItemRef": str(charge.get("orderItemRef", "")),

@@ -153,6 +153,56 @@ def test_stop_charge(store: Any) -> None:
     assert _body(stopped)["status"] == "stopped"
 
 
+def test_start_and_stop_records_coexist(store: Any, as_caller: Any) -> None:
+    """CR-SIM-01: the stop record carries a DISTINCT id — after a start+stop
+    the history holds BOTH records (the start's idempotency key, timestamps
+    and kind are not overwritten by the stop)."""
+    created = router.handler(
+        _data_event(
+            "POST",
+            f"{_DATA}/charges",
+            headers={"Idempotency-Key": "key-1"},
+            body=_CHARGE_START,
+        ),
+        None,
+    )
+    charge_id = _body(created)["chargeId"]
+    stopped = router.handler(
+        _data_event(
+            "POST",
+            f"{_DATA}/charge-stops",
+            headers={"Idempotency-Key": "key-stop"},
+            body={"chargeId": charge_id},
+        ),
+        None,
+    )
+    assert stopped["statusCode"] == 200
+    as_caller(ADMIN)
+    records = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{_CONTROL}/chargeRecords",
+            query_string="orderItemRef=oi-9",
+        ),
+        None,
+    )
+    assert records["statusCode"] == 200
+    by_kind = {rec["kind"]: rec for rec in _body(records)["chargeRecords"]}
+    assert set(by_kind) == {"charge-start", "charge-stop"}
+    # The start record keeps the charge id and its own key.
+    assert by_kind["charge-start"]["id"] == charge_id
+    assert by_kind["charge-start"]["idempotencyKey"] == "key-1"
+    # The stop record has a distinct id and its own key.
+    assert by_kind["charge-stop"]["id"] == f"{charge_id}#stop"
+    assert by_kind["charge-stop"]["idempotencyKey"] == "key-stop"
+    # GET by the charge id returns the START record (not the overwritten stop).
+    fetched = router.handler(
+        make_api_event(method="GET", path=f"{_CONTROL}/chargeRecords/{charge_id}"),
+        None,
+    )
+    assert _body(fetched)["kind"] == "charge-start"
+
+
 # ==========================================================================
 # Control API — admin protection
 # ==========================================================================
