@@ -7,7 +7,22 @@
 
 ## 1. Verdict
 
-**CHANGES_REQUESTED** — regression after the fix batch (re-test 2026-12-08).
+**PASS** — regression re-run (test cycle 2, 2026-12-08) confirms **TEST-NRM-4** (05f20ae —
+`rejected` added to `_RECORD_STATUSES`) and **TEST-NRM-5** (747f0bd — denormal-tiny
+`failureRate` clamped instead of 500) are **fixed**, and there is **no regression**:
+
+| Suite | Result |
+|-------|--------|
+| NRM-simulator contract (`tests/contract/test_nrm_simulator_contract.py`) | **67 passed** (was 65 + 2 failed) |
+| billing-bridge contract (`tests/contract/test_billing_bridge_contract.py`) | **54 passed** |
+| billing-bridge unit (`services/billing-bridge/tests`) | **189 passed** (coverage 90%) |
+| NRM-simulator unit (`simulators/nrm/tests`) | **79 passed** (was 77; +2 pinning tests; coverage 91%) |
+| billing-bridge security + secret inspection | **73 passed, 3 skipped** |
+
+All 44 scenarios remain mapped to ≥ 1 passing test (§2). No open blocker or major defects.
+Task **9.3 (real-AWS integration) remains deferred to post-deploy** and is not run here.
+
+### 1.0 Previous verdict (superseded — CHANGES_REQUESTED after the fix batch)
 
 The fix batch resolved the five contract/implementation findings this stage raised:
 **BB-01** (collection responses aligned to the bare TMF630 array, c764c61), **BB-02**
@@ -149,6 +164,20 @@ The two NRM contract failures are the open defects TEST-NRM-4 (regression) and T
 (pre-existing) in §5. billing-bridge and all unit/security suites are green — no regression
 from the fix batch outside the NRM `_RECORD_STATUSES` enum.
 
+### 3.2 Regression re-run after the TEST-NRM-4/5 fixes (test cycle 2, 2026-12-08, HEAD cb99019)
+
+| Suite | Command | Result |
+|-------|---------|--------|
+| NRM-simulator contract | `uv run --with schemathesis pytest tests/contract/test_nrm_simulator_contract.py -q` | **67 passed** — TEST-NRM-4 and TEST-NRM-5 confirmed fixed |
+| billing-bridge contract | `uv run --with schemathesis pytest tests/contract/test_billing_bridge_contract.py -q` | **54 passed** — no regression |
+| billing-bridge unit | `uv run pytest services/billing-bridge/tests -q --cov=billing_bridge` | **189 passed**, coverage **90%** |
+| NRM-simulator unit | `uv run pytest simulators/nrm/tests -q --cov=nrm_simulator` | **79 passed** (77 + 2 new pinning tests from 747f0bd), coverage **91%** |
+| billing-bridge security + secret inspection | `uv run pytest tests/security/test_billing_bridge_security.py tests/security/test_secret_inspection.py -q` | **73 passed, 3 skipped** |
+
+**No regression** from the TEST-NRM-4/5 fixes. The m-0822 risk spot (the 1e-100 clamp
+threshold — values in (0, 1e-100) stored as 0.0) is acceptable: a denormal-tiny failure
+rate is functionally zero, the clamp is deterministic, and the pinning tests cover it.
+
 ---
 
 ## 4. Coverage (threshold: 80% lines on changed packages)
@@ -186,9 +215,10 @@ contract suites with the §5 Schemathesis exclusions re-enabled:
 | TEST-NRM-2 | minor | data-route 400s vendor-mapped to `VendorError` (027f449) | ST108 active on the data commands |
 | TEST-NRM-3 | minor | `SimulatorConfig.callbackUrl` nullable (539d581) | ST108 active on the config operations |
 
-The two **open** defects from this re-test are TEST-NRM-4 and TEST-NRM-5 below.
+TEST-NRM-4 and TEST-NRM-5 were **RESOLVED** by the fix batch (05f20ae, 747f0bd) and
+**verified fixed** by the regression re-run in §3.2 (NRM contract 67/67). No open defects.
 
-### TEST-NRM-4 — charge-record `status=rejected` filter rejected (regression from TEST-NRM-1) — **major**
+### TEST-NRM-4 — charge-record `status=rejected` filter rejected (regression from TEST-NRM-1) — **major** — RESOLVED (05f20ae, verified §3.2)
 
 - **Failing scenario:** simulators › "Deployed API matches the published description"
   (the `listSimChargeRecords` filter leg); billing-bridge-analogous "Collection is filterable".
@@ -209,7 +239,7 @@ The two **open** defects from this re-test are TEST-NRM-4 and TEST-NRM-5 below.
 - **Note:** the developer's TEST-NRM-1 unit test only exercised `status=bogus` (out-of-enum →
   400); it never asserted the in-enum values are accepted, which is how this slipped through.
 
-### TEST-NRM-5 — tiny `failureRate` on config PUT raises an uncaught `decimal.Underflow` → 500 — minor (pre-existing)
+### TEST-NRM-5 — tiny `failureRate` on config PUT raises an uncaught `decimal.Underflow` → 500 — minor (pre-existing) — RESOLVED (747f0bd, verified §3.2)
 
 - **Failing scenario:** simulators › "Invalid configuration is rejected" / "Deployed API
   matches the published description" (the config operations).
