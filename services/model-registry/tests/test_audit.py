@@ -124,6 +124,35 @@ def test_admin_reads_the_trail(as_caller, vp, dsql) -> None:
     assert fields["secretReference"]["newValue"] == VALID_ARN
 
 
+def test_audit_entry_omits_changed_fields_when_null(as_caller, vp, dsql) -> None:
+    """test-1/ST108: a NULL ``changed_fields`` (every **profile-delete** audit
+    entry) must NOT emit ``"changedFields": null`` — the contract declares the
+    property optional and ``type: array``, so it is **omitted** instead."""
+    as_caller(ADMIN)
+    resource = _create_profile(dsql)
+    # Delete the profile — the delete audit entry records changed_fields=NULL.
+    result = router.handler(
+        make_api_event(
+            method="DELETE",
+            path=f"{BASE}/modelProfile/{resource['id']}",
+            headers={"Idempotency-Key": "key-del"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 204
+    entries = _body(
+        router.handler(
+            make_api_event(method="GET", path=f"{BASE}/registryAuditEntry"), None
+        )
+    )
+    delete_entry = next(e for e in entries if e["action"] == "profile.delete")
+    assert "changedFields" not in delete_entry
+    # An entry WITH changes still carries the array.
+    create_entry = next(e for e in entries if e["action"] == "profile.create")
+    assert isinstance(create_entry["changedFields"], list)
+    assert create_entry["changedFields"]
+
+
 def test_audit_get_by_id(as_caller, vp, dsql) -> None:
     as_caller(ADMIN)
     _create_profile(dsql)

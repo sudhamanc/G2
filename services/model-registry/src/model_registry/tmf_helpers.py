@@ -236,10 +236,12 @@ def binding_to_resource(row: dict[str, Any]) -> dict[str, Any]:
 def audit_entry_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     """The ``RegistryAuditEntry`` resource. ``changedFields`` carries the
     old/new values as recorded — a ``secretReference`` change records the
-    old/new **reference identifiers**, never a value (T-6)."""
+    old/new **reference identifiers**, never a value (T-6). The property is
+    **omitted** when the entry records no field changes (contract ›
+    RegistryAuditEntry: ``changedFields`` is optional and ``type: array`` —
+    a NULL column is never emitted as null, test-1/ST108)."""
     resource_id = str(row["id"])
-    changed = row.get("changed_fields")
-    return {
+    resource: dict[str, Any] = {
         "id": resource_id,
         "href": f"{BASE_PATH}/registryAuditEntry/{resource_id}",
         "@type": "RegistryAuditEntry",
@@ -249,10 +251,13 @@ def audit_entry_to_resource(row: dict[str, Any]) -> dict[str, Any]:
         "targetType": str(row["target_type"]),
         "targetId": str(row["target_id"]),
         "targetName": row.get("target_name"),
-        "changedFields": changed if isinstance(changed, list) else None,
         "correlationId": str(row["correlation_id"]),
         "createdAt": domain.iso(row.get("created_at")),
     }
+    changed = row.get("changed_fields")
+    if isinstance(changed, list):
+        resource["changedFields"] = changed
+    return resource
 
 
 def actor_of() -> tuple[str, str]:
