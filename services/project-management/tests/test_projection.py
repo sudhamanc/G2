@@ -185,6 +185,41 @@ def test_unresolvable_customer_is_transient(order_client: Any, dsql: Any) -> Non
     assert not domain.is_permanent(excinfo.value)
 
 
+def test_customer_is_resolved_through_party_account(
+    orders: Any, dsql: Any, party_client: Any
+) -> None:
+    """D12: the project's customer is the resolved Customer's canonical
+    externalId + name — never the order's raw relatedParty reference (an
+    unvalidated external id)."""
+    party_client.resolved["party-acme"] = ("customer-a", "Acme Enterprises")
+    orders.orders[ORDER_ID] = _order_resource(ORDER_ID, customer="party-acme")
+    with use_correlation("corr-party-1"):
+        projection.ensure_project(ORDER_ID)
+    # The order's reference is what gets resolved...
+    assert party_client.requested == ["party-acme"]
+    # ...and the resolved canonical id + name attribute the project.
+    projects = _tables(dsql)["project_customer_project"]
+    assert projects[0]["customer_external_id"] == "customer-a"
+    assert projects[0]["name"] == "Acme Enterprises"
+
+
+def test_unregistered_customer_is_transient_never_a_phantom_project(
+    order_client: Any, dsql: Any, party_client: Any
+) -> None:
+    """D12: a resolution failure (the client maps 404/409/5xx/timeout to a
+    transient 503) is transient (→ redelivery → DLQ); no project is ever
+    written — never a phantom customer no PM is assigned to."""
+    order_client.orders[ORDER_ID] = _order_resource(ORDER_ID)
+    party_client.fail_with = TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="DependencyUnavailable"
+    )
+    with pytest.raises(TmfApiError) as excinfo:
+        projection.ensure_project(ORDER_ID)
+    assert excinfo.value.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert not domain.is_permanent(excinfo.value)
+    assert "project_customer_project" not in dsql.tables
+
+
 def test_unknown_order_is_permanent(order_client: Any, dsql: Any) -> None:
     """An order that no longer exists (404) is permanent."""
     with pytest.raises(TmfApiError) as excinfo:

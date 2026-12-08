@@ -5,8 +5,9 @@ TM-05 testing-import marker, and provides the fakes every handler test needs:
 a verified-caller injector (the JWT wiring itself is proven in py-common), a
 fake policy client evaluating the project-management Cedar policy set, the
 in-memory DSQL (``fakedb.FakeDSQL``) seeded with the PM→customer assignment,
-a fake hub publisher, a fake product-order client, a fake event-dedupe table
-and the moto-backed idempotency table. No AWS anywhere.
+a fake hub publisher, a fake product-order client, a fake party-account
+resolution client, a fake event-dedupe table and the moto-backed idempotency
+table. No AWS anywhere.
 """
 
 from __future__ import annotations
@@ -195,6 +196,24 @@ class FakeOrderClient:
         return self.orders[order_id]
 
 
+class FakePartyClient:
+    """The party-account customer-reference resolution fake (design §3 step
+    2 / D12): scriptable canonical resolutions and failures. By default a
+    reference resolves to itself with no name (the registry stand-in)."""
+
+    def __init__(self) -> None:
+        #: external id -> (canonical external id, name)
+        self.resolved: dict[str, tuple[str, str | None]] = {}
+        self.fail_with: Exception | None = None
+        self.requested: list[str] = []
+
+    def resolve_customer(self, external_id: str) -> tuple[str, str | None]:
+        self.requested.append(external_id)
+        if self.fail_with is not None:
+            raise self.fail_with
+        return self.resolved.get(external_id, (external_id, None))
+
+
 class FakeDedupeTable:
     """The event-dedupe table fake (the service-ordering claim pattern)."""
 
@@ -319,6 +338,15 @@ def publisher() -> FakePublisher:
 def order_client() -> FakeOrderClient:
     client = FakeOrderClient()
     deps.set_order_client(client)
+    return client
+
+
+@pytest.fixture(autouse=True)
+def party_client() -> FakePartyClient:
+    """The party-account resolution seam for every test (the projection's
+    customer resolution — D12). Tests script ``resolved`` / ``fail_with``."""
+    client = FakePartyClient()
+    deps.set_party_client(client)
     return client
 
 

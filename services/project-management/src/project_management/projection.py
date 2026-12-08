@@ -8,7 +8,11 @@ never published twice — T9):
 - :func:`ensure_project` (Flow 1) — the find-or-create: read the **current**
   order from product-ordering (the event is a trigger, not a data source —
   ADR-0015/T5), resolve the customer from the order's ``relatedParty``
-  (role ``customer``), find-or-create the customer's active ``orderFeed``
+  (role ``customer``) **through party-account** ``resolveReferenceByExternalId``
+  (D12 — the relatedParty id is an unvalidated external reference; the
+  resolved ``Customer``'s canonical ``externalId`` + ``name`` attribute the
+  project; an unresolvable customer is transient → redelivery → DLQ, never a
+  phantom project), find-or-create the customer's active ``orderFeed``
   project (D2), register the order's sites from ``place[]`` deduplicated by
   ``(project, site_code)`` (D6), link the order + one ``project_order_item``
   row per item with ``state`` mirroring the order state (D4), derive the
@@ -112,12 +116,14 @@ def _parse_datetime(value: Any) -> datetime | None:
         return None
 
 
-def _resolve_customer(order_resource: dict[str, Any]) -> tuple[str, str | None]:
-    """The customer external id (+ name) from the order's ``relatedParty``
-    (role ``customer``) — the party-account customer reference's external id
-    (design §3 step 2). An unresolvable customer is a **transient** failure
-    (raise → redelivery → DLQ); it never blocks order acceptance (the
-    consumer is asynchronous)."""
+def _customer_reference(order_resource: dict[str, Any]) -> str:
+    """The customer external id the order carries in its ``relatedParty``
+    (role ``customer`` → ``partyOrPartyRole.id``) — the reference to resolve
+    through party-account (design §3 step 2, D12). The id itself is an
+    **unvalidated external reference**; it is never used as the project's
+    customer key without resolution. An order with no resolvable customer
+    reference is a **transient** failure (raise → redelivery → DLQ); it never
+    blocks order acceptance (the consumer is asynchronous)."""
     for entry in order_resource.get("relatedParty") or []:
         if not isinstance(entry, dict):
             continue
@@ -128,8 +134,7 @@ def _resolve_customer(order_resource: dict[str, Any]) -> tuple[str, str | None]:
             continue
         external_id = ref.get("id")
         if isinstance(external_id, str) and external_id:
-            name = ref.get("name")
-            return external_id, name if isinstance(name, str) else None
+            return external_id
     raise TmfApiError(
         TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
         reason="CustomerUnresolvable",
@@ -198,7 +203,15 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
     # order over M2M before any write (T5). A 404 is permanent (the order no
     # longer exists); a 5xx/timeout is transient (→ redelivery → DLQ).
     order_resource = deps.get_order_client().get_order(order_id)
-    customer_external_id, customer_name = _resolve_customer(order_resource)
+    # Resolve the customer through party-account (D12 — the authoritative
+    # registry + the PM-assignment key): the order's relatedParty id is an
+    # unvalidated external reference; the resolved Customer's canonical
+    # externalId + name attribute the project. A 404/409/5xx/timeout is
+    # transient (→ redelivery → DLQ) — never a phantom project.
+    customer_reference = _customer_reference(order_resource)
+    customer_external_id, customer_name = deps.get_party_client().resolve_customer(
+        customer_reference
+    )
     order_state = _order_state(order_resource)
     requested_completion = _parse_datetime(
         order_resource.get("requestedCompletionDate")

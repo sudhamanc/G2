@@ -9,8 +9,8 @@ The consumer function's env drops **only** the JWT/Cedar/idempotency vars
 (``GALAXY_AUTH_ISSUER``, ``GALAXY_AUTH_JWKS_URL``, ``GALAXY_AUTH_AUDIENCE``,
 ``GALAXY_VP_POLICY_STORE_ID``, ``IDEMPOTENCY_TABLE_NAME``) and **retains**
 ``GALAXY_DEDUPE_TABLE`` (the event-dedupe table), ``GALAXY_HUB_PUBLISH_URL``,
-``PRODUCT_ORDERING_BASE_URL``, ``GALAXY_M2M_CLIENT_ID`` and
-``GALAXY_AUTH_TOKEN_ENDPOINT``.
+``PRODUCT_ORDERING_BASE_URL``, ``PARTY_ACCOUNT_BASE_URL``,
+``GALAXY_M2M_CLIENT_ID`` and ``GALAXY_AUTH_TOKEN_ENDPOINT``.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from galaxy_common.auth import AuthConfig
 __all__ = [
     "BASE_PATH",
     "auth_config",
+    "party_account_base_url",
     "product_ordering_base_url",
 ]
 
@@ -53,3 +54,12 @@ def product_ordering_base_url() -> str:
     path (``/tmf-api/productOrderingManagement/v5``); the order client appends
     ``/productOrder/{id}`` (the service-ordering convention)."""
     return os.environ.get("PRODUCT_ORDERING_BASE_URL", "")
+
+
+def party_account_base_url() -> str:
+    """The fixed party-account resolution base URL (design §6/§8 — never
+    caller-supplied; no SSRF surface). The party-account API endpoint (the
+    PartyAccount stack ``ApiEndpoint`` output); the resolution client appends
+    ``/galaxy/party-account/v1/reference/customer/{externalId}``
+    (``resolveReferenceByExternalId``, §3 step 2)."""
+    return os.environ.get("PARTY_ACCOUNT_BASE_URL", "")

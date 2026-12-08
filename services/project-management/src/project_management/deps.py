@@ -22,6 +22,7 @@ from galaxy_common.policy import PolicyClient
 __all__ = [
     "get_dedupe_client",
     "get_order_client",
+    "get_party_client",
     "get_provider",
     "get_publisher",
     "get_secrets",
@@ -29,6 +30,7 @@ __all__ = [
     "reset",
     "set_dedupe_client",
     "set_order_client",
+    "set_party_client",
     "set_provider",
     "set_publisher",
     "set_secrets",
@@ -40,6 +42,7 @@ _vp_client: PolicyClient | None = None
 _secrets_client: Any | None = None
 _publisher: Publisher | None = None
 _order_client: Any | None = None
+_party_client: Any | None = None
 _dedupe_client: Any | None = None
 
 
@@ -117,6 +120,26 @@ def set_order_client(client: Any | None) -> None:
     _order_client = client
 
 
+def get_party_client() -> Any:
+    """The party-account customer-reference resolution client (lazy in
+    production; tests inject a fake — design §3 step 2/D12). The base URL is
+    read through :func:`project_management.config.party_account_base_url` —
+    the single configuration seam (fixed, never caller-supplied)."""
+    global _party_client
+    if _party_client is None:
+        from project_management import config, party_client
+
+        _party_client = party_client.PartyAccountClient(
+            base_url=config.party_account_base_url()
+        )
+    return _party_client
+
+
+def set_party_client(client: Any | None) -> None:
+    global _party_client
+    _party_client = client
+
+
 def get_dedupe_client() -> Any:
     """The DynamoDB client for the shared event-dedupe table (lazy boto3 in
     production; tests inject a fake — the service-ordering pattern)."""
@@ -136,10 +159,11 @@ def set_dedupe_client(client: Any | None) -> None:
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher, _order_client
-    global _dedupe_client
+    global _party_client, _dedupe_client
     _provider = None
     _vp_client = None
     _secrets_client = None
     _publisher = None
     _order_client = None
+    _party_client = None
     _dedupe_client = None
