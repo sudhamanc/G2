@@ -210,7 +210,10 @@ def _paging(request: TmfRequest) -> tuple[int, int]:
 #: ChargeRecordStatus).
 _CHARGE_STATUSES = frozenset({"pending", "active", "stopped"})
 _RECORD_KINDS = frozenset({"charge-start", "charge-stop"})
-_RECORD_STATUSES = frozenset({"pending", "active", "stopped"})
+#: The contract's ``ChargeRecordStatus`` enum includes ``rejected`` (the
+#: charge's status at record time) — TEST-NRM-4. ``_CHARGE_STATUSES`` above
+#: matches ``ChargeStatus``, which has no ``rejected``.
+_RECORD_STATUSES = frozenset({"pending", "active", "stopped", "rejected"})
 
 
 def _query_filter(request: TmfRequest, name: str) -> str | None:

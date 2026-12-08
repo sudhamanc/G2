@@ -488,6 +488,27 @@ def test_list_charge_records_schema_violating_filter_is_400(
         assert _body(result)["reason"] == "InvalidInput", query
 
 
+def test_charge_records_status_rejected_filter_is_accepted(
+    store: Any, as_caller: Any
+) -> None:
+    """TEST-NRM-4: ``rejected`` is in the contract's ``ChargeRecordStatus``
+    enum, so ``GET /chargeRecords?status=rejected`` is schema-valid and must
+    answer 200 (an empty page here — nothing is rejected today), not the 400
+    an out-of-enum value gets."""
+    as_caller(ADMIN)
+    result = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{_CONTROL}/chargeRecords",
+            query_string="status=rejected",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["chargeRecords"] == []
+    assert result["headers"]["x-total-count"] == "0"
+
+
 def test_control_api_bad_body_stays_tmf_400(store: Any, as_caller: Any) -> None:
     """TEST-NRM-2: the control API's parse failures keep the TMF shape — only
     the data surface answers the vendor VendorError (m-0808)."""
