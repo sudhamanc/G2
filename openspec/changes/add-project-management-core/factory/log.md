@@ -46,3 +46,7 @@ lld-1 (6918c09): projection.py resolves the customer via party-account resolveRe
 ## 9. design (build-2 wording fix) · technical-designer · PASS · 2026-12-08T09:29Z
 Corrected design.md D12 (resourceType=customer), §3 step 2 + §6 (reference/customer/{externalId}) to lowercase, matching the party-account contract enum + party_client.py; no other inconsistent occurrences. Wording-only; committed f90cffc (design.md only).
 - Decision: project-management build now waits only on lld-2 (the readPartyData Cedar grant, devops building). Once lld-2 lands the build is complete -> post-build stages (test + review).
+
+## 10. build (lld-2 readPartyData Cedar grant) · devops-engineer · PASS · 2026-12-08T09:39Z
+Grant added: name/projectManagementResolveReferenceClient (PartyAccount stack, following the delivered partyResolveReferenceClient precedent) pins the project-management M2M client for readPartyData only + the client id added to GALAXY_AUTH_AUDIENCE (required for the consumer own-token flow); jest asserts the exact pinned statement (no wildcard); npm run infra:check green (nag-clean); committed 9d60377 (infra/ only). No lld-2 task in tasks.md to tick. Not deployed.
+- Decision: PROJECT-MANAGEMENT BUILD COMPLETE (infra group 7 + backend rework lld-1/lld-3 + lld-2 Cedar grant + build-2 design fix). FAST TRACK — dispatch risk-based testing (test-engineer, real-AWS after deploy) + code review (code-reviewer) + full threat model & security review (security-reviewer) in parallel; then deploy, docs (deferred), archive.
