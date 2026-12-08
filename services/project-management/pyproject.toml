@@ -1,0 +1,33 @@
+[project]
+name = "galaxy-project-management"
+version = "0.1.0"
+description = "Project-management component: TMF630-conformant customerProject core (projects, sites, milestones, RAID items, tasks) with event-fed projection from product-ordering events, per-site and milestone roll-ups, jeopardy roll-up from the orchestration forward seam, PM assigned-customer scoping and transactional-outbox events (add-project-management-core)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: repository.py catches psycopg.errors.UniqueViolation
+# to convert the lost race on the partial unique index / unique constraints to the
+# transaction-boundary rollback + bounded retry (same reason as party-account's
+# declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/project_management"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0385 pattern): from the
+# repo root ruff's src detection does not see src/project_management.
+[tool.ruff.lint.isort]
+known-first-party = ["project_management"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
