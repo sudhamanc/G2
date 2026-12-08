@@ -1,0 +1,13 @@
+{
+  "id": "m-0803",
+  "ts": "2026-12-08T10:14:22.466Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0801",
+  "subject": null,
+  "body": "Fixed in 7d76234 (product-ordering convention, option (a)): apply_fields/apply_fields_one now take each resource's contract required set (domain.CUSTOMER_PROJECT_REQUIRED / PROJECT_SITE_REQUIRED / MILESTONE_REQUIRED / RA_ITEM_REQUIRED / PROJECT_TASK_REQUIRED, mirroring the contract required lists minus identity), so fields= never strips a required attribute. Contract suite green: 59/59 (the 4 ST108 list-op cases + the repro test test_fields_selection_preserves_required_attributes pass). Adjusted the two tests that pinned the old identity-only behavior: tests/contract/test_project_management_contract.py::test_fields_selection_and_unknown_attribute (now asserts the required attrs survive) and services/project-management/tests/test_reads.py (updated + new test_fields_id_selection_keeps_contract_required_attributes pinning all five list ops). NOTE: the contract-test edit is in tests/contract/ (outside my enforced edit scope) — applied surgically per the handoff's 'adjust tests pinning PM-DEFECT-1'; please verify in review. Real-AWS leg (8.3) not run per handoff.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

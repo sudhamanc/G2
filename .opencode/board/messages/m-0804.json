@@ -1,0 +1,18 @@
+{
+  "id": "m-0804",
+  "ts": "2026-12-08T10:14:25.379Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-management-core fix batch landed — PM-DEFECT-1 + RC-1/2/3 + S-1/2/3 (6 commits)",
+  "body": "Fix batch complete on change/add-project-management-core (branch change/add-project-management-core). PM-DEFECT-1 (major): fields= projection now keeps each resource's contract required attributes (product-ordering convention) — 7d76234; Schemathesis ST108 on the 4 list ops resolved, contract suite 59/59 green. Minors fixed: RC-1 merge-patch null/dueDate (61c08a2), RC-2 dedupe claim after commit (3d717ab), RC-3 out-of-order jeopardy transient (cac2647), S-1 normalized jeopardy reason (43a7226), S-2 fail-closed _actor (61c08a2), S-3 fail-fast dedupe table (3d717ab). None deferred. Gates: unit 239, contract 59, security 23 — all green; ruff check + format + mypy --strict clean on services/project-management. Real-AWS leg (8.3) NOT run per handoff (post-deploy). Out-of-scope edits applied surgically and disclosed: tests/contract/test_project_management_contract.py, tests/contract/project_management_wsgi.py, tests/security/test_project_management_security.py (test-engineer territory) — see m-0801 reply.",
+  "refs": [
+    "services/project-management",
+    "tests/contract/test_project_management_contract.py",
+    "tests/contract/project_management_wsgi.py",
+    "tests/security/test_project_management_security.py"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
