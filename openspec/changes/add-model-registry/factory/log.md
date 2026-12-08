@@ -17,3 +17,9 @@ Lean pre-build threat sketch written (12 threats + Galaxy checks; 4d0e5b2). R2 (
 - Artifacts: openspec/changes/add-model-registry/factory/threat-model.md
 - Issues: none (R2/R3 build-verify obligations carried)
 - Decision: FAST TRACK — dispatch the delivery-planner for tasks.md (owner-tagged); the build carries the threat-sketch mitigations + the R2/R3 build-verify obligations.
+
+## 4. plan · delivery-planner · PASS · 2026-12-08T08:35Z
+tasks.md written — 23 owner-tagged verifiable tasks in 9 dependency-ordered groups (backend 12, devops 4, test 5, tech-writer 2). Group 6 (infra) parallel with groups 1-5; docs (group 8) deferred to post-build; group 9 marked deploy stage. All threat-sketch mitigations map to tasks, R2/R3 build-verify obligations carried into 3.2/3.3/4.3/6.2 + pinned by security tests in 7.2; all 30 spec scenarios traced via 7.5. validate --strict passes; committed fa5ad8d.
+- Artifacts: openspec/changes/add-model-registry/tasks.md
+- Issues: none
+- Decision: FAST TRACK — dispatch the build (backend-developer for the service groups, devops-engineer for the infra group in mode build); test + docs + deploy are separate stages.
