@@ -125,8 +125,6 @@ export interface BillingBridgeStackProps extends cdk.StackProps {
   readonly submitterClientId: string;
 }
 
-/** The deployed API base path (contract › servers; TMF666/678 shapes). */
-const API_BASE = '/tmf-api/billingBridgeManagement/v5';
 /** The dedicated M2M client secret path (least-privilege `GetSecretValue` scope).
  * The client itself is provisioned by the ComponentIdentities registry (ADR-0004). */
 const M2M_SECRET_NAME = 'galaxy/dev/billing-bridge/m2m-client-secret';
@@ -410,11 +408,14 @@ export class BillingBridgeStack extends cdk.Stack {
     });
 
     // Wire the contract route (contracts/openapi/billing-bridge.yaml, base
-    // path /tmf-api/billingBridgeManagement/v5) to the router Lambda: one
-    // proxy route covering every method + sub-resource (the router dispatches).
+    // path /tmf-api/billingBridgeManagement/v5) to the router Lambda: ONE
+    // ROOT proxy route covering every method + sub-resource (design › §10:
+    // route `ANY /<proxy+>` — it matches the base-path API routes AND the
+    // root-level `/callbacks/billing-bridge` receiver route, which sits
+    // OUTSIDE the base path; the router dispatches).
     const integration = new HttpLambdaIntegration('BillingBridgeIntegration', apiFunction);
     billingBridgeApi.api.addRoutes({
-      path: `${API_BASE}/{proxy+}`,
+      path: '/{proxy+}',
       methods: [HttpMethod.ANY],
       integration,
     });

@@ -148,10 +148,10 @@ describe('BillingBridgeStack — HTTP API (8.2, D1)', () => {
     expect(synthBillingBridge().findResources('AWS::ApiGatewayV2::Authorizer')).toEqual({});
   });
 
-  test('the single proxy route covers ANY /tmf-api/billingBridgeManagement/v5/{proxy+}', () => {
+  test('the single root proxy route covers ANY /{proxy+} (base-path API routes + the root-level callback route)', () => {
     const routes = synthBillingBridge().findResources('AWS::ApiGatewayV2::Route');
     const keys = Object.values(routes).map((r) => (r.Properties as { RouteKey?: string }).RouteKey);
-    expect(keys).toContain('ANY /tmf-api/billingBridgeManagement/v5/{proxy+}');
+    expect(keys).toContain('ANY /{proxy+}');
   });
 
   test('the stack has ZERO Lambda function URLs (no public function endpoints)', () => {
