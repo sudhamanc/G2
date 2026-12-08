@@ -9,6 +9,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "galaxy-billing-bridge",
     "galaxy-common",
     "galaxy-cpq-simulator",
     "galaxy-event-hub",
@@ -19,6 +20,7 @@ members = [
     "galaxy-integration-hub-stub",
     "galaxy-inventory-simulator",
     "galaxy-inventory-sync",
+    "galaxy-nrm-simulator",
     "galaxy-party-account",
     "galaxy-party-simulator",
     "galaxy-product-catalog",
@@ -605,6 +607,29 @@ wheels = [
 ]
 
 [[package]]
+name = "galaxy-billing-bridge"
+version = "0.1.0"
+source = { editable = "services/billing-bridge" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+[[package]]
 name = "galaxy-common"
 version = "0.1.0"
 source = { editable = "packages/py-common" }
@@ -724,7 +749,6 @@ dev = [
     { name = "moto", specifier = ">=5,<6" },
 ]
 
-
 [[package]]
 name = "galaxy-integration-hub-stub"
 version = "0.1.0"
@@ -744,7 +768,6 @@ requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
-
 [[package]]
 name = "galaxy-inventory-simulator"
 version = "0.1.0"
@@ -763,7 +786,6 @@ requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
-
 
 [[package]]
 name = "galaxy-inventory-sync"
@@ -788,6 +810,24 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
+[[package]]
+name = "galaxy-nrm-simulator"
+version = "0.1.0"
+source = { editable = "simulators/nrm" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
 
 [[package]]
 name = "galaxy-party-account"
@@ -804,7 +844,6 @@ requires-dist = [
     { name = "psycopg", specifier = ">=3.3,<4" },
 ]
 
-
 [[package]]
 name = "galaxy-party-simulator"
 version = "0.1.0"
@@ -815,7 +854,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
-
 
 [[package]]
 name = "galaxy-product-catalog"
@@ -918,12 +956,14 @@ source = { virtual = "." }
 dev = [
     { name = "boto3" },
     { name = "botocore", extra = ["crt"] },
+    { name = "galaxy-billing-bridge" },
     { name = "galaxy-common" },
     { name = "galaxy-cpq-simulator" },
     { name = "galaxy-event-hub" },
     { name = "galaxy-fulfillment-dsl" },
     { name = "galaxy-health" },
     { name = "galaxy-identity-access" },
+    { name = "galaxy-nrm-simulator" },
     { name = "galaxy-product-catalog" },
     { name = "galaxy-product-ordering" },
     { name = "galaxy-sample-handler" },
@@ -944,12 +984,14 @@ dev = [
 dev = [
     { name = "boto3" },
     { name = "botocore", extras = ["crt"] },
+    { name = "galaxy-billing-bridge", editable = "services/billing-bridge" },
     { name = "galaxy-common", editable = "packages/py-common" },
     { name = "galaxy-cpq-simulator", editable = "simulators/cpq" },
     { name = "galaxy-event-hub", editable = "services/event-hub" },
     { name = "galaxy-fulfillment-dsl", editable = "packages/fulfillment-dsl" },
     { name = "galaxy-health", editable = "services/health" },
     { name = "galaxy-identity-access", editable = "services/identity-access" },
+    { name = "galaxy-nrm-simulator", editable = "simulators/nrm" },
     { name = "galaxy-product-catalog", editable = "services/product-catalog" },
     { name = "galaxy-product-ordering", editable = "services/product-ordering" },
     { name = "galaxy-sample-handler", editable = "services/sample-handler" },
