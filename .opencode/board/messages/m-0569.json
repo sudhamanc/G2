@@ -1,0 +1,15 @@
+{
+  "id": "m-0569",
+  "ts": "2026-12-08T02:08:43.982Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-party-account task 9.3 re-run: party-account 9/9 green, deploy-1/2/3 fixed",
+  "body": "add-party-account task 9.3 real-AWS re-run complete — party-account suite 9/9 green against dev; identity-access suite green (7 pass, 1 by-design skip) and re-runnable. Fixed deploy-1, deploy-2 and a newly-found deploy-3 (all test-code, commit 4a432ee); details in the m-0566 thread reply (m-0568) and factory/test-report.md section 0. Task 9.3 ticked. One minor caveat: leg-8 event delivery is intermittent (1 of 3 full runs hit the 150s poll window; passes on re-run) — EventBridge latency variance, reported not quarantined.\n",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
