@@ -416,6 +416,42 @@ def test_unknown_charge_record_is_404(store: Any, as_caller: Any) -> None:
     assert result["statusCode"] == 404
 
 
+def test_list_charges_schema_violating_filter_is_400(store: Any) -> None:
+    """TEST-NRM-1: a schema-violating filter (present-but-empty minLength-1
+    id, or an out-of-enum status) is a 400 — not a silent 200 empty page from
+    a bound parameter that matches nothing."""
+    for query in (
+        "orderItemRef=",
+        "billingAccountId=",
+        "status=bogus",
+    ):
+        result = router.handler(
+            _data_event("GET", f"{_DATA}/charges", query_string=query), None
+        )
+        assert result["statusCode"] == 400, query
+        assert _body(result)["reason"] == "InvalidInput", query
+
+
+def test_list_charge_records_schema_violating_filter_is_400(
+    store: Any, as_caller: Any
+) -> None:
+    """TEST-NRM-1: the same on the charge-records collection (control API)."""
+    as_caller(ADMIN)
+    for query in (
+        "orderItemRef=",
+        "kind=bogus",
+        "status=bogus",
+    ):
+        result = router.handler(
+            make_api_event(
+                method="GET", path=f"{_CONTROL}/chargeRecords", query_string=query
+            ),
+            None,
+        )
+        assert result["statusCode"] == 400, query
+        assert _body(result)["reason"] == "InvalidInput", query
+
+
 # ==========================================================================
 # Callback signing + url_guard at config-write
 # ==========================================================================

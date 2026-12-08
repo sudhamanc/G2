@@ -164,6 +164,45 @@ def _paging(request: TmfRequest) -> tuple[int, int]:
     return offset, limit
 
 
+#: The collection-filter enums (contract › ChargeStatus / ChargeRecordKind /
+#: ChargeRecordStatus).
+_CHARGE_STATUSES = frozenset({"pending", "active", "stopped"})
+_RECORD_KINDS = frozenset({"charge-start", "charge-stop"})
+_RECORD_STATUSES = frozenset({"pending", "active", "stopped"})
+
+
+def _query_filter(request: TmfRequest, name: str) -> str | None:
+    """A string collection filter (contract ``minLength: 1``): absent →
+    ``None``; present-but-empty (``?name=``) → 400. A schema-violating filter
+    is rejected, not silently bound as a parameter that matches nothing and
+    returns a misleading 200 empty page (TEST-NRM-1)."""
+    value = request.query.get(name)
+    if value is None:
+        return None
+    if not value:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"'{name}' must be a non-empty string",
+        )
+    return value
+
+
+def _enum_filter(request: TmfRequest, name: str, allowed: frozenset[str]) -> str | None:
+    """An enum collection filter (contract ``enum``): absent → ``None``;
+    present but outside the enum → 400 (TEST-NRM-1)."""
+    value = request.query.get(name)
+    if value is None:
+        return None
+    if value not in allowed:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"Unknown '{name}' filter value",
+        )
+    return value
+
+
 # ---------------------------------------------------------------------------
 # Config resource + seeding
 # ---------------------------------------------------------------------------
@@ -285,11 +324,16 @@ def _list_charges_core(request: TmfRequest) -> TmfResponse:
             401, _vendor_error("UNAUTHORIZED", "A valid X-Api-Key is required")
         )
     offset, limit = _paging(request)
+    # TEST-NRM-1: the filters are contract minLength-1 / enum — a
+    # schema-violating value is a 400, not a silent 200 empty page.
+    order_item_ref = _query_filter(request, "orderItemRef")
+    billing_account_id = _query_filter(request, "billingAccountId")
+    status = _enum_filter(request, "status", _CHARGE_STATUSES)
     store = deps.get_store()
     charges, total = store.list_charges(
-        order_item_ref=request.query.get("orderItemRef"),
-        billing_account_id=request.query.get("billingAccountId"),
-        status=request.query.get("status"),
+        order_item_ref=order_item_ref,
+        billing_account_id=billing_account_id,
+        status=status,
         offset=offset,
         limit=limit,
     )
@@ -475,11 +519,16 @@ def _record_resource(record: dict[str, Any]) -> dict[str, Any]:
 def _list_charge_records_core(request: TmfRequest) -> TmfResponse:
     _require_admin()
     offset, limit = _paging(request)
+    # TEST-NRM-1: the filters are contract enum / minLength-1 — a
+    # schema-violating value is a 400, not a silent 200 empty page.
+    kind = _enum_filter(request, "kind", _RECORD_KINDS)
+    status = _enum_filter(request, "status", _RECORD_STATUSES)
+    order_item_ref = _query_filter(request, "orderItemRef")
     store = deps.get_store()
     records, total = store.list_records(
-        kind=request.query.get("kind"),
-        status=request.query.get("status"),
-        order_item_ref=request.query.get("orderItemRef"),
+        kind=kind,
+        status=status,
+        order_item_ref=order_item_ref,
         offset=offset,
         limit=limit,
     )
