@@ -3,6 +3,54 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-model-registry (2026-12-08)
+
+### Added
+
+- **model-registry** (§2.1 capability — internal, no TMF number): the
+  platform's bring-your-own-model registry (`services/model-registry`,
+  `Galaxy-dev-ModelRegistry`: HTTP API `galaxy-dev-model-registry`, base path
+  `/tmf-api/modelRegistryManagement/v1`, contract
+  `contracts/openapi/model-registry.yaml` — 16 operations;
+  `contracts/asyncapi/model-registry.yaml` — 2 events).
+  - **Named model profiles** (`modelProfile`): provider, base URL, model id,
+    auth type, timeout, max tokens and an optional fallback — admin-managed
+    CRUD + activate/deactivate, unique names, validated at create/patch.
+  - **Name-keyed runtime resolution** (`GET /modelProfileResolution/{name}`):
+    the agent-facing operation feeding ADK's LiteLLM wrapper (change 8),
+    with three distinguishable failures (`404 ProfileNotFound`,
+    `409 ProfileDeactivated`, `409 SecretReferenceMissing`).
+  - **Secret-reference-only credentials**: profiles store Secrets Manager
+    ARNs (scoped to the `galaxy-model-` prefix), never values; a submitted
+    credential value is `400` and never stored/echoed; rotation is a
+    reference update, audited as identifiers only.
+  - **Cycle-safe fallbacks**: fallback chains validated acyclic at
+    create/patch (`400` reporting the cycle); resolution carries the
+    fallback name for the runtime's retry (change 8).
+  - **Agent-to-profile bindings** (`agentModelBinding`): unique per agent,
+    rebindable at runtime with **no deploy**; validated against existing
+    profiles; admin-managed and audited.
+  - **Connectivity testing** (`POST /modelProfile/{id}/test`, admin): the
+    one value-touching path — SSRF-guarded (pre-connect), bounded (one
+    attempt, ≤ 10 s), in-memory-only credential, fixed reason set, value
+    released after the probe (threat-model R2/T-2).
+  - **Append-only audit trail** (`registryAuditEntry`, admin-readable):
+    every profile/binding mutation in the same DSQL transaction, changed
+    fields old/new, never a secret value.
+  - **Two hub events** (`ModelProfileStateChangeEvent`,
+    `AgentModelBindingChangeEvent`) via the transactional outbox
+    (`model_registry_outbox`, EventHub sweeper registry entry), published
+    with the dedicated `galaxy-dev-model-registry-m2m` client; envelope
+    invariants per `contracts/asyncapi/model-registry.yaml`.
+  - **Cedar actions** (Identity): `readModelRegistry`, `manageModelProfile`,
+    `manageAgentModelBinding`, `testModelProfile`,
+    `readModelRegistryAudit`; admin-only mutations/test/audit fail closed
+    (`503` on policy outage).
+- **Docs:** `services/model-registry/README.md`, demo script
+  `docs/demo/add-model-registry.md`, runbook §3n
+  (`docs/runbooks/deploy-dev.md` — deploy, smoke, secret rotation, common
+  failures, teardown).
+
 ## add-integration-hub (2026-12-07)
 
 ### Added

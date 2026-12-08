@@ -1276,6 +1276,139 @@ the real-AWS integration suite (task 9.3,
   adapter repoints via `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL` — the
   adapter module is the only code that touches the hub.
 
+## 3n. Model-registry stack — deploy (add-model-registry)
+
+One new stack plus **three additive entries** in the shared stacks (design ›
+Migration Plan; all config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'model-registry', clientName:
+   'galaxy-dev-model-registry-m2m', secretName:
+   'galaxy/dev/model-registry/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** ModelRegistry (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` += the five model-registry
+   actions (`readModelRegistry`, `manageModelProfile`,
+   `manageAgentModelBinding`, `testModelProfile`, `readModelRegistryAudit`)
+   plus the additive `modelRegistryRead` permit and the
+   `ModelRegistryPublishBinding` publish policy — deploy Identity before
+   ModelRegistry.
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `model_registry_outbox` — redeploy EventHub **before** (or together with)
+   ModelRegistry.
+
+Full deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ComponentIdentities Galaxy-dev-Identity \
+  Galaxy-dev-EventHub Galaxy-dev-ModelRegistry --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+node scripts/merge-cdk-outputs.mjs   # refresh infra/cdk-outputs.dev.json
+```
+
+The `Custom::GalaxyModelRegistryMigrations` custom resource runs the DSQL
+migrations during the stack create (ledger-guarded, idempotent — a re-deploy
+after any rollback is safe). The four `model_registry_*` tables live in the
+**existing** DSQL cluster (no new cluster).
+
+### Smoke (deploy verification, tasks 9.1/9.2)
+
+`npm run smoke` from the repo root (baseline health + the existing component
+401 probes), then the model-registry deploy-stage probes (unauthenticated —
+each must be a TMF-shaped `401`):
+
+| Probe | Expected |
+|---|---|
+| `GET <ApiEndpoint>/tmf-api/modelRegistryManagement/v1/modelProfile` | `401` `{code:401, reason:MissingToken}` |
+| `GET …/modelProfileResolution/reasoning` | `401` TMF |
+| `GET …/agentModelBinding` | `401` TMF |
+| `POST …/modelProfile` | `401` TMF |
+
+Real-AWS checks (the m-0015 lesson — several, all against live AWS):
+
+1. DSQL ledger: `schema_migrations` carries the eight model-registry entries
+   and the four tables exist in `public`.
+2. Cedar schema: the store defines the five model-registry actions.
+3. Cognito: the `galaxy-dev-model-registry-m2m` client exists and its secret
+   (`galaxy/dev/model-registry/m2m-client-secret`) is readable.
+4. EventHub sweeper: `GALAXY_OUTBOX_TABLES` ends with `model_registry_outbox`.
+5. Authenticated read path (seeded `galaxy-admin` via `USER_PASSWORD_AUTH`):
+   `GET /modelProfile` → `200`; `GET /modelProfileResolution/no-such-profile`
+   → `404 ProfileNotFound`; `GET /registryAuditEntry` → `200`. The publisher
+   M2M token is rejected on the API with `401 InvalidAudience` — expected: the
+   API audience is the PKCE web client only; the M2M client is the
+   hub-publish identity.
+
+The full admin round-trip (create → resolve → bind → rebind → test →
+deactivate, the hub-event legs, the non-admin 403s and the connectivity-test
+legs) is the real-AWS integration suite
+(`tests/integration/test_model_registry_dev.py`, task 7.3) — run it after the
+deploy. The demo walkthrough is `docs/demo/add-model-registry.md`.
+
+### Secret rotation (model API keys)
+
+The registry stores secret **references** (ARNs under the `galaxy-model-`
+prefix), never values. Rotating a model API key is a reference update — five
+steps, no deploy:
+
+1. **Store the new key** in Secrets Manager under a new secret name inside the
+   `galaxy-model-` prefix (the function's `GetSecretValue` IAM is scoped to
+   that prefix):
+
+   ```bash
+   aws secretsmanager create-secret --name galaxy-model-<provider>-<date> \
+     --secret-string '{"apiKey": "<new-key>"}' --profile aws-toolkit --region us-east-2
+   ```
+
+2. **Point the profile at the new reference** (admin; audited — the audit
+   records the old and new reference identifiers only, never a value):
+
+   ```bash
+   curl -s -X PATCH "$BASE/modelProfile/<profile-id>" \
+     -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/merge-patch+json" \
+     -H "Idempotency-Key: $(uuidgen)" \
+     -d '{"secretReference": "arn:aws:secretsmanager:us-east-2:<acct>:secret:galaxy-model-<provider>-<date>"}'
+   ```
+
+3. **Verify connectivity** with the new key — `POST /modelProfile/<id>/test`
+   must report `healthy` (or an `unhealthy` reason that is not
+   `authenticationFailed`):
+
+   ```bash
+   curl -s -X POST "$BASE/modelProfile/<profile-id>/test" \
+     -H "Authorization: Bearer $ADMIN_TOKEN"
+   ```
+
+4. **Confirm resolution** returns the new ARN and no credential value:
+   `GET /modelProfileResolution/<name>`.
+
+5. **Retire the old secret** once no profile references it (check the audit
+   trail / `GET /modelProfile` for references), then delete it:
+
+   ```bash
+   aws secretsmanager delete-secret --secret-id galaxy-model-<provider>-<old> \
+     --recovery-window-in-days 7 --profile aws-toolkit --region us-east-2
+   ```
+
+A profile left pointing at a deleted secret fails resolution with
+`409 SecretReferenceMissing` (distinguishable — never a silent fallback).
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `401 InvalidAudience` with the M2M token on the API | Expected — the publisher client is the hub-publish identity, not an API caller | Use a user token (PKCE) for API calls |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `ModelRegistryPublishBinding` policy exists in the store |
+| `503 PolicyServiceUnavailable` on any operation | Verified Permissions unreachable | Fail closed by design — retry; never a workaround toggle |
+| Events never reach a listener | EventHub not redeployed with the `model_registry_outbox` registry entry, or listener registered with `eventType=` | Redeploy EventHub; register listeners with `component=model-registry` (m-0082 caveat) |
+| `409 SecretReferenceMissing` at resolution | The referenced secret was deleted | Re-store the key and PATCH the profile's `secretReference` (rotation steps above) |
+| Connectivity test `unhealthy: unreachable` with a real provider URL | SSRF guard rejected the host (private/link-local/metadata range) or DNS failure | The guard is intentional (T-4); only public provider endpoints are allowed |
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -2264,6 +2397,25 @@ It must report **no changes** (idempotent re-deployment).
     --profile aws-toolkit --region us-east-2
   ```
 
+- **Model-registry stack teardown** (`Galaxy-dev-ModelRegistry`, added by
+  `add-model-registry`):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ModelRegistry --profile aws-toolkit
+  ```
+
+  Two things survive the destroy (dev-only, listed for the human's cleanup
+  decision): the four `model_registry_*` DSQL tables (owned by the migration
+  custom resource's DDL, not CFN resources — drop manually if desired; they
+  hold no data in dev) and any `galaxy-model-*` model secrets created for
+  demos (the M2M client secret `galaxy/dev/model-registry/m2m-client-secret`
+  is CDK-owned by ComponentIdentities — destroyed with that stack, not this
+  one). The three shared-stack changes (ComponentIdentities publisher entry,
+  Identity Cedar actions, EventHub `GALAXY_OUTBOX_TABLES` entry) are additive
+  and can be left in place (harmless) or reverted by redeploying the previous
+  branch's templates.
+
 - **Foundation stack teardown** (`Galaxy-dev-Foundation`, added by
   `add-identity-access`). The DSQL cluster (created with
   `deletionProtectionEnabled: false`) and the `galaxy-idempotency` DynamoDB
@@ -2276,6 +2428,7 @@ It must report **no changes** (idempotent re-deployment).
   npx cdk destroy Galaxy-dev-ProductOrdering --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-PartyAccount --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ModelRegistry --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-PartySimulator --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ServiceCatalog --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ProductCatalog --profile aws-toolkit   # + the cleanup above
