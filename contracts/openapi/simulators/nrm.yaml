@@ -1,0 +1,1364 @@
+openapi: 3.1.0
+info:
+  title: Galaxy NRM Simulator API
+  summary: >
+    The Netcracker Revenue Management (billing) stand-in — a vendor-style
+    billing API (billing accounts, charges, charge status) plus an
+    admin-protected control API (scenario, configuration, seeding, reset,
+    charge history).
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `simulators/nrm` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-NrmSimulator` stack (ADR-0008 shape). The NRM
+    simulator is the **billing system of record** stand-in: it holds billing
+    accounts and charges that the `billing-bridge` component instructs over
+    the integration hub. NRM is **not built here** — it is simulated; the
+    platform's billing integration works against this simulator unchanged, and
+    swapping it for a live NRM is a registry configuration change (the
+    registry entry's `baseUrl` + `mode`), with this published description as
+    the machine-readable contract a live NRM with the same shape would
+    satisfy.
+
+    The API has **two surfaces**:
+
+    - **Vendor-style billing API** (base path `/v1`). This stands in for a
+      real vendor billing system reachable over the public internet. It is
+      **deliberately vendor-style, not TMF** (the proposal's assumption): its
+      resource shapes are the simulator's own, its errors are vendor-style,
+      and the JSONata mappings in the integration-hub registry do the
+      TMF666/TMF678 ↔ vendor translation — exactly as for Cosmos/OSO. The
+      data API is authenticated by the registry entry's **API key**
+      (`X-Api-Key`; the key value lives only in Secrets Manager, in the
+      hub-managed namespace `galaxy/dev/integration-hub/registry/nrm-simulator/api-key`
+      mirroring `galaxy/dev/nrm-simulator/api-key`); a missing or wrong key is
+      a vendor-style `401`. It exposes: seeded billing accounts (list/get);
+      charge start (`POST /v1/charges`, idempotent on `Idempotency-Key`);
+      charge stop (`POST /v1/charge-stops`, idempotent on `Idempotency-Key`);
+      charge status by id (`GET /v1/charges/{id}` — the hub's poll status
+      operation substitutes `{id}` with the external ref); and a paginated
+      charge listing (filters: `orderItemRef`, `billingAccountId`, `status`;
+      `offset`/`limit` + totals headers). State is retained between calls.
+    - **Control API** (base path `/_sim/nrm`). Admin-protected (handler-side
+      Cognito JWT + the delivered `admin` role — no new role, no new Cedar
+      policy, ADR-0008). It selects the **scripted scenario** (`happy`,
+      `slow`, `reject-charge-start`, `late-confirmation`, `down`), configures
+      latency, failure rate and confirmation (callback) delay, seeds and
+      resets the run state, and exposes the **charge history** — a record of
+      every charge instruction processed (id, order-item reference, account
+      reference, kind, status, idempotency key, timestamps), retrievable by id
+      and as a paginated collection — all **without redeployment**.
+      Control-API errors are TMF-shaped.
+
+    - **Scripted, deterministic scenarios.** `happy` accepts charge starts and
+      confirms them via the signed callback after `callbackDelayMs` (short by
+      default); `slow` injects high response latency; `reject-charge-start`
+      rejects every charge start with a vendor-style error carrying a
+      non-empty reason (no charge created); `late-confirmation` accepts the
+      charge but delivers the confirmation only after a configured delay
+      longer than the platform's callback timeout — the platform demonstrates
+      its polling fallback (`GET /v1/charges/{id}`); `down` rejects every
+      data call with a vendor-style error and changes no state. The selected
+      scenario deterministically controls the data API's responses for the
+      duration of the run and can be switched **mid-run** with no redeployment
+      of the platform or the simulator. The same seed and scenario produce the
+      same outcome pattern on replay (seeded RNG derived from
+      `(seed, scenario, charge counter, attempt)`; deterministic charge ids).
+    - **Configurable without redeployment.** Scenario, injected latency,
+      failure rate, confirmation delay, seed and callback URL are changed
+      through the control API and take effect for subsequent calls. Invalid
+      configuration (a `failureRate` outside 0–100, a negative `latencyMs`, an
+      unknown scenario, an unguarded callback URL) is rejected with a
+      TMF-shaped `400` and the **previous configuration remains in effect**.
+    - **Admin-protected control.** Every control operation requires an
+      authenticated caller holding the `admin` role. A missing or invalid
+      token is rejected with a TMF-shaped `401`; an authenticated caller
+      without the `admin` role with a TMF-shaped `403`; both with no state
+      change.
+    - **Callbacks.** In `callback` completion mode (charge start) and under
+      `late-confirmation`, the simulator POSTs the confirmation to the
+      integration hub's callback receiver (`callbackUrl`, admin-configurable,
+      URL-guarded), signing with `X-Galaxy-Signature` = HMAC-SHA256 over
+      `"<timestamp>.<body>"` with the **registry entry's callback secret** in
+      the hub-managed namespace
+      `galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac` —
+      exactly like a real system would. The simulator **never** holds the
+      billing-bridge receiver secret that authenticates confirmations to
+      `POST /callbacks/billing-bridge` (split-secret topology).
+    - **Charge history is resettable.** `POST /_sim/nrm/reset` clears the
+      charge history and restores the seeded state; a deterministic seed
+      replays the same outcome pattern.
+    - **No events.** The simulator emits and consumes no hub events —
+      confirmations go through the response or the callback only (CPQ /
+      inventory-simulator precedent). There is no AsyncAPI contract for this
+      component.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references. It protects
+      the **control API only**; the vendor-style billing API is authenticated
+      by the registry entry's API key (`apiKey` scheme).
+servers:
+  - url: /
+    description: >
+      Base of the deployed NRM-simulator HTTP API (`galaxy-dev-nrm-simulator`
+      execute-api endpoint, stack output). The vendor-style billing API lives
+      at the root (`/v1/...`); the admin-protected control API lives under
+      `/_sim/nrm`.
+security:
+  - cognitoBearer: []
+tags:
+  - name: data
+    description: >
+      The vendor-style billing API — billing accounts, charge start, charge
+      stop, charge status, charge listing. Authenticated by the registry
+      entry's API key; vendor-style shapes and errors. This is the surface
+      the integration hub's `nrm-simulator` registry entry targets.
+  - name: control
+    description: >
+      The admin-protected control API — scenario selection, run configuration
+      (latency, failure rate, confirmation delay, seed, callback URL),
+      seeding, reset and the charge history. Changed without redeployment;
+      TMF-shaped errors.
+paths:
+  /v1/billingAccounts:
+    get:
+      operationId: listSimBillingAccounts
+      summary: List the simulator's billing accounts
+      description: >
+        Returns the seeded demo billing accounts (paginated). Under the `down`
+        scenario this is rejected with a vendor-style error.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of billing accounts.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [billingAccounts]
+                properties:
+                  billingAccounts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SimBillingAccount"
+              examples:
+                page:
+                  summary: The seeded demo accounts
+                  value:
+                    billingAccounts:
+                      - id: "ba-77"
+                        name: "Acme Corp — primary billing account"
+                        currency: "USD"
+                        status: "active"
+                        createdAt: "2026-11-01T00:00:00Z"
+                      - id: "ba-88"
+                        name: "Acme Corp — secondary billing account"
+                        currency: "USD"
+                        status: "active"
+                        createdAt: "2026-11-01T00:00:00Z"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "503":
+          $ref: "#/components/responses/VendorDown"
+  /v1/billingAccounts/{id}:
+    get:
+      operationId: getSimBillingAccount
+      summary: Retrieve a billing account
+      description: >
+        Retrieves one seeded billing account by id. Under the `down` scenario
+        this is rejected with a vendor-style error.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/BillingAccountIdPath"
+      responses:
+        "200":
+          description: The billing account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimBillingAccount"
+              examples:
+                account:
+                  summary: A seeded account
+                  value:
+                    id: "ba-77"
+                    name: "Acme Corp — primary billing account"
+                    currency: "USD"
+                    status: "active"
+                    createdAt: "2026-11-01T00:00:00Z"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorDown"
+  /v1/charges:
+    post:
+      operationId: startSimCharge
+      summary: Start a charge (charge start)
+      description: >
+        Starts a charge against a billing account for an order-item reference.
+        **Idempotent on `Idempotency-Key`**: a duplicate start with the same
+        key returns the **original** charge (same status and body) and holds
+        exactly one charge for the order item — the platform's retries with
+        the same key never double-bill.
+
+        Completion mode is `callback`: the response carries the charge id and
+        the initial status (`pending`), and the confirmation (status
+        `active`) is delivered to the hub's callback receiver after
+        `callbackDelayMs` (short by default; longer than the platform's
+        callback timeout under `late-confirmation`). Scenario behavior:
+        `reject-charge-start` rejects the call with a vendor-style error
+        (non-empty reason, no charge created); `down` rejects every call;
+        `slow` injects the configured latency before responding;
+        `late-confirmation` accepts and confirms late.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChargeStartRequest"
+            examples:
+              start:
+                summary: A charge start for order item oi-9
+                value:
+                  billingAccountId: "ba-77"
+                  orderItemRef: "oi-9"
+                  chargeStartDate: "2026-12-01"
+                  chargeType: "recurring"
+      responses:
+        "201":
+          description: >
+            The charge was accepted (status `pending`); the confirmation
+            follows via the signed callback. A duplicate key returns the
+            original charge with the same body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Charge"
+              examples:
+                accepted:
+                  summary: A pending charge
+                  value:
+                    chargeId: "ch-a1b2c3d4e5f6"
+                    status: "pending"
+                    billingAccountId: "ba-77"
+                    orderItemRef: "oi-9"
+                    chargeStartDate: "2026-12-01"
+                    chargeType: "recurring"
+                    createdAt: "2026-12-01T09:00:01Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "409":
+          description: >
+            The charge start was rejected (scenario `reject-charge-start`, or
+            an unknown billing account). Vendor-style error with a non-empty
+            reason; no charge is created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendorError"
+              examples:
+                rejected:
+                  summary: Rejected charge start
+                  value:
+                    error:
+                      code: "CHARGE_START_REJECTED"
+                      reason: "Account ba-77 is on credit hold — charge start rejected"
+        "503":
+          $ref: "#/components/responses/VendorDown"
+    get:
+      operationId: listSimCharges
+      summary: List charges
+      description: >
+        Paginated charge listing (filters: `orderItemRef`, `billingAccountId`,
+        `status`; exact match, ANDed). Used by tests and demos to assert
+        "exactly one active charge for `oi-9`" / "no charge exists". Under
+        the `down` scenario this is rejected with a vendor-style error.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - name: orderItemRef
+          in: query
+          required: false
+          description: Filter by the order-item reference (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - name: billingAccountId
+          in: query
+          required: false
+          description: Filter by the billing-account id (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - name: status
+          in: query
+          required: false
+          description: Filter by charge status (exact match).
+          schema:
+            $ref: "#/components/schemas/ChargeStatus"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of charges.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [charges]
+                properties:
+                  charges:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Charge"
+              examples:
+                page:
+                  summary: One active charge for oi-9
+                  value:
+                    charges:
+                      - chargeId: "ch-a1b2c3d4e5f6"
+                        status: "active"
+                        billingAccountId: "ba-77"
+                        orderItemRef: "oi-9"
+                        chargeStartDate: "2026-12-01"
+                        chargeType: "recurring"
+                        createdAt: "2026-12-01T09:00:01Z"
+                        activatedAt: "2026-12-01T09:00:05Z"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "503":
+          $ref: "#/components/responses/VendorDown"
+  /v1/charges/{id}:
+    get:
+      operationId: getSimCharge
+      summary: Retrieve a charge by id (status)
+      description: >
+        Retrieves one charge by id — the status read. This is the hub's poll
+        **status operation** for `startCharge`: the registry operation's
+        `status.path` is `/v1/charges/{id}` and the hub substitutes `{id}`
+        with the external reference (the charge id), so a late confirmation is
+        retrievable without a callback (the `late-confirmation` scenario's
+        polling fallback). Under the `down` scenario this is rejected with a
+        vendor-style error.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/ChargeIdPath"
+      responses:
+        "200":
+          description: The charge.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Charge"
+              examples:
+                active:
+                  summary: An active charge
+                  value:
+                    chargeId: "ch-a1b2c3d4e5f6"
+                    status: "active"
+                    billingAccountId: "ba-77"
+                    orderItemRef: "oi-9"
+                    chargeStartDate: "2026-12-01"
+                    chargeType: "recurring"
+                    createdAt: "2026-12-01T09:00:01Z"
+                    activatedAt: "2026-12-01T09:00:05Z"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorDown"
+  /v1/charge-stops:
+    post:
+      operationId: stopSimCharge
+      summary: Stop a charge (charge stop)
+      description: >
+        Stops a charge referencing its charge id. **Idempotent on
+        `Idempotency-Key`**: a duplicate stop with the same key returns the
+        original result and changes no state. Completion mode is `sync` — the
+        response **is** the confirmation (status `stopped`, `stoppedAt` set).
+        Stopping an unknown charge is a vendor-style `404`; stopping an
+        already-stopped charge is a vendor-style `409` (no state change).
+        Under the `down` scenario every call is rejected and no state changes.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChargeStopRequest"
+            examples:
+              stop:
+                summary: A charge stop for ch-a1b2c3d4e5f6
+                value:
+                  chargeId: "ch-a1b2c3d4e5f6"
+      responses:
+        "200":
+          description: The charge was stopped (the response is the confirmation).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Charge"
+              examples:
+                stopped:
+                  summary: A stopped charge
+                  value:
+                    chargeId: "ch-a1b2c3d4e5f6"
+                    status: "stopped"
+                    billingAccountId: "ba-77"
+                    orderItemRef: "oi-9"
+                    chargeStartDate: "2026-12-01"
+                    chargeType: "recurring"
+                    createdAt: "2026-12-01T09:00:01Z"
+                    activatedAt: "2026-12-01T09:00:05Z"
+                    stoppedAt: "2026-12-02T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "409":
+          description: >
+            The charge is already stopped (no state change), or the stop was
+            rejected. Vendor-style error with a non-empty reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VendorError"
+              examples:
+                alreadyStopped:
+                  summary: Already stopped
+                  value:
+                    error:
+                      code: "CHARGE_ALREADY_STOPPED"
+                      reason: "Charge ch-a1b2c3d4e5f6 is already stopped"
+        "503":
+          $ref: "#/components/responses/VendorDown"
+  /_sim/nrm/config:
+    get:
+      operationId: getSimConfig
+      summary: Read the simulator configuration
+      description: >
+        Returns the current run configuration (scenario, seed, latency,
+        failure rate, confirmation delay, callback URL, charge counter).
+        Admin-protected.
+      tags: [control]
+      responses:
+        "200":
+          description: The current configuration.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                config:
+                  summary: The default configuration
+                  value:
+                    scenario: "happy"
+                    seed: "demo-seed-1"
+                    latencyMs: 250
+                    failureRate: 0
+                    callbackDelayMs: 500
+                    callbackUrl: "https://hub.example.com/callbacks/nrm-simulator"
+                    chargeCounter: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      operationId: putSimConfig
+      summary: Replace the simulator configuration
+      description: >
+        Replaces the run configuration — scenario, seed, latency, failure
+        rate, confirmation (callback) delay and callback URL — **without
+        redeployment**; the change takes effect for subsequent calls and can
+        be switched mid-run. **Invalid configuration is rejected with a
+        TMF-shaped `400` and the previous configuration remains in effect**:
+        a `failureRate` outside 0–100, a negative `latencyMs` or
+        `callbackDelayMs`, an unknown scenario, or a `callbackUrl` failing the
+        URL guard (https-only; private, loopback, link-local, metadata
+        (`169.254.169.254`) and unique-local ranges rejected; resolution
+        failure fails closed). Admin-protected.
+      tags: [control]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatorConfigUpdate"
+            examples:
+              rejectScenario:
+                summary: Switch to the reject scenario mid-run
+                value:
+                  scenario: "reject-charge-start"
+      responses:
+        "200":
+          description: The new configuration (the previous one is replaced).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                updated:
+                  summary: The reject scenario is active
+                  value:
+                    scenario: "reject-charge-start"
+                    seed: "demo-seed-1"
+                    latencyMs: 250
+                    failureRate: 0
+                    callbackDelayMs: 500
+                    callbackUrl: "https://hub.example.com/callbacks/nrm-simulator"
+                    chargeCounter: 3
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/nrm/scenarios:
+    get:
+      operationId: listSimScenarios
+      summary: List the scripted scenarios
+      description: >
+        Returns the scenario catalog with each scenario's behavior summary.
+        Admin-protected.
+      tags: [control]
+      responses:
+        "200":
+          description: The scenario catalog.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scenarios]
+                properties:
+                  scenarios:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, description]
+                      properties:
+                        name:
+                          $ref: "#/components/schemas/Scenario"
+                        description:
+                          type: string
+              examples:
+                catalog:
+                  summary: The five scripted scenarios
+                  value:
+                    scenarios:
+                      - name: happy
+                        description: Accepts charge starts; confirms via the signed callback after callbackDelayMs.
+                      - name: slow
+                        description: Injects high response latency; charge starts still succeed.
+                      - name: reject-charge-start
+                        description: Rejects every charge start with a vendor-style error; no charge is created.
+                      - name: late-confirmation
+                        description: Accepts the charge but confirms only after a delay longer than the platform's callback timeout (polling fallback).
+                      - name: down
+                        description: Rejects every data call with a vendor-style error; no state changes.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/nrm/seed:
+    post:
+      operationId: seedSimulator
+      summary: Seed the demo data
+      description: >
+        (Re)seeds the demo billing accounts and the deterministic seed state.
+        Idempotent. Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The seeded state summary.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - seeded
+                  - billingAccounts
+                properties:
+                  seeded:
+                    type: boolean
+                  billingAccounts:
+                    type: integer
+                    description: The number of seeded billing accounts.
+              examples:
+                seeded:
+                  summary: Seeded
+                  value:
+                    seeded: true
+                    billingAccounts: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/nrm/reset:
+    post:
+      operationId: resetSimulator
+      summary: Reset the run state
+      description: >
+        Clears the charge history and restores the seeded state (billing
+        accounts, default configuration). A subsequent charge-history
+        collection read returns an empty result with `X-Total-Count` 0. A
+        deterministic seed replays the same outcome pattern after reset.
+        Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The reset summary.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - reset
+                  - clearedRecords
+                properties:
+                  reset:
+                    type: boolean
+                  clearedRecords:
+                    type: integer
+                    description: The number of charge records cleared.
+              examples:
+                reset:
+                  summary: Reset
+                  value:
+                    reset: true
+                    clearedRecords: 12
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/nrm/chargeRecords:
+    get:
+      operationId: listSimChargeRecords
+      summary: List the charge history
+      description: >
+        Paginated collection of every charge instruction the simulator
+        processed — id, order-item reference, account reference, kind,
+        status, idempotency key and timestamps — for the duration of the run.
+        Filters (exact match, ANDed): `kind`, `status`, `orderItemRef`.
+        Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: kind
+          in: query
+          required: false
+          description: Filter by instruction kind (exact match).
+          schema:
+            $ref: "#/components/schemas/ChargeRecordKind"
+        - name: status
+          in: query
+          required: false
+          description: Filter by record status (exact match).
+          schema:
+            $ref: "#/components/schemas/ChargeRecordStatus"
+        - name: orderItemRef
+          in: query
+          required: false
+          description: Filter by the order-item reference (exact match).
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: A page of charge records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chargeRecords]
+                properties:
+                  chargeRecords:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChargeRecord"
+              examples:
+                page:
+                  summary: One processed charge start
+                  value:
+                    chargeRecords:
+                      - id: "ch-a1b2c3d4e5f6"
+                        kind: charge-start
+                        status: "active"
+                        orderItemRef: "oi-9"
+                        billingAccountRef: "ba-77"
+                        idempotencyKey: "key-1"
+                        createdAt: "2026-12-01T09:00:01Z"
+                        updatedAt: "2026-12-01T09:00:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/nrm/chargeRecords/{id}:
+    get:
+      operationId: getSimChargeRecord
+      summary: Retrieve a charge record by id
+      description: >
+        Retrieves one charge-history record by id — the order-item reference,
+        account reference, kind, status, idempotency key and timestamps.
+        Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ChargeRecordIdPath"
+      responses:
+        "200":
+          description: The charge record.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChargeRecord"
+              examples:
+                record:
+                  summary: A processed charge start
+                  value:
+                    id: "ch-a1b2c3d4e5f6"
+                    kind: charge-start
+                    status: "active"
+                    orderItemRef: "oi-9"
+                    billingAccountRef: "ba-77"
+                    idempotencyKey: "key-1"
+                    createdAt: "2026-12-01T09:00:01Z"
+                    updatedAt: "2026-12-01T09:00:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) carrying the
+        delivered `admin` role in `cognito:groups`. Protects the **control
+        API only** — the standard security scheme every Galaxy component
+        contract references. Requests with a missing, expired, malformed or
+        tampered token are rejected with a TMF-shaped `401`; an authenticated
+        caller without the `admin` role with a TMF-shaped `403`.
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        The registry entry's API key for the vendor-style billing API. The
+        key value lives only in Secrets Manager — the hub-managed namespace
+        `galaxy/dev/integration-hub/registry/nrm-simulator/api-key` (the hub's
+        `GetSecretValue` IAM grant is prefix-scoped to it) mirroring
+        `galaxy/dev/nrm-simulator/api-key` (the simulator's own copy); the
+        hub reads it to authenticate, the simulator's role reads it to verify.
+        A missing or wrong key is a vendor-style `401`. Protects the **data
+        API only**.
+  parameters:
+    BillingAccountIdPath:
+      name: id
+      in: path
+      required: true
+      description: The billing account id.
+      schema:
+        type: string
+        minLength: 1
+    ChargeIdPath:
+      name: id
+      in: path
+      required: true
+      description: >
+        The charge id. On the hub's poll status operation the hub substitutes
+        `{id}` with the external reference (the charge id).
+      schema:
+        type: string
+        minLength: 1
+    ChargeRecordIdPath:
+      name: id
+      in: path
+      required: true
+      description: The charge-history record id.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not
+        a rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the charge command. A duplicate
+        with the same key returns the **original** result (same status and
+        body) and applies nothing — the platform's retries with the same key
+        never double-bill. The billing-bridge forwards the instruction's
+        idempotency key through the hub, so a retried instruction is applied
+        exactly once here. A failed command does not consume its key.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection.
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page.
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+  responses:
+    VendorBadRequest:
+      description: >
+        The request failed validation (a missing `billingAccountId` or
+        `orderItemRef` on a charge start, a missing `chargeId` on a stop, a
+        malformed body). Vendor-style error with a non-empty reason.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            invalid:
+              summary: Validation failure
+              value:
+                error:
+                  code: "INVALID_REQUEST"
+                  reason: "billingAccountId is required"
+    VendorUnauthorized:
+      description: >
+        The `X-Api-Key` is missing, wrong or revoked. Vendor-style error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            unauthorized:
+              summary: Missing or wrong API key
+              value:
+                error:
+                  code: "UNAUTHORIZED"
+                  reason: "A valid X-Api-Key is required"
+    VendorNotFound:
+      description: The referenced billing account or charge does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                error:
+                  code: "NOT_FOUND"
+                  reason: "Charge ch-000000000000 does not exist"
+    VendorDown:
+      description: >
+        The scenario `down` is selected — every data call is rejected with a
+        vendor-style error and no state changes (the platform's retry policy
+        and fallout path are exercised).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            down:
+              summary: Billing system down
+              value:
+                error:
+                  code: "NRM_UNAVAILABLE"
+                  reason: "Revenue management system is unavailable"
+    BadRequest:
+      description: >
+        The control request failed validation. TMF-shaped `400` with
+        non-empty `code` and `reason`: an invalid configuration (a
+        `failureRate` outside 0–100, a negative `latencyMs` or
+        `callbackDelayMs`, an unknown scenario, a `callbackUrl` failing the
+        URL guard) — **the previous configuration remains in effect** — or an
+        unknown `fields`/filter attribute.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidConfig:
+              summary: Invalid configuration
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "failureRate must be between 0 and 100"
+                status: "400"
+    Unauthorized:
+      description: >
+        The control request carries no token, or the token is expired,
+        malformed or tampered. TMF-shaped `401` with non-empty `code` and
+        `reason`; no state changes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The caller is authenticated but does not hold the `admin` role.
+        TMF-shaped `403` with non-empty `code` and `reason`; no state changes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Caller without the admin role
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: The referenced charge record does not exist. TMF-shaped `404`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    InternalServerError:
+      description: An internal fault. TMF-shaped `500`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Internal fault
+              value:
+                code: "500"
+                reason: InternalError
+                message: "Internal server error"
+                status: "500"
+  schemas:
+    Scenario:
+      type: string
+      description: >
+        The scripted scenario. `happy` accepts and confirms via callback;
+        `slow` injects latency; `reject-charge-start` rejects charge starts;
+        `late-confirmation` confirms after a delay longer than the platform's
+        callback timeout; `down` rejects every data call.
+      enum:
+        - happy
+        - slow
+        - reject-charge-start
+        - late-confirmation
+        - down
+    ChargeStatus:
+      type: string
+      description: >
+        The charge status: `pending` (accepted, awaiting confirmation),
+        `active` (confirmed started), `stopped` (confirmed stopped).
+      enum:
+        - pending
+        - active
+        - stopped
+    ChargeRecordKind:
+      type: string
+      description: The charge instruction kind recorded in the history.
+      enum:
+        - charge-start
+        - charge-stop
+    ChargeRecordStatus:
+      type: string
+      description: The record's status (the charge's status at record time).
+      enum:
+        - pending
+        - active
+        - stopped
+        - rejected
+    SimBillingAccount:
+      type: object
+      description: A seeded demo billing account (vendor shape).
+      required:
+        - id
+        - name
+        - currency
+        - status
+      properties:
+        id:
+          type: string
+          description: The billing account id (the platform references it as `ba-77` etc.).
+        name:
+          type: string
+        currency:
+          type: string
+          description: ISO 4217 currency code.
+        status:
+          type: string
+          enum:
+            - active
+            - suspended
+        createdAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    ChargeStartRequest:
+      type: object
+      description: The charge-start body (vendor shape — the hub's request mapping produces it from the TMF-shaped instruction payload).
+      required:
+        - billingAccountId
+        - orderItemRef
+        - chargeStartDate
+      properties:
+        billingAccountId:
+          type: string
+          minLength: 1
+          description: The billing account to charge.
+        orderItemRef:
+          type: string
+          minLength: 1
+          description: The order-item reference the charge is for.
+        chargeStartDate:
+          type: string
+          format: date
+          description: The agreed charge start date.
+        chargeType:
+          type: string
+          description: The charge type (e.g. `recurring`).
+          default: recurring
+      additionalProperties: false
+    ChargeStopRequest:
+      type: object
+      description: The charge-stop body (vendor shape).
+      required:
+        - chargeId
+      properties:
+        chargeId:
+          type: string
+          minLength: 1
+          description: The charge to stop (the external charge reference).
+      additionalProperties: false
+    Charge:
+      type: object
+      description: A charge record (vendor shape) — the data API's resource.
+      required:
+        - chargeId
+        - status
+        - billingAccountId
+        - orderItemRef
+      properties:
+        chargeId:
+          type: string
+          description: >
+            The charge id (the external reference the platform records).
+            Deterministic per `(seed, orderItemRef, kind)` so a seeded replay
+            is identical.
+        status:
+          $ref: "#/components/schemas/ChargeStatus"
+        billingAccountId:
+          type: string
+        orderItemRef:
+          type: string
+        chargeStartDate:
+          type: string
+          format: date
+        chargeType:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        activatedAt:
+          type: string
+          format: date-time
+          description: When the charge was confirmed active (null while pending).
+        stoppedAt:
+          type: string
+          format: date-time
+          description: When the charge was stopped (null while active).
+      additionalProperties: false
+    ChargeRecord:
+      type: object
+      description: >
+        A charge-history record — every charge instruction the simulator
+        processed, retained for the duration of the run.
+      required:
+        - id
+        - kind
+        - status
+        - orderItemRef
+        - billingAccountRef
+        - idempotencyKey
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The record id (the charge id for starts; the stop's charge id).
+        kind:
+          $ref: "#/components/schemas/ChargeRecordKind"
+        status:
+          $ref: "#/components/schemas/ChargeRecordStatus"
+        orderItemRef:
+          type: string
+        billingAccountRef:
+          type: string
+        idempotencyKey:
+          type: string
+          description: The idempotency key the instruction carried.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    SimulatorConfig:
+      type: object
+      description: The simulator's run configuration.
+      required:
+        - scenario
+        - seed
+        - latencyMs
+        - failureRate
+        - callbackDelayMs
+        - callbackUrl
+      properties:
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        seed:
+          type: string
+          description: The deterministic seed (the same seed + scenario replays the same outcome pattern).
+        latencyMs:
+          type: integer
+          minimum: 0
+          description: Injected response latency.
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Injected failure rate (percent), derived from the seeded RNG.
+        callbackDelayMs:
+          type: integer
+          minimum: 0
+          description: >
+            Delay before the confirmation callback is delivered. Under
+            `late-confirmation` this is configured longer than the platform's
+            callback timeout.
+        callbackUrl:
+          type: string
+          format: uri
+          description: >
+            The integration hub's callback receiver URL the simulator POSTs
+            confirmations to (URL-guarded: https-only; private, loopback,
+            link-local, metadata and unique-local ranges rejected; re-checked
+            at config-write and at every send; resolution failure fails closed).
+        chargeCounter:
+          type: integer
+          description: >
+            The charge counter feeding the seeded-RNG derivation (read-only;
+            reset clears it).
+      additionalProperties: false
+    SimulatorConfigUpdate:
+      type: object
+      description: >
+        The configuration update body — every field optional; the provided
+        fields replace the current configuration atomically. **Closed** — an
+        unknown key is rejected with a TMF `400`. Invalid values leave the
+        previous configuration in effect.
+      properties:
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        seed:
+          type: string
+          minLength: 1
+        latencyMs:
+          type: integer
+          minimum: 0
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 100
+        callbackDelayMs:
+          type: integer
+          minimum: 0
+        callbackUrl:
+          type: string
+          format: uri
+      additionalProperties: false
+    VendorError:
+      type: object
+      description: >
+        The vendor-style error (the data API's error shape — deliberately not
+        the TMF `Error` schema; the hub's response mapping translates it).
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - reason
+          properties:
+            code:
+              type: string
+              description: The vendor error code (e.g. `CHARGE_START_REJECTED`, `NRM_UNAVAILABLE`).
+            reason:
+              type: string
+              description: The vendor error reason (non-empty).
+          additionalProperties: false
+      additionalProperties: false
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630) — used by the **control API only**.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          description: The machine-readable error code (the HTTP status as a string).
+        reason:
+          type: string
+          description: The human-readable error reason (non-empty).
+        message:
+          type: string
+          description: The error message (names the offending field or value).
+        status:
+          type: string
+          description: The HTTP status.
+        referenceError:
+          type: string
+          description: A URI referencing further information.
+        "@type":
+          type: string
+          description: The error type discriminator.
+      additionalProperties: false
