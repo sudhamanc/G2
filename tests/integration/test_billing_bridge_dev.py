@@ -1283,3 +1283,158 @@ def test_reject_scenario_raises_fallout_and_operator_retry_confirms(
         )
     finally:
         _sim_scenario(cfg, admin_token, "happy")
+
+
+# ===========================================================================
+# Leg 8 — cancel before dispatch (an `accepted` instruction cancels)
+# ===========================================================================
+
+
+def test_cancel_before_dispatch_cancels_without_a_call(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (8): cancelling an ``accepted`` (undispatched) instruction moves
+    it to ``cancelled`` and makes **no call** to the billing system (no charge).
+    Spec: *Cancellation before dispatch cancels*.
+
+    The ``down`` scenario keeps the instruction ``accepted`` (every dispatch
+    attempt fails with a retryable 503, so it never reaches ``sent``), giving a
+    deterministic undispatched instruction to cancel.
+    """
+    cfg = billing_config
+    _sim_scenario(cfg, admin_token, "down")
+    try:
+        order_id = _unique_order_id()
+        order_item_id = _unique_order_item_id()
+        body = _charge_start_body(
+            order_id, seeded_specs["billable"], order_item_id=order_item_id
+        )
+        status, instruction = _submit(cfg, admin_token, body)
+        assert status == 201, tmf_error_detail(instruction)
+        instruction_id = str(instruction["id"])
+
+        # The instruction must still be `accepted` (undispatched) to cancel.
+        current, _ = _get_instruction(cfg, admin_token, instruction_id)
+        if current.get("state") != "accepted":
+            pytest.skip(
+                f"the instruction left `accepted` before the cancel "
+                f"(state={current.get('state')!r}) — the cancel-before-dispatch "
+                "leg needs an undispatched instruction"
+            )
+
+        cancel_status, cancelled, _ = _call(
+            cfg, "POST", f"/billingInstruction/{instruction_id}/cancel", token=admin_token
+        )
+        assert cancel_status == 200, (
+            f"cancel of an accepted instruction returned HTTP {cancel_status}: "
+            f"{tmf_error_detail(cancelled)}"
+        )
+        assert cancelled.get("state") == "cancelled"
+
+        # No call to the billing system: no charge record for the order item.
+        records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+        assert not records, f"the cancelled instruction produced a charge: {records!r}"
+    finally:
+        _sim_scenario(cfg, admin_token, "happy")
+
+
+# ===========================================================================
+# Leg 9 — cancel after dispatch is past the point of no return (409)
+# ===========================================================================
+
+
+def test_cancel_after_dispatch_is_past_ponr(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (9): cancelling a ``sent`` (dispatched) instruction is reported
+    past the point of no return (409 ``PastPointOfNoReturn``) and the
+    instruction is **not recalled**. Spec: *Cancellation of a dispatched
+    instruction is reported past the point of no return*.
+
+    Requires a working hub seam (the instruction must reach ``sent``) — BB-DEV-1.
+    """
+    cfg = billing_config
+    order_id = _unique_order_id()
+    order_item_id = _unique_order_item_id()
+    body = _charge_start_body(
+        order_id, seeded_specs["billable"], order_item_id=order_item_id
+    )
+    status, instruction = _submit(cfg, admin_token, body)
+    assert status == 201, tmf_error_detail(instruction)
+    instruction_id = str(instruction["id"])
+
+    # Wait for the instruction to dispatch (reach `sent` or beyond).
+    _wait_for_instruction_state(
+        cfg, admin_token, instruction_id, {"sent", "confirmed", "failed"}, 90
+    )
+    cancel_status, body_out, _ = _call(
+        cfg, "POST", f"/billingInstruction/{instruction_id}/cancel", token=admin_token
+    )
+    _assert_tmf_error(
+        cancel_status, body_out, 409, "cancel of a dispatched instruction"
+    )
+    assert body_out.get("reason") == "PastPointOfNoReturn", (
+        f"the cancel reason is not PastPointOfNoReturn: {body_out.get('reason')!r}"
+    )
+    # The instruction is unchanged (not cancelled).
+    after, _ = _get_instruction(cfg, admin_token, instruction_id)
+    assert after.get("state") != "cancelled", "the dispatched instruction was recalled"
+
+
+# ===========================================================================
+# Leg 10 — charge-stop after confirmation → billing state `stopped`
+# ===========================================================================
+
+
+def test_charge_stop_after_confirmation_stops_the_charge(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (10): after a confirmed charge-start, a **charge-stop**
+    instruction (its own key) moves the billing state to ``stopped`` with a new
+    confirmation timestamp, and the simulator records the stop (a distinct
+    ``<chargeId>#stop`` record). Spec: *Charge stop on cancellation or
+    termination* + *Charge stop terminates the charge*.
+
+    Requires a working hub seam — BB-DEV-1.
+    """
+    cfg = billing_config
+    order_id = _unique_order_id()
+    order_item_id = _unique_order_item_id()
+
+    # Activate: charge-start → confirmed → billing state `active`.
+    start_body = _charge_start_body(
+        order_id, seeded_specs["billable"], order_item_id=order_item_id
+    )
+    status, activation = _submit(cfg, admin_token, start_body)
+    assert status == 201, tmf_error_detail(activation)
+    _wait_for_instruction_state(
+        cfg, admin_token, str(activation["id"]), {"confirmed"}, STATE_WAIT_TIMEOUT_S
+    )
+    active_states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+    assert active_states and active_states[0].get("state") == "active", (
+        f"the charge did not reach active: {active_states!r}"
+    )
+    active_ts = active_states[0].get("lastTransitionAt")
+
+    # Stop: charge-stop (new key) → confirmed → billing state `stopped`.
+    stop_body = _charge_stop_body(order_id, order_item_id=order_item_id)
+    stop_status, stop = _submit(cfg, admin_token, stop_body)
+    assert stop_status == 201, tmf_error_detail(stop)
+    _wait_for_instruction_state(
+        cfg, admin_token, str(stop["id"]), {"confirmed"}, STATE_WAIT_TIMEOUT_S
+    )
+    stopped_states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+    assert stopped_states and stopped_states[0].get("state") == "stopped", (
+        f"the billing state is not stopped after the charge-stop: {stopped_states!r}"
+    )
+    stopped_ts = stopped_states[0].get("lastTransitionAt")
+    assert stopped_ts and stopped_ts != active_ts, (
+        f"the stop did not record a new confirmation timestamp: {active_ts!r} -> {stopped_ts!r}"
+    )
+
+    # The simulator records the stop as a distinct `<chargeId>#stop` record.
+    records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+    stops = [r for r in records if r.get("kind") == "charge-stop"]
+    assert len(stops) == 1, (
+        f"the charge-stop produced {len(stops)} stop records — expected one: {records!r}"
+    )
