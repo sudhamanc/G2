@@ -1,10 +1,14 @@
-"""Unit tests for the SQS consumer (task 6.2): the dedupe-before-side-effect
-branch, the event-type branching, the error classification (permanent ack vs
-transient redelivery) and the no-Cedar-call guarantee (AR-1)."""
+"""Unit tests for the SQS consumer (task 6.2): the dedupe-claim branch
+(claimed **after** the commit — RC-2), the event-type branching, the error
+classification (permanent ack vs transient redelivery) and the no-Cedar-call
+guarantee (AR-1)."""
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import uuid
 from typing import Any
 
@@ -208,18 +212,24 @@ def test_malformed_jeopardy_payload_is_permanent_ack(
 def test_duplicate_event_is_acked_without_reapplying(
     seeded_order: None, order_client: Any, dsql: Any, dedupe: Any, publisher: Any
 ) -> None:
-    """T9: redelivery / sweeper republish / DLQ redrive are effect-free."""
+    """T9: redelivery / sweeper republish / DLQ redrive are effect-free.
+
+    RC-2: the claim now follows the commit, so a redelivered copy reprocesses
+    first (the projection is idempotent find-or-create — no second project,
+    no double effect) and is then acked as a duplicate."""
     envelope = _envelope("galaxy.product-ordering.ProductOrderCreateEvent")
     first = consumer.handler({"Records": [_record(envelope)]}, None)
     assert first == {"batchItemFailures": []}
     assert len(dsql.tables["project_customer_project"]) == 1
 
-    # The SAME event delivered again (same eventId): deduped, no re-apply.
+    # The SAME event delivered again (same eventId): reprocessed
+    # idempotently, then acked as a duplicate — no second project.
     second = consumer.handler({"Records": [_record(envelope, message_id="m-2")]}, None)
     assert second == {"batchItemFailures": []}
     assert len(dsql.tables["project_customer_project"]) == 1
-    # The order was read back exactly once (the duplicate never reached it).
-    assert order_client.requested == [ORDER_ID]
+    # The order was read back twice (the duplicate reprocesses before the
+    # claim check) — but the projection state is unchanged.
+    assert order_client.requested == [ORDER_ID, ORDER_ID]
 
 
 def test_malformed_envelope_is_permanent_ack(dedupe: Any) -> None:
@@ -234,33 +244,37 @@ def test_missing_event_id_is_permanent_ack(dedupe: Any) -> None:
     assert response == {"batchItemFailures": []}
 
 
-def test_transient_failure_reports_batch_item_failure_and_releases_claim(
+def test_transient_failure_reports_batch_item_failure_and_makes_no_claim(
     seeded_order: None, order_client: Any, dsql: Any, dedupe: Any, publisher: Any
 ) -> None:
     """A downstream outage is transient: batch item failure → redelivery →
-    DLQ after 5; the dedupe claim is released so a post-fix redrive
-    reprocesses."""
+    DLQ after 5. RC-2: the claim follows a successful commit, so a transient
+    failure never claims — there is nothing to release and a post-fix
+    redrive reprocesses cleanly."""
     order_client.fail_with = TmfApiError(
         TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="DependencyUnavailable"
     )
     envelope = _envelope("galaxy.product-ordering.ProductOrderCreateEvent")
     response = consumer.handler({"Records": [_record(envelope)]}, None)
     assert response == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
-    # The claim was released.
-    table = dedupe.tables["galaxy-event-dedupe"]
-    assert table.claims == set()
+    # No claim was made (the claim follows the commit — RC-2).
+    table = dedupe.tables.get("galaxy-event-dedupe")
+    assert table is None or table.claims == set()
 
 
 def test_unknown_order_is_permanent_ack(
     order_client: Any, dsql: Any, dedupe: Any, publisher: Any
 ) -> None:
-    """An order that no longer exists (404) is permanent — logged + acked."""
+    """An order that no longer exists (404) is permanent — logged + acked.
+
+    RC-2: the claim follows a successful commit, so a permanent rejection
+    makes no claim (redelivery re-validates and re-acks)."""
     envelope = _envelope("galaxy.product-ordering.ProductOrderCreateEvent")
     response = consumer.handler({"Records": [_record(envelope)]}, None)
     assert response == {"batchItemFailures": []}
-    # The claim is KEPT (a permanent rejection is final).
-    table = dedupe.tables["galaxy-event-dedupe"]
-    assert len(table.claims) == 1
+    # No claim was made (the rejection precedes the claim — RC-2).
+    table = dedupe.tables.get("galaxy-event-dedupe")
+    assert table is None or len(table.claims) == 0
 
 
 def test_consumer_makes_no_cedar_call(
@@ -296,3 +310,24 @@ def test_batch_isolates_one_bad_message(
     response = consumer.handler({"Records": [bad, good]}, None)
     assert response == {"batchItemFailures": []}  # the bad one is a permanent ack
     assert len(dsql.tables["project_customer_project"]) == 1
+
+
+def test_dedupe_table_missing_env_fails_fast_at_import() -> None:
+    """S-3: the consumer fails fast at import when the dedupe-table env is
+    missing — it never targets a guessed table name at runtime. Isolated in a
+    subprocess so the in-process module (imported with the env set by
+    conftest) is untouched."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("EVENT_DEDUPE_TABLE_NAME", "GALAXY_DEDUPE_TABLE")
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", "import project_management.consumer"],
+        capture_output=True,
+        check=False,
+        text=True,
+        env=env,
+    )
+    assert result.returncode != 0
+    assert "EVENT_DEDUPE_TABLE_NAME" in result.stderr

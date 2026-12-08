@@ -23,6 +23,9 @@ os.environ.setdefault(
 )
 os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web")
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
+# The consumer's dedupe table (consumer.py fails fast at import when it is
+# missing — S-3); the fake table in the tests is keyed by this name.
+os.environ.setdefault("EVENT_DEDUPE_TABLE_NAME", "galaxy-event-dedupe")
 # Powertools needs a metrics namespace before the first add_metric
 # serializes (the stack sets it in production).
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-test")

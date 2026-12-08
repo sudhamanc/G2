@@ -91,6 +91,9 @@ os.environ.setdefault(
 os.environ.setdefault(
     "POWERTOOLS_METRICS_NAMESPACE", "galaxy-project-management-contract"
 )
+# The consumer's dedupe table (consumer.py fails fast at import when it is
+# missing — S-3); the harness's fake dedupe table is keyed by this name.
+os.environ.setdefault("EVENT_DEDUPE_TABLE_NAME", "galaxy-event-dedupe")
 # The fail-closed toggle must never be set in a healthy configuration.
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 

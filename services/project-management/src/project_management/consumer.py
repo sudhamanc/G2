@@ -83,16 +83,23 @@ _CANCEL_PRODUCT_ORDER_STATE_CHANGE = (
 )
 _PRODUCT_ORDERING_PREFIX = "galaxy.product-ordering."
 
+#: The dedupe table name — resolved at module load and **fail fast** (S-3):
+#: the stack always sets it; a missing env is a deployment defect that must
+#: surface at cold start, never target a guessed table at runtime.
+_DEDUPE_TABLE = (
+    os.environ.get("EVENT_DEDUPE_TABLE_NAME")
+    or os.environ.get("GALAXY_DEDUPE_TABLE")
+    or ""
+)
+if not _DEDUPE_TABLE:
+    raise RuntimeError("EVENT_DEDUPE_TABLE_NAME (or GALAXY_DEDUPE_TABLE) must be set")
+
 
 def _dedupe_table() -> str:
     # The design §8 key (EVENT_DEDUPE_TABLE_NAME) with the delivered
     # platform key (GALAXY_DEDUPE_TABLE — the event-hub/service-ordering
     # convention) as the fallback.
-    return (
-        os.environ.get("EVENT_DEDUPE_TABLE_NAME")
-        or os.environ.get("GALAXY_DEDUPE_TABLE")
-        or "galaxy-event-dedupe"
-    )
+    return _DEDUPE_TABLE
 
 
 def _claim_or_skip(event_id: str) -> bool:
@@ -119,20 +126,6 @@ def _claim_or_skip(event_id: str) -> bool:
     return True
 
 
-def _release_claim(event_id: str) -> None:
-    """Release the dedupe claim so a post-fix redrive can reprocess (the
-    design §3 transient-failure mechanics)."""
-    try:
-        deps.get_dedupe_client().Table(_dedupe_table()).delete_item(
-            Key={"consumer_event_id": f"{CONSUMER_ID}#{event_id}"},
-        )
-    except Exception as exc:  # noqa: BLE001 — releasing is best-effort
-        _logger.warning(
-            "dedupe claim release failed",
-            extra={"eventId": event_id, "error_type": type(exc).__name__},
-        )
-
-
 def _attempt_count(message: dict[str, Any]) -> int:
     attributes = message.get("attributes") or {}
     try:
@@ -145,7 +138,8 @@ def _process(record: dict[str, Any]) -> tuple[str, str | None, str]:
     """Run one message; return ``(outcome, order_id, correlation_id)``.
 
     Raises the underlying exception for the caller to classify (permanent →
-    ack, transient → release claim + batch item failure).
+    ack; transient → batch item failure → redelivery → DLQ after 5). The
+    dedupe claim is written **after** the projection commit (RC-2).
     """
     try:
         body: Any = json.loads(record.get("body", ""))
@@ -187,21 +181,25 @@ def _process(record: dict[str, Any]) -> tuple[str, str | None, str]:
     correlation_id = str(detail.get("correlationid") or new_correlation_id())
 
     with use_correlation(correlation_id, str(orderid) if orderid else None):
-        # Dedupe BEFORE any side effect (T5/T9): a duplicate is acked
-        # without re-applying.
-        if not _claim_or_skip(str(event_id)):
-            return "duplicate", (str(orderid) if orderid else None), correlation_id
-
         if event_type.startswith(_PRODUCT_ORDERING_PREFIX):
             _process_product_ordering_event(event_type, orderid)
-            return "processed", (str(orderid) if orderid else None), correlation_id
+            result_order_id = str(orderid) if orderid else None
+        else:
+            # Not a product-ordering event: the orchestration jeopardy signal
+            # (D5 — the consumer branches on the pinned payload, not the name).
+            # Malformed → permanent ack (T6 — no partial write).
+            signal = domain.validate_jeopardy_payload(data.get("event"))
+            projection.apply_jeopardy(signal)
+            result_order_id = signal.order_id
 
-        # Not a product-ordering event: the orchestration jeopardy signal
-        # (D5 — the consumer branches on the pinned payload, not the name).
-        # Malformed → permanent ack (T6 — no partial write).
-        signal = domain.validate_jeopardy_payload(data.get("event"))
-        projection.apply_jeopardy(signal)
-        return "processed", signal.order_id, correlation_id
+        # RC-2: claim AFTER the commit, not before. A hard kill mid-processing
+        # leaves no claim, so the redelivered copy reprocesses — the
+        # projection is idempotent find-or-create, so re-applying is safe
+        # (T5/T9: no double effect). A failed claim means a completed copy
+        # already claimed the event: ack it as a duplicate.
+        if not _claim_or_skip(str(event_id)):
+            return "duplicate", result_order_id, correlation_id
+        return "processed", result_order_id, correlation_id
 
 
 def _process_product_ordering_event(event_type: str, orderid: Any) -> None:
@@ -282,11 +280,10 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 )
                 _metrics.add_dimension("outcome", "rejected-permanent")
                 _metrics.add_metric("ProjectionOutcomes", "Count", 1)
-                continue  # ack — keep the claim
-            # Transient: release the dedupe claim so a post-fix redrive
-            # reprocesses, then report the batch item failure.
-            if event_id is not None:
-                _release_claim(event_id)
+                continue  # ack — no claim was made (the claim follows success)
+            # Transient: report the batch item failure (redelivery → DLQ
+            # after 5). No claim was made — the claim follows a successful
+            # commit (RC-2) — so there is nothing to release.
             _logger.warning(
                 "message failed transiently (redelivery → DLQ after 5)",
                 extra={

@@ -719,8 +719,13 @@ def test_f_forged_transitions_entry_rejected() -> None:
 
 
 def test_g_duplicate_event_redelivery_effect_free() -> None:
-    """T9: a redelivered event (same ``eventId``) is deduped BEFORE any side
-    effect — the second delivery changes nothing and never re-reads the order."""
+    """T9: a redelivered event (same ``eventId``) is effect-free — the second
+    delivery changes nothing (no second project, no second order link).
+
+    RC-2: the dedupe claim now follows the commit, so the redelivered copy
+    reprocesses first (the projection is idempotent find-or-create) and is
+    then acked as a duplicate — the order is read back twice, but the
+    projection state is unchanged."""
     import json
 
     from project_management import consumer
@@ -789,8 +794,10 @@ def test_g_duplicate_event_redelivery_effect_free() -> None:
         if str(row.get("order_id")) == order_id
     ]
     assert len(order_links_after) == 1, "the duplicate created no second link"
-    # The order was read back exactly once (the duplicate never reached it).
-    assert order_client().requested.count(order_id) == 1
+    # RC-2: the duplicate reprocesses (idempotent) before the claim check, so
+    # the order is read back twice — but the projection state is unchanged
+    # (no second project, no second link; asserted above).
+    assert order_client().requested.count(order_id) == 2
 
 
 # ===========================================================================
