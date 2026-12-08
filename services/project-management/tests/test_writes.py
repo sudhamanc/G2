@@ -503,3 +503,104 @@ def test_policy_unavailable_write_fails_closed_503(
 
     assert db.transaction(count, provider=deps.get_provider()) == 0
     assert publisher.published == []
+
+
+# --------------------------------------------------------------------------
+# RC-1 — merge-patch null vs absent (dueDate clears; null on non-nullable → 400)
+# --------------------------------------------------------------------------
+
+
+def test_patch_due_date_null_clears_the_due_date(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """An explicit ``dueDate: null`` clears the due date (the contract's
+    ``type: [string, "null"]``); an absent ``dueDate`` keeps it (RC-1)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "Cabling risk",
+            "owner": "pm-1",
+            "dueDate": "2027-01-15T00:00:00+00:00",
+        },
+    )
+    assert created["statusCode"] == 201
+    item_id = json.loads(created["body"])["id"]
+
+    # Absent dueDate → the current value is kept.
+    renamed = _patch(
+        writes.patch_ra_item_handler,
+        f"{BASE_PATH}/raItem/{item_id}",
+        {"title": "Cabling risk v2"},
+        key="k-2",
+    )
+    assert renamed["statusCode"] == 200
+    assert json.loads(renamed["body"])["dueDate"].startswith("2027-01-15")
+
+    # Explicit null → cleared (the attribute drops out of the resource).
+    cleared = _patch(
+        writes.patch_ra_item_handler,
+        f"{BASE_PATH}/raItem/{item_id}",
+        {"dueDate": None},
+        key="k-3",
+    )
+    assert cleared["statusCode"] == 200
+    assert "dueDate" not in json.loads(cleared["body"])
+
+
+def test_patch_explicit_null_on_non_nullable_field_is_400(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """A non-nullable patchable field set to explicit null is a 400 naming
+    it — never a silent no-op (RC-1)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "Cabling risk",
+            "owner": "pm-1",
+        },
+    )
+    item_id = json.loads(created["body"])["id"]
+
+    for field in ("title", "description", "owner"):
+        response = _patch(
+            writes.patch_ra_item_handler,
+            f"{BASE_PATH}/raItem/{item_id}",
+            {field: None},
+            key=f"k-{field}",
+        )
+        assert response["statusCode"] == 400, field
+        assert field in json.loads(response["body"])["message"]
+
+    # The same for the customerProject patch (name/description/state).
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"name": None},
+        key="k-name-null",
+    )
+    assert response["statusCode"] == 400
+    assert "name" in json.loads(response["body"])["message"]
+
+
+# --------------------------------------------------------------------------
+# S-2 — _actor() fails closed (never "anonymous")
+# --------------------------------------------------------------------------
+
+
+def test_actor_without_caller_fails_closed() -> None:
+    """S-2: a missing principal is a 401, never a silent ``"anonymous"`` —
+    the transitions audit trail must never attribute a write to nobody."""
+    from galaxy_common import TmfApiError, TmfErrorKind
+
+    with pytest.raises(TmfApiError) as excinfo:
+        writes._actor()
+    assert excinfo.value.kind is TmfErrorKind.AUTHENTICATION
+    assert excinfo.value.reason == "MissingToken"

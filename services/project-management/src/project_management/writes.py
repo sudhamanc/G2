@@ -38,6 +38,7 @@ from typing import Any
 from galaxy_common import (
     IdempotencySpec,
     TmfApiError,
+    TmfErrorKind,
     TmfRequest,
     TmfResponse,
     db,
@@ -166,9 +167,38 @@ def _validation_error(exc: ValidationError) -> TmfApiError:
 
 def _actor() -> str:
     """The authenticated principal (the ``transitions`` ``by`` — T10: built
-    server-side, never accepted from the payload)."""
+    server-side, never accepted from the payload).
+
+    Fail closed (S-2): a missing principal is a 401, never a silent
+    ``"anonymous"`` — the audit trail must never attribute a write to nobody."""
     caller = current_caller()
-    return caller.subject if caller is not None else "anonymous"
+    if caller is None:
+        raise TmfApiError(
+            TmfErrorKind.AUTHENTICATION,
+            reason="MissingToken",
+            message="An authenticated principal is required",
+        )
+    return caller.subject
+
+
+#: Merge-patch fields that may be explicitly nulled (the contract's
+#: ``type: [string, "null"]`` — an explicit null **clears** the value). Every
+#: other patchable field is non-nullable, so an explicit null is a 400
+#: (RC-1 — merge-patch semantics must not conflate "absent" with "null").
+_CLEARABLE_PATCH_FIELDS = frozenset({"dueDate"})
+
+
+def _reject_null_patch_fields(
+    body: BaseModel, *, clearable: frozenset[str] = frozenset()
+) -> None:
+    """400 on an explicit ``null`` for a non-nullable patch field (RC-1).
+
+    ``model_fields_set`` distinguishes "key absent" (keep the current value)
+    from "key present" (apply it — or, for a clearable field like
+    ``dueDate``, an explicit null clears)."""
+    for field in body.model_fields_set:
+        if getattr(body, field) is None and field not in clearable:
+            raise domain.invalid_input(f"{field} must not be null")
 
 
 def _parse_due_date(value: str | None, field: str) -> datetime | None:
@@ -267,6 +297,9 @@ def patch_customer_project(request: TmfRequest) -> TmfResponse:
         body = CustomerProjectPatch.model_validate(request.json)
     except ValidationError as exc:
         raise _validation_error(exc) from exc
+    # RC-1: an explicit null on a non-nullable patchable field is a 400
+    # (name/description/state are non-nullable in the contract).
+    _reject_null_patch_fields(body)
     if body.state is not None and body.state not in ("active", "closed"):
         raise domain.invalid_input("state must be one of active, closed")
 
@@ -413,6 +446,9 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
         body = RaItemPatch.model_validate(request.json)
     except ValidationError as exc:
         raise _validation_error(exc) from exc
+    # RC-1: explicit nulls — 400 on the non-nullable fields; ``dueDate: null``
+    # is the documented clear.
+    _reject_null_patch_fields(body, clearable=_CLEARABLE_PATCH_FIELDS)
     if body.status is not None and body.status not in domain.RA_STATUSES:
         raise domain.invalid_input(
             f"status must be one of {', '.join(domain.RA_STATUSES)}"
@@ -433,25 +469,33 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
             raise domain.not_found("ra item", item_id)
         outbox: list[Any] = []
         updated = current
-        if (
-            body.title is not None
-            or body.description is not None
-            or body.owner is not None
-            or body.dueDate is not None
-        ):
+        # RC-1: merge-patch semantics — a field present in the payload is
+        # applied (an explicit ``dueDate: null`` clears); a field absent from
+        # the payload keeps the current value. ``title``/``owner``/
+        # ``description`` are non-nullable (nulls already rejected), so a
+        # None here means "absent" → keep current; ``dueDate`` keys off
+        # ``model_fields_set`` so an explicit null clears.
+        if body.model_fields_set - {"status"}:
+            new_title = body.title if "title" in body.model_fields_set else None
+            new_description = (
+                body.description if "description" in body.model_fields_set else None
+            )
+            new_owner = body.owner if "owner" in body.model_fields_set else None
             updated = repository.update_ra_item(
                 conn,
                 item_id=item_id,
-                title=body.title if body.title is not None else str(current["title"]),
+                title=new_title if new_title is not None else str(current["title"]),
                 description=(
-                    body.description
-                    if body.description is not None
+                    new_description
+                    if new_description is not None
                     else current.get("description")
                 ),
-                owner=body.owner if body.owner is not None else str(current["owner"]),
-                due_date=due_date
-                if body.dueDate is not None
-                else current.get("due_date"),
+                owner=new_owner if new_owner is not None else str(current["owner"]),
+                due_date=(
+                    due_date
+                    if "dueDate" in body.model_fields_set
+                    else current.get("due_date")
+                ),
             )
         if body.status is not None and body.status != current["status"]:
             # The state machine is validated INSIDE the transaction against
@@ -577,6 +621,9 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
         body = ProjectTaskPatch.model_validate(request.json)
     except ValidationError as exc:
         raise _validation_error(exc) from exc
+    # RC-1: explicit nulls — 400 on the non-nullable fields; ``dueDate: null``
+    # is the documented clear.
+    _reject_null_patch_fields(body, clearable=_CLEARABLE_PATCH_FIELDS)
     if body.status is not None and body.status not in domain.TASK_STATUSES:
         raise domain.invalid_input(
             f"status must be one of {', '.join(domain.TASK_STATUSES)}"
@@ -597,25 +644,33 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
             raise domain.not_found("project task", item_id)
         outbox: list[Any] = []
         updated = current
-        if (
-            body.title is not None
-            or body.description is not None
-            or body.owner is not None
-            or body.dueDate is not None
-        ):
+        # RC-1: merge-patch semantics — a field present in the payload is
+        # applied (an explicit ``dueDate: null`` clears); a field absent from
+        # the payload keeps the current value. ``title``/``owner``/
+        # ``description`` are non-nullable (nulls already rejected), so a
+        # None here means "absent" → keep current; ``dueDate`` keys off
+        # ``model_fields_set`` so an explicit null clears.
+        if body.model_fields_set - {"status"}:
+            new_title = body.title if "title" in body.model_fields_set else None
+            new_description = (
+                body.description if "description" in body.model_fields_set else None
+            )
+            new_owner = body.owner if "owner" in body.model_fields_set else None
             updated = repository.update_task(
                 conn,
                 item_id=item_id,
-                title=body.title if body.title is not None else str(current["title"]),
+                title=new_title if new_title is not None else str(current["title"]),
                 description=(
-                    body.description
-                    if body.description is not None
+                    new_description
+                    if new_description is not None
                     else current.get("description")
                 ),
-                owner=body.owner if body.owner is not None else str(current["owner"]),
-                due_date=due_date
-                if body.dueDate is not None
-                else current.get("due_date"),
+                owner=new_owner if new_owner is not None else str(current["owner"]),
+                due_date=(
+                    due_date
+                    if "dueDate" in body.model_fields_set
+                    else current.get("due_date")
+                ),
             )
         if body.status is not None and body.status != current["status"]:
             domain.validate_task_transition(
