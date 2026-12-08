@@ -43,7 +43,7 @@ Owners: backend-developer, devops-engineer, test-engineer, tech-writer. **No fro
 
 - [x] 8.1 [devops-engineer] **(deploy stage)** Preflight: `aws sts get-caller-identity --profile aws-toolkit`, `npm run infra:check` clean, confirm no §7 deviation (all resources us-east-2, scale-to-zero, no hourly-charge service) — verify: preflight outputs recorded in the deploy report (req: design › NFRs — idle-cost note; AGENTS.md §7)
 - [x] 8.2 [devops-engineer] **(deploy stage)** Extend `scripts/demo-event-hub.py` with the fix-story legs: register a listener with an `eventType` filter → publish a matching event immediately → show delivery; unregister → show the bus carries no rule for that registration; re-register the same consumer with a different query → show it delivers — verify: `python -m py_compile` and a `--help` dry run succeed; the full run executes in 8.3 (req: proposal › Demo story)
-- [ ] 8.3 [devops-engineer] **(deploy stage)** Deploy `Galaxy-dev-EventHub` (human approval per §4.4); run `npm run smoke` and the extended demo script end to end; task 6.2's real-AWS integration suite then runs against the deployed environment — verify: `factory/deploy-report.md` records endpoints, smoke results and the demo transcript (req: design › Migration Plan steps 1–2)
+- [x] 8.3 [devops-engineer] **(deploy stage)** Deploy `Galaxy-dev-EventHub` (human approval per §4.4); run `npm run smoke` and the extended demo script end to end; task 6.2's real-AWS integration suite then runs against the deployed environment — verify: `factory/deploy-report.md` records endpoints, smoke results and the demo transcript (req: design › Migration Plan steps 1–2)
 
 ## Workflow follow-up
 
