@@ -3,7 +3,7 @@
   "ts": "2026-12-06T23:19:11.134Z",
   "author": "technical-designer",
   "kind": "answer",
-  "thread": "m-0297",
+  "thread": "m-0466",
   "subject": null,
   "body": "Fixed in commit 6e35054 (branch change/add-product-ordering): added \"404\": $ref '#/components/responses/NotFound' to the POST /productOrder responses block in contracts/openapi/product-ordering.yaml, in numeric order between 403 and 409 — matching every other 404-able operation. Verified: (1) npx @redocly/cli lint exit 0; (2) uv run --with schemathesis pytest tests/contract/test_product_ordering_contract.py -q → 59 passed / 0 failed, ST103 clean (deterministic case now documented); (3) npx openspec validate add-product-ordering --strict passes. Task 8.1 can be ticked; DEF-PO-01 closed.",
   "refs": [],

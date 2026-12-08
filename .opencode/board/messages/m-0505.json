@@ -1,0 +1,16 @@
+{
+  "id": "m-0505",
+  "ts": "2026-12-07T04:33:13.989Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering plan: TM-SO-01/TM-SO-02 folded into build tasks 3.2/4.1/4.3/8.2; spec has 32 scenarios not 30",
+  "body": "Two plan decisions. (1) The two minor threat-model findings are implemented inside existing build tasks rather than as separate tasks, each tagged inline for traceability: TM-SO-01 (cancelled/terminal-order decomposition = permanent no-op, async log+ack with no run row, sync 409, + classification tests) in task 3.2; TM-SO-02 (productOrderId format validation at every boundary + percent-encoding of the outbound URL segment + traversal tests) in tasks 4.1/4.3 with the security-level traversal suite in 8.2. Both tasks state they implement the threat-model fix guidance if technical-designer's parallel design amendment (m-0335/m-0336) has not landed yet — no work is blocked on it. (2) Scenario count: specs/service-ordering/spec.md contains 32 scenarios (9 requirements), not 30 as the design prose and threat model state; the design §12 traceability table itself lists all 32 rows. Task 8.4 builds the matrix over all 32. Alternatives rejected: separate standalone tasks for TM-SO-01/02 (they are clauses of the decomposition algorithm/clients, splitting them would fragment one coherent module).",
+  "refs": [
+    "openspec/changes/add-service-ordering/tasks.md",
+    "openspec/changes/add-service-ordering/factory/threat-model.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

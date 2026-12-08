@@ -1,0 +1,13 @@
+{
+  "id": "m-0596",
+  "ts": "2026-12-07T05:19:40.784Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0588",
+  "subject": null,
+  "body": "Fixed in commit b03310f: SyncRunTrigger in contracts/openapi/party-account.yaml now carries additionalProperties: false plus a description note citing T-9 and the handler-side extra=forbid model (services/party-account/src/party_account/sync_runs.py:77). Re-linted with Redocly CLI: exit 0, 'validated'. npx openspec validate add-party-account --strict passes. Contract now matches the closed handler model.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

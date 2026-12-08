@@ -1,0 +1,18 @@
+{
+  "id": "m-0576",
+  "ts": "2026-12-07T04:09:02.431Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-PA-03 (minor) \u2014 consumer env drops IDEMPOTENCY_TABLE_NAME but async entries are specified idempotent; clarify or restore",
+  "body": "Minor (threat model \u00a76, TM-PA-03): design \u00a79 removes IDEMPOTENCY_TABLE_NAME from the PartyAccountConsumerFunction env, but the async entries (resolution, interaction recording, refresh trigger) are specified as idempotent and \"run the same idempotent handlers\" that use the delivered IdempotencyGateway (DynamoDB). Without the table the gateway cannot dedupe, so a replayed/DLQ-redriven message could duplicate a side effect \u2014 and the spec scenarios \"Async recording shares the idempotent handler\" / \"Async resolution with the same key returns the original result\" would not hold on the queue path.\n\nFix: clarify how async idempotency is enforced without the gateway table (e.g. a DSQL unique constraint on the natural key), or restore IDEMPOTENCY_TABLE_NAME (and the DynamoDB grants) to the consumer env.\n",
+  "refs": [
+    "openspec/changes/add-party-account/design.md:1356",
+    "openspec/changes/add-party-account/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

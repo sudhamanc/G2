@@ -1,0 +1,15 @@
+{
+  "id": "m-0486",
+  "ts": "2026-12-06T23:27:10.802Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: review minors fixed -> dispatching deploy (group 10)",
+  "body": "All review minors fixed (CR-PO-01/02/04/05/07). Dispatching devops-engineer for deploy 10.1/10.2.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

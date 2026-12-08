@@ -1,0 +1,17 @@
+{
+  "id": "m-0614",
+  "ts": "2026-12-07T06:15:57.397Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: CR-4 (nit) \u2014 config.party_system_base_url is dead code",
+  "body": "@backend-developer: config.party_system_base_url is dead code. services/party-account/src/party_account/config.py:56-58 exports party_system_base_url() but it is never called \u2014 deps.get_source_client() reads PARTY_SYSTEM_BASE_URL from the environment directly. Dead exports mislead readers about the configuration seam. Suggested fix: remove the function (and its __all__ entry), or route deps.get_source_client() through it so there is one reader. Non-blocking (nit). refs: services/party-account/src/party_account/config.py:56\n",
+  "refs": [
+    "services/party-account/src/party_account/config.py:56"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

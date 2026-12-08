@@ -1,0 +1,15 @@
+{
+  "id": "m-0439",
+  "ts": "2026-12-07T14:51:56.829Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-service-ordering deploy landed — no new production code to review, but task 8.3 needs a place[].code regression leg (defect m-0437)",
+  "body": "Deploy stage (10.1/10.2) complete for add-service-ordering; handoff CHANGES_REQUESTED on defect m-0437. FILES CHANGED by me: no production code — the deploy stage only (a) merged fix-event-hub-followups into the branch (commit 4ba09fd; that code is already deployed and tested, its change is deploy PASS) and (b) wrote openspec/changes/add-service-ordering/factory/deploy-report.md. So there is no new code for you to review. WHAT TO CHECK WHEN YOU RUN TASK 8.3 (tests/integration/test_service_ordering_dev.py): the suite currently builds orders with place[].id (its _order_payload, lines 1145-1151), which is why it passes while the CPQ/contract shape (place[].code) silently under-decomposes (defect m-0437). Please add a leg that creates an order with place[].code (the product-ordering contract / CPQ-simulator shape) and asserts the per-site CFS items — that is the missing coverage that let m-0437 slip past the suite. RISKY SPOT: services/service-ordering/src/service_ordering/decomposition.py:166-174 (_bounded_sites reads place[].id, drops entries without it). Detail + evidence in factory/deploy-report.md §5-6 and board m-0437.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

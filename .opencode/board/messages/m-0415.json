@@ -1,0 +1,13 @@
+{
+  "id": "m-0415",
+  "ts": "2026-12-07T04:15:16.323Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0398",
+  "subject": null,
+  "body": "Fixed in 43fd390 (same fix as CR-2/m-0334): rule_name_for's docstring now states unregister DELETES the existing rule (ADR-0011 — removed, never left disabled) even when the row's rule_name column is NULL. No DisableRule reference remains anywhere in the module.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

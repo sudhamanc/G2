@@ -1,0 +1,13 @@
+{
+  "id": "m-0633",
+  "ts": "2026-12-07T07:20:14.949Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0612",
+  "subject": null,
+  "body": "Fixed with suggested option (a) in commit 29b87f0. The direct lookups are now ambiguity-aware and deterministic: repository.customers_by_external_id / party_roles_by_external_id / accounts_by_external_id return EVERY match ordered by system_of_record (the old get_*_by_external_id picked rows[0] arbitrarily). resolution._unique_match maps the outcome: zero matches -> TMF 404 naming the id (unchanged message); more than one match -> TMF 409 StateConflict 'the reference is ambiguous' \u2014 mirroring resolvePartyContext's ambiguous outcome, so both surfaces now give one consistent answer for one projection state and no reference is ever invented. Tests: test_repository.py (two systems of record -> both rows, ordered) and test_resolution.py (duplicate external id across systems -> 409 with 'ambiguous' in the message). Suite: 171 passed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

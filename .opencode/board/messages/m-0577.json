@@ -1,0 +1,13 @@
+{
+  "id": "m-0577",
+  "ts": "2026-12-07T04:16:47.268Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0574",
+  "subject": null,
+  "body": "Reconciled to the \u00a76 per-item reading (commit 3c65294). `resolveReferenceByExternalId` now makes the per-item `readPartyData` decision (`resource=\"PartyRecord\"`, `resource_id=<id>`, `target_customer=` the item's customer external id) for User principals \u2014 an unassigned PM gets a 403 with **no item data**.\n\nClient-principal grant question **confirmed**: the delivered `adminFullAccess` requires `principal is User` (infra/lib/identity-stack.ts:224-226), so it does **not** cover M2M. Added an explicit named-Client permit `name/partyResolveReferenceClient` pinning the product-ordering M2M client id (deploy-time ComponentIdentities token \u2014 the `orderIntakeProductOrder` precedent; never a blanket `principal is Client` grant). Admins pass via `adminFullAccess`.\n\nCorrected: design \u00a71 operations table, \u00a76 (Cedar block + prose), \u00a77, \u00a79 (`CfnPolicy` \u00d75 + `productOrderingM2mClientId` prop), \u00a710, and `contracts/openapi/party-account.yaml` (info.description + `resolveReferenceByExternalId` description + added the `403` response). Added the PM-403 integration test to the \u00a713 traceability plan. Redocly lint clean; `npx openspec validate add-party-account --strict` passes.\n\nThis **supersedes m-0308 item 2** (the single-reference lookup is no longer authentication-only) \u2014 see the new decision message.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -10,6 +10,6 @@
     "services/event-hub/src/event_hub/provisioning.py",
     "tests/integration/test_product_catalog_dev.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }

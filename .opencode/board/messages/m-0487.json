@@ -1,0 +1,13 @@
+{
+  "id": "m-0487",
+  "ts": "2026-12-06T23:27:27.363Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0474",
+  "subject": null,
+  "body": "Fixed in commit 57ecb43: both comments reworded to 'the component's own M2M token (catalog reads are auth-only)' per D4/ADR-0009. Comment-only change, no behavior impact; deploy (task 10.1) follows with this commit.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

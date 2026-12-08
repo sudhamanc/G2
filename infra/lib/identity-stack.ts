@@ -190,6 +190,17 @@ export class IdentityStack extends cdk.Stack {
       description:
         'Galaxy integration engineer role (TMF652/TMF640 system registry, mappings and onboarding; add-integration-hub)',
     });
+    // add-party-account (task 8.1; design › D6): the `orderOperations` group
+    // (additive; the delivered eventOperator pattern). The TMF672 `role`
+    // resource maps 1:1 to these groups; the matching `identity_role` row
+    // (`is_system = true`) is seeded by the OrderOperationsSeed custom
+    // resource below.
+    new cognito.UserPoolGroup(this, 'OrderOperationsGroup', {
+      userPool,
+      groupName: 'orderOperations',
+      description:
+        'Galaxy order-operations role (party interaction recording + fallout operations)',
+    });
 
     // Cognito prefix domain (hosted UI) — required for the token endpoint and
     // the PKCE sign-in flow. The prefix must be globally unique (dev value).
@@ -447,6 +458,42 @@ export class IdentityStack extends cdk.Stack {
     // complete before the seed starts (fresh cluster → migrations → seed).
     seedResource.node.addDependency(migrationResource);
 
+    // -------------------------------------------------- orderOperations seed (CR)
+    // add-party-account (task 8.1; design › D6): idempotent seed of the
+    // `orderOperations` system role row (`identity_role`, `is_system = true`)
+    // — the delivered eventOperator pattern (add-event-hub task 6.1). The
+    // Cognito group is created declaratively above; this custom resource only
+    // seeds the DSQL row (DML — the migration custom resource runs DDL only).
+    // Depends on the migrations (the `identity_role` table comes from the
+    // Identity stack's migrations, created above).
+    const orderOpsSeedFunction = new GalaxyPythonFunction(this, 'OrderOperationsSeedFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'order-operations-seed'),
+      handler: 'galaxy_order_operations_seed.handler.lambda_handler',
+      description: 'Galaxy order-operations seed custom resource (add-party-account)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const orderOpsSeedProvider = new cr.Provider(this, 'OrderOperationsSeedProvider', {
+      onEventHandler: orderOpsSeedFunction,
+    });
+    const orderOpsSeedResource = new cdk.CustomResource(this, 'OrderOperationsSeed', {
+      serviceToken: orderOpsSeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyOrderOperationsSeed',
+      properties: {},
+    });
+    orderOpsSeedResource.node.addDependency(migrationResource);
+
     // ------------------------------------------------------------------ 5.5
     // Identity HTTP API — the authorizer seam is deliberately UNSET (design ›
     // Authentication: handler-side JWT auth via `tmf_handler(auth=AuthConfig(...))`,
@@ -635,7 +682,13 @@ export class IdentityStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/identity secret ' +
       'paths (design › Security and IAM).';
 
-    for (const fn of [migrationFunction, m2mFunction, seedFunction, identityFunction]) {
+    for (const fn of [
+      migrationFunction,
+      m2mFunction,
+      seedFunction,
+      orderOpsSeedFunction,
+      identityFunction,
+    ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
@@ -651,7 +704,7 @@ export class IdentityStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [m2mProvider, migrationProvider, seedProvider]) {
+    for (const provider of [m2mProvider, migrationProvider, seedProvider, orderOpsSeedProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
@@ -760,6 +813,41 @@ function buildCedarSchema(): Record<string, unknown> {
         viewMapping: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
         },
+        // add-service-ordering (task 7.1; design › §5, TM-SC-5 pattern): the
+        // service-order mutation action. The service-ordering M2M client is
+        // granted it by the ServiceOrdering stack's `serviceOrderingCommand`
+        // policy (client-id-pinned); admins traverse the delivered blanket
+        // permit. Both principal kinds apply, hence ['User', 'Client']. The
+        // resource type matches the delivered service's `resource="ServiceOrder"`
+        // (design › §5). Reference-only (validation is OFF).
+        manageServiceOrder: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ServiceOrder'] },
+        },
+        // add-party-account (task 8.1; design › §6): the party-data read
+        // action. Both principal kinds apply — users (PMs via the
+        // partyReadCollection / partyReadAssignedRecord permits, admins via
+        // the delivered blanket permit) AND the product-ordering M2M client
+        // (the named-Client permit `name/partyResolveReferenceClient` —
+        // TM-PA-01: resolveReferenceByExternalId is per-item
+        // readPartyData-gated, and adminFullAccess requires `principal is
+        // User` so it does not cover M2M). Reference-only (validation is
+        // OFF). Resource types match the delivered service's
+        // `resource="PartyCollection"` / `"PartyRecord"` decisions.
+        readPartyData: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['PartyCollection', 'PartyRecord'] },
+        },
+        // add-party-account (task 8.1; design › §6): interaction recording —
+        // order-operations (admin traverses the delivered blanket permit).
+        // User principals only (the async queue path runs no Cedar step —
+        // the queue policy is the authorization boundary, T-12).
+        recordPartyInteraction: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyInteraction'] },
+        },
+        // add-party-account (task 8.1; design › §6): sync trigger — admin
+        // only (the partyTriggerReferenceSync policy is the only grant).
+        triggerReferenceSync: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyReferenceSync'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -786,6 +874,17 @@ function buildCedarSchema(): Record<string, unknown> {
         // CRUD + activation). Reference-only (validation is OFF).
         IntegrationSystem: entityType(),
         Mapping: entityType(),
+        // add-service-ordering: the service-order decision resource (the
+        // delivered service passes `resource="ServiceOrder"` — design › §5;
+        // the reference schema matches the code).
+        ServiceOrder: entityType(),
+        // add-party-account (task 8.1; design › §6): the party decision
+        // resources (the delivered service passes `resource="PartyCollection"`
+        // / `"PartyRecord"` / `"PartyInteraction"` / `"PartyReferenceSync"`).
+        PartyCollection: entityType(),
+        PartyRecord: entityType(),
+        PartyInteraction: entityType(),
+        PartyReferenceSync: entityType(),
       },
     },
   };

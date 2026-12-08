@@ -1,0 +1,13 @@
+{
+  "id": "m-0624",
+  "ts": "2026-12-07T07:15:56.916Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0211",
+  "subject": null,
+  "body": "Fixed in b22e122: atomic id allocation (wx-flag + retry) landed with the board lifecycle upgrade. Closing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,16 @@
+{
+  "id": "m-0551",
+  "ts": "2026-12-07T02:46:12.723Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decisions for fix-event-hub-followups D4/D5: root dev-group member list, full rename table; timeout path covered by unit fakes (deviation from the HLD risk note, flagged)",
+  "body": "Design › Detailed design › Repo test hygiene. (1) D4: root pyproject dev group gains ALL 11 workspace members (galaxy-common, galaxy-fulfillment-dsl, galaxy-event-hub, galaxy-health, galaxy-identity-access, galaxy-product-catalog, galaxy-product-ordering, galaxy-sample-handler, galaxy-service-catalog, galaxy-cpq-simulator, galaxy-stub-order-intake) as uv workspace sources, plus pyyaml and moto (direct test imports no member pulls in); psycopg/pydantic/powertools/pyjwt arrive transitively via galaxy-common; schemathesis stays ephemeral (importorskip -> root run skips, not errors). (2) D5: full rename table in the design — 8 colliding test-module groups (test_migrations x5, test_router x4, test_package x4, test_events x4, test_repository x3, test_m2m x3, test_handler x3, test_domain x3 — note test_domain x3 was missing from the HLD's D5 list, product-catalog/product-ordering/cpq) plus the fakedb.py x5 and principals.py x5 helper shadowing (the service-catalog ImportError class). memstore.py is unique (left); infra/lambda/*/tests/test_seed.py x4 are out of scope for both root (norecursedirs) and per-workspace runs (left). No CI workflow files reference test paths (no .github/workflows). (3) DEVIATION flagged: the HLD Risks section suggested a real-AWS 'force a timeout -> 503' check. There is no way to enable a test-only toggle on a deployed Lambda per-test (the GALAXY_POLICY_FORCE_FAIL precedent is an env var CDK never sets), and the canary is synthesized to match any valid pattern by construction, so no valid registration can be made to time out on real AWS. The compensation path is covered deterministically by unit fakes (exact _compensate code path); the real-AWS suite covers register-with-eventType-filter -> immediate publish -> delivered, unregister -> DescribeRule ResourceNotFoundException, and re-registration with a different query. Flagging for solution-architect/security-reviewer to challenge if they want a different mechanism.",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "pyproject.toml"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,104 @@
+### LEG 2 — CPQ happy per-site fan-out
+### SO_BASE=https://byzjsihj56.execute-api.us-east-2.amazonaws.com/tmf-api/serviceOrderingManagement/v5
+
+--- [2a] Submit CPQ simulator three-site happy order (sync) ---
+{
+    "id": "a7512497-5fb6-44f9-90c9-c8ec33f2cb7b",
+    "href": "/_sim/cpq/submissions/a7512497-5fb6-44f9-90c9-c8ec33f2cb7b",
+    "@type": "Submission",
+    "externalId": "cpq-tpl-ott-dia-3site-22",
+    "idempotencyKey": "cpq-key-tpl-ott-dia-3site-22",
+    "templateId": "tpl-ott-dia-3site",
+    "scenario": "happy",
+    "channel": "sync",
+    "status": "completed",
+    "request": {
+        "@type": "ProductOrder",
+        "billingAccount": {
+            "@type": "BillingAccountRef",
+            "id": "ba-acme"
+        },
+        "category": "enterprise",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "externalIdentifierType": "ProductOrder",
+                "id": "cpq-tpl-ott-dia-3site-22",
+                "owner": "cpq-simulator"
+            }
+        ],
+        "place": [
+            {
+                "@type": "GeographicSite",
+                "code": "site-a",
+                "name": "Site A",
+ORDER_ID=e153147b-3b49-4b2a-be56-424c1bd96c2a
+
+--- [2b] Trigger decomposition ---
+{
+    "id": "e1d2cfaa-7d8d-4663-8190-dc7c33718557",
+    "href": "/tmf-api/serviceOrderingManagement/v5/serviceOrder/e1d2cfaa-7d8d-4663-8190-dc7c33718557",
+    "@type": "ServiceOrder",
+    "state": "acknowledged",
+    "category": "enterprise",
+    "requestedStartDate": "2026-12-15T00:00:00+00:00",
+    "requestedCompletionDate": "2027-01-15T00:00:00+00:00",
+    "relatedEntity": [
+        {
+            "role": "productOrder",
+            "@type": "ProductOrderRef",
+            "id": "e153147b-3b49-4b2a-be56-424c1bd96c2a",
+            "href": "/tmf-api/productOrderingManagement/v5/productOrder/e153147b-3b49-4b2a-be56-424c1bd96c2a"
+        }
+    ],
+    "relatedParty": [
+        {
+            "role": "customer",
+            "partyOrPartyRole": {
+                "id": "party-acme",
+                "name": "Acme Corp",
+                "@type": "PartyRef"
+            }
+        }
+    ],
+    "orderDate": "2026-12-07T19:44:46.841088+00:00",
+    "lastUpdate": "2026-12-07T19:44:46.841088+00:00",
+    "serviceOrderItem": [
+        {
+            "id": "1274ce7b-3869-44ec-bc12-f02ab7e691f7",
+            "action": "add",
+            "state": "acknowledged",
+            "service": {
+                "@type": "Service",
+                "serviceSpecification": {
+                    "id": "30056c58-b45e-42bc-bae8-fe1402074b8f",
+                    "@type": "ServiceSpecificationRef"
+                },
+                "place": [
+                    {
+                        "id": "site-c",
+                        "@type": "GeographicSiteRef"
+                    }
+                ],
+                "serviceCharacteristic": [
+                    {
+                        "name": "bandwidthMbps",
+                        "value": 1000
+                    }
+                ]
+            },
+            "productOrderItemId": "1",
+            "decompositionRuleVersionId": "1920ee76-af08-4125-8de1-a40657079fde",
+            "decompositionRuleVersionNumber": 1,
+            "pastPONR": false
+        },
+        {
+            "id": "6336269c-7238-4c06-93f5-8d82c87038c1",
+            "action": "add",
+SO_ID=e1d2cfaa-7d8d-4663-8190-dc7c33718557
+
+--- [2c] Collection count (expect X-Total-Count: 1) ---
+x-total-count: 1
+x-result-count: 1
+
+LEG 2 RESULT: PASS — 3 per-site CFS (site-a/b/c) + 1 per-item RFS; m-0437 fix (place[].code) confirmed.

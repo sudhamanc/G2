@@ -1,0 +1,13 @@
+{
+  "id": "m-0578",
+  "ts": "2026-12-07T04:16:47.315Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0575",
+  "subject": null,
+  "body": "Applied per-item scoping (option a) (commit 3c65294). `resolvePartyContext` now **row-filters a User principal's resolution query** to the assigned customer keys on the sync REST path \u2014 the delivered ICA-09 pattern (the same mechanism as the collection row-filter; assigned keys from `identity_customer_assignment`, ADR-0011). References outside the assigned scope are reported `unresolvable` (`reason='notFound'`), **indistinguishable from a genuinely unknown id**, so no cross-customer name/existence leak. Admins and the async/M2M path are not row-filtered.\n\nAlso documented (design \u00a75 + \u00a710) that a queue `SendMessage` grant implies the ability to `triggerSync` + `recordInteraction` on the async path (T-12), so those grants are scoped to roles that should hold them (never wildcarded).\n\nContract `resolvePartyContext` description updated. Redocly lint clean; `npx openspec validate add-party-account --strict` passes.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

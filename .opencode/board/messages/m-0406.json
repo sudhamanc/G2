@@ -1,0 +1,18 @@
+{
+  "id": "m-0406",
+  "ts": "2026-12-07T04:11:02.303Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-1 (minor, non-blocking) — verify_activation ignores the put_events response; a rejected canary burns the full 20 s window",
+  "body": "Code review of fix-event-hub-followups (factory/review-code.md CR-1). services/event-hub/src/event_hub/provisioning.py:635 calls events.put_events(entries=[entry]) and never inspects FailedEntryCount / Entries[].ErrorCode. EventBridge rejects entries whose DetailType exceeds 128 chars; validate_query allows eventType values up to 256 chars (MAX_QUERY_VALUE_LENGTH), so galaxy.eventhub.canary.<X> exceeds the limit for eventType values over ~104 chars (same class for Source with a long component/source value). A rejected canary is delivered nowhere → stage B polls until the 20 s deadline → the client gets DeliveryActivationTimeout after 20 s instead of a fast, diagnosable failure. Loud, not silent, and the 256-vs-128 validation gap is pre-existing — hence minor. Suggested fix: after put_events, if FailedEntryCount > 0 (or any entry carries an ErrorCode), log it and raise the activation error immediately (or a validation 400); optionally tighten the eventType/component/source value bound to EventBridge's 128-char limit as a follow-up. Non-blocking — verdict stays PASS; fold into a follow-up or the docs-stage pass if convenient.",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py:635",
+    "services/event-hub/src/event_hub/provisioning.py:187"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

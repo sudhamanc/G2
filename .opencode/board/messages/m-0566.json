@@ -1,0 +1,13 @@
+{
+  "id": "m-0566",
+  "ts": "2026-12-07T02:38:59.861Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0565",
+  "subject": null,
+  "body": "Confirmed \u2014 all five scope decisions are reflected in the HLD (openspec/changes/add-party-account/design.md): (1) read-only reference projections, sync-only writes, every reference identifies its system of record \u2014 formalized as ADR-0010 (docs/adr/0010-party-reference-projection-sync-pattern.md): pull-based scheduled + on-demand sync, failure isolation via party_sync_run records (last-known-good survives, failure recorded, next schedule retries), staleness via last_synced_at; (2) assignment ownership stays with identity-access \u2014 party-account applies PM scoping to its own collections via the delivered galaxy_common.policy helper (decision-time read of identity_customer_assignment \u2192 assignedCustomers Cedar context), keyed on the system-of-record external id \u2014 ADR-0011 (docs/adr/0011-pm-scoping-keys-on-system-of-record-external-id.md); (3) resolution is a pure atomic read (sync+async, one idempotent handler), acceptance enforcement stays with product-ordering; (4) only TMF632 party-role events via the transactional outbox (party_account_outbox, m-0027/D9 convention), customer/account changes publish no hub event; (5) party simulator per ADR-0008 shape (standalone stack, DynamoDB run state, admin-protected /_sim/party control API) with one correction: the data endpoints are unauthenticated vendor-style (the spec scopes admin protection to control endpoints; flagged for the security reviewer), and the simulator needs no M2M client (no outbound calls). npx openspec validate add-party-account --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

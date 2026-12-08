@@ -12,7 +12,8 @@ from types import TracebackType
 from typing import Any
 
 import pytest
-from conftest import FakeEventBridge
+from botocore.exceptions import ClientError
+from conftest import FakeEventBridge, FakeSqs
 from galaxy_common.testing import FakeResult
 
 from event_hub import deps, sweeper
@@ -55,15 +56,39 @@ class FakeSweeperConn:
         self.quarantined: set[tuple[str, str]] = set()
         self.published: list[Any] = []
         self.deleted_state: list[tuple[str, str]] = []
+        #: Consumers with an ACTIVE event_subscription row (the
+        #: reconciliation keeps rules whose consumer has one).
+        self.active_consumers: set[str] = set()
         #: rc-4: when set, the NEXT sweep-state bookkeeping statement raises
         #: (the containment test); the flag clears after the first raise.
         self.fail_first_state_txn = False
+        #: DEF-6.2-1: the queue-reclaim candidate rows
+        #: (``(id, queue_name, dlq_name)``) the reclaim SELECT returns, the
+        #: rows the reclaim claim UPDATE cleared, and a flag that makes the
+        #: reclaim SELECT raise (the containment test).
+        self.reclaim_candidates: list[tuple[Any, Any, Any]] = []
+        self.claimed: list[Any] = []
+        self.fail_reclaim_select = False
 
     def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
         self.executed.append((sql, params))
         params = tuple(params or ())
         if "SELECT id, payload FROM" in sql:
             return FakeResult(list(self.eligible_rows))
+        if "SELECT s.id, s.queue_name, s.dlq_name FROM event_subscription s" in sql:
+            # DEF-6.2-1: the queue-reclaim candidate SELECT.
+            if self.fail_reclaim_select:
+                raise RuntimeError("DSQL hiccup on the reclaim select")
+            return FakeResult(list(self.reclaim_candidates))
+        if "UPDATE event_subscription SET queue_name = NULL" in sql:
+            # DEF-6.2-1: the reclaim claim (queue names cleared).
+            self.claimed.append(params[0])
+            return FakeResult([])
+        if "FROM event_subscription WHERE consumer_id" in sql:
+            consumer_id = str(params[0])
+            if consumer_id in self.active_consumers:
+                return FakeResult([("row-id",)])
+            return FakeResult([])
         if "published_at = now()" in sql:
             self.published.append(params[0])
             return FakeResult([])
@@ -163,6 +188,17 @@ def metrics(monkeypatch: pytest.MonkeyPatch) -> FakeMetrics:
     return fake
 
 
+@pytest.fixture
+def reconcile_metrics(monkeypatch: pytest.MonkeyPatch) -> FakeMetrics:
+    """The reconciliation's own metric seam (reconcile_rules_once lives in
+    provisioning and emits OrphanRulesDeleted there)."""
+    from event_hub import provisioning
+
+    fake = FakeMetrics()
+    monkeypatch.setattr(provisioning, "_metrics", fake)
+    return fake
+
+
 # --------------------------------------------------------------------------
 # Recovery + success path
 # --------------------------------------------------------------------------
@@ -176,7 +212,15 @@ def test_unpublished_row_is_recovered(
 
     totals = sweeper.sweep_once()
 
-    assert totals == {"swept": 1, "republished": 1, "failures": 0, "quarantined": 0}
+    assert totals == {
+        "swept": 1,
+        "republished": 1,
+        "failures": 0,
+        "quarantined": 0,
+        "queues_reclaimed": 0,
+        "rules_seen": 0,
+        "orphans_deleted": 0,
+    }
     # The envelope went to the bus through the shared publish path.
     assert len(events.put_events_calls) == 1
     entry = events.put_events_calls[0][0]
@@ -354,3 +398,360 @@ def test_sweeper_revalidates_before_put(
     assert totals["failures"] == 1
     assert events.put_events_calls == []  # never put
     assert conn.state[("demo_outbox", ROW_ID)] == 1
+
+
+# --------------------------------------------------------------------------
+# Orphaned-rule reconciliation (design › D3 / task 3.6)
+# --------------------------------------------------------------------------
+
+
+def _seed_hub_rule(events: FakeEventBridge, consumer_id: str) -> str:
+    """Create a hub-owned bus rule (the deterministic per-consumer name)."""
+    name = f"galaxy-eventhub-{consumer_id}"
+    events.create_rule(
+        name=name,
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[{"Id": "delivery", "Arn": "arn:aws:sqs:us-east-2:123456789012:q"}],
+        tags={"owner": "event-hub", "project": "galaxy"},
+    )
+    return name
+
+
+def test_reconciliation_runs_after_the_outbox_sweep(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    reconcile_metrics: FakeMetrics,
+) -> None:
+    """The reconciliation runs AFTER the outbox tables loop (the republish
+    path is the critical path) and its totals ride the run record."""
+    timeline: list[str] = []
+    events._timeline = timeline  # type: ignore[attr-defined]
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    _seed_hub_rule(events, "orphan-consumer")
+
+    totals = sweeper.sweep_once()
+
+    # The outbox sweep ran first (put_events before list_rules)...
+    assert timeline.index("put_events") < timeline.index("list_rules")
+    # ...and the orphaned rule (no active row) was deleted.
+    assert totals["republished"] == 1
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 1
+    assert events.deleted_rules == ["galaxy-eventhub-orphan-consumer"]
+    assert reconcile_metrics.count("OrphanRulesDeleted") == 1
+
+
+class _Boto3Recorder:
+    """Records the boto3 kwargs the adapter sends (DEF-6.2-4: pins the
+    EventBridge parameter spelling on the D3 reconciliation path)."""
+
+    def __init__(self, responses: dict[str, Any]) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self._responses = responses
+
+    def __getattr__(self, name: str) -> Any:
+        def call(**kwargs: Any) -> Any:
+            self.calls.append((name, kwargs))
+            return self._responses.get(name, {})
+
+        return call
+
+    def last(self, name: str) -> dict[str, Any]:
+        matching = [kwargs for op, kwargs in self.calls if op == name]
+        assert matching, f"no call to {name}"
+        return matching[-1]
+
+
+def test_reconciliation_tag_call_uses_the_boto3_resource_arn_spelling(
+    conn: FakeSweeperConn, reconcile_metrics: FakeMetrics
+) -> None:
+    """DEF-6.2-4 (m-0443): the D3 reconciliation's ListTagsForResource call
+    goes through the boto3 adapter, and the EventBridge parameter is
+    ``ResourceARN`` (all caps) — the old ``ResourceArn`` raised a botocore
+    ParamValidationError on real AWS every sweep while the in-memory fakes
+    (snake_case protocol) stayed green. Drive ``reconcile_rules_once`` over
+    the REAL adapter on a recording boto3 stub and pin the spelling on the
+    path that failed."""
+    from event_hub import provisioning
+
+    rule_name = "galaxy-eventhub-orphan-consumer"
+    rule_arn = "arn:aws:events:us-east-2:123456789012:rule/galaxy-events/" + rule_name
+    recorder = _Boto3Recorder(
+        {
+            "list_rules": {"Rules": [{"Name": rule_name, "Arn": rule_arn}]},
+            "list_tags_for_resource": {
+                "Tags": [{"Key": "owner", "Value": "event-hub"}],
+            },
+        }
+    )
+    deps.set_events(deps.Boto3EventBusClient(recorder))
+    deps.set_provider(FakeProvider(conn))
+
+    result = provisioning.reconcile_rules_once()
+
+    assert result == {"rules_seen": 1, "orphans_deleted": 1, "errors": 0}
+    tag_call = recorder.last("list_tags_for_resource")
+    assert tag_call == {"ResourceARN": rule_arn}
+    assert "ResourceArn" not in tag_call
+    # The orphan was deleted through the adapter (targets removed first).
+    assert recorder.last("delete_rule") == {
+        "Name": rule_name,
+        "EventBusName": "galaxy-events",
+    }
+    assert reconcile_metrics.count("OrphanRulesDeleted") == 1
+
+
+def test_reconciliation_keeps_rules_with_an_active_row(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    deps.set_provider(FakeProvider(conn))
+    conn.active_consumers.add("demo-consumer")
+    _seed_hub_rule(events, "demo-consumer")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 0
+    assert events.deleted_rules == []
+    assert "galaxy-eventhub-demo-consumer" in events.rules
+
+
+def test_reconciliation_keeps_untagged_and_foreign_rules(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    # The owner=event-hub tag is required — a rule without it (or with a
+    # foreign owner) is kept (T-17 ownership boundary).
+    deps.set_provider(FakeProvider(conn))
+    name = _seed_hub_rule(events, "foreign-consumer")
+    events.untagged_rules.add(name)
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 0
+    assert events.deleted_rules == []
+
+
+def test_reconciliation_skips_invalid_consumer_ids(
+    conn: FakeSweeperConn, events: FakeEventBridge
+) -> None:
+    # A rule name whose consumer suffix fails the grammar is skipped — the
+    # hub never deletes what it cannot attribute to a consumer.
+    deps.set_provider(FakeProvider(conn))
+    events.create_rule(
+        name="galaxy-eventhub-BAD_NAME",
+        event_bus_name="galaxy-events",
+        event_pattern="{}",
+        targets=[],
+        tags={"owner": "event-hub"},
+    )
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 1
+    assert totals["orphans_deleted"] == 0
+    assert events.deleted_rules == []
+
+
+def test_reconciliation_paginates_rules(
+    conn: FakeSweeperConn, events: FakeEventBridge, reconcile_metrics: FakeMetrics
+) -> None:
+    # ListRules is paginated (NamePrefix + NextToken): every page is walked.
+    deps.set_provider(FakeProvider(conn))
+    events.list_rules_pages = [
+        ["galaxy-eventhub-consumer-a", "galaxy-eventhub-consumer-b"],
+        ["galaxy-eventhub-consumer-c"],
+    ]
+    for consumer_id in ("consumer-a", "consumer-b", "consumer-c"):
+        _seed_hub_rule(events, consumer_id)
+
+    totals = sweeper.sweep_once()
+
+    assert totals["rules_seen"] == 3
+    assert totals["orphans_deleted"] == 3
+    assert sorted(events.deleted_rules) == [
+        "galaxy-eventhub-consumer-a",
+        "galaxy-eventhub-consumer-b",
+        "galaxy-eventhub-consumer-c",
+    ]
+    tokens = [call["next_token"] for call in events.list_rules_calls]
+    assert tokens == [None, "1"]  # first page, then the NextToken page
+
+
+def test_reconciliation_failure_does_not_affect_republish_totals(
+    conn: FakeSweeperConn, events: FakeEventBridge, metrics: FakeMetrics
+) -> None:
+    """A reconciliation failure logs + metrics ReconcileErrors and never
+    affects the republish totals (its own try/except in sweep_once)."""
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    events.list_rules_error = RuntimeError("bus listing down")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["republished"] == 1
+    assert totals["rules_seen"] == 0
+    assert totals["orphans_deleted"] == 0
+    assert metrics.count("ReconcileErrors") == 1
+
+
+# --------------------------------------------------------------------------
+# DEF-6.2-2: per-TABLE containment — one missing table never aborts the sweep
+# --------------------------------------------------------------------------
+
+
+def test_one_missing_table_does_not_abort_the_sweep(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    metrics: FakeMetrics,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DEF-6.2-2: an ``UndefinedTable`` for a registered table that is not
+    (yet) deployed is contained per table — the remaining tables are still
+    swept AND the D3 reconciliation still runs (it sits after the loop)."""
+    deps.set_provider(FakeProvider(conn))
+    # The missing table is registered FIRST — the failure must not skip the
+    # valid table that follows it.
+    monkeypatch.setenv("GALAXY_OUTBOX_TABLES", "missing_outbox,demo_outbox")
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    original_execute = conn.execute
+
+    def flaky_execute(sql: str, params: tuple[Any, ...] | None = None) -> Any:
+        if "FROM missing_outbox" in sql:
+            raise RuntimeError(
+                'UndefinedTable: relation "missing_outbox" does not exist'
+            )
+        return original_execute(sql, params)
+
+    conn.execute = flaky_execute  # type: ignore[method-assign]
+    _seed_hub_rule(events, "orphan-consumer")
+
+    totals = sweeper.sweep_once()
+
+    # The valid table was still swept...
+    assert totals["republished"] == 1
+    # ...the failure is metriced...
+    assert metrics.count("TableSweepFailures") == 1
+    # ...and the reconciliation after the loop still ran (the orphan rule
+    # was deleted — the crash that DEF-6.2-2 describes used to skip it).
+    assert totals["orphans_deleted"] == 1
+    assert events.deleted_rules == ["galaxy-eventhub-orphan-consumer"]
+
+
+# --------------------------------------------------------------------------
+# DEF-6.2-1: queue reclaim for retired registrations
+# --------------------------------------------------------------------------
+
+
+def test_retired_queues_are_reclaimed_after_the_grace_period(
+    conn: FakeSweeperConn, events: FakeEventBridge, sqs: FakeSqs
+) -> None:
+    """A retired registration's hub-owned queues are deleted by the sweeper
+    (after the grace period) and the row is claimed (queue names cleared)."""
+    deps.set_provider(FakeProvider(conn))
+    conn.reclaim_candidates = [
+        (
+            "sub-1",
+            "galaxy-eventhub-demo-consumer",
+            "galaxy-eventhub-demo-consumer-dlq",
+        )
+    ]
+    sqs.seed_queue("galaxy-eventhub-demo-consumer")
+    sqs.seed_queue("galaxy-eventhub-demo-consumer-dlq")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["queues_reclaimed"] == 1
+    # Delivery queue first, then the DLQ (delete_hub_queues' ordering).
+    assert sqs.deleted == [
+        "galaxy-eventhub-demo-consumer",
+        "galaxy-eventhub-demo-consumer-dlq",
+    ]
+    assert conn.claimed == ["sub-1"]
+    # The candidate query only looks at retired, hub-owned rows retired
+    # before the grace-period cutoff, and never at a consumer with an
+    # active registration (its queue is in use).
+    candidates = conn.sql_for("SELECT s.id, s.queue_name, s.dlq_name")
+    assert candidates, "the reclaim candidate SELECT must run"
+    assert "state = 'retired'" in candidates[0][0]
+    assert "queue_hub_owned" in candidates[0][0]
+    assert "retired_at <" in candidates[0][0]
+    assert "NOT EXISTS" in candidates[0][0]
+
+
+def test_reclaim_failure_is_contained_per_row(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    sqs: FakeSqs,
+    metrics: FakeMetrics,
+) -> None:
+    """One row's queue deletion failing is contained per row — the other
+    row is still reclaimed and the failed row is NOT claimed (it is retried
+    on the next sweep)."""
+    deps.set_provider(FakeProvider(conn))
+    conn.reclaim_candidates = [
+        ("sub-1", "q-one", "q-one-dlq"),
+        ("sub-2", "q-two", "q-two-dlq"),
+    ]
+    original_delete = sqs.delete_queue
+
+    def flaky_delete(*, queue_url: str) -> dict[str, Any]:
+        if queue_url.endswith("q-one"):
+            raise ClientError(
+                {"Error": {"Code": "InternalError", "Message": "boom"}}, "DeleteQueue"
+            )
+        return original_delete(queue_url=queue_url)
+
+    sqs.delete_queue = flaky_delete  # type: ignore[method-assign]
+    sqs.seed_queue("q-one")
+    sqs.seed_queue("q-one-dlq")
+    sqs.seed_queue("q-two")
+    sqs.seed_queue("q-two-dlq")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["queues_reclaimed"] == 1
+    assert conn.claimed == ["sub-2"]  # sub-1 stays unclaimed — retried next sweep
+    assert metrics.count("QueueReclaimFailures") == 1
+
+
+def test_reclaim_select_failure_does_not_affect_the_sweep(
+    conn: FakeSweeperConn,
+    events: FakeEventBridge,
+    sqs: FakeSqs,
+    metrics: FakeMetrics,
+) -> None:
+    """The reclaim pass has its own try/except in sweep_once: a failure
+    logs + metrics and never affects the republish totals — and the
+    reconciliation after it still runs."""
+    deps.set_provider(FakeProvider(conn))
+    conn.eligible_rows = [(ROW_ID, _envelope())]
+    conn.fail_reclaim_select = True
+    _seed_hub_rule(events, "orphan-consumer")
+
+    totals = sweeper.sweep_once()
+
+    assert totals["republished"] == 1
+    assert totals["queues_reclaimed"] == 0
+    assert metrics.count("QueueReclaimFailures") == 1
+    assert totals["orphans_deleted"] == 1  # reconciliation still ran
+
+
+def test_queue_reclaim_grace_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The grace period defaults, parses and is clamped ABOVE SQS's 60 s
+    queue-name cooldown (a grace inside the cooldown would re-create the
+    very problem the deferral fixes — DEF-6.2-1)."""
+    monkeypatch.delenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", raising=False)
+    assert sweeper._queue_reclaim_grace_seconds() == (
+        sweeper.DEFAULT_QUEUE_RECLAIM_GRACE_S
+    )
+    monkeypatch.setenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "600")
+    assert sweeper._queue_reclaim_grace_seconds() == 600
+    monkeypatch.setenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "10")
+    assert sweeper._queue_reclaim_grace_seconds() == 61
+    monkeypatch.setenv("GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS", "not-an-int")
+    assert sweeper._queue_reclaim_grace_seconds() == (
+        sweeper.DEFAULT_QUEUE_RECLAIM_GRACE_S
+    )

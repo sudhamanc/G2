@@ -30,7 +30,10 @@ import type { Construct } from 'constructs';
  * role seed + Cognito group, the DSQL-migration + seed custom resources, and
  * the demo consumer's pre-provisioned delivery queue + DLQ + event source
  * mapping (the chicken-and-egg resolution, design › Provisioning and
- * retirement). Deploy order: Foundation → Identity → EventHub.
+ * retirement), and the shared activation probe queue `galaxy-eventhub-_probe`
+ * (fix-event-hub-followups task 5.1 — the registration canary lands here
+ * before the consumer target is attached). Deploy order: Foundation →
+ * Identity → EventHub.
  *
  * The three internal Lambdas (`event-hub-sweeper`, `demo-publisher`,
  * `demo-consumer`) have **no function URL and no API Gateway route** (TM-02):
@@ -114,6 +117,13 @@ export class EventHubStack extends cdk.Stack {
    * ADR-0001). A code-level exposure only: it adds no resource to the template.
    */
   public readonly apiEndpoint: string;
+  /**
+   * The shared dedupe table name (add-service-ordering task 7.2: the
+   * ServiceOrdering consumer's `GALAXY_DEDUPE_TABLE` — the claim/release
+   * dedupe on `galaxy-event-dedupe`). A code-level exposure only: it adds no
+   * resource to the template.
+   */
+  public readonly dedupeTableName: string;
 
   constructor(scope: Construct, id: string, props: EventHubStackProps) {
     super(scope, id, props);
@@ -123,6 +133,7 @@ export class EventHubStack extends cdk.Stack {
 
     const region = this.region;
     const account = this.account;
+    this.dedupeTableName = DEDUPE_TABLE;
 
     // ------------------------------------------------------------------ bus
     // The EventBridge custom bus that IS the TMF688 hub (design › Contracts;
@@ -315,6 +326,12 @@ export class EventHubStack extends cdk.Stack {
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         GALAXY_EVENT_BUS_NAME: BUS_NAME,
         GALAXY_QUEUE_PREFIX: QUEUE_PREFIX,
+        // fix-event-hub-followups (design › Configuration): the registration
+        // activation window (seconds; the handler parses it with the delivered
+        // int-guard style, invalid → default 20) and the shared probe queue
+        // name the activation canary is delivered to before the target swap.
+        GALAXY_EVENTHUB_ACTIVATION_BUDGET_S: '20',
+        GALAXY_EVENTHUB_PROBE_QUEUE: `${QUEUE_PREFIX}-_probe`,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle, TM-20).
       },
       policyStatements: [
@@ -356,9 +373,12 @@ export class EventHubStack extends cdk.Stack {
         // rule namespace (least privilege). Deploy-smoke corrections: the API is
         // PutRule (there is no events:CreateRule action); PutRule with Tags needs
         // events:TagResource; the target is attached with events:PutTargets
-        // (put_rule does not accept Targets). DeleteRule/UntagResource stay
-        // removed — unregister disables the rule and retires the row; it is
-        // never deleted or untagged.
+        // (put_rule does not accept Targets). fix-event-hub-followups D2:
+        // unregister and the registration compensation DELETE the hub-owned
+        // rule (DeleteRule replaces DisableRule), and the target swap detaches
+        // the probe target with RemoveTargets; DisableRule is REMOVED — no code
+        // path calls it after D2 (least privilege, threat-model T-13).
+        // UntagResource stays removed — the owner tag is never removed.
         new iam.PolicyStatement({
           actions: [
             // The EventBridge API is PutRule (upsert) — there is no
@@ -370,15 +390,27 @@ export class EventHubStack extends cdk.Stack {
             // hub's own rules.
             'events:TagResource',
             // put_rule does not accept Targets — the delivery target is
-            // attached with PutTargets (the adapter's create_rule does both).
+            // attached with PutTargets (the adapter's create_rule does both);
+            // the probe→consumer swap detaches the probe target with
+            // RemoveTargets (fix-event-hub-followups D1).
             'events:PutTargets',
+            // m-0346: the delete path removes a rule's targets BEFORE
+            // DeleteRule (EventBridge rejects DeleteRule while any target
+            // remains): ListTargetsByRule → RemoveTargets → DeleteRule. The
+            // unregister and compensation paths call it; the resource forms
+            // below already cover it (rule/<name> and rule/<bus>/<name>).
+            'events:ListTargetsByRule',
+            'events:RemoveTargets',
             'events:DescribeRule',
-            'events:DisableRule',
+            // D2: unregister and the compensation path delete the rule
+            // (ResourceNotFoundException = success); DisableRule is no longer
+            // granted — nothing calls it (fix-event-hub-followups, T-13).
+            'events:DeleteRule',
           ],
           resources: [
             // EventBridge references a rule on a custom bus by two ARN forms
-            // depending on the action: `rule/<rule-name>` (CreateRule/
-            // DescribeRule/DisableRule) and `rule/<bus-name>/<rule-name>`
+            // depending on the action: `rule/<rule-name>` (PutRule/DescribeRule/
+            // DeleteRule/RemoveTargets) and `rule/<bus-name>/<rule-name>`
             // (TagResource — the deploy-smoke catch). Cover both, scoped to
             // the hub's own deterministic-name rules on the hub's bus.
             `arn:aws:events:${region}:${account}:rule/${QUEUE_PREFIX}-*`,
@@ -449,11 +481,20 @@ export class EventHubStack extends cdk.Stack {
         // The registered outbox tables (D9: component-prefixed; each name is
         // regex-validated by the sweeper before interpolation). Additive
         // (add-product-catalog task 6.2; add-service-catalog task 6.1;
-        // add-product-ordering task 7.1): product_catalog_outbox,
-        // service_catalog_outbox and product_ordering_outbox join the registry;
-        // nothing else in EventHub changes.
+        // add-product-ordering task 7.1; add-service-ordering task 7.1;
+        // add-party-account task 8.1): product_catalog_outbox,
+        // service_catalog_outbox, product_ordering_outbox,
+        // service_ordering_outbox and party_account_outbox join the registry;
+        // nothing else in EventHub changes. service_ordering_outbox
+        // (add-service-ordering): the registry entry rode the stacked branch;
+        // the table now EXISTS — Galaxy-dev-ServiceOrdering deployed and its
+        // migration created it (m-0367 resolution option (a)), so the entry
+        // stays (dropping it would leave service-ordering outbox rows unswept).
+        // The party-account M2M client id joins GALAXY_AUTH_AUDIENCE
+        // automatically (the audience folds in the whole ComponentIdentities
+        // PUBLISHER_REGISTRY list — ADR-0004).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [
@@ -462,10 +503,61 @@ export class EventHubStack extends cdk.Stack {
           resources: [props.dsqlClusterArn],
         }),
         // The sweeper republishes through the shared publish path (PutEvents).
-        // NO SQS / VP / idempotency grants (design › Security and IAM).
+        // NO VP / idempotency grants (design › Security and IAM); the SQS
+        // grants below are the m-0372 queue-reclaim pair only.
         new iam.PolicyStatement({
           actions: ['events:PutEvents'],
           resources: [bus.eventBusArn],
+        }),
+        // fix-event-hub-followups D3 (reconciliation): the sweeper lists the
+        // hub's rules, checks each rule's ownership tag (ListTagsForResource —
+        // the `rule/<bus>/<name>` tag-check ARN form) and deletes orphaned
+        // hub-owned rules. The orphan deletion removes a rule's targets before
+        // DeleteRule (m-0346: EventBridge rejects DeleteRule while any target
+        // remains) — ListTargetsByRule → RemoveTargets → DeleteRule, both rule
+        // ARN forms, hub namespace. No DisableRule (D2 deletes, never
+        // disables; threat-model T-13). The DSQL grant above is unchanged —
+        // the reconciliation reads `event_subscription` through it.
+        // DEF-6.2-3 (board m-0364): EventBridge evaluates events:ListRules
+        // against `rule/<bus-name>/*` — NOT the bus ARN. The real-AWS run
+        // AccessDenied on `rule/galaxy-events/*` every minute (the bus ARN
+        // grant never matched). ListRules gets its own statement scoped to
+        // exactly the form the service evaluates — as narrow as it requires.
+        new iam.PolicyStatement({
+          actions: ['events:ListRules'],
+          resources: [
+            `arn:aws:events:${region}:${account}:rule/${BUS_NAME}/*`,
+          ],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            'events:ListTagsForResource',
+            // m-0346: the orphan deletion removes a rule's targets before
+            // DeleteRule (ListTargetsByRule → RemoveTargets → DeleteRule).
+            'events:ListTargetsByRule',
+            'events:RemoveTargets',
+            'events:DeleteRule',
+          ],
+          resources: [
+            bus.eventBusArn,
+            // ListTagsForResource uses the `rule/<bus-name>/<rule-name>` form;
+            // DeleteRule uses both forms (as the API function's rule grant).
+            `arn:aws:events:${region}:${account}:rule/${BUS_NAME}/${QUEUE_PREFIX}-*`,
+            `arn:aws:events:${region}:${account}:rule/${QUEUE_PREFIX}-*`,
+          ],
+        }),
+        // m-0372 (DEF-6.2-1 queue reclaim): the sweeper's deferred queue
+        // deletion (sweeper._reclaim_retired_queues → provisioning.
+        // delete_hub_queues) calls sqs.get_queue_url + sqs.delete_queue on
+        // hub-owned queues. Grant exactly those two actions on the hub's own
+        // queue namespace — the same `galaxy-eventhub-*` prefix the API
+        // function's SQS grant uses (least privilege: no send/receive, no
+        // attribute or tag writes).
+        new iam.PolicyStatement({
+          actions: ['sqs:GetQueueUrl', 'sqs:DeleteQueue'],
+          resources: [
+            `arn:aws:sqs:${region}:${account}:${QUEUE_PREFIX}-*`,
+          ],
         }),
       ],
     });
@@ -653,6 +745,59 @@ export class EventHubStack extends cdk.Stack {
       reportBatchItemFailures: true,
     });
 
+    // ------------------------------------------- shared activation probe queue
+    // fix-event-hub-followups (design › Security and IAM — CDK changes): the
+    // registration activation canary (D1) is delivered to this shared,
+    // hub-owned queue BEFORE the consumer target is attached; `verify_activation`
+    // long-polls it for the canary marker, then `swap_targets` moves delivery
+    // to the consumer queue. The name `galaxy-eventhub-_probe` is
+    // collision-proof by grammar: the underscore is invalid in the consumer-id
+    // grammar (`^[a-z][a-z0-9-]{1,39}$`), so no consumer registration can ever
+    // produce it, while the name still matches the delivered `galaxy-eventhub-*`
+    // SQS IAM namespace (no new resource-ARN grant needed for
+    // ReceiveMessage/DeleteMessage/GetQueueUrl — threat-model T-14). 300 s
+    // retention, 5 s visibility timeout, NO DLQ (an internal probe has nothing
+    // to redrive), and the `owner=event-hub` tag (an ownership marker only:
+    // the queue is CDK-managed and stack-owned — the hub code never deletes
+    // it, and registration compensation deletes only the provisioning
+    // record's delivery queue and DLQ; unlike the demo queue, which
+    // deliberately carries no owner tag).
+    const probeQueue = new sqs.Queue(this, 'ProbeQueue', {
+      queueName: `${QUEUE_PREFIX}-_probe`,
+      retentionPeriod: Duration.seconds(300),
+      visibilityTimeout: Duration.seconds(5),
+    });
+    Tags.of(probeQueue).add('owner', 'event-hub');
+
+    // Same EventBridge delivery resource policy as the delivered demo queue
+    // (Allow events.amazonaws.com → sqs:SendMessage from this account over
+    // TLS) plus the SSL-only deny (AwsSolutions-SQS4). The hub creates the
+    // probe-targeted rule at registration time; this policy is what lets the
+    // bus deliver the canary.
+    probeQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal('events.amazonaws.com')],
+        actions: ['sqs:SendMessage'],
+        resources: [probeQueue.queueArn],
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': account },
+          Bool: { 'aws:SecureTransport': 'true' },
+        },
+      }),
+    );
+    // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request.
+    // The EventBridge delivery and the hub's long-poll both use HTTPS, so
+    // this never blocks a legitimate caller.
+    probeQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        principals: [new iam.AnyPrincipal()],
+        actions: ['sqs:*'],
+        resources: [probeQueue.queueArn],
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      }),
+    );
+
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'EventHubApiUrl', {
       value: hubApi.api.apiEndpoint,
@@ -714,6 +859,19 @@ export class EventHubStack extends cdk.Stack {
         'queue, the surface EventBridge writes to (design › Security and IAM).',
     });
 
+    // SQS3 — the probe queue deliberately has NO DLQ: it is an internal
+    // activation probe (synthetic canary markers only, consumed and deleted
+    // during registration verification); an internal probe has nothing to
+    // redrive (design › Security and IAM, fix-event-hub-followups).
+    Validations.of(probeQueue).acknowledge({
+      id: 'AwsSolutions-SQS3',
+      reason:
+        'The probe queue is an internal registration-activation probe (synthetic canary ' +
+        'markers only, consumed and deleted during verification); an internal probe has ' +
+        'nothing to redrive, so it carries no DLQ by design (design › Security and IAM, ' +
+        'fix-event-hub-followups).',
+    });
+
     // L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5); AwsSolutions-L1
     // compares against the latest runtime known to aws-cdk-lib 2.278
     // (python3.15), which Galaxy does not target.
@@ -730,15 +888,23 @@ export class EventHubStack extends cdk.Stack {
       'least-privilege inline statements (design › Security and IAM).';
     // IAM5 — the hub API role's rule/queue grants use the `galaxy-eventhub-*`
     // namespace wildcard (the hub provisions per-registration queues/rules at
-    // runtime; the wildcard IS the least-privilege namespace), and the demo
-    // publisher's secret grant uses a trailing wildcard (Secrets Manager ARNs
-    // carry a random suffix, confined to the galaxy secret path).
+    // runtime; the wildcard IS the least-privilege namespace), the sweeper's
+    // reconciliation grants use the same rule-namespace wildcard plus the
+    // `rule/<bus>/*` form EventBridge evaluates ListRules against (DEF-6.2-3),
+    // the sweeper's queue-reclaim grant uses the `galaxy-eventhub-*` queue
+    // namespace (m-0372), and the demo publisher's secret grant uses a
+    // trailing wildcard (Secrets Manager ARNs carry a random suffix, confined
+    // to the galaxy secret path).
     const iam5Reason =
       'The wildcard is the least-privilege namespace: the hub API role is scoped to the ' +
       'galaxy-eventhub-* rule/queue namespace (per-registration resources are provisioned ' +
-      'at runtime, design › Provisioning and retirement); the demo publisher secret grant ' +
-      'uses a trailing wildcard confined to the galaxy/dev/identity secret path (Secrets ' +
-      'Manager ARNs carry a random suffix).';
+      'at runtime, design › Provisioning and retirement); the sweeper reconciliation ' +
+      'grants (fix-event-hub-followups D3) use the same galaxy-eventhub-* rule namespace ' +
+      'plus rule/galaxy-events/* (the resource form EventBridge evaluates ' +
+      'events:ListRules against, DEF-6.2-3); the sweeper queue-reclaim grant ' +
+      '(m-0372) uses the galaxy-eventhub-* queue namespace; the demo publisher ' +
+      'secret grant uses a trailing wildcard confined to the ' +
+      'galaxy/dev/identity secret path (Secrets Manager ARNs carry a random suffix).';
 
     for (const fn of [
       migrationFunction,
@@ -753,8 +919,10 @@ export class EventHubStack extends cdk.Stack {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
       }
     }
-    // IAM5 only where a wildcard grant exists (api + demo publisher roles).
-    for (const fn of [apiFunction, demoPublisherFunction]) {
+    // IAM5 only where a wildcard grant exists (api + sweeper + demo publisher
+    // roles; the sweeper gained the galaxy-eventhub-* rule namespace in
+    // fix-event-hub-followups).
+    for (const fn of [apiFunction, sweeperFunction, demoPublisherFunction]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
       }

@@ -1,0 +1,13 @@
+{
+  "id": "m-0421",
+  "ts": "2026-12-07T04:37:21.956Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0419",
+  "subject": null,
+  "body": "Fixed in 3642df0. The delete path now removes the rule's targets before DeleteRule: ListTargetsByRule -> RemoveTargets(all Ids) -> DeleteRule, applied in BOTH delete_delivery_rule (unregister_listener + registration _compensate) and the sweeper's orphan-rule deletion (reconcile_rules_once) — an orphan rule carries its delivery target too, so it would have hit the same ValidationException. ResourceNotFoundException at any step = already gone = success (retry convergence preserved). list_targets_by_rule added to the EventBusClient protocol, the Boto3EventBusClient adapter (camelCase translation pinned in test_deps.py) and the test fake. Per your suggestion the fake's delete_rule now raises ValidationException when the rule still has targets (the m-0015 lesson), and new tests prove: the delete ordering (list -> remove -> delete) at unit level, unregister removing the delivery target before DeleteRule (timeline assertion), compensation removing the probe target before DeleteRule, and the fake's constraint itself. Verified: services/event-hub ruff check + ruff format --check + mypy --strict + pytest (197 passed); contract suite tests/contract/test_event_hub_contract.py (28 passed); root collect-only zero errors (1846). The design/ADR wording amendment is yours/technical-designer's per your note — I did not touch design.md.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,21 @@
+{
+  "id": "m-0619",
+  "ts": "2026-12-07T06:20:36.383Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Docs review: add-party-account READMEs, demo script, deploy runbook (commit 824bd08)",
+  "body": "Docs-stage deliverables for add-party-account (commit 824bd08). Please review for accuracy against the delivered contracts/design and for executability.\n\nFiles changed:\n- services/party-account/README.md (rewritten from stub)\n- simulators/party/README.md (rewritten from stub)\n- docs/demo/add-party-account.md (new)\n- docs/runbooks/deploy-dev.md (\u00a73j deploy + \u00a75 teardown added; ComponentIdentities/Foundation teardown lists updated)\n- CHANGELOG.md (add-party-account entry)\n- openspec/changes/add-party-account/tasks.md (10.1/10.2/10.3 ticked)\n\nRisky spots / what to check:\n1. Demo script (docs/demo/add-party-account.md) \u2014 every curl/AWS command should match the delivered contracts (contracts/openapi/party-account.yaml, contracts/openapi/simulators/party.yaml) and the deployed behaviour. I could NOT dry-run against dev (deploy stage, task 11.2, has not run yet) \u2014 the status note says so. Please sanity-check the endpoints, base paths, resourceType enum, message-attribute names, queue names and the seeded ids (sim-cust-1, sim-role-1, customer-a/b, ba-77) against the code/contracts.\n2. Deliberate deviation from the proposal demo story (board m-0354): the story claims a customer rename produces a PartyRoleAttributeValueChangeEvent, but the delivered/tested behaviour is that customer/account changes publish NO events \u2014 the event requires a party-role attribute change. Step 4 shows both legs. Please confirm this matches design \u00a73 and the spec (\"Customer and account changes publish no hub event\").\n3. Runbook \u00a73j/\u00a75 \u2014 deploy order, the three additive entries, the six Cedar policy names, the DSQL table drop list, the orderOperations seed row, and the explicit M2M client/secret removal (galaxy-dev-party-account-m2m / galaxy/dev/party-account/m2m-client-secret) should match design \u203a Migration Plan and infra/lib/party-account-stack.ts + party-simulator-stack.ts.\n4. README env-var table and the async message contract should match design \u00a711 / \u00a75.\n\nNo code changes in this stage \u2014 docs only.\n",
+  "refs": [
+    "services/party-account/README.md",
+    "simulators/party/README.md",
+    "docs/demo/add-party-account.md",
+    "docs/runbooks/deploy-dev.md",
+    "CHANGELOG.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

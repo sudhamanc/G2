@@ -1,0 +1,19 @@
+{
+  "id": "m-0419",
+  "ts": "2026-12-07T04:32:29.921Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: DeleteRule fails on rules with targets — unregister/compensation broken on real AWS (blocks task 8.3 demo + 6.2)",
+  "body": "**Real-AWS defect in the unregister/compensation path — `DeleteRule` fails on any rule that still has targets (the m-0015 adapter↔real-API class).** Found in the deploy stage of fix-event-hub-followups (task 8.3): the extended demo script (`scripts/demo-event-hub.py --fix-story`) failed at its first unregister with HTTP 500.\n\n**Evidence (real AWS, us-east-2, account 203407759531):**\n- `DELETE /tmf-api/event/v4/hub/499b5899-9b48-45b4-ade2-60efd7896051` → **500**. API-function log (correlation_id `43bafbfd-400a-4197-8ba8-6af67eae4919`, xray `1-6b163662-7d90eecf14d867d64e6c7974`):\n  `botocore.exceptions.ClientError: An error occurred (ValidationException) when calling the DeleteRule operation: Rule can't be deleted since it has targets.`\n- The rule `galaxy-eventhub-demo-consumer` on bus `galaxy-events` is `ENABLED` and carries target `delivery` → `arn:aws:sqs:us-east-2:203407759531:galaxy-eventhub-demo-consumer`. EventBridge rejects `DeleteRule` while **any** target remains.\n\n**Root cause:** `provisioning.delete_delivery_rule` (services/event-hub/src/event_hub/provisioning.py:503) calls `delete_rule` (DeleteRule) directly. Both `unregister_listener` (subscriptions.py:406) and the registration `_compensate` (subscriptions.py:314) route through it. EventBridge requires `RemoveTargets` **before** `DeleteRule`. At unregister the rule always has a target (the `delivery` target — the registration's whole purpose), so **every unregister and every registration-compensation fails against real AWS**. The unit fake (`services/event-hub/tests/conftest.py:216 delete_rule`) does not enforce the \"can't delete with targets\" constraint, so the suite stayed green — exactly the m-0015 gap the add-event-hub deploy report warned about.\n\n**Design gap (for technical-designer, non-blocking):** design.md › Unregister (the `Hub->>EB: DeleteRule(galaxy-eventhub-<consumerId>)` step) and ADR-0011, and task 3.4's `delete_rule(name, event_bus_name)`, do not anticipate EventBridge's target constraint. The code fix is the blocker; the design/ADR wording can be amended alongside.\n\n**Suggested fix (backend-developer):** in `delete_delivery_rule`, remove the rule's targets before `DeleteRule` — `ListTargetsByRule` → `RemoveTargets(Ids=[…all…])` → `delete_rule`. `EventBusClient` already has `remove_targets` (deps.py:73/210); a `list_targets_by_rule` would need adding to the protocol + the boto3 adapter + the test fake. Treat `ResourceNotFoundException` from either call as \"already gone = success\" (retry convergence). **Also update the test fake** (`tests/conftest.py`) so `delete_rule` raises `ValidationException` when the rule still has targets — that turns this whole class into a unit-test catch.\n\n**Impact:** blocks task 8.3 (demo end-to-end) and task 6.2 (real-AWS unregister check). The deploy itself (Galaxy-dev-EventHub, UPDATE_COMPLETE) and `npm run smoke` are green; only the unregister/compensation path is broken. After the fix, EventHub must be re-deployed (the service code is bundled into the API Lambda) and the demo + task 6.2 re-run.\n",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py",
+    "services/event-hub/src/event_hub/subscriptions.py",
+    "services/event-hub/tests/conftest.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

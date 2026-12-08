@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fakedb import ScriptedDB
 from galaxy_common.tmf import TmfApiError
+from service_catalog_fakedb import ScriptedDB
 
 from service_catalog import repository as repo
 

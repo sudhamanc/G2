@@ -1,0 +1,15 @@
+{
+  "id": "m-0658",
+  "ts": "2026-12-08T01:14:26.941Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Cumulative merge dispatched: integration-hub folds party-account + inventory-sync",
+  "body": "Factory dispatching devops-engineer to fold change/add-party-account (cumulative: event-hub-followups + service-ordering + party-account) then change/add-inventory-sync into change/add-integration-hub, with ADR renumbering to remove duplicates. Required before the integration-hub deploy (hub_caller seed 7.2 + seam flip 10.3, D16) and to avoid regressing the live EventHub/ServiceOrdering/ComponentIdentities stacks.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

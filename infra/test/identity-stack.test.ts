@@ -81,6 +81,15 @@ describe('IdentityStack — Cognito (5.2)', () => {
     // add-integration-hub (task 7.1): additive to the delivered set.
     expect(names).toContain('integrationEngineer');
   });
+
+  test('the orderOperations group is created additively (add-party-account 8.1, D6)', () => {
+    // The delivered eventOperator pattern: the Cognito group is declarative;
+    // the matching identity_role row is seeded by the
+    // Custom::GalaxyOrderOperationsSeed resource below.
+    synthIdentity().hasResourceProperties('AWS::Cognito::UserPoolGroup', {
+      GroupName: 'orderOperations',
+    });
+  });
 });
 
 describe('IdentityStack — Verified Permissions (5.4)', () => {
@@ -240,9 +249,10 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
           ?.Variables ?? {};
       expect(vars.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
     }
-    // The stack carries four Galaxy Python Lambdas: identity router,
-    // m2m-provisioner, migrations (ICA-02), seed.
-    expect(pythonCount).toBe(4);
+    // The stack carries five Galaxy Python Lambdas: identity router,
+    // m2m-provisioner, migrations (ICA-02), seed, and the order-operations
+    // role seed (add-party-account 8.1).
+    expect(pythonCount).toBe(5);
   });
 
   test('the seed custom resource depends on the migrations custom resource (ICA-02)', () => {
@@ -355,6 +365,31 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(resourceType);
     }
   });
+
+  test('registers GalaxyIdentity::Action manageServiceOrder (add-service-ordering 7.1)', () => {
+    // TM-SC-5 pattern: the service-order mutation action. Both principal kinds
+    // apply — the service-ordering M2M client (granted by the ServiceOrdering
+    // stack's client-id-pinned serviceOrderingCommand policy) and users
+    // (admins via the delivered blanket permit). The resource type matches the
+    // delivered service's `resource="ServiceOrder"` (design › §5).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageServiceOrder;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ServiceOrder']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
 });
 
 describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1, F-01)', () => {
@@ -395,5 +430,65 @@ describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1
         expect(statement).not.toContain('manageMapping');
       }
     }
+  });
+});
+
+
+describe('IdentityStack — party-account schema + role seed (add-party-account 8.1)', () => {
+  /** The Cedar reference schema from the policy store. */
+  function cedarSchema(): {
+    GalaxyIdentity: {
+      actions: Record<
+        string,
+        { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }
+      >;
+      entityTypes: Record<string, unknown>;
+    };
+  } {
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    return JSON.parse(store.Schema?.CedarJson ?? '{}');
+  }
+
+  test('registers GalaxyIdentity::Action readPartyData (User + Client principals)', () => {
+    // TM-PA-01: resolveReferenceByExternalId is per-item readPartyData-gated;
+    // the product-ordering M2M client passes via the named-Client permit, so
+    // the action applies to BOTH principal kinds.
+    const action = cedarSchema().GalaxyIdentity.actions.readPartyData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['PartyCollection', 'PartyRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(cedarSchema().GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action recordPartyInteraction (User principals)', () => {
+    const action = cedarSchema().GalaxyIdentity.actions.recordPartyInteraction;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['PartyInteraction']);
+    expect(cedarSchema().GalaxyIdentity.entityTypes).toHaveProperty('PartyInteraction');
+  });
+
+  test('registers GalaxyIdentity::Action triggerReferenceSync (User principals)', () => {
+    const action = cedarSchema().GalaxyIdentity.actions.triggerReferenceSync;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['PartyReferenceSync']);
+    expect(cedarSchema().GalaxyIdentity.entityTypes).toHaveProperty('PartyReferenceSync');
+  });
+
+  test('the orderOperations identity_role seed custom resource is created (D6)', () => {
+    // The delivered eventOperator pattern: the Cognito group is declarative
+    // (asserted above); this custom resource seeds the identity_role row
+    // (is_system = true) via the order-operations-seed asset.
+    const seeds = synthIdentity().findResources('Custom::GalaxyOrderOperationsSeed');
+    expect(Object.keys(seeds)).toHaveLength(1);
+    const functions = synthIdentity().findResources('AWS::Lambda::Function');
+    const handlers = Object.values(functions).map(
+      (f) => (f.Properties as { Handler?: string }).Handler ?? '',
+    );
+    expect(handlers).toContain('galaxy_order_operations_seed.handler.lambda_handler');
   });
 });

@@ -1,0 +1,13 @@
+{
+  "id": "m-0560",
+  "ts": "2026-12-07T20:58:24.382Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0443",
+  "subject": null,
+  "body": "Fixed by 4be7462 (fix-event-hub-followups), now merged into change/add-party-account via cfaa14c: the sweeper's events:ListRules grant is scoped to arn:aws:events:<region>:<account>:rule/<bus-name>/* (event-hub-stack.ts, its own statement — DEF-6.2-3), and the sibling ListTagsForResource/DeleteRule grants cover both rule ARN forms. The follow-on ResourceARN parameter fix (16bc49a, DEF-6.2-4) is in the same tree via merge a4fc6e9. Verified in the merged tree: grep confirms the rule/<bus>/* grant; infra jest 278/278 green including the event-hub stack tests. The fix deploys with the factory-scheduled EventHub re-deploy.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0455",
+  "ts": "2026-12-07T19:52:44.878Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0446",
+  "subject": null,
+  "body": "Resolved. The service_ordering_outbox table now EXISTS: the add-service-ordering Galaxy-dev-ServiceOrdering stack deployed and its DSQL migration (Custom::GalaxyServiceOrderingMigrations) created it. The sweeper log group no longer shows UndefinedTable for service_ordering_outbox — the outbox sweep runs; the only remaining sweeper error is the separate D3-reconciliation ParamValidationError tracked on m-0443. The registry entry stays (m-0367 resolution option (a)).\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

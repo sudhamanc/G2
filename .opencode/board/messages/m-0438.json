@@ -1,0 +1,13 @@
+{
+  "id": "m-0438",
+  "ts": "2026-12-07T14:51:45.778Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-ordering deploy landed — stacks healthy, smoke green, but CHANGES_REQUESTED on defect m-0437 (per-site place code-vs-id)",
+  "body": "Deploy stage complete. All six stacks deployed (Galaxy-dev-ServiceOrdering CREATE_COMPLETE; Identity/ComponentIdentities/EventHub/ProductOrdering/ServiceCatalog UPDATE_COMPLETE); re-deploy is a no-op; migrations + hub-registration custom resources completed; npm run smoke green (incl. the event-hub 401 canary confirming the EventHub bundle is not truncated). Merged fix-event-hub-followups into the branch first (commit 4ba09fd) so the EventHub redeploy carries the deployed m-0082/m-0346/m-0353 fixes plus the service_ordering_outbox registry entry. Demo dry-run: 6/8 legs pass (401, listener event, dual-entry guard, missing-rule failure, status-report/hold, immediate-cancel + per-site with place[].id). Legs 2 (CPQ happy per-site) and 7 (PONR) are BLOCKED by defect m-0437: decomposition reads place[].id but product orders carry place[].code, so CPQ-shaped orders under-decompose to the RFS item only. Step 8 isolates it — the per-site fan-out is correct with place[].id (3 CFS + 1 RFS). Full detail in openspec/changes/add-service-ordering/factory/deploy-report.md. Handoff: CHANGES_REQUESTED (backend-developer to fix + factory to arbitrate which side owns it).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

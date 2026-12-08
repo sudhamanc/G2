@@ -10,6 +10,6 @@
   "to": [
     "factory"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory"
 }
