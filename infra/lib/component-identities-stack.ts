@@ -131,6 +131,18 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-inventory-sync-m2m',
     secretName: 'galaxy/dev/inventory-sync/m2m-client-secret',
   },
+  // add-model-registry (task 6.1; design › Migration Plan step 2): one
+  // additive registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically (componentM2mClientIdList is derived from the whole
+  // registry — ADR-0004) and is CONSUMED by Galaxy-dev-ModelRegistry
+  // (GALAXY_M2M_CLIENT_ID + the modelRegistryPublishBinding interpolation).
+  // Its secret path is also the API function's scoped GetSecretValue target
+  // for the M2M token exchange (design › §10).
+  {
+    component: 'model-registry',
+    clientName: 'galaxy-dev-model-registry-m2m',
+    secretName: 'galaxy/dev/model-registry/m2m-client-secret',
+  },
 ];
 
 /**
@@ -214,6 +226,13 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * cedar pin). Part of the hub audience (PUBLISHER_REGISTRY entry).
    */
   public readonly inventorySyncClientId: string;
+  /**
+   * The model-registry publisher client id (add-model-registry task 6.1;
+   * design › Migration Plan step 2 — consumed by ModelRegistry:
+   * GALAXY_M2M_CLIENT_ID + the modelRegistryPublishBinding interpolation).
+   * Part of the hub audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly modelRegistryClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -294,6 +313,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.partyAccountClientId = this.clientIds['party-account'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
     this.inventorySyncClientId = this.clientIds['inventory-sync'];
+    this.modelRegistryClientId = this.clientIds['model-registry'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

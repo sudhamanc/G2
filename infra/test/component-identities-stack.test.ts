@@ -148,20 +148,34 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.inventorySyncClientId).not.toBe('');
   });
 
-  test('the stack has exactly seven registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, cpq-simulator)', () => {
+  test('the model-registry publisher client is provisioned (add-model-registry 6.1)', () => {
+    // Additive registry entry (design › Migration Plan step 2): its client id
+    // joins the hub's GALAXY_AUTH_AUDIENCE automatically (ADR-0004) and is
+    // consumed by Galaxy-dev-ModelRegistry (GALAXY_M2M_CLIENT_ID + the
+    // modelRegistryPublishBinding interpolation).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-model-registry-m2m',
+      SecretName: 'galaxy/dev/model-registry/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.modelRegistryClientId).not.toBe('');
+  });
+
+  test('the stack has exactly eight registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, model-registry, cpq-simulator)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(7);
+    expect(Object.keys(resources)).toHaveLength(8);
   });
 
-  test('all seven client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
+  test('all eight client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
     expect(outputs).toContain('product-ordering');
     expect(outputs).toContain('party-account');
     expect(outputs).toContain('service-ordering');
     expect(outputs).toContain('inventory-sync');
+    expect(outputs).toContain('model-registry');
     expect(outputs).toContain('cpq-simulator');
     expect(outputs).toContain('M2MClientservicecatalog');
     expect(outputs).toContain('M2MClientproductcatalog');
@@ -169,6 +183,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(outputs).toContain('M2MClientpartyaccount');
     expect(outputs).toContain('M2MClientserviceordering');
     expect(outputs).toContain('M2MClientinventorysync');
+    expect(outputs).toContain('M2MClientmodelregistry');
     expect(outputs).toContain('M2MClientcpqsimulator');
     expect(outputs).toContain('SimulatorClientIds');
   });
@@ -184,13 +199,14 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
       { Value?: unknown }
     >;
     const audienceJson = JSON.stringify(outputs['ComponentM2mClientIdList']?.Value ?? {});
-    // The audience list references the six publisher resources only.
+    // The audience list references the seven publisher resources only.
     expect(audienceJson).toContain('M2MClientproductcatalog');
     expect(audienceJson).toContain('M2MClientservicecatalog');
     expect(audienceJson).toContain('M2MClientproductordering');
     expect(audienceJson).toContain('M2MClientpartyaccount');
     expect(audienceJson).toContain('M2MClientserviceordering');
     expect(audienceJson).toContain('M2MClientinventorysync');
+    expect(audienceJson).toContain('M2MClientmodelregistry');
     // ... and NOT the simulator resource.
     expect(audienceJson).not.toContain('M2MClientcpqsimulator');
     expect(audienceJson).not.toContain('cpq-simulator');
@@ -265,6 +281,9 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     // add-inventory-sync 8.1: the inventory-sync publisher's secret path joins
     // the provisioner's scoped grant (same provisioner, whole registry).
     expect(secrets).toContain('secret:galaxy/dev/inventory-sync/m2m-client-secret');
+    // add-model-registry 6.1: the model-registry publisher's secret path joins
+    // the provisioner's scoped grant (same provisioner, whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/model-registry/m2m-client-secret');
     expect(secrets).toContain('secretsmanager:PutSecretValue');
     expect(secrets).toContain('secretsmanager:DescribeSecret');
   });

@@ -482,20 +482,22 @@ export class EventHubStack extends cdk.Stack {
         // regex-validated by the sweeper before interpolation). Additive
         // (add-product-catalog task 6.2; add-service-catalog task 6.1;
         // add-product-ordering task 7.1; add-service-ordering task 7.1;
-        // add-party-account task 8.1; add-inventory-sync task 8.1):
+        // add-party-account task 8.1; add-inventory-sync task 8.1;
+        // add-model-registry task 6.1):
         // product_catalog_outbox, service_catalog_outbox,
         // product_ordering_outbox, service_ordering_outbox,
-        // party_account_outbox and inventory_sync_outbox join the registry;
-        // nothing else in EventHub changes. service_ordering_outbox
+        // party_account_outbox, inventory_sync_outbox and
+        // model_registry_outbox join the registry; nothing else in EventHub
+        // changes. service_ordering_outbox
         // (add-service-ordering): the registry entry rode the stacked branch;
         // the table now EXISTS — Galaxy-dev-ServiceOrdering deployed and its
         // migration created it (m-0367 resolution option (a)), so the entry
         // stays (dropping it would leave service-ordering outbox rows unswept).
-        // The party-account and inventory-sync M2M client ids join
-        // GALAXY_AUTH_AUDIENCE automatically (the audience folds in the whole
-        // ComponentIdentities PUBLISHER_REGISTRY list — ADR-0004).
+        // The party-account, inventory-sync and model-registry M2M client ids
+        // join GALAXY_AUTH_AUDIENCE automatically (the audience folds in the
+        // whole ComponentIdentities PUBLISHER_REGISTRY list — ADR-0004).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [
