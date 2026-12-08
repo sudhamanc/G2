@@ -188,6 +188,14 @@ export interface GalaxyPythonFunctionProps {
    * (the AWS-managed Logs policy) is acknowledged per function in the app entry.
    */
   readonly policyStatements?: iam.PolicyStatement[];
+  /**
+   * Additional AWS-managed policies attached to the explicit execution role
+   * (add-model-registry design › §10: `AWSXRayDaemonWriteAccess` for the
+   * X-Ray traces). Only applied when {@link policyStatements} is set (an
+   * explicit role exists); a function without statements has no role to attach
+   * them to.
+   */
+  readonly additionalManagedPolicies?: iam.IManagedPolicy[];
 }
 
 /**
@@ -233,6 +241,9 @@ export class GalaxyPythonFunction extends lambda.Function {
       );
       for (const statement of policyStatements) {
         role.addToPolicy(statement);
+      }
+      for (const managedPolicy of props.additionalManagedPolicies ?? []) {
+        role.addManagedPolicy(managedPolicy);
       }
       executionRole = role;
     }
