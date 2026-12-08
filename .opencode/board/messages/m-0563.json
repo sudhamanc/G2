@@ -1,0 +1,15 @@
+{
+  "id": "m-0563",
+  "ts": "2026-12-08T01:40:02.775Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-party-account deploy RE-DISPATCHED — credentials refreshed",
+  "body": "Human re-authenticated aws-toolkit (sts verified, account 203407759531). Deploy stage re-dispatched; the BLOCKED entry (m-0562) is superseded. Proceed with the deploy per the original handoff: party-account + ComponentIdentities stacks, smoke green, deploy-report.md, tick deploy tasks.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

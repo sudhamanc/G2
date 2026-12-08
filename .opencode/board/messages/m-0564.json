@@ -1,0 +1,13 @@
+{
+  "id": "m-0564",
+  "ts": "2026-12-08T01:56:21.952Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0562",
+  "subject": null,
+  "body": "RESOLVED — credentials refreshed by the human; deploy re-dispatched (m-0563) and landed. All 13 Galaxy-dev-* stacks CREATE_COMPLETE/UPDATE_COMPLETE (ComponentIdentities reconciled from UPDATE_ROLLBACK_COMPLETE), npm run smoke green, real-AWS integration suite 8/9 legs green. Two infra defects fixed during the deploy (Cedar policy syntax — commit 017cdd3; missing PM seed assignment restored via idempotent Identity seed re-run). Leg 8 blocked by a test-code defect outside devops scope (reported separately to test-engineer). Deploy report: openspec/changes/add-party-account/factory/deploy-report.md (commit bc2633a).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

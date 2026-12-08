@@ -75,3 +75,62 @@ Board review-requests answered in-thread: m-0318 (infra 5.1), m-0321 (build 1.1�
 - The canary design is genuinely end-to-end proof (pattern-mirroring synthesis + marker discrimination under concurrent registrations), and the test suite proves it with a real pattern matcher and a fake clock rather than implementation echoes.
 - The CDK deltas are exactly the designed least-privilege shape, with `DisableRule` removed everywhere (code, protocol, IAM, stack tests) and documented cdk-nag acknowledgments.
 - The test-hygiene work (D4/D5) is complete and verified: root collect went 31 errors → 0 with per-workspace runs untouched.
+
+---
+
+# Re-review addendum: post-review defect fixes
+
+Verdict: **PASS** — no new findings (no blockers, majors, minors or nits).
+
+Reviewer: code-reviewer · Run: 2026-12-07 · HEAD: `565f987` on `change/add-party-account` (the defect-fix commits merged in via `9d98f2b`/`cfaa14c`/`a4fc6e9`; source files at HEAD are byte-identical to the fix commits — `git diff <fix> HEAD` on the four touched modules is empty).
+
+Scope: ONLY the four post-review defect fixes (`d21cee7` DEF-6.2-1 + DEF-6.2-2, `4be7462` DEF-6.2-3, `16bc49a` DEF-6.2-4). The original change is not re-litigated (already PASSed above).
+
+## DEF-6.2-1 — deferred queue deletion + 503 backstop (`d21cee7`) — CORRECT
+
+- **No queue leak:** the retire UPDATE (`subscriptions.py:123`) sets `state='retired'` and `retired_at=now()` atomically, so the reclaim candidate predicate (`retired_at < cutoff`) can never miss a retired row; hub-owned retired rows with no active registration are always eventually reclaimed (LIMIT 100 per minute-sweep bounds each pass). `delete_hub_queues` tolerates already-gone queues (`QueueDoesNotExist` = success), and per-row failures are contained + metriced (`QueueReclaimFailures`) + retried next sweep — a transient SQS outage delays, never strands.
+- **Idempotent and race-safe:** ordering is DELETE-then-claim (the reverse would strand queues — a claim whose delete failed would leave no row pointing at them); the claim is a guarded UPDATE (`WHERE id=%s AND state='retired' AND queue_name IS NOT NULL`); concurrent sweeps double-delete harmlessly. The one residual race (re-registration landing between the candidate SELECT and the delete) is documented in the docstring as accepted: millisecond window, requires retirement older than the grace period, and converges via the 503 backstop on the consumer's next registration attempt.
+- **Grace period:** default 300 s, clamped ≥ 61 s (above SQS's 60 s name cooldown), delivered int-guard style consistent with the existing `_sweep_delay_seconds` pattern; all four parse paths unit-tested.
+- **503 backstop is TMF-shaped:** `TmfApiError(DOWNSTREAM_UNAVAILABLE, reason="QueueNameInCooldown")` → 503 (py-common maps the kind to the status string; `code == "503"` asserted), both wire-code forms handled (`QueueDeletedRecently` + `AWS.SimpleQueueService.`-prefixed), and the `QueueNameExists`/pre-provisioned reuse path is proven unaffected by a dedicated test.
+- **Tests are behavior-driven:** reclaim timing + claim + candidate-predicate shape, per-row containment (failed row NOT claimed), reclaim-SELECT containment, grace clamping, unregister asserts zero DeleteQueue calls with both queues still present; integration checks 1/3 moved with the behavior.
+
+## DEF-6.2-2 — per-table sweep containment (`d21cee7`) — CORRECT
+
+`_sweep_table` is wrapped per table in its own try/except: a failure (e.g. `UndefinedTable` for a not-yet-deployed registry entry) is logged + metriced `TableSweepFailures` and the loop continues; queue reclaim and D3 reconciliation (which sit after the loop) still run and the invocation never errors. The test registers the missing table FIRST and proves the valid table after it is still swept AND the orphan rule is still deleted — exactly the crash mode DEF-6.2-2 described.
+
+## DEF-6.2-3 — IAM: ListRules form + SQS reclaim grants (`4be7462`) — CORRECT, least-privilege
+
+- `events:ListRules` split into its own statement on `rule/<bus>/*` — the exact ARN form EventBridge evaluates against (the bus-ARN grant never matched; real-AWS AccessDenied confirmed the fix live, board m-0454).
+- The SQS reclaim pair (`sqs:GetQueueUrl` + `sqs:DeleteQueue`) on `arn:aws:sqs:<region>:<account>:galaxy-eventhub-*` covers both the delivery queue and its `-dlq` (both names derive from the same prefix); no send/receive/attribute/tag writes. `GALAXY_QUEUE_PREFIX` is pinned to the same `QUEUE_PREFIX` constant in the stack, so the runtime prefix and the IAM namespace cannot drift.
+- `service_ordering_outbox` stays in the registry with justification (the table exists — Galaxy-dev-ServiceOrdering deployed); per-table containment (DEF-6.2-2) covers any not-yet-deployed entry (e.g. `party_account_outbox` rode the party-account merge).
+- Stack tests updated for the split statement + new grant; re-ran: `event-hub-stack` 26/26, full infra jest 278/278.
+
+## DEF-6.2-4 — `ResourceARN` parameter fix (`16bc49a`) — CORRECT
+
+- Verified against the AWS API reference (EventBridge `ListTagsForResource`: `ResourceARN`, Required: Yes) — not from memory.
+- **Sibling check:** repo-wide grep for `ResourceArn=` finds zero occurrences in code (only comments/docs/board); the only EventBridge tagging call in the codebase is the fixed adapter method (`provisioning.py:879` goes through the snake_case protocol, translated by the adapter). No other service/package/simulator makes tagging calls.
+- Regression tests are the right shape: the moto-backed test drives the adapter over a real boto3 client so botocore's own parameter validation pins the spelling offline, and the D3-path test asserts the recorded kwargs on the real adapter. Both fail against the old code (per the commit).
+
+## Re-verified for this addendum
+
+| Check | Result |
+|---|---|
+| `uv run pytest services/event-hub/tests -q` | **206 passed** (see environment note) |
+| `services/event-hub`: ruff check + ruff format --check | clean |
+| `services/event-hub`: mypy --strict | 2 pre-existing pydantic-stub notes (`HubCreate` BaseModel subclass) — untouched by the fixes, present at the prior review's HEAD |
+| `infra`: `npx jest event-hub-stack` / full `npx jest` | 26/26 · 278/278 |
+| `git diff <fix-commit> HEAD` on the four touched modules | empty (merge preserved the fixes byte-for-byte) |
+| Conflict-marker grep across merged files | clean |
+
+**Environment note:** the first suite run in this worktree showed 3 failures in `test_deps.py` (`UnknownServiceError: 'events'/'sts'`) — the worktree venv's botocore data directory was pruned to dynamodb/xray only. Reinstalling botocore (`uv sync --reinstall-package botocore`) restored the full service models and the suite went 206/206, confirming the failures were environmental, not code.
+
+## Board
+
+- `threads --open --to code-reviewer`: none. The review-request **m-0559** (devops-engineer, cumulative-merge review) was addressed to code-reviewer but not surfaced by the `--to` filter; verified and answered in-thread (m-0561), resolved: no conflict markers, event-hub-stack.ts union correct for the defect-fix scope, jest 278/278, runbook 3j/3k cross-refs consistent.
+- No open finding threads from this re-review (no findings).
+
+## What was done well (defect fixes)
+
+- The deferral is the right fix for the cooldown class of bug: it removes the failure instead of retrying around it, keeps the 503 backstop as defense-in-depth, and documents the one residual race honestly with its convergence argument.
+- The reclaim pass reuses delivered patterns exactly (int-guard env parsing, parameterized cutoff, per-row containment, delete-then-claim ordering rationale in the docstring).
+- DEF-6.2-4's regression tests close the exact gap that let the bug through (hand-written fakes that never touch botocore parameter validation) — the moto test makes the class of bug unrepeatable offline.
