@@ -39,10 +39,10 @@ __all__ = [
     "list_due",
     "list_fallout",
     "list_instructions",
+    "list_instructions_by_external_ref",
     "list_states",
     "load_fallout",
     "load_instruction",
-    "load_instruction_by_external_ref",
     "load_instruction_by_idempotency_key",
     "load_state",
     "load_state_by_grain",
@@ -90,7 +90,7 @@ _SELECT_INSTRUCTION_BY_KEY = (
 )
 _SELECT_INSTRUCTION_BY_EXTERNAL_REF = (
     f"SELECT {_INSTRUCTION_COLUMNS} FROM billing_instruction "
-    "WHERE external_charge_ref = %s"
+    "WHERE external_charge_ref = %s ORDER BY created_at ASC"
 )
 
 _COUNT_INSTRUCTIONS = "SELECT COUNT(*) FROM billing_instruction"
@@ -419,12 +419,16 @@ def load_instruction_by_idempotency_key(
     return _instruction_from_row(rows[0]) if rows else None
 
 
-def load_instruction_by_external_ref(
+def list_instructions_by_external_ref(
     conn: Executor, external_ref: str
-) -> dict[str, Any] | None:
-    """Load the instruction a callback/poll confirmation correlates to."""
+) -> list[dict[str, Any]]:
+    """All instructions carrying the external reference, oldest first.
+
+    A charge-start and its charge-stop share the charge's external ref, so
+    the callback/poll correlation loads EVERY match and the caller picks by
+    state and kind — the row order is never the guard (CR-BB-02)."""
     rows = _rows_of(conn.execute(_SELECT_INSTRUCTION_BY_EXTERNAL_REF, (external_ref,)))
-    return _instruction_from_row(rows[0]) if rows else None
+    return [_instruction_from_row(row) for row in rows]
 
 
 def list_instructions(

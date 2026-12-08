@@ -320,6 +320,27 @@ def fail_instruction(
     return applied
 
 
+def _correlate(
+    instructions: list[dict[str, Any]], result_status: str
+) -> dict[str, Any] | None:
+    """Pick the instruction a callback correlates to (CR-BB-02).
+
+    ``confirmed``: the charge-start semantics — the ``sent`` start (the
+    guarded transition applies to it) or the ``confirmed`` start (the
+    redelivery no-op); never a charge-stop, so a redelivered start callback
+    cannot misconfirm a sent stop that shares the charge ref. ``failed``:
+    the in-flight operation — the ``sent`` row (either kind; a charge-stop
+    failure keeps the charge active), else the oldest match (the guarded
+    transition is the real guard). ``None`` when nothing correlates (404)."""
+    if result_status == "confirmed":
+        starts = [row for row in instructions if row["kind"] == "charge-start"]
+        return next(
+            (row for row in starts if row["state"] == domain.SENT), None
+        ) or next((row for row in starts if row["state"] == domain.CONFIRMED), None)
+    sent = next((row for row in instructions if row["state"] == domain.SENT), None)
+    return sent or (instructions[0] if instructions else None)
+
+
 # --------------------------------------------------------------------------
 # The receiver handler (POST /callbacks/billing-bridge)
 # --------------------------------------------------------------------------
@@ -359,14 +380,32 @@ def _callback_core(request: TmfRequest) -> TmfResponse:
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
 
-    instruction = db.transaction(
-        lambda conn: repository.load_instruction_by_external_ref(conn, external_ref),
+    instructions = db.transaction(
+        lambda conn: repository.list_instructions_by_external_ref(conn, external_ref),
         provider=deps.get_provider(),
     )
-    if instruction is None:
+    if not instructions:
         # Unknown external reference: rejected and logged (404).
         _logger.warning(
             "callback externalRef matches no instruction",
+            extra={"external_ref_present": True},
+        )
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+
+    # CR-BB-02: a charge-start and its charge-stop share the charge's
+    # external ref, so the correlation is never row order. The callback leg
+    # carries charge-start completions (the delivered NRM confirms
+    # charge-stops synchronously inline — no stop confirmations arrive by
+    # callback): a CONFIRMED callback correlates only to the charge-start
+    # (the `sent` start takes the guarded transition, the `confirmed` start
+    # is the redelivery no-op) — a sent charge-stop is never confirmed by a
+    # start callback. A FAILED callback correlates to the in-flight
+    # operation (the `sent` row, either kind — a charge-stop failure keeps
+    # the charge active, design §3.5).
+    instruction = _correlate(instructions, str(result["status"]))
+    if instruction is None:
+        _logger.warning(
+            "callback externalRef matches no correlatable instruction",
             extra={"external_ref_present": True},
         )
         raise TmfApiError(TmfErrorKind.NOT_FOUND)

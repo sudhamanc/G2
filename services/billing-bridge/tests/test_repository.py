@@ -58,7 +58,7 @@ def test_load_by_idempotency_key_and_external_ref(db_conn: FakeDSQL) -> None:
     instruction_id = _insert(db_conn)
     by_key = repository.load_instruction_by_idempotency_key(db_conn, "key-1")
     assert by_key is not None and by_key["id"] == instruction_id
-    assert repository.load_instruction_by_external_ref(db_conn, "ch-x") is None
+    assert repository.list_instructions_by_external_ref(db_conn, "ch-x") == []
     repository.mark_sent(
         db_conn,
         instruction_id,
@@ -68,8 +68,43 @@ def test_load_by_idempotency_key_and_external_ref(db_conn: FakeDSQL) -> None:
         confirm_by=NOW + timedelta(minutes=2),
         attempts=1,
     )
-    by_ref = repository.load_instruction_by_external_ref(db_conn, "ch-x")
-    assert by_ref is not None and by_ref["id"] == instruction_id
+    by_ref = repository.list_instructions_by_external_ref(db_conn, "ch-x")
+    assert len(by_ref) == 1 and by_ref[0]["id"] == instruction_id
+
+
+def test_list_by_external_ref_returns_every_match_oldest_first(
+    db_conn: FakeDSQL,
+) -> None:
+    """CR-BB-02: a charge-start and its charge-stop share the charge ref —
+    the lookup returns BOTH rows, oldest first, so the caller (not the row
+    order) decides which instruction a confirmation correlates to."""
+    start_id = _insert(db_conn, key="key-start")
+    repository.mark_sent(
+        db_conn,
+        start_id,
+        external_ref="ch-x",
+        system_id="nrm-simulator",
+        sent_at=NOW,
+        confirm_by=NOW + timedelta(minutes=2),
+        attempts=1,
+    )
+    stop_id = _insert(db_conn, key="key-stop", kind="charge-stop")
+    repository.mark_sent(
+        db_conn,
+        stop_id,
+        external_ref="ch-x",
+        system_id="nrm-simulator",
+        sent_at=NOW + timedelta(minutes=1),
+        confirm_by=NOW + timedelta(minutes=3),
+        attempts=1,
+    )
+    # Deterministic timestamps (FakeDSQL stamps now() per insert).
+    rows = db_conn.tables["billing_instruction"]
+    rows[0]["created_at"] = NOW.isoformat()
+    rows[1]["created_at"] = (NOW + timedelta(minutes=1)).isoformat()
+    matched = repository.list_instructions_by_external_ref(db_conn, "ch-x")
+    assert [row["id"] for row in matched] == [start_id, stop_id]
+    assert [row["kind"] for row in matched] == ["charge-start", "charge-stop"]
 
 
 def test_duplicate_idempotency_key_raises_unique_violation(

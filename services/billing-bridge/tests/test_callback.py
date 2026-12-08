@@ -232,6 +232,103 @@ def test_redelivered_confirmation_is_applied_once(
     assert len(publisher.published) == published_after_first
 
 
+def test_redelivered_start_callback_never_confirms_a_sent_stop(
+    db_conn: Any, provider: Any, secrets: Any, publisher: Any
+) -> None:
+    """CR-BB-02: a confirmed charge-start and its sent charge-stop share the
+    charge ref. A redelivered start-confirmation callback correlates to the
+    START (the redelivery no-op) — it must never confirm the sent STOP, which
+    would move the billing state to ``stopped`` while the charge is still
+    active in the billing system."""
+    now = datetime.now(UTC)
+    start_id = str(uuid.uuid4())
+    stop_id = str(uuid.uuid4())
+    db_conn.seed(
+        "billing_instruction",
+        [
+            {
+                "id": start_id,
+                "idempotency_key": "key-start",
+                "kind": "charge-start",
+                "state": "confirmed",
+                "order_id": "po-77",
+                "order_item_id": "oi-9",
+                "product_specification_id": "spec-billable",
+                "billing_account_id": "ba-77",
+                "charge_start_date": "2026-12-01",
+                "system_id": "nrm-simulator",
+                "external_charge_ref": "ch-x",
+                "attempts": 1,
+                "last_error": None,
+                "confirmation_id": "conf-1",
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+                "sent_at": now.isoformat(),
+                "confirmed_at": now.isoformat(),
+                "cancelled_at": None,
+                "confirm_by": None,
+            },
+            {
+                "id": stop_id,
+                "idempotency_key": "key-stop",
+                "kind": "charge-stop",
+                "state": "sent",
+                "order_id": "po-77",
+                "order_item_id": "oi-9",
+                "product_specification_id": None,
+                "billing_account_id": "ba-77",
+                "charge_start_date": None,
+                "system_id": "nrm-simulator",
+                "external_charge_ref": "ch-x",
+                "attempts": 1,
+                "last_error": None,
+                "confirmation_id": None,
+                "created_at": (now + timedelta(minutes=1)).isoformat(),
+                "updated_at": (now + timedelta(minutes=1)).isoformat(),
+                "sent_at": (now + timedelta(minutes=1)).isoformat(),
+                "confirmed_at": None,
+                "cancelled_at": None,
+                "confirm_by": (now + timedelta(minutes=3)).isoformat(),
+            },
+        ],
+    )
+    db_conn.seed(
+        "billing_state",
+        [
+            {
+                "id": str(uuid.uuid4()),
+                "order_id": "po-77",
+                "order_item_id": "oi-9",
+                "billing_account_id": "ba-77",
+                "state": "active",
+                "last_transition_at": now.isoformat(),
+                "external_charge_ref": "ch-x",
+                "in_flight_instruction_id": stop_id,
+                "in_flight_instruction_kind": "charge-stop",
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            }
+        ],
+    )
+    published_before = len(publisher.published)
+
+    result = router.handler(_callback_event(_CONFIRM_PAYLOAD), None)
+
+    assert result["statusCode"] == 200
+    body = _body(result)
+    # The redelivered start confirmation is a no-op on the START ...
+    assert body["applied"] is False
+    assert body["instructionId"] == start_id
+    # ... and the sent STOP is untouched (still sent, not confirmed).
+    rows = {row["id"]: row for row in db_conn.tables["billing_instruction"]}
+    assert rows[start_id]["state"] == "confirmed"
+    assert rows[stop_id]["state"] == "sent"
+    # The billing state KEPT active (the charge is still running).
+    assert db_conn.tables["billing_state"][0]["state"] == "active"
+    # No second event (the redelivery emits nothing).
+    assert len(publisher.published) == published_before
+
+
 # ==========================================================================
 # Charge-stop failure keeps the charge active
 # ==========================================================================
