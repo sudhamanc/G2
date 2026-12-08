@@ -48,7 +48,11 @@ REQUEST_TIMEOUT_S = 20
 
 
 def _http(
-    method: str, url: str, *, headers: dict[str, str] | None = None, data: bytes | None = None
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    data: bytes | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     req = urllib.request.Request(url, data=data, method=method)
     for key, value in (headers or {}).items():
@@ -96,7 +100,55 @@ def _form(cfg: dict[str, str], **fields: str) -> bytes:
 
 
 def _tmf_error(body: Any) -> dict[str, Any] | None:
-    return body if isinstance(body, dict) and "code" in body and "reason" in body else None
+    return (
+        body if isinstance(body, dict) and "code" in body and "reason" in body else None
+    )
+
+
+def _restore_seeded_directory_state(region: str, pool_id: str) -> None:
+    """Restore the seeded directory state through the idempotent Identity seed.
+
+    ``deactivateUser`` mirrors ``disabled`` into ``identity_user`` and the
+    contract exposes **no** re-enable operation (only ``deactivateUser``), so a
+    test that deactivates a seeded user cannot restore the mirror through the
+    API. The seed is the source of truth for this state: it is get-or-create and
+    mirrors ``active`` (and re-creates the PM→customer-a assignment). Invoking
+    it here keeps the suite re-runnable — without it the mirror stays
+    ``disabled`` and the next run's ``deactivateUser`` returns 409 (defect
+    deploy-3, board m-0566).
+    """
+    import boto3
+
+    lam = boto3.client("lambda", region_name=region)
+    # The seed function's name carries a deploy-time hash; discover it by the
+    # stack-qualified prefix (the Provider-framework function is
+    # ``SeedProvider…``, so it does not match).
+    fn_name: str | None = None
+    for page in lam.get_paginator("list_functions").paginate():
+        for fn in page["Functions"]:
+            if fn["FunctionName"].startswith("Galaxy-dev-Identity-SeedFunction"):
+                fn_name = fn["FunctionName"]
+                break
+        if fn_name:
+            break
+    if fn_name is None:
+        raise RuntimeError(
+            "Identity seed function not found — cannot restore the seeded "
+            "directory state (user status mirror)"
+        )
+    # Seeded user emails (infra/lib/identity-stack.ts ADMIN_EMAIL / PM_EMAIL).
+    event = {
+        "RequestType": "Update",
+        "ResourceProperties": {
+            "UserPoolId": pool_id,
+            "AdminEmail": "admin@galaxy-dev.example",
+            "PmEmail": "pm@galaxy-dev.example",
+        },
+    }
+    resp = lam.invoke(FunctionName=fn_name, Payload=json.dumps(event).encode())
+    payload = resp["Payload"].read()
+    if resp.get("FunctionError"):
+        raise RuntimeError(f"Identity seed restore failed: {payload!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -181,8 +233,10 @@ def test_refresh_after_admin_disable_user_rejected(
 
     Signs in as a throwaway user is not possible (only the seeded users
     exist), so this deactivates the **PM** user, proves the refresh token is
-    rejected, then re-enables the user via the admin API so the suite is
-    re-runnable.
+    rejected, then restores the seeded state so the suite is re-runnable: the
+    directory is re-enabled via the admin API **and** the ``identity_user``
+    status mirror (which ``deactivateUser`` sets and no API clears) is restored
+    through the idempotent Identity seed.
     """
     from cognito_auth import SignInError, sign_in
 
@@ -220,7 +274,7 @@ def test_refresh_after_admin_disable_user_rejected(
 
     try:
         # The PM's refresh token must now be rejected.
-        status, _, raw = _http(
+        status, _, _ = _http(
             "POST",
             _token_endpoint(identity_config),
             headers={"Content-Type": "application/x-www-form-urlencoded"},
@@ -250,6 +304,12 @@ def test_refresh_after_admin_disable_user_rejected(
             # AdminEnableUser takes the username, not the sub (same
             # sub-vs-username rule as the backend fix 7564cb4).
             cognito.admin_enable_user(UserPoolId=pool_id, Username="galaxy-pm")
+            # Re-enabling the directory is not enough: ``deactivateUser`` also
+            # mirrored ``disabled`` into ``identity_user`` and there is no
+            # re-enable API, so restore the mirror (and the seeded assignments)
+            # through the idempotent Identity seed — otherwise the next run's
+            # deactivate returns 409 (defect deploy-3, board m-0566).
+            _restore_seeded_directory_state(identity_config["region"], pool_id)
 
 
 # ---------------------------------------------------------------------------
@@ -365,9 +425,7 @@ def test_role_assignment_takes_effect_with_fresh_token(
         identity_config, "GET", f"{BASE}/role", token=admin_token
     )
     assert status == 200, f"list roles failed (HTTP {status}): {roles_body!r}"
-    admin_role = next(
-        (r for r in roles_body if r.get("name") == "admin"), None
-    )
+    admin_role = next((r for r in roles_body if r.get("name") == "admin"), None)
     assert admin_role is not None, "no 'admin' role found"
 
     # The PM's sub.
@@ -450,7 +508,9 @@ def test_act3_assignment_flip_grants_then_revokes(
     def sub(token: str) -> str:
         _, payload, _ = token.split(".", 2)
         return str(
-            json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+            json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))[
+                "sub"
+            ]
         )
 
     pm_sub = sub(pm_token)
@@ -539,4 +599,21 @@ def test_act3_assignment_flip_grants_then_revokes(
         )
         assert status == 403, (
             f"after unassignment the PM should be forbidden (HTTP {status})"
+        )
+        # 6. Restore the seeded state: re-create the PM→customer-a assignment
+        #    the flip deleted in step 3, so the suite (and the party-account
+        #    suite's leg-2 per-item reads) stays re-runnable. Without this the
+        #    PM is left unassigned and corrupts the seeded state (defect
+        #    deploy-2, board m-0566).
+        status, body, _ = _api(
+            identity_config,
+            "POST",
+            f"{BASE}/customerAssignment",
+            token=admin_token,
+            body={"user": {"id": pm_sub}, "customer": {"id": "customer-a"}},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, (
+            f"restoring the seeded PM→customer-a assignment failed "
+            f"(HTTP {status}): {body!r}"
         )
