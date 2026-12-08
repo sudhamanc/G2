@@ -1,0 +1,13 @@
+{
+  "id": "m-0776",
+  "ts": "2026-12-08T08:56:58.498Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-management-core: lean threat sketch landed (4afe3e4)",
+  "body": "Lean pre-build threat sketch written to openspec/changes/add-project-management-core/factory/threat-model.md (T1-T12 + Galaxy checks). Full STRIDE model + security review deferred to post-build per fast-track. No open threads addressed to security-reviewer.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

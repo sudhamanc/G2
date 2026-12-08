@@ -1,0 +1,15 @@
+{
+  "id": "m-0777",
+  "ts": "2026-12-08T08:58:55.274Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan structure for add-project-management-core: 10 groups / 24 tasks, docs deferred, deploy stage marked",
+  "body": "tasks.md landed (acf3da2), validate --strict passes. Key choices: (1) groups ordered by dependency — 1 contracts/scaffolding, 2 data, 3 domain, 4 APIs, 5 events, 6 projection/consumer, 7 infra (parallel — infra/ disjoint from services/project-management/, starts after 1.2), 8 test hardening, 9 deploy (deploy stage, not dispatched during build), 10 docs (DEFERRED post-build before archive per fast-track). (2) No workflows/agents/UI groups — design D11 + proposal scope; the seams are noted in 10.1 instead. (3) Threat-sketch T1-T12 each mapped to >=1 task (header paragraph carries the mapping); real-Cedar verification (m-0015) in 8.2. (4) Forward seam: jeopardy roll-up delivered + unit-tested with the signal seeded directly (6.3, 8.3); #7 boundary enforced by 1.1 (exactly 16 ops, no appointment/report resource). Alternatives rejected: splitting the consumer into its own group (it shares projection.py with 6.1/6.2); dispatching docs during build (fast-track deferral).",
+  "refs": [
+    "openspec/changes/add-project-management-core/tasks.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

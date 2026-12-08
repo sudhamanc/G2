@@ -1,0 +1,15 @@
+{
+  "id": "m-0781",
+  "ts": "2026-12-08T09:08:26.958Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review the project-management infra (tasks 7.1/7.2)",
+  "body": "Files: infra/lib/project-management-stack.ts (new), infra/lib/component-identities-stack.ts, infra/lib/identity-stack.ts, infra/lib/event-hub-stack.ts, infra/bin/galaxy.ts, infra/test/project-management-stack.test.ts (new) + the three updated stack tests, infra/lambda/project-management-{migrations,hub-registration}/ (cloned from the service-ordering assets, renamed; SQL byte-identical to services/project-management — parity test green). Risky spots to check: (1) the consumer IAM grant split — no verifiedpermissions:IsAuthorized on the consumer role (AR-1), dedupe GetItem/PutItem only, no idempotency grant (design §7 T11); (2) the five Cedar statements vs design §5 texts (T8 named-Client publish binding, no blanket principal is Client); (3) the queue policy — EventBridge-only SendMessage with aws:SourceAccount + SSL-only Deny; (4) the env split — consumer drops JWT/Cedar/idempotency, retains EVENT_DEDUPE_TABLE_NAME + hub/order/M2M vars; PRODUCT_ORDERING_BASE_URL = endpoint + /tmf-api/productOrderingManagement/v5; (5) the hub-registration CR placement in the ProjectManagement stack (queue must exist first — see board message). Verify: npm run test --workspace @galaxy/infra (391 tests), npm run synth --workspace @galaxy/infra (nag-clean).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

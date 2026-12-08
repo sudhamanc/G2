@@ -1,0 +1,18 @@
+{
+  "id": "m-0784",
+  "ts": "2026-12-08T09:16:34.050Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-project-management-core build landed (groups 1-6) — review request for test hardening (group 8)",
+  "body": "Build complete for add-project-management-core groups 1-6 (commits f3a4792, fbb68e9, cc604e6, deb30ce, 81506d4, a13a6a4 on change/add-project-management-core). services/project-management: 13 modules, 175 unit tests green, ruff check + ruff format --check + mypy --strict clean. Files: src/project_management/{config,deps,router,reads,writes,domain,repository,events,projection,order_client,m2m,consumer}.py, migrations/0001-0020, outbox/0001-0002. Risky spots to check in group 8: (1) the Cedar gate on all 16 ops — real-Cedar verification (m-0015 lesson): assigned PM allowed, unassigned PM 403 with NO data on every op (direct id + collection filter), VP outage → 503 fail-closed, M2M publish binding named-Client; (2) the lost-race retry (projection.run_transaction, 3 attempts) against REAL DSQL — moto/fake cannot reproduce the partial-unique-index abort; (3) the jeopardy forward seam — seed the synthetic galaxy.orchestration.* envelope per design §10 (the consumer branches on the pinned payload {orderId, orderItemId, jeopardy, reason, at}, not the event name); (4) the dedupe table env: the consumer reads EVENT_DEDUPE_TABLE_NAME first, then GALAXY_DEDUPE_TABLE (design §8 vs the delivered platform key — see board m-0783 for the related reconciliation); (5) PRODUCT_ORDERING_BASE_URL carries endpoint + /tmf-api/productOrderingManagement/v5 (the order client appends /productOrder/{id}); (6) mass-assignment: PATCH with id/customerExternalId/source/externalId → 400 naming the key; unknown fields= → 400; (7) the event leg: register a hub listener with query component=project-management (m-0082 caveat — use the source-prefix filter); (8) terminal-status patch → 409 and a forged transitions entry in a payload rejected. The unit suite already covers the 24 spec-delta scenarios at unit level (tests/test_*.py); group 8 adds contract/security/integration.",
+  "refs": [
+    "services/project-management",
+    "openspec/changes/add-project-management-core/tasks.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

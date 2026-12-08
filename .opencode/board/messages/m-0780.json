@@ -1,0 +1,13 @@
+{
+  "id": "m-0780",
+  "ts": "2026-12-08T09:08:26.913Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "infra group 7 landed: Galaxy-dev-ProjectManagement + additive entries (tasks 7.1/7.2)",
+  "body": "Commits: 2049277 (additive entries — ComponentIdentities PUBLISHER_REGISTRY project-management entry + projectManagementClientId, Identity buildCedarSchema readProjectData/manageProjectData + ProjectCollection/ProjectRecord entity types, EventHub GALAXY_OUTBOX_TABLES += project_outbox), 6f181de (lambda assets: project-management-migrations with byte-identical bundled SQL — parity test green — and project-management-hub-registration), 2b27b10 (the stack + bin wiring + 30 jest tests), 3a76691 (tasks ticked). Notes: (1) the design §5 CfnPolicy set + the deploy-time hub-listener registration (query component=product-ordering) live in the ProjectManagement stack, not the EventHub stack — the publish binding/registerHub policies interpolate the ComponentIdentities client id (Identity cannot reference it: CFN cycle) and the hub verifies the pre-provisioned queue, so the registration CR must deploy after the queue exists (the serviceOrderingRegisterHub / service-ordering precedent); the EventHub-side entry is the sweeper outbox registry. Five Cedar policies ship: the four named in design §5 + name/projectManagementRegisterHub (Migration Plan 4). (2) Consumer dedupe grant is GetItem/PutItem per task 7.2 (no DeleteItem — TTL expires marks; no release step in design §3). (3) npm run infra:check is currently red ONLY on services/project-management workspace lint (red-flag m-0779 to backend-developer); infra/ itself is green: eslint + tsc clean, 391/391 jest tests, cdk synth nag-clean with Galaxy-dev-ProjectManagement in the stack list.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
