@@ -191,7 +191,7 @@ seam this design consumes but does not own.
   is the **registered** customer external id. Attributing a project to an
   unregistered id would silently create a project **no PM is assigned to** —
   scoping broken with no error. So the consumer resolves the relatedParty
-  external id via `resolveReferenceByExternalId` (`resourceType=Customer`, §3
+  external id via `resolveReferenceByExternalId` (`resourceType=customer`, §3
   step 2, §6) and uses the resolved `Customer`'s canonical `externalId` + `name`;
   an unresolvable customer (`404`/`409`/`5xx`/timeout) is transient → redelivery →
   DLQ, never a phantom project. *Alternative rejected:* read the relatedParty id
@@ -797,7 +797,7 @@ one DSQL transaction:
    the order's `relatedParty` entry with role `customer` and its
    `partyOrPartyRole.id` (the external id the order source carries), then
    **resolve it through party-account** `resolveReferenceByExternalId`
-   (`GET /galaxy/party-account/v1/reference/Customer/{externalId}`, §6) with the
+   (`GET /galaxy/party-account/v1/reference/customer/{externalId}`, §6) with the
    component's M2M token. The resolved `Customer`'s `externalId` (canonical) and
    `name` become the project's `customer_external_id` / name. **Why resolve, not
    read the relatedParty id directly:** the order's relatedParty id is an
@@ -1005,7 +1005,7 @@ are:
   config (`PRODUCT_ORDERING_BASE_URL`) — no caller-supplied URL, no SSRF surface.
 - **party-account** — customer-reference resolution used to attribute a project
   to its customer (§3 step 2): the consumer calls `resolveReferenceByExternalId`
-  (`GET /galaxy/party-account/v1/reference/Customer/{externalId}`) with the
+  (`GET /galaxy/party-account/v1/reference/customer/{externalId}`) with the
   order's relatedParty customer external id and the component's M2M token, and
   uses the resolved `Customer`'s canonical `externalId` + `name`. Read-only.
   (`resolvePartyContext` is **not** used — it resolves party roles and accounts,
