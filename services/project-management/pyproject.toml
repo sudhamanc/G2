@@ -29,5 +29,5 @@ known-first-party = ["project_management"]
 
 # These ship no py.typed markers; the library wraps them behind small protocols.
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*"]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true

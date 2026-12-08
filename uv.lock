@@ -23,6 +23,7 @@ members = [
     "galaxy-party-simulator",
     "galaxy-product-catalog",
     "galaxy-product-ordering",
+    "galaxy-project-management",
     "galaxy-sample-handler",
     "galaxy-service-catalog",
     "galaxy-service-ordering",
@@ -724,7 +725,6 @@ dev = [
     { name = "moto", specifier = ">=5,<6" },
 ]
 
-
 [[package]]
 name = "galaxy-integration-hub-stub"
 version = "0.1.0"
@@ -744,7 +744,6 @@ requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
-
 [[package]]
 name = "galaxy-inventory-simulator"
 version = "0.1.0"
@@ -763,7 +762,6 @@ requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
-
 
 [[package]]
 name = "galaxy-inventory-sync"
@@ -788,7 +786,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
-
 [[package]]
 name = "galaxy-party-account"
 version = "0.1.0"
@@ -804,7 +801,6 @@ requires-dist = [
     { name = "psycopg", specifier = ">=3.3,<4" },
 ]
 
-
 [[package]]
 name = "galaxy-party-simulator"
 version = "0.1.0"
@@ -815,7 +811,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
-
 
 [[package]]
 name = "galaxy-product-catalog"
@@ -836,6 +831,21 @@ requires-dist = [
 name = "galaxy-product-ordering"
 version = "0.1.0"
 source = { editable = "services/product-ordering" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
+
+[[package]]
+name = "galaxy-project-management"
+version = "0.1.0"
+source = { editable = "services/project-management" }
 dependencies = [
     { name = "galaxy-common" },
     { name = "psycopg" },
