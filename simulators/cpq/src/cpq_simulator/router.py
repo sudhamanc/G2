@@ -43,7 +43,11 @@ from typing import Any
 from galaxy_common.auth import Caller, current_caller
 from galaxy_common.handler import TmfRequest, TmfResponse, tmf_handler
 from galaxy_common.idempotency import IdempotencySpec
-from galaxy_common.observability import new_correlation_id, resolve_correlation_id
+from galaxy_common.observability import (
+    get_correlation,
+    new_correlation_id,
+    resolve_correlation_id,
+)
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from cpq_simulator import config, deps, seed
@@ -723,6 +727,21 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
     policy = RetryPolicy.from_dict(config_item.get("retryPolicy") or {})
     sleep = deps.get_sleep()
 
+    # The correlation id tmf_handler resolved for THIS request: it validates
+    # the inbound X-Correlation-Id (TM-02) or generates one, and activates it
+    # as the request's correlation context before dispatch. Reading the raw
+    # header instead defaulted to "" when the header was absent — and SQS
+    # rejects a message attribute with an empty String value
+    # (InvalidParameterValue), which failed the async channel. Use the active
+    # context so the channel carries the SAME id the request logs carry (a
+    # fresh new_correlation_id() here would not match the request's id).
+    _correlation = get_correlation()
+    correlation_id = (
+        _correlation.correlation_id
+        if _correlation is not None
+        else new_correlation_id()
+    )
+
     if channel_mode == "async":
         outcome = _run_async(
             store=store,
@@ -732,7 +751,7 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
             counter=counter,
             order=order,
             identity=identity,
-            correlation_id=request.headers.get("x-correlation-id", ""),
+            correlation_id=correlation_id,
             latency=latency,
             failure_rate=failure_rate,
             sleep=sleep,
@@ -747,7 +766,7 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
             counter=counter,
             order=order,
             identity=identity,
-            correlation_id=request.headers.get("x-correlation-id", ""),
+            correlation_id=correlation_id,
             latency=latency,
             failure_rate=failure_rate,
             policy=policy,
