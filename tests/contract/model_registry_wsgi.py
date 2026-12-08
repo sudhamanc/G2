@@ -101,11 +101,10 @@ assert _fakedb_spec is not None and _fakedb_spec.loader is not None
 _fakedb = importlib.util.module_from_spec(_fakedb_spec)
 _fakedb_spec.loader.exec_module(_fakedb)
 
-from galaxy_common import auth as auth_module  # noqa: E402
-from galaxy_common.auth import Caller  # noqa: E402
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
-
-from model_registry import deps, router  # noqa: E402
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
+from model_registry import deps, router
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]

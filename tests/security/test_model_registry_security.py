@@ -80,10 +80,10 @@ from model_registry_wsgi import (  # noqa: I001
     set_caller,
     set_policy,
 )
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
-from galaxy_common.secrets import SecretLeakError  # noqa: E402
+from galaxy_common.policy import IsAuthorizedResult
+from galaxy_common.secrets import SecretLeakError
 
-from model_registry import deps, events  # noqa: E402
+from model_registry import deps, events
 
 BASE = "/tmf-api/modelRegistryManagement/v1"
 PROFILES = f"{BASE}/modelProfile"
