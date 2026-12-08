@@ -1189,3 +1189,97 @@ def test_async_entry_same_key_creates_no_second_instruction(
     after_status, after = _get_instruction(cfg, admin_token, sync_id)
     assert after_status == 200
     assert after.get("id") == sync_id
+
+
+# ===========================================================================
+# Leg 3 + 4 — reject-charge-start → fallout → operator retry (same key)
+# ===========================================================================
+
+
+def test_reject_scenario_raises_fallout_and_operator_retry_confirms(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (3 + 4): the ``reject-charge-start`` scenario → the instruction
+    becomes ``failed`` (bounded retries exhausted, same key), a fallout item
+    names the order item, the instruction and the reason, and **no charge
+    exists**; an authorized operator retries (after switching back to ``happy``)
+    → ``active`` with the **same key**, the fallout resolves, no double-bill.
+    Spec: *Rejected charge start raises fallout* + *Operator retries a failed
+    instruction* + *Duplicate charge start does not double-bill*.
+
+    Requires a working hub seam + registry read (BB-DEV-1).
+    """
+    cfg = billing_config
+    _sim_scenario(cfg, admin_token, "reject-charge-start")
+    try:
+        order_id = _unique_order_id()
+        order_item_id = _unique_order_item_id()
+        key = f"bb-reject-{uuid.uuid4().hex[:10]}"
+        body = _charge_start_body(
+            order_id, seeded_specs["billable"], order_item_id=order_item_id
+        )
+        status, instruction = _submit(cfg, admin_token, body, key=key)
+        assert status == 201, tmf_error_detail(instruction)
+        instruction_id = str(instruction["id"])
+
+        # The bounded retries exhaust → `failed` (same key throughout).
+        failed = _wait_for_instruction_state(
+            cfg, admin_token, instruction_id, {"failed"}, STATE_WAIT_TIMEOUT_S
+        )
+        assert failed.get("state") == "failed"
+        assert failed.get("lastError"), "the failed instruction carries no lastError"
+        assert failed.get("attempts", 0) >= 1, (
+            "the failed instruction records no dispatch attempts"
+        )
+
+        # A fallout item names the order item, the instruction and the reason.
+        fallout = _fallout_for(cfg, admin_token, instruction_id)
+        assert fallout, f"no fallout item for the failed instruction {instruction_id}"
+        item = fallout[0]
+        assert item.get("orderItemId") == order_item_id, (
+            "the fallout item does not name the order item"
+        )
+        assert item.get("instructionId") == instruction_id, (
+            "the fallout item does not name the instruction"
+        )
+        assert item.get("reason"), "the fallout item does not name the reason"
+        assert item.get("systemId"), "the fallout item does not name the system"
+        assert item.get("state") == "open"
+
+        # No charge exists (the reject scenario never created one).
+        records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+        assert not records, f"the reject scenario created a charge: {records!r}"
+
+        # Operator retry: switch back to happy, retry → confirmed, fallout resolved.
+        _sim_scenario(cfg, admin_token, "happy")
+        retry_status, retried, _ = _call(
+            cfg, "POST", f"/billingInstruction/{instruction_id}/retry", token=admin_token
+        )
+        assert retry_status == 200, (
+            f"retry returned HTTP {retry_status}: {tmf_error_detail(retried)}"
+        )
+        _wait_for_instruction_state(
+            cfg, admin_token, instruction_id, {"confirmed"}, STATE_WAIT_TIMEOUT_S
+        )
+
+        # The billing state is `active` (the retry confirmed the charge).
+        states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+        assert states and states[0].get("state") == "active", (
+            f"the billing state is not active after the retry: {states!r}"
+        )
+
+        # The fallout resolves.
+        resolved = _fallout_for(cfg, admin_token, instruction_id)
+        assert resolved and all(f.get("state") == "resolved" for f in resolved), (
+            f"the fallout item did not resolve after the retry: {resolved!r}"
+        )
+
+        # No double-bill: exactly one charge-start record for the order item.
+        records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+        starts = [r for r in records if r.get("kind") == "charge-start"]
+        assert len(starts) == 1, (
+            f"the retry produced {len(starts)} charge-start records — expected "
+            f"exactly one (no double-bill): {starts!r}"
+        )
+    finally:
+        _sim_scenario(cfg, admin_token, "happy")
