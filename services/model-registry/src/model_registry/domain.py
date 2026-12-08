@@ -551,38 +551,82 @@ def _validate_ip(ip_str: str) -> None:
         raise SsrfBlockedError("resolved address is in a blocked range")
 
 
-def _resolve_and_validate(hostname: str, *, resolver: Resolver | None = None) -> None:
+def _resolve_and_validate(
+    hostname: str, *, resolver: Resolver | None = None
+) -> tuple[str, ...]:
     """Resolve the hostname and validate **all** resolved IPs (one bad IP
-    rejects the whole call). The guard runs **before any socket connect**
-    (T-4)."""
+    rejects the whole call). Returns the validated IPs in resolution order —
+    the caller connects to one of **them** (the pinned-client pattern). The
+    guard runs **before any socket connect** (T-4)."""
     resolve: Resolver = resolver or socket.getaddrinfo
     try:
         infos = resolve(hostname, _ALLOWED_PORT)
     except (socket.gaierror, OSError) as exc:
         raise SsrfBlockedError("hostname does not resolve") from exc
-    found = False
+    ips: list[str] = []
     for info in infos:
         sockaddr = info[4]
-        _validate_ip(str(sockaddr[0]))
-        found = True
-    if not found:
+        ip = str(sockaddr[0])
+        _validate_ip(ip)
+        ips.append(ip)
+    if not ips:
         raise SsrfBlockedError("hostname resolves to no addresses")
+    return tuple(ips)
+
+
+def _open_pinned_socket(
+    host: str, port: int, ip: str, *, timeout_s: float
+) -> ssl.SSLSocket:
+    """Connect to the **validated IP** with SNI = the original hostname (the
+    integration-hub pinned-client pattern, copied locally — model-registry
+    cannot import integration-hub).
+
+    Closing the DNS-rebinding TOCTOU (review-code-1/SEC-01): the OS cannot
+    re-resolve between check and connect — the socket is opened against the
+    address the guard validated, never a hostname that would trigger a second
+    resolution. A fresh socket per call — no pooling, no keep-alive. The
+    address family comes from the validated IP itself."""
+    family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.settimeout(timeout_s)
+    try:
+        sock.connect((ip, port))
+    except OSError:
+        sock.close()
+        raise
+    context = ssl.create_default_context()
+    try:
+        return context.wrap_socket(sock, server_hostname=host)
+    except OSError:
+        sock.close()
+        raise
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """An HTTPS connection over an already-pinned, validated socket."""
+
+    def __init__(self, host: str, sock: ssl.SSLSocket, timeout: float) -> None:
+        super().__init__(host, timeout=timeout)
+        self._pinned_sock = sock
+
+    def connect(self) -> None:
+        self.sock = self._pinned_sock
 
 
 def _pinned_transport(
     method: str, url: str, headers: dict[str, str], timeout_s: float
 ) -> int:
-    """The production transport: resolve-validate-pin, **one attempt**, no
-    redirects, no retries (D7: at most one attempt). The credential travels
-    only in the request headers — never logged, never returned."""
+    """The production transport: **one resolve-validate-pin** (review-code-1/
+    review-code-6 — the guard and the connect share a single resolution, so
+    the DNS-rebinding TOCTOU is closed: the socket connects to the validated
+    IP with SNI/Host = the original hostname), **one attempt**, no redirects,
+    no retries (D7: at most one attempt). The credential travels only in the
+    request headers — never logged, never returned."""
     host, port, path = _parse_provider_url(url)
-    _resolve_and_validate(host)
-    # Connect to the validated host with SNI = the original hostname (the
-    # integration-hub pinned-client pattern, simplified to one attempt).
-    import http.client as http_client
-
-    context = ssl.create_default_context()
-    conn = http_client.HTTPSConnection(host, port, timeout=timeout_s, context=context)
+    ips = _resolve_and_validate(host)
+    sock = _open_pinned_socket(host, port, ips[0], timeout_s=timeout_s)
+    sock.settimeout(timeout_s)  # the read phase uses the same bound
+    conn = _PinnedHTTPSConnection(host, sock, timeout=0.0)
     try:
         conn.request(method, path, headers=headers)
         response = conn.getresponse()
@@ -667,14 +711,20 @@ def test_profile_connectivity(
 
     value = str(secret_response["SecretString"])
     try:
-        # 2. The SSRF guard — before any socket connect (T-4).
-        try:
-            host, _port, _path = _parse_provider_url(base_url)
-            _resolve_and_validate(host, resolver=resolver)
-        except SsrfBlockedError:
-            # Rejected before connecting — the result never names the
-            # resolved address and never carries the credential.
-            return _probe_result(profile_id, "unhealthy", "unreachable", tested_at)
+        # 2. The SSRF guard — before any socket connect (T-4). With the
+        #    injected test transport the guard runs here (a blocked URL must
+        #    never reach the fake transport); in production the pinned
+        #    transport runs the single resolve-validate-pin itself — one
+        #    resolution per probe (review-code-6), still before any socket
+        #    connect, and its SsrfBlockedError is contained below.
+        if transport is not None:
+            try:
+                host, _port, _path = _parse_provider_url(base_url)
+                _resolve_and_validate(host, resolver=resolver)
+            except SsrfBlockedError:
+                # Rejected before connecting — the result never names the
+                # resolved address and never carries the credential.
+                return _probe_result(profile_id, "unhealthy", "unreachable", tested_at)
 
         # 3. One minimal authenticated provider call (a models-list GET),
         #    at most one attempt, no customer data. The credential travels
@@ -688,6 +738,11 @@ def test_profile_connectivity(
             status = send("GET", url, headers, timeout_s)
         except TimeoutError:
             return _probe_result(profile_id, "unhealthy", "timeout", tested_at)
+        except SsrfBlockedError:
+            # The production transport's own guard rejected the URL/IP
+            # (review-code-1 secondary effect): a contained unhealthy result,
+            # never a 500.
+            return _probe_result(profile_id, "unhealthy", "unreachable", tested_at)
         except (OSError, http.client.HTTPException):
             return _probe_result(profile_id, "unhealthy", "unreachable", tested_at)
 

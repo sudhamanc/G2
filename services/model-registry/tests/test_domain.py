@@ -651,3 +651,87 @@ def test_probe_does_not_change_the_profile_record() -> None:
         transport=lambda *args: 200,
     )
     assert row == before
+
+
+# --------------------------------------------------------------------------
+# The production pinned transport (review-code-1 / SEC-01 — DNS rebinding)
+# --------------------------------------------------------------------------
+
+
+def test_pinned_transport_connects_to_the_validated_ip_not_the_hostname(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """review-code-1/SEC-01: the production transport must connect to the
+    **validated IP** — a DNS-rebinding second answer (the metadata address)
+    is never resolved or connected to. The resolver runs exactly once (the
+    guard and the connect share one resolution — review-code-6) and the
+    socket is opened against the validated address, never the hostname."""
+    resolutions: list[str] = []
+
+    def fake_getaddrinfo(
+        host: str, _port: int, *args: Any, **kwargs: Any
+    ) -> list[tuple[Any, ...]]:
+        resolutions.append(host)
+        if len(resolutions) == 1:
+            return [(2, 1, 6, "", ("93.184.216.34", 0))]
+        # The rebinding answer — must never be reached.
+        return [(2, 1, 6, "", ("169.254.169.254", 0))]
+
+    monkeypatch.setattr(domain.socket, "getaddrinfo", fake_getaddrinfo)
+    opened: list[tuple[str, int, str]] = []
+
+    def fake_open(host: str, port: int, ip: str, *, timeout_s: float) -> Any:
+        opened.append((host, port, ip))
+        raise OSError("test stops before the real connect")
+
+    monkeypatch.setattr(domain, "_open_pinned_socket", fake_open)
+    with pytest.raises(OSError):
+        domain._pinned_transport("GET", "https://api.openai.com/v1", {}, 5.0)
+    # The socket was opened against the VALIDATED ip (SNI/Host = hostname),
+    # and the resolver ran exactly once — the rebinding second answer was
+    # never resolved or used.
+    assert opened == [("api.openai.com", 443, "93.184.216.34")]
+    assert len(resolutions) == 1
+
+
+def test_pinned_transport_rejects_blocked_resolution_before_connect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hostname whose single resolution lands in a blocked range is
+    rejected before any socket is opened (T-4) — SsrfBlockedError, never a
+    connect."""
+    monkeypatch.setattr(
+        domain.socket,
+        "getaddrinfo",
+        lambda host, port, *a, **k: [(2, 1, 6, "", ("10.1.2.3", 0))],
+    )
+    called = False
+
+    def fake_open(host: str, port: int, ip: str, *, timeout_s: float) -> Any:
+        nonlocal called
+        called = True
+        raise AssertionError("must not connect")
+
+    monkeypatch.setattr(domain, "_open_pinned_socket", fake_open)
+    with pytest.raises(domain.SsrfBlockedError):
+        domain._pinned_transport("GET", "https://api.openai.com/v1", {}, 5.0)
+    assert called is False
+
+
+def test_probe_production_transport_guard_failure_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """review-code-1 secondary effect: with the production transport
+    (``transport=None``) the guard runs inside the transport; a blocked
+    resolution is a contained unhealthy ``unreachable`` result — never a 500
+    (SsrfBlockedError must not escape the probe)."""
+
+    def fake_getaddrinfo(
+        host: str, _port: int, *args: Any, **kwargs: Any
+    ) -> list[tuple[Any, ...]]:
+        return [(2, 1, 6, "", ("10.1.2.3", 0))]
+
+    monkeypatch.setattr(domain.socket, "getaddrinfo", fake_getaddrinfo)
+    result = _probe(None)  # transport=None → the production pinned transport
+    assert result["status"] == "unhealthy"
+    assert result["reason"] == "unreachable"
