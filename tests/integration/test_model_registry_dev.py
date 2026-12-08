@@ -400,6 +400,339 @@ def test_audit_trail_is_admin_only(
 
 
 # ---------------------------------------------------------------------------
+# Leg 6 — the hub event legs (listener registered component=model-registry)
+# ---------------------------------------------------------------------------
+
+
+def _eventhub_api(cfg: dict[str, str]) -> str:
+    """The deployed event-hub API URL (skip the leg when absent)."""
+    if not OUTPUTS_FILE.exists():
+        pytest.skip(f"{OUTPUTS_FILE} not found — deploy Galaxy-dev-EventHub first")
+    data = json.loads(OUTPUTS_FILE.read_text())
+    stack = data.get("Galaxy-dev-EventHub") or {}
+    url = stack.get("EventHubApiUrl")
+    if not url:
+        pytest.skip("no EventHubApiUrl output — event legs skipped")
+    return str(url).rstrip("/")
+
+
+def _register_listener(
+    hub_url: str, token: str, consumer: str, query: str
+) -> str:
+    """Register a throwaway hub listener; return the subscription id."""
+    status, _headers, raw = _http_request(
+        "POST",
+        f"{hub_url}/tmf-api/event/v4/hub",
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+            "X-Correlation-Id": str(uuid.uuid4()),
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
+        data=json.dumps({"callback": f"sqs:{consumer}", "query": query}).encode(),
+        timeout_s=30,
+    )
+    body = json.loads(raw) if raw else None
+    if status == 201 and isinstance(body, dict):
+        return str(body["id"])
+    raise IntegrationError(f"POST /hub returned HTTP {status}: {body!r}")
+
+
+def _unregister_listener(hub_url: str, token: str, subscription_id: str) -> None:
+    status, body, _ = _http_request(
+        "DELETE",
+        f"{hub_url}/tmf-api/event/v4/hub/{subscription_id}",
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}",
+            "X-Correlation-Id": str(uuid.uuid4()),
+        },
+    )
+    if status != 204:
+        raise IntegrationError(f"DELETE /hub/{subscription_id} returned HTTP {status}: {body!r}")
+
+
+def _drain_queue(aws: dict[str, Any], queue_name: str) -> list[dict[str, Any]]:
+    """Receive + delete every message in the queue; return the parsed
+    CloudEvents envelopes (``detail`` handled as dict or JSON string)."""
+    try:
+        queue_url = aws["sqs"].get_queue_url(QueueName=queue_name)["QueueUrl"]
+    except Exception:  # noqa: BLE001 — the queue may not exist yet
+        return []
+    envelopes: list[dict[str, Any]] = []
+    while True:
+        resp = aws["sqs"].receive_message(
+            QueueUrl=queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=5
+        )
+        messages = resp.get("Messages", [])
+        if not messages:
+            break
+        for message in messages:
+            aws["sqs"].delete_message_batch(
+                QueueUrl=queue_url,
+                Entries=[{"Id": "0", "ReceiptHandle": message["ReceiptHandle"]}],
+            )
+            try:
+                body = json.loads(message["Body"])
+            except (json.JSONDecodeError, KeyError):
+                continue
+            detail = body.get("detail")
+            if isinstance(detail, str):
+                try:
+                    detail = json.loads(detail)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(detail, dict):
+                envelopes.append(detail)
+    return envelopes
+
+
+def _wait_for_envelope(
+    aws: dict[str, Any],
+    queue_name: str,
+    seen: list[dict[str, Any]],
+    *,
+    event_type: str,
+    subject: str,
+    timeout_s: int = EVENT_POLL_TIMEOUT_S,
+) -> dict[str, Any] | None:
+    """Poll the queue until an envelope with the type+subject arrives. Every
+    drained envelope is appended to ``seen`` (the exactly-once count runs
+    over the full delivered set, not just the matches)."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        drained = _drain_queue(aws, queue_name)
+        seen.extend(drained)
+        for envelope in drained:
+            if envelope.get("type") == event_type and envelope.get("subject") == subject:
+                return envelope
+        time.sleep(EVENT_POLL_INTERVAL_S)
+    return None
+
+
+def test_hub_listener_receives_exactly_one_event_per_mutation(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """A hub listener registered ``component=model-registry`` (the m-0082
+    caveat — **never** ``eventType``) receives exactly one
+    ``ModelProfileStateChangeEvent`` / ``AgentModelBindingChangeEvent`` per
+    mutation — no ``orderid`` extension (non-order events) and no credential
+    value anywhere in an envelope (T-6)."""
+    cfg = modelregistry_config
+    hub_url = _eventhub_api(cfg)
+    consumer = f"it-{RUN}-ev"
+    sentinel = f"it-sentinel-{uuid.uuid4().hex}"
+    name_e = f"it-{RUN}-e"
+    name_f = f"it-{RUN}-f"
+    agent = f"it-{RUN}-evagent"
+
+    secret_e = create_model_secret(aws, value=sentinel)
+    secret_f = create_model_secret(aws, value=f"it-sentinel-{uuid.uuid4().hex}")
+    # Registration can intermittently fail (the activation canary is subject
+    # to the same EventBridge propagation characteristics as real events). On
+    # failure the compensation path DELETES the delivery queue, and SQS
+    # enforces a 60 s cooldown on a deleted queue NAME — so a same-name retry
+    # would hit ``QueueNameInCooldown``. Each attempt therefore uses a FRESH
+    # consumer (and queue) name; the successful one drives the polling below.
+    subscription_id: str | None = None
+    registration_error: IntegrationError | None = None
+    active_consumer = consumer
+    for _attempt in range(4):
+        attempt_consumer = consumer if _attempt == 0 else f"{consumer}-r{_attempt}"
+        try:
+            subscription_id = _register_listener(
+                hub_url, admin_token, attempt_consumer, "component=model-registry"
+            )
+            active_consumer = attempt_consumer
+            break
+        except IntegrationError as exc:
+            registration_error = exc
+            time.sleep(3)
+    if subscription_id is None:
+        raise IntegrationError(
+            f"listener registration failed after 4 attempts: {registration_error}"
+        )
+    queue_name = f"galaxy-eventhub-{active_consumer}"
+    profile_ids: list[str] = []
+    binding_id: str | None = None
+    seen: list[dict[str, Any]] = []
+    try:
+        # EventBridge takes a few seconds to propagate a newly swapped rule
+        # target to matching (the m-0353 lesson). The registration ack's
+        # activation canary proves delivery to the *probe* queue — before the
+        # target swap — so an event published immediately after the ack can be
+        # lost in the post-swap propagation window. Settle before the first
+        # mutation so the create event is not dropped. (Observed against dev:
+        # a ~5 s settle still lost events; ~20 s was reliable across repeated
+        # trials — see factory/test-report.md, the 7.3 event-leg finding.)
+        time.sleep(20)
+
+        # Mutation 1 — create E → one ModelProfileStateChangeEvent (created).
+        status, created_e, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name_e, secret_reference=secret_e),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create E returned HTTP {status}: {created_e!r}"
+        profile_e = str(created_e["id"])
+        profile_ids.append(profile_e)
+
+        envelope = _wait_for_envelope(
+            aws,
+            queue_name,
+            seen,
+            event_type="galaxy.model-registry.ModelProfileStateChangeEvent",
+            subject=profile_e,
+        )
+        assert envelope is not None, "no ModelProfileStateChangeEvent for the create"
+        data = envelope.get("data") or {}
+        assert data.get("eventType") == "ModelProfileStateChangeEvent"
+        assert ((data.get("event") or {}).get("modelProfile") or {}).get("changeType") == "created"
+        assert envelope.get("orderid") is None, (
+            f"a non-order event carried an orderid extension: {envelope!r}"
+        )
+        assert sentinel not in json.dumps(envelope), (
+            "an event envelope carried the credential value"
+        )
+
+        # Mutation 2 — bind the agent to E → one AgentModelBindingChangeEvent.
+        status, binding, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/agentModelBinding",
+            token=admin_token,
+            body={"agent": agent, "profileName": name_e},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"bind returned HTTP {status}: {binding!r}"
+        binding_id = str(binding["id"])
+        envelope = _wait_for_envelope(
+            aws,
+            queue_name,
+            seen,
+            event_type="galaxy.model-registry.AgentModelBindingChangeEvent",
+            subject=binding_id,
+        )
+        assert envelope is not None, "no AgentModelBindingChangeEvent for the bind"
+        data = envelope.get("data") or {}
+        assert ((data.get("event") or {}).get("agentModelBinding") or {}).get("changeType") == "created"
+        assert envelope.get("orderid") is None
+
+        # Mutation 3 — rebind to F → one AgentModelBindingChangeEvent (rebound).
+        status, created_f, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name_f, secret_reference=secret_f),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create F returned HTTP {status}: {created_f!r}"
+        profile_ids.append(str(created_f["id"]))
+        status, _, _ = api_call(
+            cfg,
+            "PATCH",
+            f"{API_BASE}/agentModelBinding/{binding_id}",
+            token=admin_token,
+            body={"profileName": name_f},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 200, f"rebind returned HTTP {status}"
+        envelope = _wait_for_envelope(
+            aws,
+            queue_name,
+            seen,
+            event_type="galaxy.model-registry.AgentModelBindingChangeEvent",
+            subject=binding_id,
+        )
+        assert envelope is not None, "no AgentModelBindingChangeEvent for the rebind"
+        data = envelope.get("data") or {}
+        assert ((data.get("event") or {}).get("agentModelBinding") or {}).get("changeType") == "rebound"
+
+        # Mutation 4 — deactivate E → one ModelProfileStateChangeEvent.
+        status, _, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile/{profile_e}/deactivate",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 200, f"deactivate returned HTTP {status}"
+        envelope = _wait_for_envelope(
+            aws,
+            queue_name,
+            seen,
+            event_type="galaxy.model-registry.ModelProfileStateChangeEvent",
+            subject=profile_e,
+        )
+        assert envelope is not None, "no ModelProfileStateChangeEvent for the deactivate"
+        data = envelope.get("data") or {}
+        assert ((data.get("event") or {}).get("modelProfile") or {}).get("changeType") == "deactivated"
+        assert envelope.get("orderid") is None
+        assert sentinel not in json.dumps(envelope)
+
+        # Exactly one event per mutation: count the DISTINCT envelope ids
+        # (SQS is at-least-once — transport redelivery of the same event id
+        # is not a second event) by (subject, type, changeType). Each
+        # mutation above fired once; no key may appear twice.
+        seen.extend(_drain_queue(aws, queue_name))
+        counts: dict[tuple[str, str, str], set[str]] = {}
+        for envelope in seen:
+            env_type = str(envelope.get("type") or "")
+            if not env_type.startswith("galaxy.model-registry."):
+                # Not a model-registry event — skip activation canaries (and
+                # any other envelope) that the post-swap window may have
+                # delivered to the listener queue; they are not mutations.
+                continue
+            data = envelope.get("data") or {}
+            event = data.get("event") or {}
+            body = event.get("modelProfile") or event.get("agentModelBinding") or {}
+            key = (
+                str(envelope.get("subject")),
+                env_type,
+                str(body.get("changeType")),
+            )
+            counts.setdefault(key, set()).add(str(envelope.get("id")))
+        for key, ids in counts.items():
+            assert len(ids) == 1, f"more than one event for {key}: {sorted(ids)}"
+        expected_keys = {
+            (profile_e, "galaxy.model-registry.ModelProfileStateChangeEvent", "created"),
+            (profile_e, "galaxy.model-registry.ModelProfileStateChangeEvent", "deactivated"),
+            (binding_id, "galaxy.model-registry.AgentModelBindingChangeEvent", "created"),
+            (binding_id, "galaxy.model-registry.AgentModelBindingChangeEvent", "rebound"),
+        }
+        assert expected_keys <= set(counts), (
+            f"expected events missing: {expected_keys - set(counts)} (got {sorted(counts)!r})"
+        )
+    finally:
+        if binding_id:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/agentModelBinding/{binding_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        for profile_id in profile_ids:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/modelProfile/{profile_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        delete_model_secret(aws, secret_e)
+        delete_model_secret(aws, secret_f)
+        _unregister_listener(hub_url, admin_token, subscription_id)
+
+
+# ---------------------------------------------------------------------------
 # Leg 3 — the M2M client/secret (hub-publish identity, ADR-0004)
 # ---------------------------------------------------------------------------
 
