@@ -4,11 +4,15 @@
 **+ post-deploy real-AWS leg (task 9.3, run 2026-12-08 after deploy task 10.1)**
 **Date:** 2026-12-08 · **Change:** `add-nrm-simulator-and-billing-bridge`
 
-> **Task 9.3 (real-AWS leg) verdict: CHANGES_REQUESTED — one deploy defect, BB-DEV-1 (major,
-> devops-engineer).** The 9.3 suite is written and committed (14 tests); against dev the 3 auth
-> legs pass and **all 10 charge-start legs fail 503** because the integration-hub M2M audience
-> gate omits the billing-bridge client (`InvalidAudience` → registry-unresolvable). Task **9.3 is
-> NOT ticked** — it goes green once BB-DEV-1 is fixed and the suite re-run. Full detail in §10.
+> **Task 9.3 (real-AWS leg) verdict: CHANGES_REQUESTED — one deploy defect, BB-DEV-2 (major,
+> devops-engineer).** The 9.3 suite is written and committed (14 tests). BB-DEV-1 (the
+> integration-hub audience gate) is **fixed + deployed** (c684ffe) and the registry read now
+> resolves. But the 9.3 re-run exposes a **second, distinct** seam gap: the billing-bridge
+> **billability read** (design D12) is a direct M2M GET to **product-catalog**, whose audience
+> gate omits the billing-bridge client (`401 InvalidAudience` → bridge 503 "Product catalog
+> unreachable"). Against dev the 3 auth legs pass and **all 10 charge-start legs fail 503** on
+> this. Task **9.3 is NOT ticked** — it goes green once BB-DEV-2 is fixed and the suite re-run.
+> Full detail in §10 (BB-DEV-1 §10.4, BB-DEV-2 §10.6).
 
 ---
 
@@ -452,12 +456,15 @@ NRM simulator are non-agent components). No `agents/<agent>/evals/` artifacts ar
 committed leg-by-leg) · **Run:** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
 tests/integration/test_billing_bridge_dev.py -q` against the deployed dev environment.
 
-### 10.1 Verdict for 9.3 — CHANGES_REQUESTED (one deploy defect, BB-DEV-1)
+### 10.1 Verdict for 9.3 — CHANGES_REQUESTED (one deploy defect, BB-DEV-2)
 
 The 9.3 suite is **written and committed** (14 tests covering every task-9.3 leg). It is **not
-green**: a **deploy configuration defect (BB-DEV-1, major)** blocks every charge-start leg. The
-auth legs (401/403) pass. Task **9.3 is NOT ticked** — it goes green once BB-DEV-1 is fixed and
-the suite is re-run.
+green**. BB-DEV-1 (the integration-hub audience gate, §10.4) is **fixed + deployed** (c684ffe) and
+the registry read now resolves. But the re-run exposes a **second, distinct deploy defect
+(BB-DEV-2, major, §10.6)**: the billing-bridge **billability read** (design D12) is a direct M2M
+GET to **product-catalog**, whose audience gate omits the billing-bridge client, so every
+charge-start leg 503s on "Product catalog unreachable". The auth legs (401/403) pass. Task
+**9.3 is NOT ticked** — it goes green once BB-DEV-2 is fixed and the suite is re-run.
 
 ### 10.2 DEPLOY-1 seed (the handoff's DEPLOY-1 NOTE)
 
@@ -469,18 +476,21 @@ draft → test → active. The simulator is seeded (`POST /_sim/nrm/seed`) and r
 seeded config restored, `happy`) before and after the run; teardown deletes the run's instructions
 via admin DSQL access.
 
-### 10.3 Run result — 3 passed, 10 failed, 1 error (all failures = BB-DEV-1)
+### 10.3 Run result — re-run after BB-DEV-1 fix: 3 passed, 10 failed, 1 error (all = BB-DEV-2)
 
-`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
-tests/integration/test_billing_bridge_dev.py -q` against dev (2026-12-08):
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_DEFAULT_REGION=us-east-2 uv run pytest
+tests/integration/test_billing_bridge_dev.py -q` against dev (re-run 2026-12-08, after BB-DEV-1
+fix c684ffe). **Note:** the first re-run attempt skipped all 14 tests because the IntegrationHub
+redeploy had used `cdk deploy --outputs-file`, overwriting `infra/cdk-outputs.dev.json` down to 4
+stacks; restored via `scripts/merge-cdk-outputs.mjs` (21 stacks) before this run.
 
-- **3 passed** — the auth legs that never reach registry resolution:
+- **3 passed** — the auth legs that never reach registry/catalog resolution:
   `test_unauthenticated_submit_is_rejected_with_no_state_change` (401),
   `test_unauthenticated_read_is_rejected` (401),
   `test_non_operator_submit_is_forbidden` (403).
-- **10 failed** — every leg whose admin `POST /billingInstruction` reaches registry
-  resolution, each with the **same** TMF 503 `Integration hub registry unreachable;
-  billing-system resolution failed` / `ServiceUnavailable` (BB-DEV-1):
+- **10 failed** — every leg whose admin `POST /billingInstruction` reaches the **billability
+  read**, each with the **same** TMF 503 `Product catalog unreachable; billability resolution
+  failed` / `ServiceUnavailable` (**BB-DEV-2**, §10.6):
   `test_non_operator_retry_is_forbidden`, `test_non_billable_item_is_skipped_with_no_instruction`,
   `test_async_entry_same_key_creates_no_second_instruction`,
   `test_reject_scenario_raises_fallout_and_operator_retry_confirms`,
@@ -490,31 +500,26 @@ tests/integration/test_billing_bridge_dev.py -q` against dev (2026-12-08):
   `test_slow_scenario_retries_with_same_key_one_confirmed_change`,
   `test_late_confirmation_scenario_polling_fallback_applied_once`,
   `test_down_scenario_fails_with_fallout_and_no_charge`.
-- **1 error (full run) / skip (isolated re-run)** —
-  `test_happy_path_lifecycle_projection_charge_and_events` (the only leg using the
-  `event_listener` + `bridge_m2m_token` fixtures). In the full run it errored on a transient
-  fixture issue; the isolated re-run ran its body and **skipped on the rule-activation probe
-  timeout** (the listener's EventBridge rule did not activate within the 720 s window — the
-  m-0082 free-plan latency). The probe *publish* itself is confirmed working (the billing-bridge
-  M2M token gets **HTTP 202** from the event-hub `/publish`), so this is pure activation latency,
-  not a second audience gate. The probe window has been raised to 900 s (the product-catalog
-  precedent). The leg is additionally blocked by BB-DEV-1 at its submit; it will be re-verified
-  once BB-DEV-1 is fixed and the suite re-runs.
+  The prior run's `Integration hub registry unreachable` 503 (BB-DEV-1) is **gone** — the registry
+  now resolves; the failure moved one step later, to the product-catalog billability read.
+- **1 error** — `test_happy_path_lifecycle_projection_charge_and_events` (the only leg using the
+  `event_listener` + `bridge_m2m_token` fixtures); it is additionally blocked by BB-DEV-2 at its
+  submit. The rule-activation probe publish is confirmed working (HTTP 202), so the earlier
+  isolated skip was pure m-0082 activation latency, not a second audience gate; the probe window
+  is 900 s. Re-verified once BB-DEV-2 is fixed.
 
-**Root cause confirmed (BB-DEV-1):** the billing-bridge M2M token (client
-`75iusbfge690luj5mqibeo7jfo`) read against the hub registry
-(`GET …/integrationHubManagement/v5/integrationSystem?kind=billing`) returns **HTTP 401
-`InvalidAudience`** — the hub's audience gate does not include the billing-bridge client. The
-bridge maps the non-2xx to `RegistryUnavailable` → 503. The live `Galaxy-dev-IntegrationHub`
-RouterFunction env confirms it: `GALAXY_HUB_AUDIENCE_CLIENT_IDS = 10djklfulj6ksanjir9gqc0m5c`
-(inventory-sync only) and `GALAXY_AUTH_AUDIENCE = 1tcqhgke86atd82sm7vtdavg33,10djklfulj6ksanjir9gqc0m5c`
-— no billing-bridge id. `infra/bin/galaxy.ts:408` sets
-`hubAudienceClientIds: componentIdentities.inventorySyncClientId` and never appended the
-billing-bridge client. The Cedar grant (`name/billingViewRegistry` → `viewIntegrationSystem` for
-the M2M client) is already correct in the BillingBridge stack but unreachable behind the audience
-gate.
+**Prior run (pre-BB-DEV-1-fix, for the record):** 3 passed, 10 failed, 1 error — all 10 charge-start
+legs failed `Integration hub registry unreachable` (BB-DEV-1, §10.4). That defect is fixed; the
+current blocker is BB-DEV-2.
 
-### 10.4 Defect BB-DEV-1 — hub M2M audience gate missing the billing-bridge client (major, deploy)
+### 10.4 Defect BB-DEV-1 — hub M2M audience gate missing the billing-bridge client (major, deploy) — **FIXED + deployed (c684ffe)**
+
+> **Status: fixed.** devops appended `componentIdentities.billingBridgeClientId` to the
+> IntegrationHub `hubAudienceClientIds` (comma-joined, inventory-sync kept) and redeployed
+> `Galaxy-dev-IntegrationHub` (UPDATE_COMPLETE, c684ffe). The billing-bridge M2M registry read now
+> returns **HTTP 200** (was 401 `InvalidAudience`); the 9.3 re-run confirms the `Integration hub
+> registry unreachable` 503 is gone. Retained below for the record. The current blocker is
+> **BB-DEV-2 (§10.6)** — the same class of gap on the product-catalog seam.
 
 **Scenario blocked:** every charge-start leg (happy, reject/retry, slow, late-confirmation, down,
 cancel-after-PONR, charge-stop) and the non-billable leg — registry resolution precedes the
@@ -553,17 +558,64 @@ then re-deploy `Galaxy-dev-IntegrationHub`. No code change to billing-bridge or 
 
 ### 10.5 Traceability — task 9.3 legs → tests
 
-| Task 9.3 leg | Test | Result (dev run 2026-12-08) |
+| Task 9.3 leg | Test | Result (dev re-run 2026-12-08, post-BB-DEV-1-fix) |
 |---|---|---|
-| 1 happy-path lifecycle + state + one charge + events | `test_happy_path_lifecycle_projection_charge_and_events` | SKIP — rule-activation probe timeout (m-0082; probe publish confirmed 202); also blocked by BB-DEV-1 at submit; probe window raised to 900 s; re-verify post-fix |
-| 2 duplicate key over the async entry | `test_async_entry_same_key_creates_no_second_instruction` | FAILED — 503 BB-DEV-1 |
-| 3 reject → failed + fallout, no charge | `test_reject_scenario_raises_fallout_and_operator_retry_confirms` (first half) | FAILED — 503 BB-DEV-1 |
-| 4 operator retry → active same key, fallout resolved, no double-bill | `test_reject_scenario_raises_fallout_and_operator_retry_confirms` (second half) | FAILED — 503 BB-DEV-1 |
-| 5 slow → bounded retries same key, ≤1 confirmed change | `test_slow_scenario_retries_with_same_key_one_confirmed_change` | FAILED — 503 BB-DEV-1 |
-| 6 late-confirmation → poll fallback, applied once | `test_late_confirmation_scenario_polling_fallback_applied_once` | FAILED — 503 BB-DEV-1 |
-| 7 down → failed + fallout, no charge | `test_down_scenario_fails_with_fallout_and_no_charge` | FAILED — 503 BB-DEV-1 |
-| 8 cancel before dispatch → cancelled, no call | `test_cancel_before_dispatch_cancels_without_a_call` | FAILED — 503 BB-DEV-1 |
-| 9 cancel after dispatch → 409 past PONR | `test_cancel_after_dispatch_is_past_ponr` | FAILED — 503 BB-DEV-1 |
-| 10 charge-stop after confirmation → stopped | `test_charge_stop_after_confirmation_stops_the_charge` | FAILED — 503 BB-DEV-1 |
-| 11 non-billable → not-billable, no instruction | `test_non_billable_item_is_skipped_with_no_instruction` | FAILED — 503 BB-DEV-1 |
-| 12 auth: 401 submit/read, 403 submit/retry | `test_unauthenticated_submit_is_rejected_with_no_state_change`, `test_unauthenticated_read_is_rejected`, `test_non_operator_submit_is_forbidden`, `test_non_operator_retry_is_forbidden` | 3 PASSED (401/401/403); retry sub-leg FAILED — 503 BB-DEV-1 |
+| 1 happy-path lifecycle + state + one charge + events | `test_happy_path_lifecycle_projection_charge_and_events` | ERROR — blocked by BB-DEV-2 at submit (billability read); rule-activation probe publish confirmed 202 (m-0082 latency only, window 900 s); re-verify post-BB-DEV-2-fix |
+| 2 duplicate key over the async entry | `test_async_entry_same_key_creates_no_second_instruction` | FAILED — 503 BB-DEV-2 |
+| 3 reject → failed + fallout, no charge | `test_reject_scenario_raises_fallout_and_operator_retry_confirms` (first half) | FAILED — 503 BB-DEV-2 |
+| 4 operator retry → active same key, fallout resolved, no double-bill | `test_reject_scenario_raises_fallout_and_operator_retry_confirms` (second half) | FAILED — 503 BB-DEV-2 |
+| 5 slow → bounded retries same key, ≤1 confirmed change | `test_slow_scenario_retries_with_same_key_one_confirmed_change` | FAILED — 503 BB-DEV-2 |
+| 6 late-confirmation → poll fallback, applied once | `test_late_confirmation_scenario_polling_fallback_applied_once` | FAILED — 503 BB-DEV-2 |
+| 7 down → failed + fallout, no charge | `test_down_scenario_fails_with_fallout_and_no_charge` | FAILED — 503 BB-DEV-2 |
+| 8 cancel before dispatch → cancelled, no call | `test_cancel_before_dispatch_cancels_without_a_call` | FAILED — 503 BB-DEV-2 |
+| 9 cancel after dispatch → 409 past PONR | `test_cancel_after_dispatch_is_past_ponr` | FAILED — 503 BB-DEV-2 |
+| 10 charge-stop after confirmation → stopped | `test_charge_stop_after_confirmation_stops_the_charge` | FAILED — 503 BB-DEV-2 |
+| 11 non-billable → not-billable, no instruction | `test_non_billable_item_is_skipped_with_no_instruction` | FAILED — 503 BB-DEV-2 |
+| 12 auth: 401 submit/read, 403 submit/retry | `test_unauthenticated_submit_is_rejected_with_no_state_change`, `test_unauthenticated_read_is_rejected`, `test_non_operator_submit_is_forbidden`, `test_non_operator_retry_is_forbidden` | 3 PASSED (401/401/403); retry sub-leg FAILED — 503 BB-DEV-2 |
+
+### 10.6 Defect BB-DEV-2 — product-catalog M2M audience gate missing the billing-bridge client (major, deploy)
+
+**Scenario blocked:** every charge-start leg (happy, reject/retry, slow, late-confirmation, down,
+cancel-before/after-PONR, charge-stop) and the non-billable leg. The billability check
+(`accept.py` step 3, `_check_billability` → `CatalogClient.get_product_specification`) runs
+**after** registry resolution (step 2, now fixed by BB-DEV-1), so the failure moved from the hub
+seam to the product-catalog seam. The auth legs (401/403) are unaffected (they never reach the
+billability read).
+
+**Repro (deterministic):**
+1. billing-bridge M2M token (client_credentials, client `75iusbfge690luj5mqibeo7jfo`, secret
+   `galaxy/dev/billing-bridge/m2m-client-secret`).
+2. `GET https://k7ya8kysg5.execute-api.us-east-2.amazonaws.com/tmf-api/productCatalogManagement/v5/productSpecification/<uuid>`
+   with that bearer → **HTTP 401 `{"code":"401","reason":"InvalidAudience"}`**.
+3. The bridge maps any non-2xx catalog read to `CatalogUnavailableError` → TMF **503** "Product
+   catalog unreachable; billability resolution failed" on `POST /billingInstruction` (observed on
+   all 10 charge-start legs of the 9.3 re-run).
+
+**Root cause:** product-catalog's M2M audience gate does not include the billing-bridge client.
+- `infra/lib/product-catalog-stack.ts:275` sets
+  `GALAXY_AUTH_AUDIENCE: ${props.webClientClientId},${m2mClientId},${props.productOrderingM2mClientId}`
+  — the PKCE web client, product-catalog's **own** M2M client (`m2mClientId` =
+  `componentIdentities.productCatalogClientId`) and the **product-ordering** M2M client (added as
+  an explicit caller prop). The **billing-bridge** client — a NEW direct M2M caller of
+  product-catalog introduced by this change for the D12 billability read — was never added.
+- product-catalog GET reads are **auth-only, no Cedar call**
+  (`services/product-catalog/src/product_catalog/specifications.py:16,346` — "Reads (list/get) make
+  no Cedar call"), so the audience gate is the **only** gap; **no Cedar policy change is needed**.
+- The billing-bridge side is correct by design (D12 / `deps.py:157`: the billability read is a
+  direct M2M bearer GET to `GALAXY_PRODUCT_CATALOG_URL`); the gap is purely the catalog's audience
+  allow-list.
+
+**Fix (owner: devops-engineer; mirrors BB-DEV-1 and the `productOrderingM2mClientId` precedent):**
+add a `billingBridgeM2mClientId` prop to `ProductCatalogStack` and append it to
+`GALAXY_AUTH_AUDIENCE` (`product-catalog-stack.ts:275`); wire
+`componentIdentities.billingBridgeClientId` (`75iusbfge690luj5mqibeo7jfo`) in `infra/bin/galaxy.ts`
+at the `ProductCatalogStack` construction (~line 127–141); re-deploy `Galaxy-dev-ProductCatalog`.
+No code change to billing-bridge or product-catalog service.
+
+**Board:** red-flag **m-0865** posted to devops-engineer with the full repro.
+
+**Process note (minor, same board message):** the earlier `Galaxy-dev-IntegrationHub` redeploy used
+`cdk deploy --outputs-file`, which overwrote `infra/cdk-outputs.dev.json` down to 4 stacks and
+skipped all 14 cloud tests on the first re-run attempt; restored via
+`scripts/merge-cdk-outputs.mjs` (21 stacks). Single-stack deploys should go **without**
+`--outputs-file` and refresh via `merge-cdk-outputs.mjs`.
