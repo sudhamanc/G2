@@ -1,1 +1,408 @@
-"""events — implemented in the add-project-management-core build (skeleton)."""
+"""Event publication: EventSpec construction and the outbox → publish ordering
+(design §1 Events / D10 — task 5.1).
+
+Exactly **one** :class:`~galaxy_common.events.EventSpec` per effect:
+
+- the consumer emits the order-fed events (``CustomerProjectCreateEvent`` —
+  only for a **new** project; ``MilestoneStateChangeEvent`` — only for a
+  **new** milestone, and only when a milestone's state or jeopardy actually
+  changed);
+- the write handlers emit ``CustomerProjectStateChangeEvent`` (project patch),
+  ``RaItemStateChangeEvent`` and ``ProjectTaskStateChangeEvent`` (status
+  transition). **Zero events for a rejected change** (400/403/409 paths emit
+  nothing — the outbox row is written in the same transaction as the change,
+  so a rolled-back transaction publishes nothing).
+
+The outbox row is written **inside the same DSQL transaction** as the change
+(:class:`~galaxy_common.events.OutboxWriter`, ``assert_no_secrets`` before the
+row — T7), then published right after commit through the hub publish boundary
+(ADR-0001) with the dedicated M2M token (:mod:`project_management.m2m`).
+Publication is **at-least-once**: on ``HubPublishError`` the caller logs and
+moves on — the hub sweeper republishes the row (retry ownership is layered,
+AGENTS.md §2.4). Consumers dedupe on ``eventId`` (== envelope ``id`` ==
+outbox row id).
+
+Envelope invariants (contracts/asyncapi/project-management.yaml):
+``type = galaxy.project-management.<TmfEventType>``, ``source =
+urn:galaxy:project-management``, ``subject`` = the resource id,
+``correlationid`` always and ``orderid`` where an order tie exists (project
+created from / milestone derived from an order), ``data.eventId`` == envelope
+``id``. Payloads carry **ids + states only** — never secrets, never RAID/task
+content in full (T7).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from galaxy_common import db
+from galaxy_common.db import ConnectionProvider, Executor
+from galaxy_common.events import (
+    EventSpec,
+    HubPublishError,
+    OutboxRow,
+    OutboxWriter,
+)
+from galaxy_common.observability import get_correlation, setup_observability
+
+from project_management import deps, domain, repository
+
+__all__ = [
+    "COMPONENT",
+    "CUSTOMER_PROJECT_CREATE",
+    "CUSTOMER_PROJECT_STATE_CHANGE",
+    "MILESTONE_STATE_CHANGE",
+    "OUTBOX_TABLE",
+    "PROJECT_TASK_STATE_CHANGE",
+    "RA_ITEM_STATE_CHANGE",
+    "milestone_state_change_spec",
+    "milestone_to_resource",
+    "project_create_spec",
+    "project_state_change_spec",
+    "project_task_state_change_spec",
+    "project_to_resource",
+    "publish_rows",
+    "ra_item_state_change_spec",
+    "ra_item_to_resource",
+    "site_to_resource",
+    "task_to_resource",
+    "write_milestone_state_change_event",
+    "write_project_create_event",
+    "write_project_state_change_event",
+    "write_ra_item_state_change_event",
+    "write_task_state_change_event",
+]
+
+_observability = setup_observability()
+_logger = _observability.logger
+_metrics = _observability.metrics
+
+#: The publishing component (envelope ``source`` = ``urn:galaxy:<component>``).
+COMPONENT = "project-management"
+
+#: The component-prefixed outbox table (m-0027/D9 resolution; added to the
+#: hub sweeper's ``GALAXY_OUTBOX_TABLES`` registry).
+OUTBOX_TABLE = "project_outbox"
+
+#: The five event types (contracts/asyncapi/project-management.yaml).
+CUSTOMER_PROJECT_CREATE = "CustomerProjectCreateEvent"
+CUSTOMER_PROJECT_STATE_CHANGE = "CustomerProjectStateChangeEvent"
+MILESTONE_STATE_CHANGE = "MilestoneStateChangeEvent"
+RA_ITEM_STATE_CHANGE = "RaItemStateChangeEvent"
+PROJECT_TASK_STATE_CHANGE = "ProjectTaskStateChangeEvent"
+
+#: The writer for this component's outbox table (validated table name).
+_writer = OutboxWriter(OUTBOX_TABLE)
+
+
+# --------------------------------------------------------------------------
+# Resource mapping (shared by the event bodies and the read handlers)
+# --------------------------------------------------------------------------
+
+
+def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``CustomerProject`` resource (contract › CustomerProject)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/customerProject/{resource_id}",
+            "@type": "CustomerProject",
+            "name": row["name"],
+            "description": row.get("description"),
+            "customerExternalId": row["customer_external_id"],
+            "state": row["state"],
+            "source": row["source"],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+
+
+def site_to_resource(
+    row: dict[str, Any], base_path: str, services: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The ``ProjectSite`` resource (contract › ProjectSite). ``services`` are
+    the per-site ``SiteService`` entries (the order items of the orders
+    covering the site, with their rolled-up fulfillment status)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/projectSite/{resource_id}",
+            "@type": "ProjectSite",
+            "customerProjectId": str(row["customer_project_id"]),
+            "siteCode": row["site_code"],
+            "siteName": row["site_name"],
+            "rolledUpStatus": row["rolled_up_status"],
+            "services": services or None,
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+
+
+def milestone_to_resource(
+    row: dict[str, Any], base_path: str, order_id: str | None
+) -> dict[str, Any]:
+    """The ``Milestone`` resource (contract › Milestone). ``order_id`` is the
+    TMF622 order id (the ``project_order.order_id`` of the milestone's
+    order link)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/milestone/{resource_id}",
+            "@type": "Milestone",
+            "customerProjectId": str(row["customer_project_id"]),
+            "orderId": order_id,
+            "name": row.get("name"),
+            "dueDate": domain.iso(row.get("due_date")),
+            "state": row["state"],
+            "jeopardy": row["jeopardy"],
+            "jeopardyReason": row.get("jeopardy_reason"),
+            "achievedDate": domain.iso(row.get("achieved_at")),
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+
+
+def ra_item_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``RaItem`` resource (contract › RaItem)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/raItem/{resource_id}",
+            "@type": "RaItem",
+            "customerProjectId": str(row["customer_project_id"]),
+            "siteId": str(row["site_id"]) if row.get("site_id") else None,
+            "raType": row["ra_type"],
+            "title": row["title"],
+            "description": row.get("description"),
+            "owner": row["owner"],
+            "status": row["status"],
+            "dueDate": domain.iso(row.get("due_date")),
+            "transitions": row.get("transitions") or [],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+
+
+def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``ProjectTask`` resource (contract › ProjectTask)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/projectTask/{resource_id}",
+            "@type": "ProjectTask",
+            "customerProjectId": str(row["customer_project_id"]),
+            "siteId": str(row["site_id"]) if row.get("site_id") else None,
+            "title": row["title"],
+            "description": row.get("description"),
+            "owner": row["owner"],
+            "status": row["status"],
+            "dueDate": domain.iso(row.get("due_date")),
+            "transitions": row.get("transitions") or [],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+
+
+# --------------------------------------------------------------------------
+# EventSpec construction (pure)
+# --------------------------------------------------------------------------
+
+
+def project_create_spec(
+    *, row: dict[str, Any], base_path: str, order_id: str | None
+) -> EventSpec:
+    """``CustomerProjectCreateEvent`` — carries the **full** created
+    ``customerProject`` resource (contract ›
+    CustomerProjectCreateEventBody). ``subject`` = the project id;
+    ``orderid`` = the order when the project was created from an order (D10)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=CUSTOMER_PROJECT_CREATE,
+        subject=str(row["id"]),
+        event={"customerProject": project_to_resource(row, base_path)},
+        order_id=order_id,
+    )
+
+
+def project_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
+    """``CustomerProjectStateChangeEvent`` — ``{id, state}`` (contract ›
+    CustomerProjectStateChangeEventBody). ``subject`` = the project id; no
+    ``orderid`` (a manual state change has no order tie)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=CUSTOMER_PROJECT_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"customerProject": {"id": str(row["id"]), "state": row["state"]}},
+        order_id=None,
+    )
+
+
+def milestone_state_change_spec(
+    *, row: dict[str, Any], order_id: str | None
+) -> EventSpec:
+    """``MilestoneStateChangeEvent`` — the milestone id and its changed fields
+    (contract › MilestoneStateChangeEventBody). ``subject`` = the milestone
+    id; ``orderid`` = the milestone's order (D10)."""
+    body: dict[str, Any] = {"id": str(row["id"]), "state": row["state"]}
+    if row.get("jeopardy") is not None:
+        body["jeopardy"] = row["jeopardy"]
+    if row.get("jeopardy_reason") is not None:
+        body["jeopardyReason"] = row["jeopardy_reason"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=MILESTONE_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"milestone": body},
+        order_id=order_id,
+    )
+
+
+def ra_item_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
+    """``RaItemStateChangeEvent`` — ``{id, status}`` (contract ›
+    RaItemStateChangeEventBody). ``subject`` = the RAID item id."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=RA_ITEM_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"raItem": {"id": str(row["id"]), "status": row["status"]}},
+        order_id=None,
+    )
+
+
+def project_task_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
+    """``ProjectTaskStateChangeEvent`` — ``{id, status}`` (contract ›
+    ProjectTaskStateChangeEventBody). ``subject`` = the task id."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PROJECT_TASK_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"projectTask": {"id": str(row["id"]), "status": row["status"]}},
+        order_id=None,
+    )
+
+
+# --------------------------------------------------------------------------
+# Same-transaction outbox writes (design D10)
+# --------------------------------------------------------------------------
+
+
+def _correlation_id() -> str:
+    """The active request's correlation id (always populated on the command
+    and consumer paths)."""
+    correlation = get_correlation()
+    return correlation.correlation_id if correlation else ""
+
+
+def write_project_create_event(
+    conn: Executor, *, row: dict[str, Any], base_path: str, order_id: str | None
+) -> OutboxRow:
+    """Write the ``CustomerProjectCreateEvent`` outbox row **inside the
+    caller's transaction** (same connection as the project insert)."""
+    return _writer.write(
+        conn,
+        project_create_spec(row=row, base_path=base_path, order_id=order_id),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_project_state_change_event(
+    conn: Executor, *, row: dict[str, Any]
+) -> OutboxRow:
+    """Write the ``CustomerProjectStateChangeEvent`` outbox row **inside the
+    caller's transaction**."""
+    return _writer.write(
+        conn,
+        project_state_change_spec(row=row),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_milestone_state_change_event(
+    conn: Executor, *, row: dict[str, Any], order_id: str | None
+) -> OutboxRow:
+    """Write the ``MilestoneStateChangeEvent`` outbox row **inside the
+    caller's transaction**."""
+    return _writer.write(
+        conn,
+        milestone_state_change_spec(row=row, order_id=order_id),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_ra_item_state_change_event(
+    conn: Executor, *, row: dict[str, Any]
+) -> OutboxRow:
+    """Write the ``RaItemStateChangeEvent`` outbox row **inside the caller's
+    transaction**."""
+    return _writer.write(
+        conn,
+        ra_item_state_change_spec(row=row),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_task_state_change_event(conn: Executor, *, row: dict[str, Any]) -> OutboxRow:
+    """Write the ``ProjectTaskStateChangeEvent`` outbox row **inside the
+    caller's transaction**."""
+    return _writer.write(
+        conn,
+        project_task_state_change_spec(row=row),
+        correlation_id=_correlation_id(),
+    )
+
+
+# --------------------------------------------------------------------------
+# Post-commit publish ordering (failure absorbed — the sweeper recovers)
+# --------------------------------------------------------------------------
+
+
+def publish_rows(
+    rows: Sequence[OutboxRow], *, provider: ConnectionProvider | None
+) -> None:
+    """Publish the committed rows after the transaction; never raise.
+
+    On success each row is marked published with the conditional
+    ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
+    effect-free). On ``HubPublishError`` — or a marking failure — the row
+    stays unpublished and the hub sweeper recovers it; the change is
+    unaffected (it already committed)."""
+    publisher = deps.get_publisher()
+    for row in rows:
+        try:
+            publisher.publish(row.envelope)
+        except HubPublishError as exc:
+            _logger.warning(
+                "hub publish failed; the outbox sweeper will recover the row",
+                extra={"eventId": row.id, "status": exc.status},
+            )
+            _metrics.add_metric("PublishFailures", "Count", 1)
+            continue
+        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
+            _logger.warning(
+                "hub publish errored; the outbox sweeper will recover the row",
+                extra={"eventId": row.id, "error_type": type(exc).__name__},
+            )
+            _metrics.add_metric("PublishFailures", "Count", 1)
+            continue
+
+        def work(conn: Executor, row_id: str = row.id) -> None:
+            repository.mark_outbox_published(conn, row_id)
+
+        try:
+            db.transaction(work, provider=provider)
+        except Exception as exc:  # noqa: BLE001 — marking is best-effort
+            _logger.warning(
+                "outbox publish marking failed; the sweeper will republish "
+                "(consumers dedupe on eventId)",
+                extra={"eventId": row.id, "error_type": type(exc).__name__},
+            )
