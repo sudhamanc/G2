@@ -534,8 +534,16 @@ def _unique_order_id() -> str:
     return order_id
 
 
+def _unique_order_item_id() -> str:
+    """A unique order-item id per test. The simulator's duplicate-start guard
+    and deterministic charge id are keyed by ``orderItemRef`` (= the order
+    item id), so a unique id per test keeps every test's charge isolated (no
+    cross-test charge sharing under the ``happy`` scenario)."""
+    return f"item-{uuid.uuid4().hex[:10]}"
+
+
 def _charge_start_body(
-    order_id: str, spec_id: str, *, order_item_id: str = "1", **overrides: Any
+    order_id: str, spec_id: str, *, order_item_id: str, **overrides: Any
 ) -> dict[str, Any]:
     body: dict[str, Any] = {
         "kind": "charge-start",
@@ -550,7 +558,7 @@ def _charge_start_body(
 
 
 def _charge_stop_body(
-    order_id: str, *, order_item_id: str = "1", **overrides: Any
+    order_id: str, *, order_item_id: str, **overrides: Any
 ) -> dict[str, Any]:
     body: dict[str, Any] = {
         "kind": "charge-stop",
@@ -614,7 +622,7 @@ def _wait_for_instruction_state(
 
 
 def _billing_state_for(
-    cfg: dict[str, str], token: str, order_id: str, order_item_id: str = "1"
+    cfg: dict[str, str], token: str, order_id: str, order_item_id: str
 ) -> list[dict[str, Any]]:
     status, body, _ = _call(
         cfg,
@@ -926,4 +934,117 @@ def _wait_for_queue_drain(
     raise IntegrationError(
         f"the intake queue still held messages after {timeout_s}s — the consumer "
         "Lambda did not drain it; the async leg proves nothing"
+    )
+
+# ===========================================================================
+# Leg 12 — auth: 401 (submit + read) / 403 (unauthorized submit + retry)
+# ===========================================================================
+
+
+def test_unauthenticated_submit_is_rejected_with_no_state_change(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (auth-a): a charge-start submission without a token gets a
+    TMF-shaped 401 and **no instruction is created**. Spec: *Unauthenticated
+    caller is rejected*."""
+    cfg = billing_config
+    order_id = _unique_order_id()
+    body = _charge_start_body(
+        order_id, seeded_specs["billable"], order_item_id=_unique_order_item_id()
+    )
+    status, parsed = _submit(cfg, None, body)  # no token
+    _assert_tmf_error(status, parsed, 401, "unauthenticated POST /billingInstruction")
+    assert _instruction_count(cfg, admin_token, order_id) == 0, (
+        "an unauthenticated submit created an instruction"
+    )
+
+
+def test_unauthenticated_read_is_rejected(
+    billing_config: dict[str, str]
+) -> None:
+    """Task 9.3 (auth-a): a billing-state read without a token gets a TMF-shaped
+    401 (reads are auth-only). Spec: *Unauthenticated caller is rejected*."""
+    cfg = billing_config
+    status, body, _ = _call(cfg, "GET", "/billingState", token=None)
+    _assert_tmf_error(status, body, 401, "unauthenticated GET /billingState")
+
+
+def test_non_operator_submit_is_forbidden(
+    billing_config: dict[str, str], admin_token: str, pm_token: str,
+    seeded_specs: dict[str, str],
+) -> None:
+    """Task 9.3 (auth-b): an authenticated caller holding neither the
+    order-operations role nor a system credential gets a TMF-shaped 403 and
+    **no instruction is created**. Spec: *Caller without the required
+    permission is forbidden*."""
+    cfg = billing_config
+    order_id = _unique_order_id()
+    body = _charge_start_body(
+        order_id, seeded_specs["billable"], order_item_id=_unique_order_item_id()
+    )
+    status, parsed = _submit(cfg, pm_token, body)
+    _assert_tmf_error(status, parsed, 403, "galaxy-pm POST /billingInstruction")
+    assert _instruction_count(cfg, admin_token, order_id) == 0, (
+        "an unauthorized submit created an instruction"
+    )
+
+
+def test_non_operator_retry_is_forbidden(
+    billing_config: dict[str, str], admin_token: str, pm_token: str,
+    seeded_specs: dict[str, str],
+) -> None:
+    """Task 9.3 (auth-b): a caller without the order-operations role is denied
+    403 on retry (the user-principal + ``manageBillingInstruction`` check runs
+    before the state guard). Spec: *Retry by an unauthorized caller is
+    forbidden*."""
+    cfg = billing_config
+    order_id = _unique_order_id()
+    body = _charge_start_body(
+        order_id, seeded_specs["billable"], order_item_id=_unique_order_item_id()
+    )
+    status, instruction = _submit(cfg, admin_token, body)
+    assert status == 201, tmf_error_detail(instruction)
+    instruction_id = str(instruction["id"])
+    retry_status, retry_body, _ = _call(
+        cfg, "POST", f"/billingInstruction/{instruction_id}/retry", token=pm_token
+    )
+    _assert_tmf_error(
+        retry_status, retry_body, 403, "galaxy-pm POST /billingInstruction/{id}/retry"
+    )
+
+
+# ===========================================================================
+# Leg 11 — non-billable item is skipped (no instruction)
+# ===========================================================================
+
+
+def test_non_billable_item_is_skipped_with_no_instruction(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (11): a charge-start for a **non-billable** product spec records
+    the billing state ``not-billable`` (200 with the state) and creates **no
+    instruction** (the skip path, design D12). Spec: *Non-billable items are
+    skipped*."""
+    cfg = billing_config
+    order_id = _unique_order_id()
+    order_item_id = _unique_order_item_id()
+    body = _charge_start_body(
+        order_id, seeded_specs["non_billable"], order_item_id=order_item_id
+    )
+    status, parsed = _submit(cfg, admin_token, body)
+    assert status == 200, (
+        f"non-billable submit returned HTTP {status} — expected 200 with the "
+        f"not-billable state: {tmf_error_detail(parsed)}"
+    )
+    assert isinstance(parsed, dict) and parsed.get("state") == "not-billable", (
+        f"the non-billable response is not the not-billable state: {parsed!r}"
+    )
+    # No instruction was created (the skip path creates none).
+    assert _instruction_count(cfg, admin_token, order_id) == 0, (
+        "a non-billable item created an instruction"
+    )
+    # The billing state is recorded as not-billable.
+    states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+    assert states and states[0].get("state") == "not-billable", (
+        f"the billing state is not not-billable: {states!r}"
     )
