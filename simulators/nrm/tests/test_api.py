@@ -416,31 +416,67 @@ def test_unknown_charge_record_is_404(store: Any, as_caller: Any) -> None:
     assert result["statusCode"] == 404
 
 
-def test_list_charges_schema_violating_filter_is_400(store: Any) -> None:
-    """TEST-NRM-1: a schema-violating filter (present-but-empty minLength-1
-    id, or an out-of-enum status) is a 400 — not a silent 200 empty page from
-    a bound parameter that matches nothing."""
+def test_list_charges_schema_violating_filter_is_vendor_400(store: Any) -> None:
+    """TEST-NRM-1 + TEST-NRM-2: a schema-violating filter (present-but-empty
+    minLength-1 id, or an out-of-enum status) is a 400 — not a silent 200
+    empty page — and the DATA surface answers it in the vendor VendorError
+    shape (m-0808)."""
     for query in (
         "orderItemRef=",
         "billingAccountId=",
         "status=bogus",
+        "offset=abc",
+        "limit=0",
     ):
         result = router.handler(
             _data_event("GET", f"{_DATA}/charges", query_string=query), None
         )
         assert result["statusCode"] == 400, query
-        assert _body(result)["reason"] == "InvalidInput", query
+        error = _body(result)["error"]
+        assert error["code"] == "INVALID_REQUEST", query
+        assert isinstance(error["reason"], str) and error["reason"], query
+
+
+def test_list_billing_accounts_bad_paging_is_vendor_400(store: Any) -> None:
+    """TEST-NRM-2: paging validation on GET /v1/billingAccounts is vendor-
+    shaped too (contract › VendorBadRequest on both collection GETs)."""
+    result = router.handler(
+        _data_event("GET", f"{_DATA}/billingAccounts", query_string="offset=abc"), None
+    )
+    assert result["statusCode"] == 400
+    assert _body(result)["error"]["code"] == "INVALID_REQUEST"
+
+
+def test_malformed_data_body_is_vendor_400(store: Any) -> None:
+    """TEST-NRM-2: a body that is not a valid JSON object (non-object JSON,
+    malformed JSON) answers the vendor 400 shape on the data commands — not
+    the shared parse_request TMF 400."""
+    for body in ("[null, null]", "{not json"):
+        for path in (f"{_DATA}/charges", f"{_DATA}/charge-stops"):
+            result = router.handler(
+                _data_event(
+                    "POST",
+                    path,
+                    headers={"Idempotency-Key": "key-1"},
+                    body=body,
+                ),
+                None,
+            )
+            assert result["statusCode"] == 400, (path, body)
+            assert _body(result)["error"]["code"] == "INVALID_REQUEST", (path, body)
 
 
 def test_list_charge_records_schema_violating_filter_is_400(
     store: Any, as_caller: Any
 ) -> None:
-    """TEST-NRM-1: the same on the charge-records collection (control API)."""
+    """TEST-NRM-1: the same on the charge-records collection (control API).
+    TEST-NRM-2: the CONTROL surface keeps the TMF error shape (m-0808)."""
     as_caller(ADMIN)
     for query in (
         "orderItemRef=",
         "kind=bogus",
         "status=bogus",
+        "offset=abc",
     ):
         result = router.handler(
             make_api_event(
@@ -450,6 +486,19 @@ def test_list_charge_records_schema_violating_filter_is_400(
         )
         assert result["statusCode"] == 400, query
         assert _body(result)["reason"] == "InvalidInput", query
+
+
+def test_control_api_bad_body_stays_tmf_400(store: Any, as_caller: Any) -> None:
+    """TEST-NRM-2: the control API's parse failures keep the TMF shape — only
+    the data surface answers the vendor VendorError (m-0808)."""
+    as_caller(ADMIN)
+    result = router.handler(
+        make_api_event(method="PUT", path=f"{_CONTROL}/config", body="[1, 2]"), None
+    )
+    assert result["statusCode"] == 400
+    body = _body(result)
+    assert body["reason"] == "InvalidInput"
+    assert "error" not in body
 
 
 # ==========================================================================

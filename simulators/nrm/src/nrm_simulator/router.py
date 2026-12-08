@@ -24,6 +24,7 @@ through the response or the signed callback only.
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import os
@@ -135,6 +136,47 @@ def _body(request: TmfRequest) -> dict[str, Any]:
 
 def _vendor_error(code: str, reason: str) -> dict[str, Any]:
     return {"error": {"code": code, "reason": reason}}
+
+
+def _vendor_400(
+    fn: Callable[[TmfRequest], TmfResponse],
+) -> Callable[[TmfRequest], TmfResponse]:
+    """Map a data core's ``TmfApiError`` (paging / filter validation) to the
+    vendor 400 shape: the data surface answers **every** 400 as
+    ``{error: {code, reason}}`` (TEST-NRM-2, m-0808). The control cores keep
+    the TMF shape unchanged."""
+
+    def wrapped(request: TmfRequest) -> TmfResponse:
+        try:
+            return fn(request)
+        except TmfApiError as exc:
+            return TmfResponse(
+                400, _vendor_error("INVALID_REQUEST", exc.message or "Invalid request")
+            )
+
+    return wrapped
+
+
+def _data_body_is_object(event: dict[str, Any]) -> bool:
+    """True when the event body is absent/empty or a valid JSON object.
+
+    Mirrors ``parse_request``'s body logic (base64-decode when
+    ``isBase64Encoded``, ``json.loads``, require a dict) so the data surface
+    can answer a malformed body with the vendor 400 shape **before** the
+    shared ``tmf_handler`` raises its generic TMF 400 (TEST-NRM-2, m-0808)."""
+    raw_body = event.get("body")
+    if event.get("isBase64Encoded") and isinstance(raw_body, str):
+        try:
+            raw_body = base64.b64decode(raw_body).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return False
+    if raw_body:
+        try:
+            parsed = json.loads(raw_body)
+        except json.JSONDecodeError:
+            return False
+        return isinstance(parsed, dict)
+    return True
 
 
 def _paging(request: TmfRequest) -> tuple[int, int]:
@@ -558,14 +600,16 @@ _Handler = Callable[[TmfRequest], TmfResponse]
 
 #: The data endpoints (API-key auth; ``exempt=True`` on the factory — the
 #: API-key check inside the core is their authentication, and the vendor-style
-#: errors are returned as bodies, not raised as TmfApiError).
+#: errors are returned as bodies, not raised as TmfApiError). The cores are
+#: wrapped in :func:`_vendor_400` so paging/filter ``TmfApiError``s answer the
+#: vendor 400 shape (TEST-NRM-2, m-0808).
 _DATA_HANDLERS: dict[tuple[str, str], _Handler] = {
-    ("GET", "/v1/billingAccounts"): _list_accounts_core,
-    ("GET", "/v1/billingAccounts/{id}"): _get_account_core,
-    ("POST", "/v1/charges"): _start_charge_core,
-    ("GET", "/v1/charges"): _list_charges_core,
-    ("GET", "/v1/charges/{id}"): _get_charge_core,
-    ("POST", "/v1/charge-stops"): _stop_charge_core,
+    ("GET", "/v1/billingAccounts"): _vendor_400(_list_accounts_core),
+    ("GET", "/v1/billingAccounts/{id}"): _vendor_400(_get_account_core),
+    ("POST", "/v1/charges"): _vendor_400(_start_charge_core),
+    ("GET", "/v1/charges"): _vendor_400(_list_charges_core),
+    ("GET", "/v1/charges/{id}"): _vendor_400(_get_charge_core),
+    ("POST", "/v1/charge-stops"): _vendor_400(_stop_charge_core),
 }
 
 #: The control API endpoints (admin JWT; TMF-shaped errors).
@@ -673,6 +717,16 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         status, body = tmf_error_response(TmfApiError(TmfErrorKind.NOT_FOUND))
         correlation_id = resolve_correlation_id(headers) or new_correlation_id()
         return _proxy_response(status, body, correlation_id)
+
+    if is_data and not _data_body_is_object(event):
+        # TEST-NRM-2 (m-0808): the data surface answers a malformed body with
+        # the vendor 400 shape, before the shared parse_request TMF 400.
+        correlation_id = resolve_correlation_id(headers) or new_correlation_id()
+        return _proxy_response(
+            400,
+            _vendor_error("INVALID_REQUEST", "a JSON object body is required"),
+            correlation_id,
+        )
 
     wrapped = _wrapped_handler(route_key, route_handler, is_data=is_data)
     return wrapped(event, context)
