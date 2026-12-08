@@ -36,6 +36,8 @@ let cachedTemplate: Template | undefined;
 let cachedStack: InventorySyncStack | undefined;
 
 const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
+// D16 seam flip (task 10.3): the IntegrationHub ApiUrl output literal.
+const HUB_API_URL = 'https://integration-hub-api.example.com';
 const AUTH_TOKEN_ENDPOINT =
   'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
 
@@ -67,6 +69,9 @@ function synthInventorySync(): Template {
     // The submitter client id — the same ComponentIdentities entry for this
     // change (board m-0329).
     submitterClientId: 'inventory-sync-m2m-id-1234',
+    // D16 seam flip (add-integration-hub task 10.3): the IntegrationHub
+    // stack's ApiUrl output — GALAXY_HUB_URL for the http seam.
+    hubApiUrl: HUB_API_URL,
   });
   cachedStack = stack;
   cachedTemplate = Template.fromStack(stack);
@@ -211,7 +216,9 @@ describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('inventory-sync-m2m-id-1234');
     expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
-    expect(env.GALAXY_HUB_SEAM).toBe('stub');
+    // D16 seam flip (task 10.3): the http seam at the fixed hub URL.
+    expect(env.GALAXY_HUB_SEAM).toBe('http');
+    expect(env.GALAXY_HUB_URL).toBe(HUB_API_URL);
     // TM-IS-04: the RECEIVER callback secret ARN is on the API function ONLY.
     expect(env.GALAXY_CALLBACK_HMAC_SECRET_ARN).toBeDefined();
     // The client SECRET is never an env var.
@@ -229,7 +236,9 @@ describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('inventory-sync-m2m-id-1234');
     expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
-    expect(env.GALAXY_HUB_SEAM).toBe('stub');
+    // D16 seam flip (task 10.3): the http seam is retained on the queue path.
+    expect(env.GALAXY_HUB_SEAM).toBe('http');
+    expect(env.GALAXY_HUB_URL).toBe(HUB_API_URL);
     // DROPPED: the queue path has no JWT/Cedar/idempotency step.
     expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
     expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
@@ -247,6 +256,10 @@ describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {
     expect(env.GALAXY_DSQL_USER).toBe('admin');
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('inventory-sync-m2m-id-1234');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    // D16 seam flip (task 10.3): the http seam is retained (the sweeper's
+    // polling fallback posts to {GALAXY_HUB_URL}/poll).
+    expect(env.GALAXY_HUB_SEAM).toBe('http');
+    expect(env.GALAXY_HUB_URL).toBe(HUB_API_URL);
     // TM-IS-04: the sweeper never verifies a callback — no receiver-secret var.
     expect(env.GALAXY_CALLBACK_HMAC_SECRET_ARN).toBeUndefined();
     expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();

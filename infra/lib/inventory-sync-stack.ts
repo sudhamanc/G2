@@ -102,6 +102,16 @@ export interface InventorySyncStackProps extends cdk.StackProps {
    * token this change has; board m-0329).
    */
   readonly submitterClientId: string;
+  /**
+   * The IntegrationHub stack's `ApiUrl` output (add-integration-hub task
+   * 10.3 — the D16 seam flip, resolving board red-flag m-0345): the fixed
+   * base URL of the real hub for `GALAXY_HUB_SEAM='http'` (the dispatch
+   * adapter's only outbound target — no caller-supplied URL is ever fetched,
+   * T-8). A one-way cross-stack reference (InventorySync → IntegrationHub):
+   * the hub's receiver-secret grants are deterministic ARNs (board m-0751),
+   * so this edge cannot close a CFN cycle.
+   */
+  readonly hubApiUrl: string;
 }
 
 /** The deployed API base path (contract › servers; TMF637/638/639 v5). */
@@ -328,10 +338,12 @@ export class InventorySyncStack extends cdk.Stack {
         // (read at run time by m2m.py, never an env var).
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
-        // The hub seam (D5): `stub` (test-scoped, until change 7) | `http`
-        // (the real hub). GALAXY_HUB_URL is set only when `http` (not here —
-        // the seam is `stub`).
-        GALAXY_HUB_SEAM: 'stub',
+        // The hub seam (D5/D16 — task 10.3 flip): `http` — the real hub at
+        // the fixed GALAXY_HUB_URL (the IntegrationHub stack's ApiUrl output).
+        // The test-scoped stub is retired (never bundled; deps.get_hub_seam()
+        // raises for any seam other than `http`).
+        GALAXY_HUB_SEAM: 'http',
+        GALAXY_HUB_URL: props.hubApiUrl,
         // TM-IS-04: the RECEIVER callback HMAC secret ARN — API function ONLY
         // (the consumer and sweeper never verify a callback).
         GALAXY_CALLBACK_HMAC_SECRET_ARN: callbackHmacSecret.secretArn,
@@ -472,7 +484,10 @@ export class InventorySyncStack extends cdk.Stack {
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
-        GALAXY_HUB_SEAM: 'stub',
+        // D16 seam flip (task 10.3): `http` — the real hub (the shared accept
+        // module dispatches on the queue path too).
+        GALAXY_HUB_SEAM: 'http',
+        GALAXY_HUB_URL: props.hubApiUrl,
         ...retryPolicyEnv,
         // DROPPED (the queue path has no JWT/Cedar/idempotency step):
         // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
@@ -539,7 +554,10 @@ export class InventorySyncStack extends cdk.Stack {
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
-        GALAXY_HUB_SEAM: 'stub',
+        // D16 seam flip (task 10.3): `http` — the real hub (the sweeper's
+        // polling fallback posts to {GALAXY_HUB_URL}/poll).
+        GALAXY_HUB_SEAM: 'http',
+        GALAXY_HUB_URL: props.hubApiUrl,
         ...retryPolicyEnv,
         // DROPPED (TM-IS-04 — the sweeper never verifies a callback):
         // GALAXY_CALLBACK_HMAC_SECRET_ARN.

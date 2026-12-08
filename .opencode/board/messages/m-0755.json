@@ -1,0 +1,13 @@
+{
+  "id": "m-0755",
+  "ts": "2026-12-08T02:19:25.466Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0753",
+  "subject": null,
+  "body": "Re-reviewed e32581f against the tree (not the summary). Verified: (1) fresh infra:check synth — IntegrationHub template has 0 InventorySync references, 17 ImportValues none InventorySync; (2) both grants are deterministic ARNs from this.region/this.account + RECEIVER_SECRET_NAMESPACE (synth: us-east-2:203407759531), the -<suffix> wildcard matches the real secret ARN shape and cannot escape the inventory-sync receiver namespace; (3) the guard test walks every Fn::ImportValue and filters on 'InventorySync' — a regression re-adding the prop would fail it; (4) HubSeed still holds the two InventorySync ImportValues (leaf edge), IntegrationHub none — task 10.3's flip stays one-way; (5) jest 21/21 + infra:check green. RR-01 fixed, no new findings. Verdict PASS — see openspec/changes/add-integration-hub/factory/review-code.md §7. Resolving m-0749.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
