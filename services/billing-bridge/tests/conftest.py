@@ -31,7 +31,10 @@ from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 
 from billing_bridge import deps
-from billing_bridge.hub_adapter import ConnectorResult, PollResult
+from billing_bridge.hub_adapter import (
+    ConnectorResult,
+    PollResult,
+)
 
 
 class FakePolicyClient:
@@ -163,6 +166,54 @@ class FakeHubSeam:
         return self.poll_result
 
 
+class FakeRegistryResolver:
+    """The registry-resolution fake: a scripted list of live ``billing``
+    entries, or a scripted unavailability."""
+
+    def __init__(
+        self,
+        entries: list[dict[str, Any]] | None = None,
+        *,
+        raises: Exception | None = None,
+    ) -> None:
+        self.entries = entries if entries is not None else [{"id": "nrm-simulator"}]
+        self.raises = raises
+        self.calls = 0
+
+    def resolve(self) -> list[dict[str, Any]]:
+        self.calls += 1
+        if self.raises is not None:
+            raise self.raises
+        return list(self.entries)
+
+    def reset_cache(self) -> None:
+        pass
+
+
+class FakeCatalog:
+    """The product-catalog fake: scripted specifications by id (None =
+    unresolvable), or a scripted unavailability."""
+
+    def __init__(
+        self,
+        specs: dict[str, dict[str, Any] | None] | None = None,
+        *,
+        raises: Exception | None = None,
+    ) -> None:
+        self.specs = specs if specs is not None else {}
+        self.raises = raises
+        self.calls: list[str] = []
+
+    def get_product_specification(self, spec_id: str) -> dict[str, Any] | None:
+        self.calls.append(spec_id)
+        if self.raises is not None:
+            raise self.raises
+        return self.specs.get(spec_id)
+
+    def reset_cache(self) -> None:
+        pass
+
+
 @pytest.fixture
 def as_caller(monkeypatch: pytest.MonkeyPatch) -> Any:
     """Inject a verified caller, bypassing JWT (the auth wiring is proven in
@@ -237,6 +288,37 @@ def publisher() -> FakePublisher:
 def seam() -> FakeHubSeam:
     fake = FakeHubSeam()
     deps.set_hub_seam(fake)
+    return fake
+
+
+@pytest.fixture
+def registry() -> FakeRegistryResolver:
+    fake = FakeRegistryResolver()
+    deps.set_registry_resolver(fake)
+    return fake
+
+
+@pytest.fixture
+def catalog() -> FakeCatalog:
+    fake = FakeCatalog(
+        {
+            "spec-billable": {
+                "id": "spec-billable",
+                "characteristics": [{"name": "billable", "valueType": "boolean"}],
+            },
+            "spec-not-billable": {
+                "id": "spec-not-billable",
+                "characteristics": [
+                    {
+                        "name": "billable",
+                        "valueType": "boolean",
+                        "constraints": {"allowedValues": [False]},
+                    }
+                ],
+            },
+        }
+    )
+    deps.set_catalog(fake)
     return fake
 
 

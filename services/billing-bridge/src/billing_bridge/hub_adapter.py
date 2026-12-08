@@ -416,10 +416,16 @@ class RegistryResolver:
                 timeout_s=self._timeout_s,
             )
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if cached is not None:
+                # D4: the cache absorbs hub blips — a stale resolution is
+                # better than failing closed when one exists.
+                return cached[1]
             raise RegistryUnavailableError(
                 f"hub registry unreachable: {type(exc).__name__}"
             ) from exc
         if not 200 <= status < 300:
+            if cached is not None:
+                return cached[1]
             raise RegistryUnavailableError(f"hub registry answered HTTP {status}")
         try:
             parsed: Any = json.loads(raw)

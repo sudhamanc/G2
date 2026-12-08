@@ -28,6 +28,8 @@ def _insert(conn: FakeDSQL, *, key: str = "key-1", kind: str = "charge-start") -
         product_specification_id="spec-1",
         billing_account_id="ba-77",
         charge_start_date=datetime(2026, 12, 1).date(),
+        system_id="nrm-simulator",
+        external_charge_ref=None,
         confirm_by=NOW + timedelta(seconds=30),
     )
 
@@ -48,7 +50,7 @@ def test_insert_and_load_roundtrip(db_conn: FakeDSQL) -> None:
     assert loaded["order_item_id"] == "oi-9"
     assert loaded["billing_account_id"] == "ba-77"
     assert loaded["attempts"] == 0
-    assert loaded["system_id"] is None
+    assert loaded["system_id"] == "nrm-simulator"
     assert loaded["external_charge_ref"] is None
 
 

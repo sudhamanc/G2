@@ -69,13 +69,17 @@ _INSTRUCTION_COLUMNS = (
 )
 
 #: ``state`` is omitted — the DDL default ``'accepted'`` applies (the accept
-#: transaction never inserts any other state).
+#: transaction never inserts any other state). ``system_id`` is the resolved
+#: registry entry recorded at submission (D4 — fallout and audit name the
+#: target even if the registry changes later); ``external_charge_ref`` is the
+#: charge-stop's resolved charge reference (charge-start leaves it NULL until
+#: dispatch/confirmation).
 _INSERT_INSTRUCTION = (
     "INSERT INTO billing_instruction "
     "(id, idempotency_key, kind, order_id, order_item_id, "
     "product_specification_id, billing_account_id, charge_start_date, "
-    "confirm_by) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "system_id, external_charge_ref, confirm_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 _SELECT_INSTRUCTION_BY_ID = (
@@ -145,6 +149,14 @@ _RECORD_RETRYABLE_FAILURE = (
 _EXTEND_DEADLINE = (
     "UPDATE billing_instruction SET attempts = %s, confirm_by = %s, "
     "updated_at = now() WHERE id = %s AND state = %s"
+)
+#: The re-dispatch variant that stamps the external charge reference (the
+#: operator retry of a failed instruction re-establishes the wait AND records
+#: the charge id the billing system accepted).
+_EXTEND_DEADLINE_WITH_REF = (
+    "UPDATE billing_instruction SET attempts = %s, confirm_by = %s, "
+    "external_charge_ref = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
 )
 
 #: The sweeper's bounded-page scan (design §7).
@@ -362,6 +374,8 @@ def insert_instruction(
     product_specification_id: str | None,
     billing_account_id: str,
     charge_start_date: date | None,
+    system_id: str,
+    external_charge_ref: str | None,
     confirm_by: datetime,
 ) -> str:
     """Insert an instruction in state ``accepted``; return its id.
@@ -384,6 +398,8 @@ def insert_instruction(
             product_specification_id,
             billing_account_id,
             charge_start_date,
+            system_id,
+            external_charge_ref,
             confirm_by,
         ),
     )
@@ -582,13 +598,22 @@ def extend_deadline(
     attempts: int,
     confirm_by: datetime,
     expected_state: str,
+    external_ref: str | None = None,
 ) -> bool:
     """Record a re-dispatch that re-established the wait (a ``sent``
     instruction re-dispatched with the same key): bump the attempt count and
-    extend the deadline. Guarded on the expected state."""
-    result = conn.execute(
-        _EXTEND_DEADLINE, (attempts, confirm_by, instruction_id, expected_state)
-    )
+    extend the deadline. ``external_ref`` is stamped when given (the operator
+    retry of a failed instruction records the charge id). Guarded on the
+    expected state."""
+    if external_ref is not None:
+        result = conn.execute(
+            _EXTEND_DEADLINE_WITH_REF,
+            (attempts, confirm_by, external_ref, instruction_id, expected_state),
+        )
+    else:
+        result = conn.execute(
+            _EXTEND_DEADLINE, (attempts, confirm_by, instruction_id, expected_state)
+        )
     return _rowcount(result) == 1
 
 
