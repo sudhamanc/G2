@@ -167,6 +167,8 @@ paths:
                         currency: "USD"
                         status: "active"
                         createdAt: "2026-11-01T00:00:00Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
         "401":
           $ref: "#/components/responses/VendorUnauthorized"
         "503":
@@ -354,6 +356,8 @@ paths:
                         chargeType: "recurring"
                         createdAt: "2026-12-01T09:00:01Z"
                         activatedAt: "2026-12-01T09:00:05Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
         "401":
           $ref: "#/components/responses/VendorUnauthorized"
         "503":
@@ -491,8 +495,18 @@ paths:
               schema:
                 $ref: "#/components/schemas/SimulatorConfig"
               examples:
-                config:
-                  summary: The default configuration
+                default:
+                  summary: The seeded default configuration (no callback URL set)
+                  value:
+                    scenario: "happy"
+                    seed: "demo-seed-1"
+                    latencyMs: 250
+                    failureRate: 0
+                    callbackDelayMs: 500
+                    callbackUrl: null
+                    chargeCounter: 0
+                configured:
+                  summary: After an admin sets the callback URL
                   value:
                     scenario: "happy"
                     seed: "demo-seed-1"
@@ -500,7 +514,7 @@ paths:
                     failureRate: 0
                     callbackDelayMs: 500
                     callbackUrl: "https://hub.example.com/callbacks/nrm-simulator"
-                    chargeCounter: 0
+                    chargeCounter: 3
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -931,7 +945,9 @@ components:
       description: >
         The request failed validation (a missing `billingAccountId` or
         `orderItemRef` on a charge start, a missing `chargeId` on a stop, a
-        malformed body). Vendor-style error with a non-empty reason.
+        malformed or non-object JSON body, or a schema-violating paging or
+        filter parameter on a collection). Vendor-style error with a
+        non-empty reason.
       content:
         application/json:
           schema:
@@ -1221,7 +1237,12 @@ components:
       properties:
         id:
           type: string
-          description: The record id (the charge id for starts; the stop's charge id).
+          description: >
+            The record id. A charge-start record carries the charge id; a
+            charge-stop record carries a **distinct** id,
+            `<chargeId>#stop` (the charge id with a `#stop` suffix), so a
+            stop never overwrites the start's history and both records are
+            retrievable by id.
         kind:
           $ref: "#/components/schemas/ChargeRecordKind"
         status:
@@ -1249,7 +1270,6 @@ components:
         - latencyMs
         - failureRate
         - callbackDelayMs
-        - callbackUrl
       properties:
         scenario:
           $ref: "#/components/schemas/Scenario"
@@ -1273,13 +1293,16 @@ components:
             `late-confirmation` this is configured longer than the platform's
             callback timeout.
         callbackUrl:
-          type: string
+          type: [string, "null"]
           format: uri
           description: >
             The integration hub's callback receiver URL the simulator POSTs
             confirmations to (URL-guarded: https-only; private, loopback,
             link-local, metadata and unique-local ranges rejected; re-checked
-            at config-write and at every send; resolution failure fails closed).
+            at config-write and at every send; resolution failure fails
+            closed). **`null` (the seeded default) means no callback URL is
+            set** — the simulator then serves sync / polling without a
+            callback; the URL is admin-configurable via the control API.
         chargeCounter:
           type: integer
           description: >
@@ -1310,8 +1333,12 @@ components:
           type: integer
           minimum: 0
         callbackUrl:
-          type: string
+          type: [string, "null"]
           format: uri
+          description: >
+            The callback receiver URL; **`null` clears it** (the simulator
+            then serves sync / polling without a callback). A non-null value
+            is URL-guarded as in SimulatorConfig.
       additionalProperties: false
     VendorError:
       type: object
