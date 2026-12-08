@@ -505,9 +505,14 @@ def _sim_reset(cfg: dict[str, str], token: str) -> dict[str, Any]:
 
 
 def _sim_updates(
-    cfg: dict[str, str], token: str, order_item_id: str | None = None
+    cfg: dict[str, str],
+    token: str,
+    order_item_id: str | None = None,
+    order_id: str | None = None,
 ) -> list[dict[str, Any]]:
     query = "?limit=100"
+    if order_id:
+        query += f"&orderId={order_id}"
     if order_item_id:
         query += f"&orderItemId={order_item_id}"
     status, body, _ = is_call(
@@ -575,10 +580,11 @@ def _wait_for_event(
     *,
     timeout_s: int = EVENT_WAIT_TIMEOUT_S,
     subject: str | None = None,
+    orderid: str | None = None,
 ) -> dict[str, Any] | None:
     """Poll the listener's delivery queue for an envelope whose ``detail.type``
-    ends with *event_type_suffix* (optionally with the given ``subject``);
-    return the envelope or None on timeout."""
+    ends with *event_type_suffix* (optionally with the given ``subject`` and
+    ``orderid`` extension); return the envelope or None on timeout."""
     queue_name = f"galaxy-eventhub-{consumer_id}"
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -603,6 +609,8 @@ def _wait_for_event(
             if not detail_type.endswith(event_type_suffix):
                 continue
             if subject is not None and str(envelope.get("subject")) != subject:
+                continue
+            if orderid is not None and str(envelope.get("orderid")) != orderid:
                 continue
             # Delete the matched message so later polls see only new events
             # (best-effort — a failed delete only means a possible re-read).
@@ -985,15 +993,20 @@ def test_happy_path_lifecycle_projection_and_events(
             "no InventoryUpdateStateChangeEvent with the instruction subject arrived "
             "on the listener queue"
         )
-        product_event = _wait_for_event(aws, consumer, "ProductStateChangeEvent")
-        assert product_event is not None, (
-            "no ProductStateChangeEvent arrived on the listener queue"
+        product_event = _wait_for_event(
+            aws, consumer, "ProductStateChangeEvent", orderid=order_id
         )
+        assert product_event is not None, (
+            f"no ProductStateChangeEvent for order {order_id} arrived on the "
+            "listener queue"
+        )
+        # Contract (contracts/asyncapi/inventory-sync.yaml,
+        # ProductStateChangeEvent): the new state is at data.event.product.status.
         product_data = product_event.get("data") or {}
-        assert str(product_data.get("state") or product_data.get("status") or "") in {
-            "active",
-            "terminated",
-        }, f"the ProductStateChangeEvent carries no inventory state: {product_data!r}"
+        product = (product_data.get("event") or {}).get("product") or {}
+        assert product.get("status") in {"active", "terminated"}, (
+            f"the ProductStateChangeEvent carries no inventory state: {product!r}"
+        )
     finally:
         _unregister_listener(cfg, admin_token, subscription_id)
 
@@ -1152,9 +1165,18 @@ def test_timeout_scenario_retries_with_same_key_one_confirmed_change(
             cfg, admin_token, update_id, {"confirmed", "failed"}, STATE_WAIT_TIMEOUT_S
         )
         if confirmed.get("state") == "confirmed":
-            # At most one confirmed change: exactly one applied update record.
-            updates = _sim_updates(cfg, admin_token, order_item_id="1")
-            applied = [u for u in updates if u.get("state") == "applied"]
+            # At most one confirmed change: exactly one applied update record
+            # for THIS order (the module-scoped simulator reset means earlier
+            # legs' applied records accumulate under the shared orderItemId
+            # "1", so scope the assertion to this leg's orderId).
+            updates = _sim_updates(
+                cfg, admin_token, order_item_id="1", order_id=order_id
+            )
+            applied = [
+                u
+                for u in updates
+                if u.get("state") == "applied" and u.get("orderId") == order_id
+            ]
             assert len(applied) <= 1, (
                 f"the timeout scenario produced {len(applied)} applied changes — "
                 "expected at most one"
@@ -1197,9 +1219,17 @@ def test_late_confirm_scenario_polling_fallback_applied_once(
         assert confirmed.get("state") == "confirmed", (
             f"the late confirmation did not apply (state={confirmed.get('state')!r})"
         )
-        # Applied exactly once: one applied update record at the simulator.
-        updates = _sim_updates(cfg, admin_token, order_item_id="1")
-        applied = [u for u in updates if u.get("state") == "applied"]
+        # Applied exactly once: one applied update record at the simulator,
+        # scoped to THIS order (the shared orderItemId "1" accumulates records
+        # from earlier legs across the module-scoped simulator reset).
+        updates = _sim_updates(
+            cfg, admin_token, order_item_id="1", order_id=order_id
+        )
+        applied = [
+            u
+            for u in updates
+            if u.get("state") == "applied" and u.get("orderId") == order_id
+        ]
         assert len(applied) <= 1, (
             f"the late-confirm scenario produced {len(applied)} applied changes — "
             "expected exactly one"
