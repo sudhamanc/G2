@@ -23,3 +23,8 @@ tasks.md written — 24 owner-tagged verifiable tasks across 10 dependency-order
 - Artifacts: openspec/changes/add-project-management-core/tasks.md
 - Issues: none
 - Decision: FAST TRACK — dispatch the build (backend-developer for groups 1-6, devops-engineer for the group 7 infra in mode build); test + docs + deploy are separate stages.
+
+## 5. build (backend groups 1-6) · backend-developer · PASS · 2026-12-08T09:17Z
+Groups 1-6 implemented + committed per group (f3a4792, fbb68e9, cc604e6, deb30ce, 81506d4): contracts confirmed (16 ops, closed payloads, forward-seam shape), service scaffolded, 8 tables + 12 async indexes + outbox with parity test, parameterized repository with lost-race retry, pure domain (state machines, roll-ups, jeopardy validation), the 16-op API with fail-closed Cedar scoping + idempotent commands, five outbox events with M2M publish, the event-fed projection + SQS consumer (jeopardy seam inert until orchestration). 175 unit tests green; ruff/mypy --strict clean. Threat-sketch T1-T12 carried. Tasks 1.1-6.3 ticked.
+- Issues: build-1 (minor, technical-designer) — design §3 step 2 says customer resolution goes via party-account but §8 carries no party-account URL; the build reads the customer external id directly from the order relatedParty (m-0783). Also design §2 project_site DDL omits rolled_up_status (task 6.2 migration adds the typed column).
+- Decision: dispatch the technical-designer to reconcile build-1 — assess whether relatedParty resolution is acceptable for PM scoping (the customer reference must match the party-account/identity-access assignment) vs requiring party-account resolution; reconcile the design doc + specify any build change. Devops infra (group 7) still building.
