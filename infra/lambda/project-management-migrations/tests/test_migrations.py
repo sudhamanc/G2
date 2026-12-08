@@ -35,7 +35,10 @@ BUNDLED_SQL_DIR = (
     / "sql"
 )
 SERVICE_MIGRATIONS_DIR = (
-    Path(__file__).resolve().parents[4] / "services" / "project-management" / "migrations"
+    Path(__file__).resolve().parents[4]
+    / "services"
+    / "project-management"
+    / "migrations"
 )
 SERVICE_OUTBOX_DIR = (
     Path(__file__).resolve().parents[4] / "services" / "project-management" / "outbox"

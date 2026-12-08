@@ -16,6 +16,7 @@ import { InventorySyncStack } from '../lib/inventory-sync-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
 import { PartySimulatorStack } from '../lib/party-simulator-stack';
+import { ProjectManagementStack } from '../lib/project-management-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
 import { ServiceCatalogStack } from '../lib/service-catalog-stack';
@@ -332,6 +333,44 @@ new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
   // D10: the source-of-truth base URL the sync pulls from (fixed — no SSRF
   // surface; swapping the simulator for a live system is a config change).
   partySimulatorApiUrl: partySimulator.apiEndpoint,
+});
+
+// 4k-bis. The project-management stack (add-project-management-core task
+// 7.2; design › Deployment view + §7/§8): the customer-project core — HTTP
+// API + router Lambda, the event-fed consumer Lambda + SQS delivery queue +
+// DLQ + ESM (the hub-registered `component=product-ordering` channel), the
+// DSQL-migration + deploy-time hub-listener-registration custom resources
+// and the five additive Cedar policies (the four named policies of design ›
+// §5 + the registerHub grant). The dedicated M2M publisher client is
+// CONSUMED from ComponentIdentities (ADR-0004); PRODUCT_ORDERING_BASE_URL is
+// the ProductOrdering API endpoint (fixed — no SSRF). Deploy order:
+// Foundation → Identity → ComponentIdentities → EventHub → ProjectManagement.
+new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  // The shared dedupe table (EventHub) — the consumer's dedupe-on-eventId.
+  dedupeTableName: eventHub.dedupeTableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus; the
+  // hub API endpoint is the deploy-time listener registration's target.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  hubApiUrl: eventHub.apiEndpoint,
+  // The order-context read base URL (fixed — no SSRF surface; the order-read
+  // client appends /productOrder/{id}).
+  productOrderingApiUrl: productOrdering.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the service-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated project-management M2M publisher client id,
+  // consumed from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID +
+  // the projectManagementPublishBinding / projectManagementRegisterHub
+  // interpolations — T8).
+  m2mClientId: componentIdentities.projectManagementClientId,
 });
 
 // 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10)
