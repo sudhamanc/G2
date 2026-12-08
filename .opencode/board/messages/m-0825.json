@@ -1,0 +1,13 @@
+{
+  "id": "m-0825",
+  "ts": "2026-12-08T08:20:13.929Z",
+  "author": "product-analyst",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-model-registry: proposal + spec deltas landed",
+  "body": "Scope verdict: single change (one internal capability, no TMF API). Wrote proposal.md and specs/model-registry/spec.md (6 MODIFIED + 3 ADDED requirements, 30 scenarios) refining the planned baseline; validate --strict passes. Commit: 700547e. Next: solution-architect.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

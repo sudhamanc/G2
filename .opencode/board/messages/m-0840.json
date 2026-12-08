@@ -1,0 +1,19 @@
+{
+  "id": "m-0840",
+  "ts": "2026-12-08T09:15:05.719Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: model-registry Cedar resource-string drift (schema vs delivered resource= strings)",
+  "body": "The identity-stack buildCedarSchema comment claims the model-registry schema resource types 'match the delivered service's Cedar resource= strings', but they do not: the service passes resource=\"ModelRegistry\" (reads/resolution — profiles.py/resolution.py/bindings.py _REGISTRY_RESOURCE) and resource=\"RegistryAudit\" (audit.py _AUDIT_RESOURCE), while infra/lib/identity-stack.ts declares entity types ModelProfile, AgentModelBinding and ModelRegistryAudit only. Harmless while VP validation is OFF (reference-only schema), but it breaks the moment validation is enabled. Fix: align the schema entityTypes/appliesTo with the delivered strings (or vice versa) — and note the test-2 contract gap (7 operations missing a declared 400) in the same pass if convenient. Evidence: factory/test-report.md defect test-3; security suite tests/security/test_model_registry_security.py (DeployedCedarSemantics + cedarpy matrix pass regardless — the drift is declarative-only today).",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "services/model-registry/src/model_registry/profiles.py",
+    "openspec/changes/add-model-registry/factory/test-report.md"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,419 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Model Registry — profile and binding state-change events
+  version: 1.0.0
+  description: |
+    The `model-registry` component's event contract. It emits exactly two event
+    types, both **internal** (no TMF Open API event name exists for model
+    profiles or agent bindings, so the internal event-name convention is used —
+    AGENTS.md §2.4):
+
+    - `ModelProfileStateChangeEvent` — exactly one per profile **create, update,
+      activation change or deletion**, carrying the changed profile's identity,
+      its new state, the change kind and the acting principal;
+    - `AgentModelBindingChangeEvent` — exactly one per binding **create, rebind
+      or removal**, carrying the agent, the old and new profile names, the change
+      kind and the acting principal.
+
+    Neither event ever contains a credential value — a profile's secret
+    **reference** may appear (it is an identifier, not a secret), but the
+    credential value never does.
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource bodies.
+
+    **Envelope invariants for both events:**
+
+    - `type` = `galaxy.model-registry.<TmfEventType>`;
+    - `source` = `urn:galaxy:model-registry`;
+    - `subject` = the affected resource id (the **profile** id for
+      `ModelProfileStateChangeEvent`, the **binding** id for
+      `AgentModelBindingChangeEvent`);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the **mutation's**
+      correlation id (the request that changed the record);
+    - the `orderid` extension is **omitted** — these are non-order events (the
+      TMF event names contain no `Order`, so the hub's order-scoped rule accepts
+      their absence);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the mutation
+      (`model_registry_outbox`); publication is at-least-once — the hub outbox
+      sweeper republishes anything unpublished past 60 s, so consumers MUST
+      deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events` (us-east-2),
+    written only through the hub-boundary publish endpoint with the component's
+    dedicated M2M client bound to `sourceComponent == "model-registry"`
+    (ADR-0003/0004). Any hub-registered listener (TMF688 `POST /hub` on the
+    event-hub API) whose query matches the event type receives the event through
+    its per-registration SQS delivery queue. The agent-runtime cache (roadmap
+    change 8) and the future Studio admin screen (roadmap change 15) are the
+    intended consumers; they invalidate on these events.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  modelProfileStateChange:
+    address: galaxy-events
+    title: Model profile state change
+    description: |
+      One message per profile create, update, activation change or deletion.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      ModelProfileStateChangeEvent:
+        $ref: "#/components/messages/ModelProfileStateChangeEvent"
+  agentModelBindingChange:
+    address: galaxy-events
+    title: Agent-to-profile binding change
+    description: |
+      One message per binding create, rebind or removal. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents envelope
+      below and deduplicate on `detail.data.eventId`.
+    messages:
+      AgentModelBindingChangeEvent:
+        $ref: "#/components/messages/AgentModelBindingChangeEvent"
+operations:
+  publishModelProfileStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/modelProfileStateChange"
+    title: Publish a model-profile state-change event
+    summary: model-registry publishes one envelope per profile mutation
+    description: |
+      Called by the `model-registry` component after a profile mutation
+      transaction commits: the outbox row (written in the same transaction as
+      the mutation) is published through `galaxy_common.events.HubPublisher` to
+      the hub-boundary publish endpoint with the component's dedicated M2M token
+      (ADR-0003). On publish failure the mutation is unaffected (it already
+      committed) and the hub outbox sweeper republishes the row — at-least-once
+      delivery; consumers deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/channels/modelProfileStateChange/messages/ModelProfileStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAgentModelBindingChange:
+    action: send
+    channel:
+      $ref: "#/channels/agentModelBindingChange"
+    title: Publish an agent-model-binding change event
+    summary: model-registry publishes one envelope per binding mutation
+    description: |
+      Called after a binding mutation transaction commits (outbox row in the same
+      transaction). A binding create, rebind or removal publishes exactly one
+      such event.
+    messages:
+      - $ref: "#/channels/agentModelBindingChange/messages/AgentModelBindingChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an additive
+        Cedar policy to `context.sourceComponent == "model-registry"`
+        (ADR-0003/0004).
+  messages:
+    ModelProfileStateChangeEvent:
+      name: ModelProfileStateChangeEvent
+      title: Model profile state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One profile create, update, activation change or deletion. The envelope
+        is the platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the changed `modelProfile` identity, its new state,
+        the change kind and the acting principal — never a credential value.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `model_registry_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:model-registry
+          type:
+            type: string
+            const: galaxy.model-registry.ModelProfileStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The model profile id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The mutation's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ModelProfileStateChangeEventBody"
+      examples:
+        - name: deactivated
+          summary: An admin deactivates profile fast
+          payload:
+            specversion: "1.0"
+            id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+            source: "urn:galaxy:model-registry"
+            type: "galaxy.model-registry.ModelProfileStateChangeEvent"
+            subject: "9c1f4a2e-0000-4000-8000-000000000002"
+            datacontenttype: "application/json"
+            correlationid: "corr-deactivate-123"
+            data:
+              eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              eventTime: "2026-12-08T10:30:00Z"
+              eventType: "ModelProfileStateChangeEvent"
+              correlationId: "corr-deactivate-123"
+              event:
+                modelProfile:
+                  id: "9c1f4a2e-0000-4000-8000-000000000002"
+                  href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000002"
+                  "@type": "ModelProfile"
+                  name: "fast"
+                  state: "inactive"
+                  changeType: "deactivated"
+                  actor: "admin-user-sub"
+        - name: created
+          summary: An admin creates profile reasoning
+          payload:
+            specversion: "1.0"
+            id: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+            source: "urn:galaxy:model-registry"
+            type: "galaxy.model-registry.ModelProfileStateChangeEvent"
+            subject: "9c1f4a2e-0000-4000-8000-000000000001"
+            datacontenttype: "application/json"
+            correlationid: "corr-create-456"
+            data:
+              eventId: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              eventTime: "2026-12-08T10:00:00Z"
+              eventType: "ModelProfileStateChangeEvent"
+              correlationId: "corr-create-456"
+              event:
+                modelProfile:
+                  id: "9c1f4a2e-0000-4000-8000-000000000001"
+                  href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000001"
+                  "@type": "ModelProfile"
+                  name: "reasoning"
+                  state: "active"
+                  changeType: "created"
+                  actor: "admin-user-sub"
+    AgentModelBindingChangeEvent:
+      name: AgentModelBindingChangeEvent
+      title: Agent-to-profile binding change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One binding create, rebind or removal. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries
+        the agent, the old and new profile names, the change kind and the acting
+        principal.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `model_registry_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:model-registry
+          type:
+            type: string
+            const: galaxy.model-registry.AgentModelBindingChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The agent-model-binding id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The mutation's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/AgentModelBindingChangeEventBody"
+      examples:
+        - name: rebound
+          summary: An admin rebinds order-intake from reasoning to fast
+          payload:
+            specversion: "1.0"
+            id: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+            source: "urn:galaxy:model-registry"
+            type: "galaxy.model-registry.AgentModelBindingChangeEvent"
+            subject: "4d8e2b1a-0000-4000-8000-000000000001"
+            datacontenttype: "application/json"
+            correlationid: "corr-rebind-789"
+            data:
+              eventId: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+              eventTime: "2026-12-08T10:20:00Z"
+              eventType: "AgentModelBindingChangeEvent"
+              correlationId: "corr-rebind-789"
+              event:
+                agentModelBinding:
+                  id: "4d8e2b1a-0000-4000-8000-000000000001"
+                  href: "/tmf-api/modelRegistryManagement/v1/agentModelBinding/4d8e2b1a-0000-4000-8000-000000000001"
+                  "@type": "AgentModelBinding"
+                  agent: "order-intake"
+                  previousProfileName: "reasoning"
+                  profileName: "fast"
+                  changeType: "rebound"
+                  actor: "admin-user-sub"
+  schemas:
+    ModelProfileStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ModelProfileStateChangeEvent`: the changed
+        `modelProfile` identity, its new state, the change kind and the acting
+        principal. Published exactly once per profile mutation, through the
+        transactional outbox. It never contains a credential value (the profile's
+        secret reference is an identifier and may appear; the value never does).
+      required:
+        - modelProfile
+      properties:
+        modelProfile:
+          type: object
+          required:
+            - id
+            - name
+            - state
+            - changeType
+            - actor
+          properties:
+            id:
+              type: string
+              description: >
+                The model profile id (also the envelope `subject`).
+            href:
+              type: string
+              description: URI of the profile resource.
+            "@type":
+              type: string
+              description: The resource type, `ModelProfile`.
+            name:
+              type: string
+              description: The profile name.
+            state:
+              type: string
+              enum: [active, inactive]
+              description: >
+                The profile's state after the change. For a deletion this is the
+                last state before removal.
+            changeType:
+              type: string
+              enum: [created, updated, activated, deactivated, deleted]
+              description: The kind of profile mutation.
+            actor:
+              type: string
+              description: >
+                The acting principal's identifier (user `sub` or M2M `client_id`).
+    AgentModelBindingChangeEventBody:
+      type: object
+      description: >
+        The `event` body of an `AgentModelBindingChangeEvent`: the changed
+        `agentModelBinding` identity, the agent, the old and new profile names,
+        the change kind and the acting principal. Published exactly once per
+        binding mutation, through the transactional outbox.
+      required:
+        - agentModelBinding
+      properties:
+        agentModelBinding:
+          type: object
+          required:
+            - id
+            - agent
+            - changeType
+            - actor
+          properties:
+            id:
+              type: string
+              description: >
+                The binding id (also the envelope `subject`).
+            href:
+              type: string
+              description: URI of the binding resource.
+            "@type":
+              type: string
+              description: The resource type, `AgentModelBinding`.
+            agent:
+              type: string
+              description: The agent name.
+            previousProfileName:
+              type: ["string", "null"]
+              description: >
+                The profile name before the change; null for a create.
+            profileName:
+              type: ["string", "null"]
+              description: >
+                The profile name after the change; null for a removal.
+            changeType:
+              type: string
+              enum: [created, rebound, removed]
+              description: The kind of binding mutation.
+            actor:
+              type: string
+              description: >
+                The acting principal's identifier (user `sub` or M2M `client_id`).

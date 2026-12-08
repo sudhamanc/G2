@@ -100,10 +100,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the five Cedar policies are created', () => {
+  test('the six Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(5);
+    expect(Object.keys(policies)).toHaveLength(6);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -130,10 +130,45 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
       expect(name).toBe(`name/${id}`);
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
-    expect(actionStatements.length).toBe(3);
+    expect(actionStatements.length).toBe(4);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
+    }
+  });
+
+  test('the any-authenticated readModelRegistry permit is created (add-model-registry 6.1)', () => {
+    // design › §10 / D11/R3: profile/binding reads + resolution for ANY
+    // authenticated User or Client — no role guard, no client pin (the
+    // narrowing option was recorded not taken). The four admin actions get NO
+    // permit here (adminFullAccess blanket only; a Client denies → 403).
+    const template = synthIdentity();
+    const policies = template.findResources('AWS::VerifiedPermissions::Policy');
+    const policy = Object.values(policies).find(
+      (p) =>
+        (p.Properties as { Name?: string }).Name === 'name/modelRegistryRead',
+    );
+    expect(policy).toBeDefined();
+    const statement =
+      (policy?.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+        ?.Static?.Statement ?? '';
+    expect(statement).toBe(
+      'permit(principal, action == GalaxyIdentity::Action::"readModelRegistry", resource);',
+    );
+    // No admin action is permitted anywhere in the Identity stack (they ride
+    // the adminFullAccess blanket; a non-admin/Client denies → 403).
+    const statements = Object.values(policies).map(
+      (p) =>
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    );
+    for (const adminAction of [
+      'manageModelProfile',
+      'manageAgentModelBinding',
+      'testModelProfile',
+      'readModelRegistryAudit',
+    ]) {
+      expect(statements.some((s) => s.includes(`"${adminAction}"`))).toBe(false);
     }
   });
 });
@@ -465,6 +500,40 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
       expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
       expect(action.appliesTo.resourceTypes).toEqual(['BillingInstruction']);
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('BillingInstruction');
+    }
+  });
+
+  test('registers the five model-registry actions (add-model-registry 6.1)', () => {
+    // design › §10: readModelRegistry applies to BOTH principal kinds (the
+    // any-authenticated permit name/modelRegistryRead — D11/R3); the four
+    // admin actions are User-only (a Client gets no permit → implicit deny →
+    // 403; admins ride the delivered adminFullAccess blanket). Resource types
+    // match the delivered service's Cedar `resource=` strings.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Record<string, { principals: string[]; resources: string[] }> = {
+      readModelRegistry: { principals: ['User', 'Client'], resources: ['ModelProfile', 'AgentModelBinding'] },
+      manageModelProfile: { principals: ['User'], resources: ['ModelProfile'] },
+      manageAgentModelBinding: { principals: ['User'], resources: ['AgentModelBinding'] },
+      testModelProfile: { principals: ['User'], resources: ['ModelProfile'] },
+      readModelRegistryAudit: { principals: ['User'], resources: ['ModelRegistryAudit'] },
+    };
+    for (const [name, spec] of Object.entries(expected)) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(spec.principals);
+      expect(action.appliesTo.resourceTypes).toEqual(spec.resources);
+      for (const r of action.appliesTo.resourceTypes) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
     }
   });
 

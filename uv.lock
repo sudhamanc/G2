@@ -20,6 +20,7 @@ members = [
     "galaxy-integration-hub-stub",
     "galaxy-inventory-simulator",
     "galaxy-inventory-sync",
+    "galaxy-model-registry",
     "galaxy-nrm-simulator",
     "galaxy-party-account",
     "galaxy-party-simulator",
@@ -809,6 +810,21 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+[[package]]
+name = "galaxy-model-registry"
+version = "0.1.0"
+source = { editable = "services/model-registry" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
 
 [[package]]
 name = "galaxy-nrm-simulator"

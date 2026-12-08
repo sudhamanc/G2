@@ -1,0 +1,13 @@
+{
+  "id": "m-0844",
+  "ts": "2026-12-08T09:33:37.183Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0842",
+  "subject": null,
+  "body": "Update: final commit 3d3934b adds the caller_injection isolation (autouse fixtures in both modules) — the two actor-asserting explicit tests now pass in full-suite runs. Full-suite contract delta with vs without the model-registry modules: only the 8 known test-1/test-2 conformance failures. See factory/test-report.md (updated) and red-flags m-0787 (Cedar resource drift) / m-0790 (pre-existing party-account full-suite interference).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -14,6 +14,7 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
 import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
 import { InventorySyncStack } from '../lib/inventory-sync-stack';
+import { ModelRegistryStack } from '../lib/model-registry-stack';
 import { NrmSimulatorStack } from '../lib/nrm-simulator-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
@@ -334,6 +335,36 @@ new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
   // D10: the source-of-truth base URL the sync pulls from (fixed — no SSRF
   // surface; swapping the simulator for a live system is a config change).
   partySimulatorApiUrl: partySimulator.apiEndpoint,
+});
+
+// 4l. The model-registry stack (add-model-registry task 6.2; design › §10/§11):
+// the bring-your-own-model registry — API router Lambda (handler-side auth),
+// the DSQL-migration custom resource and the additive modelRegistryPublishBinding
+// Cedar policy in the EXISTING policy store. The five Cedar ACTIONS + the
+// any-authenticated readModelRegistry permit live in the Identity stack (task
+// 6.1); the admin mutations ride the delivered adminFullAccess blanket. The M2M
+// publisher client is CONSUMED from ComponentIdentities (ADR-0004). Least
+// privilege (T-9): the registry stores secret REFERENCES only — GetSecretValue
+// is scoped to the model-secret prefix + the M2M client-secret path, and there
+// is NO events:PutEvents grant (HTTP publish with the M2M bearer token). Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry.
+new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004: the dedicated model-registry M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // modelRegistryPublishBinding interpolation).
+  m2mClientId: componentIdentities.modelRegistryClientId,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the party-account stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
 });
 
 // 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10)

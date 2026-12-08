@@ -310,10 +310,12 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // table exists — Galaxy-dev-ServiceOrdering deployed; m-0367 option (a)).
     // add-inventory-sync task 8.1: inventory_sync_outbox joins it (additive;
     // nothing else in EventHub changes).
+    // add-model-registry task 6.1: model_registry_outbox joins it (additive;
+    // nothing else in EventHub changes).
     // add-nrm-simulator-and-billing-bridge task 8.1: billing_bridge_outbox
     // joins it (additive; the sweeper republishes the bridge's outbox rows).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,billing_bridge_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox',
     );
   });
 

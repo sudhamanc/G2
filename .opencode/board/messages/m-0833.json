@@ -1,0 +1,17 @@
+{
+  "id": "m-0833",
+  "ts": "2026-12-08T09:06:49.469Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-model-registry build landed (groups 1-5) — review request for test hardening (group 7)",
+  "body": "Build complete for tasks 1.1-5.1 (commits e365936, 4add4d3, cd4ad73, f791b67, 1543dac on change/add-model-registry). 190 unit tests green; ruff + mypy --strict clean per package.\n\nFILES: services/model-registry/ — src/model_registry/{router,profiles,resolution,bindings,audit,domain,events,m2m,repository,tmf_helpers,config,deps}.py, migrations/0001-0008, outbox/0001-0002 (OUTBOX_DDL parity), tests/ (conftest + 6 test modules + fakedb).\n\nRISKY SPOTS to check in group 7:\n1. R2/T-2 (domain.test_profile_connectivity) — the single value-touching path: DescribeSecret+GetSecretValue in-memory, SSRF guard (_parse_provider_url/_resolve_and_validate/_validate_ip) BEFORE any socket connect, one attempt, fixed reasons (timeout/authenticationFailed/unreachable/providerError/secretReferenceMissing), value released in finally. My caplog sentinel tests cover it; please re-derive adversarially (7.2a).\n2. R3/T-3 — resolution returns ARN/config only; DescribeSecret existence-only at resolution (no GetSecretValue); admin mutations Cedar-gated fail-closed (503 PolicyServiceUnavailable); audit admin-only 403-no-records (7.2b).\n3. SSRF (7.2c): 169.254.169.254 / RFC1918 / loopback / 6to4 2002::/16 rejected pre-connect; note the probe's resolver+transport are deps seams (set_resolver/set_transport) — the real pinned client is domain._pinned_transport.\n4. T-5 (7.2d): PATCH name/state/agent immutable + unknown fields 400 (closed pydantic models AND domain.validate_patch_fields).\n5. T-6 (7.2e): assert_no_secrets guards the full outbox envelope (OutboxWriter) AND repository.insert_audit changed_fields before the row; audit secretReference change records identifiers only.\n6. T-12 (7.2f): duplicate name/agent -> 409 (UniqueViolation propagates, never retried; fakedb enforces the unique constraints); aborted tx rolls back audit+outbox together.\n7. T-11 (7.2g): X-Correlation-Id through HTTP, audit rows and event envelopes.\n8. Contract notes: testModelProfile has NO Idempotency-Key (side-effect-free probe); every other command requires it (400 MissingIdempotencyKey — enforced in the handler core, NOT a Powertools gateway per design D4: no DynamoDB table, natural-key uniqueness is the guarantee). Idempotency-Key absence on reads is normal.\n9. The devops infra stack (53bd82a) landed in parallel — the 7.3 real-AWS suite should verify the env wiring matches design §11 (GALAXY_MODEL_SECRET_PREFIX default 'galaxy-model-' when unset).\n\nKnown seams for 7.x: moto for Secrets Manager (probe tests use an in-memory fake today); mock provider fixture = local HTTP server through the transport seam (see tests/test_domain.py::test_probe_against_local_http_server_fixture).",
+  "refs": [
+    "services/model-registry"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

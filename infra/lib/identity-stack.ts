@@ -281,6 +281,21 @@ export class IdentityStack extends cdk.Stack {
         '    GalaxyIdentity::Action::"viewMapping"\n' +
         '  ], resource)\n' +
         '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      // add-model-registry (task 6.1; design › §10, D11/R3): the
+      // any-authenticated read/resolution permit — profile/binding reads +
+      // resolution for ANY authenticated User or Client (the narrowing
+      // option — role- or client-pinned — was recorded not taken). The four
+      // admin actions (manageModelProfile, manageAgentModelBinding,
+      // testModelProfile, readModelRegistryAudit) get NO permit here: they
+      // ride the delivered adminFullAccess blanket (admin users only); a
+      // non-admin user and every Client principal deny → 403, fail closed.
+      // The model-registry PUBLISH binding is NOT here: it pins the
+      // ComponentIdentities-issued client id, and Identity deploys BEFORE
+      // ComponentIdentities (a reference would close a CFN cycle) — it lives
+      // in the Galaxy-dev-ModelRegistry stack (the delivered
+      // productOrderingPublishBinding / partyAccountPublishBinding pattern).
+      modelRegistryRead:
+        'permit(principal, action == GalaxyIdentity::Action::"readModelRegistry", resource);',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -885,6 +900,33 @@ function buildCedarSchema(): Record<string, unknown> {
         manageBillingInstruction: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
         },
+        // add-model-registry (task 6.1; design › §10): the five model-registry
+        // actions. `readModelRegistry` (profile/binding reads + resolution)
+        // applies to BOTH principal kinds — the any-authenticated permit
+        // `name/modelRegistryRead` (D11/R3: the narrowing option was recorded
+        // not taken). The four admin actions are User-only: a Client gets no
+        // permit → implicit deny → 403 (the delivered `adminFullAccess`
+        // blanket covers admins, which requires `principal is User`).
+        // Reference-only (validation is OFF). Resource types match the
+        // delivered service's Cedar `resource=` strings (design › §1/§3/§6/§8).
+        readModelRegistry: {
+          appliesTo: {
+            principalTypes: ['User', 'Client'],
+            resourceTypes: ['ModelProfile', 'AgentModelBinding'],
+          },
+        },
+        manageModelProfile: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelProfile'] },
+        },
+        manageAgentModelBinding: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['AgentModelBinding'] },
+        },
+        testModelProfile: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelProfile'] },
+        },
+        readModelRegistryAudit: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelRegistryAudit'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -932,6 +974,13 @@ function buildCedarSchema(): Record<string, unknown> {
         // billing-instruction decision resource (the delivered service passes
         // `resource="BillingInstruction"` for the submit/manage decisions).
         BillingInstruction: entityType(),
+        // add-model-registry (task 6.1; design › §10): the model-registry
+        // decision resources (the delivered service passes `resource=
+        // "ModelProfile"` / `"AgentModelBinding"` / `"ModelRegistryAudit"` —
+        // design › §1/§3/§6/§8; the reference schema matches the code).
+        ModelProfile: entityType(),
+        AgentModelBinding: entityType(),
+        ModelRegistryAudit: entityType(),
       },
     },
   };
