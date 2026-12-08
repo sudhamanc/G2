@@ -168,6 +168,22 @@ describe('IntegrationHubStack — HTTP API + F-07 throttling (7.2, design §8.5)
   test('the stack has ZERO Lambda function URLs (no public function endpoints)', () => {
     expect(synthIntegrationHub().findResources('AWS::Lambda::Url')).toEqual({});
   });
+
+  test('the L1 stage depends on EVERY route (the F-07 deploy-order fix)', () => {
+    // CreateStage validates its RouteSettings keys against the API's routes at
+    // creation time; CFN creates the stage and the routes in parallel, so the
+    // stage MUST depend on every CfnRoute or the first deploy races and fails
+    // with "Unable to find Route by key POST /invoke" (observed 2026-12-08).
+    const template = synthIntegrationHub();
+    const routeIds = Object.keys(template.findResources('AWS::ApiGatewayV2::Route'));
+    expect(routeIds.length).toBeGreaterThan(0);
+    const stages = template.findResources('AWS::ApiGatewayV2::Stage');
+    const [, stage] = Object.entries(stages)[0];
+    const dependsOn = (stage as { DependsOn?: string[] }).DependsOn ?? [];
+    for (const routeId of routeIds) {
+      expect(dependsOn).toContain(routeId);
+    }
+  });
 });
 
 describe('IntegrationHubStack — router configuration (7.2, design §8.4)', () => {

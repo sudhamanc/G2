@@ -6,6 +6,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
 import * as cr from 'aws-cdk-lib/custom-resources';
+import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
@@ -326,6 +327,20 @@ export class IntegrationHubStack extends cdk.Stack {
       methods: [HttpMethod.ANY],
       integration,
     });
+
+    // Order the L1 stage AFTER every route (F-07 deploy fix, 2026-12-08).
+    // The routeThrottles path builds the $default stage as an L1 CfnStage
+    // carrying RouteSettings; CreateStage VALIDATES its route keys against
+    // the API's routes at creation time, and CFN creates the stage and the
+    // routes in parallel — the first deploy raced and failed with
+    // "Unable to find Route by key POST /invoke within the provided
+    // RouteSettings". Depending on every CfnRoute guarantees the keys exist
+    // when CreateStage runs (autoDeploy then redeploys cleanly).
+    for (const child of hubApi.api.node.findAll()) {
+      if (child instanceof apigwv2.CfnRoute) {
+        (hubApi.stage as apigwv2.CfnStage).node.addDependency(child);
+      }
+    }
 
     // ------------------------------------------------------ health sweeper
     // The scheduled health checker (design › §6, D10): a plain Lambda invoked

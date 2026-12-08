@@ -46,6 +46,14 @@ export interface GalaxyHttpApiProps {
    * is set the construct builds the `$default` stage as an L1 `CfnStage`
    * (which carries `RouteSettings`); when omitted the stage is the L2
    * `HttpStage` exactly as before (no behaviour change for existing stacks).
+   *
+   * **Owning stacks MUST order the stage after the routes** when this is set:
+   * `CreateStage` validates the `RouteSettings` route keys against the API's
+   * routes at creation time, and CFN creates the stage and the routes in
+   * parallel — without an explicit `stage.node.addDependency(<CfnRoute>)` for
+   * every route the first deploy races and fails with "Unable to find Route
+   * by key …" (observed on the first IntegrationHub deploy, 2026-12-08; the
+   * hub stack does this right after its `addRoutes` calls).
    */
   readonly routeThrottles?: Record<
     string,
