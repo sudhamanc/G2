@@ -14,6 +14,7 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
 import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
 import { InventorySyncStack } from '../lib/inventory-sync-stack';
+import { NrmSimulatorStack } from '../lib/nrm-simulator-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
 import { PartySimulatorStack } from '../lib/party-simulator-stack';
@@ -537,6 +538,21 @@ new IntegrationHubStubStack(app, 'Galaxy-dev-IntegrationHubStub', {
 // Foundation → Identity → ComponentIdentities → EventHub → … →
 // InventorySimulator.
 new InventorySimulatorStack(app, 'Galaxy-dev-InventorySimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 4j-quinquies. The NRM-simulator stack (add-nrm-simulator-and-billing-bridge
+// task 8.3; design › §9/§10, ADR-0008 shape): the NRM (billing) system
+// stand-in — its own HTTP API + router Lambda, the `/_sim/nrm` control API
+// (authorizer seam unset — handler-side admin JWT), the `nrm-simulator-state`
+// run-state table and the two scoped secrets (its API key + the hub-managed
+// registry callback secret — TM-IS-01). The simulator has NO M2M client (a
+// target, not a client) and publishes no hub events. Independent of
+// BillingBridge. Deploy order: Foundation → Identity → ComponentIdentities →
+// EventHub → … → NrmSimulator.
+new NrmSimulatorStack(app, 'Galaxy-dev-NrmSimulator', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
