@@ -72,7 +72,9 @@ _READ_ACTION = "readProjectData"
 _PROJECT_COLLECTION = "ProjectCollection"
 _PROJECT_RECORD = "ProjectRecord"
 
-#: TMF630 identity fields always present under ``fields=`` selection.
+#: TMF630 identity fields always present under ``fields=`` selection. The
+#: per-resource contract ``required`` attributes (``domain.*_REQUIRED``)
+#: always survive too — the product-ordering convention (PM-DEFECT-1).
 _IDENTITY_FIELDS = ("id", "href", "@type")
 
 _PAGING_OFFSET_MIN = 0
@@ -194,18 +196,28 @@ def parse_bool_filter(request: TmfRequest, name: str) -> bool | None:
 
 
 def apply_fields(
-    items: list[dict[str, Any]], fields: set[str] | None
+    items: list[dict[str, Any]],
+    fields: set[str] | None,
+    required: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """``fields=`` attribute selection over a collection (post-query)."""
+    """``fields=`` attribute selection over a collection (post-query).
+
+    The identity fields and the resource's contract ``required`` attributes
+    (``required``) always survive, so a selection can never strip an
+    attribute the response schema mandates (PM-DEFECT-1)."""
     if fields is None:
         return items
-    keep = set(_IDENTITY_FIELDS) | fields
+    keep = set(_IDENTITY_FIELDS) | set(required) | fields
     return [{k: v for k, v in item.items() if k in keep} for item in items]
 
 
-def apply_fields_one(item: dict[str, Any], fields: set[str] | None) -> dict[str, Any]:
+def apply_fields_one(
+    item: dict[str, Any],
+    fields: set[str] | None,
+    required: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     """``fields=`` attribute selection over a single resource."""
-    return apply_fields([item], fields)[0]
+    return apply_fields([item], fields, required)[0]
 
 
 # --------------------------------------------------------------------------
@@ -386,7 +398,9 @@ def list_customer_projects(request: TmfRequest) -> TmfResponse:
         provider=deps.get_provider(),
     )
     items = apply_fields(
-        [events.project_to_resource(row, BASE_PATH) for row in rows], fields
+        [events.project_to_resource(row, BASE_PATH) for row in rows],
+        fields,
+        domain.CUSTOMER_PROJECT_REQUIRED,
     )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
@@ -404,7 +418,9 @@ def get_customer_project(request: TmfRequest) -> TmfResponse:
     # Per-item decision: the project's own customer (T1).
     authorize_item(project_id, str(row["customer_external_id"]))
     resource = events.project_to_resource(row, BASE_PATH)
-    return TmfResponse(200, apply_fields_one(resource, fields))
+    return TmfResponse(
+        200, apply_fields_one(resource, fields, domain.CUSTOMER_PROJECT_REQUIRED)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -444,6 +460,7 @@ def list_project_sites(request: TmfRequest) -> TmfResponse:
             for row in rows
         ],
         fields,
+        domain.PROJECT_SITE_REQUIRED,
     )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
@@ -467,7 +484,9 @@ def get_project_site(request: TmfRequest) -> TmfResponse:
         raise domain.not_found("project site", site_id)
     authorize_item(site_id, customer)
     resource = events.site_to_resource(row, BASE_PATH, services)
-    return TmfResponse(200, apply_fields_one(resource, fields))
+    return TmfResponse(
+        200, apply_fields_one(resource, fields, domain.PROJECT_SITE_REQUIRED)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -512,7 +531,9 @@ def list_milestones(request: TmfRequest) -> TmfResponse:
         return [_milestone_resource(conn, row) for row in rows]
 
     items = apply_fields(
-        db.transaction(with_order_ids, provider=deps.get_provider()), fields
+        db.transaction(with_order_ids, provider=deps.get_provider()),
+        fields,
+        domain.MILESTONE_REQUIRED,
     )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
@@ -535,7 +556,9 @@ def get_milestone(request: TmfRequest) -> TmfResponse:
     if row is None or customer is None or resource is None:
         raise domain.not_found("milestone", milestone_id)
     authorize_item(milestone_id, customer)
-    return TmfResponse(200, apply_fields_one(resource, fields))
+    return TmfResponse(
+        200, apply_fields_one(resource, fields, domain.MILESTONE_REQUIRED)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -577,7 +600,9 @@ def list_ra_items(request: TmfRequest) -> TmfResponse:
         provider=deps.get_provider(),
     )
     items = apply_fields(
-        [events.ra_item_to_resource(row, BASE_PATH) for row in rows], fields
+        [events.ra_item_to_resource(row, BASE_PATH) for row in rows],
+        fields,
+        domain.RA_ITEM_REQUIRED,
     )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
@@ -598,7 +623,7 @@ def get_ra_item(request: TmfRequest) -> TmfResponse:
         raise domain.not_found("ra item", item_id)
     authorize_item(item_id, customer)
     resource = events.ra_item_to_resource(row, BASE_PATH)
-    return TmfResponse(200, apply_fields_one(resource, fields))
+    return TmfResponse(200, apply_fields_one(resource, fields, domain.RA_ITEM_REQUIRED))
 
 
 # --------------------------------------------------------------------------
@@ -636,7 +661,9 @@ def list_project_tasks(request: TmfRequest) -> TmfResponse:
         provider=deps.get_provider(),
     )
     items = apply_fields(
-        [events.task_to_resource(row, BASE_PATH) for row in rows], fields
+        [events.task_to_resource(row, BASE_PATH) for row in rows],
+        fields,
+        domain.PROJECT_TASK_REQUIRED,
     )
     return TmfResponse(200, items, headers=page_headers(total, len(items)))
 
@@ -657,7 +684,9 @@ def get_project_task(request: TmfRequest) -> TmfResponse:
         raise domain.not_found("project task", item_id)
     authorize_item(item_id, customer)
     resource = events.task_to_resource(row, BASE_PATH)
-    return TmfResponse(200, apply_fields_one(resource, fields))
+    return TmfResponse(
+        200, apply_fields_one(resource, fields, domain.PROJECT_TASK_REQUIRED)
+    )
 
 
 # --------------------------------------------------------------------------

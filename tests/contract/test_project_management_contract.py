@@ -488,13 +488,17 @@ def test_collection_retrieval_carries_paging_headers() -> None:
 
 
 def test_fields_selection_and_unknown_attribute() -> None:
-    """TMF630: ``fields=`` selection returns the identity fields plus the
-    selected attribute; an unknown attribute is a 400 naming it (T3)."""
+    """TMF630: ``fields=`` selection returns the identity fields, the
+    resource's contract ``required`` attributes and the selected attribute
+    (product-ordering convention — PM-DEFECT-1 fix); an unknown attribute is
+    a 400 naming it (T3)."""
     result = call("GET", f"{CUSTOMER_PROJECTS}?fields=name")
     assert result.status == 200
     item = result.body[0]
     assert {"id", "href", "@type", "name"} <= set(item)
-    assert "customerExternalId" not in item, "only the selected attributes"
+    # The CustomerProject ``required`` attributes survive the projection
+    # (the contract stays satisfiable under ``fields=``).
+    assert {"customerExternalId", "state", "source"} <= set(item)
 
     unknown = call("GET", f"{CUSTOMER_PROJECTS}?fields=totallyUnknown")
     _assert_tmf_error(unknown, 400)

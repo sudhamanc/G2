@@ -16,7 +16,7 @@ from galaxy_common import db
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
-from project_management import deps, reads, repository
+from project_management import deps, domain, reads, repository
 from project_management.config import BASE_PATH
 
 
@@ -273,7 +273,18 @@ def test_fields_selection_and_unknown_attribute(
     import json
 
     body = json.loads(response["body"])
-    assert set(body[0].keys()) == {"id", "href", "@type", "name"}
+    # PM-DEFECT-1 (product-ordering convention): identity + the contract's
+    # required attributes always survive the projection, so ``fields=name``
+    # keeps the CustomerProject ``required`` set too.
+    assert set(body[0].keys()) == {
+        "id",
+        "href",
+        "@type",
+        "name",
+        "customerExternalId",
+        "state",
+        "source",
+    }
 
     response = _get(
         reads.list_customer_project_handler,
@@ -283,6 +294,36 @@ def test_fields_selection_and_unknown_attribute(
     assert response["statusCode"] == 400
     body = json.loads(response["body"])
     assert "bogusField" in body["message"]
+
+
+def test_fields_id_selection_keeps_contract_required_attributes(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any
+) -> None:
+    """PM-DEFECT-1 pin: ``fields=id`` on every list op returns a response
+    that still carries the contract's ``required`` attributes (the
+    product-ordering convention — identity + required fields always survive
+    the projection; Schemathesis ST108 must stay green)."""
+    import json
+
+    cases = [
+        (
+            reads.list_customer_project_handler,
+            "customerProject",
+            domain.CUSTOMER_PROJECT_REQUIRED,
+        ),
+        (reads.list_project_site_handler, "projectSite", domain.PROJECT_SITE_REQUIRED),
+        (reads.list_milestone_handler, "milestone", domain.MILESTONE_REQUIRED),
+        (reads.list_ra_item_handler, "raItem", domain.RA_ITEM_REQUIRED),
+        (reads.list_project_task_handler, "projectTask", domain.PROJECT_TASK_REQUIRED),
+    ]
+    as_caller(ADMIN)
+    for handler, resource, required in cases:
+        response = _get(handler, f"{BASE_PATH}/{resource}", "fields=id")
+        assert response["statusCode"] == 200, resource
+        body = json.loads(response["body"])
+        assert body, f"{resource}: seeded collection is empty"
+        missing = (required | {"id", "href", "@type"}) - set(body[0].keys())
+        assert not missing, f"{resource}: fields=id stripped {sorted(missing)}"
 
 
 # --------------------------------------------------------------------------
@@ -462,7 +503,9 @@ def test_get_milestone_by_id_and_unknown_is_404(
     as_caller(ADMIN)
     milestone_id = _first_id(reads.list_milestone_handler, f"{BASE_PATH}/milestone")
 
-    response = _get(reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}")
+    response = _get(
+        reads.get_milestone_handler, f"{BASE_PATH}/milestone/{milestone_id}"
+    )
     assert response["statusCode"] == 200
     body = json.loads(response["body"])
     assert body["id"] == milestone_id
@@ -527,17 +570,37 @@ def test_get_project_task_by_id_and_unknown_is_404(
     "handler,path,query",
     [
         # An out-of-enum state filter is a 400 (no silent ignore).
-        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "state=bogus"),
+        (
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            "state=bogus",
+        ),
         (reads.list_milestone_handler, f"{BASE_PATH}/milestone", "state=bogus"),
         # An out-of-enum raType / status filter is a 400.
         (reads.list_ra_item_handler, f"{BASE_PATH}/raItem", "raType=bogus"),
         (reads.list_ra_item_handler, f"{BASE_PATH}/raItem", "status=bogus"),
         (reads.list_project_task_handler, f"{BASE_PATH}/projectTask", "status=bogus"),
         # Out-of-range / malformed paging is a 400 (bounded, no clamping).
-        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "offset=-1"),
-        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "limit=0"),
-        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "limit=1001"),
-        (reads.list_customer_project_handler, f"{BASE_PATH}/customerProject", "offset=abc"),
+        (
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            "offset=-1",
+        ),
+        (
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            "limit=0",
+        ),
+        (
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            "limit=1001",
+        ),
+        (
+            reads.list_customer_project_handler,
+            f"{BASE_PATH}/customerProject",
+            "offset=abc",
+        ),
         # A present-but-empty filter value violates minLength: 1 → 400.
         (
             reads.list_customer_project_handler,
@@ -547,7 +610,14 @@ def test_get_project_task_by_id_and_unknown_is_404(
     ],
 )
 def test_invalid_filter_and_paging_are_400(
-    as_caller: Any, vp: Any, dsql: Any, seeded: Any, publisher: Any, handler: Any, path: str, query: str
+    as_caller: Any,
+    vp: Any,
+    dsql: Any,
+    seeded: Any,
+    publisher: Any,
+    handler: Any,
+    path: str,
+    query: str,
 ) -> None:
     """The filter/paging validation rejects an out-of-enum value, an
     out-of-range page or an empty filter with a TMF 400 (no silent clamping or

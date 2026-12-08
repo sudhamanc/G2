@@ -37,12 +37,17 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 __all__ = [
     "CUSTOMER_PROJECT_FIELDS",
     "CUSTOMER_PROJECT_PATCHABLE",
+    "CUSTOMER_PROJECT_REQUIRED",
     "MILESTONE_FIELDS",
+    "MILESTONE_REQUIRED",
     "PROJECT_SITE_FIELDS",
+    "PROJECT_SITE_REQUIRED",
     "PROJECT_TASK_FIELDS",
     "PROJECT_TASK_PATCHABLE",
+    "PROJECT_TASK_REQUIRED",
     "RA_ITEM_FIELDS",
     "RA_ITEM_PATCHABLE",
+    "RA_ITEM_REQUIRED",
     "RA_STATUSES",
     "RA_TYPES",
     "TASK_STATUSES",
@@ -190,6 +195,23 @@ PROJECT_TASK_FIELDS = frozenset(
         "lastUpdated",
     }
 )
+
+#: The contract ``required`` attributes (identity ``id``/``href``/``@type``
+#: excluded) per resource — the product-ordering convention: identity +
+#: required fields always survive the ``fields=`` projection, so a
+#: ``fields=`` selection can never produce a response that violates the
+#: schema's ``required`` list (PM-DEFECT-1).
+CUSTOMER_PROJECT_REQUIRED = frozenset({"name", "customerExternalId", "state", "source"})
+PROJECT_SITE_REQUIRED = frozenset(
+    {"customerProjectId", "siteCode", "siteName", "rolledUpStatus"}
+)
+MILESTONE_REQUIRED = frozenset(
+    {"customerProjectId", "orderId", "dueDate", "state", "jeopardy"}
+)
+RA_ITEM_REQUIRED = frozenset(
+    {"customerProjectId", "raType", "title", "owner", "status"}
+)
+PROJECT_TASK_REQUIRED = frozenset({"customerProjectId", "title", "owner", "status"})
 
 #: The order states that are cancelled (excluded from the active roll-up —
 #: the spec's cancellation scenario).
