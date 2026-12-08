@@ -484,7 +484,15 @@ def _put_config_core(request: TmfRequest) -> TmfResponse:
                 reason="InvalidInput",
                 message="failureRate must be between 0 and 100",
             )
-        updates["failureRate"] = float(value)
+        rate = float(value)
+        # TEST-NRM-5: DynamoDB numbers carry exponents -128..126; a schema-
+        # valid but denormal-tiny rate (e.g. 1.68e-283) underflows the
+        # serializer and would 500. A rate below 1e-100 percent is
+        # indistinguishable from 0 for the seeded RNG, so clamp it to 0.0 —
+        # a valid input answers 2xx, never an uncaught 500.
+        if 0.0 < rate < 1e-100:
+            rate = 0.0
+        updates["failureRate"] = rate
     if "callbackUrl" in body:
         url = body["callbackUrl"]
         if url is not None:

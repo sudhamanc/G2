@@ -509,6 +509,28 @@ def test_charge_records_status_rejected_filter_is_accepted(
     assert result["headers"]["x-total-count"] == "0"
 
 
+def test_tiny_failure_rate_is_clamped_not_500(store: Any, as_caller: Any) -> None:
+    """TEST-NRM-5: a schema-valid but denormal-tiny ``failureRate`` (within
+    the contract's 0..100) must not 500 in the DynamoDB serializer — it is
+    clamped to 0.0 and stored (2xx)."""
+    as_caller(ADMIN)
+    result = router.handler(
+        make_api_event(
+            method="PUT",
+            path=f"{_CONTROL}/config",
+            body={"failureRate": 1.6822990588798368e-283},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["failureRate"] == 0.0
+    # The clamp is stored, not just echoed: a fresh read agrees.
+    current = router.handler(
+        make_api_event(method="GET", path=f"{_CONTROL}/config"), None
+    )
+    assert _body(current)["failureRate"] == 0.0
+
+
 def test_control_api_bad_body_stays_tmf_400(store: Any, as_caller: Any) -> None:
     """TEST-NRM-2: the control API's parse failures keep the TMF shape — only
     the data surface answers the vendor VendorError (m-0808)."""
