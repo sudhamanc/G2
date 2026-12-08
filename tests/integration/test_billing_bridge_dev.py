@@ -1048,3 +1048,98 @@ def test_non_billable_item_is_skipped_with_no_instruction(
     assert states and states[0].get("state") == "not-billable", (
         f"the billing state is not not-billable: {states!r}"
     )
+
+
+# ===========================================================================
+# Leg 1 — happy-path lifecycle + billing state + exactly-one-charge + events
+# ===========================================================================
+
+
+def test_happy_path_lifecycle_projection_charge_and_events(
+    billing_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+    seeded_specs: dict[str, str],
+    event_listener: dict[str, Any],
+    bridge_m2m_token: str,
+) -> None:
+    """Task 9.3 (1): the happy-path charge-start runs ``accepted → sent →
+    confirmed``; the billing state shows ``active`` + the confirmation
+    timestamp; exactly one charge exists in the simulator;
+    ``BillingInstructionStateChangeEvent`` + ``CustomerBillStateChangeEvent``
+    arrive on the ``component=billing-bridge`` listener. Spec: *Activation
+    triggers charge start* + *Billing state visible after confirmation* + the
+    two event scenarios.
+
+    The rule-activation probe (m-0082 caveat) proves the listener's EventBridge
+    rule is live BEFORE the event under test is published, so the event leg is
+    reliable in this (free-plan) environment.
+    """
+    cfg = billing_config
+    consumer = event_listener["consumer_id"]
+
+    # Prove the listener's rule is active before publishing the event under test.
+    rule_active = _wait_for_rule_active(cfg, aws, bridge_m2m_token, consumer)
+    if not rule_active:
+        pytest.skip(
+            "the listener's EventBridge rule did not activate within "
+            f"{RULE_PROBE_TIMEOUT_S}s — the event leg cannot prove delivery "
+            "(m-0082 free-plan rule-activation latency)"
+        )
+    # Clear any probe residue so the event wait sees only the events under test.
+    _drain_queue(aws, consumer)
+
+    order_id = _unique_order_id()
+    order_item_id = _unique_order_item_id()
+    body = _charge_start_body(order_id, seeded_specs["billable"], order_item_id=order_item_id)
+    status, instruction = _submit(cfg, admin_token, body)
+    assert status == 201, tmf_error_detail(instruction)
+    instruction_id = str(instruction["id"])
+    assert instruction.get("state") == "accepted", (
+        f"the instruction is not accepted at 201: {instruction.get('state')!r}"
+    )
+
+    # The lifecycle reaches `confirmed` (accepted → sent → confirmed).
+    confirmed = _wait_for_instruction_state(
+        cfg, admin_token, instruction_id, {"confirmed"}, STATE_WAIT_TIMEOUT_S
+    )
+    assert confirmed.get("state") == "confirmed"
+
+    # The billing state is `active` with a confirmation timestamp, no in-flight.
+    states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+    assert states, f"no billing state for order {order_id} item {order_item_id}"
+    entry = states[0]
+    assert entry.get("state") == "active", (
+        f"the billing state is {entry.get('state')!r} — expected 'active'"
+    )
+    assert entry.get("lastTransitionAt"), "the billing state carries no lastTransitionAt"
+    assert entry.get("externalChargeRef"), (
+        "the confirmed billing state carries no externalChargeRef"
+    )
+    assert not entry.get("inFlightInstruction"), (
+        "the billing state still shows an in-flight instruction after confirmation"
+    )
+
+    # Exactly one charge in the simulator for this order item.
+    records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+    starts = [r for r in records if r.get("kind") == "charge-start"]
+    assert len(starts) == 1, (
+        f"the happy path produced {len(starts)} charge-start records — expected "
+        f"exactly one: {starts!r}"
+    )
+
+    # The events: the instruction transition + the customer-bill state change.
+    state_event = _wait_for_event(
+        aws, consumer, "BillingInstructionStateChangeEvent", subject=instruction_id
+    )
+    assert state_event is not None, (
+        "no BillingInstructionStateChangeEvent with the instruction subject arrived "
+        "on the listener queue"
+    )
+    bill_event = _wait_for_event(
+        aws, consumer, "CustomerBillStateChangeEvent", subject=order_item_id
+    )
+    assert bill_event is not None, (
+        "no CustomerBillStateChangeEvent with the order-item subject arrived on the "
+        "listener queue"
+    )
