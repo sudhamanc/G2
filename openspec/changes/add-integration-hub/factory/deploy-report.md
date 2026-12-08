@@ -87,3 +87,37 @@ HTTP, DynamoDB on-demand, SQS, EventBridge, S3, Secrets Manager). The handful of
 - 10.1 (preflight + deploy Identity/IntegrationHub/IntegrationHubStub) — done.
 - 10.2 (smoke + cost check) — done.
 - 10.3 (D16 seam flip) — done (see §4).
+## 9. Surgical hub-router redeploy — IH-8.4-2 fix live (2026-12-08)
+
+The IH-8.4-2 fix (commit `e4e85ba`, `services/integration-hub/src/integration_hub/{registry.py,repository.py}`:
+`create_system` revives a soft-deleted row instead of 409) was committed but not live — the deployed router
+Lambda still ran the pre-fix bundle (board m-0766). Redeployed surgically; no `cdk deploy`, no other function
+or stack touched.
+
+**Redeploy**
+
+- Bundle rebuilt on the host with the exact `UvLocalBundling` recipe (`uv export --frozen --no-emit-project
+  --no-hashes --no-dev`, editable lines dropped, `uv pip install --target` manylinux aarch64 wheels for
+  Python 3.13, then `src/` of the service + `packages/py-common` + `packages/fulfillment-dsl`).
+- Bundle verified complete: `integration_hub/repository.py` in the asset contains the revive branch
+  (`deleted_at set — revive, not insert`); source trees diff-clean against the worktree.
+- `aws lambda update-function-code` on `Galaxy-dev-IntegrationHub-RouterFunction6AC6EF3B-bR6YqiHaf3Nn`
+  (Galaxy-dev-IntegrationHub stack): **Successful**, state Active.
+- CodeSha256 `WQiN2hrzQA0HJ9kvDk+e8gHO6A3v4g040CvUpZQ8D54=` — matches the local zip's SHA-256 exactly
+  (previous: `kPUuF1JM4Ge8bZfzBSm/9d1SPhzjvdKQo+peAfOFkRM=`).
+
+**IH-8.4-2 verification (live, throwaway system `ih842-verify-1796706265`)**
+
+Against the management API (`…/tmf-api/integrationHubManagement/v5`, `galaxy-admin` JWT), with placeholder
+secrets in the hub-managed namespace:
+
+1. `POST /integrationSystem` → **201** (created, version 1).
+2. `DELETE /integrationSystem/<id>` → **204** (soft-delete).
+3. `GET /integrationSystem/<id>` → **404** (no live entry).
+4. `POST /integrationSystem` again with the **same id** → **201** — revived, **not 409**. IH-8.4-2 live.
+5. Read-back: name replaced with the revived payload, `version: 3`, `healthStatus: "unknown"` — matches the
+   unit-test expectations (content replaced wholesale, health reset, version incremented).
+
+**Cleanup:** the throwaway entry was soft-deleted (204) and both placeholder Secrets Manager secrets
+(`…/registry/ih842-verify-1796706265/{api-key,callback-hmac}`) scheduled for deletion (7-day recovery window).
+No other resources touched; no idle-cost impact.
