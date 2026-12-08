@@ -15,6 +15,6 @@
   "to": [
     "devops-engineer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
 }

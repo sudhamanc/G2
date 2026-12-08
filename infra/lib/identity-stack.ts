@@ -847,6 +847,7 @@ function buildCedarSchema(): Record<string, unknown> {
         // only (the partyTriggerReferenceSync policy is the only grant).
         triggerReferenceSync: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyReferenceSync'] },
+        },
         // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
         // inventory-update lifecycle action. Granted to the order-operations
         // role AND the pinned submitter system client(s) (the

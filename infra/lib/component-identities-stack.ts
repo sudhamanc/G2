@@ -120,6 +120,7 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     component: 'party-account',
     clientName: 'galaxy-dev-party-account-m2m',
     secretName: 'galaxy/dev/party-account/m2m-client-secret',
+  },
   // add-inventory-sync (task 8.1; design › Migration Plan 1): one additive
   // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
   // automatically and is CONSUMED by Galaxy-dev-InventorySync
