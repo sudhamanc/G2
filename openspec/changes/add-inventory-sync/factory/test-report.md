@@ -355,3 +355,44 @@ TEST-IS-6 evidence: `GET <hub>/tmf-api/integrationHubManagement/v5/integrationSy
 - **Proven (real passes):** the full auth surface (401 / 403 / submitter M2M), handler-side Cedar on commands and the assignment, the assignment collection / read / replace with the switch stamping the new system id, the dual-entry idempotency guard across the sync + async (SQS) entry, and the TMF error shapes — all against the real Cognito / Verified Permissions / DSQL / SQS stack.
 - **Pending (TEST-IS-6):** every dispatch-dependent scenario — confirmation, projection-after-confirm, fallout + operator retry, timeout same-key, late-confirm polling, cancel-after-dispatch PONR (the `sent` case), termination, the type state-change events, and the assignment-switch dispatch redirect.
 - **Pending (TEST-IS-7):** the two event legs' listener registration (happy-path, termination).
+
+---
+
+## Real-AWS integration final run — deploy-1 + deploy-2 harness fixes (task 9.3)
+
+Run: 2026-12-08 ~08:40 UTC · branch `change/add-inventory-sync` · HEAD `b0796ea`
+Command: `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_inventory_sync_dev.py -q`
+Environment: dev (us-east-2), 18 stacks healthy; hub registry entry live (TEST-IS-6 closed, m-0384), dispatch-400 fixed (m-0389), simulator idempotency fixed (m-0391, deploy-3).
+
+**Verdict: PASS — the real-AWS integration suite is green: 13 passed / 0 failed / 1 skipped in 146 s.** Task 9.3's cloud-suite criterion is met (the factory ticks 9.3 on this result).
+
+### Harness fixes (test-engineer — tests/ scope only, no production code touched; commit `b0796ea`)
+
+| Defect | Bug | Fix |
+|---|---|---|
+| deploy-1 (happy-path event leg) | the leg read the product state at `data.state`/`data.status`, but the contract (`contracts/asyncapi/inventory-sync.yaml`, ProductStateChangeEvent) places it at `data.event.product.status`; the event was emitted correctly all along | extraction path corrected to `data.event.product.status`; the event wait is additionally scoped by the envelope `orderid` extension (stronger than before — the leg now proves *its own order's* event) |
+| deploy-2 (timeout + late-confirm legs) | `len(applied) <= 1` counted **all** simulator records with the shared `orderItemId="1"`; the module-scoped simulator reset lets earlier legs' applied records accumulate, inflating the count (both legs passed in isolation) | the assertion is scoped per-leg: `_sim_updates(..., order_id=order_id)` (server-side filter) + a client-side `u.get("orderId") == order_id` check. Assertion strength unchanged (`<= 1`), now proving exactly what the scenario claims: at most one applied change **for this order** |
+
+### Per-leg summary (final run)
+
+| Leg | Result |
+|---|---|
+| auth-a no-token 401 / auth-b non-operator 403 / auth-c submitter M2M 201 | pass |
+| 11 unauthorized assignment 403 · 10a assignment collection · 10b assignment read + switch | pass |
+| 7 cancel before dispatch | skip — the leg's own guard: with the seam live the instruction dispatches immediately and reaches a terminal state before the cancel; the pre-dispatch cancel path is proven by the unit/contract suites |
+| 8 cancel after dispatch (PONR 409) | pass |
+| 1 happy-path lifecycle + projection + both events (deploy-1) | **pass** — `data.event.product.status == "active"` on the order-scoped event |
+| 9 termination after confirmation + event | pass |
+| 3+4 reject → fallout → operator retry → confirmed (deploy-3 simulator fix) | pass |
+| 5 timeout same-key, at most one applied (deploy-2) | **pass** — non-vacuous: the instruction reached `confirmed` and the per-order applied count is ≤ 1 |
+| 6 late-confirm polling fallback, applied once (deploy-2) | **pass** — reached `confirmed`; per-order applied count ≤ 1 |
+| 2 async same-key, no second instruction | pass |
+
+### Defect status
+
+- **TEST-IS-6 (major):** closed — registry registered + codified (m-0384, `scripts/register-inventory-simulator.py`); dispatch verified end-to-end by this run.
+- **TEST-IS-7 (minor, m-0381):** did **not** recur in this run (listener registration succeeded on both event legs; also absent from the deploy-report 9.2 run). Remains open with backend-developer/event-hub as a known intermittent activation-window issue — not a blocker for this verdict.
+- TEST-IS-1..4: unchanged minor contract-hygiene findings (documented check exclusions).
+- No new defects. No product failure observed in any leg.
+
+**PASS** — cloud-suite verdict flipped to PASS. Ready for factory to tick task 9.3 and proceed.
