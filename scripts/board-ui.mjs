@@ -2,17 +2,22 @@
 /**
  * Galaxy factory collaboration board — live UI (aggregated across worktrees).
  *
- * Serves a Slack-style threadable view of the factory board at
- * http://localhost:4711 (override with --port). Polls every few seconds so
- * the board updates live while agents post.
+ * One UI, two views, served at http://localhost:4711 (override with --port):
+ *
+ *   Threads — Slack-style threadable board of .opencode/board/ messages.
+ *   Kanban  — pipeline view of every OpenSpec change: Done / Ready to
+ *             archive / In progress / Blocked / Queued, aggregated from all
+ *             worktrees' factory logs, roadmaps and board messages. Cards are
+ *             tagged with the agent that last acted and the worktree; click a
+ *             card to expand its full stage history (which agent did what).
  *
  * The board lives in .opencode/board/messages/ per git branch, so each
- * worktree carries its own copy. This UI aggregates ALL worktrees of the
- * repository into one view: messages are read directly from every worktree's
- * message directory, deduplicated (same id + same content), and tagged with
- * their worktree/branch. Replies written from the UI are routed to the
- * worktree that owns the thread's root message; new posts go to the worktree
- * the UI runs from.
+ * worktree carries its own copy. Both views aggregate ALL worktrees of the
+ * repository: messages are read directly from every worktree's message
+ * directory, deduplicated (same id + same content), and tagged with their
+ * worktree/branch. Replies written from the UI are routed to the worktree
+ * that owns the thread's root message; new posts go to the worktree the UI
+ * runs from.
  *
  * Usage: node scripts/board-ui.mjs [--port 4711]
  */
@@ -31,7 +36,7 @@ const args = process.argv.slice(2);
 const portIdx = args.indexOf('--port');
 const PORT = portIdx >= 0 ? Number.parseInt(args[portIdx + 1], 10) : 4711;
 
-// ---------------------------------------------------------------- aggregation
+// ---------------------------------------------------------------- discovery
 
 async function discoverRoots() {
   const roots = new Map(); // path -> branch label
@@ -48,11 +53,11 @@ async function discoverRoots() {
       }
     }
   } catch { /* not a git repo — serve ROOT only */ }
-  for (const [p, label] of roots) {
-    if (!label) roots.set(p, path.basename(p));
-  }
+  for (const [p, label] of roots) if (!label) roots.set(p, path.basename(p));
   return roots;
 }
+
+// ---------------------------------------------------------------- board data
 
 async function loadBoard() {
   const roots = await discoverRoots();
@@ -82,6 +87,125 @@ async function loadBoard() {
   return { roots: [...roots.entries()].map(([p, l]) => ({ path: p, label: l })), messages: out };
 }
 
+// ---------------------------------------------------------------- kanban data
+
+const LOG_ENTRY = /^##\s+\d+\.\s+(.+?)\s*·\s*(.+?)\s*·\s*(.+?)\s*·\s*(\d{4}-\d{2}-\d{2}T[\d:Z+.+-]+)\s*$/;
+
+async function parseFactoryLog(file) {
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const entries = [];
+    for (const line of text.split('\n')) {
+      const m = line.match(LOG_ENTRY);
+      if (m) entries.push({ stage: m[1], agent: m[2], status: m[3], ts: m[4] });
+    }
+    return entries;
+  } catch { return []; }
+}
+
+async function parseRoadmap(file) {
+  // | n | change-id | title | ... | status |
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const out = [];
+    for (const line of text.split('\n')) {
+      const cells = line.split('|').map(c => c.trim()).filter((c, i, a) => !(i === 0 && c === '') && !(i === a.length - 1 && c === ''));
+      if (cells.length >= 7 && /^\d+$/.test(cells[0]) && /^[a-z][a-z0-9-]+$/.test(cells[1])) {
+        out.push({ id: cells[1], title: cells[2], status: cells[cells.length - 1] });
+      }
+    }
+    return out;
+  } catch { return []; }
+}
+
+async function loadKanban() {
+  const roots = await discoverRoots();
+  const changes = new Map(); // id -> card
+  const boardByChange = new Map();
+
+  const ensure = (id) => {
+    if (!changes.has(id)) {
+      changes.set(id, {
+        id, title: '', column: 'queued', stage: '', agent: '', status: '', ts: '',
+        wt: '', path: '', archived: false, factoryLast: null, entries: [],
+      });
+    }
+    return changes.get(id);
+  };
+
+  for (const [root, label] of roots) {
+    const chDir = path.join(root, 'openspec', 'changes');
+    let active = [];
+    try { active = (await fs.readdir(chDir)).filter(d => !d.startsWith('.') && d !== 'archive'); } catch { }
+    for (const id of active) {
+      const entries = await parseFactoryLog(path.join(chDir, id, 'factory', 'log.md'));
+      const card = ensure(id);
+      const canonical = label === `change/${id}`;
+      const last = entries[entries.length - 1];
+      const cardTs = last ? last.ts : '';
+      const curTs = card.ts || '';
+      if (canonical || cardTs >= curTs) {
+        card.wt = label;
+        card.path = path.join(root, 'openspec', 'changes', id, 'factory', 'log.md');
+        if (last) { card.stage = last.stage; card.agent = last.agent; card.status = last.status; card.ts = last.ts; }
+        card.entries = entries;
+      }
+    }
+    let archived = [];
+    try { archived = (await fs.readdir(path.join(chDir, 'archive'))).filter(d => !d.startsWith('.')); } catch { }
+    for (const dir of archived) {
+      const id = dir.replace(/^\d{4}-\d{2}-\d{2}-/, '');
+      const card = ensure(id);
+      card.archived = true;
+      if (!card.wt) card.wt = label;
+      if (!card.path) card.path = path.join(chDir, 'archive', dir, 'factory', 'log.md');
+      if (!card.ts) {
+        const entries = await parseFactoryLog(path.join(chDir, 'archive', dir, 'factory', 'log.md'));
+        const last = entries[entries.length - 1];
+        if (last) { card.stage = last.stage; card.agent = last.agent; card.status = last.status; card.ts = last.ts; }
+        card.entries = entries;
+      }
+    }
+    let roadmaps = [];
+    try { roadmaps = (await fs.readdir(path.join(root, 'docs', 'roadmap'))).filter(f => f.endsWith('.md')); } catch { }
+    for (const rf of roadmaps) {
+      for (const r of await parseRoadmap(path.join(root, 'docs', 'roadmap', rf))) {
+        const card = ensure(r.id);
+        if (!card.title) card.title = r.title;
+      }
+    }
+    // Board messages — attribute to changes by mentions in subject/body/refs
+    try {
+      const dir = path.join(root, '.opencode', 'board', 'messages');
+      for (const f of (await fs.readdir(dir)).filter(x => x.endsWith('.json'))) {
+        let m;
+        try { m = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { continue; }
+        const hay = `${m.subject || ''} ${m.body || ''} ${(m.refs || []).join(' ')}`;
+        for (const id of changes.keys()) {
+          if (hay.includes(id)) {
+            const cur = boardByChange.get(id);
+            if (!cur || m.ts > cur.ts) boardByChange.set(id, m);
+          }
+        }
+      }
+    } catch { /* no board dir */ }
+  }
+
+  for (const card of changes.values()) {
+    if (card.archived) { card.column = 'done'; continue; }
+    const s = (card.status || '').toUpperCase();
+    if (s.startsWith('BLOCKED') || s.startsWith('FAIL')) card.column = 'blocked';
+    else if (!card.ts) card.column = 'queued';
+    else if (s.startsWith('CHANGES_REQUESTED')) card.column = 'in-progress';
+    else if (/^(deploy|docs)/.test(card.stage) && s.startsWith('PASS')) card.column = 'ready';
+    else card.column = 'in-progress';
+    const fm = boardByChange.get(card.id);
+    if (fm && fm.author === 'factory') card.factoryLast = { ts: fm.ts, subject: fm.subject, kind: fm.kind };
+  }
+
+  return { cards: [...changes.values()] };
+}
+
 // ---------------------------------------------------------------- page
 
 const PAGE = `<!doctype html>
@@ -104,13 +228,22 @@ const PAGE = `<!doctype html>
   body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
   header { padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border);
-    display:flex; align-items:center; gap:10px; }
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   header h1 { font-size:15px; margin:0; }
   header .live { font-size:11px; color:var(--muted); }
   header .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
     background:var(--green); margin-right:4px; animation:pulse 2s infinite; }
   @keyframes pulse { 50% { opacity:.4; } }
+  .tabs { display:flex; gap:4px; margin-left:8px; }
+  .tabs button { background:none; border:1px solid var(--border); color:var(--muted);
+    border-radius:6px; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; }
+  .tabs button.on { color:var(--text); border-color:var(--accent); background:var(--panel2); }
+  header select { background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:4px 8px; font-size:12px; }
   main { flex:1; display:flex; min-height:0; }
+  main.hidden { display:none; }
+
+  /* ---- threads view ---- */
   #sidebar { width:320px; min-width:240px; border-right:1px solid var(--border);
     overflow-y:auto; background:var(--panel); }
   #sidebar h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em;
@@ -156,14 +289,53 @@ const PAGE = `<!doctype html>
   .wtbar { padding:6px 14px; border-bottom:1px solid var(--border); }
   .wtbar select { width:100%; background:var(--panel2); color:var(--text);
     border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:12px; }
+
+  /* ---- kanban view ---- */
+  #kanban { flex:1; display:flex; gap:10px; padding:12px; overflow-x:auto; min-height:0; }
+  #kanban.hidden { display:none; }
+  .col { min-width:250px; max-width:330px; flex:1; background:var(--panel); border:1px solid var(--border);
+    border-radius:8px; display:flex; flex-direction:column; min-height:0; }
+  .col h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted);
+    margin:0; padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; }
+  .col .count { background:var(--panel2); border-radius:9px; padding:0 8px; font-size:11px; }
+  .cards { overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:8px; }
+  .card { background:var(--panel2); border:1px solid var(--border); border-left:4px solid var(--muted);
+    border-radius:6px; padding:8px 10px; cursor:pointer; }
+  .card .cid { font-weight:700; font-size:13px; }
+  .card .title { font-size:11px; color:var(--muted); margin:2px 0 6px; display:-webkit-box;
+    -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .meta { font-size:11px; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
+  .badge { font-size:10px; padding:1px 7px; border-radius:9px; color:#fff; white-space:nowrap; }
+  .b-pass{background:var(--green)} .b-blocked{background:var(--red)} .b-changes{background:var(--amber)}
+  .b-fail{background:var(--red)} .b-other{background:var(--muted)}
+  .agent { color:var(--blue); font-weight:600; }
+  .card .factory { font-size:10px; color:var(--purple); margin-top:4px; }
+  .card.done { opacity:.75; }
+  .col[data-col=done] .card { border-left-color:var(--green); }
+  .col[data-col=ready] .card { border-left-color:var(--blue); }
+  .col[data-col=in-progress] .card { border-left-color:var(--accent); }
+  .col[data-col=blocked] .card { border-left-color:var(--red); }
+  .col[data-col=queued] .card { border-left-color:var(--muted); }
+  .card .history { display:none; margin-top:8px; border-top:1px solid var(--border); padding-top:6px; }
+  .card.expanded .history { display:block; }
+  .hist { font-size:11px; display:flex; gap:6px; padding:2px 0; align-items:baseline; flex-wrap:wrap; }
+  .hist .hstage { color:var(--text); font-weight:600; }
+  .hist .hagent { color:var(--blue); }
+  .hist .hts { color:var(--muted); }
 </style>
 </head>
 <body>
 <header>
   <h1>Galaxy factory board</h1>
-  <span class="live"><span class="dot"></span>live · all worktrees · polls every 4s · <span id="count"></span></span>
+  <div class="tabs">
+    <button id="tab-threads" class="on" onclick="setView('threads')">Threads</button>
+    <button id="tab-kanban" onclick="setView('kanban')">Kanban</button>
+  </div>
+  <span class="live"><span class="dot"></span>live · all worktrees · <span id="count"></span></span>
+  <select id="agentfilter" onchange="render()" style="display:none"><option value="all">all agents</option></select>
 </header>
-<main>
+
+<main id="view-threads">
   <div id="sidebar">
     <div class="filterbar" id="filters"></div>
     <div class="wtbar"><select id="wtfilter" onchange="setWt(this.value)"><option value="all">all worktrees</option></select></div>
@@ -192,26 +364,55 @@ const PAGE = `<!doctype html>
     </div>
   </div>
 </main>
+
+<div id="kanban" class="hidden"></div>
+
 <script>
 const KINDS = ['message','question','challenge','red-flag','answer','decision','status'];
+const KCOLS = [['done','Done / archived'],['ready','Ready to archive'],['in-progress','In progress'],['blocked','Blocked'],['queued','Queued (planned)']];
 let messages = [], roots = [], selected = null, filter = 'all', wtFilter = 'all';
+let cards = [], view = 'threads', expanded = new Set();
 
 const $ = (id) => document.getElementById(id);
 
 async function load() {
   try {
-    const r = await fetch('/api/board');
-    const data = await r.json();
-    const changed = JSON.stringify(data) !== JSON.stringify({ messages, roots });
-    messages = data.messages || [];
-    roots = data.roots || [];
+    const [br, kr] = await Promise.all([fetch('/api/board'), fetch('/api/kanban')]);
+    const bdata = await br.json();
+    const kdata = await kr.json();
+    const changed = JSON.stringify(bdata) !== JSON.stringify({ messages, roots }) ||
+                    JSON.stringify(kdata.cards) !== JSON.stringify(cards);
+    messages = bdata.messages || [];
+    roots = bdata.roots || [];
+    cards = kdata.cards || [];
     if (changed) render();
   } catch (e) { /* server restarting */ }
 }
 
+function setView(v) {
+  view = v;
+  $('tab-threads').classList.toggle('on', v === 'threads');
+  $('tab-kanban').classList.toggle('on', v === 'kanban');
+  $('view-threads').classList.toggle('hidden', v !== 'threads');
+  $('kanban').classList.toggle('hidden', v !== 'kanban');
+  $('agentfilter').style.display = v === 'kanban' ? '' : 'none';
+  render();
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function ago(ts) {
+  if (!ts) return '';
+  const s = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (s < 60) return Math.max(1, Math.round(s)) + 's ago';
+  if (s < 3600) return Math.round(s/60) + 'm ago';
+  if (s < 86400) return Math.round(s/3600) + 'h ago';
+  return Math.round(s/86400) + 'd ago';
+}
+
+// ---- threads view ----
 function threads() {
-  const rootsM = messages.filter(m => !m.thread);
-  return rootsM.map(r => {
+  const rootMsgs = messages.filter(m => !m.thread);
+  return rootMsgs.map(r => {
     const replies = messages.filter(m => m.thread === r.id);
     const open = [r, ...replies].some(m => !m.resolved &&
       ['question','challenge','red-flag'].includes(m.kind));
@@ -222,9 +423,8 @@ function threads() {
   }).sort((a,b) => (b.root.ts > a.root.ts ? 1 : -1));
 }
 
-function render() {
+function renderThreads() {
   const ts = threads();
-  $('count').textContent = messages.length + ' messages · ' + roots.length + ' worktrees';
   $('threads').innerHTML = ts.map(t => \`
     <div class="thread \${selected === t.root.id ? 'sel' : ''}" onclick="selectThread('\${t.root.id}')">
       <div class="subj">\${t.open ? '<span class="open-dot">●</span> ' : ''}\${esc(t.root.subject || '(no subject)')}</div>
@@ -236,7 +436,6 @@ function render() {
     \`<button class="\${filter===k?'on':''}" onclick="setFilter('\${k}')">\${k}</button>\`).join('');
 
   const wf = $('wtfilter');
-  const cur = wf.value;
   wf.innerHTML = '<option value="all">all worktrees</option>' +
     roots.map(r => \`<option value="\${esc(r.label)}">\${esc(r.label)}</option>\`).join('');
   wf.value = [...wf.options].some(o => o.value === wtFilter) ? wtFilter : 'all';
@@ -267,14 +466,6 @@ function render() {
   }
 }
 
-function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function ago(ts) {
-  const s = (Date.now() - new Date(ts).getTime()) / 1000;
-  if (s < 60) return Math.max(1, Math.round(s)) + 's ago';
-  if (s < 3600) return Math.round(s/60) + 'm ago';
-  if (s < 86400) return Math.round(s/3600) + 'h ago';
-  return new Date(ts).toLocaleDateString();
-}
 function selectThread(id) { selected = id; render(); }
 function setFilter(k) { filter = k; render(); }
 function setWt(v) { wtFilter = v; render(); }
@@ -300,9 +491,72 @@ async function send() {
     await load();
   } finally { $('send').disabled = false; }
 }
-
 $('send').onclick = send;
 $('body').addEventListener('keydown', e => { if ((e.ctrlKey||e.metaKey) && e.key === 'Enter') send(); });
+
+// ---- kanban view ----
+function badgeClass(s) {
+  s = (s||'').toUpperCase();
+  if (s.startsWith('PASS')) return 'b-pass';
+  if (s.startsWith('BLOCKED')) return 'b-blocked';
+  if (s.startsWith('CHANGES_REQUESTED')) return 'b-changes';
+  if (s.startsWith('FAIL')) return 'b-fail';
+  return 'b-other';
+}
+
+function renderKanban() {
+  const agentFilter = $('agentfilter').value || 'all';
+  const agents = [...new Set(cards.flatMap(c => [c.agent, c.factoryLast ? 'factory' : null].filter(Boolean)))].sort();
+  const sel = $('agentfilter');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="all">all agents</option>' + agents.map(a => \`<option value="\${esc(a)}">\${esc(a)}</option>\`).join('');
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : 'all';
+
+  $('kanban').innerHTML = KCOLS.map(([key, label]) => {
+    let list = cards.filter(c => c.column === key);
+    if (agentFilter !== 'all') {
+      list = list.filter(c => c.agent === agentFilter || (agentFilter === 'factory' && c.factoryLast));
+    }
+    if (key === 'done') list = list.slice(0, 40);
+    return \`
+    <div class="col" data-col="\${key}">
+      <h2>\${label} <span class="count">\${list.length}</span></h2>
+      <div class="cards">\${list.map(c => \`
+        <div class="card \${c.column} \${expanded.has(c.id)?'expanded':''}" onclick="toggleCard('\${c.id}')">
+          <div class="cid">\${esc(c.id)}</div>
+          \${c.title ? \`<div class="title">\${esc(c.title)}</div>\` : ''}
+          <div class="meta">
+            \${c.stage ? \`<span>\${esc(c.stage)}</span>\` : '<span class="wt">not started</span>'}
+            \${c.status ? \`<span class="badge \${badgeClass(c.status)}">\${esc(c.status)}</span>\` : ''}
+            \${c.agent ? \`<span class="agent">\${esc(c.agent)}</span>\` : ''}
+            \${c.ts ? \`<span>\${ago(c.ts)}</span>\` : ''}
+            \${c.wt ? \`<span class="wt">\${esc(c.wt)}</span>\` : ''}
+          </div>
+          \${c.factoryLast ? \`<div class="factory">factory · \${esc((c.factoryLast.subject||'').slice(0,90))} · \${ago(c.factoryLast.ts)}</div>\` : ''}
+          <div class="history">\${(c.entries||[]).map(e => \`
+            <div class="hist">
+              <span class="hstage">\${esc(e.stage)}</span>
+              <span class="badge \${badgeClass(e.status)}">\${esc(e.status)}</span>
+              <span class="hagent">\${esc(e.agent)}</span>
+              <span class="hts">\${ago(e.ts)} · \${new Date(e.ts).toLocaleString()}</span>
+            </div>\`).join('') || '<div class="hist">no stage entries yet</div>'}</div>
+        </div>\`).join('')}</div>
+    </div>\`;
+  }).join('');
+}
+
+function toggleCard(id) {
+  if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+  renderKanban();
+}
+
+function render() {
+  $('count').textContent = view === 'kanban'
+    ? cards.length + ' changes · ' + roots.length + ' worktrees'
+    : messages.length + ' messages · ' + roots.length + ' worktrees';
+  if (view === 'kanban') renderKanban(); else renderThreads();
+}
+
 load();
 setInterval(load, 4000);
 </script>
@@ -328,6 +582,12 @@ const server = createServer(async (req, res) => {
       const board = await loadBoard();
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(board));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/kanban') {
+      const kanban = await loadKanban();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(kanban));
       return;
     }
     if (req.method === 'POST' && req.url === '/api/post') {
@@ -363,5 +623,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Galaxy factory board UI (aggregated): http://localhost:${PORT}`);
+  console.log(`Galaxy factory board UI (threads + kanban, aggregated): http://localhost:${PORT}`);
 });
