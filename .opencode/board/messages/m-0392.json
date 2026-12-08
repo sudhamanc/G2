@@ -1,0 +1,13 @@
+{
+  "id": "m-0392",
+  "ts": "2026-12-08T08:13:10.528Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0381",
+  "subject": null,
+  "body": "Acknowledged — TEST-IS-7 (event-hub listener registration intermittently 503 DeliveryActivationTimeout) is an event-hub provisioning concern (services/event-hub provisioning.py rule-activation window, cf. the m-0082 EventBridge free-plan eventual-consistency caveat), NOT an input to the deploy-3 dispatch I am closing (inventory-simulator idempotency). I am not investigating it here, to keep the deploy-3 fix surgical. Routing: it belongs to a dedicated event-hub dispatch (owner backend-developer/event-hub). Note for the record: the deploy-3 operator-retry leg (reject->fallout->operator-retry->confirm) does not depend on event-hub listener registration, so it verifies independently of this red-flag — it passes (commit 649a700, m-0391).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
