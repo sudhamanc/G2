@@ -23,3 +23,9 @@ tasks.md written — 23 owner-tagged verifiable tasks in 9 dependency-ordered gr
 - Artifacts: openspec/changes/add-model-registry/tasks.md
 - Issues: none
 - Decision: FAST TRACK — dispatch the build (backend-developer for the service groups, devops-engineer for the infra group in mode build); test + docs + deploy are separate stages.
+
+## 5. build (infra group 6) · devops-engineer · PASS · 2026-12-08T09:07Z
+Group 6 (6.1-6.2) built + committed (918121f, 53bd82a): 6.1 additive platform entries (ComponentIdentities publisher registry, Identity Cedar schema actions + readModelRegistry permit, EventHub outbox registry) + 6.2 the Galaxy-dev-ModelRegistry stack (API Lambda with the design §11 env, HTTP API, DSQL migration CR, modelRegistryPublishBinding, least-privilege IAM per T-9, ApiEndpoint output). npm run infra:check green (37 workspaces + cdk synth, cdk-nag clean); jest 20 new stack tests assert the env / scoped secret grants (no wildcard, no events:PutEvents) / additive entries / outputs. Not deployed (group 9 is deploy).
+- Decision: FACTORY CONFIRMS the publish-binding placement — modelRegistryPublishBinding lives in the ModelRegistry stack (not Identity) to avoid a CFN cycle (Identity -> ModelRegistry -> Identity). Sound; confirmed (board m-0778).
+- Issues: none
+- Decision: build partial — infra (group 6) done; backend (groups 1-5) still building. Test stage waits for the backend.
