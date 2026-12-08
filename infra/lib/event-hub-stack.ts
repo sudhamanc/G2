@@ -495,7 +495,7 @@ export class EventHubStack extends cdk.Stack {
         // GALAXY_AUTH_AUDIENCE automatically (the audience folds in the whole
         // ComponentIdentities PUBLISHER_REGISTRY list — ADR-0004).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,billing_bridge_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [

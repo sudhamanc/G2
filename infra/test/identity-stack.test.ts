@@ -441,6 +441,33 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     }
   });
 
+  test('registers the two billing-instruction actions (add-nrm-simulator-and-billing-bridge 8.1, TM-SC-5)', () => {
+    // design › D10: submitBillingInstruction gates instruction creation and
+    // manageBillingInstruction gates cancellation — both granted to the
+    // order-operations role AND to system clients (the BillingBridge stack's
+    // client-id-pinned policies), hence ['User', 'Client']. The retry
+    // user-only restriction is a handler-side cognito:groups check, not a
+    // schema gate. The resource type matches the delivered service's
+    // `resource="BillingInstruction"` decisions.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    for (const name of ['submitBillingInstruction', 'manageBillingInstruction']) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+      expect(action.appliesTo.resourceTypes).toEqual(['BillingInstruction']);
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('BillingInstruction');
+    }
+  });
+
 });
 
 describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1, F-01)', () => {

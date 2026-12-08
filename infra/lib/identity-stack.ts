@@ -867,6 +867,24 @@ function buildCedarSchema(): Record<string, unknown> {
         manageInventoryAssignment: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['InventoryAssignment'] },
         },
+        // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10,
+        // TM-SC-5 pattern): the billing-instruction lifecycle actions.
+        // `submitBillingInstruction` gates instruction creation — granted to
+        // the order-operations role AND to system clients (the submitter's
+        // machine credential, pinned by client id in the BillingBridge
+        // stack's `billingSubmitInstruction` policy); `manageBillingInstruction`
+        // gates cancellation — granted to the same set (the order-cancellation
+        // flow is a system caller). The RETRY user-only restriction is a
+        // handler-side `cognito:groups` check (design › D10), not a schema
+        // gate, so both actions apply to ['User', 'Client']. The resource type
+        // matches the delivered service's `resource="BillingInstruction"`
+        // decisions. Reference-only (validation is OFF).
+        submitBillingInstruction: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
+        },
+        manageBillingInstruction: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -910,6 +928,10 @@ function buildCedarSchema(): Record<string, unknown> {
         // reference schema matches the code).
         InventoryUpdate: entityType(),
         InventoryAssignment: entityType(),
+        // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10): the
+        // billing-instruction decision resource (the delivered service passes
+        // `resource="BillingInstruction"` for the submit/manage decisions).
+        BillingInstruction: entityType(),
       },
     },
   };
