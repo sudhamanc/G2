@@ -166,3 +166,24 @@ changes.
 ```bash
 cd infra && npx cdk destroy Galaxy-dev-BillingBridge Galaxy-dev-NrmSimulator --profile aws-toolkit
 ```
+
+## 11. BB-DEV-1 fix redeploy (board m-0857) — 2026-12-08
+
+**Defect:** `infra/bin/galaxy.ts` set the IntegrationHub's `hubAudienceClientIds`
+to the inventory-sync client only; the billing-bridge M2M client was omitted, so
+its registry read (`GET …/integrationSystem?kind=billing`) was rejected
+`401 InvalidAudience` and every charge-start leg 503'd.
+
+**Fix:** appended `componentIdentities.billingBridgeClientId` to
+`hubAudienceClientIds` (comma-joined, inventory-sync kept). `cdk synth` nag-clean;
+`cdk diff` showed only the RouterFunction's `GALAXY_AUTH_AUDIENCE` /
+`GALAXY_HUB_AUDIENCE_CLIENT_IDS` env vars — no replacements or deletions.
+
+**Deploy:** `Galaxy-dev-IntegrationHub` only → `UPDATE_COMPLETE` (2026-12-08T12:54Z).
+No other stacks redeployed.
+
+**Verification:** billing-bridge M2M client-credentials token (client
+`75iusbfge690luj5mqibeo7jfo`, secret read from Secrets Manager at run time, never
+printed) → `GET https://kqq901odkf.execute-api.us-east-2.amazonaws.com/tmf-api/
+integrationHubManagement/v5/integrationSystem?kind=billing` → **HTTP 200** with the
+`nrm-simulator` registry entry. Full 9.3 suite re-run left to the test-engineer.

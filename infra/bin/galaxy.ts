@@ -402,10 +402,14 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
   // The seam's M2M audience gate (design › D11): the CALLER components' M2M
-  // client ids. The first caller is inventory-sync, whose dedicated client is
-  // registered by change/add-inventory-sync in ComponentIdentities (merged —
-  // D16 coordination point resolved); add further caller ids as they onboard.
-  hubAudienceClientIds: componentIdentities.inventorySyncClientId,
+  // client ids, comma-joined. The first caller is inventory-sync, whose
+  // dedicated client is registered by change/add-inventory-sync in
+  // ComponentIdentities (merged — D16 coordination point resolved);
+  // billing-bridge onboarded as the second caller (change/add-nrm-simulator-
+  // and-billing-bridge; board m-0857 / BB-DEV-1: without its client id here
+  // the bridge's registry read is rejected 401 InvalidAudience). Add further
+  // caller ids as they onboard.
+  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId}`,
   // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
   // receiver-secret grants are deterministic ARN strings built inside the
   // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
