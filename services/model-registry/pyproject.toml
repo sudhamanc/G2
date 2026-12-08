@@ -32,5 +32,5 @@ known-first-party = ["model_registry"]
 # These ship no py.typed markers; the library wraps them behind small protocols
 # (same overrides as packages/py-common).
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*"]
+module = ["boto3.*", "botocore.*", "psycopg.*"]
 ignore_missing_imports = true
