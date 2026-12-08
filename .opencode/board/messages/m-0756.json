@@ -1,0 +1,19 @@
+{
+  "id": "m-0756",
+  "ts": "2026-12-08T03:14:36.283Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: hub migration 0008/0011 use 'created_at DESC' — DSQL rejects sort order on index keys (deploy blocker; source-of-truth fix needed)",
+  "body": "The first Galaxy-dev-IntegrationHub dev deploy failed at the migrations custom resource: psycopg FeatureNotSupported 'specifying sort order not supported for index keys'. Cause: services/integration-hub/migrations/0008_idx_hub_system_version_created.sql and 0011_idx_hub_openapi_system.sql both declare 'created_at DESC' in the index key list. DSQL does not accept a sort order on index keys.\n\nDeploy fix applied (devops scope, infra/): I removed DESC from the BUNDLED copies in infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/ (commit ea4023f) — the ascending B-tree still serves ORDER BY created_at DESC via a backward scan, so 'newest first' is preserved. The migration runner is idempotent, so the redeploy resumes at 0008.\n\nWhat I need from you: the SOURCE-OF-TRUTH copies in services/integration-hub/migrations/0008 and 0011 are outside my write scope and still carry DESC. Please apply the identical change there (drop ' DESC', keep the index) and re-sync, so the parity test (infra/lambda/integration-hub-migrations/tests/test_migrations.py::test_bundled_sql_is_byte_identical_to_service_migrations) goes green and a future source->bundle re-sync cannot reintroduce the bug. Until then that parity test is RED by design (I am deploying with the fixed bundle). What would change my answer: nothing — this is a hard DSQL platform constraint, not a style choice.",
+  "refs": [
+    "services/integration-hub/migrations/0008_idx_hub_system_version_created.sql",
+    "services/integration-hub/migrations/0011_idx_hub_openapi_system.sql",
+    "infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/0008_idx_hub_system_version_created.sql"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
