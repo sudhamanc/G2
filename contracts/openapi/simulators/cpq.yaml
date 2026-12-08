@@ -470,8 +470,8 @@ paths:
                         - role: "customer"
                           partyOrPartyRole:
                             "@type": "PartyRef"
-                            id: "party-acme"
-                            name: "Acme Corp"
+                            id: "customer-a"
+                            name: "Acme Enterprises"
                       billingAccount:
                         "@type": "BillingAccountRef"
                         id: "ba-acme"
@@ -592,8 +592,8 @@ paths:
                         - role: "customer"
                           partyOrPartyRole:
                             "@type": "PartyRef"
-                            id: "party-acme"
-                            name: "Acme Corp"
+                            id: "customer-a"
+                            name: "Acme Enterprises"
                       billingAccount:
                         "@type": "BillingAccountRef"
                         id: "ba-acme"
