@@ -10,7 +10,11 @@ Behaviour (the registry entry points at it):
 
 - ``POST /services/activations`` — accept → ``202 {activationId}``, then
   call back to the hub's receiver with a valid HMAC (the registry callback
-  secret);
+  secret). The callback is delivered **synchronously, before the 202
+  returns** (IH-8.4-1): Lambda freezes the execution environment after the
+  response, so a background thread's POST would be suspended and never
+  complete — the configured callback delay is simulated with a bounded
+  inline sleep instead;
 - ``GET /services/activations/{id}`` — status ``pending`` → ``completed``;
 - ``GET /health`` — ``200``.
 
@@ -46,6 +50,11 @@ __all__ = ["StubState", "handler", "make_handler"]
 
 #: The scenario vocabulary (the skill's control names — change-8 portable).
 SCENARIOS = frozenset({"happy", "reject", "never-callback", "slow", "flaky"})
+
+#: The callback delay cap (seconds). The deployed stub's Lambda timeout is
+#: 30 s and the delivery is synchronous (IH-8.4-1), so a configured delay is
+#: clamped to leave headroom for the secret fetch and the POST itself.
+MAX_CALLBACK_DELAY_S = 20.0
 
 
 class CallbackPoster(Protocol):
@@ -163,13 +172,14 @@ def make_handler(
     state: StubState | None = None,
     poster: CallbackPoster | None = None,
     sleep: Any = time.sleep,
-    sync_callback: bool = False,
 ) -> Any:
     """Build the stub handler with injectable state/poster/sleep (tests).
 
-    ``sync_callback=True`` delivers the completion inline (deterministic for
-    tests); the default delivers it in a daemon thread so the 202 returns
-    immediately (the real-vendor behaviour).
+    The signed callback is delivered **synchronously, before the 202
+    returns** (IH-8.4-1): Lambda freezes the execution environment after the
+    response, so the previous daemon-thread delivery was suspended and never
+    completed on the deployed stub. The configured callback delay is
+    simulated with a bounded inline sleep (:data:`MAX_CALLBACK_DELAY_S`).
     """
     shared = state if state is not None else StubState()
     post: CallbackPoster = poster if poster is not None else _default_poster
@@ -217,7 +227,7 @@ def make_handler(
             and segments[1] == "activations"
             and method == "POST"
         ):
-            return _accept(event, headers, scenario, shared, post, sleep, sync_callback)
+            return _accept(event, headers, scenario, shared, post, sleep)
 
         return _tmf_error(404, "NotFound", "no such route")
 
@@ -231,7 +241,6 @@ def _accept(
     state: StubState,
     post: CallbackPoster,
     sleep: Any,
-    sync_callback: bool,
 ) -> dict[str, Any]:
     latency_ms = _latency_ms(headers)
     if scenario == "slow" and latency_ms > 0:
@@ -278,30 +287,27 @@ def _accept(
             delay_ms = 0
         payload = {"activationId": activation_id, "state": "completed"}
 
-        def _deliver() -> None:
-            if delay_ms > 0:
-                sleep(delay_ms / 1000.0)
-            secret = _callback_secret()
-            raw = json.dumps(payload).encode("utf-8")
-            timestamp = str(int(time.time()))
-            signed_headers = {
-                "Content-Type": "application/json",
-                "X-Galaxy-Timestamp": timestamp,
-                "X-Galaxy-Signature": _sign(secret, timestamp, raw),
-            }
-            url = os.environ.get("GALAXY_HUB_CALLBACK_URL", "")
-            if url:
-                post(url, raw, signed_headers)
-            with state.lock:
-                activation = state.activations.get(activation_id)
-                if activation is not None:
-                    activation["state"] = "completed"
-
-        if sync_callback:
-            _deliver()
-        else:
-            thread = threading.Thread(target=_deliver, daemon=True)
-            thread.start()
+        # IH-8.4-1: deliver **inline, before the 202 returns** — Lambda
+        # freezes the environment after the response, so anything deferred
+        # to a thread would be suspended and never complete. The configured
+        # delay is a bounded inline sleep (clamped to MAX_CALLBACK_DELAY_S).
+        if delay_ms > 0:
+            sleep(min(delay_ms / 1000.0, MAX_CALLBACK_DELAY_S))
+        secret = _callback_secret()
+        raw = json.dumps(payload).encode("utf-8")
+        timestamp = str(int(time.time()))
+        signed_headers = {
+            "Content-Type": "application/json",
+            "X-Galaxy-Timestamp": timestamp,
+            "X-Galaxy-Signature": _sign(secret, timestamp, raw),
+        }
+        url = os.environ.get("GALAXY_HUB_CALLBACK_URL", "")
+        if url:
+            post(url, raw, signed_headers)
+        with state.lock:
+            activation = state.activations.get(activation_id)
+            if activation is not None:
+                activation["state"] = "completed"
 
     return _json(202, body)
 

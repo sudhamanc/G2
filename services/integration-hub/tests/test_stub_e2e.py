@@ -85,9 +85,7 @@ def test_end_to_end_invoke_callback_completes(
     monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
     monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
     poster = _RecordingPoster()
-    stub_handler = make_handler(
-        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
-    )
+    stub_handler = make_handler(state=StubState(), poster=poster, sleep=lambda _s: None)
 
     # The hub's transport calls the stub in-process.
     class _StubTransport:

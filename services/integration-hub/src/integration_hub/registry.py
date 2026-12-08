@@ -545,12 +545,18 @@ def _is_unique_violation(exc: BaseException) -> bool:
 
 
 def create_system(payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
-    """Create a registry entry (version 1) + its audit row in one transaction."""
+    """Create a registry entry (version 1) + its audit row in one transaction.
+
+    A **soft-deleted** id is revived instead of conflicting (IH-8.4-2): the
+    deleted row still occupies the ``hub_system`` PK, so recreation replaces
+    its content and clears ``deleted_at`` (the audit trail keeps the full
+    history). A duplicate of a **live** id remains 409 StateConflict.
+    """
     entry = validate_entry_payload(payload)
     row = _entry_row(entry)
 
     def work(conn: Any) -> dict[str, Any] | None:
-        repository.insert_system(conn, entry=row, actor=actor)
+        repository.create_system(conn, entry=row, actor=actor)
         return repository.load_system(conn, entry.id)
 
     try:

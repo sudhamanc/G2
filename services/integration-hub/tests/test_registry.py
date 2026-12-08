@@ -369,6 +369,58 @@ def test_delete_is_soft(provider: FakeDSQL) -> None:
     assert versions[0]["action"] == "deleted"
 
 
+def test_recreate_after_soft_delete_revives_the_entry(provider: FakeDSQL) -> None:
+    """IH-8.4-2: a soft-deleted id is revived, not 409 — the deleted row
+    still occupies the hub_system PK, so recreation replaces its content and
+    clears deleted_at (the demo's re-runnability claim: "the entry id is
+    reused")."""
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    registry.delete_system("cosmos", actor="engineer-1")
+    # The live read is 404 while deleted...
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.get_system("cosmos")
+    assert excinfo.value.kind == TmfErrorKind.NOT_FOUND
+    # ...but recreation with the same id succeeds (was: 409 StateConflict).
+    resource = registry.create_system(dict(VALID_CREATE), actor="engineer-2")
+    assert resource["id"] == "cosmos"
+    assert resource["version"] == 3  # v1 created, v2 deleted, v3 revived
+    # The entry is live and readable again.
+    live = registry.get_system("cosmos")
+    assert live["id"] == "cosmos"
+    # The audit trail keeps the full history: created → deleted → created.
+    versions, total = registry.list_system_versions(system_id="cosmos")
+    assert total == 3
+    assert [v["action"] for v in versions] == ["created", "deleted", "created"]
+    assert versions[0]["actor"] == "engineer-2"
+
+
+def test_recreate_after_soft_delete_replaces_content(provider: FakeDSQL) -> None:
+    """The revived entry carries the NEW payload's content (not the deleted
+    row's), and health resets to unknown (the new content is unverified)."""
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    registry.delete_system("cosmos", actor="engineer-1")
+    payload = dict(VALID_CREATE)
+    payload["name"] = "Cosmos Renamed"
+    payload["timeouts"] = {"connectMs": 1000, "readMs": 5000}
+    resource = registry.create_system(payload, actor="engineer-1")
+    assert resource["name"] == "Cosmos Renamed"
+    assert resource["timeouts"] == {"connectMs": 1000, "readMs": 5000}
+    assert resource["healthStatus"] == "unknown"
+    # The live row is visible to the collection read again.
+    rows, total = registry.list_systems()
+    assert total == 1
+    assert rows[0]["name"] == "Cosmos Renamed"
+
+
+def test_duplicate_live_id_still_conflicts_after_revive_fix(provider: FakeDSQL) -> None:
+    """The revive path does not weaken the live-duplicate guard: creating a
+    second entry over a LIVE id is still 409 StateConflict."""
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(dict(VALID_CREATE), actor="engineer-2")
+    assert excinfo.value.kind == TmfErrorKind.STATE_CONFLICT
+
+
 def test_fields_selection(provider: FakeDSQL) -> None:
     registry.create_system(dict(VALID_CREATE), actor="engineer-1")
     resource = registry.get_system("cosmos", fields="name,mode")

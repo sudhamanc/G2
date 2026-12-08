@@ -39,6 +39,7 @@ __all__ = [
     "count_openapi_descriptions",
     "count_system_versions",
     "count_systems",
+    "create_system",
     "insert_mapping",
     "insert_mapping_version",
     "insert_openapi",
@@ -151,6 +152,21 @@ _SOFT_DELETE_SYSTEM = (
     "UPDATE hub_system SET deleted_at = now(), updated_at = now(), "
     "current_version = current_version + 1 "
     "WHERE id = %s AND deleted_at IS NULL"
+)
+
+#: The revive update (IH-8.4-2): a soft-deleted row still occupies the
+#: ``hub_system`` PK, so a recreation with the same id must UPDATE the
+#: deleted row instead of inserting — content replaced wholesale,
+#: ``deleted_at`` cleared, health reset, version incremented. The
+#: ``deleted_at IS NOT NULL`` condition makes a concurrent revive lose
+#: (rowcount 0 → the version insert collides → the service's 409).
+_REVIVE_SYSTEM = (
+    "UPDATE hub_system SET name = %s, description = %s, kind = %s, mode = %s, "
+    "base_url = %s, auth = %s, callback = %s, timeouts = %s, retry = %s, "
+    "rate_limit = %s, operations = %s, health = %s, queue = %s, "
+    "health_status = %s, health_checked_at = NULL, deleted_at = NULL, "
+    "current_version = current_version + 1, updated_at = now() "
+    "WHERE id = %s AND deleted_at IS NOT NULL"
 )
 
 _SELECT_SYSTEM_VERSIONS = (
@@ -460,6 +476,75 @@ def insert_system(
         ),
     )
     return 1
+
+
+def create_system(
+    conn: Executor,
+    *,
+    entry: dict[str, Any],
+    actor: str,
+) -> int:
+    """Create the registry entry (version 1) **or revive a soft-deleted row**
+    with the same id (IH-8.4-2), in the caller's one transaction (D6).
+
+    A soft-deleted row still occupies the ``hub_system`` PK, so a plain
+    insert of a deleted id hits the unique violation (the service would map
+    that to 409 and recreation could never succeed — breaking the demo's
+    re-runnability claim). When the id exists but is soft-deleted, this
+    revives the row instead: the content is replaced wholesale,
+    ``deleted_at`` cleared, health reset and ``current_version`` incremented;
+    the audit trail keeps the full history and gains a ``created`` row at
+    the new version. A genuinely new id inserts as before (a duplicate of a
+    **live** row raises the connector's unique violation → 409). Returns the
+    version the entry now carries.
+    """
+    rows = _rows_of(conn.execute(_SELECT_SYSTEM_ANY_BY_ID, (str(entry["id"]),)))
+    if rows and rows[0][19] is not None:  # deleted_at set — revive, not insert
+        result = conn.execute(
+            _REVIVE_SYSTEM,
+            (
+                str(entry["name"]),
+                entry.get("description"),
+                str(entry["kind"]),
+                str(entry["mode"]),
+                str(entry["base_url"]),
+                _jsonb(entry["auth"]),
+                _jsonb(entry["callback"]),
+                _jsonb(entry["timeouts"]),
+                _jsonb(entry["retry"]),
+                _jsonb(entry["rate_limit"]),
+                _jsonb(entry["operations"]),
+                _jsonb(entry["health"]),
+                _jsonb(entry["queue"]) if entry.get("queue") is not None else None,
+                "unknown",  # health_status reset — the new content is unverified
+                str(entry["id"]),
+            ),
+        )
+        if _rowcount_of(result) == 0:
+            # A concurrent transaction revived the row between the read and
+            # the update — the version insert below collides on the PK and
+            # the service maps the unique violation to 409 (a concurrent
+            # duplicate create). No further write here.
+            pass
+        new_version = int(rows[0][16]) + 1
+        snapshot = {
+            key: value
+            for key, value in entry.items()
+            if key not in {"health_status", "health_checked_at", "current_version"}
+        }
+        conn.execute(
+            _INSERT_SYSTEM_VERSION,
+            (
+                str(entry["id"]),
+                new_version,
+                "created",
+                _jsonb(snapshot),
+                _jsonb(sorted(snapshot.keys())),
+                actor,
+            ),
+        )
+        return new_version
+    return insert_system(conn, entry=entry, actor=actor)
 
 
 def update_system(

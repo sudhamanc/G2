@@ -45,9 +45,7 @@ def stub(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, RecordingPoster, StubSta
     monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
     poster = RecordingPoster()
     state = StubState()
-    handler = make_handler(
-        state=state, poster=poster, sleep=_no_sleep, sync_callback=True
-    )
+    handler = make_handler(state=state, poster=poster, sleep=_no_sleep)
     return handler, poster, state
 
 
@@ -121,7 +119,6 @@ def test_slow_scenario_applies_latency(
         state=StubState(),
         poster=monkeypatch_poster,
         sleep=slept.append,
-        sync_callback=True,
     )
     response = slow_handler(
         _event(
@@ -189,9 +186,7 @@ def test_callback_url_and_signature_come_from_the_galaxy_env_names(
     monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "deployed-secret")
     monkeypatch.delenv("GALAXY_STUB_CALLBACK_SECRET_ARN", raising=False)
     poster = RecordingPoster()
-    handler = make_handler(
-        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
-    )
+    handler = make_handler(state=StubState(), poster=poster, sleep=lambda _s: None)
     response = handler(_event("POST", "/services/activations"), None)
     assert response["statusCode"] == 202
     assert len(poster.calls) == 1
@@ -231,9 +226,7 @@ def test_callback_secret_arn_env_name_is_read(
     monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
 
     poster = RecordingPoster()
-    handler = make_handler(
-        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
-    )
+    handler = make_handler(state=StubState(), poster=poster, sleep=lambda _s: None)
     response = handler(_event("POST", "/services/activations"), None)
     assert response["statusCode"] == 202
     assert fetched == [
@@ -256,12 +249,7 @@ def test_seed_env_makes_activation_ids_deterministic(
 
     def _first_ids() -> list[str]:
         poster = RecordingPoster()
-        handler = make_handler(
-            state=StubState(),
-            poster=poster,
-            sleep=lambda _s: None,
-            sync_callback=True,
-        )
+        handler = make_handler(state=StubState(), poster=poster, sleep=lambda _s: None)
         ids: list[str] = []
         for _ in range(2):
             response = handler(_event("POST", "/services/activations"), None)
@@ -281,9 +269,7 @@ def test_without_seed_activation_ids_are_unique(
     """No seed (the local suites' path): uuid-based ids, unique per call."""
     monkeypatch.delenv("GALAXY_STUB_SEED", raising=False)
     poster = RecordingPoster()
-    handler = make_handler(
-        state=StubState(), poster=poster, sleep=lambda _s: None, sync_callback=True
-    )
+    handler = make_handler(state=StubState(), poster=poster, sleep=lambda _s: None)
     ids = {
         json.loads(handler(_event("POST", "/services/activations"), None)["body"])[
             "activationId"
@@ -291,3 +277,61 @@ def test_without_seed_activation_ids_are_unique(
         for _ in range(5)
     }
     assert len(ids) == 5
+
+
+# --------------------------------------------------------------------------
+# IH-8.4-1 regression pins: the callback is delivered SYNCHRONOUSLY, before
+# the 202 returns (Lambda freezes the environment after the response — the
+# old daemon-thread POST was suspended and never completed on the deployed
+# stub), and the configured callback delay is clamped to MAX_CALLBACK_DELAY_S.
+# --------------------------------------------------------------------------
+
+
+def test_default_handler_delivers_the_callback_before_returning_202(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deployed wiring (make_handler() defaults) delivers the signed
+    callback inline: when the POST returns its 202, the callback has already
+    been posted and the activation flipped to completed — nothing is left
+    for a frozen background thread to do."""
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
+    monkeypatch.delenv("GALAXY_STUB_CALLBACK_SECRET_ARN", raising=False)
+    poster = RecordingPoster()
+    # The deployed shape: make_handler() with only the poster injected
+    # (state/sleep default) — delivery must still be inline.
+    handler = make_handler(poster=poster)
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    # Delivered BEFORE the response returned — no thread, no wait.
+    assert len(poster.calls) == 1
+    activation_id = json.loads(response["body"])["activationId"]
+    status = handler(_event("GET", f"/services/activations/{activation_id}"), None)
+    assert json.loads(status["body"])["state"] == "completed"
+
+
+def test_callback_delay_is_clamped_to_the_bounded_maximum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A configured X-Stub-Callback-Delay-Ms beyond MAX_CALLBACK_DELAY_S is
+    clamped — the synchronous delivery must stay inside the 30 s Lambda
+    timeout (IH-8.4-1)."""
+    from integration_hub_stub.handler import MAX_CALLBACK_DELAY_S
+
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
+    monkeypatch.delenv("GALAXY_STUB_CALLBACK_SECRET_ARN", raising=False)
+    slept: list[float] = []
+    handler = make_handler(
+        state=StubState(), poster=RecordingPoster(), sleep=slept.append
+    )
+    response = handler(
+        _event(
+            "POST",
+            "/services/activations",
+            {"X-Stub-Callback-Delay-Ms": "600000"},
+        ),
+        None,
+    )
+    assert response["statusCode"] == 202
+    assert slept == [MAX_CALLBACK_DELAY_S]
