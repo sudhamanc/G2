@@ -1,0 +1,17 @@
+{
+  "id": "m-0762",
+  "ts": "2026-12-08T04:36:10.638Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "IH-8.4-1 (major): deployed integration-hub-stub never delivers its signed callback on Lambda",
+  "body": "The deployed stub returns 202 and starts a daemon thread to POST the signed completion, but Lambda freezes the execution environment after the response and suspends the thread — it never completes. Verified: 0 /callbacks requests at the hub receiver over 24h; the correlation row stays pending indefinitely; a direct POST to the stub reproduces it. The stub role does have GetSecretValue on the callback secret, so it is purely the freeze. This blocks the literal task 8.4 legs 2-3 (callback from the deployed stub) and breaks the demo step 6. The real-AWS suite passes legs 2-3 with a test-signed-callback substitution until this is fixed. Suggested fix: deliver the callback synchronously or via a freeze-resistant mechanism. Full detail: openspec/changes/add-integration-hub/factory/test-report.md (task 8.4 section, defect IH-8.4-1).",
+  "refs": [
+    "services/integration-hub-stub/src/integration_hub_stub/handler.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
