@@ -17,3 +17,9 @@ Lean pre-build threat sketch written (11 threats + required mitigations; da8641f
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/threat-model.md
 - Issues: m-0778 (red-flag, build must record billingAccountId verbatim for audit)
 - Decision: FAST TRACK — dispatch the delivery-planner for tasks.md (owner-tagged, verifiable); the build carries the threat-sketch mitigations + the m-0778 audit note.
+
+## 4. plan · delivery-planner · PASS · 2026-12-08T08:34Z
+tasks.md written — 32 owner-tagged verifiable tasks in 11 dependency-ordered groups; groups 7 (simulator) + 8 (infra) run parallel with groups 2-6 (service); deploy group marked deploy-stage, docs group deferred to post-build per the fast track. All threat-sketch mitigations + red-flag m-0778 (billingAccountId verbatim audit) carried; all 44 spec scenarios covered + traced by task 9.4. validate --strict passes; committed 7bfa712.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/tasks.md
+- Issues: none
+- Decision: FAST TRACK — dispatch the build (backend-developer for the service + simulator groups, devops-engineer for the infra group in mode build); test + docs + deploy are separate stages.
