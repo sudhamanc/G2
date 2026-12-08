@@ -198,6 +198,26 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
       expect(name).toMatch(/^name\//);
     }
   });
+
+  test('every Cedar statement has balanced parentheses (the deploy-validation guard)', () => {
+    // The real Verified Permissions service rejects a malformed policy body at
+    // deploy ("Failed to validate policy body"); cdk synth does NOT validate
+    // Cedar. The first InventorySync deploy failed on an extra ')' in
+    // inventorySubmitUpdate (2026-12-08). Guard the balance here so a syntax
+    // slip is caught at test time, not at deploy.
+    const policies = cedarPolicies();
+    expect(policies).toHaveLength(3);
+    for (const { name, statementJson } of policies) {
+      let depth = 0;
+      for (const ch of statementJson) {
+        if (ch === '(') depth += 1;
+        if (ch === ')') depth -= 1;
+        expect(depth).toBeGreaterThanOrEqual(0);
+      }
+      expect(depth).toBe(0);
+      expect(name).toMatch(/^name\//);
+    }
+  });
 });
 
 describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {

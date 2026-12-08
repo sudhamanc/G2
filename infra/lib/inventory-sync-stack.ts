@@ -183,7 +183,7 @@ export class InventorySyncStack extends cdk.Stack {
     const submitUpdateStatement =
       `permit(principal, action == GalaxyIdentity::Action::"submitInventoryUpdate", resource) ` +
       'when { (principal is User && principal.roles.contains("order-operations")) ' +
-      `|| principal == Client::"${props.submitterClientId}") };`;
+      `|| principal == Client::"${props.submitterClientId}" };`;
 
     // name/inventoryManageAssignment — admin and order-operations ONLY; system
     // clients are DELIBERATELY EXCLUDED (a machine never repoints a source of
