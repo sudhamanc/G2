@@ -184,3 +184,60 @@ shipped code; the IH-01 ARN exemption does not weaken the secret guard; IH-06-ob
 (§1). The three findings are minor (SR-01…SR-03) — contained, fail-closed, no security impact — and are
 listed for a future hardening pass per the verdict rules (minor-only → PASS). Board: one message per
 finding posted to `@backend-developer`; the IH-06-obs awareness raise answered in-thread on m-0349.
+
+---
+
+## 5. Re-review addendum — post-review security surface (final security PASS)
+
+**Scope:** the security-reviewer's independent check of the security-relevant infra changes that landed
+after the original §4 PASS (54c3694 + e44b4e1 + e32581f hub_caller seed; fa493a3 Cedar paren fix;
+d4dedaa simulator Scan grant; 3c036b4 seam flip). The original findings SR-01…SR-03 are NOT re-litigated.
+Board: no open threads addressed to security-reviewer at review time.
+
+### 5.1 hub_caller seed IAM (54c3694 → e44b4e1 → e32581f)
+
+**Clean.** The seed Lambda (`infra/lambda/integration-hub-seed`) carries exactly one inline grant —
+`dsql:DbConnect` + `dsql:DbConnectAdmin` on the cluster ARN (hub-seed-stack.ts:115-118) — plus the
+standard AWS-managed logs policy; no Secrets Manager, DynamoDB, VP, SQS or events grants. The handler
+never touches a secret VALUE: `receiver_secret_arn` is an ARN reference in env only, the upsert is
+parameterized (`%s`), config validation is fail-closed, and the CFN `Data` response carries only
+status/component/mode (handler.py:187-194). No confused-deputy path: `hub_caller` has no runtime write
+path by design (handler.py:18-20), so the seeded callback URL + secret ARN stay deploy-time CDK-owned
+configuration. The router and delivery-sweeper `GetSecretValue` grants are deterministic ARNs built from
+the stack's own region/account tokens over `secret:galaxy/dev/inventory-sync/callback-hmac-*`
+(integration-hub-stack.ts:307-312, 442-447) — the wildcard cannot reach outside the inventory-sync
+receiver namespace, and the health sweeper keeps registry-namespace-only scope. `GALAXY_HUB_AUDIENCE_CLIENT_IDS`
+is wired from the same `ComponentIdentities.inventorySyncClientId` the seed uses (bin/galaxy.ts:375, 446),
+so the audience gate and the seeded caller id cannot drift.
+
+### 5.2 fa493a3 — inventorySubmitUpdate Cedar paren fix
+
+**Restores, does not broaden.** The fixed statement is
+`(principal is User && principal.roles.contains("order-operations")) || principal == Client::<submitter>`
+— exactly the intended grant; the removed `)` was a syntax error (final depth −1), not a scope
+expansion. The new jest paren-balance guard covers all three Cedar statements, so a future syntax slip
+fails at test time rather than deploy.
+
+### 5.3 d4dedaa — dynamodb:Scan on the simulator state table
+
+**Scoped correctly.** The Scan verb is added to the simulator role's existing statement whose
+`resources` is `[stateTableArn]` only — no wildcard, no other tables, no `index/*`. The table holds
+synthetic simulator run state, so a full-table Scan for `POST /_sim/inventory/reset` is proportionate.
+
+### 5.4 Seam flip (3c036b4) — inventory-sync → hub M2M bearer path
+
+**Clean.** All three functions (API, consumer, sweeper) set `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL`
+from the hub's `apiEndpoint` output. The token provider (services/inventory-sync/.../m2m.py) reads the
+client secret from Secrets Manager at run time, exchanges it at the Cognito token endpoint, caches only
+the access token (55 min, in-memory), and never logs, caches or returns the secret; the error path does
+not echo the request body. `GetSecretValue` scope stays split per TM-IS-04: the API function holds the
+m2m + callback-hmac scopes; consumer and sweeper hold the m2m scope only
+(inventory-sync-stack.ts:388-392, 510-513, 576-579). Repo grep for hard-coded key/secret/password
+assignments: clean.
+
+### 5.5 Re-review verdict
+
+**PASS.** No new findings. The post-review infra changes preserve the original security posture:
+least-privilege seed IAM, namespace-scoped deterministic secret grants, a Cedar grant restored (not
+broadened), a table-scoped Scan grant, and a secret-free M2M bearer path. The change's final security
+verdict on the delivered code is PASS.
