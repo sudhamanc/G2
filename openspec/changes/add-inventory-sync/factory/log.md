@@ -120,3 +120,7 @@ Semantics confirmed vs design+spec: a rejected (409) update was never applied, s
 ## 25. test (harness fixes + full suite re-run) · test-engineer · PASS · 2026-12-08T08:17Z
 Both harness bugs fixed (deploy-1: event state read from data.event.product.status per contract + orderid-scoped wait; deploy-2: applied-count assertions scoped per-leg by orderId; b0796ea). FULL real-AWS suite GREEN: 13 pass / 0 fail / 1 skip in 146s (the skip is the leg own pre-dispatch-cancel guard); TEST-IS-7 did not recur. Test-report cloud verdict flipped to PASS (73bbbf4); board answered m-0393..m-0396. Task 9.3 ticked by factory.
 - Decision: inventory-sync DoD met except a quick re-review of the one post-review product change (simulator idempotency fix 649a700). Dispatch code-reviewer for it, then archive.
+
+## 26. review-code (re-review: simulator idempotency 649a700) · code-reviewer · PASS · 2026-12-08T08:17Z
+Re-reviewed 649a700: only 2xx cached under the idempotency key; reject/409, 503, 400 not cached, so same-key retries re-process; duplicate successes still return the original applied-once result. Both new tests pin the directions; simulator suite 88 green. No findings. Addendum committed f051347.
+- Decision: inventory-sync DoD met (build/test 13-1-14/code review PASS/security review PASS/docs/deploy PASS). Archive — the last order-walking-skeleton change.
