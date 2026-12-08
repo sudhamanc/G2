@@ -1,7 +1,7 @@
 # Test report: add-model-registry
 
 Verdict: **FAIL** (CHANGES_REQUESTED — 1 major + 1 minor contract-conformance defect; everything else green)
-Run: 2026-12-08 09:14 UTC · df1d631 (branch `change/add-model-registry`)
+Run: 2026-12-08 09:14 UTC · 3d3934b (branch `change/add-model-registry`)
 
 Fast-track (risk-based) test hardening per tasks.md group 7: the defect-catching
 tiers ran in full — contract tests (Schemathesis + explicit shape tests),
@@ -119,6 +119,21 @@ create → resolve → bind → rebind → test → deactivate round-trip; dupli
 event legs (listener `component=model-registry`); connectivity test against the
 mock provider. **The factory must schedule it after 9.1** (moto cannot catch IAM
 gaps). The task is deliberately NOT ticked.
+
+## Pre-existing observation (not a defect of this change)
+
+A **full-suite** contract run (`uv run --with schemathesis --with moto pytest
+tests/contract -q`) fails **4 party-account tests**
+(`test_resolution_result_shape`, `test_collection_paging_headers_and_fields_selection`,
+`test_admin_sees_all_customers`, `test_unresolved_references_reported_not_guessed`)
+**even with the model-registry modules removed** (verified on this branch
+without them): the last-imported harness's caller injection wins
+process-wide, and `test_party_account_contract.py` does not wrap its explicit
+tests in its harness's `caller_injection()` (the service-ordering/integration-hub
+modules do). Pre-existing on the branch — posted as a red-flag for the factory;
+the model-registry modules are isolated (`caller_injection()` autouse fixtures)
+and add no interference (full-suite delta with vs without them: only the 8
+known test-1/test-2 conformance failures).
 
 ## Re-test plan (after fixes)
 
