@@ -1246,3 +1246,95 @@ def test_rotation_updates_the_secret_reference_no_deploy(
             )
         delete_model_secret(aws, secret_old)
         delete_model_secret(aws, secret_new)
+
+
+# ---------------------------------------------------------------------------
+# Leg 7 — the connectivity probe against real provider endpoints
+# ---------------------------------------------------------------------------
+
+
+def test_connectivity_probe_legs(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """The admin-gated connectivity probe (design §5, D7/D12; R2/T-2/T-4)
+    against the deployed stack. Each leg creates a profile whose ``baseUrl``
+    points at a real endpoint, runs ``POST /modelProfile/{id}/test``, and
+    asserts the fixed-reason result — the credential **value** never appears in
+    the result (T-2).
+
+    The mock-provider **timeout** leg stays unit-only (design §13 R4): no
+    deterministic public endpoint hangs beyond the deployed 10 s probe bound
+    (``GALAXY_CONNECTIVITY_TEST_TIMEOUT_S=10``), and the SSRF guard blocks every
+    non-routable range **before** connecting — so a timeout cannot be produced
+    against dev without a dedicated (non-SSRF-blocked) slow provider, which this
+    change deliberately does not deploy (R4: no simulator component).
+    """
+    cfg = modelregistry_config
+    sentinel = f"it-sentinel-{uuid.uuid4().hex}"
+    secret = create_model_secret(aws, value=sentinel)
+
+    # (label, baseUrl, expected status, expected reason)
+    legs: tuple[tuple[str, str, str, str | None], ...] = (
+        # healthy: httpbin's /anything/<path> echoes a 200 for any path.
+        ("healthy", "https://httpbin.org/anything", "healthy", None),
+        # providerError: our own deployed API answers GET /models with a TMF 404.
+        ("providerError", cfg["api_url"], "unhealthy", "providerError"),
+        # authenticationFailed: a real provider rejects the bogus credential 401.
+        ("authenticationFailed", "https://api.openai.com/v1", "unhealthy", "authenticationFailed"),
+        # SSRF guard (T-4): a blocked range is rejected BEFORE any connect.
+        ("ssrfBlocked", "https://192.0.2.1", "unhealthy", "unreachable"),
+    )
+
+    profile_ids: list[str] = []
+    try:
+        for label, base_url, expected_status, expected_reason in legs:
+            name = f"it-{RUN}-conn-{label}"
+            status, created, _ = api_call(
+                cfg,
+                "POST",
+                f"{API_BASE}/modelProfile",
+                token=admin_token,
+                body=profile_body(name, secret_reference=secret, base_url=base_url),
+                idempotency_key=str(uuid.uuid4()),
+            )
+            assert status == 201, f"create {label} returned HTTP {status}: {created!r}"
+            profile_id = str(created["id"])
+            profile_ids.append(profile_id)
+
+            # The probe is a read-only, admin-gated command — no Idempotency-Key.
+            status, result, _ = api_call(
+                cfg,
+                "POST",
+                f"{API_BASE}/modelProfile/{profile_id}/test",
+                token=admin_token,
+                timeout_s=60,
+            )
+            assert status == 200, f"{label} test returned HTTP {status}: {result!r}"
+            assert result["@type"] == "ModelProfileTestResult"
+            assert result["status"] == expected_status, (
+                f"{label}: expected status {expected_status}, got {result!r}"
+            )
+            if expected_reason is None:
+                assert result.get("reason") is None, (
+                    f"{label}: healthy result carried a reason: {result!r}"
+                )
+            else:
+                assert result.get("reason") == expected_reason, (
+                    f"{label}: expected reason {expected_reason}, got {result!r}"
+                )
+            # T-2: the credential value never appears in the result.
+            assert sentinel not in json.dumps(result), (
+                f"{label}: the connectivity result carried the credential value"
+            )
+    finally:
+        for profile_id in profile_ids:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/modelProfile/{profile_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        delete_model_secret(aws, secret)
