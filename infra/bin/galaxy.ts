@@ -7,6 +7,7 @@ import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
 import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
+import { HubSeedStack } from '../lib/hub-seed-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
 import { IntegrationHubStack } from '../lib/integration-hub-stack';
 import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
@@ -341,12 +342,12 @@ new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
 // dedicated M2M publisher client is CONSUMED from ComponentIdentities
 // (ADR-0004); the submitter client id is the same ComponentIdentities
 // `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
-// Constructed BEFORE IntegrationHub: the hub's `hub_caller` seed consumes this
-// stack's API endpoint (the caller callback URL) + receiver-secret ARN as
-// cross-stack references (add-integration-hub D16; design › §8.1/§8.2) — CFN
-// orders InventorySync → IntegrationHub accordingly. Deploy order: Foundation
-// → Identity → ComponentIdentities → EventHub → … → InventorySync →
-// IntegrationHub.
+// Constructed BEFORE IntegrationHub: the standalone HubSeed stack's
+// `hub_caller` seed consumes this stack's API endpoint (the caller callback
+// URL) + receiver-secret ARN as cross-stack references (add-integration-hub
+// D16; design › §8.1/§8.2) — CFN orders InventorySync → HubSeed accordingly.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
+// InventorySync → IntegrationHub → HubSeed.
 const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
@@ -376,11 +377,14 @@ const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
 // the system registry + generic connector hub — HTTP API (authorizer seam
 // unset — handler-side auth) with F-07 per-route throttling, the router
 // Lambda, the health + delivery sweepers (two 1-minute Scheduler rules), the
-// DSQL migration custom resource, the `hub_caller` seed custom resource
-// (inventory-sync — http mode; D16), the DynamoDB correlation + rate-limit
-// tables and the OpenAPI S3 bucket. Deploy order: Foundation → Identity →
+// DSQL migration custom resource, the DynamoDB correlation + rate-limit
+// tables and the OpenAPI S3 bucket. The `hub_caller` seed lives in the
+// standalone HubSeed stack below (board m-0744 → m-0745 arbitration: the seed
+// references InventorySync outputs while task 10.3's seam flip references
+// this stack's API output from InventorySync — keeping the seed here would
+// form a CFN stack cycle). Deploy order: Foundation → Identity →
 // ComponentIdentities → EventHub → … → InventorySync → IntegrationHub →
-// IntegrationHubStub.
+// HubSeed → IntegrationHubStub.
 //
 // The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
 // below once the hub stack exists: it consumes this stack's API endpoint as
@@ -402,16 +406,39 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   hubAudienceClientIds: componentIdentities.inventorySyncClientId,
   // The explicitly registered receiver-secret ARNs (design › D12/§8.2) for the
   // fast-path + sweeper completion delivery: inventory-sync's receiver secret
-  // (the `hub_caller` seed registers it; further callers append theirs).
+  // (the `hub_caller` seed in the HubSeed stack registers it; further callers
+  // append theirs).
   receiverSecretArns: [inventorySync.callbackHmacSecretArn],
-  // The `hub_caller` seed (D16): inventory-sync as an http-mode caller — its
-  // M2M client id (ComponentIdentities), its receiver callback URL (the
-  // InventorySync API endpoint + the callbacks/inventory-sync route) and its
-  // receiver-secret ARN (cross-stack references from the InventorySync stack).
+});
+
+// 4j-ter. The hub seed stack (add-integration-hub task 7.2 remainder, D16;
+// board m-0744 red-flag → m-0745 factory arbitration): the `hub_caller` seed
+// custom resource, moved OUT of the IntegrationHub stack into its own stack
+// that depends on BOTH IntegrationHub (its migrations CR creates the
+// `hub_caller` table — the stack-level dependency below orders them) and
+// InventorySync (the caller callback URL + receiver-secret ARN, cross-stack
+// references). The seed stays idempotent (upsert). Deploy order:
+// InventorySync → IntegrationHub → HubSeed.
+const hubSeed = new HubSeedStack(app, 'Galaxy-dev-HubSeed', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  // The first caller's M2M client id (ComponentIdentities — the same id the
+  // hub folds into its audience gate) + the InventorySync cross-stack
+  // references (callback URL + receiver-secret ARN).
   hubCallerClientId: componentIdentities.inventorySyncClientId,
   hubCallerCallbackUrl: inventorySync.callbackUrl,
   hubCallerReceiverSecretArn: inventorySync.callbackHmacSecretArn,
 });
+// The `hub_caller` table is created by the IntegrationHub stack's migrations
+// custom resource; the stack-level dependency orders HubSeed after
+// IntegrationHub (the cross-stack replacement for the in-stack
+// seedResource → migrationResource dependency the seed carried before the
+// m-0745 move).
+hubSeed.addStackDependency(
+  integrationHub,
+  'HubSeed seeds the hub_caller row created by IntegrationHub migrations',
+);
 
 // 4j-bis. The integration-hub STUB stack (add-integration-hub task 7.3;
 // design D15, ADR-0008 pattern 3 — test-scoped): a minimal contract-conformant

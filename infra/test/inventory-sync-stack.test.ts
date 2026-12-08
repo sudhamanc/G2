@@ -468,8 +468,9 @@ describe('InventorySyncStack — sweeper schedule + custom resources + outputs (
   });
 
   test('the stack exposes the hub_caller seed inputs (add-integration-hub D16)', () => {
-    // The IntegrationHub stack's `hub_caller` seed consumes these (the caller
-    // callback URL + receiver-secret ARN, design › §8.1/§8.2, D12).
+    // The HubSeed stack's `hub_caller` seed consumes these (the caller
+    // callback URL + receiver-secret ARN, design › §8.1/§8.2, D12; the seed
+    // moved to the standalone HubSeed stack per the m-0745 arbitration).
     synthInventorySync(); // ensure the stack is synthesized
     expect(cachedStack).toBeDefined();
     expect(cachedStack!.callbackUrl).toBe(
