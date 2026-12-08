@@ -1252,6 +1252,43 @@ def _service_orders_for(
     return body
 
 
+def _wait_for_order_by_external_id(
+    cfg: dict[str, str],
+    admin_token: str,
+    external_id: str,
+    *,
+    timeout_s: int = ASYNC_SETTLE_S,
+) -> str | None:
+    """Poll the product-ordering collection (newest first) until an order
+    carrying ``external_id`` appears; return its id (None on timeout).
+
+    The simulator's async channel is **fire-and-forget** by design (design
+    §5.3: one delivery, the acceptance recorded — the submission record never
+    carries an ``orderId``). The product order id only exists after the
+    order-intake consumer creates it, so the async leg obtains it by the
+    external identifier the intake stores with the order (the same natural
+    key the product-ordering async legs key on)."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        status, orders, _ = po_call(
+            cfg,
+            "GET",
+            "/productOrder?limit=100&fields=id,externalId",
+            token=admin_token,
+        )
+        if status == 200 and isinstance(orders, list):
+            for order in orders:
+                if not isinstance(order, dict):
+                    continue
+                for entry in order.get("externalId") or []:
+                    if not isinstance(entry, dict):
+                        continue
+                    if external_id in (entry.get("id"), entry.get("externalId")):
+                        return str(order["id"])
+        time.sleep(ASYNC_POLL_INTERVAL_S)
+    return None
+
+
 def _wait_for_service_order(
     cfg: dict[str, str],
     admin_token: str,
@@ -1528,8 +1565,15 @@ def test_so_dev__async_channel__service_orders_created_create_event(
     """The simulator's async submission → product-ordering intake → the
     ProductOrderCreateEvent on the bus → the service-ordering consumer
     decomposes: the service orders are created and a ServiceOrderCreateEvent
-    reaches the listener."""
+    reaches the listener.
+
+    The async channel is fire-and-forget (design §5.3): the submission record
+    carries only the channel marker + acceptance, never an ``orderId``. The
+    product order id is obtained by the external identifier the intake stores
+    with the order (mirroring the product-ordering async-leg pattern), then
+    the leg waits for the decomposition and asserts the create event."""
     cfg = so_config
+    external_id = f"it-async-{run_id}"
     _drain_queue(aws, listener["queue_url"])
     status, rec, _ = sim_call(
         cfg,
@@ -1537,16 +1581,20 @@ def test_so_dev__async_channel__service_orders_created_create_event(
         "/submissions",
         token=admin_token,
         idempotency_key=str(uuid.uuid4()),
-        body={"channel": "async", "externalId": f"it-async-{run_id}"},
+        body={"channel": "async", "externalId": external_id},
     )
     if status != 201 or not isinstance(rec, dict):
         raise IntegrationError(
             f"async submission returned HTTP {status}: {rec!r}"
         )
-    order_id = rec.get("orderId")
+    # The async channel records acceptance only — no orderId (fire-and-forget).
+    # Resolve the created product order by its external identifier.
+    order_id = _wait_for_order_by_external_id(cfg, admin_token, external_id)
     if not order_id:
-        raise IntegrationError(f"async submission carried no orderId: {rec!r}")
-    order_id = str(order_id)
+        raise IntegrationError(
+            f"no product order with externalId {external_id} appeared within "
+            f"{ASYNC_SETTLE_S}s — the async channel never reached intake: {rec!r}"
+        )
     product_order_ids.append(order_id)
 
     so = _wait_for_service_order(cfg, admin_token, order_id)
