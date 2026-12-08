@@ -132,3 +132,7 @@ Applied the ea4023f DESC-drop to services/integration-hub/migrations/0008 + 0011
 ## 31. review-code (batch: five deploy fixes) · code-reviewer · PASS · 2026-12-08T04:17Z
 Batch review of e70aaab (stage ordering), ea4023f (DSQL DESC), fa493a3 (Cedar paren balance), d4dedaa (dynamodb Scan grant), 65e6f25 (migration parity) is clean: Cedar grant restores (not broadens) the intended grant; Scan scoped to the inventory-simulator state table only; migrations byte-identical to the bundle; stage-after-routes ordering pinned by test. infra:check green, jest 358/358. m-0760 answered (m-0761) + resolved; addendum §8 appended.
 - Decision: post-review changes include security-relevant fixes (Cedar, Scan grant, seed IAM). Dispatch security-reviewer re-review of the final security surface before archive (event-hub/party-account precedent).
+
+## 32. review-security (re-review: final security surface) · security-reviewer · PASS · 2026-12-08T04:18Z
+Independent security re-review of the post-review infra changes (hub_caller seed IAM, deterministic receiver-secret grants, Cedar paren fix, simulator Scan grant, http seam flip) — no new findings. Seed IAM DSQL-only with ARN-reference-only handling; receiver-secret grants namespace-scoped; Cedar fix restores (not broadens) the intended grant; Scan grant table-scoped; seam-flip M2M path keeps secrets out of logs/step results. Addendum committed f1c8019.
+- Decision: integration-hub DoD met (build/test/code review/security review/docs/deploy all PASS). Archive.
