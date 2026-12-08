@@ -23,7 +23,8 @@
     "infra:check": "npm run check && npm run synth --workspace @galaxy/infra",
     "smoke": "node scripts/smoke-test.mjs",
     "board": "node scripts/factory-board.mjs",
-    "board:ui": "node scripts/board-ui.mjs"
+    "board:ui": "node scripts/board-ui.mjs",
+    "kanban:ui": "node scripts/factory-kanban.mjs"
   },
   "devDependencies": {
     "@fission-ai/openspec": "2.3.0",
