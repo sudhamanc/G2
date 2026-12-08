@@ -144,6 +144,50 @@ def test_invalid_profile_is_400_naming_the_field(as_caller, vp, dsql) -> None:
     assert not dsql.tables.get("model_registry_profile")
 
 
+def test_secret_prefix_env_scopes_secret_reference_validation(
+    as_caller, vp, dsql, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """review-code-2/SEC-02: ``GALAXY_MODEL_SECRET_PREFIX`` (set by the stack)
+    scopes the secret-reference validation — the env var is now read, not
+    dead config. A reference under the configured prefix passes; one under
+    only the default prefix is refused while the custom prefix is active."""
+    as_caller(ADMIN)
+    custom_arn = (
+        "arn:aws:secretsmanager:us-east-2:111122223333:secret:custom-model-x1y2z3"
+    )
+    monkeypatch.setenv(
+        "GALAXY_MODEL_SECRET_PREFIX",
+        "arn:aws:secretsmanager:us-east-2:111122223333:secret:custom-model-",
+    )
+    # The default-prefix reference is refused while the custom prefix is set.
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/modelProfile",
+            headers={"Idempotency-Key": "key-prefix-1"},
+            body={**CREATE_BODY, "name": "default-prefixed"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 400
+    assert "secretReference" in (_body(result)["message"] or "")
+    # The custom-prefix reference passes.
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/modelProfile",
+            headers={"Idempotency-Key": "key-prefix-2"},
+            body={
+                **CREATE_BODY,
+                "name": "custom-prefixed",
+                "secretReference": custom_arn,
+            },
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201, _body(result)
+
+
 def test_nonexistent_fallback_is_400_naming_it(as_caller, vp, dsql) -> None:
     as_caller(ADMIN)
     result = router.handler(

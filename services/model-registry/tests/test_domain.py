@@ -153,6 +153,25 @@ def test_validate_profile_fields_refuses_credential_value() -> None:
         )
 
 
+def test_validate_profile_fields_secret_prefix_scopes_validation() -> None:
+    """review-code-2/SEC-02: the ``secret_prefix`` parameter scopes the
+    secret-reference validation (design §11 ``GALAXY_MODEL_SECRET_PREFIX``) —
+    a reference under a custom prefix passes with that prefix and is refused
+    with the default."""
+    custom_arn = (
+        "arn:aws:secretsmanager:us-east-2:111122223333:secret:custom-model-x1y2z3"
+    )
+    # The custom-prefix reference passes with the custom prefix …
+    domain.validate_profile_fields(
+        **_fields(secret_reference=custom_arn), secret_prefix="custom-model-"
+    )
+    # … and is refused with the default prefix.
+    with pytest.raises(TmfApiError):
+        domain.validate_profile_fields(**_fields(secret_reference=custom_arn))
+    # The default-prefix reference still passes with the default.
+    domain.validate_profile_fields(**_fields())
+
+
 # --------------------------------------------------------------------------
 # 3.1 — immutability + unknown fields (T-5)
 # --------------------------------------------------------------------------

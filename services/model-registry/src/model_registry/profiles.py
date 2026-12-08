@@ -212,6 +212,7 @@ def create_model_profile(request: TmfRequest) -> TmfResponse:
         secret_reference=body.secretReference,
         timeout_seconds=body.timeoutSeconds,
         max_tokens=body.maxTokens,
+        secret_prefix=config.model_secret_prefix(),
     )
     correlation_id = tmf_helpers.current_correlation_id()
     actor, actor_kind = tmf_helpers.actor_of()
@@ -331,6 +332,7 @@ def patch_model_profile(request: TmfRequest) -> TmfResponse:
         secret_reference=merged["secret_reference"],
         timeout_seconds=merged["timeout_seconds"],
         max_tokens=merged["max_tokens"],
+        secret_prefix=config.model_secret_prefix(),
     )
     merged_fallback = patch.get("fallbackProfileName", row.get("fallback_profile_name"))
     correlation_id = tmf_helpers.current_correlation_id()

@@ -23,6 +23,7 @@ credential value.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from typing import Any
 
@@ -45,6 +46,7 @@ __all__ = [
     "MODEL_PROFILE_STATE_CHANGE",
     "OUTBOX_TABLE",
     "binding_change_spec",
+    "outbox_table",
     "profile_state_change_spec",
     "publish_rows",
     "write_binding_event",
@@ -58,9 +60,18 @@ _metrics = _observability.metrics
 #: The publishing component (envelope ``source`` = ``urn:galaxy:<component>``).
 COMPONENT = "model-registry"
 
-#: The component-prefixed outbox table (design §2; added to the hub sweeper's
-#: ``GALAXY_OUTBOX_TABLES`` registry — Migration Plan §4).
-OUTBOX_TABLE = "model_registry_outbox"
+
+def outbox_table() -> str:
+    """The component's outbox table (``GALAXY_OUTBOX_TABLE``; design §11).
+
+    The stack sets the env var (design §2; the table joins the hub sweeper's
+    ``GALAXY_OUTBOX_TABLES`` registry — Migration Plan §4); the constant is
+    the default (the sweeper's registry iterates the same name)."""
+    return os.environ.get("GALAXY_OUTBOX_TABLE", "model_registry_outbox")
+
+
+#: The component-prefixed outbox table this writer publishes to.
+OUTBOX_TABLE = outbox_table()
 
 #: The two event types (contracts/asyncapi/model-registry.yaml).
 MODEL_PROFILE_STATE_CHANGE = "ModelProfileStateChangeEvent"

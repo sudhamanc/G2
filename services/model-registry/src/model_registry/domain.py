@@ -238,10 +238,14 @@ def validate_profile_fields(
     secret_reference: str,
     timeout_seconds: int,
     max_tokens: int,
+    secret_prefix: str = "galaxy-model-",
 ) -> None:
     """The field rules (design §4): a missing base URL, an unknown auth type
     or a non-positive timeout/max tokens is a 400 **naming the field**. The
-    ``secretReference`` shape is validated here too (T-1)."""
+    ``secretReference`` shape is validated here too (T-1), scoped by
+    ``secret_prefix`` (design §11 ``GALAXY_MODEL_SECRET_PREFIX`` — the
+    handlers pass the configured prefix; the default is the platform name
+    prefix)."""
     if not name.strip():
         raise invalid_input("name is required")
     if not provider.strip():
@@ -264,7 +268,7 @@ def validate_profile_fields(
         or max_tokens <= 0
     ):
         raise invalid_input("maxTokens must be a positive integer")
-    validate_secret_reference(secret_reference)
+    validate_secret_reference(secret_reference, prefix=secret_prefix)
 
 
 def validate_secret_reference(value: str, prefix: str = "galaxy-model-") -> None:

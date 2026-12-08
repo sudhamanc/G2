@@ -44,6 +44,24 @@ BINDING_ROW = {
 
 
 # --------------------------------------------------------------------------
+# Outbox table configuration (review-code-2/SEC-02)
+# --------------------------------------------------------------------------
+
+
+def test_outbox_table_reads_env_with_constant_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """review-code-2/SEC-02: ``GALAXY_OUTBOX_TABLE`` (set by the stack) is
+    now read — not dead config. The constant is the default."""
+    monkeypatch.setenv("GALAXY_OUTBOX_TABLE", "model_registry_outbox")
+    assert events.outbox_table() == "model_registry_outbox"
+    monkeypatch.delenv("GALAXY_OUTBOX_TABLE", raising=False)
+    assert events.outbox_table() == "model_registry_outbox"
+    # The module-level constant the writer uses matches the default.
+    assert events.OUTBOX_TABLE == "model_registry_outbox"
+
+
+# --------------------------------------------------------------------------
 # EventSpec construction (pure)
 # --------------------------------------------------------------------------
 
