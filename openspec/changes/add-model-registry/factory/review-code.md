@@ -193,3 +193,46 @@ issues:
 questions: []
 next: factory
 ```
+
+---
+
+# Cycle 2 — fix-batch verification (2026-12-08)
+
+**Verdict: PASS.** All five findings (review-code-1/SEC-01, review-code-2/SEC-02,
+review-code-3/test-3, review-code-4, test-1) verified fixed in-tree; no regressions.
+The original build is not re-litigated.
+
+## Per-finding verification
+
+| Finding | Commit | Verified |
+|---|---|---|
+| review-code-1 / SEC-01 (SSRF DNS-rebinding TOCTOU, major) | c7019d7 | `_resolve_and_validate` now **returns** the validated IPs; `_pinned_transport` opens the socket against `ips[0]` via `_open_pinned_socket` (SNI/Host = hostname, `ssl.create_default_context()` cert verification preserved) — the OS cannot re-resolve between check and connect. `test_pinned_transport_connects_to_the_validated_ip_not_the_hostname` asserts the resolver runs **exactly once** and the socket is never opened against the rebinding answer (169.254.169.254); blocked-resolution pre-connect and contained-guard-failure (SsrfBlockedError → unhealthy `unreachable`, never a 500) also pinned. review-code-6 (double guard) folded in: the pre-guard runs only for the injected test transport. |
+| test-1 / ST108 (changedFields:null, major) | b9477ff | `audit_entry_to_resource` **omits** `changedFields` when the column is NULL (contract declares it optional, `type: array`); entries with changes still carry the array. Handler-level test pins both directions (delete entry omits, create entry carries). |
+| review-code-2 / SEC-02 (dead config, minor) | a358f4e | `GALAXY_MODEL_SECRET_PREFIX` is read via `config.model_secret_prefix()` and passed by both create and patch handlers into `validate_profile_fields(secret_prefix=...)`, scoping `validate_secret_reference`; `GALAXY_OUTBOX_TABLE` is read by `events.outbox_table()` (constant as default). Tests pin the scoping at domain, handler and env level. |
+| review-code-3 / test-3 (Cedar resource drift, minor) | 7381176 | Handler `resource=` strings are now the identity-stack schema's **declared** entity types: profile reads/resolution → `ModelProfile`, binding reads → `AgentModelBinding`, audit reads → `ModelRegistryAudit` (infra/lib/identity-stack.ts:959-961; `readModelRegistry` appliesTo line 897). `test_cedar_resource_strings_match_the_identity_schema` pins all four recorded VP decisions — STRICT validation would pass. |
+| review-code-4 (read-modify-write race, minor) | 30f28c0 | `set_profile_state` UPDATEs `WHERE id = %s AND state = %s` (expected_state; zero-rowcount = lost race) and `_set_state` re-reads **inside** the transaction to report the accurate 404 / 409-already-inactive / 409-conflict; `patch_model_profile` reads, validates and writes in **one** transaction so the audit diff comes from the in-transaction row (DSQL serializable isolation + bounded OCC retry). The fake UPDATE reports rowcount; `test_concurrent_deactivate_lost_race_is_409_with_single_transition` asserts the loser writes no second audit row or event. |
+
+## Regression check (re-run, not trusted from the summary)
+
+- `uv run pytest services/model-registry/tests` — **200 passed** (190 + 10 fix-pinning).
+- `uv run --with cedarpy pytest tests/security/test_model_registry_security.py` — **21 passed** including the real-Cedar (cedarpy) matrix.
+- Board threads m-0781..m-0787 answered in-thread with the evidence above and resolved (m-0806..m-0812); m-0789 (test-engineer review-request) answered.
+
+## Residual (non-blocking, follow-up)
+
+- review-code-5 (nit): the probe result's `href` — left as a non-blocking follow-up per the fix-batch note.
+
+## Handoff (cycle 2)
+
+```handoff
+status: PASS
+change: add-model-registry
+stage: review-code
+agent: code-reviewer
+summary: Cycle-2 verification of the fix batch: all five findings genuinely fixed in-tree (SSRF IP-pinning closes the DNS-rebinding TOCTOU with a resolver-runs-once test; changedFields omitted when null; both env vars wired; Cedar resource strings match the identity schema's declared entity types; state transition guarded + patch single-transaction). 200 unit tests and the 21-test security suite (incl. the real cedarpy matrix) re-run green. Board threads m-0781..m-0787 answered and resolved. One nit (review-code-5, probe href) remains as a non-blocking follow-up.
+artifacts:
+  - openspec/changes/add-model-registry/factory/review-code.md
+issues: []
+questions: []
+next: factory
+```
