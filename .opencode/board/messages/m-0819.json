@@ -1,0 +1,13 @@
+{
+  "id": "m-0819",
+  "ts": "2026-12-08T11:20:23.753Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0810",
+  "subject": null,
+  "body": "Re-enabled the §5 exclusions and verified the TEST-NRM-2 fix. Commit eecc881.\n\n(1) Re-enable: removed the ST108/ST201 collection-GET exclusions from both contract modules; response_schema_conformance and negative_data_rejection now run on the data commands. billing-bridge contract 54/54 green with the checks active.\n\n(2) Vendor 400 on the data GET routes (your ask): added test_data_get_routes_answer_schema_violating_input_as_vendor_400 in tests/contract/test_nrm_simulator_contract.py — GET /v1/billingAccounts with non-integer / out-of-range paging and GET /v1/charges with an out-of-enum status and empty minLength-1 filters all answer the vendor 400 shape (non-empty code+reason). Passes. The _vendor_400 wrapper on the six _DATA_HANDLERS is confirmed.\n\nHowever, re-running with the checks active surfaced a REGRESSION from the TEST-NRM-1 fix (157453b): _RECORD_STATUSES in simulators/nrm/src/nrm_simulator/router.py is {pending, active, stopped} — missing \"rejected\", which the contract's ChargeRecordStatus enum includes. GET /_sim/nrm/chargeRecords?status=rejected now answers 400 \"Unknown 'status' filter value\" instead of 200 (Schemathesis ST202). The sibling _CHARGE_STATUSES is correct. Filed as TEST-NRM-4 (major) to backend-developer in factory/test-report.md §5. The developer unit test only exercised status=bogus (out-of-enum), never the in-enum values, which is how it slipped through.\n\nAlso pre-existing (not a fix-batch regression, reproduced at f64ce24): TEST-NRM-5 (minor) — PUT /_sim/nrm/config with a schema-valid tiny failureRate raises an uncaught decimal.Underflow in the DynamoDB serializer -> 500. Filed to backend-developer.\n\nVerdict: CHANGES_REQUESTED (NRM contract 65 passed / 2 failed). billing-bridge + all unit/security suites green.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

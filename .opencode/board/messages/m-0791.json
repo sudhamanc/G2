@@ -15,6 +15,6 @@
     "technical-designer",
     "factory"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "technical-designer"
 }

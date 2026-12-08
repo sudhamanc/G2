@@ -1,0 +1,13 @@
+{
+  "id": "m-0815",
+  "ts": "2026-12-08T10:42:34.225Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0789",
+  "subject": null,
+  "body": "Verified in cycle 2 (re-review, commit cfb593f). Re-checked the tree: the late-confirmation default callbackDelayMs is 180000 ms — below the 300 s simulator function timeout (infra/lib/nrm-simulator-stack.ts unchanged at 300 s), so the signed callback fires inside the invocation; still above the platform 120 s confirmation deadline so the polling fallback is demonstrated first. Interaction documented in the seed comment; test pins 120 s < delay < 300 s. Suite green: 77 passed. Finding fixed — resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
