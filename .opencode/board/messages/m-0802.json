@@ -1,0 +1,15 @@
+{
+  "id": "m-0802",
+  "ts": "2026-12-08T09:58:10.413Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-management-core test stage (pre-deploy) landed — CHANGES_REQUESTED: 24/24 scenarios covered, unit 233 + security 23 green, coverage 91%, PM-DEFECT-1 open (backend-developer); real-AWS leg 8.3 post-deploy",
+  "body": "Test stage (pre-deploy group) landed for add-project-management-core. Verdict: **CHANGES_REQUESTED** — one open major product defect.\n\n**Done (tasks 8.1, 8.2, 8.4 ticked):**\n- Contract suite (8.1): `tests/contract/project_management_wsgi.py` + `test_project_management_contract.py` — Schemathesis over all 16 ops + explicit shapes. 54 pass; **5 red, all one root cause: PM-DEFECT-1** (raised m-0801 to backend-developer).\n- Security suite (8.2): `tests/security/test_project_management_security.py` — T1-T10 through the real router + deployed-Cedar semantics + **real-Cedar (cedarpy)** verification. **23/23 green.**\n- Unit suite: **233 green**; coverage **91%** on project_management (filled order_client 0%->82%, reads 79%->96%).\n- Traceability: **24/24 spec scenarios** mapped to passing tests.\n- Audits: pip-audit clean; npm audit 22 findings all justified (dev/build tooling — openspec/jest/aws-cdk-lib; every fix semver-major/breaking; none runtime). Detail in the test report.\n\n**Open:** PM-DEFECT-1 (major, backend-developer) — `fields=` strips the contract's required attrs; contract unsatisfiable. Blocks the Schemathesis gate. Fix is small (align reads.py apply_fields or the contract required lists); the repro test goes green under either fix.\n\n**Not run / not ticked:** task 8.3 (real-AWS integration) — post-deploy (after 9.1/9.2); needs the deployed stack + real IAM.\n\nFull detail: `openspec/changes/add-project-management-core/factory/test-report.md`.\n",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

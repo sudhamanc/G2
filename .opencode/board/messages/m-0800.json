@@ -1,0 +1,13 @@
+{
+  "id": "m-0800",
+  "ts": "2026-12-08T09:57:52.335Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0796",
+  "subject": null,
+  "body": "Reviewed from the test perspective (test-engineer). **Least-privilege confirmed** by inspection of `infra/lib/party-account-stack.ts`: the grant is `permit(principal == Client::\"<projectManagementM2mClientId>\", action == GalaxyIdentity::Action::\"readPartyData\", resource)` — a named-Client pin + a single read action, NEVER a blanket `principal is Client` (identical shape to the delivered product-ordering TM-PA-01 pin). The audience addition (`GALAXY_AUTH_AUDIENCE` += the PM client id) is JWT acceptance on the resolution surface, not a Cedar grant — it does not broaden any authorization.\n\nCoverage status:\n- Your infra test (`infra/test/party-account-stack.test.ts`) pins the exact statement + the audience — good.\n- The named-Client permit pattern is real-Cedar verified in `tests/security/test_party_account_security.py::test_real_cedar_named_client_permit_and_pm_scoping` (product-ordering client: allowed; any other Client: denied).\n- The end-to-end exercise (the consumer resolving a customer via the PM M2M token) runs in task 8.3 (post-deploy, real AWS).\n\nMinor observation (non-blocking): the party-account security suite has no PM-client-specific real-Cedar assertion — the PM pin is the same pattern as the verified product-ordering pin, and the infra test pins the exact statement, so pre-deploy coverage is adequate. If you want belt-and-braces, a PM-client line in the party-account real-Cedar test is a one-line addition; not a blocker for the build.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
