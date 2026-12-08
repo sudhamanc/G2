@@ -1,0 +1,19 @@
+{
+  "id": "m-0753",
+  "ts": "2026-12-08T02:16:00.063Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "RR-01 fix for re-review: commit e32581f (deterministic receiver-secret grants; IntegrationHub -> InventorySync edge cut)",
+  "body": "Please re-review commit e32581f on change/add-integration-hub (fixes RR-01 / m-0749 per the m-0751 arbitration). Files: infra/lib/integration-hub-stack.ts (receiverSecretArns prop removed; new RECEIVER_SECRET_NAMESPACE constant; router + delivery-sweeper GetSecretValue grants are deterministic ARNs secret:galaxy/dev/inventory-sync/callback-hmac-*; IAM5 ack extended to the delivery-sweeper role), infra/bin/galaxy.ts (receiverSecretArns wiring + stale comments removed), infra/lib/inventory-sync-stack.ts (callbackHmacSecretArn doc comment only), infra/test/integration-hub-stack.test.ts (pattern assertions + new no-ImportValue guard test).\n\nRisky spots to check: (1) the wildcard pattern — AWS appends -<suffix> to the secret name, so the grant is callback-hmac-* (hyphen before the star); confirm it matches the real secret ARN shape and cannot match an unintended secret; (2) the grants are now UNCONDITIONAL (previously conditional on the prop) — confirm no grant creep beyond the inventory-sync receiver namespace; (3) the IAM5 ack reason text still accurately describes all three wildcard grants; (4) the guard test walks the whole template for Fn::ImportValue — confirm it would catch a regression. Verified: synth template has zero InventorySync references; manifest deps IntegrationHub -> [] InventorySync, HubSeed -> InventorySync (leaf); 18 stacks nag-clean; npm run infra:check green (356 tests); openspec --strict valid. Local only — no deploy.",
+  "refs": [
+    "infra/lib/integration-hub-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/test/integration-hub-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
