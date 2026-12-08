@@ -5,8 +5,8 @@ Run: 2026-12-07 (UTC) · branch `change/add-inventory-sync` · HEAD `5fc03bc` + 
 
 Group 9 of `tasks.md` is complete: Schemathesis contract tests against both
 delivered contracts, the security/real-Cedar suite, the real-AWS integration
-suite (written, cloud-marked, **not run** — it requires the deployed
-environment and a working hub seam, see Defects/notes), the dependency audits,
+suite (written, cloud-marked; **run against dev** in the deploy-2
+re-run — see "Real-AWS integration re-run" at the end), the dependency audits,
 and this complete scenario→test traceability matrix (all **52** spec-delta
 scenarios: 34 inventory-sync + 18 simulators) with local results and ≥80%
 coverage on the changed packages.
@@ -293,3 +293,65 @@ findings + the m-0345 deploy-stage dependency, unchanged by this batch).
 M-0363 (test-helper defect) is **fixed** — closed in-thread on the board.
 
 **PASS** — regression verified; ready for code-reviewer re-review (m-0364).
+
+---
+
+## Real-AWS integration re-run — deploy-2 harness fix (task 9.3)
+
+Run: 2026-12-08 ~04:37 UTC · branch `change/add-inventory-sync` · HEAD `3d01d13` + harness-fix commit
+Command: `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_inventory_sync_dev.py -q`
+Environment: dev (us-east-2), all 18 `Galaxy-dev-*` stacks healthy (deploy-report, devops, 7938c49). Seam flip verified live on the API function: `GALAXY_HUB_SEAM='http'` + `GALAXY_HUB_URL` = the IntegrationHub `ApiUrl`.
+
+**Verdict: CHANGES_REQUESTED** — the deploy-2 harness defect is fixed and the suite now runs end-to-end against dev: **9 passed / 1 skipped / 4 failed**. No leg fails on a harness error any more; the 4 failures + 1 skip are blocked by two **product/deploy** defects (TEST-IS-6 empty hub registry — primary; TEST-IS-7 listener-activation 503 — secondary). Task 9.3 stays unticked until the suite is green.
+
+### Harness fix (deploy-2, test-engineer — tests/ scope only, no production code touched)
+
+The deploy-2 run (5 pass / 9 fail) attributed all 9 failures to `_get_instruction` returning `is_call`'s 3-tuple while callers unpack 2. The re-run showed the bug class was wider — **five** instances, all in `tests/integration/test_inventory_sync_dev.py`:
+
+| # | Location | Bug | Fix |
+|---|---|---|---|
+| 1 | `_get_instruction` | returned `is_call`'s 3-tuple `(status, body, headers)`; 4 call sites unpack 2 → `ValueError: too many values to unpack` | unpack and return `(status, parsed)` |
+| 2 | `_assignment` | declared `tuple[int, Any]` but returns the 3-tuple (callers unpack 3 — runtime OK, type annotation wrong) | annotation corrected to `tuple[int, Any, dict[str, str]]` |
+| 3 | `test_unauthorized_assignment_change_is_forbidden` | direct `is_call` unpacked as 2 → `ValueError` (this was the 9th deploy-2 failure, mis-attributed to `_get_instruction`) | unpack 3 |
+| 4 | `test_cancel_before_dispatch_cancels_without_a_call` | `current, _ = _get_instruction(...)` bound the **int status** to `current` → `AttributeError: 'int' object has no attribute 'get'` (latent — masked by #1's `ValueError`) | `current_status, current = ...` + status assert |
+| 5 | `test_cancel_after_dispatch_is_past_ponr` | same as #4 (`after` bound to the int status) | `after_status, after = ...` + status assert |
+
+After the fixes the helper convention is consistent: `_get_instruction` → `(status, resource)`, matching `_wait_for_instruction_state` and the async leg. `ruff check` + `ruff format --check` clean; 14 tests collect.
+
+### Suite result (final run)
+
+`9 passed, 1 skipped, 4 failed in 400s`. Every leg executes against the deployed stack; none fails on a harness error.
+
+| Leg | Result | Cause |
+|---|---|---|
+| auth-a no-token 401 | pass | — |
+| auth-b non-operator 403 | pass | — |
+| auth-c submitter M2M 201 | pass | — |
+| 11 unauthorized assignment 403 | pass (was harness bug #3) | — |
+| 10a assignment collection | pass | — |
+| 10b assignment read + switch | pass | stamps the new system id; the dispatch **redirect** to the new system is pending TEST-IS-6 |
+| 7 cancel before dispatch | **skip** | the instruction dispatches immediately (seam live) and reaches `failed` (TEST-IS-6) before the cancel → the leg's own skip guard fires |
+| 8 cancel after dispatch (PONR) | pass* | *the wait accepts `sent/confirmed/failed`; it got `failed` (TEST-IS-6). Cancel-of-`failed` → 409 `PastPointOfNoReturn` holds, but the `sent` scenario is not exercised until dispatch works |
+| 1 happy-path + events | **fail** | TEST-IS-7 (503 at listener registration, before dispatch) |
+| 9 termination + events | **fail** | TEST-IS-7 (same) |
+| 3+4 reject → fallout → retry | **fail** | TEST-IS-6 — `lastError: "no live registry entry 'inventory-simulator'"` |
+| 5 timeout same-key | pass* | *vacuous — the leg's assertion is gated on `confirmed`; the instruction failed on TEST-IS-6, so `applied ≤ 1` holds trivially |
+| 6 late-confirm polling | **fail** | TEST-IS-6 — state `failed`, never `confirmed` |
+| 2 async same-key | pass | — |
+
+### Defects (new)
+
+| Id | Severity | Scenario / area | Repro | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|
+| TEST-IS-6 | **major** | All dispatch-dependent legs (happy-path confirm, reject→fallout, timeout, late-confirm, cancel-after-dispatch, assignment-switch redirect) | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_inventory_sync_dev.py -k reject` | the instruction dispatches to the simulator and confirms | the hub returns `no live registry entry 'inventory-simulator'`; the instruction → `failed` | integration-hub system registry (empty) — design › Migration Plan step 4 ("register it in the hub registry … as the source of truth") was not executed at deploy | **devops-engineer** — register the simulator via the hub management API **and codify it** (seed migration or runbook step) so a fresh deploy works |
+| TEST-IS-7 | minor | happy-path + termination event legs (listener registration) | full-suite run; `POST /tmf-api/event/v4/hub` with `component=inventory-sync` | 201 registration | intermittent `503 DeliveryActivationTimeout` ("Delivery rule not verified active within the activation window") — recurred in 3/3 suite runs on both listener legs; a standalone 3-attempt probe returned 201/201/201 | `services/event-hub/src/event_hub/provisioning.py` (rule-activation wait window) | backend-developer (event-hub) — investigate the activation window / retry convergence; related to the m-0082 EventBridge free-plan eventual-consistency caveat |
+
+TEST-IS-6 evidence: `GET <hub>/tmf-api/integrationHubManagement/v5/integrationSystem?limit=50` → `X-Total-Count: 0`, `{"integrationSystem": []}` — the registry holds **no** systems at all (neither `inventory-simulator` nor the `inventory-simulator-2` the assignment-switch leg names). The seam itself is verified working: `GALAXY_HUB_SEAM='http'` + `GALAXY_HUB_URL` on the live API function, and dispatch reaches the hub (the error is the hub's `UNKNOWN_SYSTEM`, not a seam failure).
+
+**Not papered over:** the registry was **not** populated by the test engineer. Registering the simulator is design step 4's deploy obligation; doing it by hand from the suite would mask the gap and a fresh deploy would fail identically. The dispatch legs cannot be meaningfully verified until devops registers (and codifies) the entry — after which this suite re-runs to confirm the full path.
+
+### What is proven vs. pending against dev
+
+- **Proven (real passes):** the full auth surface (401 / 403 / submitter M2M), handler-side Cedar on commands and the assignment, the assignment collection / read / replace with the switch stamping the new system id, the dual-entry idempotency guard across the sync + async (SQS) entry, and the TMF error shapes — all against the real Cognito / Verified Permissions / DSQL / SQS stack.
+- **Pending (TEST-IS-6):** every dispatch-dependent scenario — confirmation, projection-after-confirm, fallout + operator retry, timeout same-key, late-confirm polling, cancel-after-dispatch PONR (the `sent` case), termination, the type state-change events, and the assignment-switch dispatch redirect.
+- **Pending (TEST-IS-7):** the two event legs' listener registration (happy-path, termination).
