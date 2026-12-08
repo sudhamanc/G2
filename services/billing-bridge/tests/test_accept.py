@@ -437,9 +437,13 @@ def test_inline_dispatch_completed_confirms_in_one_path(
     }
     result = router.handler(_create(body), None)
     assert result["statusCode"] == 201
+    # CR-BB-01: the stop without a submitted billingAccount resolves the
+    # recorded account — the 201 resource carries it (never an empty id).
+    assert _body(result)["billingAccount"]["id"] == "ba-77"
     row = db_conn.tables["billing_instruction"][0]
     assert row["state"] == "confirmed"  # sent recorded, then confirmed
     assert row["external_charge_ref"] == "ch-abc123"
+    assert row["billing_account_id"] == "ba-77"
     state_row = db_conn.tables["billing_state"][0]
     assert state_row["state"] == "stopped"
     # Two events on confirmation: instruction confirmed + customer bill.
@@ -596,4 +600,135 @@ def test_charge_stop_ref_disagreement_is_409(
         None,
     )
     assert result["statusCode"] == 409
+    assert "billing_instruction" not in db_conn.tables
+
+
+# ==========================================================================
+# Charge-stop billing-account resolution (CR-BB-01)
+# ==========================================================================
+
+
+def _seed_active_charge(
+    provider: Any, *, billing_account_id: str = "ba-77", ref: str = "ch-recorded"
+) -> None:
+    """Seed an ``active`` billing state for po-77/oi-9 (the preconditions a
+    charge-stop resolves against)."""
+    from datetime import UTC, datetime
+
+    from galaxy_common import db as galaxy_db
+
+    from billing_bridge import repository
+
+    def work(conn: Any) -> None:
+        repository.upsert_state_pending(
+            conn,
+            order_id="po-77",
+            order_item_id="oi-9",
+            billing_account_id=billing_account_id,
+            in_flight_instruction_id="seed",
+            in_flight_instruction_kind="charge-start",
+            transitioned_at=datetime.now(UTC),
+        )
+        repository.confirm_state(
+            conn,
+            order_id="po-77",
+            order_item_id="oi-9",
+            state="active",
+            transitioned_at=datetime.now(UTC),
+            external_charge_ref=ref,
+        )
+
+    galaxy_db.transaction(work, provider=provider)
+
+
+def test_charge_stop_with_matching_billing_account_is_201(
+    as_caller: Any,
+    db_conn: Any,
+    provider: Any,
+    vp: Any,
+    publisher: Any,
+    seam: Any,
+    registry: Any,
+    catalog: Any,
+    moto_table: Any,
+) -> None:
+    """A submitted billingAccount agreeing with the recorded one is recorded
+    verbatim (m-0778) — the 201 resource carries it."""
+    _seed_active_charge(provider)
+    seam.invoke_result = ConnectorResult(
+        status="completed",
+        external_ref="ch-recorded",
+        data={"chargeId": "ch-recorded", "status": "stopped"},
+        error=None,
+    )
+    as_caller(SUBMITTER_M2M)
+    result = router.handler(
+        _create(
+            {
+                "kind": "charge-stop",
+                "orderId": "po-77",
+                "orderItemId": "oi-9",
+                "billingAccount": {"id": "ba-77", "@type": "BillingAccountRef"},
+            }
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201
+    assert _body(result)["billingAccount"]["id"] == "ba-77"
+    row = db_conn.tables["billing_instruction"][0]
+    assert row["billing_account_id"] == "ba-77"
+
+
+def test_charge_stop_with_disagreeing_billing_account_is_409(
+    as_caller: Any,
+    db_conn: Any,
+    provider: Any,
+    vp: Any,
+    publisher: Any,
+    seam: Any,
+    registry: Any,
+    catalog: Any,
+    moto_table: Any,
+) -> None:
+    """A submitted billingAccount disagreeing with the recorded one is a
+    409 StateConflict — no instruction is written (CR-BB-01)."""
+    _seed_active_charge(provider)
+    as_caller(SUBMITTER_M2M)
+    result = router.handler(
+        _create(
+            {
+                "kind": "charge-stop",
+                "orderId": "po-77",
+                "orderItemId": "oi-9",
+                "billingAccount": {"id": "ba-99", "@type": "BillingAccountRef"},
+            }
+        ),
+        None,
+    )
+    assert result["statusCode"] == 409
+    assert _body(result)["reason"] == "StateConflict"
+    assert "billing_instruction" not in db_conn.tables
+
+
+def test_charge_stop_without_recorded_account_is_409(
+    as_caller: Any,
+    db_conn: Any,
+    provider: Any,
+    vp: Any,
+    publisher: Any,
+    seam: Any,
+    registry: Any,
+    catalog: Any,
+    moto_table: Any,
+) -> None:
+    """Defensive: an active state with no recorded billing account cannot
+    resolve one — 409 rather than a schema-violating empty reference."""
+    _seed_active_charge(provider, billing_account_id="")
+    as_caller(SUBMITTER_M2M)
+    result = router.handler(
+        _create({"kind": "charge-stop", "orderId": "po-77", "orderItemId": "oi-9"}),
+        None,
+    )
+    assert result["statusCode"] == 409
+    assert _body(result)["reason"] == "StateConflict"
     assert "billing_instruction" not in db_conn.tables

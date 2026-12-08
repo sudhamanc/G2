@@ -264,11 +264,17 @@ class _NonBillable(Exception):
 
 def _resolve_charge_stop(
     order_id: str, order_item_id: str, supplied_ref: str | None
-) -> str:
+) -> tuple[str, str]:
     """The charge-stop resolution (design §3.2 step 4): the active charge's
-    external reference from the order item's billing state. State ≠ ``active``
-    → 409 ``StateConflict`` (no active charge); a supplied ``externalChargeRef``
-    disagreeing with the recorded one → 409."""
+    external reference AND the recorded billing account from the order item's
+    billing state. State ≠ ``active`` → 409 ``StateConflict`` (no active
+    charge); a supplied ``externalChargeRef`` disagreeing with the recorded
+    one → 409.
+
+    Returns ``(external_charge_ref, recorded_billing_account_id)`` — the
+    stop's billing account resolves from the recorded state when the payload
+    omits it (CR-BB-01: a charge-stop always carries the recorded account,
+    never an empty one — the resource schema requires it)."""
 
     def work(conn: Any) -> dict[str, Any] | None:
         return repository.load_state_by_grain(
@@ -304,7 +310,7 @@ def _resolve_charge_stop(
                 f"the recorded charge reference '{recorded}'"
             ),
         )
-    return str(recorded)
+    return str(recorded), str(entry.get("billing_account_id") or "")
 
 
 # --------------------------------------------------------------------------
@@ -373,9 +379,14 @@ def _accept(
     # 3. Billability (charge-start only, D12).
     product_specification_id: str | None = None
     resolved_charge_ref: str | None = None
+    billing_account_id: str
     if body.kind == "charge-start":
         assert body.productSpecification is not None  # validated above
+        assert body.billingAccount is not None  # validated above
         product_specification_id = body.productSpecification.id
+        # m-0778: the submitted billingAccountId is recorded VERBATIM —
+        # never invented, normalized or mutated.
+        billing_account_id = body.billingAccount.id
         try:
             _check_billability(product_specification_id)
         except _NonBillable:
@@ -407,9 +418,37 @@ def _accept(
             )
     else:
         # 4. Charge-stop resolution (design §3.2 step 4).
-        resolved_charge_ref = _resolve_charge_stop(
+        resolved_charge_ref, recorded_account_id = _resolve_charge_stop(
             body.orderId, body.orderItemId, body.externalChargeRef
         )
+        # CR-BB-01: the stop's billing account resolves from the recorded
+        # state — a submitted reference is validated against it (a
+        # disagreement is a 409), and an omitted one takes the recorded
+        # value, so the resource never carries an empty billingAccount.
+        if body.billingAccount is not None:
+            if recorded_account_id and body.billingAccount.id != recorded_account_id:
+                raise TmfApiError(
+                    TmfErrorKind.STATE_CONFLICT,
+                    reason="StateConflict",
+                    message=(
+                        f"The supplied billingAccount '{body.billingAccount.id}' "
+                        f"disagrees with the recorded billing account "
+                        f"'{recorded_account_id}'"
+                    ),
+                )
+            # m-0778: the submitted value is recorded VERBATIM.
+            billing_account_id = body.billingAccount.id
+        elif recorded_account_id:
+            billing_account_id = recorded_account_id
+        else:
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message=(
+                    f"Order item '{body.orderItemId}' has no recorded billing "
+                    "account to resolve for the charge-stop"
+                ),
+            )
 
     # 5–6. The accept transaction (one DSQL transaction).
     policy = retry_config()
@@ -423,9 +462,10 @@ def _accept(
             order_id=body.orderId,
             order_item_id=body.orderItemId,
             product_specification_id=product_specification_id,
-            # m-0778: the submitted billingAccountId is recorded VERBATIM —
-            # never invented, normalized or mutated.
-            billing_account_id=body.billingAccount.id if body.billingAccount else "",
+            # m-0778: recorded VERBATIM (the submitted reference for a
+            # charge-start; for a charge-stop the submitted reference when
+            # present, else the recorded account — CR-BB-01).
+            billing_account_id=billing_account_id,
             charge_start_date=_parse_date(body.chargeStartDate),
             system_id=system_id,
             external_charge_ref=resolved_charge_ref,
@@ -435,8 +475,8 @@ def _accept(
             conn,
             order_id=body.orderId,
             order_item_id=body.orderItemId,
-            # m-0778: recorded VERBATIM.
-            billing_account_id=body.billingAccount.id if body.billingAccount else "",
+            # m-0778: recorded VERBATIM (CR-BB-01: the resolved account).
+            billing_account_id=billing_account_id,
             in_flight_instruction_id=instruction_id,
             in_flight_instruction_kind=body.kind,
             transitioned_at=created_at,
