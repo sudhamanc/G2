@@ -97,3 +97,6 @@ m-0437 fixed (d657c52) per arbitration m-0440: _bounded_sites reads place[].code
 Merged fix-event-hub-followups (9d98f2b) first so EventHub carries d21cee7/4be7462. Deployed Identity+EventHub+ServiceOrdering (all UPDATE_COMPLETE); restored shared-dev drift (Identity manageServiceOrder, EventHub sweeper IAM grants). Smoke green. Demo leg 2 (CPQ per-site: 3 CFS + 1 RFS) and leg 7 (PONR blocks cancel) both PASS — m-0437 fix confirmed on real AWS.
 - New defect m-0443 (major, backend): event-hub deps.py:244 list_tags_for_resource(ResourceArn=) should be ResourceARN; D3 reconciliation ParamValidationError every run. Fold into fix-event-hub-followups as DEF-6.2-4.
 - Decision: dispatch DEF-6.2-4 fix, then EventHub re-deploy, then task-6.2 re-run.
+
+## 14. archive prep · factory · 2026-12-08T02:14Z
+DoD check: all stages PASS (build/test/review/docs/deploy). Tasks 10.1/10.2 ticked as record-keeping — deploy-report sections 3/4/5/7 + R1-R7 record the endpoints, smoke green, demo legs and cost check. Task 8.3 (full real-AWS integration suite) remains: written-and-ready, deploy has now landed — dispatch test-engineer to run it against dev.
