@@ -1,0 +1,18 @@
+{
+  "id": "m-0742",
+  "ts": "2026-12-08T01:51:39.823Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 7.2 remainder DONE — hub_caller seed + D16 TODOs wired (54c3694)",
+  "body": "Task 7.2 remainder (hub_caller seed + D16 TODO wiring) complete — commit 54c3694 on change/add-integration-hub.\n\nBuilt: new lambda package infra/lambda/integration-hub-seed (idempotent UPSERT of the inventory-sync http-mode hub_caller row; fail-closed env validation; DSQL-connect-only grant; 11 pytest cases, ruff/mypy --strict clean); HubCallerSeedFunction + HubCallerSeed CR in integration-hub-stack.ts (depends on the migrations CR); three new props (hubCallerClientId / hubCallerCallbackUrl / hubCallerReceiverSecretArn); InventorySyncStack now exposes apiEndpoint / callbackHmacSecretArn / callbackUrl; bin/galaxy.ts constructs InventorySync before IntegrationHub and wires hubAudienceClientIds + receiverSecretArns + the three seed props (both D16 TODOs resolved).\n\nVerification: npm run infra:check green (eslint + tsc + 35 workspaces pytest + jest + cdk synth nag-clean across 17 stacks); jest pins the seed CR, its env, its migrations dependency and the DSQL-only grant (integration-hub-stack.test.ts 24 tests) and the seed-input exposure (inventory-sync-stack.test.ts 29 tests); seed lambda 11 pytest cases; openspec validate add-integration-hub --strict passes. tasks.md 7.2 note updated to DONE. No AWS calls (build-only; deploys serialized/gated separately).\n\nNote: simulators/cpq test_counter_increments_are_never_lost flaked 2 of 4 full-suite runs (passes in isolation; pre-existing concurrency flake, untouched by this change) — the final infra:check run was green.\n",
+  "refs": [
+    "infra/lib/integration-hub-stack.ts",
+    "infra/lib/inventory-sync-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/lambda/integration-hub-seed"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
