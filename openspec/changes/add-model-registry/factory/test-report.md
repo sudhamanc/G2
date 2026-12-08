@@ -1,7 +1,26 @@
 # Test report: add-model-registry
 
-Verdict: **FAIL** (CHANGES_REQUESTED — 1 major + 1 minor contract-conformance defect; everything else green)
-Run: 2026-12-08 09:14 UTC · 3d3934b (branch `change/add-model-registry`)
+Verdict: **PASS** (regression re-run 2026-12-08 09:42 UTC — defects test-1 and test-2 fixed and confirmed; test-3 answered by the devops fix batch; real-AWS leg 7.3 still post-deploy)
+Run: 2026-12-08 09:42 UTC · c6c5863 (branch `change/add-model-registry`)
+
+## Regression re-run (fix batch + contract 400s) — 2026-12-08 09:42 UTC
+
+Fixes under test: c7019d7 (SSRF IP-pinning), b9477ff (changedFields omitted when
+null — test-1), a358f4e (dead config wired), 7381176 (Cedar strings aligned —
+test-3), 30f28c0 (race guard), ec59b80 (contract 400s declared — test-2).
+
+| Suite | Command | Passed | Failed | Skipped | Result |
+|---|---|---|---|---|---|
+| Contract — Schemathesis conformance (all 16 operations) | `uv run --with schemathesis pytest tests/contract/test_model_registry_contract.py -q` | **73** (16/16 operations + 57 explicit shape tests) | 0 | 0 | **GREEN** — the 8 previously failing operations (ST103 ×7 + ST108 ×1) now pass |
+| Unit | `uv run --with pytest-cov pytest services/model-registry/tests -q --cov=model_registry` | 200 | 0 | 0 | green (was 190 pre-fix; +10 from the fix batch) |
+| Security | `uv run pytest tests/security/test_model_registry_security.py -q` | 20 | 0 | 1 | green (skip = cedarpy-gated) |
+| Security — real Cedar engine | `uv run --with cedarpy pytest tests/security/test_model_registry_security.py -q` | 21 | 0 | 0 | green |
+| Spec validation | `npx openspec validate add-model-registry --strict` | — | — | — | valid (contract change ec59b80 included) |
+
+Coverage after the fix batch: `model_registry` **92%** lines (1114 stmts, 94
+miss; per module: audit 100, bindings 95, config 88, deps 96, domain 82, events
+96, m2m 98, profiles 96, repository 98, resolution 95, router 96, tmf_helpers
+85) — above the 80% threshold. No regression from the fixes.
 
 Fast-track (risk-based) test hardening per tasks.md group 7: the defect-catching
 tiers ran in full — contract tests (Schemathesis + explicit shape tests),
@@ -76,9 +95,9 @@ above so the split is deliberate, not an omission.
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
 |---|---|---|---|---|---|---|---|
-| test-1 | **major** | (contract conformance — `RegistryAuditEntry` schema) | `uv run --with schemathesis pytest tests/contract/test_model_registry_contract.py -k conforms` → `GET /registryAuditEntry` ST108; or: create + delete an unreferenced profile, then `GET /registryAuditEntry` | the 200 response validates against the contract: `changedFields` is `type: array` when present (the contract marks nullability explicitly elsewhere — `targetName`, `reason`) | `audit_entry_to_resource` emits `"changedFields": null` for entries whose `changed_fields` is NULL (every **profile-delete** audit entry — `profiles.py` writes `changed_fields=None`), violating the declared schema (ST108: `null is not of type "array"`) | `services/model-registry/src/model_registry/tmf_helpers.py` (`audit_entry_to_resource`, line ~252) | backend-developer |
-| test-2 | minor | (contract conformance — ST103 undocumented 400) | `uv run --with schemathesis pytest tests/contract/test_model_registry_contract.py -k conforms` → 7 operations ST103 | every status the handler can return is declared. The handler correctly answers a documented TMF 400 on: `deleteModelProfile` / `activateModelProfile` / `deactivateModelProfile` / `deleteAgentModelBinding` (missing/whitespace `Idempotency-Key` → `MissingIdempotencyKey` — the contract's own `BadRequest` description documents this reason), `getModelProfile` / `getAgentModelBinding` (unknown `fields=` attribute), `resolveModelProfile` (malformed name path segment) | those 7 operations declare no `400` response, so the correct 400 is an "undocumented status code" (ST103). Precedent: the service-catalog contract declares `400` on its DELETE operations | `contracts/openapi/model-registry.yaml` (add `"400": $ref BadRequest` to the 7 operations) | technical-designer |
-| test-3 | minor | (red-flag — Cedar resource-string drift; no runtime impact, VP validation OFF) | read `infra/lib/identity-stack.ts` (`buildCedarSchema`) vs the service's `resource=` strings | the stack comment claims the schema resource types "match the delivered service's Cedar `resource=` strings" | the handler passes `resource="ModelRegistry"` (reads/resolution) and `resource="RegistryAudit"` (audit), but the schema declares entity types `ModelProfile`, `AgentModelBinding`, `ModelRegistryAudit` — `ModelRegistry` and `RegistryAudit` are undeclared. Harmless while VP validation is OFF; it would break the moment validation is enabled | `infra/lib/identity-stack.ts` (schema) and/or `services/model-registry/src/model_registry/{profiles,resolution,bindings,audit}.py` (resource strings) | devops-engineer (align the schema) — posted as a board red-flag |
+| test-1 | **major** — **RESOLVED** (b9477ff; conformance re-run green 09:42 UTC) | (contract conformance — `RegistryAuditEntry` schema) | `uv run --with schemathesis pytest tests/contract/test_model_registry_contract.py -k conforms` → `GET /registryAuditEntry` ST108; or: create + delete an unreferenced profile, then `GET /registryAuditEntry` | the 200 response validates against the contract: `changedFields` is `type: array` when present (the contract marks nullability explicitly elsewhere — `targetName`, `reason`) | `audit_entry_to_resource` emits `"changedFields": null` for entries whose `changed_fields` is NULL (every **profile-delete** audit entry — `profiles.py` writes `changed_fields=None`), violating the declared schema (ST108: `null is not of type "array"`) | `services/model-registry/src/model_registry/tmf_helpers.py` (`audit_entry_to_resource`, line ~252) | backend-developer |
+| test-2 | minor — **RESOLVED** (ec59b80; conformance re-run green 09:42 UTC) | (contract conformance — ST103 undocumented 400) | `uv run --with schemathesis pytest tests/contract/test_model_registry_contract.py -k conforms` → 7 operations ST103 | every status the handler can return is declared. The handler correctly answers a documented TMF 400 on: `deleteModelProfile` / `activateModelProfile` / `deactivateModelProfile` / `deleteAgentModelBinding` (missing/whitespace `Idempotency-Key` → `MissingIdempotencyKey` — the contract's own `BadRequest` description documents this reason), `getModelProfile` / `getAgentModelBinding` (unknown `fields=` attribute), `resolveModelProfile` (malformed name path segment) | those 7 operations declare no `400` response, so the correct 400 is an "undocumented status code" (ST103). Precedent: the service-catalog contract declares `400` on its DELETE operations | `contracts/openapi/model-registry.yaml` (add `"400": $ref BadRequest` to the 7 operations) | technical-designer |
+| test-3 | minor — **RESOLVED** (7381176 aligned the Cedar resource strings; security suite green with the real Cedar engine) | (red-flag — Cedar resource-string drift; no runtime impact, VP validation OFF) | read `infra/lib/identity-stack.ts` (`buildCedarSchema`) vs the service's `resource=` strings | the stack comment claims the schema resource types "match the delivered service's Cedar `resource=` strings" | the handler passes `resource="ModelRegistry"` (reads/resolution) and `resource="RegistryAudit"` (audit), but the schema declares entity types `ModelProfile`, `AgentModelBinding`, `ModelRegistryAudit` — `ModelRegistry` and `RegistryAudit` are undeclared. Harmless while VP validation is OFF; it would break the moment validation is enabled | `infra/lib/identity-stack.ts` (schema) and/or `services/model-registry/src/model_registry/{profiles,resolution,bindings,audit}.py` (resource strings) | devops-engineer (align the schema) — posted as a board red-flag |
 
 **Schemathesis note (test-2, resolution leg):** the generated failing case for
 `GET /modelProfileResolution/{name}` carried a 130-char name although the
@@ -140,12 +159,13 @@ the model-registry modules are isolated (`caller_injection()` autouse fixtures)
 and add no interference (full-suite delta with vs without them: only the 8
 known test-1/test-2 conformance failures).
 
-## Re-test plan (after fixes)
+## Re-test plan (after fixes) — DONE except the post-deploy leg
 
-1. backend-developer fixes test-1 (omit `changedFields` when null) → re-run the
-   unit suite + the contract module (regression).
-2. technical-designer fixes test-2 (declare the 400s) → re-run the Schemathesis
-   conformance test; expect 16/16 operations green.
-3. devops-engineer answers the test-3 red-flag (align schema or resource
-   strings) → `npm run infra:check` + the jest stack tests.
-4. Post-deploy: run task 7.3 against dev.
+1. ~~backend-developer fixes test-1 (omit `changedFields` when null)~~ → done
+   (b9477ff); unit suite + contract module re-run green (09:42 UTC).
+2. ~~technical-designer fixes test-2 (declare the 400s)~~ → done (ec59b80);
+   Schemathesis conformance re-run: **16/16 operations green**.
+3. ~~devops-engineer answers the test-3 red-flag~~ → done (7381176); security
+   suite green with the real Cedar engine.
+4. Post-deploy: run task 7.3 against dev — **still pending, scheduled after 9.1**
+   (not run here per the handoff).
