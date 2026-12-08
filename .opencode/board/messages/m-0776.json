@@ -1,0 +1,15 @@
+{
+  "id": "m-0776",
+  "ts": "2026-12-08T08:32:09.195Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-model-registry lean threat sketch landed",
+  "body": "Lean pre-build threat sketch written to openspec/changes/add-model-registry/factory/threat-model.md. R2 (connectivity test fetches credential value) and R3 (any-authenticated read/resolution) both ACCEPTABLE with build-verify obligations; no blocker/major against the design. Full STRIDE model + security review deferred to post-build.",
+  "refs": [
+    "openspec/changes/add-model-registry/factory/threat-model.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
