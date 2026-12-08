@@ -29,3 +29,9 @@ Group 6 (6.1-6.2) built + committed (918121f, 53bd82a): 6.1 additive platform en
 - Decision: FACTORY CONFIRMS the publish-binding placement — modelRegistryPublishBinding lives in the ModelRegistry stack (not Identity) to avoid a CFN cycle (Identity -> ModelRegistry -> Identity). Sound; confirmed (board m-0778).
 - Issues: none
 - Decision: build partial — infra (group 6) done; backend (groups 1-5) still building. Test stage waits for the backend.
+
+## 6. build (backend groups 1-5) · backend-developer · PASS · 2026-12-08T09:07Z
+Groups 1-5 implemented + committed per group (e365936, 4add4d3, cd4ad73, f791b67, 1543dac, 154795c): contracts linted (1.1), service scaffolded (1.2), 4 DSQL tables + component outbox with parity test (2.1), parameterized repository (2.2), domain validation/cycle-safe fallbacks/resolution/SSRF-guarded connectivity probe (3.1-3.3), the admin API with Cedar fail-closed auth (4.1-4.4), the two hub events + dedicated M2M provider (5.1). 190 unit tests green; ruff + mypy --strict clean. R2/R3 build-verify obligations carried (sentinel caplog, SSRF pre-connect rejection, resolution never returns a value, audit/outbox guarded by assert_no_secrets). Group 6 (infra) landed in parallel (devops). Groups 7-9 untouched as assigned.
+- Artifacts: services/model-registry/{src,migrations,outbox,tests}/
+- Issues: none
+- Decision: BUILD COMPLETE (backend 1-5 + infra 6). FAST TRACK — dispatch risk-based testing (test-engineer group 7) + code review (code-reviewer) + full threat model & security review (security-reviewer) in parallel; then deploy, docs (deferred), archive.
