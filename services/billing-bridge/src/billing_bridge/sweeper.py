@@ -14,10 +14,12 @@ the sweeper is idempotent and re-runs each interval.
 one does not block the others):
 
 - **``sent`` past ``confirm_by``** (the confirmation did not arrive):
-  1. **poll first** (the polling fallback): ``HubSeam.poll_status`` by
-     ``external_ref``. If ``confirmed`` → the shared guarded confirmation
-     path — applied exactly once even if the callback also arrives (the
-     ``late-confirmation`` platform path);
+  1. **poll first** (the polling fallback, charge-start only — a stop has no
+     status path): ``HubSeam.poll_status`` by ``external_ref``. If
+     ``confirmed`` → the shared guarded confirmation path — applied exactly
+     once even if the callback also arrives (the ``late-confirmation``
+     platform path); if ``failed`` → §3.5 (the retry policy decides, not an
+     immediate re-dispatch);
   2. else if ``attempts < max_attempts`` → **re-dispatch with the same
      idempotency key** (the same dispatch path; the billing system applies
      it at most once);
@@ -55,7 +57,7 @@ from galaxy_common.observability import (
 )
 
 from billing_bridge import accept, callback, config, deps, repository
-from billing_bridge.hub_adapter import START_CHARGE_OPERATION
+from billing_bridge.hub_adapter import START_CHARGE_OPERATION, PollResult
 
 __all__ = ["handler"]
 
@@ -67,6 +69,25 @@ _logger = _observability.logger
 SWEEPER_BATCH = 50
 
 
+def _poll_failure_message(poll: PollResult, external_ref: Any) -> str:
+    """The ``last_error`` for a definitive poll ``failed`` (CR-BB-03): the
+    target's detail when the poll carries one, else a generic reason."""
+    data = poll.data or {}
+    raw_error = data.get("error")
+    error: dict[str, Any] = raw_error if isinstance(raw_error, dict) else {}
+    raw_code = error.get("code")
+    raw_message = error.get("message")
+    code = raw_code if isinstance(raw_code, str) else None
+    message = raw_message if isinstance(raw_message, str) else None
+    if code and message:
+        return f"{code}: {message}"
+    if message:
+        return message
+    if code:
+        return code
+    return f"billing system reported the charge '{external_ref}' as failed"
+
+
 def _process_one(instruction: dict[str, Any], correlation_id: str) -> str:
     """Reconcile one due instruction; return the outcome label for the log."""
     policy = config.retry_config()
@@ -76,8 +97,12 @@ def _process_one(instruction: dict[str, Any], correlation_id: str) -> str:
     if state == "sent":
         # 1. Poll first (the polling fallback): a late confirmation is
         #    retrievable without a callback (the `late-confirmation` path).
+        #    Charge-START only (CR-BB-03): the registry's stopCharge has no
+        #    status path (design §4.2) and stops are sync-completion, so
+        #    polling a stop's charge status through the start operation is
+        #    meaningless — a stop re-dispatches or exhausts instead.
         external_ref = instruction.get("external_charge_ref")
-        if external_ref:
+        if external_ref and str(instruction["kind"]) == "charge-start":
             poll = deps.get_hub_seam().poll_status(
                 system_id=str(instruction.get("system_id") or ""),
                 operation=START_CHARGE_OPERATION,
@@ -96,6 +121,17 @@ def _process_one(instruction: dict[str, Any], correlation_id: str) -> str:
                 return (
                     "poll-confirmed" if outcome.applied else "poll-confirmed-duplicate"
                 )
+            if poll.status == "failed":
+                # A definitive poll failure is the billing system saying the
+                # charge failed — it goes to §3.5 (the retry policy decides:
+                # backoff while attempts remain, failed + fallout when
+                # exhausted), NOT an immediate re-dispatch (CR-BB-03).
+                callback.fail_instruction(
+                    instruction,
+                    last_error=_poll_failure_message(poll, external_ref),
+                    correlation_id=correlation_id,
+                )
+                return "poll-failed->policy"
         # 2. Re-dispatch with the same key while attempts remain.
         if attempts < policy.max_attempts:
             result = accept.dispatch_instruction(

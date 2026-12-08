@@ -22,6 +22,7 @@ def _seed_due(
     attempts: int = 1,
     external_ref: str | None = "ch-x",
     key: str = "key-1",
+    kind: str = "charge-start",
 ) -> str:
     instruction_id = str(uuid.uuid4())
     now = datetime.now(UTC)
@@ -31,13 +32,15 @@ def _seed_due(
             {
                 "id": instruction_id,
                 "idempotency_key": key,
-                "kind": "charge-start",
+                "kind": kind,
                 "state": state,
                 "order_id": "po-77",
                 "order_item_id": "oi-9",
-                "product_specification_id": "spec-billable",
+                "product_specification_id": "spec-billable"
+                if kind == "charge-start"
+                else None,
                 "billing_account_id": "ba-77",
-                "charge_start_date": "2026-12-01",
+                "charge_start_date": "2026-12-01" if kind == "charge-start" else None,
                 "system_id": "nrm-simulator",
                 "external_charge_ref": external_ref,
                 "attempts": attempts,
@@ -143,6 +146,51 @@ def test_sweeper_poll_pending_re_dispatches_with_the_same_key(
     sweeper.handler({}, None)
     # The re-dispatch carried the SAME idempotency key (a new key is never
     # generated — threat-model 2).
+    assert seam.invocations[0]["idempotency_key"] == "key-1"
+
+
+def test_sweeper_poll_failed_goes_to_policy_not_redispatch(
+    db_conn: Any, provider: Any, seam: Any, monkeypatch: Any
+) -> None:
+    """CR-BB-03: a definitive poll ``failed`` is the billing system saying the
+    charge failed — it goes to §3.5 (the retry policy decides), NOT an
+    immediate re-dispatch. Within the policy the instruction stays ``sent``
+    with the bumped attempt count and the poll's reason recorded."""
+    monkeypatch.setenv("GALAXY_BILLING_MAX_ATTEMPTS", "5")
+    _seed_due(db_conn, attempts=1)
+    seam.poll_result = PollResult(
+        status="failed",
+        data={"error": {"code": "CHARGE_REJECTED", "message": "charge rejected"}},
+        confirmed_at=None,
+    )
+    result = sweeper.handler({}, None)
+    assert result["processed"] == 1
+    # NO re-dispatch (the old behaviour treated `failed` like `pending`).
+    assert seam.invocations == []
+    row = db_conn.tables["billing_instruction"][0]
+    assert row["state"] == "sent"  # unchanged — a retry, not a transition
+    assert row["attempts"] == 2  # bumped by the §3.5 failure path
+    assert row["last_error"] == "CHARGE_REJECTED: charge rejected"
+
+
+def test_sweeper_charge_stop_skips_the_start_poll(
+    db_conn: Any, provider: Any, seam: Any
+) -> None:
+    """CR-BB-03: the registry's stopCharge has no status path and stops are
+    sync-completion — the sweeper never polls a charge-stop through the
+    startCharge operation; it re-dispatches (same key) instead."""
+    seam.poll_result = PollResult(
+        status="confirmed", data={"chargeId": "ch-x"}, confirmed_at=None
+    )
+    seam.invoke_result = ConnectorResult(
+        status="accepted", external_ref="ch-x", data=None, error=None
+    )
+    _seed_due(db_conn, attempts=1, kind="charge-stop")
+    sweeper.handler({}, None)
+    # The start-operation poll was NEVER made for the stop ...
+    assert seam.polls == []
+    # ... and the stop re-dispatched with the same key.
+    assert len(seam.invocations) == 1
     assert seam.invocations[0]["idempotency_key"] == "key-1"
 
 
