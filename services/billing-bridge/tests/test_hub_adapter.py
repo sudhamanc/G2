@@ -264,6 +264,21 @@ def test_catalog_returns_the_specification() -> None:
     assert spec["id"] == "spec-1"
 
 
+def test_catalog_encodes_the_spec_id_into_the_path() -> None:
+    """SEC-01: a traversal-/query-shaped spec id is percent-encoded into the
+    path segment — it cannot steer the M2M-authenticated GET to a different
+    path on the catalog host."""
+    transport = FakeTransport([(404, {})])
+    catalog = CatalogClient(base_url="https://catalog.test", transport=transport)
+    catalog.get_product_specification("../../admin?x=1#frag")
+    url = transport.requests[0]["url"]
+    segment = url.rsplit("/productSpecification/", 1)[1]
+    # The raw '/', '?' and '#' are percent-encoded — the request stays a
+    # single path segment under the spec endpoint (no path/query steering).
+    assert segment == "..%2F..%2Fadmin%3Fx%3D1%23frag"
+    assert "/" not in segment and "?" not in segment and "#" not in segment
+
+
 def test_catalog_missing_spec_is_none() -> None:
     transport = FakeTransport([(404, {})])
     catalog = CatalogClient(base_url="https://catalog.test", transport=transport)

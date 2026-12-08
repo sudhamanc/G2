@@ -36,6 +36,7 @@ import json
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -488,7 +489,12 @@ class CatalogClient:
         headers: dict[str, str] = {}
         if self._token_provider is not None:
             headers["Authorization"] = f"Bearer {self._token_provider()}"
-        url = f"{self._base_url}{_CATALOG_SPEC_PATH}/{spec_id}"
+        # SEC-01: the submitter-supplied spec id is percent-encoded into the
+        # path segment (safe="" encodes '/', '?', '#', …) so a traversal- or
+        # query-shaped id cannot steer the M2M-authenticated GET to a
+        # different path on the catalog host. Legitimate ids (UUIDs/slugs)
+        # are unchanged by the encoding.
+        url = f"{self._base_url}{_CATALOG_SPEC_PATH}/{urllib.parse.quote(spec_id, safe='')}"
         try:
             status, raw = self._transport.request(
                 method="GET",
