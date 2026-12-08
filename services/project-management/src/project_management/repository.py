@@ -1,1 +1,1122 @@
-"""repository — implemented in the add-project-management-core build (skeleton)."""
+"""Parameterized SQL work functions for :func:`galaxy_common.db.transaction`
+(design §2 — task 2.3).
+
+Every value is a bound parameter — no f-string/concatenation SQL anywhere
+(threat-model T4). The fixed SQL vocabulary the in-memory fake understands:
+INSERT / SELECT with WHERE (``= %s``, ``= ANY(%s)``, ``IS [NOT] NULL``) /
+ORDER BY / LIMIT / OFFSET / COUNT / UPDATE with ``now()`` literals.
+
+Concurrency (design §2 OCC table):
+
+- **Serialization conflicts (40001/OC000)** retry inside
+  :func:`galaxy_common.db.transaction` itself;
+- **Lost races (23505 UniqueViolation)** on the partial unique index / the
+  unique constraints are **not** converted here: real DSQL aborts the
+  transaction, so the violation propagates to the transaction boundary, which
+  rolls back and retries (bounded — :func:`project_management.projection.
+  run_transaction`); the retry's SELECT-first find-or-create observes the
+  committed winner (idempotent).
+- **Status transitions** are guarded updates
+  (``UPDATE … WHERE id = %s AND status = %s``, rows_affected checked) — a
+  concurrent patch that moved the status first matches no row and the caller
+  re-validates (T10).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any
+
+from galaxy_common.db import Executor, _rows_of
+
+__all__ = [
+    "find_or_create_milestone",
+    "find_or_create_order",
+    "find_or_create_order_item",
+    "find_or_create_orderfeed_project",
+    "find_or_create_site",
+    "get_milestone_by_id",
+    "get_milestone_by_order",
+    "get_order_by_order_id",
+    "get_order_id_by_row",
+    "get_order_item",
+    "get_order_items",
+    "get_project_by_id",
+    "get_project_ids_by_customer",
+    "get_ra_item_by_id",
+    "get_site_by_id",
+    "get_task_by_id",
+    "guarded_status_update",
+    "insert_manual_project",
+    "insert_ra_item",
+    "insert_task",
+    "item_states_for_order",
+    "item_states_for_site",
+    "link_order_site",
+    "list_milestones",
+    "list_projects",
+    "list_ra_items",
+    "list_sites",
+    "list_tasks",
+    "mark_outbox_published",
+    "order_ids_for_site",
+    "order_rows_for_site",
+    "set_order_item_jeopardy",
+    "site_ids_for_order",
+    "update_milestone_achieved",
+    "update_milestone_jeopardy",
+    "update_order_item_states",
+    "update_order_state",
+    "update_project",
+    "update_ra_item",
+    "update_site_rollup",
+    "update_task",
+]
+
+
+# --------------------------------------------------------------------------
+# Row mapping helpers
+# --------------------------------------------------------------------------
+
+
+def _row_to_dict(columns: tuple[str, ...], row: tuple[Any, ...]) -> dict[str, Any]:
+    return dict(zip(columns, row, strict=True))
+
+
+def _rowcount_of(result: Any) -> int:
+    rowcount = getattr(result, "rowcount", None)
+    return rowcount if isinstance(rowcount, int) else 0
+
+
+_PROJECT_COLUMNS = (
+    "id",
+    "customer_external_id",
+    "name",
+    "description",
+    "state",
+    "source",
+    "created_at",
+    "updated_at",
+)
+_SELECT_PROJECT = (
+    "SELECT id, customer_external_id, name, description, state, source, "
+    "created_at, updated_at FROM project_customer_project"
+)
+
+_SITE_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "site_code",
+    "site_name",
+    "place_ref",
+    "rolled_up_status",
+    "created_at",
+    "updated_at",
+)
+_SELECT_SITE = (
+    "SELECT id, customer_project_id, site_code, site_name, place_ref, "
+    "rolled_up_status, created_at, updated_at FROM project_site"
+)
+
+_ORDER_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "order_id",
+    "order_state",
+    "requested_completion_date",
+    "created_at",
+    "updated_at",
+)
+_SELECT_ORDER = (
+    "SELECT id, customer_project_id, order_id, order_state, "
+    "requested_completion_date, created_at, updated_at FROM project_order"
+)
+
+_ORDER_ITEM_COLUMNS = (
+    "id",
+    "order_project_id",
+    "order_item_id",
+    "state",
+    "jeopardy",
+    "jeopardy_reason",
+    "created_at",
+    "updated_at",
+)
+_SELECT_ORDER_ITEM = (
+    "SELECT id, order_project_id, order_item_id, state, jeopardy, "
+    "jeopardy_reason, created_at, updated_at FROM project_order_item"
+)
+
+_MILESTONE_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "order_project_id",
+    "name",
+    "due_date",
+    "state",
+    "jeopardy",
+    "jeopardy_reason",
+    "achieved_at",
+    "created_at",
+    "updated_at",
+)
+_SELECT_MILESTONE = (
+    "SELECT id, customer_project_id, order_project_id, name, due_date, state, "
+    "jeopardy, jeopardy_reason, achieved_at, created_at, updated_at "
+    "FROM project_milestone"
+)
+
+_RA_ITEM_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "site_id",
+    "ra_type",
+    "title",
+    "description",
+    "owner",
+    "status",
+    "due_date",
+    "transitions",
+    "created_by",
+    "created_at",
+    "updated_at",
+)
+_SELECT_RA_ITEM = (
+    "SELECT id, customer_project_id, site_id, ra_type, title, description, "
+    "owner, status, due_date, transitions, created_by, created_at, updated_at "
+    "FROM project_ra_item"
+)
+
+_TASK_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "site_id",
+    "title",
+    "description",
+    "owner",
+    "status",
+    "due_date",
+    "transitions",
+    "created_by",
+    "created_at",
+    "updated_at",
+)
+_SELECT_TASK = (
+    "SELECT id, customer_project_id, site_id, title, description, owner, "
+    "status, due_date, transitions, created_by, created_at, updated_at "
+    "FROM project_task"
+)
+
+
+def _paged_query(
+    conn: Executor,
+    *,
+    select_sql: str,
+    columns: tuple[str, ...],
+    count_sql: str,
+    where: list[str],
+    params: list[Any],
+    order_by: str,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The shared paged collection query (count + page, parameterized)."""
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    count_rows = _rows_of(conn.execute(count_sql + where_sql, tuple(params)))
+    total = int(count_rows[0][0]) if count_rows else 0
+    page_sql = f"{select_sql}{where_sql} ORDER BY {order_by} LIMIT %s OFFSET %s"
+    rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
+    return total, [_row_to_dict(columns, row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# project_customer_project
+# --------------------------------------------------------------------------
+
+
+_INSERT_ORDERFEED_PROJECT = (
+    "INSERT INTO project_customer_project "
+    "(id, customer_external_id, name, description, state, source) "
+    "VALUES (%s, %s, %s, %s, %s, %s)"
+)
+_SELECT_ACTIVE_ORDERFEED = (
+    _SELECT_PROJECT + " WHERE customer_external_id = %s AND source = 'orderFeed' "
+    "AND state = 'active'"
+)
+
+
+def find_or_create_orderfeed_project(
+    conn: Executor, *, customer_external_id: str, name: str
+) -> tuple[dict[str, Any], bool]:
+    """The D2 find-or-create: the customer's **active** ``orderFeed`` project.
+
+    SELECT-first; the INSERT runs only when none exists. A concurrent create
+    that wins the race raises ``UniqueViolation`` on the partial unique index
+    (0009) — it propagates to the transaction boundary (rollback + bounded
+    retry re-reads the committed winner; design §2 OCC table).
+    """
+    existing = _rows_of(conn.execute(_SELECT_ACTIVE_ORDERFEED, (customer_external_id,)))
+    if existing:
+        return _row_to_dict(_PROJECT_COLUMNS, existing[0]), False
+    new_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_ORDERFEED_PROJECT,
+        (new_id, customer_external_id, name, None, "active", "orderFeed"),
+    )
+    rows = _rows_of(conn.execute(_SELECT_ACTIVE_ORDERFEED, (customer_external_id,)))
+    return _row_to_dict(_PROJECT_COLUMNS, rows[0]), True
+
+
+_INSERT_MANUAL_PROJECT = (
+    "INSERT INTO project_customer_project "
+    "(id, customer_external_id, name, description, state, source) "
+    "VALUES (%s, %s, %s, %s, %s, %s)"
+)
+
+
+def insert_manual_project(
+    conn: Executor,
+    *,
+    project_id: str,
+    customer_external_id: str,
+    name: str,
+    description: str | None,
+) -> dict[str, Any]:
+    """The PM-created manual project (orders never auto-join it — D2)."""
+    conn.execute(
+        _INSERT_MANUAL_PROJECT,
+        (project_id, customer_external_id, name, description, "active", "manual"),
+    )
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_PROJECT + " WHERE id = %s",
+            (project_id,),
+        )
+    )
+    return _row_to_dict(_PROJECT_COLUMNS, rows[0])
+
+
+def get_project_by_id(conn: Executor, project_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_PROJECT + " WHERE id = %s", (project_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_PROJECT_COLUMNS, rows[0])
+
+
+_UPDATE_PROJECT = (
+    "UPDATE project_customer_project SET name = %s, description = %s, "
+    "state = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_project(
+    conn: Executor,
+    *,
+    project_id: str,
+    name: str,
+    description: str | None,
+    state: str,
+) -> dict[str, Any]:
+    conn.execute(_UPDATE_PROJECT, (name, description, state, project_id))
+    rows = _rows_of(conn.execute(_SELECT_PROJECT + " WHERE id = %s", (project_id,)))
+    return _row_to_dict(_PROJECT_COLUMNS, rows[0])
+
+
+def get_project_ids_by_customer(conn: Executor, customer_external_id: str) -> list[str]:
+    """The project ids of one customer (the PM sub-resource row-filter)."""
+    rows = _rows_of(
+        conn.execute(
+            "SELECT id FROM project_customer_project WHERE customer_external_id = %s",
+            (customer_external_id,),
+        )
+    )
+    return [str(row[0]) for row in rows]
+
+
+def list_projects(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_external_id: str | None = None,
+    state: str | None = None,
+    row_filter: list[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The customer-project collection. ``row_filter`` = the PM's assigned
+    customer keys (``WHERE customer_external_id = ANY(%s)`` — the typed
+    PM-scoping column, 0010); ``None`` = no row-filter (admin/M2M)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_external_id is not None:
+        where.append("customer_external_id = %s")
+        params.append(customer_external_id)
+    if state is not None:
+        where.append("state = %s")
+        params.append(state)
+    if row_filter is not None:
+        where.append("customer_external_id = ANY(%s)")
+        params.append(row_filter)
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_PROJECT,
+        columns=_PROJECT_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_customer_project",
+        where=where,
+        params=params,
+        order_by="created_at",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+# --------------------------------------------------------------------------
+# project_site / project_order_site
+# --------------------------------------------------------------------------
+
+
+_SELECT_SITE_BY_CODE = (
+    _SELECT_SITE + " WHERE customer_project_id = %s AND site_code = %s"
+)
+_INSERT_SITE = (
+    "INSERT INTO project_site (id, customer_project_id, site_code, site_name, "
+    "place_ref, rolled_up_status) VALUES (%s, %s, %s, %s, %s, %s)"
+)
+
+
+def find_or_create_site(
+    conn: Executor,
+    *,
+    project_id: str,
+    site_code: str,
+    site_name: str,
+    place_ref: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    """The D6 find-or-create: the ``(project, site_code)`` site. Two orders
+    naming the same site join the same project site. A concurrent create
+    raises ``UniqueViolation`` on ``uq_project_site_code`` — it propagates to
+    the transaction boundary (bounded retry re-reads the winner)."""
+    existing = _rows_of(conn.execute(_SELECT_SITE_BY_CODE, (project_id, site_code)))
+    if existing:
+        return _row_to_dict(_SITE_COLUMNS, existing[0]), False
+    conn.execute(
+        _INSERT_SITE,
+        (
+            str(uuid.uuid4()),
+            project_id,
+            site_code,
+            site_name,
+            json.dumps(place_ref),
+            "pending",
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_SITE_BY_CODE, (project_id, site_code)))
+    return _row_to_dict(_SITE_COLUMNS, rows[0]), True
+
+
+def get_site_by_id(conn: Executor, site_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_SITE + " WHERE id = %s", (site_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_SITE_COLUMNS, rows[0])
+
+
+_UPDATE_SITE_ROLLUP = (
+    "UPDATE project_site SET rolled_up_status = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_site_rollup(conn: Executor, *, site_id: str, rolled_up_status: str) -> None:
+    conn.execute(_UPDATE_SITE_ROLLUP, (rolled_up_status, site_id))
+
+
+def list_sites(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    project_ids: Sequence[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The project-site collection. ``project_ids`` = the PM's assigned
+    project ids (the sub-resource row-filter — the scoping inherits through
+    the project's ``customer_external_id``)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_SITE,
+        columns=_SITE_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_site",
+        where=where,
+        params=params,
+        order_by="created_at",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+_INSERT_ORDER_SITE = (
+    "INSERT INTO project_order_site (order_project_id, site_id) VALUES (%s, %s)"
+)
+_SELECT_ORDER_SITE = (
+    "SELECT order_project_id, site_id FROM project_order_site "
+    "WHERE order_project_id = %s AND site_id = %s"
+)
+
+
+def link_order_site(conn: Executor, *, order_project_id: str, site_id: str) -> None:
+    """The order↔site mapping (find-or-create on the composite PK; a lost
+    race raises ``UniqueViolation`` → transaction boundary → bounded retry)."""
+    existing = _rows_of(conn.execute(_SELECT_ORDER_SITE, (order_project_id, site_id)))
+    if existing:
+        return
+    conn.execute(_INSERT_ORDER_SITE, (order_project_id, site_id))
+
+
+def site_ids_for_order(conn: Executor, order_project_id: str) -> list[str]:
+    rows = _rows_of(
+        conn.execute(
+            "SELECT site_id FROM project_order_site WHERE order_project_id = %s",
+            (order_project_id,),
+        )
+    )
+    return [str(row[0]) for row in rows]
+
+
+def order_ids_for_site(conn: Executor, site_id: str) -> list[str]:
+    rows = _rows_of(
+        conn.execute(
+            "SELECT order_project_id FROM project_order_site WHERE site_id = %s",
+            (site_id,),
+        )
+    )
+    return [str(row[0]) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# project_order / project_order_item
+# --------------------------------------------------------------------------
+
+
+_SELECT_ORDER_BY_ORDER_ID = _SELECT_ORDER + " WHERE order_id = %s"
+_INSERT_ORDER = (
+    "INSERT INTO project_order "
+    "(id, customer_project_id, order_id, order_state, requested_completion_date) "
+    "VALUES (%s, %s, %s, %s, %s)"
+)
+_UPDATE_ORDER_STATE = (
+    "UPDATE project_order SET order_state = %s, requested_completion_date = %s, "
+    "updated_at = now() WHERE id = %s"
+)
+
+
+def find_or_create_order(
+    conn: Executor,
+    *,
+    project_id: str,
+    order_id: str,
+    order_state: str,
+    requested_completion_date: datetime | None,
+) -> tuple[dict[str, Any], bool]:
+    """The order link (unique ``order_id``). An existing link takes the
+    current state + requested completion date (the ensure path is idempotent
+    under redelivery); a concurrent create raises ``UniqueViolation`` →
+    transaction boundary → bounded retry re-reads the winner."""
+    existing = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
+    if existing:
+        row = _row_to_dict(_ORDER_COLUMNS, existing[0])
+        conn.execute(
+            _UPDATE_ORDER_STATE,
+            (order_state, requested_completion_date, str(row["id"])),
+        )
+        rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
+        return _row_to_dict(_ORDER_COLUMNS, rows[0]), False
+    new_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_ORDER,
+        (new_id, project_id, order_id, order_state, requested_completion_date),
+    )
+    rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
+    return _row_to_dict(_ORDER_COLUMNS, rows[0]), True
+
+
+def get_order_by_order_id(conn: Executor, order_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ORDER_ID, (order_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_ORDER_COLUMNS, rows[0])
+
+
+_SELECT_ORDER_BY_ROW_ID = _SELECT_ORDER + " WHERE id = %s"
+
+
+def get_order_id_by_row(conn: Executor, order_project_id: str) -> str | None:
+    """The TMF622 order id of an order link (the milestone resource's
+    ``orderId``)."""
+    rows = _rows_of(conn.execute(_SELECT_ORDER_BY_ROW_ID, (order_project_id,)))
+    if not rows:
+        return None
+    return str(_row_to_dict(_ORDER_COLUMNS, rows[0])["order_id"])
+
+
+def order_rows_for_site(conn: Executor, site_id: str) -> list[dict[str, Any]]:
+    """The order rows of the orders covering the site (the per-site
+    ``services[]`` view — two parameterized reads, no join)."""
+    rows: list[dict[str, Any]] = []
+    for order_project_id in order_ids_for_site(conn, site_id):
+        order_rows = _rows_of(
+            conn.execute(_SELECT_ORDER_BY_ROW_ID, (order_project_id,))
+        )
+        if order_rows:
+            rows.append(_row_to_dict(_ORDER_COLUMNS, order_rows[0]))
+    return rows
+
+
+def update_order_state(
+    conn: Executor,
+    *,
+    order_project_id: str,
+    order_state: str,
+    requested_completion_date: datetime | None,
+) -> None:
+    conn.execute(
+        _UPDATE_ORDER_STATE,
+        (order_state, requested_completion_date, order_project_id),
+    )
+
+
+_INSERT_ORDER_ITEM = (
+    "INSERT INTO project_order_item (id, order_project_id, order_item_id, state, "
+    "jeopardy) VALUES (%s, %s, %s, %s, %s)"
+)
+_SELECT_ORDER_ITEM_BY_KEY = (
+    _SELECT_ORDER_ITEM + " WHERE order_project_id = %s AND order_item_id = %s"
+)
+
+
+def find_or_create_order_item(
+    conn: Executor,
+    *,
+    order_project_id: str,
+    order_item_id: str,
+    state: str,
+) -> tuple[dict[str, Any], bool]:
+    """One projection row per order item (D4 — ``state`` mirrors the order
+    state at creation; :func:`update_order_item_states` keeps them in step).
+    A concurrent create raises ``UniqueViolation`` → transaction boundary."""
+    existing = _rows_of(
+        conn.execute(_SELECT_ORDER_ITEM_BY_KEY, (order_project_id, order_item_id))
+    )
+    if existing:
+        return _row_to_dict(_ORDER_ITEM_COLUMNS, existing[0]), False
+    conn.execute(
+        _INSERT_ORDER_ITEM,
+        (str(uuid.uuid4()), order_project_id, order_item_id, state, False),
+    )
+    rows = _rows_of(
+        conn.execute(_SELECT_ORDER_ITEM_BY_KEY, (order_project_id, order_item_id))
+    )
+    return _row_to_dict(_ORDER_ITEM_COLUMNS, rows[0]), True
+
+
+def get_order_item(
+    conn: Executor, *, order_project_id: str, order_item_id: str
+) -> dict[str, Any] | None:
+    rows = _rows_of(
+        conn.execute(_SELECT_ORDER_ITEM_BY_KEY, (order_project_id, order_item_id))
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_ORDER_ITEM_COLUMNS, rows[0])
+
+
+def get_order_items(conn: Executor, order_project_id: str) -> list[dict[str, Any]]:
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_ORDER_ITEM + " WHERE order_project_id = %s", (order_project_id,)
+        )
+    )
+    return [_row_to_dict(_ORDER_ITEM_COLUMNS, row) for row in rows]
+
+
+_UPDATE_ORDER_ITEM_STATES = (
+    "UPDATE project_order_item SET state = %s, updated_at = now() "
+    "WHERE order_project_id = %s"
+)
+
+
+def update_order_item_states(
+    conn: Executor, *, order_project_id: str, state: str
+) -> None:
+    """Mirror the order state onto its item rows (D4 — in the same
+    transaction as the order state change)."""
+    conn.execute(_UPDATE_ORDER_ITEM_STATES, (state, order_project_id))
+
+
+def item_states_for_order(conn: Executor, order_project_id: str) -> list[str]:
+    rows = _rows_of(
+        conn.execute(
+            "SELECT state FROM project_order_item WHERE order_project_id = %s",
+            (order_project_id,),
+        )
+    )
+    return [str(row[0]) for row in rows]
+
+
+def item_states_for_site(conn: Executor, site_id: str) -> list[str]:
+    """The item states of every order covering the site (the per-site roll-up
+    input — two parameterized reads, no join)."""
+    states: list[str] = []
+    for order_project_id in order_ids_for_site(conn, site_id):
+        states.extend(item_states_for_order(conn, order_project_id))
+    return states
+
+
+_SET_ORDER_ITEM_JEOPARDY = (
+    "UPDATE project_order_item SET jeopardy = %s, jeopardy_reason = %s, "
+    "updated_at = now() WHERE order_project_id = %s AND order_item_id = %s"
+)
+
+
+def set_order_item_jeopardy(
+    conn: Executor,
+    *,
+    order_project_id: str,
+    order_item_id: str,
+    jeopardy: bool,
+    reason: str | None,
+) -> bool:
+    """Flag/clear one order item's jeopardy (the forward seam, D5). Returns
+    False when the order item is unknown (the caller acks permanently)."""
+    result = conn.execute(
+        _SET_ORDER_ITEM_JEOPARDY,
+        (jeopardy, reason, order_project_id, order_item_id),
+    )
+    if _rowcount_of(result) > 0:
+        return True
+    # The fake reports no rowcount: fall back to an existence check.
+    return (
+        get_order_item(
+            conn, order_project_id=order_project_id, order_item_id=order_item_id
+        )
+        is not None
+    )
+
+
+# --------------------------------------------------------------------------
+# project_milestone
+# --------------------------------------------------------------------------
+
+
+_SELECT_MILESTONE_BY_ORDER = _SELECT_MILESTONE + " WHERE order_project_id = %s"
+_INSERT_MILESTONE = (
+    "INSERT INTO project_milestone "
+    "(id, customer_project_id, order_project_id, name, due_date, state, jeopardy) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def find_or_create_milestone(
+    conn: Executor,
+    *,
+    project_id: str,
+    order_project_id: str,
+    name: str,
+    due_date: datetime,
+) -> tuple[dict[str, Any], bool]:
+    """The D7 milestone (one per order, unique ``order_project_id``;
+    ``due_date`` = the order's requested completion date). A concurrent
+    create raises ``UniqueViolation`` → transaction boundary."""
+    existing = _rows_of(conn.execute(_SELECT_MILESTONE_BY_ORDER, (order_project_id,)))
+    if existing:
+        return _row_to_dict(_MILESTONE_COLUMNS, existing[0]), False
+    conn.execute(
+        _INSERT_MILESTONE,
+        (
+            str(uuid.uuid4()),
+            project_id,
+            order_project_id,
+            name,
+            due_date,
+            "pending",
+            False,
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_MILESTONE_BY_ORDER, (order_project_id,)))
+    return _row_to_dict(_MILESTONE_COLUMNS, rows[0]), True
+
+
+def get_milestone_by_order(
+    conn: Executor, order_project_id: str
+) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_MILESTONE_BY_ORDER, (order_project_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_MILESTONE_COLUMNS, rows[0])
+
+
+def get_milestone_by_id(conn: Executor, milestone_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_MILESTONE + " WHERE id = %s", (milestone_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_MILESTONE_COLUMNS, rows[0])
+
+
+_UPDATE_MILESTONE_ACHIEVED = (
+    "UPDATE project_milestone SET state = 'achieved', achieved_at = %s, "
+    "updated_at = now() WHERE id = %s AND state = 'pending'"
+)
+
+
+def update_milestone_achieved(
+    conn: Executor, *, milestone_id: str, achieved_at: datetime
+) -> bool:
+    """Achieve a pending milestone (guarded — an achieved milestone is never
+    re-achieved; returns False when the guard matched no row)."""
+    result = conn.execute(_UPDATE_MILESTONE_ACHIEVED, (achieved_at, milestone_id))
+    if _rowcount_of(result) > 0:
+        return True
+    row = get_milestone_by_id(conn, milestone_id)
+    return row is not None and row["state"] == "achieved"
+
+
+_UPDATE_MILESTONE_JEOPARDY = (
+    "UPDATE project_milestone SET jeopardy = %s, jeopardy_reason = %s, "
+    "updated_at = now() WHERE id = %s"
+)
+
+
+def update_milestone_jeopardy(
+    conn: Executor, *, milestone_id: str, jeopardy: bool, reason: str | None
+) -> None:
+    conn.execute(_UPDATE_MILESTONE_JEOPARDY, (jeopardy, reason, milestone_id))
+
+
+def list_milestones(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    state: str | None = None,
+    jeopardy: bool | None = None,
+    project_ids: Sequence[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if state is not None:
+        where.append("state = %s")
+        params.append(state)
+    if jeopardy is not None:
+        where.append("jeopardy = %s")
+        params.append(jeopardy)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_MILESTONE,
+        columns=_MILESTONE_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_milestone",
+        where=where,
+        params=params,
+        order_by="due_date",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+# --------------------------------------------------------------------------
+# project_ra_item / project_task (the PM-managed resources)
+# --------------------------------------------------------------------------
+
+
+_RA_INSERT_COLUMNS = (
+    "(id, customer_project_id, site_id, ra_type, title, description, owner, "
+    "status, due_date, transitions, created_by)"
+)
+_RA_INSERT_VALUES = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+_TASK_INSERT_COLUMNS = (
+    "(id, customer_project_id, site_id, title, description, owner, status, "
+    "due_date, transitions, created_by)"
+)
+_TASK_INSERT_VALUES = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+
+
+def insert_ra_item(
+    conn: Executor,
+    *,
+    item_id: str,
+    project_id: str,
+    site_id: str | None,
+    ra_type: str,
+    title: str,
+    description: str | None,
+    owner: str,
+    status: str,
+    due_date: datetime | None,
+    transitions: str,
+    created_by: str,
+) -> dict[str, Any]:
+    conn.execute(
+        f"INSERT INTO project_ra_item {_RA_INSERT_COLUMNS} VALUES {_RA_INSERT_VALUES}",
+        (
+            item_id,
+            project_id,
+            site_id,
+            ra_type,
+            title,
+            description,
+            owner,
+            status,
+            due_date,
+            transitions,
+            created_by,
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_RA_ITEM + " WHERE id = %s", (item_id,)))
+    return _row_to_dict(_RA_ITEM_COLUMNS, rows[0])
+
+
+def insert_task(
+    conn: Executor,
+    *,
+    item_id: str,
+    project_id: str,
+    site_id: str | None,
+    title: str,
+    description: str | None,
+    owner: str,
+    status: str,
+    due_date: datetime | None,
+    transitions: str,
+    created_by: str,
+) -> dict[str, Any]:
+    conn.execute(
+        f"INSERT INTO project_task {_TASK_INSERT_COLUMNS} VALUES {_TASK_INSERT_VALUES}",
+        (
+            item_id,
+            project_id,
+            site_id,
+            title,
+            description,
+            owner,
+            status,
+            due_date,
+            transitions,
+            created_by,
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_TASK + " WHERE id = %s", (item_id,)))
+    return _row_to_dict(_TASK_COLUMNS, rows[0])
+
+
+def get_ra_item_by_id(conn: Executor, item_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_RA_ITEM + " WHERE id = %s", (item_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_RA_ITEM_COLUMNS, rows[0])
+
+
+def get_task_by_id(conn: Executor, item_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_TASK + " WHERE id = %s", (item_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_TASK_COLUMNS, rows[0])
+
+
+_RA_UPDATE_FIELDS = (
+    "UPDATE project_ra_item SET title = %s, description = %s, owner = %s, "
+    "due_date = %s, updated_at = now() WHERE id = %s"
+)
+_TASK_UPDATE_FIELDS = (
+    "UPDATE project_task SET title = %s, description = %s, owner = %s, "
+    "due_date = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_ra_item(
+    conn: Executor,
+    *,
+    item_id: str,
+    title: str,
+    description: str | None,
+    owner: str,
+    due_date: datetime | None,
+) -> dict[str, Any]:
+    conn.execute(_RA_UPDATE_FIELDS, (title, description, owner, due_date, item_id))
+    rows = _rows_of(conn.execute(_SELECT_RA_ITEM + " WHERE id = %s", (item_id,)))
+    return _row_to_dict(_RA_ITEM_COLUMNS, rows[0])
+
+
+def update_task(
+    conn: Executor,
+    *,
+    item_id: str,
+    title: str,
+    description: str | None,
+    owner: str,
+    due_date: datetime | None,
+) -> dict[str, Any]:
+    conn.execute(_TASK_UPDATE_FIELDS, (title, description, owner, due_date, item_id))
+    rows = _rows_of(conn.execute(_SELECT_TASK + " WHERE id = %s", (item_id,)))
+    return _row_to_dict(_TASK_COLUMNS, rows[0])
+
+
+_RA_GUARDED_STATUS = (
+    "UPDATE project_ra_item SET status = %s, transitions = %s, "
+    "updated_at = now() WHERE id = %s AND status = %s"
+)
+_TASK_GUARDED_STATUS = (
+    "UPDATE project_task SET status = %s, transitions = %s, "
+    "updated_at = now() WHERE id = %s AND status = %s"
+)
+
+
+def guarded_status_update(
+    conn: Executor,
+    *,
+    table: str,
+    item_id: str,
+    from_status: str,
+    to_status: str,
+    transitions_json: str,
+) -> bool:
+    """The guarded status transition (T10): ``UPDATE … WHERE id = %s AND
+    status = %s`` — a concurrent patch that moved the status first matches no
+    row (the caller re-validates against the reloaded row). ``transitions``
+    is the append-only jsonb log written whole (the caller appends the
+    server-side entry; D9)."""
+    if table == "project_ra_item":
+        sql = _RA_GUARDED_STATUS
+    elif table == "project_task":
+        sql = _TASK_GUARDED_STATUS
+    else:  # pragma: no cover — the callers pin the table
+        raise ValueError(f"unsupported transitions table: {table!r}")
+    result = conn.execute(sql, (to_status, transitions_json, item_id, from_status))
+    if _rowcount_of(result) > 0:
+        return True
+    # The fake reports no rowcount: fall back to a state check — the update
+    # applied iff the row now carries the target status.
+    if table == "project_ra_item":
+        row = get_ra_item_by_id(conn, item_id)
+    else:
+        row = get_task_by_id(conn, item_id)
+    return row is not None and row["status"] == to_status
+
+
+def list_ra_items(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    ra_type: str | None = None,
+    status: str | None = None,
+    site_id: str | None = None,
+    project_ids: Sequence[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if ra_type is not None:
+        where.append("ra_type = %s")
+        params.append(ra_type)
+    if status is not None:
+        where.append("status = %s")
+        params.append(status)
+    if site_id is not None:
+        where.append("site_id = %s")
+        params.append(site_id)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_RA_ITEM,
+        columns=_RA_ITEM_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_ra_item",
+        where=where,
+        params=params,
+        order_by="created_at",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+def list_tasks(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    status: str | None = None,
+    site_id: str | None = None,
+    owner: str | None = None,
+    project_ids: Sequence[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if status is not None:
+        where.append("status = %s")
+        params.append(status)
+    if site_id is not None:
+        where.append("site_id = %s")
+        params.append(site_id)
+    if owner is not None:
+        where.append("owner = %s")
+        params.append(owner)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_TASK,
+        columns=_TASK_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_task",
+        where=where,
+        params=params,
+        order_by="created_at",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+# --------------------------------------------------------------------------
+# outbox (the conditional publish mark — D10)
+# --------------------------------------------------------------------------
+
+
+def mark_outbox_published(conn: Executor, row_id: str) -> None:
+    """``UPDATE … WHERE id = %s AND published_at IS NULL`` — the conditional
+    publish mark (OCC-safe by construction: a concurrent publisher or the
+    sweeper marking the same row cannot double-publish — the second UPDATE
+    matches no row; and a double-publish is effect-free anyway, consumers
+    dedupe on ``eventId``)."""
+    conn.execute(
+        "UPDATE project_outbox SET published_at = now() "
+        "WHERE id = %s AND published_at IS NULL",
+        (row_id,),
+    )
