@@ -307,3 +307,49 @@ artifacts:
 issues: []
 next: factory
 ```
+
+---
+
+## Re-review addendum — commit 649a700 (simulator idempotency fix)
+
+Reviewed the single post-review product commit (2026-12-08, code-reviewer).
+
+**Scope:** `simulators/inventory/src/inventory_simulator/apply.py` (reject path
+no longer writes the IDEM record) + 2 pinning tests in `tests/test_apply.py`
+plus one assertion added to the existing reject test.
+
+**Checks:**
+1. **Correctness:** confirmed in the shipped code — IDEM records are written
+   only on the four 2xx arms (late-confirm 202, timeout 201, happy-path
+   callback 202, sync 201). The reject 409, injected-failure 503 and parse 400
+   paths all skip the record, so a same-key retry re-processes. The rationale
+   holds: a rejected update was never applied, so "applied exactly once" does
+   not bind it; the operator-retry scenario requires the re-attempt.
+2. **No regression to the guarantee:** the duplicate-submission path (line 218)
+   is untouched; a duplicate SUCCESSFUL submission still returns the original
+   cached result and applies nothing.
+3. **Tests pin both directions:** `test_reject_409_not_cached_so_operator_retry_reprocesses`
+   (409 not cached → same-key retry after the condition clears returns 201,
+   one item, retry now cached) and `test_success_2xx_is_cached_under_the_idempotency_key`
+   (201 cached → duplicate returns identical body, one item). Both assert
+   behavior, not implementation.
+4. **Security:** the IDEM record stores only the TMF status/body; no secrets,
+   no key material. No new attack surface.
+
+**Verification:** simulator suite re-run locally — 88 passed (matches the
+handoff); `test_apply.py` alone 16 passed.
+
+**Verdict: PASS** (unchanged). No findings; no board threads open against
+code-reviewer.
+
+```handoff
+status: PASS
+change: add-inventory-sync
+stage: review-code
+agent: code-reviewer
+summary: Re-reviewed commit 649a700 (inventory-simulator idempotency fix): only 2xx successes are cached under the idempotency key; the reject 409 (and the pre-existing 503/400 skips) are not cached, so a same-key retry re-processes while a duplicate successful submission still returns the original applied-once result. The two new tests genuinely pin both directions; simulator suite 88 green locally. No findings, no open threads.
+artifacts:
+  - openspec/changes/add-inventory-sync/factory/review-code.md
+issues: []
+next: factory
+```
