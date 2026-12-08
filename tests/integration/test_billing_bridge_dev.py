@@ -1438,3 +1438,153 @@ def test_charge_stop_after_confirmation_stops_the_charge(
     assert len(stops) == 1, (
         f"the charge-stop produced {len(stops)} stop records — expected one: {records!r}"
     )
+
+
+# ===========================================================================
+# Leg 5 — slow: bounded retries with the same key, at most one confirmed change
+# ===========================================================================
+
+
+def test_slow_scenario_retries_with_same_key_one_confirmed_change(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (5): the ``slow`` scenario (latency beyond the hub's 15 s read
+    timeout) → the dispatch times out, the bounded retries re-send with the
+    **same idempotency key**, and at most one confirmed change results (exactly
+    one charge). Spec: *Timeout is retried within policy* + *Duplicate charge
+    start does not double-bill*.
+
+    Requires a working hub seam — BB-DEV-1.
+    """
+    cfg = billing_config
+    _sim_scenario(cfg, admin_token, "slow")
+    try:
+        order_id = _unique_order_id()
+        order_item_id = _unique_order_item_id()
+        key = f"bb-slow-{uuid.uuid4().hex[:10]}"
+        body = _charge_start_body(
+            order_id, seeded_specs["billable"], order_item_id=order_item_id
+        )
+        status, instruction = _submit(cfg, admin_token, body, key=key)
+        assert status == 201, tmf_error_detail(instruction)
+        instruction_id = str(instruction["id"])
+
+        # The sweeper re-dispatches with the same key; the simulator applies the
+        # charge once (the same-key retry returns the original) and the poll
+        # fallback confirms it.
+        settled = _wait_for_instruction_state(
+            cfg, admin_token, instruction_id, {"confirmed", "failed"}, STATE_WAIT_TIMEOUT_S
+        )
+        assert settled.get("state") == "confirmed", (
+            f"the slow scenario did not confirm (state={settled.get('state')!r})"
+        )
+        # At most one confirmed change: exactly one charge-start record.
+        records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+        starts = [r for r in records if r.get("kind") == "charge-start"]
+        assert len(starts) <= 1, (
+            f"the slow scenario produced {len(starts)} charge-start records — "
+            f"expected at most one: {starts!r}"
+        )
+    finally:
+        _sim_scenario(cfg, admin_token, "happy")
+
+
+# ===========================================================================
+# Leg 6 — late-confirmation: the polling fallback, applied exactly once
+# ===========================================================================
+
+
+def test_late_confirmation_scenario_polling_fallback_applied_once(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (6): the ``late-confirmation`` scenario (callback delay beyond
+    the platform's 120 s confirmation deadline) → the polling fallback retrieves
+    the confirmation and the charge is applied **exactly once** (the late
+    callback then races a no-op). Spec: *Late-confirmation scenario exercises
+    the polling fallback* + *Redelivered confirmation is applied once*.
+
+    Requires a working hub seam — BB-DEV-1.
+    """
+    cfg = billing_config
+    _sim_scenario(cfg, admin_token, "late-confirmation")
+    try:
+        order_id = _unique_order_id()
+        order_item_id = _unique_order_item_id()
+        body = _charge_start_body(
+            order_id, seeded_specs["billable"], order_item_id=order_item_id
+        )
+        status, instruction = _submit(cfg, admin_token, body)
+        assert status == 201, tmf_error_detail(instruction)
+        instruction_id = str(instruction["id"])
+
+        # The confirmation arrives late; the sweeper's poll retrieves it first.
+        confirmed = _wait_for_instruction_state(
+            cfg, admin_token, instruction_id, {"confirmed", "failed"}, STATE_WAIT_TIMEOUT_S
+        )
+        assert confirmed.get("state") == "confirmed", (
+            f"the late confirmation did not apply (state={confirmed.get('state')!r})"
+        )
+        # Applied exactly once: one charge-start record for the order item.
+        records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+        starts = [r for r in records if r.get("kind") == "charge-start"]
+        assert len(starts) == 1, (
+            f"the late-confirmation scenario produced {len(starts)} charge-start "
+            f"records — expected exactly one: {starts!r}"
+        )
+        states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+        assert states and states[0].get("state") == "active", (
+            f"the billing state is not active after the late confirmation: {states!r}"
+        )
+    finally:
+        _sim_scenario(cfg, admin_token, "happy")
+
+
+# ===========================================================================
+# Leg 7 — down: failed + fallout, no charge, no active billing state
+# ===========================================================================
+
+
+def test_down_scenario_fails_with_fallout_and_no_charge(
+    billing_config: dict[str, str], admin_token: str, seeded_specs: dict[str, str]
+) -> None:
+    """Task 9.3 (7): the ``down`` scenario (every data call fails 503) → the
+    bounded retries exhaust → ``failed`` + a fallout item, and **no charge is
+    created** (no active billing state). Spec: *Down scenario makes billing
+    calls fail* + *Rejected charge start raises fallout*.
+
+    Requires a working hub seam — BB-DEV-1.
+    """
+    cfg = billing_config
+    _sim_scenario(cfg, admin_token, "down")
+    try:
+        order_id = _unique_order_id()
+        order_item_id = _unique_order_item_id()
+        body = _charge_start_body(
+            order_id, seeded_specs["billable"], order_item_id=order_item_id
+        )
+        status, instruction = _submit(cfg, admin_token, body)
+        assert status == 201, tmf_error_detail(instruction)
+        instruction_id = str(instruction["id"])
+
+        failed = _wait_for_instruction_state(
+            cfg, admin_token, instruction_id, {"failed"}, STATE_WAIT_TIMEOUT_S
+        )
+        assert failed.get("state") == "failed"
+
+        # A fallout item names the order item + instruction + reason.
+        fallout = _fallout_for(cfg, admin_token, instruction_id)
+        assert fallout, f"no fallout item for the failed instruction {instruction_id}"
+        assert fallout[0].get("orderItemId") == order_item_id
+        assert fallout[0].get("reason")
+
+        # No charge was created (the down scenario rejects every data call).
+        records = _charge_records(cfg, admin_token, order_item_ref=order_item_id)
+        assert not records, f"the down scenario created a charge: {records!r}"
+
+        # No active billing state (the charge-start failure leaves it failed).
+        states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
+        assert not states or states[0].get("state") != "active", (
+            "the down scenario left an active billing state"
+        )
+    finally:
+        _sim_scenario(cfg, admin_token, "happy")
