@@ -127,13 +127,17 @@ describe('InventorySimulatorStack — secrets + env (8.3, TM-IS-01)', () => {
 });
 
 describe('InventorySimulatorStack — IAM grants (8.3, design §9/§10, TM-IS-01)', () => {
-  test('the simulator role grants DynamoDB CRUD + Query on the state table (no GSI wildcard)', () => {
+  test('the simulator role grants DynamoDB CRUD + Query + Scan on the state table (no GSI wildcard)', () => {
     const policies = rolePoliciesJson('InventorySimulatorApiFunctionExecutionRole');
     for (const verb of [
       'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:UpdateItem',
       'dynamodb:Query',
+      // Scan is required: POST /reset -> store.delete_all() scans the whole
+      // table (many partition keys) and DeleteItems each row (deploy fix
+      // 2026-12-08 — the first dev deploy's /reset 500'd without it).
+      'dynamodb:Scan',
       'dynamodb:DeleteItem',
     ]) {
       expect(policies).toContain(verb);

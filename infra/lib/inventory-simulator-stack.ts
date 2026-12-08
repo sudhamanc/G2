@@ -163,17 +163,23 @@ export class InventorySimulatorStack extends cdk.Stack {
         SIM_CALLBACK_HMAC_SECRET_ARN: registryCallbackSecret.secretArn,
       },
       policyStatements: [
-        // DynamoDB CRUD + Query on the run-state table (design › §9 — no DSQL,
-        // no VP). DeleteItem is included: `POST /reset` clears the run state
-        // (Query + DeleteItem — the CPQ precedent; no Scan). No `index/*`
-        // wildcard (the table has no GSI — the history index is a base-table
-        // PK-prefix query).
+        // DynamoDB CRUD + Query + Scan on the run-state table (design › §9 —
+        // no DSQL, no VP). DeleteItem + Scan are included: `POST /reset` calls
+        // `store.delete_all()`, which SCANS the whole table (the run state spans
+        // many partition keys — CONFIG#/ITEM#/UPDATE#/UPDATEIDX#/IDEM# — so a
+        // single-pk Query cannot enumerate them; the CPQ precedent only deletes
+        // one pk's submissions) and DeleteItems each row. No `index/*` wildcard
+        // (the table has no GSI — the history index is a base-table PK-prefix
+        // query). DEPLOY FIX 2026-12-08: Scan was missing (the first dev deploy's
+        // /reset 500'd with AccessDeniedException on dynamodb:Scan — the m-0015
+        // missing-verb class).
         new iam.PolicyStatement({
           actions: [
             'dynamodb:GetItem',
             'dynamodb:PutItem',
             'dynamodb:UpdateItem',
             'dynamodb:Query',
+            'dynamodb:Scan',
             'dynamodb:DeleteItem',
           ],
           resources: [stateTableArn],
