@@ -290,6 +290,116 @@ def test_unauthenticated_probes_are_tmf_401(
 
 
 # ---------------------------------------------------------------------------
+# Leg 5 — non-admin 403s (Cedar fail-closed) and the admin-only audit
+# ---------------------------------------------------------------------------
+
+
+def test_non_admin_mutations_and_test_are_403_with_no_side_effect(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+    pm_token: str,
+) -> None:
+    """A non-admin (the seeded PM user) is rejected with a TMF-shaped 403 on
+    every mutation and on the connectivity test — **and nothing happens**: no
+    profile row, no binding row, no audit entry, no provider call (the Cedar
+    gate runs before any work; T-7 fail-closed against real Verified
+    Permissions). Reads stay available to any authenticated caller."""
+    cfg = modelregistry_config
+    name = f"it-{RUN}-nonadmin"
+
+    # Baseline counts (admin reads) — nothing may change across the probes.
+    status, _, headers = api_call(cfg, "GET", f"{API_BASE}/modelProfile?limit=1", token=admin_token)
+    assert status == 200
+    profiles_total = int(headers.get("X-Total-Count", "-1"))
+    status, _, headers = api_call(cfg, "GET", f"{API_BASE}/agentModelBinding?limit=1", token=admin_token)
+    assert status == 200
+    bindings_total = int(headers.get("X-Total-Count", "-1"))
+    status, _audit, headers = api_call(
+        cfg, "GET", f"{API_BASE}/registryAuditEntry?limit=1", token=admin_token
+    )
+    assert status == 200
+    audit_total_before = int(headers.get("X-Total-Count", "-1"))
+
+    # Reads are available to any authenticated caller (readModelRegistry).
+    status, _, _ = api_call(cfg, "GET", f"{API_BASE}/modelProfile?limit=1", token=pm_token)
+    assert status == 200, f"non-admin profile read was not 200: HTTP {status}"
+
+    # Every mutation and the connectivity test → 403, no side effect.
+    random_id = str(uuid.uuid4())
+    probes: tuple[tuple[str, str, Any], ...] = (
+        ("POST", f"{API_BASE}/modelProfile", profile_body(name, secret_reference=f"{MODEL_SECRET_PREFIX}it-{RUN}-x")),
+        ("POST", f"{API_BASE}/modelProfile/{random_id}/test", None),
+        ("POST", f"{API_BASE}/agentModelBinding", {"agent": f"it-{RUN}-na", "profileName": "no-such"}),
+        ("PATCH", f"{API_BASE}/agentModelBinding/{random_id}", {"profileName": "no-such"}),
+        ("DELETE", f"{API_BASE}/modelProfile/{random_id}", None),
+        ("POST", f"{API_BASE}/modelProfile/{random_id}/activate", None),
+        ("POST", f"{API_BASE}/modelProfile/{random_id}/deactivate", None),
+    )
+    for method, path, body in probes:
+        # Every state-changing command requires an Idempotency-Key *before*
+        # the Cedar gate (the key check is the handler's first line), so the
+        # probes carry one — a missing key would answer 400, masking the 403.
+        status, resp, _ = api_call(
+            cfg,
+            method,
+            path,
+            token=pm_token,
+            body=body,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 403, f"non-admin {method} {path} returned HTTP {status}, expected 403"
+        assert isinstance(resp, dict) and resp.get("code"), (
+            f"non-admin {method} {path} is not a TMF Error: {resp!r}"
+        )
+
+    # No side effect: counts unchanged, the profile name does not exist.
+    status, _, headers = api_call(cfg, "GET", f"{API_BASE}/modelProfile?limit=1", token=admin_token)
+    assert int(headers.get("X-Total-Count", "-1")) == profiles_total, (
+        "a non-admin mutation created a profile row"
+    )
+    status, _, headers = api_call(cfg, "GET", f"{API_BASE}/agentModelBinding?limit=1", token=admin_token)
+    assert int(headers.get("X-Total-Count", "-1")) == bindings_total, (
+        "a non-admin mutation created a binding row"
+    )
+    status, _, headers = api_call(cfg, "GET", f"{API_BASE}/registryAuditEntry?limit=1", token=admin_token)
+    assert int(headers.get("X-Total-Count", "-1")) == audit_total_before, (
+        "a denied non-admin mutation wrote an audit entry"
+    )
+    status, listed, _ = api_call(
+        cfg, "GET", f"{API_BASE}/modelProfile?limit=100", token=admin_token
+    )
+    assert status == 200 and all(p.get("name") != name for p in listed), (
+        "the non-admin create left a profile row behind"
+    )
+
+
+def test_audit_trail_is_admin_only(
+    modelregistry_config: dict[str, str],
+    admin_token: str,
+    pm_token: str,
+) -> None:
+    """The audit trail is admin-readable only: a non-admin list/get is a 403
+    (the gate runs before any query — T-7); the admin reads the entries of
+    the mutations this suite performed."""
+    cfg = modelregistry_config
+    status, _, _ = api_call(cfg, "GET", f"{API_BASE}/registryAuditEntry?limit=5", token=pm_token)
+    assert status == 403, f"non-admin audit list returned HTTP {status}, expected 403"
+    status, body, _ = api_call(
+        cfg, "GET", f"{API_BASE}/registryAuditEntry/{uuid.uuid4()}", token=pm_token
+    )
+    assert status == 403, f"non-admin audit get returned HTTP {status}, expected 403"
+
+    status, entries, _ = api_call(cfg, "GET", f"{API_BASE}/registryAuditEntry?limit=5", token=admin_token)
+    assert status == 200 and isinstance(entries, list), (
+        f"admin audit read failed: HTTP {status} {entries!r}"
+    )
+    for entry in entries:
+        assert entry["@type"] == "RegistryAuditEntry"
+        assert entry.get("actor") and entry.get("action") and entry.get("targetType")
+
+
+# ---------------------------------------------------------------------------
 # Leg 3 — the M2M client/secret (hub-publish identity, ADR-0004)
 # ---------------------------------------------------------------------------
 
