@@ -1,13 +1,15 @@
 # Test report: add-project-management-core
 
-Verdict: **FAIL** (handoff status: CHANGES_REQUESTED) — one open **major** product defect (PM-DEFECT-1) blocks the
-contract-conformance gate. Every one of the 24 spec-delta scenarios is covered by at least
-one **passing** test; the unit (233) and security (23) suites are green; coverage is 91%
-(>= 80%). The contract suite (Schemathesis) is **red** solely because of PM-DEFECT-1. The
-real-AWS integration leg (task 8.3) is **post-deploy** and was not run (noted for the
-factory below).
+Verdict: **PASS** (handoff status: PASS) — regression after the fix batch. **PM-DEFECT-1
+(resolved)** and all 6 minors (RC-1/2/3, S-1/2/3, resolved) verified fixed with **no
+regression**: contract 59/59 (the ST108 failures on the 4 list ops are gone), unit 239/239,
+security 23/23, coverage 91% (>= 80%). The 3 disclosed backend-developer edits to test
+files are verified **sound** — they pin the fixes, no assertion weakened, no leg skipped
+(see "Regression re-test" below). The real-AWS integration leg (task 8.3) is
+**post-deploy** and was not run (noted for the factory below).
 
-Run: 2026-12-08T09:54:58Z · git `184e54b` (branch `change/add-project-management-core`)
+Run (regression): 2026-12-08 · git `378b80d` (branch `change/add-project-management-core`)
+Run (initial test stage): 2026-12-08T09:54:58Z · git `184e54b`
 
 Scope: the **pre-deploy** test-hardening group (tasks 8.1, 8.2, 8.4) per the fast-track
 risk-based decision. Task 8.3 (real-AWS integration) runs **after** the deploy (task 9.1)
@@ -55,18 +57,18 @@ live in `services/project-management/tests/`; contract tests in
 
 ## Suites
 
+Regression run (git `378b80d`, after the fix batch):
+
 | Suite | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|
-| Unit (project-management) | `uv run pytest services/project-management/tests` | **233** | 0 | 0 | +22 order_client, +13 reads hardening added this stage |
+| Unit (project-management) | `uv run pytest services/project-management/tests` | **239** | 0 | 0 | +6 from the fix batch (RC/S pins); no regression |
 | Security | `uv run --with cedarpy pytest tests/security/test_project_management_security.py` | **23** | 0 | 0 | incl. real-Cedar (cedarpy) verification |
-| Contract (Schemathesis + explicit) | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py` | 54 | **5** | 0 | all 5 failures = PM-DEFECT-1 (see Defects) |
+| Contract (Schemathesis + explicit) | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py` | **59** | 0 | 0 | **ST108 resolved** — PM-DEFECT-1 fixed |
 
-The 5 contract failures are **4** Schemathesis `ST108` cases (`GET /projectSite`,
-`/milestone`, `/raItem`, `/projectTask` — the generated `fields=` subset cases) **+ 1**
-explicit fix-direction-agnostic reproduction (`test_fields_selection_preserves_required_attributes`).
-All five are the single root cause PM-DEFECT-1. The other 54 contract cases (every error
-shape, idempotency replay, paging, `fields=` allow-list, merge-patch, correlation-id
-substitution, T12 boundary) pass.
+Initial run (git `184e54b`, for the record): unit 233/0, security 23/0, contract 54 passed /
+**5 failed** — the 5 were the single root cause PM-DEFECT-1 (4 Schemathesis `ST108` on
+`GET /projectSite`, `/milestone`, `/raItem`, `/projectTask` + 1 explicit
+fix-direction-agnostic reproduction). All 5 are now green.
 
 ---
 
@@ -79,7 +81,7 @@ lines** (threshold 80%). Per module (all >= 82%):
 |---|---|---|---|
 | `domain.py` | 97% | `reads.py` | 96% |
 | `projection.py` | 94% | `events.py` | 93% |
-| `consumer.py` | 90% | `repository.py` | 91% |
+| `consumer.py` | 90% | `repository.py` | 92% |
 | `router.py` | 91% | `config.py` | 88% |
 | `deps.py` | 88% | `party_client.py` | 86% |
 | `writes.py` | 84% | `order_client.py` | 82% |
@@ -97,9 +99,9 @@ Gaps filled this stage (the build left these uncovered):
 
 ## Defects
 
-| Id | Severity | Scenario / gate | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| PM-DEFECT-1 | **major** | Contract conformance (TMF630 `fields=`); blocks the Schemathesis gate (DoD 8.7) | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` (or `curl '.../projectSite?fields=id'`) | A `fields=` selection returns a response conforming to the resource schema (the contract's `required` attributes survive — the product-ordering convention: "identity + required fields always survive the projection") | `fields=id` returns only `{id, href, @type}`, stripping the schema's `required` attributes (e.g. `ProjectSite` loses `customerProjectId, siteCode, siteName, rolledUpStatus`) -> Schemathesis `ST108` on 4 list ops; the contract is unsatisfiable as written | `services/project-management/src/project_management/reads.py` (`_IDENTITY_FIELDS = ("id","href","@type")` / `apply_fields`) **and/or** the `required` lists in `contracts/openapi/project-management.yaml` | backend-developer |
+| Id | Severity | Status | Scenario / gate | Repro command | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|---|
+| PM-DEFECT-1 | **major** | **FIXED** (commit `7d76234`; regression-verified — contract 59/59, ST108 gone) | Contract conformance (TMF630 `fields=`); blocks the Schemathesis gate (DoD 8.7) | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` (or `curl '.../projectSite?fields=id'`) | A `fields=` selection returns a response conforming to the resource schema (the contract's `required` attributes survive — the product-ordering convention: "identity + required fields always survive the projection") | `fields=id` returns only `{id, href, @type}`, stripping the schema's `required` attributes (e.g. `ProjectSite` loses `customerProjectId, siteCode, siteName, rolledUpStatus`) -> Schemathesis `ST108` on 4 list ops; the contract is unsatisfiable as written | `services/project-management/src/project_management/reads.py` (`_IDENTITY_FIELDS = ("id","href","@type")` / `apply_fields`) **and/or** the `required` lists in `contracts/openapi/project-management.yaml` | backend-developer |
 
 **PM-DEFECT-1 detail.** The contract declares `fields=` as an enum of every attribute **and**
 a `required` list on each resource schema; the two are mutually inconsistent given the
@@ -116,8 +118,10 @@ convention — recommended; keeps the contract's stronger guarantee), or (b) rel
 contract, so it goes green under **either** fix. Not papered over: no product code was
 changed; the defect is reported precisely.
 
-**No other open defects.** The security suite (T1-T10), the unit suite and the explicit
-contract shapes are green.
+**No other open defects.** The 6 minors from the review (RC-1/2/3, S-1/2/3) are fixed
+(commits `43a7226`, `cac2647`, `61c08a2`, `3d717ab`) and pinned by the fix-batch unit tests
+(+6) and the updated security T9; the full unit + security suites are green with no
+regression.
 
 ---
 
@@ -179,18 +183,46 @@ catch IAM gaps). It is deliberately **not** run and **not** ticked in this pre-d
 
 ---
 
+## Regression re-test (fix batch: PM-DEFECT-1 + 6 minors)
+
+**Disclosed test-file edits — verified sound.** The backend-developer made surgical edits
+to 3 test files per the "adjust tests pinning the fixes" mandate; each was reviewed
+against the fix commits (`7d76234`, `43a7226`, `cac2647`, `61c08a2`, `3d717ab`):
+
+1. `tests/contract/test_project_management_contract.py::test_fields_selection_and_unknown_attribute`
+   — the old assertion `customerExternalId not in item` pinned the **defective** behaviour
+   (PM-DEFECT-1 stripped required attrs). The new assertion
+   `{"customerExternalId", "state", "source"} <= set(item)` pins the **fix** (required attrs
+   survive the projection). Exclusion of non-selected optional attrs is still pinned — by
+   the exact set-equality in `test_reads.py::test_fields_selection_and_unknown_attribute`
+   (unit) — and the fix-direction-agnostic reproduction
+   `test_fields_selection_preserves_required_attributes` (reads `required` from the
+   contract, all list ops) is untouched. **Not a weakening.**
+2. `tests/security/test_project_management_security.py::test_g_duplicate_event_redelivery_effect_free`
+   (T9) — the effect-free assertions are all kept (second delivery acked, no second
+   project, no second order link). Only the order read-back count moved 1 -> 2, the direct
+   and disclosed consequence of the RC-2 fix (the dedupe claim now follows the commit, so
+   a redelivered copy reprocesses idempotently before being acked as a duplicate — see
+   `consumer.py` "claim AFTER the commit"). The scenario's oracle (no double effect) is
+   unchanged. **Not a weakening.**
+3. `tests/contract/project_management_wsgi.py` — adds `EVENT_DEDUPE_TABLE_NAME` to the
+   harness env; required because `consumer.py` now fails fast at import when the dedupe
+   table is unset (S-3 fix). Pure harness plumbing; no assertion touched. **Sound.**
+
+**Results:** contract 59/59 (ST108 on the 4 list ops resolved), unit 239/239, security
+23/23 (incl. real-Cedar), coverage 91% lines on `project_management` (every module >= 82%),
+`npx openspec validate add-project-management-core --strict` valid. No leg skipped, no
+flake observed (no re-run needed).
+
 ## Verdict rationale
 
-- Every one of the 24 spec-delta scenarios has >= 1 passing test.
-- Unit suite green (233); security suite green (23, incl. real-Cedar).
+- Every one of the 24 spec-delta scenarios has >= 1 passing test (unchanged by the fix batch).
+- All suites green: unit 239, security 23 (incl. real-Cedar), contract 59 (Schemathesis).
 - Coverage 91% (>= 80%) on `project_management`, error paths covered.
-- Dependency audits run; every npm finding justified (dev/build tooling, no non-breaking
-  fix); pip-audit clean.
-- The contract-conformance gate (Schemathesis) is **red** due to **PM-DEFECT-1** (major,
-  open) — the contract is unsatisfiable as written under `fields=` selection.
+- Dependency audits run (initial stage); every npm finding justified (dev/build tooling, no
+  non-breaking fix); pip-audit clean. The fix batch touched no dependency.
+- PM-DEFECT-1 (major) is fixed and regression-verified; no open blocker/major defect.
 
-Per the verdict rules (PASS requires all suites green and no open blocker/major defect),
-the test verdict is **FAIL** — the contract-conformance suite is red due to PM-DEFECT-1.
-The handoff status is **CHANGES_REQUESTED**: backend-developer must align the `fields=` projection with the
-contract `required` lists (PM-DEFECT-1), after which the contract suite re-runs green and
-the stage can be re-tested.
+Per the verdict rules (PASS requires all suites green, coverage >= 80% and no open
+blocker/major defect), the test verdict is **PASS**. Remaining: the post-deploy real-AWS
+leg (task 8.3) after deploy (task 9.1/9.2).
