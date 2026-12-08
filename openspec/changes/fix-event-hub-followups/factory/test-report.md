@@ -71,7 +71,7 @@ task-6.2 fix-story checks):
 |---|---|---|---|
 | 1 | `test_register_listener_provisions_queue_dlq_and_rule` | PASS | queue + DLQ (`maxReceiveCount=5`) + rule with the derived pattern |
 | 2 | `test_publish_delivers_matching_event_and_not_non_matching` | PASS | matching delivered, non-matching not |
-| 3 | `test_unregister_stops_delivery` | PASS | **updated this task**: the stale `DISABLED` assertion replaced with the rule-removed behavior (`ResourceNotFoundException`) per D2/ADR-0011 |
+| 3 | `test_unregister_stops_delivery` | PASS | **updated this task**: the stale `DISABLED` assertion replaced with the rule-removed behavior (`ResourceNotFoundException`) per D2/ADR-0014 |
 | 4 | `test_sweeper_recovers_unpublished_outbox_row` | **FAIL** | **DEF-6.2-2** (external): the direct sweeper invoke returns `FunctionError: UndefinedTable: relation "service_ordering_outbox" does not exist` — the deployed sweeper registry references a table that does not exist in DSQL. The `demo_outbox` republish itself still happens (it is swept before the missing table), but the invocation errors |
 | 5 | `test_full_demo_story_poison_dead_letter_redrive_dedupe` | PASS | publish → deliver → poison → dead-letter → redrive → dedupe skip |
 | 6 | `test_unauthenticated_hub_call_is_tmf_401` | PASS | TMF-shaped 401 |

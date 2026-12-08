@@ -103,7 +103,7 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
   // (GALAXY_M2M_CLIENT_ID + the serviceOrderingCommand /
   // serviceOrderingRegisterHub / serviceOrderingPublishBinding interpolations)
   // and by Galaxy-dev-ProductOrdering + Galaxy-dev-ServiceCatalog (their
-  // GALAXY_AUTH_AUDIENCE entries — D3/D4/ADR-0010: service-ordering reads
+  // GALAXY_AUTH_AUDIENCE entries — D3/D4/ADR-0015: service-ordering reads
   // product orders and the service catalog with its OWN dedicated M2M token).
   {
     component: 'service-ordering',
@@ -192,7 +192,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * The service-ordering publisher client id (add-service-ordering task 7.1;
    * consumed by ServiceOrdering — GALAXY_M2M_CLIENT_ID + the three Cedar
    * policy interpolations — and by ProductOrdering's and ServiceCatalog's
-   * GALAXY_AUTH_AUDIENCE, D3/D4/ADR-0010).
+   * GALAXY_AUTH_AUDIENCE, D3/D4/ADR-0015).
    */
   public readonly serviceOrderingClientId: string;
   /**

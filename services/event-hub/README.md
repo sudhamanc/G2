@@ -12,8 +12,8 @@ Since change `fix-event-hub-followups` the registration guarantees are:
 an `eventType`-filtered listener never silently misses a matching event
 published after acknowledgment (board m-0082); **unregistration removes the
 hub-owned delivery rule** (not disables it), so no orphaned rules accumulate
-and re-registration with a different query converges (ADR-0011); and the
-sweeper **reconciles orphaned hub-owned rules** on every run (ADR-0011).
+and re-registration with a different query converges (ADR-0014); and the
+sweeper **reconciles orphaned hub-owned rules** on every run (ADR-0014).
 
 Contracts: [`contracts/openapi/event-hub.yaml`](../../contracts/openapi/event-hub.yaml)
 (the API) and [`contracts/asyncapi/event-hub.yaml`](../../contracts/asyncapi/event-hub.yaml)
@@ -128,7 +128,7 @@ the pattern). The pattern is stored nowhere; it is re-derivable from `query`.
 integration hub's SSRF guard, so this change has **no SSRF surface** (there is
 no outbound fetch to a caller-supplied URL).
 
-## Provisioning and retirement (ADR-0002, ADR-0010/0011)
+## Provisioning and retirement (ADR-0002, ADR-0013/0011)
 
 **Register** (`POST /hub`, idempotent): validate callback + query → DSQL
 transaction (one-active-per-consumer, enforced by a unique guard column —
@@ -210,7 +210,7 @@ unregister **only if it created them**; pre-provisioned queues are left to
 their owning stack.
 
 **Unregister** (`DELETE /hub/{id}`): `DeleteRule` **before** retiring the row
-(delivery stops immediately; the rule is **removed, not disabled** — ADR-0011,
+(delivery stops immediately; the rule is **removed, not disabled** — ADR-0014,
 so no orphaned rules accumulate and the deterministic rule name is free for a
 re-registration with a different query; `ResourceNotFoundException` = success,
 every failure mode converges on retry) → set `state='retired'` → if hub-owned,
@@ -259,7 +259,7 @@ CloudWatch alarm (`galaxy-dev-eventhub-sweeper-publish-failures`) on the
 `PublishFailures` metric. A rare double-publish is effect-free: consumers
 dedupe on `eventId`.
 
-**Orphan-rule reconciliation** (change `fix-event-hub-followups`, ADR-0011):
+**Orphan-rule reconciliation** (change `fix-event-hub-followups`, ADR-0014):
 after the outbox tables loop — in its own try/except, so a reconciliation
 failure logs + metrics `ReconcileErrors` and never affects the republish
 totals — the same invocation reconciles the bus: paginated

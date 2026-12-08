@@ -105,7 +105,7 @@ def get_hub_seam() -> HubSeam:
     """The integration-hub seam (design §4/D5 — the only code path to external
     systems). ``GALAXY_HUB_SEAM=http`` builds the :class:`HttpHubSeam` against
     the fixed ``GALAXY_HUB_URL`` **with the dedicated M2M bearer** — the hub's
-    ``/invoke``//poll routes require it (ADR-0011; design §11 trust boundary 4;
+    ``/invoke``//poll routes require it (ADR-0016; design §11 trust boundary 4;
     SEC-IS-01/REV-IS-1); tests inject a fake (the test-scoped stub lives under
     ``tests/`` and is never deployed)."""
     global _hub_seam

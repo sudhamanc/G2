@@ -150,7 +150,7 @@ See `proposal.md` for motivation. What shapes the approach:
   envelope audit trail for zero gain.
 - **D3 — Events are triggers, not data sources: the handler reads the current
   `ProductOrder` from the product-ordering REST API with service-ordering's
-  own M2M identity (ADR-0010).** Both entries resolve the trigger to a product
+  own M2M identity (ADR-0015).** Both entries resolve the trigger to a product
   order id and `GET /productOrder/{id}` (auth-only reads) with a token from
   service-ordering's dedicated M2M client; the product-ordering
   `GALAXY_AUTH_AUDIENCE` gains that client id (additive, the ADR-0009
@@ -165,7 +165,7 @@ See `proposal.md` for motivation. What shapes the approach:
   DSQL reads of `product_order` — schema coupling across component ownership.
 - **D4 — Rule evaluation via the delivered `POST
   /decompositionEvaluation` seam; fulfillability via
-  `GET /serviceSpecification/{id}` (ADR-0010).** For each product order item,
+  `GET /serviceSpecification/{id}` (ADR-0015).** For each product order item,
   the handler calls the service-catalog evaluation endpoint with the item's
   cited product specification version, characteristics and ordered sites —
   the endpoint selects the single `active` rule version, evaluates the
@@ -385,9 +385,9 @@ changes.
    (TM-SC-5 pattern).
 3. **ProductOrdering (additive):** `GALAXY_AUTH_AUDIENCE` gains the
    service-ordering M2M client id (from ComponentIdentities) so
-   service-ordering's read tokens pass audience validation (D3/ADR-0010).
+   service-ordering's read tokens pass audience validation (D3/ADR-0015).
 4. **ServiceCatalog (additive):** `GALAXY_AUTH_AUDIENCE` gains the
-   service-ordering M2M client id (D4/ADR-0010).
+   service-ordering M2M client id (D4/ADR-0015).
 5. **EventHub (additive):** `GALAXY_OUTBOX_TABLES` gains
    `service_ordering_outbox` (regex-validated before interpolation).
 6. **Deploy `Galaxy-dev-ServiceOrdering`:** HTTP API + router Lambda +
@@ -511,10 +511,10 @@ Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog 
 - **`Galaxy-dev-Identity`** (additive) — the `manageServiceOrder` Cedar-schema
   action registration (D13).
 - **`Galaxy-dev-ProductOrdering`** (additive) — `GALAXY_AUTH_AUDIENCE` gains
-  the service-ordering M2M client id (D3/ADR-0010). No cycle:
+  the service-ordering M2M client id (D3/ADR-0015). No cycle:
   ComponentIdentities deploys before both.
 - **`Galaxy-dev-ServiceCatalog`** (additive) — `GALAXY_AUTH_AUDIENCE` gains
-  the service-ordering M2M client id (D4/ADR-0010).
+  the service-ordering M2M client id (D4/ADR-0015).
 - **`Galaxy-dev-EventHub`** (additive) — `GALAXY_OUTBOX_TABLES` gains
   `service_ordering_outbox` (D12).
 - **`Galaxy-dev-ServiceOrdering`** (new) — HTTP API, router Lambda, delivery
@@ -1423,7 +1423,7 @@ exactly one).
    storage** with a TMF 400 naming the field (async: permanent — log + ack,
    no redelivery; §3.6). Any other invalid payload is likewise a 400 naming
    the offending field; nothing stored.
-2. **Read the current order** (D3/ADR-0010): `GET
+2. **Read the current order** (D3/ADR-0015): `GET
    {GALAXY_PRODUCT_ORDERING_API_URL}/productOrder/{id}` with the component's
    own M2M token; the id segment is **percent-encoded** when the URL is built
    (§4 — defense in depth on top of the UUID validation). Unreachable/5xx →
@@ -1542,7 +1542,7 @@ error (the TMF error carries its status), is covered by unit tests, and the DLQ
 
 ### 4. Product-order and service-catalog clients
 
-Two read clients (D3/D4/ADR-0010), both using the component's dedicated M2M
+Two read clients (D3/D4/ADR-0015), both using the component's dedicated M2M
 identity (the same `m2m.py` token provider used for hub publishing — one
 client, three audiences: the hub's, ProductOrdering's and ServiceCatalog's
 `GALAXY_AUTH_AUDIENCE` each include it):
@@ -1817,8 +1817,8 @@ Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog
 | `Galaxy-dev-ComponentIdentities` | `PUBLISHER_REGISTRY` | += `{component: 'service-ordering', clientName: 'galaxy-dev-service-ordering-m2m', secretName: 'galaxy/dev/service-ordering/m2m-client-secret'}`; its client id folds into the hub audience automatically |
 | `Galaxy-dev-Identity` | `buildCedarSchema()` | += `GalaxyIdentity::Action::"manageServiceOrder"` (the TM-SC-5 pattern) |
 | `Galaxy-dev-EventHub` | sweeper env `GALAXY_OUTBOX_TABLES` | += `service_ordering_outbox` |
-| `Galaxy-dev-ProductOrdering` | `GALAXY_AUTH_AUDIENCE` | += the service-ordering M2M client id (from ComponentIdentities) so order reads pass audience validation (D3/ADR-0010) |
-| `Galaxy-dev-ServiceCatalog` | `GALAXY_AUTH_AUDIENCE` | += the service-ordering M2M client id (D4/ADR-0010) |
+| `Galaxy-dev-ProductOrdering` | `GALAXY_AUTH_AUDIENCE` | += the service-ordering M2M client id (from ComponentIdentities) so order reads pass audience validation (D3/ADR-0015) |
+| `Galaxy-dev-ServiceCatalog` | `GALAXY_AUTH_AUDIENCE` | += the service-ordering M2M client id (D4/ADR-0015) |
 
 **`Galaxy-dev-ServiceOrdering`** (new) — `infra/lib/service-ordering-stack.ts`.
 Props from the existing stacks' outputs: `dsqlClusterEndpoint`,

@@ -5,7 +5,7 @@ reads product-ordering and the service catalog with a **dedicated**
 confidential Cognito client (``galaxy-dev-service-ordering-m2m`` — one client,
 three audiences: the hub's ``GALAXY_AUTH_AUDIENCE`` includes it, and the
 ProductOrdering and ServiceCatalog stacks' audiences gain it additively —
-D3/D4/ADR-0010). The client secret is read from Secrets Manager
+D3/D4/ADR-0015). The client secret is read from Secrets Manager
 (``galaxy/dev/service-ordering/m2m-client-secret`` — the SecretString IS the
 client secret) at run time, exchanged at the Cognito token endpoint
 (``GALAXY_AUTH_TOKEN_ENDPOINT`` + ``GALAXY_M2M_CLIENT_ID``, stack outputs)

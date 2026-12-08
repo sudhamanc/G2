@@ -20,7 +20,7 @@ Each registration provisions its own delivery pipeline:
 queues on unregister **only if it created them**; pre-provisioned queues are
 left to their owning stack (no drift, no destructive surprise — T-17).
 
-**Retirement ordering** (design › Unregister, ADR-0011): ``DeleteRule``
+**Retirement ordering** (design › Unregister, ADR-0014): ``DeleteRule``
 first (stops delivery immediately — the spec-critical step; the rule is
 REMOVED, not left disabled, so no orphaned rules accumulate and
 re-registration with a different query converges), then the row is retired.
@@ -34,7 +34,7 @@ converges on retry: a failure before the retire leaves the row ``active``
 = success); retiring first would strand a rule-but-no-row state that retry
 could never clean (retry would 404).
 
-**Registration activation** (design › D1, ADR-0010): the rule is provisioned
+**Registration activation** (design › D1, ADR-0013): the rule is provisioned
 targeting ONLY the shared probe queue; ``verify_activation`` then proves the
 rule ``ENABLED`` (stage A) and observes a synthetic canary end to end on the
 probe queue (stage B) inside one bounded window before ``swap_targets``
@@ -171,7 +171,7 @@ def rule_name_for(consumer_id: str) -> str:
     therefore converges via the existing describe-and-verify path
     (``RuleAlreadyExists`` → same derived pattern → success), and a stranded
     row (persist window failed) is recoverable: unregister re-derives the
-    same name from ``consumer_id`` and DELETES the existing rule (ADR-0011 —
+    same name from ``consumer_id`` and DELETES the existing rule (ADR-0014 —
     removed, never left disabled) even when the row's ``rule_name`` column
     is NULL.
     """
@@ -563,7 +563,7 @@ def _remove_rule_targets(events: Any, *, name: str, event_bus_name: str) -> None
 
 
 def delete_delivery_rule(*, rule_name: str) -> None:
-    """``DeleteRule`` — removes the hub-owned rule (idempotent; ADR-0011).
+    """``DeleteRule`` — removes the hub-owned rule (idempotent; ADR-0014).
 
     The rule is REMOVED, not left disabled: no orphaned rules accumulate and
     the deterministic per-consumer rule name is freed, so re-registration
@@ -850,7 +850,7 @@ def _rule_arn(rule_name: str) -> str:
 
 
 def reconcile_rules_once() -> dict[str, int]:
-    """One orphaned-rule reconciliation pass (design › D3, ADR-0011).
+    """One orphaned-rule reconciliation pass (design › D3, ADR-0014).
 
     Paginated ``ListRules(NamePrefix="galaxy-eventhub-", EventBusName)``;
     per rule (per-rule try/except containment): the ``owner=event-hub`` tag

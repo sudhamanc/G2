@@ -500,7 +500,7 @@ def rule_describe_code(aws: dict[str, Any], rule_name: str, bus_name: str) -> st
     """``describe_rule`` outcome: ``None`` when the rule exists; the
     ClientError code (e.g. ``ResourceNotFoundException``) when it does not.
 
-    Since fix-event-hub-followups (D2/ADR-0011) unregistration REMOVES the
+    Since fix-event-hub-followups (D2/ADR-0014) unregistration REMOVES the
     hub-owned rule, so the expected code after unregister is
     ``ResourceNotFoundException`` — not a DISABLED state.
     """
@@ -1097,7 +1097,7 @@ def test_unregister_removes_the_delivery_rule_from_the_bus(
     unregister_listener(cfg, admin_token, subscription_id)
 
     # The rule is GONE: DescribeRule raises ResourceNotFoundException (not a
-    # DISABLED state — D2/ADR-0011 replaces DisableRule with DeleteRule).
+    # DISABLED state — D2/ADR-0014 replaces DisableRule with DeleteRule).
     code = rule_describe_code(aws, rule_name, cfg["bus_name"])
     assert code == "ResourceNotFoundException", (
         f"describe_rule after unregister returned code {code!r} — expected "

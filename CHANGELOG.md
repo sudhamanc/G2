@@ -22,7 +22,7 @@ spec folders (AGENTS.md §2.1).
     (inline values → `400 InlineSecretValue`; ARNs outside the hub-managed
     namespace → `400`), version history as the audit trail (actor + changed
     fields).
-  - **The GALAXY_HUB_SEAM contract** (ADR-0011, fixed by the delivered
+  - **The GALAXY_HUB_SEAM contract** (ADR-0016, fixed by the delivered
     consumer-side adapter): `POST /invoke` + `POST /poll` — every business
     outcome is a `200` envelope (`completed|accepted|failed` /
     `confirmed|pending|failed`) with a classified retryable/non-retryable
@@ -43,7 +43,7 @@ spec folders (AGENTS.md §2.1).
     completions routed to http-mode callers as **signed POSTs** (fast path +
     delivery sweeper with bounded backoff) or to durable callers (change 6)
     as Durable Functions wait completions via `callbackId` (honored only for
-    `hub_caller.mode='durable'` rows — F-06; ADR-0012).
+    `hub_caller.mode='durable'` rows — F-06; ADR-0017).
   - **JSONata mappings** (`jsonata-python`, data-only): versioned
     `proposed → active → retired` lifecycle, compile-validated at save,
     evaluated with timeout/stack/sequence guardrails; proposed mappings (the
@@ -267,7 +267,7 @@ spec folders (AGENTS.md §2.1).
 - **event-hub** (modified capability — registration guarantees; no new API
   surface, no new events, no schema change):
   - **Registration is acknowledged only when delivery is verified active**
-    (ADR-0010; board m-0082): the delivery rule is provisioned targeting a
+    (ADR-0013; board m-0082): the delivery rule is provisioned targeting a
     shared probe queue first, then verified in a bounded activation window
     (`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`, default 20 s — rule `ENABLED` +
     an end-to-end canary observed on the probe queue) before the consumer
@@ -277,10 +277,10 @@ spec folders (AGENTS.md §2.1).
     `503` (`DeliveryActivationTimeout` / `DeliveryPolicyNotApplied`), rule
     deleted, row retired, and the `Idempotency-Key` **not consumed** so the
     client retry converges.
-  - **Unregistration removes the hub-owned delivery rule** (ADR-0011; board
+  - **Unregistration removes the hub-owned delivery rule** (ADR-0014; board
     m-0093): `DeleteRule` replaces `DisableRule` — no orphaned rules
     accumulate, and re-registration with a different query converges.
-  - **Sweeper orphan-rule reconciliation** (ADR-0011): the existing 1-minute
+  - **Sweeper orphan-rule reconciliation** (ADR-0014): the existing 1-minute
     sweeper also deletes `galaxy-eventhub-*` rules tagged `owner=event-hub`
     whose consumer has no active row (`OrphanRulesDeleted` metric;
     `ReconcileErrors` never affects republish totals).
@@ -358,7 +358,7 @@ spec folders (AGENTS.md §2.1).
     deadline), permanent rejections exhausted at attempt 1, exhausted policy →
     `failed` + a visible `inventoryFallout` item naming the order item, system
     and reason; operator retry resolves the fallout on confirmation.
-  - **Reconciliation sweeper** (ADR-0010 — **no durable executions**): plain
+  - **Reconciliation sweeper** (ADR-0012 — **no durable executions**): plain
     Lambda on `rate(1 minute)`, bounded-page scan of past-deadline
     `accepted`/`sent` instructions, poll-first confirmation fallback,
     same-key re-dispatch, guarded transitions only (no locks).

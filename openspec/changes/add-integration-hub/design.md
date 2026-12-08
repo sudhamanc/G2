@@ -42,7 +42,7 @@ receiver secret `galaxy/dev/inventory-sync/callback-hmac`, 5-minute replay
 window). Board red-flag **m-0345** records that the deployed inventory-sync
 cannot dispatch until this change delivers the hub. This design therefore
 treats that adapter as the **fixed consumer-side contract** the hub must
-satisfy (D2, ADR-0011), and the migration plan flips the seam to `http`
+satisfy (D2, ADR-0016), and the migration plan flips the seam to `http`
 (D16). Orchestration (change 6, planned) will consume the same seam from
 durable executions; its completion mechanism is specified here as a seam
 extension (optional `callbackId`, D2) with the durable-side mechanics left to
@@ -86,7 +86,7 @@ change 6's LLD.
   duplicate the SSRF guard and credential handling in every component and
   break the live-onboarding promise (a new system would need code).
 - **D2 — The GALAXY_HUB_SEAM contract is fixed by the delivered consumer-side
-  adapter (ADR-0011).** `GALAXY_HUB_SEAM` is the only seam toggle: `stub`
+  adapter (ADR-0016).** `GALAXY_HUB_SEAM` is the only seam toggle: `stub`
   means an in-process, test-scoped stand-in that plays the hub role against a
   simulator/stub target and is **never deployed** (lives under `tests/`);
   `http` means the real hub's REST API at `GALAXY_HUB_URL`. The wire contract:
@@ -108,7 +108,7 @@ change 6's LLD.
   coded without one — the hub resolves the delivery target from the caller
   registry, D3).
 - **D3 — Completion routing: the hub owns one completion/correlation store
-  and two completion mechanisms (ADR-0012).** A hub-owned DynamoDB table
+  and two completion mechanisms (ADR-0017).** A hub-owned DynamoDB table
   (`galaxy-hub-callback-correlation`, pk `systemId#externalRef`, TTL) records,
   per external ref: the caller, the completion mode, the durable `callbackId`
   (if any), the mapped result, `confirmedAt` and a `delivered` flag. On a
@@ -702,7 +702,7 @@ live updates for registry/health changes (change 9) are a UI concern
 | `hub_mapping` (mapping id, version, status proposed/active/retired, direction request/response, expression, system ref, actors, timestamps) | `integration-hub` | versioned data contract (ADR-0006 pattern); unique (id, version); the active version resolves at call time |
 | `hub_openapi` (system ref, version, S3 key, checksum, uploader, timestamp) | `integration-hub` | metadata only; the description lives in S3 |
 | `hub_caller` (component, M2M client id, completion mode durable/http, callback URL, receiver-secret ARN, enabled) | `integration-hub` | CDK-seeded registry (D3); inventory-sync seeded by this change, orchestration with change 6 |
-| `galaxy-hub-callback-correlation` (DynamoDB; pk `systemId#externalRef`; caller, mode, callbackId, result jsonb, confirmedAt, delivered, TTL) | `integration-hub` | the completion/correlation store (D3/ADR-0012); durable callers never touch it directly — they pass `callbackId` through invoke |
+| `galaxy-hub-callback-correlation` (DynamoDB; pk `systemId#externalRef`; caller, mode, callbackId, result jsonb, confirmedAt, delivered, TTL) | `integration-hub` | the completion/correlation store (D3/ADR-0017); durable callers never touch it directly — they pass `callbackId` through invoke |
 | `galaxy-hub-rate-limit` (DynamoDB; per-system token bucket) | `integration-hub` | conditional updates (D9) |
 | `galaxy-dev-integration-hub-openapi` (S3) | `integration-hub` | encrypted, public access blocked; versioned objects per upload |
 | `galaxy-idempotency` (DynamoDB) | platform (Foundation) | shared; principal-scoped keys via the delivered `IdempotencyGateway` (D5) |
@@ -720,8 +720,8 @@ configuration).
 | System | Direction | Transport | Auth | Behavior in this change |
 |---|---|---|---|---|
 | Registered systems (stub target now; simulators change 8; live later) | outbound | `rest-sync`, `rest-callback`, `rest-poll`, `queue` transports (plug-in architecture — one `invoke` interface, transport per entry/operation) | per entry: none / API key / basic / OAuth2 client credentials (secret ARN only) | The only outbound path; SSRF guard (D8), entry timeouts, rate limit (D9), one immediate connection retry (D1); idempotency key + correlation id forwarded |
-| Caller components (inventory-sync now; orchestration change 6) | inbound + outbound | `POST /invoke`, `POST /poll` (M2M bearer); signed `POST /callbacks/<caller>` (fast path + delivery sweeper) | caller's dedicated M2M client (ComponentIdentities); HMAC with the receiver secret for completions | The seam contract (D2/ADR-0011); inventory-sync flips `stub`→`http` (D16) |
-| External systems → hub | inbound | `POST /callbacks/{systemId}` (webhook) | per-entry HMAC (registry callback secret, 5-min replay window) or OAuth bearer | Verification → correlation → exactly-once completion (D3/ADR-0012); unknown/late refs stored 202; duplicates no-op |
+| Caller components (inventory-sync now; orchestration change 6) | inbound + outbound | `POST /invoke`, `POST /poll` (M2M bearer); signed `POST /callbacks/<caller>` (fast path + delivery sweeper) | caller's dedicated M2M client (ComponentIdentities); HMAC with the receiver secret for completions | The seam contract (D2/ADR-0016); inventory-sync flips `stub`→`http` (D16) |
+| External systems → hub | inbound | `POST /callbacks/{systemId}` (webhook) | per-entry HMAC (registry callback secret, 5-min replay window) or OAuth bearer | Verification → correlation → exactly-once completion (D3/ADR-0017); unknown/late refs stored 202; duplicates no-op |
 | Secrets Manager | outbound | `GetSecretValue` | IAM (scoped to the two namespaces, D12) | Registry credentials + callback secrets + receiver secrets at call time; values never logged or displayed |
 | Cognito / Verified Permissions | outbound | HTTPS (JWKS, `IsAuthorized`) | — | Delivered authN/authZ patterns, fail closed (D11) |
 | ComponentIdentities | deploy-time | stack outputs | — | Caller M2M client ids → hub audience; no new registry entry (the hub publishes nothing) |
@@ -925,7 +925,7 @@ management API lives under `/tmf-api/integrationHubManagement/v5`).
 
 **Pinned wire details (the contract is the source of truth):**
 
-- **Seam shapes (ADR-0011, fixed by the delivered adapter).** `POST /invoke`
+- **Seam shapes (ADR-0016, fixed by the delivered adapter).** `POST /invoke`
   body `{systemId, operation, payload, idempotencyKey, correlationId,
   callbackId?}` → `200 {status: completed|accepted|failed, externalRef?,
   data?, error?: {retryable, code, message}}` for **every** business outcome;
@@ -979,7 +979,7 @@ management API lives under `/tmf-api/integrationHubManagement/v5`).
 minor bumps; **breaking** changes (field removal/rename, semantic change,
 new required field) require a new major TMF path version
 (`/v6`) plus an OpenSpec change and an ADR. The seam shapes are frozen by
-ADR-0011 — any change to them is a change-6-scale decision, not a contract
+ADR-0016 — any change to them is a change-6-scale decision, not a contract
 edit. Generated clients: `packages/api-clients` (TS) generates from this
 contract in the change-9 Studio work; the hub's Python request/response
 models are hand-written Pydantic v2 models **mirroring this contract**
@@ -1073,7 +1073,7 @@ CREATE TABLE hub_openapi (
 );
 CREATE INDEX ASYNC hub_openapi_system_idx ON hub_openapi (system_id, created_at DESC);
 
--- 0005_hub_caller.sql — CDK-seeded caller registry (D3/ADR-0012): caller
+-- 0005_hub_caller.sql — CDK-seeded caller registry (D3/ADR-0017): caller
 -- component → completion mode + delivery target. Deploy-time configuration,
 -- never runtime data (a runtime caller registry would be an unauthenticated
 -- redirect surface).
@@ -1120,7 +1120,7 @@ Notes:
 #### 2.2 DynamoDB tables (hub-owned, on-demand, TTL where noted)
 
 **`galaxy-hub-callback-correlation`** — the completion/correlation store
-(D3/ADR-0012). One item per `(systemId, externalRef)`:
+(D3/ADR-0017). One item per `(systemId, externalRef)`:
 
 | Attribute | Type | Notes |
 |---|---|---|
@@ -1498,7 +1498,7 @@ completed by the **late registration** path (§4.3) or expire via TTL.
    {result: duplicate}`; missing → `PutItem audit-only` → `202 {result:
    stored-for-audit}`.
 
-#### 4.3 Race close — the exact check ordering (HLD Risks; ADR-0012 §4)
+#### 4.3 Race close — the exact check ordering (HLD Risks; ADR-0017 §4)
 
 The invariant: **exactly one completion per `(systemId, externalRef)`,
 regardless of arrival order.** The two orderings:
@@ -1804,7 +1804,7 @@ Environment variables (router unless noted; the delivered naming pattern):
 
 No new SSM parameters (configuration is env + registry data; secrets are
 Secrets Manager only). **No feature flags** — the hub has no toggles; the
-`GALAXY_HUB_SEAM` toggle is consumer-side (ADR-0011).
+`GALAXY_HUB_SEAM` toggle is consumer-side (ADR-0016).
 
 #### 8.5 API Gateway throttling (F-07)
 

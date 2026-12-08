@@ -1,4 +1,4 @@
-# ADR-0010: Registration is acknowledged only when delivery is verified active (canary probe)
+# ADR-0013: Registration is acknowledged only when delivery is verified active (canary probe)
 
 - **Status:** Accepted
 - **Date:** 2026-12-07

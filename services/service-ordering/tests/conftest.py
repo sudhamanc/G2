@@ -103,7 +103,7 @@ def product_order(
     **extra: Any,
 ) -> dict[str, Any]:
     """A product-ordering ``ProductOrder`` read shape (the fields the
-    decomposition handler consumes — design D3/ADR-0010)."""
+    decomposition handler consumes — design D3/ADR-0015)."""
     resource: dict[str, Any] = {
         "id": order_id,
         "href": f"/tmf-api/productOrderingManagement/v5/productOrder/{order_id}",

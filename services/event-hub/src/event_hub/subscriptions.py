@@ -30,7 +30,7 @@ best-effort, the row retired) and re-raises — the raised ``TmfApiError``
 propagates through the idempotency gateway as an exception (ICA-03), so the
 key is **not consumed** and the client retry converges.
 
-Unregistration flow (design › Unregister, ADR-0011): read the row (404 when
+Unregistration flow (design › Unregister, ADR-0014): read the row (404 when
 unknown or already retired) → ``DeleteRule`` (delivery stops immediately; the
 rule is REMOVED, not left disabled) → retire the row. The hub-owned queues
 are **NOT** deleted here (DEF-6.2-1): SQS's 60 s queue-name cooldown would
@@ -303,7 +303,7 @@ def _compensate(
 
     ``record`` (the in-memory provisioning result) is present when the
     failure happened AFTER provisioning (the activation-verification window
-    or the persist window, rc-2): the rule is DELETED (ADR-0011 — never
+    or the persist window, rc-2): the rule is DELETED (ADR-0014 — never
     left disabled) and the hub-owned queues deleted best-effort so a
     stranded row never keeps delivering and nothing leaks. Without a record
     (the provisioning itself failed) only the row is retired — the
@@ -397,7 +397,7 @@ def unregister_listener(request: TmfRequest) -> TmfResponse:
 
     # Ordering (design › Unregister): DeleteRule BEFORE the row is retired,
     # so every failure mode converges on retry. The rule is REMOVED (not
-    # left disabled — ADR-0011), so no orphaned rules accumulate and
+    # left disabled — ADR-0014), so no orphaned rules accumulate and
     # re-registration with a different query converges. A stranded row (the
     # persist window failed, rc-2) carries rule_name NULL — the deterministic
     # per-consumer rule name is re-derived from consumer_id so the existing

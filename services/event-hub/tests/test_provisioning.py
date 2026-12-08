@@ -421,7 +421,7 @@ def test_provision_preprovisioned_wrong_receive_count_is_rejected() -> None:
 
 
 def test_delete_delivery_rule_removes_the_rule() -> None:
-    """ADR-0011: DeleteRule replaces DisableRule — the rule is REMOVED (the
+    """ADR-0014: DeleteRule replaces DisableRule — the rule is REMOVED (the
     deterministic per-consumer name is freed; no orphaned rules accumulate).
     m-0346: the rule's targets are removed FIRST (real EventBridge rejects
     DeleteRule while any target remains)."""

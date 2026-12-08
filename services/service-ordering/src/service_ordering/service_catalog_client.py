@@ -1,4 +1,4 @@
-"""Service-catalog reads and evaluation (design §4, D4/ADR-0010 — task 4.1).
+"""Service-catalog reads and evaluation (design §4, D4/ADR-0015 — task 4.1).
 
 ``POST {GALAXY_SERVICE_CATALOG_API_URL}/decompositionEvaluation`` (the single
 rule-evaluation seam — the endpoint selects the single ``active`` rule version
@@ -308,7 +308,7 @@ class _BoundedTransport:
 
 
 def _default_token_provider() -> Callable[[], str]:
-    """The component's M2M token (one client, three audiences — D4/ADR-0010)."""
+    """The component's M2M token (one client, three audiences — D4/ADR-0015)."""
     from service_ordering import m2m
 
     return m2m.m2m_token_provider()

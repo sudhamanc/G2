@@ -61,7 +61,7 @@ schema change, no UI/agent/simulator change; everything stays serverless in
 ## Decisions
 
 - **D1 — Registration is acknowledged only after a bounded, two-stage delivery
-  activation check (ADR-0010).** The rule is provisioned targeting a shared
+  activation check (ADR-0013).** The rule is provisioned targeting a shared
   hub-owned **probe queue** first; the handler then (a) polls `DescribeRule`
   until `State = ENABLED` and (b) publishes a synthetic **canary** event matching
   the derived pattern and waits for it on the probe queue; only then does it
@@ -74,7 +74,7 @@ schema change, no UI/agent/simulator change; everything stays serverless in
   matching); canary into the consumer queue (pollutes real consumers); async
   acknowledgment (the spec fixes a synchronous outcome); rule metrics (minutes
   of delay).
-- **D2 — Unregistration removes the hub-owned delivery rule (ADR-0011).**
+- **D2 — Unregistration removes the hub-owned delivery rule (ADR-0014).**
   `DeleteRule` replaces `DisableRule` (delivery still stops first; the call is
   idempotent, `ResourceNotFoundException` = success). The registration
   compensation path switches from disable to delete likewise. Removing the rule
@@ -84,7 +84,7 @@ schema change, no UI/agent/simulator change; everything stays serverless in
   Alternative rejected: keep disable + a cleanup job (two mechanisms for one
   lifecycle, and disabled rules still block re-registration).
 - **D3 — The existing outbox sweeper also reconciles orphaned hub-owned rules
-  (ADR-0011).** Each scheduled run additionally deletes bus rules with the
+  (ADR-0014).** Each scheduled run additionally deletes bus rules with the
   `galaxy-eventhub-` prefix, tagged `owner=event-hub`, whose consumer has no
   active `event_subscription` row. This closes the residual orphan path (a
   compensation whose `DeleteRule` itself failed) without a new schedule or
@@ -691,7 +691,7 @@ operations, same dispatch.
 - `disable_delivery_rule` → replaced by `delete_delivery_rule(*, rule_name)`:
   `delete_rule(name, event_bus_name)`; `ResourceNotFoundException` = success
   (idempotent). The unregister path and the registration compensation path
-  (rc-2 persist-window) both call it instead of disable (D2/ADR-0011).
+  (rc-2 persist-window) both call it instead of disable (D2/ADR-0014).
 - New `reconcile_rules_once() -> dict[str, int]` (called by the sweeper):
   the pass specified in › Workflows. Returns
   `{rules_seen, orphans_deleted, errors}` for the run record.

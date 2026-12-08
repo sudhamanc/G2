@@ -1,4 +1,4 @@
-# ADR-0011: Unregistration removes the hub-owned delivery rule; the sweeper reconciles orphaned rules
+# ADR-0014: Unregistration removes the hub-owned delivery rule; the sweeper reconciles orphaned rules
 
 - **Status:** Accepted
 - **Date:** 2026-12-07

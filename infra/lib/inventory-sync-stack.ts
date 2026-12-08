@@ -21,7 +21,7 @@ import type { Construct } from 'constructs';
  * HTTP API (authorizer seam **unset** — handler-side auth, D1), the router
  * Lambda, the SQS intake queue + DLQ + consumer Lambda (the async entry runs
  * the SAME accept module — one idempotent handler, D2), the reconciliation
- * sweeper Lambda (EventBridge Scheduler rate(1 minute) — ADR-0010, a PLAIN
+ * sweeper Lambda (EventBridge Scheduler rate(1 minute) — ADR-0012, a PLAIN
  * Lambda, no durable execution), the DSQL-migration + assignment-seed custom
  * resource, and the three additive Cedar policies in the **existing** Verified
  * Permissions store.
@@ -490,7 +490,7 @@ export class InventorySyncStack extends cdk.Stack {
     });
 
     // --------------------------------------------- reconciliation sweeper (§7)
-    // The ADR-0010 lifecycle driver: a PLAIN Lambda (not a durable execution),
+    // The ADR-0012 lifecycle driver: a PLAIN Lambda (not a durable execution),
     // invoked by EventBridge Scheduler rate(1 minute). Env: the consumer's env
     // (the sweeper has no SQS-specific vars to drop — the queue comes from the
     // ESM, not env) and MINUS `GALAXY_CALLBACK_HMAC_SECRET_ARN` (TM-IS-04 —
@@ -536,7 +536,7 @@ export class InventorySyncStack extends cdk.Stack {
     // The Scheduler rule (rate(1 minute) — `sweeper_interval`, design › §3.3)
     // targeting the sweeper function. The event-hub outbox sweeper is the
     // identical delivered pattern: `LambdaInvoke` targets the function ARN
-    // directly (no alias — the sweeper is a PLAIN Lambda, ADR-0010; the
+    // directly (no alias — the sweeper is a PLAIN Lambda, ADR-0012; the
     // `live` alias is a durable-functions convention that does not apply here;
     // board m-0330).
     const sweeperTarget = new LambdaInvoke(sweeperFunction);

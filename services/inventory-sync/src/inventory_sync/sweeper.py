@@ -1,9 +1,9 @@
-"""The reconciliation sweeper (design §7, ADR-0010 — task 6.2).
+"""The reconciliation sweeper (design §7, ADR-0012 — task 6.2).
 
 **Trigger:** EventBridge Scheduler rule, ``rate(1 minute)``
 (``sweeper_interval``), invoking the sweeper Lambda **by its function ARN
 directly — no alias** (design §7; board m-0330; the stack wires the plain
-function ARN). It is a **plain Lambda** (not a durable execution — ADR-0010).
+function ARN). It is a **plain Lambda** (not a durable execution — ADR-0012).
 
 **Scan:** one parameterized query per run: instructions whose single
 reconciliation deadline has passed (``state IN ('accepted','sent') AND
@@ -27,12 +27,12 @@ one does not block the others):
   2. else → guarded ``accepted → failed`` + fallout item + event.
 
 **Concurrency:** the sweeper is a second writer on the instruction table
-(ADR-0010's accepted negative). The guarded transitions + py-common's bounded
+(ADR-0012's accepted negative). The guarded transitions + py-common's bounded
 OCC retry make a lost race (e.g. a callback confirming while the sweeper
 polls) a clean no-op or 409, never a double projection change or double
 event. The sweeper takes no locks; it relies on the state guard.
 
-**Jeopardy/rollover:** none — the lifecycle is minutes-scale (ADR-0010);
+**Jeopardy/rollover:** none — the lifecycle is minutes-scale (ADR-0012);
 the 1-year durable rollover guard is a plan-item concern and is deliberately
 **absent** here.
 """

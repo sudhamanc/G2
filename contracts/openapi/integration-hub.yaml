@@ -28,7 +28,7 @@ info:
        `X-Correlation-Id` on every request and response.
     2. **The GALAXY_HUB_SEAM commands** — `POST /invoke` and `POST /poll` at
        the API root, authenticated with a caller component's M2M bearer token
-       (ADR-0011). The wire shapes are **fixed by the delivered consumer-side
+       (ADR-0016). The wire shapes are **fixed by the delivered consumer-side
        adapter** (`services/inventory-sync/src/inventory_sync/hub_adapter.py`):
        every business outcome — `completed`, `accepted`, `failed` — is a `200`
        body; `failed` is a normal result carrying the classified error, never
@@ -108,7 +108,7 @@ tags:
     description: The onboarding test call — an invoke through the identical production path.
   - name: hubSeam
     description: >
-      The GALAXY_HUB_SEAM commands (ADR-0011): POST /invoke and POST /poll,
+      The GALAXY_HUB_SEAM commands (ADR-0016): POST /invoke and POST /poll,
       authenticated with a caller component's M2M bearer. Every business
       outcome is a 200 result envelope.
   - name: callbackReceiver
@@ -1392,7 +1392,7 @@ paths:
       operationId: invoke
       summary: Invoke a registered system operation (GALAXY_HUB_SEAM)
       description: |
-        The seam's invoke command (ADR-0011 — the wire shape is fixed by the
+        The seam's invoke command (ADR-0016 — the wire shape is fixed by the
         delivered consumer-side adapter). Authenticated with a caller
         component's M2M bearer; the caller must be registered and enabled in
         the hub's `hub_caller` registry (an unregistered caller is `403
@@ -1530,7 +1530,7 @@ paths:
       operationId: poll
       summary: Poll a completion (GALAXY_HUB_SEAM)
       description: |
-        The seam's status-poll command (ADR-0011) — the caller's
+        The seam's status-poll command (ADR-0016) — the caller's
         reconciliation path for an `accepted` result. Authenticated with a
         caller component's M2M bearer (same `hub_caller` gate as `/invoke`).
         Every outcome is a `200` body: `confirmed` (the completion store
@@ -1640,7 +1640,7 @@ paths:
         - **duplicate** (already completed) → `200` no-op, no side effects.
         - **unknown or late ref** (no correlation row yet) → stored for audit
           and answered `202`; a late correlation registration completes it
-          immediately (race close, ADR-0012).
+          immediately (race close, ADR-0017).
         - bad/stale signature or invalid token → `401`, logged with the
           correlation id, nothing resolved.
         - payload failing the response mapping or carrying no extractable
@@ -2789,7 +2789,7 @@ components:
     InvokeRequest:
       type: object
       description: >
-        The seam's invoke request (ADR-0011 — fixed by the delivered
+        The seam's invoke request (ADR-0016 — fixed by the delivered
         consumer-side adapter).
       required: [systemId, operation, payload, idempotencyKey, correlationId]
       properties:
@@ -2853,7 +2853,7 @@ components:
       type: object
       description: >
         The invoke result envelope — the `200` body for **every** business
-        outcome (ADR-0011). `failed` is a normal result, never an HTTP error.
+        outcome (ADR-0016). `failed` is a normal result, never an HTTP error.
       required: [status]
       properties:
         status:
@@ -2870,7 +2870,7 @@ components:
           $ref: "#/components/schemas/ConnectorError"
     PollRequest:
       type: object
-      description: The seam's poll request (ADR-0011).
+      description: The seam's poll request (ADR-0016).
       required: [systemId, operation, externalRef, correlationId]
       properties:
         systemId:

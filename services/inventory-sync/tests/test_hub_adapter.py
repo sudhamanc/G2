@@ -308,7 +308,7 @@ def test_http_seam_requires_base_url() -> None:
 
 
 # ==========================================================================
-# M2M bearer on the seam routes (SEC-IS-01 / REV-IS-1 — ADR-0011: the hub's
+# M2M bearer on the seam routes (SEC-IS-01 / REV-IS-1 — ADR-0016: the hub's
 # /invoke and /poll require the M2M bearer; an unauthenticated call is 401)
 # ==========================================================================
 
@@ -458,7 +458,7 @@ def test_deps_get_hub_seam_http_mode(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_deps_get_hub_seam_wires_m2m_token_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The production seam is wired WITH the dedicated M2M bearer (ADR-0011;
+    """The production seam is wired WITH the dedicated M2M bearer (ADR-0016;
     SEC-IS-01/REV-IS-1): the outgoing invoke/poll requests carry
     ``Authorization: Bearer <token>`` from ``m2m.m2m_token_provider()``."""
     from inventory_sync import deps, m2m

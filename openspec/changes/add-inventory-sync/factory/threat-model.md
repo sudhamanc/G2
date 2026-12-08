@@ -11,7 +11,7 @@ LLD §1–§16, as fixed in `4b9825f`), `specs/inventory-sync/spec.md` (34 scena
 internal signed callback receiver), `contracts/openapi/simulators/inventory.yaml`
 (Redocly-clean: TMF637/638/639 target endpoints + `/_sim/inventory` control API),
 `contracts/asyncapi/inventory-sync.yaml` (AsyncAPI-clean, 4 event types),
-`docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md`,
+`docs/adr/0012-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md`,
 AGENTS.md §7/§8.6 (binding). Precedents: the product-ordering threat model
 (TM-PO-01/02 closures, AR-1…AR-7), the CPQ-simulator threat model (TM-CPQ-01/02,
 the `url_guard` pattern) and the archived component threat models (inherited
@@ -19,7 +19,7 @@ the `url_guard` pattern) and the archived component threat models (inherited
 `tmf_handler` / `policy.authorize` / `IdempotencyGateway` / `OutboxWriter` /
 `HubPublisher` as-is, so those closures are inherited; this model verifies the
 inheritance and models what is new: the instruction lifecycle (plain Lambdas +
-reconciliation sweeper, ADR-0010 — **no durable executions**), the dual
+reconciliation sweeper, ADR-0012 — **no durable executions**), the dual
 sync+async entry with the global `UNIQUE(idempotency_key)` cross-entry guard,
 the integration-hub seam (invoke / signed callback / status poll) and its
 test-scoped stub, the HMAC callback receiver, the per-type source-of-truth
@@ -87,7 +87,7 @@ API-key comparison) stays open for code review.
 | Lifecycle events (4 types) | Business-confidential | Envelope → hub boundary → bus → listener queues | `assert_no_secrets` publisher-side + hub-boundary re-check (delivered); payload = TMF resource shape + refs/timestamps only; `lastError` carries the SoT's rejection reason (business text, redaction-filtered in logs) |
 | SQS intake queue + DLQ | Operational; **IAM-only channel** (no caller token on messages) | `galaxy-dev-inventory-sync-intake` + DLQ, `maxReceiveCount` 5 | The queue policy (`SendMessage` from the submitter's execution role only) is the async entry's authorization boundary — see AR-1 |
 
-No durable executions in this change (ADR-0010), so "secrets in step results"
+No durable executions in this change (ADR-0012), so "secrets in step results"
 is N/A; secrets in logs are covered by Powertools redaction +
 `assert_no_secrets` (outbox path, re-checked at the hub boundary) + the
 provisioner's delivered `secrets_guard`.
@@ -114,7 +114,7 @@ provisioner's delivered `secrets_guard`.
 
 Not applicable to this change: agents/MCP tools and prompt injection (none —
 seam noted); UIs and `localStorage` (no frontend); durable executions (none —
-ADR-0010); outbound calls to caller-supplied URLs from inventory-sync (**no
+ADR-0012); outbound calls to caller-supplied URLs from inventory-sync (**no
 SSRF surface there** — the only outbound calls are the fixed hub and hub-publish
 URLs from stack config; the assignment names a registry entry **id**, never a
 URL).
@@ -147,7 +147,7 @@ URL).
 | T-22 | DoS / flood (unauthenticated traffic, oversized payloads, deep paging, queue flood, sweeper scan) | HTTP API + queue + sweeper | D | Low / Low | Stage throttle; `limit`/`offset` bounded; hub boundary bounds the envelope (≤250 KB, delivered); queue batch 10 + DLQ caps redelivery; the sweeper's scan is a bounded page over a small table; showcase volumes (≤10,000 instructions, ≤100 events/day) | Yes (design NFRs; recorded) |
 | T-23 | Unbounded `X-Correlation-Id` / `Idempotency-Key` bloats logs and events | Request boundary | D | Low / Low | `resolve_correlation_id` bounds the id (≤ 64 chars, `[A-Za-z0-9._-]` only) and **substitutes** a fresh id on mismatch — never echoed, never logged raw (verified in code); the idempotency gateway hashes the key; the contract deliberately declares no `maxLength` (m-0139 lesson) | Yes (verified in code) |
 | T-24 | Prompt injection / agent tool overreach via the future MCP seam | Seam (no agents in this change) | S | N/A now | No agents/MCP tools in this change. Forward obligation: the contract doubles as the future inventory agent's tool surface (change 12); instruction payloads (caller-supplied text: characteristics, serial numbers, refs) and event payloads must be treated as **untrusted tool output**; agent writes go through the same Cedar-gated API, never direct DB access (AGENTS.md §2.5) | Yes (seam recorded; forward obligation) |
-| T-25 | Sweeper as second writer races confirmation/cancel/operator-retry | Sweeper + guarded transitions | T/D | Low / Medium | Guarded transitions + py-common's bounded OCC retry; the sweeper takes no locks and relies on the state guard; a lost race (callback confirming while the sweeper polls) is a clean no-op or 409, never a double projection change or double event | Yes (ADR-0010/§7) |
+| T-25 | Sweeper as second writer races confirmation/cancel/operator-retry | Sweeper + guarded transitions | T/D | Low / Medium | Guarded transitions + py-common's bounded OCC retry; the sweeper takes no locks and relies on the state guard; a lost race (callback confirming while the sweeper polls) is a clean no-op or 409, never a double projection change or double event | Yes (ADR-0012/§7) |
 | T-26 | M2M secret leaks via CFN state, logs, outputs or responses | ComponentIdentities provisioner (delivered), `m2m.py` | I/D | Low / High | Delivered asset reused: secret written straight to Secrets Manager, only the client id returned to CFN; `secrets_guard` on the provisioner's log/response paths; `m2m.py` caches the **token** (never the secret), never logs/returns it; stack outputs are `ApiEndpoint` + queue URL/ARN + role ARNs only | Yes (delivered asset; design §10/§12) |
 | T-27 | Role revocation/demotion not effective until token expiry | `cognito:groups` claim | E | Medium / Medium | Bounded by the 60-min access-token lifetime (ICA TM-03 closure inherited) | Yes (inherited, recorded — AR-5) |
 | T-28 | Orphaned M2M client + secret after teardown | Cognito client, Secrets Manager | I | Low / Low | Provisioner Delete is a no-op by design (ADR-0004); the teardown runbook removes client + secret explicitly (design › Migration Plan step 7) | Yes (recorded) |
@@ -201,7 +201,7 @@ URL).
   (change 12), instruction payloads and event payloads are untrusted tool
   output, and its writes must traverse the same Cedar-gated API.
 - **Secrets in step results, logs or events:** no durable steps in this change
-  (ADR-0010), so step results are N/A. Events: `assert_no_secrets` runs
+  (ADR-0012), so step results are N/A. Events: `assert_no_secrets` runs
   publisher-side before every outbox row **and is re-run at the hub boundary**
   (delivered rule 6) — a direct `POST /publish` caller cannot bypass it;
   rejection never echoes the value. Logs: Powertools redaction inherited; the
@@ -300,7 +300,7 @@ URL).
   `updatedAt`/`updated_by` columns and correlation-id logs. A per-mutation
   audit table is a later hardening item.
 - **AR-7 — sweeper timeout-detection latency** (~1 interval + backoff, not
-  instant) — ADR-0010's accepted negative; the sync-response and callback paths
+  instant) — ADR-0012's accepted negative; the sync-response and callback paths
   have no such delay, and the cadence is configuration.
 - **Pattern-based redaction** inherited from py-common is not exhaustive.
 - **Simulator data endpoints are API-key-protected:** anyone holding the

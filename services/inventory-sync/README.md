@@ -200,7 +200,7 @@ the adapter module is the only code that changes. **Forward obligation:**
 change 7's hub must **adopt, not duplicate**, the registry-namespace callback
 secret this change's simulator stack created.
 
-## Reconciliation sweeper (design › §7, ADR-0010 — no durable executions)
+## Reconciliation sweeper (design › §7, ADR-0012 — no durable executions)
 
 `sweeper.py` is a **plain Lambda** on an EventBridge Scheduler rule
 (`rate(1 minute)`, `sweeper_interval`), invoked by its function ARN directly —
@@ -221,7 +221,7 @@ and processes each instruction in an independent guarded transaction:
 No locks — the sweeper relies on the state guard (a lost race, e.g. a callback
 confirming while the sweeper polls, is a clean no-op or 409, never a double
 projection change or double event). No jeopardy/rollover: the lifecycle is
-minutes-scale (ADR-0010); the 1-year durable rollover guard is a plan-item
+minutes-scale (ADR-0012); the 1-year durable rollover guard is a plan-item
 concern and is deliberately absent here.
 
 ## Events
@@ -400,7 +400,7 @@ Demo notes: `docs/demo/add-inventory-sync.md`.
   `openspec/changes/add-inventory-sync/specs/simulators/spec.md`
 - Change: `openspec/changes/add-inventory-sync/` (proposal, design, tasks,
   `factory/threat-model.md`)
-- ADRs: `docs/adr/0010-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md`
+- ADRs: `docs/adr/0012-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md`
   (the reconciliation-sweeper lifecycle — no durable executions),
   `docs/adr/0003-per-component-m2m-publisher-identity.md`,
   `docs/adr/0004-component-identities-stack.md`,

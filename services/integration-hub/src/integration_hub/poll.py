@@ -39,7 +39,7 @@ __all__ = ["PollRequestModel", "run_poll"]
 
 
 class PollRequestModel(BaseModel):
-    """Contract › PollRequest (the seam wire shape — ADR-0011)."""
+    """Contract › PollRequest (the seam wire shape — ADR-0016)."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 

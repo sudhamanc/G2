@@ -715,10 +715,10 @@ steps 1–5; all are config/registry additions — no existing behavior changes)
    deploy Identity before ServiceOrdering.
 3. `Galaxy-dev-ProductOrdering` `GALAXY_AUTH_AUDIENCE` += the service-ordering
    M2M client id, so the component's order-read tokens pass audience
-   validation (design › D3/ADR-0010) — deploy ProductOrdering before
+   validation (design › D3/ADR-0015) — deploy ProductOrdering before
    ServiceOrdering.
 4. `Galaxy-dev-ServiceCatalog` `GALAXY_AUTH_AUDIENCE` += the same client id
-   (design › D4/ADR-0010) — deploy ServiceCatalog before ServiceOrdering.
+   (design › D4/ADR-0015) — deploy ServiceCatalog before ServiceOrdering.
 5. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
    `service_ordering_outbox` (regex-validated before interpolation) — redeploy
    EventHub **before** (or together with) ServiceOrdering; the same redeploy
@@ -1164,7 +1164,7 @@ scoped, and **never** the receiver secret
 (`inventory_sync.router.handler`) + SQS intake queue + DLQ
 (`maxReceiveCount` 5) + consumer Lambda (`inventory_sync.consumer.handler`) +
 reconciliation-sweeper Lambda (`inventory_sync.sweeper.handler`, Scheduler
-rule `rate(1 minute)`, function ARN directly — no alias, ADR-0010). The
+rule `rate(1 minute)`, function ARN directly — no alias, ADR-0012). The
 migration custom resource applies the five DSQL tables (`inventory_update`,
 `inventory_projection`, `inventory_assignment`, `inventory_fallout`,
 `inventory_sync_outbox`) + nine async indexes (byte-identical bundled copies,
@@ -2187,7 +2187,7 @@ It must report **no changes** (idempotent re-deployment).
      registration. Cleanest: unregister active listeners **before** the
      destroy (the hub deletes its own queues on unregister). Since
      `fix-event-hub-followups` the unregister path **removes** the bus rule
-     (not disables it — ADR-0011), and the sweeper's per-minute reconciliation
+     (not disables it — ADR-0014), and the sweeper's per-minute reconciliation
      deletes any orphaned `galaxy-eventhub-*` rule whose consumer has no
      active row — so residue should be near zero even without the unregister
      pass. Note: the CFN-managed probe queue `galaxy-eventhub-_probe` matches

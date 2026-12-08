@@ -4,7 +4,7 @@ Covers the client-credentials exchange (fake Secrets Manager + fake token
 endpoint), the 55-minute per-warm-environment cache, and — critically — that
 the client secret is never logged, cached or returned (T-9/T-10). The same
 token serves all three audiences (hub publish, product-ordering reads,
-service-catalog reads/evaluation — D3/D4/ADR-0010).
+service-catalog reads/evaluation — D3/D4/ADR-0015).
 """
 
 from __future__ import annotations

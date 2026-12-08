@@ -167,7 +167,7 @@ batch SR-01/02/03 with the code-review findings into one backend-developer fix d
   `PollResult` mirror the delivered `hub_adapter.py` wire shapes field-for-field (camelCase, `extra="forbid"`,
   the `200`-envelope-for-every-business-outcome rule D4, the optional `callbackId` durable-only extension). The
   callback receiver's HMAC canonical string (`"<timestamp>.<raw body>"`, epoch seconds, 5-minute two-sided
-  window) and the signed completion delivery match the inventory-sync receiver's expectations. ADR-0011 is
+  window) and the signed completion delivery match the inventory-sync receiver's expectations. ADR-0016 is
   honoured.
 - **The D5 idempotency wrapper is correct.** `seam_persistence` deletes the record when the stored body is a
   `failed` business outcome, so a failure does not consume the key (the caller's retry re-invokes), while

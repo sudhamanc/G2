@@ -90,12 +90,12 @@ export interface ServiceOrderingStackProps extends cdk.StackProps {
   readonly hubApiUrl: string;
   /** The ProductOrdering API endpoint (no trailing path) —
    * `GALAXY_PRODUCT_ORDERING_API_URL` is the endpoint + the product-ordering
-   * base path (D3/ADR-0010 — the order-read client appends
+   * base path (D3/ADR-0015 — the order-read client appends
    * `/productOrder/{id}`; auth-only reads with the component's own M2M token). */
   readonly productOrderingApiUrl: string;
   /** The ServiceCatalog API endpoint (no trailing path) —
    * `GALAXY_SERVICE_CATALOG_API_URL` is the endpoint + the service-catalog
-   * base path (D4/ADR-0010 — the catalog client appends
+   * base path (D4/ADR-0015 — the catalog client appends
    * `/decompositionEvaluation` and `/serviceSpecification/{id}`). */
   readonly serviceCatalogApiUrl: string;
   /** The client-credentials token endpoint (Identity) — `GALAXY_AUTH_TOKEN_ENDPOINT`. */
@@ -113,11 +113,11 @@ export interface ServiceOrderingStackProps extends cdk.StackProps {
 /** The deployed API base path (contract › servers; TMF641 v5). */
 const API_BASE = '/tmf-api/serviceOrderingManagement/v5';
 /** The product-ordering API base path (the order-read client's base —
- * `GALAXY_PRODUCT_ORDERING_API_URL` = endpoint + this path; D3/ADR-0010). */
+ * `GALAXY_PRODUCT_ORDERING_API_URL` = endpoint + this path; D3/ADR-0015). */
 const PRODUCT_ORDERING_API_BASE = '/tmf-api/productOrderingManagement/v5';
 /** The service-catalog API base path (the catalog read/evaluation client's
  * base — `GALAXY_SERVICE_CATALOG_API_URL` = endpoint + this path;
- * D4/ADR-0010). */
+ * D4/ADR-0015). */
 const SERVICE_CATALOG_API_BASE = '/tmf-api/serviceCatalogManagement/v5';
 /** The dedicated M2M client secret path (Secrets Manager only; the
  * least-privilege scope for BOTH functions' `GetSecretValue` — design › §8).
@@ -317,12 +317,12 @@ export class ServiceOrderingStack extends cdk.Stack {
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
         // The product-order read base URL (fixed — no SSRF surface; the
-        // order-read client appends `/productOrder/{id}`). D3/ADR-0010: reads
+        // order-read client appends `/productOrder/{id}`). D3/ADR-0015: reads
         // carry the component's OWN M2M token (auth-only reads).
         GALAXY_PRODUCT_ORDERING_API_URL: `${props.productOrderingApiUrl}${PRODUCT_ORDERING_API_BASE}`,
         // The service-catalog read/evaluation base URL (fixed — no SSRF
         // surface; the catalog client appends `/decompositionEvaluation` and
-        // `/serviceSpecification/{id}`). D4/ADR-0010.
+        // `/serviceSpecification/{id}`). D4/ADR-0015.
         GALAXY_SERVICE_CATALOG_API_URL: `${props.serviceCatalogApiUrl}${SERVICE_CATALOG_API_BASE}`,
         // The dedicated M2M publisher/order/catalog client (ADR-0003/0004 —
         // consumed from ComponentIdentities). The client SECRET stays in

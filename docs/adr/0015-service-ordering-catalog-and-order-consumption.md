@@ -1,4 +1,4 @@
-# ADR-0010: service-ordering consumes product-ordering and service-catalog via REST reads with its own M2M identity; events are triggers, not data sources
+# ADR-0015: service-ordering consumes product-ordering and service-catalog via REST reads with its own M2M identity; events are triggers, not data sources
 
 - **Status:** Accepted
 - **Date:** 2026-12-07

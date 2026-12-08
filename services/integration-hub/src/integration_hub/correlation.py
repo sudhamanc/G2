@@ -1,4 +1,4 @@
-"""The callback-correlation store (design §2.2, §4.1, §4.3; ADR-0012).
+"""The callback-correlation store (design §2.2, §4.1, §4.3; ADR-0017).
 
 ``galaxy-hub-callback-correlation`` — one item per
 ``(systemId, externalRef)``, pk ``<systemId>#<externalRef>``, TTL

@@ -25,8 +25,8 @@ Contracts:
 (9 requirements / 43 scenarios). Design:
 [`openspec/changes/add-integration-hub/design.md`](../../openspec/changes/add-integration-hub/design.md).
 ADRs:
-[0011 — the GALAXY_HUB_SEAM contract](../../docs/adr/0011-galaxy-hub-seam-contract.md),
-[0012 — callback completion routing](../../docs/adr/0012-hub-callback-completion-routing.md).
+[0011 — the GALAXY_HUB_SEAM contract](../../docs/adr/0016-galaxy-hub-seam-contract.md),
+[0012 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md).
 
 ## The 19-operation API surface
 
@@ -78,7 +78,7 @@ TMF630 conventions throughout: `id`/`href`/`@type`, paging with totals
 headers, top-level-only `fields=`, merge-patch, the TMF `Error` schema,
 `X-Correlation-Id` on every request/response.
 
-## The GALAXY_HUB_SEAM contract (ADR-0011)
+## The GALAXY_HUB_SEAM contract (ADR-0016)
 
 `GALAXY_HUB_SEAM` is the **consumer-side** toggle (the hub itself has no
 feature flags): `stub` = an in-process, test-scoped stand-in that is never
@@ -167,7 +167,7 @@ caller's durable step owns retries:
 | Referenced mapping has no active version | `mapping-not-active` | **no** |
 | Duplicate external ref at correlation registration | `duplicate-external-ref` | **no** |
 
-## Callbacks, correlation and completion routing (ADR-0012)
+## Callbacks, correlation and completion routing (ADR-0017)
 
 `POST /callbacks/{systemId}` (design §4.2): system lookup (unknown/deleted →
 `404`) → authentication per the entry's `callback` config — `hmac-sha256`
@@ -393,7 +393,7 @@ Gateway without rework. When that agent lands:
 - Spec delta: `openspec/changes/add-integration-hub/specs/integration-hub/spec.md`
 - Change: `openspec/changes/add-integration-hub/` (proposal, design, tasks,
   `factory/threat-model.md`, `factory/test-report.md`)
-- ADRs: `docs/adr/0011-galaxy-hub-seam-contract.md`,
-  `docs/adr/0012-hub-callback-completion-routing.md`
+- ADRs: `docs/adr/0016-galaxy-hub-seam-contract.md`,
+  `docs/adr/0017-hub-callback-completion-routing.md`
 - Skill: `.opencode/skills/galaxy-integration-hub` (registry shape, control
   vocabulary, live-onboarding demo path)

@@ -2,7 +2,7 @@
 
 - **Stage:** threat-model (after LLD) · **Author:** security-reviewer · **Date:** 2026-12-07
 - **Inputs:** `proposal.md`, `design.md` (HLD + LLD), `specs/integration-hub/spec.md`,
-  `contracts/openapi/integration-hub.yaml`, ADR-0011/0012, AGENTS.md §2.3/§8.6,
+  `contracts/openapi/integration-hub.yaml`, ADR-0016/0012, AGENTS.md §2.3/§8.6,
   `galaxy-integration-hub` skill.
 - **Verdict:** **PASS** (cycle-1 re-run, 2026-12-07). Original verdict:
   CHANGES_REQUESTED — 2 major design gaps (TM-IH-04, TM-IH-06), 6 minor.
@@ -109,7 +109,7 @@ carried into §5 as findings.
 | TM-IH-25 | Mass assignment via TMF PATCH (e.g. injecting `version`, `healthStatus`, `id`) | B1 PATCH | M/M | `application/merge-patch+json` against a **closed allow-list**; unknown key → `400`; `null` rejected; arrays replaced wholesale (§1 contract) | **Yes** — verify the allow-list excludes read-only fields in code review |
 | TM-IH-26 | Prompt injection via tool outputs / uploaded documents; agent tool overreach | Future agent | — | No agent in this change. The future onboarding agent's only write path is `POST /mapping {status: proposed}`; proposals are inert until a human activates them (D7). Uploaded OpenAPI is untrusted content for that future agent — flag for the agent change | **Yes for this change; carry forward** |
 | TM-IH-27 | IDOR — a PM sees only assigned customers | Hub APIs | — | The hub holds no customer-scoped data (platform configuration); PM scoping is enforced elsewhere (Verified Permissions, project-management). The hub's exposure of configuration to non-engineers is TM-IH-04/F-01 | **N/A here; F-01** |
-| TM-IH-28 | DLQ replay / redelivery safety | Delivery sweeper, callbacks | M/M | The hub has no DLQ (no bus). Redelivery safety: receiver conditional write (`state='pending'`) is the single completion point; sweeper retries resend the **same** `confirmationId` body; callers dedupe on `externalRef` (guarded transition, ADR-0011); invoke idempotency gateway prevents double target calls | **Yes** (D3/D5) |
+| TM-IH-28 | DLQ replay / redelivery safety | Delivery sweeper, callbacks | M/M | The hub has no DLQ (no bus). Redelivery safety: receiver conditional write (`state='pending'`) is the single completion point; sweeper retries resend the **same** `confirmationId` body; callers dedupe on `externalRef` (guarded transition, ADR-0016); invoke idempotency gateway prevents double target calls | **Yes** (D3/D5) |
 
 ## 4. Galaxy-specific checks (AGENTS.md §8.6)
 
@@ -152,7 +152,7 @@ carried into §5 as findings.
 - SSRF core: pinning transport, registered-host rule in both modes, no redirects, per-call re-resolution (D8, §5).
 - PATCH mass-assignment closed allow-list (contract §1).
 - `hub_caller` deploy-time-only (no runtime redirect surface, §2.1).
-- Delivery sweeper bounded backoff + caller-side dedupe (§4.4, ADR-0011).
+- Delivery sweeper bounded backoff + caller-side dedupe (§4.4, ADR-0016).
 
 ## 6. Verdict
 

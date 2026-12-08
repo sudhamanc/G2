@@ -1,4 +1,4 @@
-# ADR-0012: Hub callback completion routing — one correlation store, two completion mechanisms, exactly once
+# ADR-0017: Hub callback completion routing — one correlation store, two completion mechanisms, exactly once
 
 - **Status:** Accepted
 - **Date:** 2026-12-07
@@ -17,7 +17,7 @@ the waiting work — and waiting work comes in two flavors:
 1. **http-mode callers** (delivered: inventory-sync; plain Lambdas with their
    own reconciliation sweeper) wait by nothing at all — they expect the hub
    to POST the completion to their registered callback URL
-   (`POST /callbacks/inventory-sync`, HMAC-verified, ADR-0011).
+   (`POST /callbacks/inventory-sync`, HMAC-verified, ADR-0016).
 2. **durable callers** (change 6: orchestration plan items running as Lambda
    Durable Functions executions) wait via `wait_for_callback`; the wait is
    identified by a `callbackId` the caller passes on invoke, and the hub must
@@ -42,7 +42,7 @@ mechanisms, with an exactly-once invariant per (systemId, externalRef).**
    per external ref: the caller component, its completion mode
    (`durable` | `http`), the durable `callbackId` (if any), the mapped result,
    `confirmedAt`, and a `delivered` flag. Callers never touch the table
-   directly — durable callers pass `callbackId` through invoke (ADR-0011),
+   directly — durable callers pass `callbackId` through invoke (ADR-0016),
    and the hub writes the row **before returning the invoke response** (the
    target only learns the external ref from that response, so the correlation
    exists before any callback can arrive).

@@ -1,4 +1,4 @@
-"""Product-order reads (design §4, D3/ADR-0010 — task 4.1).
+"""Product-order reads (design §4, D3/ADR-0015 — task 4.1).
 
 ``GET {GALAXY_PRODUCT_ORDERING_API_URL}/productOrder/{id}`` with the
 component's **own** M2M token (one client, three audiences: the hub's,
@@ -229,7 +229,7 @@ class _BoundedTransport:
 
 
 def _default_token_provider() -> Callable[[], str]:
-    """The component's M2M token (one client, three audiences — D3/ADR-0010)."""
+    """The component's M2M token (one client, three audiences — D3/ADR-0015)."""
     from service_ordering import m2m
 
     return m2m.m2m_token_provider()

@@ -321,7 +321,7 @@ def test_persist_failure_compensates_and_retry_succeeds(
     sqs: FakeSqs, events: FakeEventBridge, vp: FakePolicyClient
 ) -> None:
     """rc-2: a persist failure after provisioning must NOT strand an active
-    row — the rule is DELETED (ADR-0011), the hub-owned queues deleted, the
+    row — the rule is DELETED (ADR-0014), the hub-owned queues deleted, the
     row retired, and a retry with the same key succeeds (the deterministic
     rule name is free → CreateRule recreates it fresh)."""
     from event_hub_fakedb import FakeDSQLProvider
@@ -358,7 +358,7 @@ def test_unregister_stranded_row_rederives_the_rule_name(
 ) -> None:
     """rc-2: a stranded row (persist failed, rule_name NULL) is recoverable —
     unregister re-derives the deterministic rule name from consumer_id and
-    DELETES the existing rule (delivery stops; ADR-0011)."""
+    DELETES the existing rule (delivery stops; ADR-0014)."""
     events.create_rule(
         name="galaxy-eventhub-demo-consumer",
         event_bus_name="galaxy-events",
@@ -696,7 +696,7 @@ def test_register_canary_rejected_compensates_fast(
     assert error.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
     assert error.code == "503"
     assert error.reason == "DeliveryActivationTimeout"
-    # Compensation: rule DELETED (ADR-0011), hub-owned queues deleted, row
+    # Compensation: rule DELETED (ADR-0014), hub-owned queues deleted, row
     # retired — and the probe queue was never polled (fail fast, not timeout).
     assert events.deleted_rules == ["galaxy-eventhub-demo-consumer"]
     assert sqs.receive_calls == []

@@ -132,7 +132,7 @@ of truth confirmed. On the listener's queue: `InventoryUpdateStateChangeEvent`
 per transition **and** `ProductStateChangeEvent` for the confirmation — the
 same events the Project Portal will consume. Talking point: the `201` never
 gates on dispatch — the submit reports the creation state; the lifecycle is
-driven by plain Lambdas + the reconciliation sweeper (ADR-0010, no durable
+driven by plain Lambdas + the reconciliation sweeper (ADR-0012, no durable
 executions).
 
 ### 3. Duplicate — the original result, applied exactly once (1:00)

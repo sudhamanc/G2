@@ -160,7 +160,7 @@ const serviceCatalog = new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog',
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
   m2mClientId: componentIdentities.serviceCatalogClientId,
   productCatalogApiEndpoint: productCatalog.apiEndpoint,
-  // add-service-ordering task 7.1 (D4/ADR-0010): the service-ordering M2M
+  // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
   // client id joins the catalog's GALAXY_AUTH_AUDIENCE — service-ordering
   // reads/evaluates the catalog with its OWN dedicated M2M token
   // (forward-caller-token), so its client id must pass audience validation.
@@ -238,7 +238,7 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
   // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
-  // add-service-ordering task 7.1 (D3/ADR-0010): the service-ordering M2M
+  // add-service-ordering task 7.1 (D3/ADR-0015): the service-ordering M2M
   // client id joins the audience — service-ordering reads product orders with
   // its OWN dedicated M2M token (forward-caller-token), so its client id must
   // pass audience validation. Additive.
@@ -270,10 +270,10 @@ new ServiceOrderingStack(app, 'Galaxy-dev-ServiceOrdering', {
   // hub API endpoint is the deploy-time listener registration's target.
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
   hubApiUrl: eventHub.apiEndpoint,
-  // D3/ADR-0010: the product-order read base URL (endpoint; the order-read
+  // D3/ADR-0015: the product-order read base URL (endpoint; the order-read
   // client appends /productOrder/{id}).
   productOrderingApiUrl: productOrdering.apiEndpoint,
-  // D4/ADR-0010: the service-catalog read/evaluation base URL (endpoint; the
+  // D4/ADR-0015: the service-catalog read/evaluation base URL (endpoint; the
   // catalog client appends /decompositionEvaluation, /serviceSpecification/{id}).
   serviceCatalogApiUrl: serviceCatalog.apiEndpoint,
   // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
@@ -403,7 +403,7 @@ new InventorySimulatorStack(app, 'Galaxy-dev-InventorySimulator', {
 // 4k. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
 // the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
 // intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
-// (Scheduler rate(1 minute), ADR-0010 plain Lambda), the DSQL-migration +
+// (Scheduler rate(1 minute), ADR-0015 plain Lambda), the DSQL-migration +
 // assignment-seed custom resource and its three additive Cedar policies. The
 // dedicated M2M publisher client is CONSUMED from ComponentIdentities
 // (ADR-0004); the submitter client id is the same ComponentIdentities

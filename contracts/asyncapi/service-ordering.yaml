@@ -147,7 +147,7 @@ channels:
       the consumer branches on `detail.type`. `ProductOrderCreateEvent`
       (acceptance **and** revisions) triggers the decomposition path; the
       consumer reads the current product order from product-ordering (the
-      event is a trigger, not a data source — ADR-0010) and deduplicates on
+      event is a trigger, not a data source — ADR-0015) and deduplicates on
       `detail.data.eventId`. The message contract is the product-ordering
       contract's (referenced, not redefined).
     messages:
@@ -276,7 +276,7 @@ operations:
       The consumer deduplicates on `detail.data.eventId` (the platform dedupe
       table), resolves the trigger to the product order id, reads the
       **current** order from product-ordering (the event is a trigger, not a
-      data source — ADR-0010) and runs the same idempotent decomposition
+      data source — ADR-0015) and runs the same idempotent decomposition
       module as the sync REST entry.
     messages:
       - $ref: "#/channels/productOrderCreate/messages/ProductOrderCreateEvent"

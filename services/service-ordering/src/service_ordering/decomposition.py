@@ -398,7 +398,7 @@ def _decompose(
     # 1. Boundary validation (TM-SO-02): the id is a UUID at every boundary.
     canonical = domain.validate_product_order_id(product_order_id)
 
-    # 2. Read the current order (D3/ADR-0010). The client maps unreachable/
+    # 2. Read the current order (D3/ADR-0015). The client maps unreachable/
     #    5xx/timeout/own-token-error → 503 (nothing stored) and 404 → 404.
     order = deps.get_product_order_client().get_order(canonical)
 

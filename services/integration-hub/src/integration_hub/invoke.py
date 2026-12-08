@@ -64,7 +64,7 @@ _logger = logging.getLogger(__name__)
 
 class InvokeRequestModel(BaseModel):
     """Contract › InvokeRequest (the seam wire shape — fixed by the delivered
-    consumer-side adapter, ADR-0011)."""
+    consumer-side adapter, ADR-0016)."""
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 

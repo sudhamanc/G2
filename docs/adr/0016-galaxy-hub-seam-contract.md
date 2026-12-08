@@ -1,4 +1,4 @@
-# ADR-0011: The GALAXY_HUB_SEAM contract is fixed by the delivered consumer-side adapter
+# ADR-0016: The GALAXY_HUB_SEAM contract is fixed by the delivered consumer-side adapter
 
 - **Status:** Accepted
 - **Date:** 2026-12-07

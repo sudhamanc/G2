@@ -44,12 +44,12 @@ See `proposal.md` for motivation. What shapes the approach:
   callbacks), §2.4 (bus, per-consumer SQS + DLQ `maxReceiveCount` 5, layered
   retry ownership, `orderid` extension on order-scoped events), §2.2 rule 3
   (durable executions are for **plan items** — weeks; this change's lifecycle
-  is seconds-to-minutes and is deliberately not a durable execution, ADR-0010),
+  is seconds-to-minutes and is deliberately not a durable execution, ADR-0012),
   §5 (Python 3.13, API Gateway HTTP API + Lambda, Aurora DSQL, Cognito +
   Verified Permissions) and §7 (us-east-2 only, no VPC/NAT, Free-plan services,
   idle cost ≈ $0).
 - **Position in the initiative:** change 3 of 24 in the full-platform roadmap.
-  Change 4 (billing-bridge) reuses this change's update-lifecycle shape (ADR-0010);
+  Change 4 (billing-bridge) reuses this change's update-lifecycle shape (ADR-0012);
   changes 19–23 (Studio cockpit, Project Portal) consume the projection API and
   the state-change events; change 12 builds the inventory agent over this
   change's OpenAPI contract. This change builds the component and the simulator;
@@ -85,7 +85,7 @@ See `proposal.md` for motivation. What shapes the approach:
 - The full instruction lifecycle `accepted → sent → confirmed | failed`,
   `cancelled` before dispatch, with bounded retries on the same idempotency
   key, a polling fallback for late confirmations, fallout on exhaustion, and
-  operator retry — without a durable execution (ADR-0010).
+  operator retry — without a durable execution (ADR-0012).
 - A local projection updated **only after** source-of-truth confirmation,
   queryable by order, order item, site and inventory type, carrying the last
   confirmed state, the confirmation timestamp and the in-flight update.
@@ -189,7 +189,7 @@ See `proposal.md` for motivation. What shapes the approach:
   the simulator directly — bypasses the registry, SSRF guard and the
   simulator→live swap that is the showcase's core claim (AGENTS.md §2.3).
 - **D6 — The instruction lifecycle runs as plain Lambdas plus a reconciliation
-  sweeper, not a durable execution (ADR-0010).** Inventory updates are
+  sweeper, not a durable execution (ADR-0012).** Inventory updates are
   seconds-to-minutes with bounded retries — not weeks like plan items — and the
   hub's durable-callback machinery is designed for plan-item waits. The
   lifecycle is driven by: (a) the accept handler's **inline dispatch attempt**
@@ -204,7 +204,7 @@ See `proposal.md` for motivation. What shapes the approach:
   backoff, configured per deployment); the hub connector does at most one
   immediate connection retry — retry ownership stays layered (AGENTS.md §2.4),
   never two layers at once. *Alternatives rejected:* a durable execution per
-  instruction (ADR-0010 — overkill for minutes-scale work, couples to the
+  instruction (ADR-0012 — overkill for minutes-scale work, couples to the
   1-year-rollover machinery meant for plan items); an SQS delay-queue retry
   chain (scatters retry state across queues; polling fallback and operator
   retry become hand-rolled).
@@ -900,7 +900,7 @@ every existing event contract).)*
 **Reading guide.** §1–§3 answer the HLD's contract, data-model and domain-model
 question groups; §4 is the integration-hub seam (D5) and its test-scoped stub;
 §5–§8 are the handlers, the async consumer, the reconciliation sweeper and
-event publication (the ADR-0010 plain-Lambda lifecycle — there are **no durable
+event publication (the ADR-0012 plain-Lambda lifecycle — there are **no durable
 executions** in this change); §9 is the inventory simulator; §10–§13 are the
 CDK/IAM, security, configuration and error model; §14 is the test-design hooks
 and the full traceability plan; §15 records the absent workflows/MCP/UI seams;
@@ -1039,7 +1039,7 @@ filtered/sorted field is a typed column (`jsonb` is never filtered on); all
 indexes are `CREATE INDEX ASYNC`.
 
 **`inventory_update`** — one row per instruction. The lifecycle's single source
-of truth (ADR-0010).
+of truth (ADR-0012).
 
 ```sql
 CREATE TABLE inventory_update (
@@ -1219,7 +1219,7 @@ instruction's `external_ref` column, so it holds no correlation table.
 
 **OCC hot spots and retry strategy.** The instruction row is the hot spot: a
 confirmation (callback/sync/poll), a sweeper retry, a cancel and an operator
-retry can all target the same row concurrently. Mitigation (ADR-0010):
+retry can all target the same row concurrently. Mitigation (ADR-0012):
 **guarded transitions** — every state change is a single atomic
 `UPDATE … SET state = <new>, … WHERE id = <id> AND state = <expected>`; if
 `rows_affected = 0` the row is re-read and the outcome is a clean no-op (already
@@ -1670,11 +1670,11 @@ simulator/live target).
 
 ### 7. Reconciliation sweeper
 
-`sweeper.py` — the ADR-0010 lifecycle driver. **Trigger:** EventBridge
+`sweeper.py` — the ADR-0012 lifecycle driver. **Trigger:** EventBridge
 Scheduler rule, `rate(1 minute)` (`sweeper_interval`, §3.3), invoking the
 sweeper Lambda by its **function ARN directly — no alias** (the `live` alias is
 a durable-functions convention, AGENTS.md §8.3; the sweeper is a **plain
-Lambda**, not a durable execution, per ADR-0010, and `GalaxyPythonFunction`
+Lambda**, not a durable execution, per ADR-0012, and `GalaxyPythonFunction`
 creates no alias — the event-hub outbox-sweeper is the identical delivered
 precedent).
 
@@ -1711,12 +1711,12 @@ one does not block the others):
   2. Else → guarded `accepted → failed` + fallout item + event.
 
 **Concurrency:** the sweeper is a second writer on the instruction table
-(ADR-0010's accepted negative). The guarded transitions + py-common's bounded
+(ADR-0012's accepted negative). The guarded transitions + py-common's bounded
 OCC retry make a lost race (e.g. a callback confirming while the sweeper polls)
 a clean no-op or 409, never a double projection change or double event. The
 sweeper takes no locks; it relies on the state guard.
 
-**Jeopardy/rollover:** none — the lifecycle is minutes-scale (ADR-0010); the
+**Jeopardy/rollover:** none — the lifecycle is minutes-scale (ADR-0012); the
 1-year durable rollover guard is a plan-item concern and is deliberately
 **absent** here.
 
@@ -1883,7 +1883,7 @@ retry-policy vars (§3.3). `GALAXY_POLICY_FORCE_FAIL` is **never** set by the st
 | `InventorySyncConsumerFunction` | `GalaxyPythonFunction` (handler `inventory_sync.consumer.handler`), same env **minus the JWT/Cedar/idempotency vars and minus `GALAXY_CALLBACK_HMAC_SECRET_ARN`** (TM-IS-04: the consumer never verifies a callback — only the API function's callback route does) — it **retains** `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`, `GALAXY_HUB_PUBLISH_URL` and `GALAXY_HUB_SEAM`/`GALAXY_HUB_URL`, because the shared accept module reads the M2M secret and dispatches on the queue path too; no JWT/Cedar step on the queue path (§6); SQS event source on the intake queue, `ReportBatchItemFailures`, batch size 10 |
 | `InventorySyncSweeperFunction` | `GalaxyPythonFunction` (handler `inventory_sync.sweeper.handler`), same env as the consumer **minus the SQS-specific vars and minus `GALAXY_CALLBACK_HMAC_SECRET_ARN`** (TM-IS-04 — the sweeper never verifies a callback either); invoked by the Scheduler rule; **no** SQS, **no** VP (the sweeper acts on committed state, no Cedar) |
 | `IntakeQueue` + `IntakeDlq` | standard SQS queue `galaxy-dev-inventory-sync-intake` + DLQ, `maxReceiveCount` 5 (AGENTS.md §2.4); queue policy: `SendMessage` only from the **dedicated submitter execution role this stack creates** (`galaxy-dev-inventory-sync-submitter`, trust = account root; `queue.grantSendMessages(submitterRole)` — scoped to the queue ARN, never a wildcard; board m-0329); ESM: the consumer role gets `ReceiveMessage`/`DeleteMessage` on the queue + DLQ only |
-| `SweeperSchedule` | EventBridge Scheduler rule `rate(1 minute)` targeting the sweeper function **by function ARN directly — no alias** (plain Lambda per ADR-0010; the event-hub outbox-sweeper precedent; board m-0330) |
+| `SweeperSchedule` | EventBridge Scheduler rule `rate(1 minute)` targeting the sweeper function **by function ARN directly — no alias** (plain Lambda per ADR-0012; the event-hub outbox-sweeper precedent; board m-0330) |
 | `InventorySyncApi` | `GalaxyHttpApi` (`galaxy-dev-inventory-sync`), **authorizer seam deliberately unset** (handler-side auth, D1), route `ANY /tmf-api/inventorySyncManagement/v5/<proxy+>` → the API function, default stage throttle |
 | `MigrationFunction` + `Custom::GalaxyInventorySyncMigrations` | byte-identical bundled copies of `services/inventory-sync/migrations/` + `outbox/` (parity unit test); `GALAXY_DSQL_USER='admin'`; idempotent via the `schema_migrations` ledger; **seeds the three assignments** (product/service → the simulator registry entry, resource → NULL) |
 | `CfnPolicy` ×3 | `name/inventorySubmitUpdate`, `name/inventoryManageAssignment`, `name/inventorySyncPublishBinding` (§5) in the existing policy store — CDK `CfnPolicy` constructs interpolating the **consumed** client-id tokens at deploy |
@@ -2137,7 +2137,7 @@ post-commit, recovered by the sweeper, §8).
 ### 15. Workflows, MCP/agents, UI — none in this change (seams noted)
 
 - **Workflows:** none — the inventory-update lifecycle is **plain Lambdas plus a
-  reconciliation sweeper** (ADR-0010), **not** a durable execution. There are no
+  reconciliation sweeper** (ADR-0012), **not** a durable execution. There are no
   durable steps, no `wait_for_callback`, no compensation sagas, no jeopardy
   timers and **no 1-year rollover guard** here (those are plan-item concerns,
   orchestration change 6; the lifecycle is minutes-scale). The seam: the

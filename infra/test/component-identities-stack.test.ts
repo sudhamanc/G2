@@ -103,7 +103,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     // the hub's GALAXY_AUTH_AUDIENCE automatically and is consumed by
     // Galaxy-dev-ServiceOrdering (GALAXY_M2M_CLIENT_ID + the three Cedar
     // policy interpolations) and by Galaxy-dev-ProductOrdering +
-    // Galaxy-dev-ServiceCatalog's audience (D3/D4/ADR-0010).
+    // Galaxy-dev-ServiceCatalog's audience (D3/D4/ADR-0015).
     synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
       ClientName: 'galaxy-dev-service-ordering-m2m',
       SecretName: 'galaxy/dev/service-ordering/m2m-client-secret',

@@ -50,7 +50,7 @@ export interface ServiceCatalogStackProps extends cdk.StackProps {
   readonly productCatalogApiEndpoint: string;
   /**
    * The service-ordering M2M client id (ComponentIdentities PUBLISHER_REGISTRY,
-   * add-service-ordering task 7.1; D4/ADR-0010) — part of
+   * add-service-ordering task 7.1; D4/ADR-0015) — part of
    * `GALAXY_AUTH_AUDIENCE` so service-ordering's service-catalog READ/
    * evaluation tokens (its own dedicated M2M identity, forward-caller-token)
    * pass audience validation. Additive.
@@ -250,7 +250,7 @@ export class ServiceCatalogStack extends cdk.Stack {
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE client + the dedicated M2M client +
         // the service-ordering M2M client id (add-service-ordering task 7.1;
-        // D4/ADR-0010 — service-ordering reads/evaluates the service catalog
+        // D4/ADR-0015 — service-ordering reads/evaluates the service catalog
         // with its OWN dedicated M2M token, so its client id must pass
         // audience validation). Additive.
         GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId},${props.serviceOrderingM2mClientId}`,

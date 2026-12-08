@@ -23,7 +23,7 @@ All local suites re-run green on this review (below).
 
 One **major** finding blocks the verdict, and it is in the seam code itself (which
 the handoff explicitly allowed noting): `HttpHubSeam` never sends the M2M bearer
-that ADR-0011 (Accepted) and the delivered hub's `/invoke`//poll gate require. The
+that ADR-0016 (Accepted) and the delivered hub's `/invoke`//poll gate require. The
 known stub-seam deploy dependency (TEST-IS-5 / m-0345) is **not** re-litigated —
 this is a distinct defect that would break the task-10.3 flip even after the hub
 lands.
@@ -69,7 +69,7 @@ not introduced by this change. Recorded, not a finding.
 - **Problem:** `deps.get_hub_seam()` builds `HttpHubSeam(base_url=...)` with **no**
   `token_provider`, and `_post` adds an `Authorization` header only when a token
   provider was passed. The seam therefore never authenticates.
-- **Why it matters:** ADR-0011 (Accepted, `change/add-integration-hub`) fixes the
+- **Why it matters:** ADR-0016 (Accepted, `change/add-integration-hub`) fixes the
   contract as `POST {GALAXY_HUB_URL}/invoke` and `/poll` **"(M2M bearer)"**, and the
   delivered hub router requires "M2M bearer + `hub_caller` gate" on both seam routes
   (401 without a token; 403 `CallerNotRegistered` when unregistered). Design §11
@@ -205,7 +205,7 @@ not introduced by this change. Recorded, not a finding.
 ## Verdict rationale
 
 One **major** finding (REV-IS-1) exists in delivered code: the hub seam cannot
-authenticate to the hub that ADR-0011 fixes as the contract, so the task-10.3 flip
+authenticate to the hub that ADR-0016 fixes as the contract, so the task-10.3 flip
 would fail every dispatch. Per the verdict rules (any major → CHANGES_REQUESTED),
 the verdict is **CHANGES_REQUESTED** with REV-IS-1 as the blocking issue owned by
 backend-developer; REV-IS-2…4 (minor) and REV-IS-5…6 (nit) are listed for
@@ -217,14 +217,14 @@ status: CHANGES_REQUESTED
 change: add-inventory-sync
 stage: review-code
 agent: code-reviewer
-summary: The add-inventory-sync implementation closely matches its specs, design and AGENTS.md standards — dual-entry idempotent accept, guarded transitions, projection-after-confirmation, TMF630 conventions, DSQL discipline, the split-secret callback topology and the deterministic simulator are all well executed, and every local suite re-runs green (219+84 unit, 90 contract, 19 conformance, 77 security). One major finding blocks: HttpHubSeam never sends the M2M bearer that ADR-0011 and the hub's /invoke//poll gate require, so the task-10.3 seam flip would 401 every dispatch (distinct from the known stub-seam deploy dependency, which was not re-litigated). Three minors (stale event bodies, dropped external_ref on the inline-completed path, timeout budgets) and two nits follow in the same pass. All findings are posted to the board and owned by backend-developer.
+summary: The add-inventory-sync implementation closely matches its specs, design and AGENTS.md standards — dual-entry idempotent accept, guarded transitions, projection-after-confirmation, TMF630 conventions, DSQL discipline, the split-secret callback topology and the deterministic simulator are all well executed, and every local suite re-runs green (219+84 unit, 90 contract, 19 conformance, 77 security). One major finding blocks: HttpHubSeam never sends the M2M bearer that ADR-0016 and the hub's /invoke//poll gate require, so the task-10.3 seam flip would 401 every dispatch (distinct from the known stub-seam deploy dependency, which was not re-litigated). Three minors (stale event bodies, dropped external_ref on the inline-completed path, timeout budgets) and two nits follow in the same pass. All findings are posted to the board and owned by backend-developer.
 artifacts:
   - openspec/changes/add-inventory-sync/factory/review-code.md
 issues:
   - id: review-code-1
     severity: major
     owner: backend-developer
-    detail: REV-IS-1 (board m-0349) — deps.get_hub_seam() builds HttpHubSeam without a token_provider, so the seam never sends the M2M bearer ADR-0011 and the hub's /invoke//poll gate require; the task-10.3 flip would 401 every dispatch. Wire token_provider=m2m.m2m_token_provider() and add a header-assertion test.
+    detail: REV-IS-1 (board m-0349) — deps.get_hub_seam() builds HttpHubSeam without a token_provider, so the seam never sends the M2M bearer ADR-0016 and the hub's /invoke//poll gate require; the task-10.3 flip would 401 every dispatch. Wire token_provider=m2m.m2m_token_provider() and add a header-assertion test.
   - id: review-code-2
     severity: minor
     owner: backend-developer

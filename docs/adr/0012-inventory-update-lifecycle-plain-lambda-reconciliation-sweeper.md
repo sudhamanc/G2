@@ -1,4 +1,4 @@
-# ADR-0010: Short-lived external-system update lifecycles (inventory updates) run as plain Lambdas with a reconciliation sweeper, not durable executions
+# ADR-0012: Short-lived external-system update lifecycles (inventory updates) run as plain Lambdas with a reconciliation sweeper, not durable executions
 
 - **Status:** Accepted
 - **Date:** 2026-12-06

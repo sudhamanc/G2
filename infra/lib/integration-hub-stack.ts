@@ -110,7 +110,7 @@ export class IntegrationHubStack extends cdk.Stack {
     const receiverSecretArns = props.receiverSecretArns ?? [];
 
     // --------------------------------------------------------------- tables
-    // The completion/correlation store (design › §2.2; D3/ADR-0012). One item
+    // The completion/correlation store (design › §2.2; D3/ADR-0017). One item
     // per `(systemId, externalRef)`: pk `<systemId>#<externalRef>`, TTL `ttl`
     // (epoch seconds, `now + GALAXY_CORRELATION_TTL_DAYS`). On-demand. No GSI
     // (the delivery sweeper's 1-minute scan is trivial at showcase volumes —

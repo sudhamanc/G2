@@ -104,7 +104,7 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
   readonly cpqSimulatorApiFunctionRoleArn: string;
   /**
    * The service-ordering M2M client id (ComponentIdentities PUBLISHER_REGISTRY,
-   * add-service-ordering task 7.1; D3/ADR-0010) — part of
+   * add-service-ordering task 7.1; D3/ADR-0015) — part of
    * `GALAXY_AUTH_AUDIENCE` so service-ordering's product-order READ tokens
    * (its own dedicated M2M identity, forward-caller-token) pass audience
    * validation. Additive.
@@ -128,7 +128,7 @@ export class ProductOrderingStack extends cdk.Stack {
   /**
    * The product-ordering HTTP API endpoint (add-service-ordering task 7.2:
    * the ServiceOrdering stack derives `GALAXY_PRODUCT_ORDERING_API_URL` from
-   * it — D3/ADR-0010 product-order reads). A code-level exposure only: it
+   * it — D3/ADR-0015 product-order reads). A code-level exposure only: it
    * adds no resource to the template.
    */
   public readonly apiEndpoint: string;
@@ -251,7 +251,7 @@ export class ProductOrderingStack extends cdk.Stack {
         // M2M client id (design › D12 — the two accepted caller kinds; both
         // are ComponentIdentities/Identity tokens resolved at deploy) + the
         // service-ordering M2M client id (add-service-ordering task 7.1;
-        // D3/ADR-0010 — service-ordering reads product orders with its OWN
+        // D3/ADR-0015 — service-ordering reads product orders with its OWN
         // dedicated M2M token, so its client id must pass audience
         // validation). Additive.
         GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId}`,
