@@ -29,3 +29,9 @@ Group 8 (8.1-8.3) built + committed: additive entries (PUBLISHER_REGISTRY, Cedar
 - Artifacts: infra/lib/{billing-bridge-stack,nrm-simulator-stack}.ts, infra/lambda/billing-bridge-migrations/, infra/bin/galaxy.ts, infra/test/{billing-bridge,nrm-simulator}-stack.test.ts
 - Issues: none
 - Decision: build partial — infra (group 8) done; backend (groups 1-7) still building. Test stage waits for the backend.
+
+## 6. build (backend groups 1-7) · backend-developer · PASS · 2026-12-08T09:16Z
+Groups 1-7 implemented + committed per group: billing-bridge service (TMF630-style charge start/stop instructions over sync+async with one idempotent handler, registry-resolved kind=billing target, per-order-item billing-state projection, fallout with bounded retries, HMAC callback receiver, reconciliation sweeper) + NRM simulator (vendor-style billing API, five scripted deterministic scenarios, admin-protected control API, split-secret callback signing). 242 unit tests green (178 billing-bridge + 64 nrm-simulator); ruff + mypy --strict clean on both. Threat mitigations carried: three idempotency layers with same-key re-dispatch (no double-charge), PONR-at-dispatch guarded transitions, split-secret callback topology (simulator reads only the registry-entry secret), billingAccountId recorded verbatim (m-0778). Group 8 (infra) completed in parallel (devops). Tasks 1.1-7.2 ticked.
+- Artifacts: services/billing-bridge/, simulators/nrm/
+- Issues: none
+- Decision: BUILD COMPLETE (backend 1-7 + infra 8). FAST TRACK — dispatch risk-based testing (test-engineer group 9, real-AWS 9.3 after deploy) + code review (code-reviewer) + full threat model & security review (security-reviewer) in parallel; then deploy, docs (deferred), archive.
