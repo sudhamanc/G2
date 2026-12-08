@@ -187,3 +187,34 @@ No other stacks redeployed.
 printed) → `GET https://kqq901odkf.execute-api.us-east-2.amazonaws.com/tmf-api/
 integrationHubManagement/v5/integrationSystem?kind=billing` → **HTTP 200** with the
 `nrm-simulator` registry entry. Full 9.3 suite re-run left to the test-engineer.
+
+## 12. BB-DEV-2 fix redeploy (board m-0865) — 2026-12-08
+
+**Defect:** `infra/lib/product-catalog-stack.ts` set the ProductCatalog's
+`GALAXY_AUTH_AUDIENCE` to the PKCE client + the catalog's own M2M client + the
+product-ordering M2M client, OMITTING the billing-bridge M2M client. The
+billing-bridge's billability read (design D12) is a direct M2M GET to
+product-catalog (auth-only, no Cedar), so it was rejected `401 InvalidAudience`
+and every charge-start leg 503'd "Product catalog unreachable". Mirrors BB-DEV-1
+(the IntegrationHub audience gate, fixed in c684ffe) but for the product-catalog
+gate.
+
+**Fix:** added a `billingBridgeM2mClientId` prop to `ProductCatalogStackProps`
+and appended it to `GALAXY_AUTH_AUDIENCE`; wired
+`componentIdentities.billingBridgeClientId` into the `ProductCatalogStack`
+instantiation in `infra/bin/galaxy.ts` (mirroring the existing
+`productOrderingM2mClientId` precedent). No Cedar change (reads are auth-only).
+`cdk synth` nag-clean; `cdk diff` showed only the ProductCatalogApiFunction's
+`GALAXY_AUTH_AUDIENCE` env var — no replacements or deletions.
+
+**Deploy:** `Galaxy-dev-ProductCatalog` only → `UPDATE_COMPLETE`
+(2026-12-08). No other stacks redeployed. `cdk-outputs.dev.json` refreshed via
+`node scripts/merge-cdk-outputs.mjs` (21 stacks preserved; NOT clobbered by
+`--outputs-file`).
+
+**Verification:** billing-bridge M2M client-credentials token (client
+`75iusbfge690luj5mqibeo7jfo`, secret read from Secrets Manager at run time, never
+printed) → `GET https://k7ya8kysg5.execute-api.us-east-2.amazonaws.com/tmf-api/
+productCatalogManagement/v5/productSpecification?limit=1` → **HTTP 200**
+(`X-Total-Count: 85`). Was `401 InvalidAudience`. Full 9.3 suite re-run left to
+the test-engineer. Commit `d63c0a8`.
