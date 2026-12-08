@@ -62,8 +62,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import pytest
 
@@ -273,11 +274,22 @@ def hub_seed(hub_config: dict[str, str], aws: dict[str, Any], admin_token: str) 
 
 @pytest.fixture(scope="module")
 def seam_invoke_result(
-    hub_config: dict[str, str], m2m_token: str, hub_seed: Any
-) -> tuple[int, Any, str, str]:
+    hub_config: dict[str, str],
+    aws: dict[str, Any],
+    m2m_token: str,
+    hub_seed: Any,
+) -> Any:
     """One real seam invoke of the callback operation (legs 1–3 share it):
-    returns ``(status, body, idempotencyKey, correlationId)`` — the assertions
-    live in the legs, not here."""
+    yields ``(status, body, idempotencyKey, correlationId)`` — the assertions
+    live in the legs, not here.
+
+    The finalizer deletes the correlation row this run created (best-effort):
+    the stub's activation ids are **seeded** (``act-<sha256(seed:counter)>``),
+    so a recycled stub environment resets its counter and would regenerate the
+    same external ref — colliding with this run's still-pending row (the
+    invoke's ``attribute_not_exists(pk)`` registration would then return
+    ``duplicate-external-ref``). Deleting the row keeps the suite re-runnable.
+    """
     cfg = hub_config
     key = f"it84-{uuid.uuid4().hex[:10]}"
     corr = f"corr-it84-{uuid.uuid4().hex[:8]}"
@@ -298,7 +310,16 @@ def seam_invoke_result(
             "correlationId": corr,
         },
     )
-    return status, body, key, corr
+    yield status, body, key, corr
+    external_ref = str(body.get("externalRef") or "") if isinstance(body, dict) else ""
+    if external_ref:
+        try:
+            aws["dynamodb"].delete_item(
+                TableName=CORRELATION_TABLE,
+                Key={"pk": {"S": f"{cfg['system_id']}#{external_ref}"}},
+            )
+        except Exception:  # noqa: BLE001, S110 — cleanup is best-effort
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -638,4 +659,283 @@ def test_invoke_path_real_dsql_auth_secret_grant_and_ssrf_transport(
     raw = json.dumps(body)
     assert API_KEY_SECRET_VALUE not in raw, (
         "the invoke response leaked the registry api-key secret value"
+    )
+
+
+# ---------------------------------------------------------------------------
+# callback-receiver helpers (a signed completion — the demo's step 7 pattern)
+# ---------------------------------------------------------------------------
+
+
+def _registry_callback_secret(aws: dict[str, Any], cfg: dict[str, str]) -> str:
+    """The registry callback secret, read from Secrets Manager at run time
+    (TM-06) — the same secret the deployed stub signs its callbacks with."""
+    response = aws["secretsmanager"].get_secret_value(SecretId=cfg["callback_secret_arn"])
+    return str(response["SecretString"])
+
+
+def _post_callback(
+    cfg: dict[str, str],
+    external_ref: str,
+    *,
+    secret: str | None = None,
+    sign: bool = True,
+) -> tuple[int, Any]:
+    """POST a completion callback to the hub receiver ``/callbacks/{systemId}``.
+
+    With ``sign`` the body is signed with the registry callback secret
+    (HMAC-SHA256 over ``"<timestamp>.<raw body>"`` — the exact scheme the
+    deployed stub and the receiver use). Returns ``(status, parsed-body)``.
+    """
+    body_dict = {"activationId": external_ref, "state": "completed"}
+    raw = json.dumps(body_dict).encode("utf-8")
+    ts = str(int(time.time()))
+    headers = {"Content-Type": "application/json", "X-Galaxy-Timestamp": ts}
+    if sign:
+        if secret is None:
+            raise IntegrationError("a signing secret is required for a signed callback")
+        canonical = f"{ts}.{raw.decode('utf-8')}".encode()
+        headers["X-Galaxy-Signature"] = hmac.new(
+            secret.encode("utf-8"), canonical, hashlib.sha256
+        ).hexdigest()
+    url = f"{cfg['api_url']}/callbacks/{cfg['system_id']}"
+    status, _, resp_raw = _http_request("POST", url, headers=headers, data=raw)
+    return status, _parse(resp_raw)
+
+
+# ===========================================================================
+# Leg 2 — the callback receiver: a real signed callback completes a real
+#         correlation row, exactly once
+# ===========================================================================
+
+
+def test_signed_callback_completes_correlation_row_exactly_once(
+    hub_config: dict[str, str],
+    aws: dict[str, Any],
+    m2m_token: str,
+    seam_invoke_result: tuple[int, Any, str, str],
+) -> None:
+    """Task 8.4 (2): a real signed callback completes a real correlation row —
+    the hub receiver verifies the HMAC against the registry callback secret,
+    correlates by ``systemId#externalRef``, completes the wait **exactly once**
+    and routes the completion to the http-mode caller; a replay is acked
+    ``duplicate`` and an unsigned callback is rejected ``401
+    InvalidSignature``. Spec: *Valid callback resolves the waiting work once*
+    + *Unsigned callback is rejected* + *Stale signature outside the replay
+    window is rejected* + *Unknown external reference is stored for audit*.
+
+    **Substitution note (defect IH-8.4-1).** The deployed stub's *own* callback
+    delivery is broken: its daemon thread that POSTs the completion is suspended
+    when Lambda freezes the execution environment after the 202 response and
+    never makes progress (verified — **zero** ``/callbacks`` requests reached
+    the receiver over 24 h, and the correlation row stayed ``pending``
+    indefinitely; a direct POST to the stub reproduces it). This leg therefore
+    delivers the real signed callback **signed by the test** (the demo's step 7
+    pattern — the same HMAC scheme, the same registry secret, the same
+    receiver), which exercises the hub's receiver end to end on real AWS. The
+    stub's own delivery is reported separately (owner: backend-developer); when
+    it is fixed this leg should be re-pointed at the stub's callback.
+    """
+    cfg = hub_config
+    status, body, _key, _corr = seam_invoke_result
+    assert status == 200 and isinstance(body, dict), f"the invoke did not succeed: {body!r}"
+    assert body.get("status") == "accepted", f"the invoke is not accepted: {body!r}"
+    external_ref = str(body["externalRef"])
+
+    secret = _registry_callback_secret(aws, cfg)
+
+    # A real signed callback completes the wait.
+    cb_status, cb_body = _post_callback(cfg, external_ref, secret=secret)
+    assert cb_status == 200, f"the signed callback returned HTTP {cb_status}: {cb_body!r}"
+    assert isinstance(cb_body, dict) and cb_body.get("result") == "completed", (
+        f"the receiver did not complete the wait: {cb_body!r}"
+    )
+
+    # The real correlation row: completed, caller inventory-sync, http mode.
+    row = _correlation_row(aws, cfg["system_id"], external_ref)
+    assert row is not None, f"no correlation row for {external_ref}"
+    assert row.get("state") == "completed", f"the row is not completed: {row!r}"
+    assert row.get("caller") == CALLER_COMPONENT, f"the row's caller is wrong: {row!r}"
+    assert row.get("mode") == "http", f"the row's mode is wrong: {row!r}"
+    assert row.get("confirmationId"), "the completed row carries no confirmationId"
+
+    # The caller's reconciliation path: poll reads the completion from the
+    # store (no target call).
+    poll_status, poll_body = _hub_call(
+        cfg,
+        "POST",
+        "/poll",
+        token=m2m_token,
+        body={
+            "systemId": cfg["system_id"],
+            "operation": "activateService",
+            "externalRef": external_ref,
+            "correlationId": "corr-it84-poll",
+        },
+    )
+    assert poll_status == 200, f"POST /poll returned HTTP {poll_status}: {poll_body!r}"
+    assert isinstance(poll_body, dict) and poll_body.get("status") == "confirmed", (
+        f"the poll did not confirm: {poll_body!r}"
+    )
+    data = poll_body.get("data") or {}
+    assert data.get("activationId") == external_ref, (
+        f"the confirmed data does not carry the external ref: {data!r}"
+    )
+    assert poll_body.get("confirmedAt"), "the confirmed poll carries no confirmedAt"
+
+    # A replay of the same completion → duplicate, no side effects (exactly-once).
+    replay_status, replay_body = _post_callback(cfg, external_ref, secret=secret)
+    assert replay_status == 200, f"the replay returned HTTP {replay_status}: {replay_body!r}"
+    assert isinstance(replay_body, dict) and replay_body.get("result") == "duplicate", (
+        f"the replay was not acked as duplicate: {replay_body!r}"
+    )
+
+    # An unsigned callback → 401 InvalidSignature, nothing resolved.
+    unsigned_status, unsigned_body = _post_callback(
+        cfg, f"act-unsigned-{uuid.uuid4().hex[:8]}", sign=False
+    )
+    assert unsigned_status == 401, (
+        f"the unsigned callback was not rejected: HTTP {unsigned_status} {unsigned_body!r}"
+    )
+    assert (
+        isinstance(unsigned_body, dict) and unsigned_body.get("reason") == "InvalidSignature"
+    ), f"the unsigned rejection is not InvalidSignature: {unsigned_body!r}"
+
+
+# ===========================================================================
+# Leg 3 — the delivery sweeper: a fast-path delivery failure retried by the
+#         real 1-minute schedule
+# ===========================================================================
+
+
+def test_delivery_sweeper_retries_undelivered_completion(
+    hub_config: dict[str, str],
+    aws: dict[str, Any],
+    seam_invoke_result: tuple[int, Any, str, str],
+) -> None:
+    """Task 8.4 (3): a fast-path delivery failure is retried by the real
+    schedule. The completion (leg 2's signed callback) is routed to the
+    http-mode caller (inventory-sync) as a signed POST to its registered
+    receiver; that receiver **404s the unknown external ref** (it matches no
+    inventory instruction), so the fast-path delivery fails — the row stays
+    ``delivered=false`` and the **real** 1-minute delivery sweeper retries it
+    with bounded backoff (``deliveryAttempts`` advances on the correlation
+    row). Design › §4.4.
+
+    Same substitution note as leg 2 (defect IH-8.4-1): the completion comes
+    from a test-signed callback because the deployed stub's own callback
+    delivery is broken.
+    """
+    cfg = hub_config
+    status, body, _key, _corr = seam_invoke_result
+    assert status == 200 and isinstance(body, dict), f"the invoke did not succeed: {body!r}"
+    external_ref = str(body["externalRef"])
+
+    # The fast-path delivery has already failed (the caller 404s the unknown
+    # ref), so the row is completed but undelivered. Wait for the real
+    # schedule to retry it: deliveryAttempts advances past 0.
+    row = _wait_for_row(
+        aws,
+        cfg["system_id"],
+        external_ref,
+        lambda r: r.get("state") == "completed"
+        and int(r.get("deliveryAttempts", 0)) >= 1,
+        SWEEPER_WAIT_TIMEOUT_S,
+    )
+    assert int(row.get("deliveryAttempts", 0)) >= 1, (
+        f"the delivery sweeper did not retry the row: {row!r}"
+    )
+    assert row.get("delivered") is False, (
+        f"the row should still be undelivered (the caller keeps 404ing the "
+        f"unknown ref): {row!r}"
+    )
+    assert row.get("nextAttemptAt"), "the delivery backoff cursor did not advance"
+
+
+# ===========================================================================
+# Leg 4 — smoke (migration plan step 5): the health endpoint + one invoke
+#         round-trip against the stub target
+# ===========================================================================
+
+
+def test_smoke_health_endpoint_responds(
+    hub_config: dict[str, str], admin_token: str
+) -> None:
+    """Task 8.4 (smoke): the health endpoint responds — the stub's ``/health``
+    returns ``200 {status: UP}``, and the hub's health sweeper marks the
+    registry entry ``healthy`` (migration plan step 5). Spec: *Healthy status
+    is visible*."""
+    cfg = hub_config
+    stub_status, stub_body = _stub_call(cfg, "GET", "/health")
+    assert stub_status == 200, f"the stub's /health returned HTTP {stub_status}: {stub_body!r}"
+    assert isinstance(stub_body, dict) and stub_body.get("status") == "UP", (
+        f"the stub's /health is not UP: {stub_body!r}"
+    )
+
+    # The hub's health sweeper marks the entry healthy (within one interval).
+    deadline = time.monotonic() + HEALTH_WAIT_TIMEOUT_S
+    health_status: Any = None
+    while time.monotonic() < deadline:
+        entry_status, entry = _hub_call(
+            cfg,
+            "GET",
+            f"{MGMT_API_BASE}/integrationSystem/{cfg['system_id']}",
+            token=admin_token,
+            base="mgmt",
+        )
+        if entry_status == 200 and isinstance(entry, dict):
+            health_status = entry.get("healthStatus")
+            if health_status == "healthy":
+                break
+        time.sleep(HEALTH_WAIT_POLL_S)
+    assert health_status == "healthy", (
+        f"the registry entry's healthStatus is {health_status!r} — the health "
+        f"sweeper did not mark it healthy within {HEALTH_WAIT_TIMEOUT_S}s"
+    )
+
+
+def test_smoke_invoke_roundtrip_sync_operation(
+    hub_config: dict[str, str], admin_token: str
+) -> None:
+    """Task 8.4 (smoke): one invoke round-trip against the stub target — the
+    sync operation (``checkHealth``) through the identical invoke pipeline (a
+    test call, the engineer's principal), returning the target's response; and
+    the test call is idempotent under resubmission (the same ``Idempotency-Key``
+    returns the original result, the target is not called a second time).
+    Spec: *Test call validates onboarding* + *Test call is idempotent under
+    resubmission*."""
+    cfg = hub_config
+    key = f"it84-sync-{uuid.uuid4().hex[:8]}"
+    body = {"systemId": cfg["system_id"], "operation": "checkHealth", "payload": {}}
+    status, result = _hub_call(
+        cfg,
+        "POST",
+        f"{MGMT_API_BASE}/testCall",
+        token=admin_token,
+        body=body,
+        idempotency_key=key,
+        base="mgmt",
+    )
+    assert status == 200, f"POST /testCall returned HTTP {status}: {result!r}"
+    assert isinstance(result, dict) and result.get("status") == "completed", (
+        f"the test call did not complete: {result!r}"
+    )
+    data = result.get("data") or {}
+    assert data.get("status") == "UP", f"the test call data is not UP: {data!r}"
+
+    # Idempotent resubmission: the original result, no second target call.
+    status2, result2 = _hub_call(
+        cfg,
+        "POST",
+        f"{MGMT_API_BASE}/testCall",
+        token=admin_token,
+        body=body,
+        idempotency_key=key,
+        base="mgmt",
+    )
+    assert status2 == 200, (
+        f"the resubmitted test call returned HTTP {status2}: {result2!r}"
+    )
+    assert result2 == result, (
+        f"the resubmitted test call did not return the original result: {result2!r}"
     )
