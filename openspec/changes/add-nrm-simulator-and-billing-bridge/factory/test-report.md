@@ -4,15 +4,16 @@
 **+ post-deploy real-AWS leg (task 9.3, run 2026-12-08 after deploy task 10.1)**
 **Date:** 2026-12-08 · **Change:** `add-nrm-simulator-and-billing-bridge`
 
-> **Task 9.3 (real-AWS leg) verdict: CHANGES_REQUESTED — one deploy defect, BB-DEV-2 (major,
-> devops-engineer).** The 9.3 suite is written and committed (14 tests). BB-DEV-1 (the
-> integration-hub audience gate) is **fixed + deployed** (c684ffe) and the registry read now
-> resolves. But the 9.3 re-run exposes a **second, distinct** seam gap: the billing-bridge
-> **billability read** (design D12) is a direct M2M GET to **product-catalog**, whose audience
-> gate omits the billing-bridge client (`401 InvalidAudience` → bridge 503 "Product catalog
-> unreachable"). Against dev the 3 auth legs pass and **all 10 charge-start legs fail 503** on
-> this. Task **9.3 is NOT ticked** — it goes green once BB-DEV-2 is fixed and the suite re-run.
-> Full detail in §10 (BB-DEV-1 §10.4, BB-DEV-2 §10.6).
+> **Task 9.3 (real-AWS leg) verdict: BLOCKED — AWS credentials expired mid-cycle.** Both deploy
+> defects are now **fixed + deployed**: BB-DEV-1 (IntegrationHub audience gate, c684ffe) and
+> BB-DEV-2 (product-catalog audience gate, d63c0a8) — the billing-bridge M2M client reads the
+> registry (200) **and** product-catalog (200; a probe now returns 404-not-found, not 401
+> InvalidAudience). The post-BB-DEV-2 re-run got **5 passed** (was 3) — submits now return 201 —
+> but **8 legs failed on a test-harness bug** (`_get_instruction` returned `_call`'s 3-tuple into a
+> 2-tuple unpack), now **fixed** (12624cf). The re-run that would confirm all legs green is
+> **blocked: the `aws-toolkit` credentials expired** (`ExpiredToken`), so the suite's Secrets
+> Manager / DSQL fixtures cannot run. Human must run `aws login --profile aws-toolkit`; task 9.3
+> stays unticked until the re-run is green. Full detail in §10.
 
 ---
 
@@ -456,15 +457,16 @@ NRM simulator are non-agent components). No `agents/<agent>/evals/` artifacts ar
 committed leg-by-leg) · **Run:** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
 tests/integration/test_billing_bridge_dev.py -q` against the deployed dev environment.
 
-### 10.1 Verdict for 9.3 — CHANGES_REQUESTED (one deploy defect, BB-DEV-2)
+### 10.1 Verdict for 9.3 — BLOCKED (AWS credentials expired; harness bug fixed)
 
-The 9.3 suite is **written and committed** (14 tests covering every task-9.3 leg). It is **not
-green**. BB-DEV-1 (the integration-hub audience gate, §10.4) is **fixed + deployed** (c684ffe) and
-the registry read now resolves. But the re-run exposes a **second, distinct deploy defect
-(BB-DEV-2, major, §10.6)**: the billing-bridge **billability read** (design D12) is a direct M2M
-GET to **product-catalog**, whose audience gate omits the billing-bridge client, so every
-charge-start leg 503s on "Product catalog unreachable". The auth legs (401/403) pass. Task
-**9.3 is NOT ticked** — it goes green once BB-DEV-2 is fixed and the suite is re-run.
+The 9.3 suite is **written and committed** (14 tests covering every task-9.3 leg). Both deploy
+defects are **fixed + deployed**: BB-DEV-1 (IntegrationHub audience gate, §10.4, c684ffe) and
+BB-DEV-2 (product-catalog audience gate, §10.6, d63c0a8). The post-BB-DEV-2 re-run got **5 passed**
+(submits now return 201) but **8 legs failed on a test-harness bug** — `_get_instruction` returned
+`_call`'s 3-tuple into a 2-tuple unpack — now **fixed** (12624cf). The confirming re-run is
+**blocked: the `aws-toolkit` credentials expired** (`ExpiredToken`), so the Secrets Manager / DSQL
+fixtures cannot run. Task **9.3 is NOT ticked** — it goes green once credentials are refreshed
+(`aws login --profile aws-toolkit`) and the suite re-runs green. See §10.7.
 
 ### 10.2 DEPLOY-1 seed (the handoff's DEPLOY-1 NOTE)
 
@@ -573,7 +575,15 @@ then re-deploy `Galaxy-dev-IntegrationHub`. No code change to billing-bridge or 
 | 11 non-billable → not-billable, no instruction | `test_non_billable_item_is_skipped_with_no_instruction` | FAILED — 503 BB-DEV-2 |
 | 12 auth: 401 submit/read, 403 submit/retry | `test_unauthenticated_submit_is_rejected_with_no_state_change`, `test_unauthenticated_read_is_rejected`, `test_non_operator_submit_is_forbidden`, `test_non_operator_retry_is_forbidden` | 3 PASSED (401/401/403); retry sub-leg FAILED — 503 BB-DEV-2 |
 
-### 10.6 Defect BB-DEV-2 — product-catalog M2M audience gate missing the billing-bridge client (major, deploy)
+### 10.6 Defect BB-DEV-2 — product-catalog M2M audience gate missing the billing-bridge client (major, deploy) — **FIXED + deployed (d63c0a8)**
+
+> **Status: fixed.** devops added `billingBridgeM2mClientId` to `ProductCatalogStackProps`,
+> appended it to `GALAXY_AUTH_AUDIENCE`, wired `componentIdentities.billingBridgeClientId` in
+> `bin/galaxy.ts` (mirroring the `productOrderingM2mClientId` precedent), and redeployed
+> `Galaxy-dev-ProductCatalog` (UPDATE_COMPLETE, audience-only diff; d63c0a8, board m-0868). A
+> billing-bridge M2M probe of `GET …/productSpecification/<id>` now returns **404 not-found** (was
+> 401 `InvalidAudience`) — the gate is open and the request reaches the catalog. Retained below for
+> the record. The current blocker is **expired AWS credentials (§10.7)**, not a code defect.
 
 **Scenario blocked:** every charge-start leg (happy, reject/retry, slow, late-confirmation, down,
 cancel-before/after-PONR, charge-stop) and the non-billable leg. The billability check
@@ -619,3 +629,35 @@ No code change to billing-bridge or product-catalog service.
 skipped all 14 cloud tests on the first re-run attempt; restored via
 `scripts/merge-cdk-outputs.mjs` (21 stacks). Single-stack deploys should go **without**
 `--outputs-file` and refresh via `merge-cdk-outputs.mjs`.
+
+### 10.7 Post-BB-DEV-2 re-run — harness bug found + fixed; re-run blocked by expired credentials
+
+**Re-run after BB-DEV-2 fix (d63c0a8):** `GALAXY_RUN_CLOUD_TESTS=1 … pytest
+tests/integration/test_billing_bridge_dev.py -q` → **5 passed, 8 failed, 1 error** (65 s). Both
+audience gates are confirmed open (submits now return **201**; the prior `Product catalog
+unreachable` 503 is gone). The 5 passed = the 3 auth legs + 2 legs that assert before the polling
+helper. The **8 failures were a test-harness bug, not a product defect**:
+
+- `_get_instruction` returned `_call(...)` directly, but `_call` returns a **3-tuple**
+  `(status, parsed, headers)`; the callers unpack **2** (`status, resource = _get_instruction(…)`)
+  → `ValueError: too many values to unpack (expected 2)` in `_wait_for_instruction_state`. This was
+  latent — earlier runs failed at `_submit` (503) before ever reaching the poll helper, so it only
+  surfaced once submits started returning 201.
+- **Fixed** (commit 12624cf): `_get_instruction` now unpacks `(status, parsed, _)` and returns
+  `(status, parsed)`, matching its `tuple[int, Any]` contract and every other `_call` caller.
+  Lint clean; 14 tests collect.
+
+**Teardown note (non-fatal):** the run's DSQL instruction-cleanup teardown failed with
+`FATAL: … The security token included in the request is expired` — the first visible sign that the
+`aws-toolkit` credentials were expiring mid-cycle.
+
+**Blocker — expired AWS credentials:** `aws sts get-caller-identity --profile aws-toolkit` now
+returns `ExpiredToken: The security token included in the request is expired`. The suite's
+fixtures read the billing-bridge M2M secret from **Secrets Manager** and the teardown uses
+**admin DSQL (IAM) access**, both of which require valid AWS credentials, so the confirming re-run
+cannot execute. **Human action required:** run `aws login --profile aws-toolkit`, then re-run the
+9.3 suite (target all legs green; the happy-path leg may still skip on m-0082 rule-activation
+latency, which is not a billing-bridge defect). Task **9.3 remains unticked** until that re-run is
+green.
+
+**Board:** status posted; BB-DEV-2 thread (m-0865/m-0868) answered with the re-run result.
