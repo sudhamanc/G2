@@ -1,0 +1,2217 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Project Management API
+  summary: >
+    TMF630-conformant customerProject management — the customer-project core:
+    customer projects grouping orders per site, event-fed sites and milestones
+    with jeopardy roll-up, RAID items and project tasks, scoped to the
+    caller's assigned customers.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `project-management` component's REST API (API Gateway HTTP API →
+    Lambda), served by the `Galaxy-dev-ProjectManagement` stack. It is the
+    customer-project-manager's single pane of glass across a customer's
+    enterprise rollout: **customer projects** that group the customer's orders,
+    **sites** registered from the orders' `place[]` references, **milestones**
+    derived from each order's requested completion date with **jeopardy
+    roll-up**, and **RAID items** (risks, assumptions, issues, dependencies)
+    and **project tasks** managed against a project or site.
+
+    - **Custom `customerProject` resource, TMF630-conformant.** `customerProject`
+      is a Galaxy-custom resource (no published TMF schema; TMF701 process-flow
+      and TMF697 work-order shapes are referenced for the task view, TMF646
+      appointments are deferred to roadmap #7). It follows the mandatory TMF630
+      conventions: `id` / `href` / `@type` / `@baseType` / `@schemaLocation`
+      identity fields, `offset` / `limit` paging with `X-Total-Count` and
+      `X-Result-Count` response headers, `fields=` attribute selection,
+      `PATCH` with `application/merge-patch+json` limited to patchable fields,
+      the TMF `Error` schema for failures, an `Idempotency-Key` header on every
+      command, and an `X-Correlation-Id` header on every request and response.
+    - **Event-fed project data (no manual curation).** Projects, sites, order
+      links and milestones are created and kept current by the component's
+      event consumer from the delivered `product-ordering` events
+      (`ProductOrderCreateEvent`, `ProductOrderStateChangeEvent`,
+      `CancelProductOrderStateChangeEvent`) and the orchestration jeopardy
+      signal — contracted in `contracts/asyncapi/project-management.yaml`. The
+      REST surface **reads** that projection and **writes** only the
+      PM-managed resources (`customerProject` manual create/patch, `raItem`,
+      `projectTask`). `projectSite` and `milestone` are read-only over REST.
+    - **Per-site roll-up.** Each `projectSite` carries the services (order
+      items) being delivered at that site and their rolled-up fulfillment
+      status, derived from the underlying order item states and updated live
+      from order state-change events. Items of cancelled orders are shown as
+      cancelled and stop contributing to the active roll-up.
+    - **Milestone jeopardy roll-up.** A `milestone` is `in jeopardy` when any
+      underlying order item is in jeopardy or projected to miss the milestone
+      date; jeopardy clears when the items recover or complete, and the
+      milestone is `achieved` when all underlying order items reach a final
+      successful state.
+    - **Assigned-customer scoping (fail closed).** A customer-project-manager
+      caller sees and modifies only their assigned customers' projects and
+      their sub-resources; a direct request for another customer's resource is
+      refused with a TMF `403` carrying no item data. Enforcement goes through
+      the platform policy service (Cedar, delivered `identity-access`), never
+      re-implemented here; an unavailable policy service yields a TMF-shaped
+      `503`, never access.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users or the client-credentials grant for machine clients.
+
+    Authentication is enforced platform-wide: every operation requires a valid
+    access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. **Reads** of the project
+    collections/records require the `readProjectData` authorization (Cedar,
+    fail closed) with PM customer-scoping: collections are decided once and
+    then row-filtered to the assigned customers; direct item requests are
+    decided per item with the item's customer in the policy context.
+    **Writes** (manual project create/patch, RAID and task create/patch)
+    require the `manageProjectData` authorization (PM and order-operations,
+    with the same customer-scoping). Admins traverse the delivered
+    `adminFullAccess` blanket permit and see all customers.
+
+    **Roadmap #7 boundary.** Appointments (TMF646) and exportable status
+    reports are explicitly out of scope for this change and are delivered by
+    `add-project-reporting-and-appointments` (roadmap #7). This contract
+    therefore exposes no appointment and no report resource.
+servers:
+  - url: /
+    description: >
+      Base of the deployed project-management HTTP API (`galaxy-dev-project-management`
+      execute-api endpoint, stack output). This component serves one TMF base
+      path (`/tmf-api/projectManagement/v5`) from the one API; every path below
+      is therefore written in full.
+security:
+  - cognitoBearer: []
+tags:
+  - name: customerProject
+    description: Customer projects — the PM's view of a customer's rollout.
+  - name: projectSite
+    description: Sites of a project (read-only; event-fed from order places).
+  - name: milestone
+    description: Milestones of a project (read-only; event-fed, jeopardy roll-up).
+  - name: raItem
+    description: RAID items (risks, assumptions, issues, dependencies).
+  - name: projectTask
+    description: Project tasks.
+paths:
+  /tmf-api/projectManagement/v5/customerProject:
+    get:
+      operationId: listCustomerProject
+      summary: List or filter customer projects
+      description: >
+        Returns a page of customer projects. Supports TMF630 paging
+        (`offset` / `limit` with `X-Total-Count` and `X-Result-Count` response
+        headers), `fields=` attribute selection and filtering by
+        `customerExternalId` and `state`. A customer-project-manager caller is
+        row-filtered to their assigned customers (a PM filtering by an
+        unassigned customer is refused with a TMF `403`); admins see all.
+      tags: [customerProject]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CustomerProjectFields"
+        - $ref: "#/components/parameters/CustomerExternalIdFilter"
+        - $ref: "#/components/parameters/CustomerProjectStateFilter"
+      responses:
+        "200":
+          description: >
+            A page of customer projects. `X-Total-Count` is the total number of
+            projects matching the query (before paging); `X-Result-Count` is the
+            number of items in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerProjectCollection"
+              examples:
+                page:
+                  summary: A page of customer projects
+                  value:
+                    - id: "b1c2d3e4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000001"
+                      "@type": "CustomerProject"
+                      name: "Acme enterprise rollout"
+                      customerExternalId: "ext-cust-9"
+                      state: "active"
+                      source: "orderFeed"
+                      createdDate: "2026-12-06T18:00:00Z"
+                      lastUpdated: "2026-12-06T18:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createCustomerProject
+      summary: Create a customer project (manual)
+      description: >
+        Creates a customer project for a customer. This is the **manual**
+        creation path (a PM raising an additional project); the event-fed
+        creation path (an accepted order creating or joining the customer's
+        project) is driven by the consumer, not this operation. Requires an
+        `Idempotency-Key` header; a duplicate submission with the same key
+        returns the original result (same status and body) and creates no
+        second project. Requires the `manageProjectData` authorization (PM and
+        order-operations, customer-scoped); admins pass.
+      tags: [customerProject]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerProjectCreate"
+            examples:
+              manual:
+                summary: A PM raises an additional project
+                value:
+                  customerExternalId: "ext-cust-9"
+                  name: "Acme Phase 2 — connectivity"
+                  description: "Second program for the Acme account."
+      responses:
+        "201":
+          description: >
+            The created customer project. A duplicate submission with the same
+            `Idempotency-Key` returns this same result.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerProject"
+              examples:
+                created:
+                  summary: The created project
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000002"
+                    href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000002"
+                    "@type": "CustomerProject"
+                    name: "Acme Phase 2 — connectivity"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    source: "manual"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-06T19:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/customerProject/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CustomerProjectId"
+    get:
+      operationId: getCustomerProject
+      summary: Retrieve a customer project by id
+      description: >
+        Returns the customer project. A caller not assigned to the project's
+        customer is refused with a TMF `403` carrying no project data; an
+        unknown id is a TMF `404`.
+      tags: [customerProject]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/CustomerProjectFields"
+      responses:
+        "200":
+          description: The customer project.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerProject"
+              examples:
+                found:
+                  summary: The project
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "CustomerProject"
+                    name: "Acme enterprise rollout"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    source: "orderFeed"
+                    createdDate: "2026-12-06T18:00:00Z"
+                    lastUpdated: "2026-12-06T18:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchCustomerProject
+      summary: Update a customer project (merge-patch)
+      description: >
+        Applies an `application/merge-patch+json` update limited to the
+        **patchable** fields (`name`, `description`, `state`). Any attempt to
+        change a **non-patchable** field — the project `id`, its
+        `customerExternalId`, its `externalId` or its `source` — is rejected
+        with a TMF `400` carrying non-empty `code` and `reason`, and the
+        project is left unchanged. Requires the `manageProjectData`
+        authorization (PM and order-operations, customer-scoped); admins pass.
+        A rejected patch publishes no event.
+      tags: [customerProject]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/CustomerProjectPatch"
+            examples:
+              rename:
+                summary: Rename the project
+                value:
+                  name: "Acme enterprise rollout — revised"
+              close:
+                summary: Close the project
+                value:
+                  state: "closed"
+      responses:
+        "200":
+          description: The updated customer project.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerProject"
+              examples:
+                updated:
+                  summary: The updated project
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "CustomerProject"
+                    name: "Acme enterprise rollout — revised"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    source: "orderFeed"
+                    createdDate: "2026-12-06T18:00:00Z"
+                    lastUpdated: "2026-12-06T19:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/projectSite:
+    get:
+      operationId: listProjectSite
+      summary: List the sites of a project
+      description: >
+        Returns a page of the sites of a customer project, each carrying the
+        services (order items) being delivered at that site and their
+        rolled-up fulfillment status. Sites are **read-only** over REST — they
+        are registered and kept current by the event consumer from the orders'
+        `place[]` references. Supports TMF630 paging, `fields=` selection and
+        filtering by `customerProjectId`. PM customer-scoping applies.
+      tags: [projectSite]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ProjectSiteFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+      responses:
+        "200":
+          description: A page of project sites.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectSiteCollection"
+              examples:
+                page:
+                  summary: A page of sites
+                  value:
+                    - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/projectSite/c2d3e4f5-0000-4000-8000-000000000001"
+                      "@type": "ProjectSite"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      siteCode: "site-a"
+                      siteName: "Site A"
+                      rolledUpStatus: "inProgress"
+                      services:
+                        - orderItemId: "oi-1"
+                          orderId: "po-1"
+                          name: "OTT security — Site A"
+                          fulfillmentStatus: "inProgress"
+                      lastUpdated: "2026-12-06T18:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/projectSite/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectSiteId"
+    get:
+      operationId: getProjectSite
+      summary: Retrieve a project site by id
+      description: >
+        Returns the project site with its per-site roll-up. PM
+        customer-scoping applies (via the site's project); an unassigned
+        customer's site is a TMF `403`, an unknown id a TMF `404`.
+      tags: [projectSite]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ProjectSiteFields"
+      responses:
+        "200":
+          description: The project site.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectSite"
+              examples:
+                found:
+                  summary: The site
+                  value:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/projectSite/c2d3e4f5-0000-4000-8000-000000000001"
+                    "@type": "ProjectSite"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteCode: "site-a"
+                    siteName: "Site A"
+                    rolledUpStatus: "inProgress"
+                    services:
+                      - orderItemId: "oi-1"
+                        orderId: "po-1"
+                        name: "OTT security — Site A"
+                        fulfillmentStatus: "inProgress"
+                    lastUpdated: "2026-12-06T18:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/milestone:
+    get:
+      operationId: listMilestone
+      summary: List the milestones of a project
+      description: >
+        Returns a page of the milestones of a customer project, each with its
+        due date, state, jeopardy flag and reason. Milestones are
+        **read-only** over REST — they are derived from the orders' requested
+        completion dates and their jeopardy is rolled up by the event consumer.
+        Supports TMF630 paging, `fields=` selection and filtering by
+        `customerProjectId`, `state` and `jeopardy`. PM customer-scoping
+        applies.
+      tags: [milestone]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/MilestoneFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/MilestoneStateFilter"
+        - $ref: "#/components/parameters/MilestoneJeopardyFilter"
+      responses:
+        "200":
+          description: A page of milestones.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MilestoneCollection"
+              examples:
+                page:
+                  summary: A page of milestones
+                  value:
+                    - id: "d3e4f5a6-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/milestone/d3e4f5a6-0000-4000-8000-000000000001"
+                      "@type": "Milestone"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      orderId: "po-1"
+                      name: "po-1 completion"
+                      dueDate: "2027-03-31T00:00:00Z"
+                      state: "pending"
+                      jeopardy: true
+                      jeopardyReason: "Order item oi-9 is in jeopardy"
+                      createdDate: "2026-12-06T18:00:00Z"
+                      lastUpdated: "2026-12-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/milestone/{id}:
+    parameters:
+      - $ref: "#/components/parameters/MilestoneId"
+    get:
+      operationId: getMilestone
+      summary: Retrieve a milestone by id
+      description: >
+        Returns the milestone. PM customer-scoping applies (via the
+        milestone's project); an unassigned customer's milestone is a TMF
+        `403`, an unknown id a TMF `404`.
+      tags: [milestone]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/MilestoneFields"
+      responses:
+        "200":
+          description: The milestone.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Milestone"
+              examples:
+                found:
+                  summary: The milestone
+                  value:
+                    id: "d3e4f5a6-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/milestone/d3e4f5a6-0000-4000-8000-000000000001"
+                    "@type": "Milestone"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    orderId: "po-1"
+                    name: "po-1 completion"
+                    dueDate: "2027-03-31T00:00:00Z"
+                    state: "pending"
+                    jeopardy: true
+                    jeopardyReason: "Order item oi-9 is in jeopardy"
+                    createdDate: "2026-12-06T18:00:00Z"
+                    lastUpdated: "2026-12-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/raItem:
+    get:
+      operationId: listRaItem
+      summary: List RAID items
+      description: >
+        Returns a page of RAID items (risks, assumptions, issues,
+        dependencies). Supports TMF630 paging, `fields=` selection and
+        filtering by `customerProjectId`, `raType`, `status` and `siteId`. PM
+        customer-scoping applies.
+      tags: [raItem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/RaItemFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/RaTypeFilter"
+        - $ref: "#/components/parameters/RaStatusFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+      responses:
+        "200":
+          description: A page of RAID items.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaItemCollection"
+              examples:
+                page:
+                  summary: A page of RAID items
+                  value:
+                    - id: "e4f5a6b7-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/raItem/e4f5a6b7-0000-4000-8000-000000000001"
+                      "@type": "RaItem"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      raType: "risk"
+                      title: "Site access delay"
+                      owner: "pm-1"
+                      status: "open"
+                      transitions:
+                        - from: null
+                          to: "open"
+                          at: "2026-12-06T19:00:00Z"
+                          by: "pm-1"
+                      createdDate: "2026-12-06T19:00:00Z"
+                      lastUpdated: "2026-12-06T19:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createRaItem
+      summary: Create a RAID item
+      description: >
+        Raises a risk, assumption, issue or dependency against a project (and
+        optionally a site), with an owner and a status. Requires an
+        `Idempotency-Key` header; a duplicate submission with the same key
+        returns the original result and creates no second item. Requires the
+        `manageProjectData` authorization (PM and order-operations,
+        customer-scoped); admins pass.
+      tags: [raItem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RaItemCreate"
+            examples:
+              risk:
+                summary: A PM raises a risk against a site
+                value:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                  raType: "risk"
+                  title: "Site access delay"
+                  description: "Access window at Site A may slip."
+                  owner: "pm-1"
+                  status: "open"
+      responses:
+        "201":
+          description: >
+            The created RAID item. A duplicate submission with the same
+            `Idempotency-Key` returns this same result.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaItem"
+              examples:
+                created:
+                  summary: The created RAID item
+                  value:
+                    id: "e4f5a6b7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/raItem/e4f5a6b7-0000-4000-8000-000000000001"
+                    "@type": "RaItem"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                    raType: "risk"
+                    title: "Site access delay"
+                    owner: "pm-1"
+                    status: "open"
+                    transitions:
+                      - from: null
+                        to: "open"
+                        at: "2026-12-06T19:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-06T19:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/raItem/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RaItemId"
+    get:
+      operationId: getRaItem
+      summary: Retrieve a RAID item by id
+      description: >
+        Returns the RAID item with its timestamped status transitions. PM
+        customer-scoping applies (via the item's project); an unassigned
+        customer's item is a TMF `403`, an unknown id a TMF `404`.
+      tags: [raItem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/RaItemFields"
+      responses:
+        "200":
+          description: The RAID item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaItem"
+              examples:
+                found:
+                  summary: The RAID item
+                  value:
+                    id: "e4f5a6b7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/raItem/e4f5a6b7-0000-4000-8000-000000000001"
+                    "@type": "RaItem"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    raType: "risk"
+                    title: "Site access delay"
+                    owner: "pm-1"
+                    status: "closed"
+                    transitions:
+                      - from: null
+                        to: "open"
+                        at: "2026-12-06T19:00:00Z"
+                        by: "pm-1"
+                      - from: "open"
+                        to: "closed"
+                        at: "2026-12-07T10:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-07T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchRaItem
+      summary: Update a RAID item (merge-patch)
+      description: >
+        Applies an `application/merge-patch+json` update limited to the
+        **patchable** fields (`title`, `description`, `owner`, `dueDate`,
+        `status`). Every `status` transition is recorded with a timestamp and
+        the acting caller in the item's `transitions` log. A transition not
+        allowed by the RAID status machine (`open → inProgress → closed`;
+        `closed` is terminal) is rejected with a TMF `409`. Requires the
+        `manageProjectData` authorization (PM and order-operations,
+        customer-scoped); admins pass.
+      tags: [raItem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/RaItemPatch"
+            examples:
+              close:
+                summary: Close the risk
+                value:
+                  status: "closed"
+      responses:
+        "200":
+          description: The updated RAID item.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaItem"
+              examples:
+                updated:
+                  summary: The closed RAID item
+                  value:
+                    id: "e4f5a6b7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/raItem/e4f5a6b7-0000-4000-8000-000000000001"
+                    "@type": "RaItem"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    raType: "risk"
+                    title: "Site access delay"
+                    owner: "pm-1"
+                    status: "closed"
+                    transitions:
+                      - from: null
+                        to: "open"
+                        at: "2026-12-06T19:00:00Z"
+                        by: "pm-1"
+                      - from: "open"
+                        to: "closed"
+                        at: "2026-12-07T10:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-07T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/projectTask:
+    get:
+      operationId: listProjectTask
+      summary: List project tasks
+      description: >
+        Returns a page of project tasks. Supports TMF630 paging, `fields=`
+        selection and filtering by `customerProjectId`, `status`, `siteId` and
+        `owner`. PM customer-scoping applies.
+      tags: [projectTask]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ProjectTaskFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/TaskStatusFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/OwnerFilter"
+      responses:
+        "200":
+          description: A page of project tasks.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTaskCollection"
+              examples:
+                page:
+                  summary: A page of tasks
+                  value:
+                    - id: "f5a6b7c8-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/projectTask/f5a6b7c8-0000-4000-8000-000000000001"
+                      "@type": "ProjectTask"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      title: "Confirm Site A access window"
+                      owner: "pm-1"
+                      status: "open"
+                      dueDate: "2026-12-20T00:00:00Z"
+                      transitions:
+                        - from: null
+                          to: "open"
+                          at: "2026-12-06T19:00:00Z"
+                          by: "pm-1"
+                      createdDate: "2026-12-06T19:00:00Z"
+                      lastUpdated: "2026-12-06T19:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createProjectTask
+      summary: Create a project task
+      description: >
+        Creates a task against a project (and optionally a site), with an
+        owner and a due date. Requires an `Idempotency-Key` header; a duplicate
+        submission with the same key returns the original result and creates no
+        second task. Requires the `manageProjectData` authorization (PM and
+        order-operations, customer-scoped); admins pass.
+      tags: [projectTask]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectTaskCreate"
+            examples:
+              task:
+                summary: A PM assigns a task
+                value:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  title: "Confirm Site A access window"
+                  owner: "pm-1"
+                  dueDate: "2026-12-20T00:00:00Z"
+                  status: "open"
+      responses:
+        "201":
+          description: >
+            The created task. A duplicate submission with the same
+            `Idempotency-Key` returns this same result.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTask"
+              examples:
+                created:
+                  summary: The created task
+                  value:
+                    id: "f5a6b7c8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/projectTask/f5a6b7c8-0000-4000-8000-000000000001"
+                    "@type": "ProjectTask"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    title: "Confirm Site A access window"
+                    owner: "pm-1"
+                    status: "open"
+                    dueDate: "2026-12-20T00:00:00Z"
+                    transitions:
+                      - from: null
+                        to: "open"
+                        at: "2026-12-06T19:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-06T19:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/projectTask/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectTaskId"
+    get:
+      operationId: getProjectTask
+      summary: Retrieve a project task by id
+      description: >
+        Returns the task with its timestamped status transitions. PM
+        customer-scoping applies (via the task's project); an unassigned
+        customer's task is a TMF `403`, an unknown id a TMF `404`.
+      tags: [projectTask]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ProjectTaskFields"
+      responses:
+        "200":
+          description: The project task.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTask"
+              examples:
+                found:
+                  summary: The task
+                  value:
+                    id: "f5a6b7c8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/projectTask/f5a6b7c8-0000-4000-8000-000000000001"
+                    "@type": "ProjectTask"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    title: "Confirm Site A access window"
+                    owner: "pm-1"
+                    status: "completed"
+                    dueDate: "2026-12-20T00:00:00Z"
+                    transitions:
+                      - from: null
+                        to: "open"
+                        at: "2026-12-06T19:00:00Z"
+                        by: "pm-1"
+                      - from: "open"
+                        to: "completed"
+                        at: "2026-12-07T11:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-07T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchProjectTask
+      summary: Update a project task (merge-patch)
+      description: >
+        Applies an `application/merge-patch+json` update limited to the
+        **patchable** fields (`title`, `description`, `owner`, `dueDate`,
+        `status`). Every `status` transition is recorded with a timestamp and
+        the acting caller in the task's `transitions` log. A transition not
+        allowed by the task status machine (`open → inProgress → completed`;
+        `completed` is terminal) is rejected with a TMF `409`. Requires the
+        `manageProjectData` authorization (PM and order-operations,
+        customer-scoped); admins pass.
+      tags: [projectTask]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ProjectTaskPatch"
+            examples:
+              complete:
+                summary: Complete the task
+                value:
+                  status: "completed"
+      responses:
+        "200":
+          description: The updated task.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectTask"
+              examples:
+                updated:
+                  summary: The completed task
+                  value:
+                    id: "f5a6b7c8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/projectTask/f5a6b7c8-0000-4000-8000-000000000001"
+                    "@type": "ProjectTask"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    title: "Confirm Site A access window"
+                    owner: "pm-1"
+                    status: "completed"
+                    dueDate: "2026-12-20T00:00:00Z"
+                    transitions:
+                      - from: null
+                        to: "open"
+                        at: "2026-12-06T19:00:00Z"
+                        by: "pm-1"
+                      - from: "open"
+                        to: "completed"
+                        at: "2026-12-07T11:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-06T19:00:00Z"
+                    lastUpdated: "2026-12-07T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens
+        come from the authorization-code + PKCE flow against the managed user
+        directory; machine tokens come from the client-credentials grant. The
+        token's `aud` claim — or, when absent, its `client_id` claim — must be
+        one of the registered platform clients. User tokens carry the user's
+        roles in the `cognito:groups` claim. This is the **standard security
+        scheme** every Galaxy component contract references. Requests with a
+        missing, expired, malformed or tampered token are rejected with a
+        TMF-shaped `401` whose `code` and `reason` are non-empty.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not
+        a rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header, carried through logs and
+        audit entries, and set as the event's `correlationid` extension on any
+        event this request causes.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body)
+        and repeats no side effect. The key is scoped to the authenticated
+        principal, so two callers presenting the same key value get independent
+        records. A failed command does not consume its key. The gateway hashes
+        the key, so no length bound is enforced; none is declared.
+      schema:
+        type: string
+        minLength: 1
+    CustomerProjectId:
+      name: id
+      in: path
+      required: true
+      description: The customer project's platform id.
+      schema:
+        type: string
+        minLength: 1
+    ProjectSiteId:
+      name: id
+      in: path
+      required: true
+      description: The project site's platform id.
+      schema:
+        type: string
+        minLength: 1
+    MilestoneId:
+      name: id
+      in: path
+      required: true
+      description: The milestone's platform id.
+      schema:
+        type: string
+        minLength: 1
+    RaItemId:
+      name: id
+      in: path
+      required: true
+      description: The RAID item's platform id.
+      schema:
+        type: string
+        minLength: 1
+    ProjectTaskId:
+      name: id
+      in: path
+      required: true
+      description: The project task's platform id.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    CustomerProjectFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated attribute selection (TMF630 `fields=`). An unknown
+        attribute is a TMF `400`.
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - externalId
+          - name
+          - description
+          - customerExternalId
+          - state
+          - source
+          - createdDate
+          - lastUpdated
+    ProjectSiteFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - siteCode
+          - siteName
+          - rolledUpStatus
+          - services
+          - lastUpdated
+    MilestoneFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - orderId
+          - name
+          - dueDate
+          - state
+          - jeopardy
+          - jeopardyReason
+          - achievedDate
+          - createdDate
+          - lastUpdated
+    RaItemFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - siteId
+          - raType
+          - title
+          - description
+          - owner
+          - status
+          - dueDate
+          - transitions
+          - createdDate
+          - lastUpdated
+    ProjectTaskFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - siteId
+          - title
+          - description
+          - owner
+          - status
+          - dueDate
+          - transitions
+          - createdDate
+          - lastUpdated
+    CustomerExternalIdFilter:
+      name: customerExternalId
+      in: query
+      required: false
+      description: >
+        Filter by the customer's external id (the PM-scoping key). A PM
+        filtering by an unassigned customer is refused with a TMF `403`.
+      schema:
+        type: string
+        minLength: 1
+    CustomerProjectStateFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter by project state.
+      schema:
+        type: string
+        enum: [active, closed]
+    CustomerProjectIdFilter:
+      name: customerProjectId
+      in: query
+      required: false
+      description: Filter by the owning customer project's id.
+      schema:
+        type: string
+        minLength: 1
+    MilestoneStateFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter by milestone state.
+      schema:
+        type: string
+        enum: [pending, achieved]
+    MilestoneJeopardyFilter:
+      name: jeopardy
+      in: query
+      required: false
+      description: Filter by the milestone jeopardy flag.
+      schema:
+        type: boolean
+    RaTypeFilter:
+      name: raType
+      in: query
+      required: false
+      description: Filter by RAID item type.
+      schema:
+        type: string
+        enum: [risk, assumption, issue, dependency]
+    RaStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Filter by RAID item status.
+      schema:
+        type: string
+        enum: [open, inProgress, closed]
+    TaskStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Filter by task status.
+      schema:
+        type: string
+        enum: [open, inProgress, completed]
+    SiteIdFilter:
+      name: siteId
+      in: query
+      required: false
+      description: Filter by the site's platform id.
+      schema:
+        type: string
+        minLength: 1
+    OwnerFilter:
+      name: owner
+      in: query
+      required: false
+      description: Filter by the owner identifier.
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XTotalCount:
+      description: The total number of items matching the query (before paging).
+      schema:
+        type: integer
+        minimum: 0
+    XResultCount:
+      description: The number of items in this page.
+      schema:
+        type: integer
+        minimum: 0
+    XCorrelationId:
+      description: The request's correlation id, echoed for traceability.
+      schema:
+        type: string
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (for example a missing required field, an
+        unknown `fields=` attribute, a non-patchable field in a `PATCH`, a
+        malformed payload, or a command submitted without its required
+        `Idempotency-Key` header — reason `MissingIdempotencyKey`, per
+        AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`;
+        the error message names the offending field. Nothing is stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "customerExternalId is required"
+                status: "400"
+            nonPatchableField:
+              summary: A PATCH targets a non-patchable field
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Field 'customerExternalId' is not patchable"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason` (reasons: `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`);
+        no protected data is returned and nothing is created.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller — for
+        example a customer-project-manager requesting a project (or a
+        sub-resource of one) belonging to a customer they are not assigned to.
+        TMF-shaped `403` with non-empty `code` and `reason`; nothing is changed
+        and **no item data is returned**. The denial is audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced resource does not exist. TMF-shaped `404` with non-empty
+        `code` and `reason`; the message names the missing id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The request conflicts with the current state of the resource — for
+        example a RAID/task status transition not allowed by its state machine,
+        or a state transition on a resource in a final state. TMF-shaped `409`
+        with non-empty `code` and `reason`; the resource is left unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            conflict:
+              summary: State conflict
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Status transition 'closed -> open' is not allowed"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure. TMF-shaped `500` with non-empty `code` and
+        `reason`; the response carries no internal detail.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Internal error
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable and the operation fails closed —
+        the policy service (`PolicyServiceUnavailable`) or exhausted OCC retries
+        (`ServiceUnavailable`). TMF-shaped `503` with non-empty `code` and
+        `reason`; no partial result is returned and the sender can retry.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            policyUnavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "The policy service is unavailable"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present
+        and non-empty; `message`, `status`, `referenceError` and `@type` carry
+        detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    ExternalIdentifier:
+      type: object
+      description: >
+        The TMF630 `ExternalIdentifier` — an identification of an entity owned
+        by or originating in a software system different from the current one.
+      required:
+        - id
+      properties:
+        "@type":
+          type: string
+          description: "Always `ExternalIdentifier`."
+        owner:
+          type: string
+          description: The system-of-record identifier.
+        externalIdentifierType:
+          type: string
+          description: The nature of the entity within the system.
+        id:
+          type: string
+          description: The reference's external id within that system.
+    CustomerProject:
+      type: object
+      description: >
+        A customer project — the Galaxy-custom resource grouping a customer's
+        orders, sites, milestones, RAID items and tasks. `customerProject` is
+        not a published TMF resource; it follows the TMF630 conventions.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - customerExternalId
+        - state
+        - source
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the project (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the project resource.
+        "@type":
+          type: string
+          const: CustomerProject
+          description: The resource type, `CustomerProject`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        externalId:
+          type: array
+          description: The external identifiers of the project.
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        name:
+          type: string
+          minLength: 1
+          description: The project name.
+        description:
+          type: string
+          description: Text describing the project.
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: >
+            The customer this project belongs to (the external id of the
+            customer reference in the party-account registry). This is the
+            PM-scoping key. **Not patchable.**
+          readOnly: true
+        state:
+          type: string
+          enum: [active, closed]
+          description: The project state.
+        source:
+          type: string
+          enum: [orderFeed, manual]
+          description: >
+            How the project was created — `orderFeed` (an accepted order created
+            or joined it) or `manual` (a PM raised it). **Not patchable.**
+          readOnly: true
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the project was created.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the project was last updated.
+    CustomerProjectCollection:
+      type: array
+      description: A page of customer projects.
+      items:
+        $ref: "#/components/schemas/CustomerProject"
+    CustomerProjectCreate:
+      type: object
+      description: >
+        Payload to create a customer project (manual). The payload is **closed**
+        (`additionalProperties: false`) against
+        `{customerExternalId, name, description}`.
+      required:
+        - customerExternalId
+        - name
+      additionalProperties: false
+      properties:
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: The customer's external id (the party-account reference).
+        name:
+          type: string
+          minLength: 1
+          description: The project name.
+        description:
+          type: string
+          description: Text describing the project.
+    CustomerProjectPatch:
+      type: object
+      description: >
+        A merge-patch update. Only the **patchable** fields may be set; the
+        payload is **closed** (`additionalProperties: false`) against
+        `{name, description, state}`. Any other key — notably the non-patchable
+        `id`, `customerExternalId`, `externalId` or `source` — is rejected with
+        a TMF `400`.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The new project name.
+        description:
+          type: string
+          description: The new project description.
+        state:
+          type: string
+          enum: [active, closed]
+          description: The new project state.
+    ProjectSite:
+      type: object
+      description: >
+        A site of a customer project, with the per-site roll-up. Sites are
+        **read-only** over REST — registered and kept current by the event
+        consumer from the orders' `place[]` references.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - siteCode
+        - siteName
+        - rolledUpStatus
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the site (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the site resource.
+        "@type":
+          type: string
+          const: ProjectSite
+          description: The resource type, `ProjectSite`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          description: The owning customer project's id.
+        siteCode:
+          type: string
+          description: >
+            The site code (from the order's `place[].code`, falling back to the
+            place name when no code is carried). The deduplication key — two
+            orders naming the same site join the same project site.
+        siteName:
+          type: string
+          description: The site name.
+        rolledUpStatus:
+          type: string
+          description: >
+            The site's rolled-up fulfillment status, derived from the states of
+            the underlying order items. Items of cancelled orders are shown as
+            cancelled and stop contributing to the active roll-up.
+        services:
+          type: array
+          description: >
+            The services (order items) being delivered at this site, each with
+            its rolled-up fulfillment status.
+          items:
+            $ref: "#/components/schemas/SiteService"
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the site roll-up was last updated.
+    ProjectSiteCollection:
+      type: array
+      description: A page of project sites.
+      items:
+        $ref: "#/components/schemas/ProjectSite"
+    SiteService:
+      type: object
+      description: >
+        A service (order item) being delivered at a site, with its rolled-up
+        fulfillment status.
+      required:
+        - orderItemId
+        - orderId
+        - fulfillmentStatus
+      properties:
+        orderItemId:
+          type: string
+          description: The order item's id (TMF622 `productOrderItem[].id`).
+        orderId:
+          type: string
+          description: The order the item belongs to.
+        name:
+          type: string
+          description: A human-readable label for the service.
+        fulfillmentStatus:
+          type: string
+          description: >
+            The item's rolled-up fulfillment status (derived from the order's
+            state — items inherit their order's state until orchestration
+            delivers item-level signals).
+    Milestone:
+      type: object
+      description: >
+        A milestone of a customer project, derived from an order's requested
+        completion date, with its jeopardy roll-up. Milestones are **read-only**
+        over REST.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - orderId
+        - dueDate
+        - state
+        - jeopardy
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the milestone (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the milestone resource.
+        "@type":
+          type: string
+          const: Milestone
+          description: The resource type, `Milestone`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          description: The owning customer project's id.
+        orderId:
+          type: string
+          description: The order this milestone was derived from (one milestone per order).
+        name:
+          type: string
+          description: The milestone name.
+        dueDate:
+          type: string
+          format: date-time
+          description: The milestone due date (the order's requested completion date).
+        state:
+          type: string
+          enum: [pending, achieved]
+          description: >
+            The milestone state — `achieved` when all underlying order items
+            reach a final successful state.
+        jeopardy:
+          type: boolean
+          description: >
+            Whether the milestone is in jeopardy — any underlying order item is
+            in jeopardy or projected to miss the milestone date.
+        jeopardyReason:
+          type: string
+          description: The reason naming the underlying order item(s) in jeopardy.
+        achievedDate:
+          type: string
+          format: date-time
+          description: The date the milestone was achieved (when `state` is `achieved`).
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the milestone was created.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the milestone was last updated.
+    MilestoneCollection:
+      type: array
+      description: A page of milestones.
+      items:
+        $ref: "#/components/schemas/Milestone"
+    RaTransition:
+      type: object
+      description: A recorded status transition with a timestamp and actor.
+      required:
+        - to
+        - at
+        - by
+      properties:
+        from:
+          type: [string, "null"]
+          description: The previous status (null for the initial transition).
+        to:
+          type: string
+          description: The new status.
+        at:
+          type: string
+          format: date-time
+          description: The timestamp of the transition.
+        by:
+          type: string
+          description: The acting caller.
+    RaItem:
+      type: object
+      description: >
+        A RAID item (risk, assumption, issue or dependency) against a project
+        or site, with its timestamped status transitions.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - raType
+        - title
+        - owner
+        - status
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the RAID item (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the item resource.
+        "@type":
+          type: string
+          const: RaItem
+          description: The resource type, `RaItem`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          description: The owning customer project's id.
+        siteId:
+          type: [string, "null"]
+          description: The site this item is raised against, when site-specific.
+        raType:
+          type: string
+          enum: [risk, assumption, issue, dependency]
+          description: The RAID item type.
+        title:
+          type: string
+          minLength: 1
+          description: The item title.
+        description:
+          type: string
+          description: Text describing the item.
+        owner:
+          type: string
+          minLength: 1
+          description: The owner identifier.
+        status:
+          type: string
+          enum: [open, inProgress, closed]
+          description: The item status (`closed` is terminal).
+        dueDate:
+          type: [string, "null"]
+          format: date-time
+          description: The due date, where applicable.
+        transitions:
+          type: array
+          description: The timestamped status transitions (audit log).
+          items:
+            $ref: "#/components/schemas/RaTransition"
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the item was created.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the item was last updated.
+    RaItemCollection:
+      type: array
+      description: A page of RAID items.
+      items:
+        $ref: "#/components/schemas/RaItem"
+    RaItemCreate:
+      type: object
+      description: >
+        Payload to create a RAID item. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{customerProjectId, siteId, raType, title, description, owner, dueDate, status}`.
+      required:
+        - customerProjectId
+        - raType
+        - title
+        - owner
+      additionalProperties: false
+      properties:
+        customerProjectId:
+          type: string
+          minLength: 1
+          description: The owning customer project's id.
+        siteId:
+          type: [string, "null"]
+          description: The site this item is raised against, when site-specific.
+        raType:
+          type: string
+          enum: [risk, assumption, issue, dependency]
+          description: The RAID item type.
+        title:
+          type: string
+          minLength: 1
+          description: The item title.
+        description:
+          type: string
+          description: Text describing the item.
+        owner:
+          type: string
+          minLength: 1
+          description: The owner identifier.
+        dueDate:
+          type: [string, "null"]
+          format: date-time
+          description: The due date, where applicable.
+        status:
+          type: string
+          enum: [open, inProgress, closed]
+          description: The initial status (default `open`).
+    RaItemPatch:
+      type: object
+      description: >
+        A merge-patch update. Only the **patchable** fields may be set; the
+        payload is **closed** (`additionalProperties: false`) against
+        `{title, description, owner, dueDate, status}`.
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          description: The new title.
+        description:
+          type: string
+          description: The new description.
+        owner:
+          type: string
+          minLength: 1
+          description: The new owner.
+        dueDate:
+          type: [string, "null"]
+          format: date-time
+          description: The new due date.
+        status:
+          type: string
+          enum: [open, inProgress, closed]
+          description: >
+            The new status. Transitions follow `open → inProgress → closed`;
+            `closed` is terminal (a transition out of it is a TMF `409`).
+    ProjectTask:
+      type: object
+      description: >
+        A project task against a project or site, with its timestamped status
+        transitions. The task shape references the TMF697 work-order view;
+        appointments (TMF646) are deferred to roadmap #7.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - title
+        - owner
+        - status
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the task (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the task resource.
+        "@type":
+          type: string
+          const: ProjectTask
+          description: The resource type, `ProjectTask`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          description: The owning customer project's id.
+        siteId:
+          type: [string, "null"]
+          description: The site this task is against, when site-specific.
+        title:
+          type: string
+          minLength: 1
+          description: The task title.
+        description:
+          type: string
+          description: Text describing the task.
+        owner:
+          type: string
+          minLength: 1
+          description: The owner identifier.
+        status:
+          type: string
+          enum: [open, inProgress, completed]
+          description: The task status (`completed` is terminal).
+        dueDate:
+          type: [string, "null"]
+          format: date-time
+          description: The due date, where applicable.
+        transitions:
+          type: array
+          description: The timestamped status transitions (audit log).
+          items:
+            $ref: "#/components/schemas/RaTransition"
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the task was created.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the task was last updated.
+    ProjectTaskCollection:
+      type: array
+      description: A page of project tasks.
+      items:
+        $ref: "#/components/schemas/ProjectTask"
+    ProjectTaskCreate:
+      type: object
+      description: >
+        Payload to create a project task. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{customerProjectId, siteId, title, description, owner, dueDate, status}`.
+      required:
+        - customerProjectId
+        - title
+        - owner
+      additionalProperties: false
+      properties:
+        customerProjectId:
+          type: string
+          minLength: 1
+          description: The owning customer project's id.
+        siteId:
+          type: [string, "null"]
+          description: The site this task is against, when site-specific.
+        title:
+          type: string
+          minLength: 1
+          description: The task title.
+        description:
+          type: string
+          description: Text describing the task.
+        owner:
+          type: string
+          minLength: 1
+          description: The owner identifier.
+        dueDate:
+          type: [string, "null"]
+          format: date-time
+          description: The due date, where applicable.
+        status:
+          type: string
+          enum: [open, inProgress, completed]
+          description: The initial status (default `open`).
+    ProjectTaskPatch:
+      type: object
+      description: >
+        A merge-patch update. Only the **patchable** fields may be set; the
+        payload is **closed** (`additionalProperties: false`) against
+        `{title, description, owner, dueDate, status}`.
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          description: The new title.
+        description:
+          type: string
+          description: The new description.
+        owner:
+          type: string
+          minLength: 1
+          description: The new owner.
+        dueDate:
+          type: [string, "null"]
+          format: date-time
+          description: The new due date.
+        status:
+          type: string
+          enum: [open, inProgress, completed]
+          description: >
+            The new status. Transitions follow `open → inProgress → completed`;
+            `completed` is terminal (a transition out of it is a TMF `409`).
