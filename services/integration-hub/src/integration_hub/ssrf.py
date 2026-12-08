@@ -319,6 +319,14 @@ class PinnedHttpClient:
             )
             for key, value in (headers or {}).items():
                 conn.putheader(key, value)
+            if body is not None and not any(
+                key.lower() == "content-length" for key in (headers or {})
+            ):
+                # http.client does not frame the body on the
+                # putrequest/putheader/endheaders path; without an explicit
+                # Content-Length API Gateway delivers an empty body and the
+                # target rejects the call (dispatch-400 root cause).
+                conn.putheader("Content-Length", str(len(body)))
             conn.endheaders(body)
             response = conn.getresponse()
             payload = response.read()

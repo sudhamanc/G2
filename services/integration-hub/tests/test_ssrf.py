@@ -9,7 +9,7 @@ re-resolution rejected, unregistered host rejected, ``http://`` rejected,
 from __future__ import annotations
 
 import socket
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -236,3 +236,110 @@ def test_request_rejects_http_before_any_socket(
     client = PinnedHttpClient(resolver=_resolver_for([PUBLIC_IP]))
     with pytest.raises(SsrfBlockedError):
         client.request("GET", "http://cosmos-sim.test/api")
+
+
+class _RecordingConnection:
+    """A stand-in for _PinnedHTTPSConnection that records the framed headers."""
+
+    def __init__(self, host: str, sock: Any, timeout: float) -> None:
+        self.headers: list[tuple[str, str]] = []
+        self.body: bytes | None = None
+
+    def putrequest(self, method: str, path: str, **kwargs: Any) -> None:
+        pass
+
+    def putheader(self, key: str, value: str) -> None:
+        self.headers.append((key, value))
+
+    def endheaders(self, body: bytes | None = None) -> None:
+        self.body = body
+
+    def getresponse(self) -> Any:
+        class _Resp:
+            status = 200
+
+            def getheaders(self) -> list[tuple[str, str]]:
+                return []
+
+            def read(self) -> bytes:
+                return b"{}"
+
+        return _Resp()
+
+    def close(self) -> None:
+        pass
+
+
+def test_send_sets_content_length_for_a_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression (dispatch-400): _send must frame the body with an explicit
+    Content-Length — http.client does not add one on the putrequest/
+    putheader/endheaders path, so API Gateway would deliver an empty body
+    and the target simulator would reject the call with a 400."""
+    recorded: list[_RecordingConnection] = []
+
+    def _factory(host: str, sock: Any, timeout: float) -> _RecordingConnection:
+        conn = _RecordingConnection(host, sock, timeout)
+        recorded.append(conn)
+        return conn
+
+    monkeypatch.setattr(ssrf, "_PinnedHTTPSConnection", _factory)
+    client = PinnedHttpClient(resolver=_resolver_for([PUBLIC_IP]))
+    target = parse_url("https://cosmos-sim.test/api")
+    body = b'{"hello": "world"}'
+    client._send(
+        target, cast(Any, None), "POST", {"Content-Type": "application/json"}, body
+    )
+
+    assert len(recorded) == 1
+    sent = dict(recorded[0].headers)
+    assert sent["Content-Length"] == str(len(body))
+    assert recorded[0].body == body
+
+
+def test_send_does_not_duplicate_a_caller_content_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit caller-supplied Content-Length is respected, not doubled."""
+    recorded: list[_RecordingConnection] = []
+
+    def _factory(host: str, sock: Any, timeout: float) -> _RecordingConnection:
+        conn = _RecordingConnection(host, sock, timeout)
+        recorded.append(conn)
+        return conn
+
+    monkeypatch.setattr(ssrf, "_PinnedHTTPSConnection", _factory)
+    client = PinnedHttpClient(resolver=_resolver_for([PUBLIC_IP]))
+    target = parse_url("https://cosmos-sim.test/api")
+    body = b"{}"
+    client._send(
+        target,
+        cast(Any, None),
+        "POST",
+        {"Content-Length": "2"},
+        body,
+    )
+
+    assert len(recorded) == 1
+    assert recorded[0].headers.count(("Content-Length", "2")) == 1
+
+
+def test_send_without_a_body_sends_no_content_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bodyless request (GET/health) must not gain a Content-Length."""
+    recorded: list[_RecordingConnection] = []
+
+    def _factory(host: str, sock: Any, timeout: float) -> _RecordingConnection:
+        conn = _RecordingConnection(host, sock, timeout)
+        recorded.append(conn)
+        return conn
+
+    monkeypatch.setattr(ssrf, "_PinnedHTTPSConnection", _factory)
+    client = PinnedHttpClient(resolver=_resolver_for([PUBLIC_IP]))
+    target = parse_url("https://cosmos-sim.test/health")
+    client._send(target, cast(Any, None), "GET", None, None)
+
+    assert len(recorded) == 1
+    assert not any(key.lower() == "content-length" for key, _ in recorded[0].headers)
