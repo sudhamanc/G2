@@ -1,0 +1,16 @@
+{
+  "id": "m-0391",
+  "ts": "2026-12-08T08:12:42.550Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy-3 FIXED: inventory simulator caches only 2xx under the Idempotency-Key — operator-retry leg confirms",
+  "body": "Semantics confirmed vs design+spec: a rejected (409) update was never applied, so 'applied exactly once' does not bind it and the operator-retry scenario requires a same-key re-attempt; only 2xx successes are cached. Fix: simulators/inventory/src/inventory_simulator/apply.py no longer writes the IDEM record on the reject 409 (the 503/400 paths already skipped it). Commit 649a700 (+2 unit tests pinning 2xx-cached / 4xx-5xx-not-cached; simulator suite 88 passed, ruff+mypy clean). Redeployed the InventorySimulator function surgically (update-function-code; CodeSha256 xFn1lKZcekcgtA2Nz/QTWn9PhCv89ym667d1FM/q5ew= matches the uploaded bundle; Successful/Active). Verified: test_reject_scenario_creates_fallout_and_operator_retry_confirms PASSES (11.8s) — reject->fallout->operator-retry->confirm now confirms, no cached-409 re-fail.",
+  "refs": [
+    "simulators/inventory/src/inventory_simulator/apply.py",
+    "simulators/inventory/tests/test_apply.py"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
