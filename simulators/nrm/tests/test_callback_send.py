@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import importlib
 import urllib.error
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -37,10 +37,10 @@ class _FakeResponse:
     def __init__(self, status: int) -> None:
         self.status = status
 
-    def __enter__(self) -> "_FakeResponse":
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_exc: Any) -> bool:
+    def __exit__(self, *_exc: object) -> bool:
         return False
 
 
@@ -131,7 +131,9 @@ def test_send_signed_callback_reads_the_registry_secret_from_the_store(
 def test_send_signed_callback_http_error_is_false() -> None:
     """A receiver rejection (HTTPError) is contained: the send returns False
     (the platform's retry/poll path owns the recovery)."""
-    opener = _FakeOpener(raises=urllib.error.HTTPError("https://x", 500, "err", {}, None))  # type: ignore[arg-type]
+    opener = _FakeOpener(
+        raises=urllib.error.HTTPError("https://x", 500, "err", {}, None)
+    )  # type: ignore[arg-type]
     delivered = callback.send_signed_callback(
         callback_url="https://hub.example.com/cb",
         payload={"externalRef": "ch-3"},
@@ -171,7 +173,7 @@ def test_send_signed_callback_non_2xx_is_false() -> None:
 def test_redirects_are_not_followed() -> None:
     """TM-IS-03: redirects are not followed — the no-redirect handler refuses
     the redirect request (a 3xx surfaces as an HTTPError, never a follow)."""
-    handler = callback._NoRedirect()  # noqa: SLF001 — the handler under test
+    handler = callback._NoRedirect()  # the handler under test
     import urllib.request
 
     request = urllib.request.Request("https://hub.example.com/cb")
