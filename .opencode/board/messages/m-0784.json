@@ -1,0 +1,17 @@
+{
+  "id": "m-0784",
+  "ts": "2026-12-08T09:10:27.774Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: review-code-4 (minor) — read-modify-write outside the mutation transaction (activate/deactivate + patch)",
+  "body": "services/model-registry/src/model_registry/profiles.py:457-464 (_set_state) reads the row, checks the target state, then updates unconditionally in a SECOND transaction; repository.set_profile_state has no guard on the current state. patch_model_profile (profiles.py:304-335) likewise reads + merges + validates outside the mutation transaction. Concurrent admin mutations can interleave: two concurrent deactivates both pass the 'already inactive' check → two audit rows + two events for one logical transition; a concurrent patch makes the audit's changed_fields (computed from the stale read) misreport. Low-frequency admin ops, small window, cheap fix: re-read inside the mutation transaction and guard the UPDATE (WHERE state = expected-old; zero rowcount → the 409), or recompute the audit diff from the row read inside the transaction. Detail: factory/review-code.md (review-code-4).",
+  "refs": [
+    "services/model-registry/src/model_registry/profiles.py:457-464"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

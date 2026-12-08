@@ -104,6 +104,11 @@ requests (whitespace-only `Idempotency-Key` satisfies `minLength: 1`).
   immutability, T-6 fail-closed outbox guard + rotation identifiers, T-11
   correlation propagation, T-12 no-dup/no-double-publish: **verified**
   (`test_c_*`, `test_d_*`, `test_e_*`, `test_f_*`, `test_g_*` + unit suite).
+  **Open review finding (not a test defect):** review-code-1/SEC-01 — the
+  production `_pinned_transport` validates the resolved IPs but connects by
+  hostname (DNS-rebinding TOCTOU); no test exercises it (all tests inject the
+  transport seam). The rebinding test belongs to the backend-developer fix
+  (board m-0781/m-0785); the seam-based SSRF legs above remain valid.
 
 ## Agent evals
 

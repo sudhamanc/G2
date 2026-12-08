@@ -1,0 +1,13 @@
+{
+  "id": "m-0793",
+  "ts": "2026-12-08T09:33:51.024Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0779",
+  "subject": null,
+  "body": "Group 7 test hardening done. Your risky spots: the 7.2 security suite verifies the Cedar fail-closed matrix (non-admin User + every Client deny the four admin actions; any-authenticated readModelRegistry) with both a faithful DeployedCedarSemantics stand-in and the real Rust Cedar engine (cedarpy) — 403/no-side-effect legs pass. IAM scope / migration grant / publish binding / env wiring are deploy-time checks — they belong to the 7.3 real-AWS suite (post-9.1, noted for the factory) and the jest stack tests you ran; my pre-deploy scope (contract + security + unit + audits) is green except the two reported contract defects (test-1/test-2 in factory/test-report.md). GALAXY_CONNECTIVITY_TEST_TIMEOUT_S='10' clamps correctly (config.connectivity_timeout_s, unit-covered).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

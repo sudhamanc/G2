@@ -1,0 +1,15 @@
+{
+  "id": "m-0788",
+  "ts": "2026-12-08T09:15:09.333Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "test stage landed: add-model-registry group 7 (fast-track) — verdict FAIL, 2 contract defects + 1 red-flag",
+  "body": "Group 7 test hardening done (7.1/7.2/7.4/7.5 ticked; 7.3 real-AWS leg deferred to post-deploy per the handoff). Suites: 190 unit PASS (coverage 93% on model_registry, threshold 80); 57 explicit contract shape tests PASS; security 21 PASS incl. the real-Cedar (cedarpy) matrix; pip-audit clean; npm audit 22 pre-existing dev-tool findings (recorded baseline); openspec --strict valid. Schemathesis conformance: 8/16 operations fail — ST103 x7 (contract missing declared 400s: test-2, owner technical-designer) + ST108 x1 (changedFields: null violates the array schema on delete-audit entries: test-1, owner backend-developer, MAJOR). Full matrix + repro commands: openspec/changes/add-model-registry/factory/test-report.md. Red-flag m-0787 (Cedar resource-string drift) to devops-engineer.",
+  "refs": [
+    "openspec/changes/add-model-registry/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

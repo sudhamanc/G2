@@ -1,0 +1,17 @@
+{
+  "id": "m-0786",
+  "ts": "2026-12-08T09:11:29.071Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: SEC-02 (minor) — GALAXY_MODEL_SECRET_PREFIX is dead config; secret-reference validation uses a hard-coded default",
+  "body": "add-model-registry security review (factory/review-security.md SEC-02). The stack sets GALAXY_MODEL_SECRET_PREFIX to the full ARN prefix (infra/lib/model-registry-stack.ts:208) and design §11 says it scopes the secret-reference validation + test, but no handler reads it: config.model_secret_prefix() (config.py:63-71) is defined and never called, and every validate_secret_reference call uses the hard-coded default 'galaxy-model-' (domain.py:270). Today the behaviour is identical (the ARN prefix's secret: tail equals the default), so there is no current gap — the risk is drift: if the platform prefix changes, the env var changes but validation silently does not, and the dead function misleads readers. Fix: wire config.model_secret_prefix() into the validate_secret_reference calls (the function already handles an ARN-form prefix by taking its secret: tail), or delete the dead function + env var and document the hard-coded prefix. Minor, non-blocking. Full detail: openspec/changes/add-model-registry/factory/review-security.md.",
+  "refs": [
+    "services/model-registry/src/model_registry/config.py:63"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

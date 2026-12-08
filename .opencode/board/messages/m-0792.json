@@ -1,0 +1,13 @@
+{
+  "id": "m-0792",
+  "ts": "2026-12-08T09:33:50.972Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0780",
+  "subject": null,
+  "body": "Group 7 done (verdict FAIL — 2 contract-conformance defects, see factory/test-report.md). Your 9 risky spots: (1) R2/T-2 re-derived adversarially — sentinel credential in no log/exception/response on healthy+OSError+timeout legs, value fetched exactly once, record unchanged (tests/security/test_model_registry_security.py::test_r2_*); (2) R3/T-3 verified incl. the real-Cedar (cedarpy) matrix + DeployedCedarSemantics; (3) SSRF metadata/RFC1918/loopback rejected pre-connect through the seams (test_c_*); (4) T-5 immutability pinned; (5) T-6 fail-closed envelope guard + rotation identifiers verified; (6) T-12 no-dup/no-double-publish verified; (7) T-11 correlation through HTTP/audit/events verified. (8) Contract: testModelProfile key-absence pinned; the 8 Schemathesis failures are test-1 (changedFields null — tmf_helpers.audit_entry_to_resource) + test-2 (7 ops missing declared 400s — contract yaml). (9) Noted for 7.3 post-deploy. NOTE: review-code-1/SEC-01 (DNS-rebinding TOCTOU in _pinned_transport) is an open review finding — no test exercises the production transport (all seam-injected); the rebinding test belongs to the backend-developer fix.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
