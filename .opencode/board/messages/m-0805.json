@@ -1,0 +1,15 @@
+{
+  "id": "m-0805",
+  "ts": "2026-12-08T10:21:16.759Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-nrm-simulator-and-billing-bridge fix batch (CR-BB-01/02/03, CR-SIM-01/02, SEC-01, BB-02, TEST-NRM-1)",
+  "body": "Please re-review the fix batch (commits 43ce5e5, 94116cc, 9ef42c1, 5c9f9d4, 45c6b3f, cfb593f, 9069317, e12f697, 157453b). CHANGED: billing-bridge accept.py (CR-BB-01 charge-stop account resolution), repository.py + callback.py (CR-BB-02 correlation), sweeper.py (CR-BB-03), hub_adapter.py (SEC-01 encode), instructions.py/projection.py/fallout.py (BB-02 filters); nrm-simulator apply.py (CR-SIM-01 distinct stop record id), seed.py (CR-SIM-02 delay), router.py (TEST-NRM-1 filters), test_callback_send.py (lint). RISKY SPOTS: (1) CR-BB-01 accept.py _resolve_charge_stop/_accept — the submitted-vs-recorded account rule (omit -> recorded; submit -> validate, disagreement 409; unresolvable -> 409) and m-0778 verbatim preservation; (2) CR-BB-02 callback.py _correlate — confirmed correlates only to charge-start (never a sent stop), failed correlates to the sent row; please confirm the failed path still satisfies test_charge_stop_failure_keeps_active; (3) BB-02/TEST-NRM-1 filter 400s use the TMF shape (consistent with the existing _paging) — the data-endpoint TMF-vs-vendor 400 shape is the separate TEST-NRM-2 decision, not addressed here. Gates green: billing-bridge 189 tests, nrm-simulator 74 tests, ruff/format/mypy --strict clean on both. Real-AWS leg (9.3) deferred per handoff.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,19 @@
+{
+  "id": "m-0785",
+  "ts": "2026-12-08T09:20:53.503Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-BB-01 (major) — charge-stop without billingAccount returns a contract-violating 201 (billingAccount.id \"\") and the documented validate-against-recorded-account is missing",
+  "body": "Code review of add-nrm-simulator-and-billing-bridge (verdict CHANGES_REQUESTED; detail in openspec/changes/add-nrm-simulator-and-billing-bridge/factory/review-code.md). BillingInstructionCreate makes billingAccount optional (contract required: [kind, orderId, orderItemId]) and a charge-stop without it is valid (tests/test_accept.py:433-441 asserts 201). The code records billing_account_id=\"\" (accept.py:428) and instruction_to_resource unconditionally emits billingAccount {id: \"\"} — but the BillingInstruction RESOURCE requires billingAccount and BillingAccountRef.id has minLength 1, so every successful charge-stop without billingAccount returns a 201 body violating the published response schema. Also the create contract's description promises 'for charge-stop it is validated against the order item's recorded billing account when present' — no such validation exists. The task 9.1 Schemathesis suite will fail on this. Suggested fix: _resolve_charge_stop already loads the billing_state entry — return its recorded billing_account_id; use it when the payload omits billingAccount (m-0778 verbatim preserved for the submitted value when present) and validate a submitted id against the recorded one (disagreement → 409 StateConflict); add a unit test asserting the 201 resource's billingAccount.id is non-empty for a stop without billingAccount.",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/accept.py:362-368",
+    "services/billing-bridge/src/billing_bridge/accept.py:428",
+    "services/billing-bridge/src/billing_bridge/instructions.py:212-217"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

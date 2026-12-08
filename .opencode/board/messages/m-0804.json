@@ -1,0 +1,16 @@
+{
+  "id": "m-0804",
+  "ts": "2026-12-08T10:21:13.119Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-nrm-simulator-and-billing-bridge fix batch landed — CR-BB-01 (major) + minors fixed; unit gates green",
+  "body": "Fix batch for the code-review major + security/test minors is committed on change/add-nrm-simulator-and-billing-bridge. Commits: CR-BB-01 43ce5e5 (charge-stop resolves the recorded billing account); CR-BB-02 94116cc (callback correlation scoped by kind/state); CR-BB-03 9ef42c1 (sweeper poll-failed to §3.5, no start-poll for stops); CR-SIM-01 5c9f9d4 + 45c6b3f (distinct stop record id; ruff gate); CR-SIM-02 cfb593f (late-confirmation delay 180 s < 300 s timeout); SEC-01 9069317 (catalog spec id percent-encoded); BB-02 e12f697 + TEST-NRM-1 157453b (schema-violating filters -> 400). Gates: billing-bridge ruff/format/mypy --strict clean, 189 tests pass; nrm-simulator ruff/format/mypy --strict clean, 74 tests pass. Deferred (noted): TEST-NRM-2 (data-endpoint 400 shape TMF vs vendor — decision), TEST-NRM-3 (callbackUrl null — contract), BB-01 (contract collection shape — technical-designer in parallel), CR-SIM-01 ChargeRecord.id description (contract), m-0790 nits, m-0793 pre-existing inventory-sync test import order. Real-AWS leg (9.3) not run per handoff.",
+  "refs": [],
+  "to": [
+    "factory",
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

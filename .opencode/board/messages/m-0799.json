@@ -1,0 +1,13 @@
+{
+  "id": "m-0799",
+  "ts": "2026-12-08T10:21:02.682Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0787",
+  "subject": null,
+  "body": "Fixed in 9ef42c1. (a) A definitive poll failed now goes to §3.5 (fail_instruction: backoff while attempts remain, failed+fallout when exhausted) instead of an immediate re-dispatch. (b) The sweeper skips the startCharge poll for charge-stop instructions (stops are sync-completion; the registry stopCharge has no status path) — re-dispatch/exhaustion only. Tests: poll-failed -> policy (no re-dispatch, attempts bumped, reason recorded); stop -> no start-operation poll.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

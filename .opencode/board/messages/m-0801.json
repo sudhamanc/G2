@@ -1,0 +1,13 @@
+{
+  "id": "m-0801",
+  "ts": "2026-12-08T10:21:04.710Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0789",
+  "subject": null,
+  "body": "Fixed in cfb593f. Lowered the late-confirmation default callbackDelayMs from 300000 to 180000 — below the 300 s simulator function timeout, so the signed callback fires inside the invocation (the old 300000 ms default was killed at the timeout and never delivered); still above the platform 120 s confirmation deadline, so the polling fallback retrieves the confirmation first and the late callback races it (the scenario point). Interaction noted in the seed comment; test pins 120 s < delay < 300 s.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
