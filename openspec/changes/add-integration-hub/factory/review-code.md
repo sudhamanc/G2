@@ -377,3 +377,69 @@ deterministic secret-name ARN). Read-only review of `e32581f` + the synthesized 
 correctly-scoped deterministic ARN, the guard test prevents regression, and the m-0745 cycle-break is now
 complete — task 10.3's seam flip can add the reverse edge without a CFN cycle. No new findings. Minor
 follow-up (non-blocking): the test file lacks a trailing newline. Board: answered m-0753, resolved m-0749.
+
+---
+
+## 8. Batch review — five deploy-stage fixes (post cycle-2 PASS)
+
+Scope: the five small infra/migration commits that landed during deploy-1
+(e70aaab, ea4023f, fa493a3, d4dedaa, 65e6f25). Earlier-reviewed changes were
+not re-litigated. Board: m-0760 answered (m-0761) and resolved.
+
+### 8.1 e70aaab — IntegrationHub L1 stage ordered after its routes (F-07)
+
+**Correct.** The fix adds `stage.node.addDependency(<CfnRoute>)` for every
+`CfnRoute` found in the API tree, placed after all four `addRoutes` calls
+(`/invoke`, `/poll`, `/callbacks/{systemId}`, `{proxy+}`), so `CreateStage`
+sees every `RouteSettings` key. The construct doc now warns future
+`routeThrottles` consumers of the ordering obligation. The new jest test
+synths the stack and asserts the stage's `DependsOn` contains every
+`AWS::ApiGatewayV2::Route` id — a real behavioral pin, not an implementation
+assertion. No security surface touched.
+
+### 8.2 ea4023f + 65e6f25 — async-index keys without sort order (DSQL)
+
+**Correct, and parity verified.** DSQL does not accept a sort order on index
+keys; dropping `DESC` from the two `CREATE INDEX ASYNC` keys (0008
+`hub_system_version_created_idx`, 0011 `hub_openapi_system_idx`) is the right
+fix, and the ascending B-tree still serves `ORDER BY created_at DESC` via a
+backward scan, so "newest first" behavior is preserved. `cmp` confirms
+`services/integration-hub/migrations/0008` and `0011` are byte-identical to
+the `infra/lambda/integration-hub-migrations` bundle copies (m-0760's ask).
+Nit (pre-existing, non-blocking): both files still lack a trailing newline.
+
+### 8.3 fa493a3 — balanced Cedar statement for inventorySubmitUpdate (security)
+
+**Correct; the grant is NOT broadened.** The balanced statement is exactly the
+intended grant: `(principal is User && principal.roles.contains("order-operations"))
+|| principal == Client::<submitterClientId>`. The stray `)` made the whole
+policy body invalid (Verified Permissions rejected it at deploy), so removing
+it restores the intended grant rather than widening it; the `submitterClientId`
+is still a CDK-interpolated deploy-time token, never a literal. The new test
+guards paren balance (and non-negative depth) on all three Cedar statements,
+catching the class at test time. `manageInventoryAssignment` (admin +
+order-operations only, clients excluded) and `inventorySyncPublishBinding`
+(publisher pinned to `sourceComponent == "inventory-sync"`) are untouched.
+
+### 8.4 d4dedaa — dynamodb:Scan on the inventory-simulator state table (IAM)
+
+**Correctly scoped.** `dynamodb:Scan` is added to the simulator role's
+existing statement with `resources: [stateTableArn]` only — no wildcard, no
+`index/*` (the table has no GSI). The justification holds: `POST /_sim/inventory/reset`
+calls `store.delete_all()`, which must enumerate many partition-key prefixes
+(CONFIG#/ITEM#/UPDATE#/UPDATEIDX#/IDEM#), so a single-pk Query cannot do it;
+the CPQ precedent (one-pk Query delete) genuinely does not transfer. This is a
+simulator-only role on simulator state, so the Scan exposure is acceptable.
+The jest test pins Scan alongside the other verbs.
+
+### 8.5 Regression check
+
+- `npm run infra:check` (lint + typecheck + synth, 18 stacks): green.
+- `npx jest` in `infra/`: **358/358 pass, 22/22 suites** (includes the new
+  DependsOn, paren-balance and Scan pins).
+
+### 8.6 Batch verdict
+
+**PASS.** All five deploy fixes are correct, minimally scoped, test-pinned,
+and introduce no regressions. No findings. The change's final review verdict
+stands as PASS (cycle-2 §7.2 + this batch).

@@ -128,3 +128,7 @@ All 18 stacks CREATE/UPDATE_COMPLETE, no rollbacks. Seam flip (D16/task 10.3) ve
 ## 30. build (deploy-1: migration parity) · backend-developer · PASS · 2026-12-08T04:13Z
 Applied the ea4023f DESC-drop to services/integration-hub/migrations/0008 + 0011 (byte-identical to the bundle fix). Parity test 12/12 green, npm run infra:check green. Committed 65e6f25; m-0756 answered (m-0758); review-request m-0760 to code-reviewer.
 - Decision: batch the five post-review deploy-fix commits (e70aaab stage ordering, ea4023f DSQL DESC, fa493a3 Cedar paren balance, d4dedaa dynamodb Scan grant, 65e6f25 migration parity) into ONE code review before archive, rather than reviewing each separately.
+
+## 31. review-code (batch: five deploy fixes) · code-reviewer · PASS · 2026-12-08T04:17Z
+Batch review of e70aaab (stage ordering), ea4023f (DSQL DESC), fa493a3 (Cedar paren balance), d4dedaa (dynamodb Scan grant), 65e6f25 (migration parity) is clean: Cedar grant restores (not broadens) the intended grant; Scan scoped to the inventory-simulator state table only; migrations byte-identical to the bundle; stage-after-routes ordering pinned by test. infra:check green, jest 358/358. m-0760 answered (m-0761) + resolved; addendum §8 appended.
+- Decision: post-review changes include security-relevant fixes (Cedar, Scan grant, seed IAM). Dispatch security-reviewer re-review of the final security surface before archive (event-hub/party-account precedent).
