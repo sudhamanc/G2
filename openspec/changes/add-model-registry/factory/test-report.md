@@ -1,7 +1,7 @@
 # Test report: add-model-registry
 
-Verdict: **PASS** (regression re-run 2026-12-08 09:42 UTC — defects test-1 and test-2 fixed and confirmed; test-3 answered by the devops fix batch; real-AWS leg 7.3 still post-deploy)
-Run: 2026-12-08 09:42 UTC · c6c5863 (branch `change/add-model-registry`)
+Verdict: **PASS** (real-AWS leg 7.3 run green against dev 2026-12-08 11:21 UTC — 12/12; defects test-1/test-2 fixed, test-3 answered by the devops fix batch)
+Run: 2026-12-08 11:21 UTC · c923f26 (branch `change/add-model-registry`)
 
 ## Regression re-run (fix batch + contract 400s) — 2026-12-08 09:42 UTC
 
@@ -134,15 +134,43 @@ requests (whitespace-only `Idempotency-Key` satisfies `minLength: 1`).
 No agent work in this change (internal capability; the agent/MCP seam is roadmap
 change 8/12 per the proposal's Out of scope) — **pending, N/A for this change**.
 
-## Real-AWS leg (task 7.3) — POST-DEPLOY, not run
+## Real-AWS leg (task 7.3) — RUN GREEN against dev — 2026-12-08 11:21 UTC
 
-`tests/integration/test_model_registry_dev.py` (task 7.3) runs **after** the
-deploy (task 9.1) per the handoff: health 200; three TMF 401 probes; admin
-create → resolve → bind → rebind → test → deactivate round-trip; duplicate name
-409; delete-of-referenced 409; non-admin 403s; dangling-secret 409; the two hub
-event legs (listener `component=model-registry`); connectivity test against the
-mock provider. **The factory must schedule it after 9.1** (moto cannot catch IAM
-gaps). The task is deliberately NOT ticked.
+`tests/integration/test_model_registry_dev.py` (task 7.3) ran against the
+deployed dev stack (`Galaxy-dev-ModelRegistry`, `Galaxy-dev-EventHub`,
+`Galaxy-dev-Identity`, `Galaxy-dev-ComponentIdentities` from
+`infra/cdk-outputs.dev.json`); secrets read from Secrets Manager at run time.
+**12/12 passed** (`GALAXY_RUN_CLOUD_TESTS=1 uv run pytest
+tests/integration/test_model_registry_dev.py -q` → `12 passed in 76.21s`).
+
+| Leg | Checks | Result |
+|---|---|---|
+| 1. health | Baseline health endpoint `200` `status:ok` | ✅ |
+| 2. unauthenticated | three TMF `401` probes (list / resolve / bindings), no token | ✅ |
+| 3. M2M client/secret | model-registry M2M client-credentials grant issues a token (hub-publish identity, ADR-0004) | ✅ |
+| 4. admin round-trip | create → resolve → bind → rebind → test → deactivate; resolution after rebind returns the new profile (no deploy); duplicate name `409`; delete-of-referenced `409` naming the binding; three distinguishable resolution failures (`404 ProfileNotFound` / `409 ProfileDeactivated` / `409 SecretReferenceMissing`); rotation via the secret **reference** (audit records identifiers, never a value) | ✅ |
+| 5. non-admin / audit | PM `403` on every mutation + the connectivity test with **no side effect** (counts unchanged, no row, no audit entry); reads allowed; audit admin-only | ✅ |
+| 6. hub events | listener `component=model-registry` (never `eventType`) receives exactly one `ModelProfileStateChangeEvent` / `AgentModelBindingChangeEvent` per mutation, no `orderid`, no credential value | ✅ |
+| 7. connectivity probe | healthy / providerError / authenticationFailed / SSRF-blocked (`unreachable`, rejected before connect); result never carries the credential value | ✅ |
+
+**Event-leg finding (raised on the board, not a model-registry defect).** The
+registration ack's activation canary proves delivery to the **probe** queue
+(*before* `swap_targets`), but the ack returns right after the target swap, and
+EventBridge needs a few seconds to propagate the new target to matching — an
+event published in that post-swap window is lost (observed: a ~5 s settle still
+lost events; ~20 s was reliable; the same-name retry then hit SQS's 60 s
+post-deletion queue-name cooldown, `QueueNameInCooldown`). The suite works
+around it in the test (registration retry with a **fresh** queue name + a
+post-ack settle); the underlying activation gap is an **event-hub** concern
+(backend-developer) — see the board red-flag. model-registry itself publishes
+correctly (hub `202`, correct envelope, no double-publish).
+
+**Timeout leg** stays unit-only (design §13 R4): no deterministic public
+endpoint hangs beyond the deployed 10 s probe bound
+(`GALAXY_CONNECTIVITY_TEST_TIMEOUT_S=10`), and the SSRF guard blocks every
+non-routable range before connecting — recorded so the split is deliberate.
+
+Task 7.3 is ticked.
 
 ## Pre-existing observation (not a defect of this change)
 
