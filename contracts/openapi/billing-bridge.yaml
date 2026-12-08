@@ -157,50 +157,45 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [billingInstruction]
-                properties:
-                  billingInstruction:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/BillingInstruction"
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillingInstruction"
               examples:
                 page:
                   summary: One confirmed charge start and one failed charge start
                   value:
-                    billingInstruction:
-                      - id: "b2c3d4e5-0000-4000-8000-000000000001"
-                        href: /tmf-api/billingBridgeManagement/v5/billingInstruction/b2c3d4e5-0000-4000-8000-000000000001
-                        "@type": BillingInstruction
-                        kind: charge-start
-                        state: confirmed
-                        orderId: "po-77"
-                        orderItemId: "oi-9"
-                        billingAccount:
-                          id: "ba-77"
-                          "@type": BillingAccountRef
-                        chargeStartDate: "2026-12-01"
-                        externalChargeRef: "ch-a1b2c3d4e5f6"
-                        attempts: 1
-                        createdAt: "2026-12-01T09:00:00Z"
-                        updatedAt: "2026-12-01T09:00:05Z"
-                        sentAt: "2026-12-01T09:00:01Z"
-                        confirmedAt: "2026-12-01T09:00:05Z"
-                      - id: "b2c3d4e5-0000-4000-8000-000000000002"
-                        href: /tmf-api/billingBridgeManagement/v5/billingInstruction/b2c3d4e5-0000-4000-8000-000000000002
-                        "@type": BillingInstruction
-                        kind: charge-start
-                        state: failed
-                        orderId: "po-77"
-                        orderItemId: "oi-10"
-                        billingAccount:
-                          id: "ba-77"
-                          "@type": BillingAccountRef
-                        chargeStartDate: "2026-12-01"
-                        attempts: 5
-                        lastError: "target-4xx: charge start rejected — account on credit hold"
-                        createdAt: "2026-12-01T09:10:00Z"
-                        updatedAt: "2026-12-01T09:12:30Z"
+                    - id: "b2c3d4e5-0000-4000-8000-000000000001"
+                      href: /tmf-api/billingBridgeManagement/v5/billingInstruction/b2c3d4e5-0000-4000-8000-000000000001
+                      "@type": BillingInstruction
+                      kind: charge-start
+                      state: confirmed
+                      orderId: "po-77"
+                      orderItemId: "oi-9"
+                      billingAccount:
+                        id: "ba-77"
+                        "@type": BillingAccountRef
+                      chargeStartDate: "2026-12-01"
+                      externalChargeRef: "ch-a1b2c3d4e5f6"
+                      attempts: 1
+                      createdAt: "2026-12-01T09:00:00Z"
+                      updatedAt: "2026-12-01T09:00:05Z"
+                      sentAt: "2026-12-01T09:00:01Z"
+                      confirmedAt: "2026-12-01T09:00:05Z"
+                    - id: "b2c3d4e5-0000-4000-8000-000000000002"
+                      href: /tmf-api/billingBridgeManagement/v5/billingInstruction/b2c3d4e5-0000-4000-8000-000000000002
+                      "@type": BillingInstruction
+                      kind: charge-start
+                      state: failed
+                      orderId: "po-77"
+                      orderItemId: "oi-10"
+                      billingAccount:
+                        id: "ba-77"
+                        "@type": BillingAccountRef
+                      chargeStartDate: "2026-12-01"
+                      attempts: 5
+                      lastError: "target-4xx: charge start rejected — account on credit hold"
+                      createdAt: "2026-12-01T09:10:00Z"
+                      updatedAt: "2026-12-01T09:12:30Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -571,40 +566,35 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [billingState]
-                properties:
-                  billingState:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/BillingState"
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillingState"
               examples:
                 page:
                   summary: Active and stopped entries
                   value:
-                    billingState:
-                      - id: "c3d4e5f6-0000-4000-8000-000000000009"
-                        href: /tmf-api/billingBridgeManagement/v5/billingState/c3d4e5f6-0000-4000-8000-000000000009
-                        "@type": BillingState
-                        orderId: "po-77"
-                        orderItemId: "oi-9"
-                        billingAccountId: "ba-77"
-                        state: active
-                        lastTransitionAt: "2026-12-01T09:00:05Z"
-                        externalChargeRef: "ch-a1b2c3d4e5f6"
-                        inFlightInstruction:
-                          id: "b2c3d4e5-0000-4000-8000-000000000003"
-                          kind: charge-stop
-                          state: sent
-                      - id: "c3d4e5f6-0000-4000-8000-000000000010"
-                        href: /tmf-api/billingBridgeManagement/v5/billingState/c3d4e5f6-0000-4000-8000-000000000010
-                        "@type": BillingState
-                        orderId: "po-77"
-                        orderItemId: "oi-12"
-                        billingAccountId: "ba-77"
-                        state: stopped
-                        lastTransitionAt: "2026-12-02T11:00:00Z"
-                        externalChargeRef: "ch-f6e5d4c3b2a1"
+                    - id: "c3d4e5f6-0000-4000-8000-000000000009"
+                      href: /tmf-api/billingBridgeManagement/v5/billingState/c3d4e5f6-0000-4000-8000-000000000009
+                      "@type": BillingState
+                      orderId: "po-77"
+                      orderItemId: "oi-9"
+                      billingAccountId: "ba-77"
+                      state: active
+                      lastTransitionAt: "2026-12-01T09:00:05Z"
+                      externalChargeRef: "ch-a1b2c3d4e5f6"
+                      inFlightInstruction:
+                        id: "b2c3d4e5-0000-4000-8000-000000000003"
+                        kind: charge-stop
+                        state: sent
+                    - id: "c3d4e5f6-0000-4000-8000-000000000010"
+                      href: /tmf-api/billingBridgeManagement/v5/billingState/c3d4e5f6-0000-4000-8000-000000000010
+                      "@type": BillingState
+                      orderId: "po-77"
+                      orderItemId: "oi-12"
+                      billingAccountId: "ba-77"
+                      state: stopped
+                      lastTransitionAt: "2026-12-02T11:00:00Z"
+                      externalChargeRef: "ch-f6e5d4c3b2a1"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -693,28 +683,23 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [billingFallout]
-                properties:
-                  billingFallout:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/BillingFallout"
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillingFallout"
               examples:
                 page:
                   summary: An open fallout item
                   value:
-                    billingFallout:
-                      - id: "d4e5f6a7-0000-4000-8000-000000000001"
-                        href: /tmf-api/billingBridgeManagement/v5/billingFallout/d4e5f6a7-0000-4000-8000-000000000001
-                        "@type": BillingFallout
-                        instructionId: "b2c3d4e5-0000-4000-8000-000000000002"
-                        orderId: "po-77"
-                        orderItemId: "oi-10"
-                        systemId: "nrm-simulator"
-                        reason: "target-4xx: charge start rejected — account on credit hold"
-                        state: open
-                        createdAt: "2026-12-01T09:12:30Z"
+                    - id: "d4e5f6a7-0000-4000-8000-000000000001"
+                      href: /tmf-api/billingBridgeManagement/v5/billingFallout/d4e5f6a7-0000-4000-8000-000000000001
+                      "@type": BillingFallout
+                      instructionId: "b2c3d4e5-0000-4000-8000-000000000002"
+                      orderId: "po-77"
+                      orderItemId: "oi-10"
+                      systemId: "nrm-simulator"
+                      reason: "target-4xx: charge start rejected — account on credit hold"
+                      state: open
+                      createdAt: "2026-12-01T09:12:30Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
