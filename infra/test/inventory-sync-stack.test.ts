@@ -33,6 +33,7 @@ import { InventorySyncStack } from '../lib/inventory-sync-stack';
 // Synth once and reuse: the stack bundles four Python Lambdas (uv), so
 // re-synthesizing per test would be needlessly slow. The template is read-only.
 let cachedTemplate: Template | undefined;
+let cachedStack: InventorySyncStack | undefined;
 
 const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
 const AUTH_TOKEN_ENDPOINT =
@@ -67,6 +68,7 @@ function synthInventorySync(): Template {
     // change (board m-0329).
     submitterClientId: 'inventory-sync-m2m-id-1234',
   });
+  cachedStack = stack;
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
 }
@@ -463,5 +465,38 @@ describe('InventorySyncStack — sweeper schedule + custom resources + outputs (
     expect(keys).toContain('IntakeQueueUrl');
     expect(keys).toContain('IntakeQueueArn');
     expect(keys).toContain('SubmitterRoleArn');
+  });
+
+  test('the stack exposes the hub_caller seed inputs (add-integration-hub D16)', () => {
+    // The IntegrationHub stack's `hub_caller` seed consumes these (the caller
+    // callback URL + receiver-secret ARN, design › §8.1/§8.2, D12).
+    synthInventorySync(); // ensure the stack is synthesized
+    expect(cachedStack).toBeDefined();
+    expect(cachedStack!.callbackUrl).toBe(
+      `${cachedStack!.apiEndpoint}/tmf-api/inventorySyncManagement/v5/callbacks/inventory-sync`,
+    );
+    // The exposed ARN is the RECEIVER secret's actual ARN (a deploy-time
+    // token): the template proves it by wiring the API function's
+    // GALAXY_CALLBACK_HMAC_SECRET_ARN to the callback-hmac secret resource
+    // (the same `secretArn` expression the public property carries).
+    expect(typeof cachedStack!.callbackHmacSecretArn).toBe('string');
+    const secrets = synthInventorySync().findResources('AWS::SecretsManager::Secret');
+    const secretEntry = Object.entries(secrets).find(
+      ([, s]) =>
+        (s.Properties as { Name?: unknown }).Name === 'galaxy/dev/inventory-sync/callback-hmac',
+    );
+    expect(secretEntry).toBeDefined();
+    const [secretId] = secretEntry!;
+    const functions = synthInventorySync().findResources('AWS::Lambda::Function');
+    const apiFunction = Object.values(functions).find(
+      (f) =>
+        (f.Properties as { Environment?: { Variables?: Record<string, unknown> } })
+          .Environment?.Variables?.GALAXY_CALLBACK_HMAC_SECRET_ARN !== undefined,
+    );
+    expect(apiFunction).toBeDefined();
+    expect(
+      (apiFunction!.Properties as { Environment?: { Variables?: Record<string, unknown> } })
+        .Environment?.Variables?.GALAXY_CALLBACK_HMAC_SECRET_ARN,
+    ).toEqual({ Ref: secretId });
   });
 });

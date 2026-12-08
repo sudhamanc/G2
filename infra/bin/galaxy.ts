@@ -333,13 +333,54 @@ new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
   partySimulatorApiUrl: partySimulator.apiEndpoint,
 });
 
+// 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
+// the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
+// intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
+// (Scheduler rate(1 minute), ADR-0015 plain Lambda), the DSQL-migration +
+// assignment-seed custom resource and its three additive Cedar policies. The
+// dedicated M2M publisher client is CONSUMED from ComponentIdentities
+// (ADR-0004); the submitter client id is the same ComponentIdentities
+// `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
+// Constructed BEFORE IntegrationHub: the hub's `hub_caller` seed consumes this
+// stack's API endpoint (the caller callback URL) + receiver-secret ARN as
+// cross-stack references (add-integration-hub D16; design › §8.1/§8.2) — CFN
+// orders InventorySync → IntegrationHub accordingly. Deploy order: Foundation
+// → Identity → ComponentIdentities → EventHub → … → InventorySync →
+// IntegrationHub.
+const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated inventory-sync M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // inventorySyncPublishBinding interpolation).
+  m2mClientId: componentIdentities.inventorySyncClientId,
+  // The submitter system client id (audience + inventorySubmitUpdate pin) — the
+  // same ComponentIdentities `inventory-sync` entry for this change (the future
+  // orchestration M2M client arrives with change 6; board m-0329).
+  submitterClientId: componentIdentities.inventorySyncClientId,
+});
+
 // 4j. The integration-hub stack (add-integration-hub task 7.2; design › §8):
 // the system registry + generic connector hub — HTTP API (authorizer seam
 // unset — handler-side auth) with F-07 per-route throttling, the router
 // Lambda, the health + delivery sweepers (two 1-minute Scheduler rules), the
-// DSQL migration custom resource, the DynamoDB correlation + rate-limit
+// DSQL migration custom resource, the `hub_caller` seed custom resource
+// (inventory-sync — http mode; D16), the DynamoDB correlation + rate-limit
 // tables and the OpenAPI S3 bucket. Deploy order: Foundation → Identity →
-// ComponentIdentities → EventHub → … → IntegrationHub → IntegrationHubStub.
+// ComponentIdentities → EventHub → … → InventorySync → IntegrationHub →
+// IntegrationHubStub.
 //
 // The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
 // below once the hub stack exists: it consumes this stack's API endpoint as
@@ -354,21 +395,22 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   policyStoreArn: identity.policyStoreArn,
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
-  // TODO(D16 coordination point — factory-scheduled): the seam's M2M audience
-  // gate lists the CALLER components' M2M client ids (design › D11). The first
-  // caller is inventory-sync, whose dedicated client is registered by
-  // `change/add-inventory-sync` in ComponentIdentities (not merged into this
-  // branch). Once merged, set this to `componentIdentities.inventorySyncClientId`
-  // (and add further caller ids as they onboard). Empty until then — the seam
-  // has no registered callers yet (the `hub_caller` seed is deferred with it).
-  hubAudienceClientIds: '',
-  // TODO(D16 coordination point — factory-scheduled): the explicitly
-  // registered receiver-secret ARNs (design › D12/§8.2) for the fast-path +
-  // sweeper completion delivery. Empty until the deferred `hub_caller` seed
-  // registers inventory-sync; then set this to its receiver-secret ARN
-  // (`galaxy/dev/inventory-sync/callback-hmac`, resolved from the
-  // InventorySync stack). See the seed TODO in integration-hub-stack.ts.
-  receiverSecretArns: [],
+  // The seam's M2M audience gate (design › D11): the CALLER components' M2M
+  // client ids. The first caller is inventory-sync, whose dedicated client is
+  // registered by change/add-inventory-sync in ComponentIdentities (merged —
+  // D16 coordination point resolved); add further caller ids as they onboard.
+  hubAudienceClientIds: componentIdentities.inventorySyncClientId,
+  // The explicitly registered receiver-secret ARNs (design › D12/§8.2) for the
+  // fast-path + sweeper completion delivery: inventory-sync's receiver secret
+  // (the `hub_caller` seed registers it; further callers append theirs).
+  receiverSecretArns: [inventorySync.callbackHmacSecretArn],
+  // The `hub_caller` seed (D16): inventory-sync as an http-mode caller — its
+  // M2M client id (ComponentIdentities), its receiver callback URL (the
+  // InventorySync API endpoint + the callbacks/inventory-sync route) and its
+  // receiver-secret ARN (cross-stack references from the InventorySync stack).
+  hubCallerClientId: componentIdentities.inventorySyncClientId,
+  hubCallerCallbackUrl: inventorySync.callbackUrl,
+  hubCallerReceiverSecretArn: inventorySync.callbackHmacSecretArn,
 });
 
 // 4j-bis. The integration-hub STUB stack (add-integration-hub task 7.3;
@@ -398,41 +440,6 @@ new InventorySimulatorStack(app, 'Galaxy-dev-InventorySimulator', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
-});
-
-// 4k. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
-// the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
-// intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
-// (Scheduler rate(1 minute), ADR-0015 plain Lambda), the DSQL-migration +
-// assignment-seed custom resource and its three additive Cedar policies. The
-// dedicated M2M publisher client is CONSUMED from ComponentIdentities
-// (ADR-0004); the submitter client id is the same ComponentIdentities
-// `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
-// Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
-// InventorySync.
-new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
-  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
-  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
-  dsqlClusterArn: foundation.cluster.attrResourceArn,
-  idempotencyTableName: foundation.idempotencyTable.tableName,
-  policyStoreId: identity.policyStoreId,
-  policyStoreArn: identity.policyStoreArn,
-  userPoolId: identity.userPoolId,
-  userPoolArn: identity.userPoolArn,
-  webClientClientId: identity.webClientClientId,
-  // ADR-0001: the hub publish boundary is the only write path to the bus.
-  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
-  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
-  // (the delivered derivation — same shape as the product-ordering stack).
-  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
-  // ADR-0004: the dedicated inventory-sync M2M publisher client id, consumed
-  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
-  // inventorySyncPublishBinding interpolation).
-  m2mClientId: componentIdentities.inventorySyncClientId,
-  // The submitter system client id (audience + inventorySubmitUpdate pin) — the
-  // same ComponentIdentities `inventory-sync` entry for this change (the future
-  // orchestration M2M client arrives with change 6; board m-0329).
-  submitterClientId: componentIdentities.inventorySyncClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

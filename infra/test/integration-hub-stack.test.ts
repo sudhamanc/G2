@@ -21,7 +21,11 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
  *    (DSQL, IsAuthorized, hub tables, five idempotency verbs, S3, scoped
  *    GetSecretValue + the galaxy-* queue grants incl. the receiver-secret
  *    ARNs), health sweeper (DSQL + registry secret only), delivery sweeper
- *    (correlation table + DSQL + receiver secrets only), migration (DSQL only);
+ *    (correlation table + DSQL + receiver secrets only), migration + seed
+ *    (DSQL only);
+ *  - the `hub_caller` seed custom resource (D16): its env (the inventory-sync
+ *    caller config), its dependency on the migrations CR and its DSQL-only
+ *    grant;
  *  - the two hub tables (correlation TTL `ttl`), the OpenAPI bucket, the two
  *    1-minute Scheduler rules, the migrations custom resource and the outputs.
  */
@@ -57,12 +61,20 @@ function synthIntegrationHub(): Template {
     hubAudienceClientIds: 'inventory-sync-m2m-id-1234',
     // The registered receiver-secret ARN (D12; a literal here for the test).
     receiverSecretArns: [RECEIVER_SECRET_ARN],
+    // The `hub_caller` seed config (D16): the inventory-sync caller — its M2M
+    // client id, its receiver callback URL (InventorySync API endpoint + the
+    // callbacks/inventory-sync route) and its receiver-secret ARN.
+    hubCallerClientId: 'inventory-sync-m2m-id-1234',
+    hubCallerCallbackUrl:
+      'https://abc123.execute-api.us-east-2.amazonaws.com' +
+      '/tmf-api/inventorySyncManagement/v5/callbacks/inventory-sync',
+    hubCallerReceiverSecretArn: RECEIVER_SECRET_ARN,
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
 }
 
-// The four Python Lambdas bundle with uv (manylinux aarch64 wheels); a cold
+// The five Python Lambdas bundle with uv (manylinux aarch64 wheels); a cold
 // cache can be slow, so the one-time synth gets a generous timeout.
 beforeAll(() => {
   synthIntegrationHub();
@@ -289,6 +301,61 @@ describe('IntegrationHubStack — IAM grants (7.2, design §8.2)', () => {
     expect(policies).not.toContain('secretsmanager:');
     expect(policies).not.toContain('sqs:');
     expect(policies).not.toContain('dynamodb:');
+    expect(policies).not.toContain('verifiedpermissions:');
+  });
+});
+
+describe('IntegrationHubStack — hub_caller seed (7.2 remainder, D16)', () => {
+  test('the seed custom resource is created (Custom::GalaxyIntegrationHubCallerSeed)', () => {
+    synthIntegrationHub().hasResourceProperties('Custom::GalaxyIntegrationHubCallerSeed', {});
+  });
+
+  test('the seed Lambda receives the inventory-sync caller config', () => {
+    const env = envOfHandler('galaxy_integration_hub_seed.handler.lambda_handler');
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_HUB_CALLER_COMPONENT).toBe('inventory-sync');
+    expect(env.GALAXY_HUB_CALLER_CLIENT_ID).toBe('inventory-sync-m2m-id-1234');
+    expect(env.GALAXY_HUB_CALLER_MODE).toBe('http');
+    expect(env.GALAXY_HUB_CALLER_CALLBACK_URL).toBe(
+      'https://abc123.execute-api.us-east-2.amazonaws.com' +
+        '/tmf-api/inventorySyncManagement/v5/callbacks/inventory-sync',
+    );
+    expect(env.GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN).toBe(RECEIVER_SECRET_ARN);
+  });
+
+  test('the seed depends on the migrations custom resource (table exists first)', () => {
+    const template = synthIntegrationHub().toJSON();
+    const resources = template.Resources as Record<
+      string,
+      { Type?: string; DependsOn?: string | string[] }
+    >;
+    const seed = Object.values(resources).find(
+      (r) => r.Type === 'Custom::GalaxyIntegrationHubCallerSeed',
+    );
+    expect(seed).toBeDefined();
+    const migrations = Object.values(resources).find(
+      (r) => r.Type === 'Custom::GalaxyIntegrationHubMigrations',
+    );
+    expect(migrations).toBeDefined();
+    const dependsOn = Array.isArray(seed!.DependsOn) ? seed!.DependsOn : [seed!.DependsOn];
+    const migrationLogicalIds = Object.entries(resources)
+      .filter(([, r]) => r.Type === 'Custom::GalaxyIntegrationHubMigrations')
+      .map(([id]) => id);
+    expect(dependsOn).toEqual(expect.arrayContaining(migrationLogicalIds));
+  });
+
+  test('the seed role grants DSQL connect ONLY (no secrets, no DynamoDB, no queues)', () => {
+    const policies = rolePoliciesJson('HubCallerSeedFunctionExecutionRole');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    // The receiver-secret ARN is a REFERENCE (the hub reads the secret at run
+    // time); the seed itself never touches Secrets Manager.
+    expect(policies).not.toContain('secretsmanager:');
+    expect(policies).not.toContain('dynamodb:');
+    expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('events:PutEvents');
     expect(policies).not.toContain('verifiedpermissions:');
   });
 });

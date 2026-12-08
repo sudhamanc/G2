@@ -4,10 +4,10 @@ Applies the versioned ``NNNN_<name>.sql`` migrations bundled at
 ``galaxy_integration_hub_migrations/sql/`` — byte-identical copies of
 ``services/integration-hub/migrations/`` (a unit test proves the parity, so the
 two can never drift silently) — to the shared DSQL cluster. The integration-hub
-stack's ``hub_caller`` seed custom resource (deferred) carries an explicit
-CloudFormation dependency on this runner, so a fresh cluster always gets its
-tables before any row is inserted: fresh cluster → migrations → the router /
-sweeper Lambdas run against the tables.
+stack's ``hub_caller`` seed custom resource carries an explicit CloudFormation
+dependency on this runner, so a fresh cluster always gets its tables before any
+row is inserted: fresh cluster → migrations → the router / sweeper Lambdas run
+against the tables.
 
 Self-contained on purpose: the semantics mirror ``galaxy_common.db.migrate``
 (one DDL statement per transaction — DSQL rule 9; ``schema_migrations``

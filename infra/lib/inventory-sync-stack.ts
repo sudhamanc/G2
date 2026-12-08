@@ -119,6 +119,26 @@ const INTAKE_QUEUE_NAME = 'galaxy-dev-inventory-sync-intake';
 const SUBMITTER_ROLE_NAME = 'galaxy-dev-inventory-sync-submitter';
 
 export class InventorySyncStack extends cdk.Stack {
+  /**
+   * The deployed API endpoint — consumed by the IntegrationHub stack's
+   * `hub_caller` seed (the caller's callback URL base; design › §8.1, D16).
+   */
+  public readonly apiEndpoint: string;
+  /**
+   * The receiver callback HMAC secret's ARN (`galaxy/dev/inventory-sync/
+   * callback-hmac`, TM-IS-01) — consumed by the IntegrationHub stack's
+   * `hub_caller` seed (the caller's `receiver_secret_arn`) and its
+   * router/delivery-sweeper `GetSecretValue` grants (design › §8.2, D12).
+   */
+  public readonly callbackHmacSecretArn: string;
+  /**
+   * The receiver callback URL the hub's completion delivery POSTs to
+   * (design › §4.4): the API endpoint + the base path + the
+   * `callbacks/inventory-sync` route (the router dispatches the `callbacks`
+   * family robustly to the base path). Seeded into `hub_caller.callback_url`.
+   */
+  public readonly callbackUrl: string;
+
   constructor(scope: Construct, id: string, props: InventorySyncStackProps) {
     super(scope, id, props);
 
@@ -201,6 +221,7 @@ export class InventorySyncStack extends cdk.Stack {
         passwordLength: 64,
       },
     });
+    this.callbackHmacSecretArn = callbackHmacSecret.secretArn;
 
     // ------------------------------------------------- DSQL migrations (CR)
     // Applies the bundled inventory-sync migrations (inventory_update,
@@ -256,6 +277,11 @@ export class InventorySyncStack extends cdk.Stack {
       description: 'Galaxy inventory-sync API (TMF637/638/639 inventory updates)',
       throttle: { rateLimit: 100, burstLimit: 50 },
     });
+    this.apiEndpoint = inventorySyncApi.api.apiEndpoint;
+    // The hub's completion delivery POSTs the signed result here (design ›
+    // §4.4; the router dispatches the `callbacks` family robustly to the base
+    // path). Seeded into the IntegrationHub stack's `hub_caller` row.
+    this.callbackUrl = `${this.apiEndpoint}${API_BASE}/callbacks/inventory-sync`;
 
     // The retry-policy env vars (design › §3.3 defaults) — set on every function
     // that dispatches (the API inline dispatch, the consumer inline dispatch,

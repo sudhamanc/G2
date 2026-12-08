@@ -1,0 +1,37 @@
+[project]
+name = "galaxy-integration-hub-seed"
+version = "0.1.0"
+description = "CFN custom resource: idempotent seed of the hub_caller registry row (add-integration-hub task 7.2 remainder, D16)"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.35,<2",
+    # The `[psycopg]` extra is REQUIRED (see infra/lambda/migrations/pyproject.toml):
+    # without it `uv export` omits psycopg and the Lambda fails at import.
+    "aurora-dsql-python-connector[psycopg]>=0.2.7,<0.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_integration_hub_seed"]
+
+[tool.mypy]
+strict = true
+
+# boto3 and the DSQL connector ship no type stubs; the Lambda runtime provides
+# boto3 and the connector is a runtime dependency.
+[[tool.mypy.overrides]]
+module = ["boto3.*", "aurora_dsql_psycopg.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+src = ["src"]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]

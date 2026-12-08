@@ -10,9 +10,9 @@ versions are skipped) — and returns the number of versions applied by this
 call. On **Delete** it is a no-op: the tables are removed with the DSQL cluster
 on teardown.
 
-The integration-hub stack's ``hub_caller`` seed custom resource (deferred — see
-the stack) carries an explicit CloudFormation dependency on this one, so a
-fresh cluster always gets its tables before any row is inserted.
+The integration-hub stack's ``hub_caller`` seed custom resource (see the stack)
+carries an explicit CloudFormation dependency on this one, so a fresh cluster
+always gets its tables before any row is inserted.
 
 No secret hygiene module is needed here: this Lambda never handles a secret —
 it runs DDL and bookkeeping only, and its CFN ``Data`` is a count. Failures are

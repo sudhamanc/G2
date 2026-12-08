@@ -30,15 +30,15 @@ import type { Construct } from 'constructs';
  * Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
  * IntegrationHub → IntegrationHubStub.
  *
- * **Deferred (factory-scheduled coordination point, D16):** the `hub_caller`
- * seed custom resource (registers inventory-sync as an http-mode caller with
- * its callback URL + receiver-secret ARN) requires `change/add-inventory-sync`
- * merged — its stack file does not exist on this branch. The seed is left as a
- * marked TODO below; the factory schedules it after the merge. The matching
- * runtime wiring (the router/delivery-sweeper receiver-secret ARN grants and
- * `GALAXY_HUB_AUDIENCE_CLIENT_IDS`) is threaded through the
- * {@link IntegrationHubStackProps.receiverSecretArns} /
- * `.hubAudienceClientIds} props and wired in `bin/galaxy.ts` at that point.
+ * **The `hub_caller` seed (D16 coordination point — wired after the
+ * `change/add-inventory-sync` merge):** the seed custom resource registers
+ * inventory-sync as an http-mode caller (its M2M client id from
+ * ComponentIdentities, its callback URL + receiver-secret ARN as cross-stack
+ * references from the InventorySync stack — design › §8.1/§8.2, D12). The
+ * matching runtime wiring — the router/delivery-sweeper receiver-secret ARN
+ * grants and `GALAXY_HUB_AUDIENCE_CLIENT_IDS` — is threaded through
+ * {@link IntegrationHubStackProps.hubAudienceClientIds} /
+ * `.receiverSecretArns} and wired in `bin/galaxy.ts`.
  */
 export interface IntegrationHubStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -59,8 +59,9 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
    * The comma-joined caller M2M client ids (ComponentIdentities) —
    * `GALAXY_HUB_AUDIENCE_CLIENT_IDS`, the seam's M2M audience gate (design ›
    * D11: the hub API's audience includes the caller components' M2M client
-   * ids). Empty until `change/add-inventory-sync` merges (the first caller);
-   * wired in `bin/galaxy.ts` at the D16 coordination point.
+   * ids). The first caller is inventory-sync (wired in `bin/galaxy.ts` after
+   * the `change/add-inventory-sync` merge); further callers append theirs as
+   * they onboard.
    */
   readonly hubAudienceClientIds: string;
   /**
@@ -68,11 +69,32 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
    * hub's `GetSecretValue` grant covers these in addition to the registry
    * namespace. The router (fast-path completion delivery, design › §4.4) and
    * the delivery sweeper (retry delivery) both sign with the caller's receiver
-   * secret. Empty until the deferred `hub_caller` seed registers its first
-   * caller (inventory-sync); threaded through here so the grant is expressible
-   * once the seed lands.
+   * secret. The first entry is inventory-sync's receiver secret (the
+   * `hub_caller` seed registers it); further callers append theirs.
    */
   readonly receiverSecretArns?: string[];
+  /**
+   * The first caller's M2M client id (ComponentIdentities — inventory-sync) —
+   * the `hub_caller` seed's `client_id` (the seam's audience gate + the
+   * `hub_caller` gate read this column; design › §3.1/§3.2 step 2).
+   */
+  readonly hubCallerClientId: string;
+  /**
+   * The first caller's receiver callback URL (the InventorySync API endpoint +
+   * its `callbacks/inventory-sync` route) — the `hub_caller` seed's
+   * `callback_url`: the hub's completion delivery POSTs the signed result
+   * here (design › §4.4). A cross-stack reference from the InventorySync
+   * stack (D12).
+   */
+  readonly hubCallerCallbackUrl: string;
+  /**
+   * The first caller's receiver-secret ARN (the InventorySync stack's
+   * `galaxy/dev/inventory-sync/callback-hmac`) — the `hub_caller` seed's
+   * `receiver_secret_arn` (design › §4.4/D12). The same ARN is passed in
+   * {@link IntegrationHubStackProps.receiverSecretArns} for the
+   * router/delivery-sweeper `GetSecretValue` grants.
+   */
+  readonly hubCallerReceiverSecretArn: string;
 }
 
 /** The deployed management API base path (contract › servers; TMF652 v5). */
@@ -205,7 +227,7 @@ export class IntegrationHubStack extends cdk.Stack {
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE client (management users) + the
         // caller M2M client ids (the seam's M2M audience gate, design › D11).
-        // Empty caller list until change/add-inventory-sync merges (D16).
+        // The first caller is inventory-sync (wired in `bin/galaxy.ts`).
         GALAXY_AUTH_AUDIENCE: [props.webClientClientId, props.hubAudienceClientIds]
           .filter(Boolean)
           .join(','),
@@ -288,8 +310,9 @@ export class IntegrationHubStack extends cdk.Stack {
           resources: [`arn:aws:events:${region}:${account}:event-bus/galaxy-*`],
         }),
         // Receiver secrets for the fast-path completion delivery (design ›
-        // §4.4/§8.2): the explicitly registered ARNs (D12). Empty until the
-        // deferred `hub_caller` seed registers its first caller.
+        // §4.4/§8.2): the explicitly registered ARNs (D12). The first entry is
+        // inventory-sync's receiver secret (the `hub_caller` seed registers
+        // it); further callers append theirs.
         ...(receiverSecretArns.length > 0
           ? [
               new iam.PolicyStatement({
@@ -411,7 +434,8 @@ export class IntegrationHubStack extends cdk.Stack {
           resources: [props.dsqlClusterArn],
         }),
         // Receiver secrets ONLY (design › §8.2): the explicitly registered
-        // ARNs (D12). Empty until the deferred `hub_caller` seed lands.
+        // ARNs (D12) — the first is inventory-sync's receiver secret (the
+        // `hub_caller` seed registers it).
         ...(receiverSecretArns.length > 0
           ? [
               new iam.PolicyStatement({
@@ -455,13 +479,11 @@ export class IntegrationHubStack extends cdk.Stack {
     const migrationProvider = new cr.Provider(this, 'MigrationProvider', {
       onEventHandler: migrationFunction,
     });
-    // The migration custom resource applies the hub_* DDL + async indexes. It
-    // is created here (no local reference needed); the deferred `hub_caller`
-    // seed — when the factory adds it after change/add-inventory-sync merges —
-    // will carry an explicit CFN dependency on this resource (the `hub_caller`
-    // table must exist before the seed inserts its row), mirroring the
-    // identity/event-hub stacks. See the seed TODO below.
-    new cdk.CustomResource(this, 'Migrations', {
+    // The migration custom resource applies the hub_* DDL + async indexes. The
+    // `hub_caller` seed below carries an explicit CFN dependency on this
+    // resource (the `hub_caller` table must exist before the seed inserts its
+    // row), mirroring the identity/event-hub stacks.
+    const migrationResource = new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyIntegrationHubMigrations',
       // No properties: the migration set is bundled in the asset, so CFN never
@@ -470,27 +492,58 @@ export class IntegrationHubStack extends cdk.Stack {
     });
 
     // ------------------------------------------------- hub_caller seed (CR)
-    // DEFERRED — factory-scheduled coordination point (D16, migration step 4).
-    //
-    // The `hub_caller` seed registers inventory-sync as an http-mode caller:
-    //   { client_id: <inventory-sync M2M client id>, mode: 'http',
-    //     callback_url: <InventorySync API endpoint + receiver path>,
-    //     receiver_secret_arn: 'galaxy/dev/inventory-sync/callback-hmac',
+    // The `hub_caller` seed registers inventory-sync as an http-mode caller
+    // (D16 coordination point — wired after change/add-inventory-sync merged):
+    //   { component: 'inventory-sync', client_id: <its M2M client id>,
+    //     mode: 'http', callback_url: <InventorySync API endpoint + its
+    //     callbacks/inventory-sync route>, receiver_secret_arn: <the
+    //     InventorySync stack's galaxy/dev/inventory-sync/callback-hmac>,
     //     enabled: true }
-    // It imports the inventory-sync API endpoint + receiver-secret ARN from
-    // `infra/lib/inventory-sync-stack.ts`, which lives on branch
-    // `change/add-inventory-sync` (NOT merged into this branch), so the seed
-    // cannot reference those outputs yet. The factory schedules the seed after
-    // that merge (tasks.md › Coordination point D16). When it lands:
-    //   1. add a seed custom resource here (a `galaxy_integration_hub_seed`
-    //      lambda package, mirroring `event-hub-seed`), depending on
-    //      `migrationResource` (the `hub_caller` table must exist first);
-    //   2. thread the inventory-sync M2M client id into
-    //      `props.hubAudienceClientIds` and the receiver-secret ARN into
-    //      `props.receiverSecretArns` in `bin/galaxy.ts`;
-    //   3. tick the deferred sub-item in tasks.md task 7.2.
-    // The router/delivery-sweeper receiver-secret grants and the audience env
-    // are already threaded through the props above, so wiring is additive.
+    // The client id comes from ComponentIdentities; the callback URL and the
+    // receiver-secret ARN are cross-stack references from the InventorySync
+    // stack (design › §8.1/§8.2, D12 — the same ARN is threaded through
+    // `receiverSecretArns` for the router/delivery-sweeper GetSecretValue
+    // grants). The seed Lambda upserts the row (ON CONFLICT (component) DO
+    // UPDATE), so a re-deploy keeps it in sync with the stack outputs; it
+    // depends on the migrations CR (the `hub_caller` table must exist first).
+    // Change 6 adds the orchestration durable row (additive seed + grant edit).
+    const seedFunction = new GalaxyPythonFunction(this, 'HubCallerSeedFunction', {
+      component: 'integration-hub',
+      entry: path.join(__dirname, '..', 'lambda', 'integration-hub-seed'),
+      handler: 'galaxy_integration_hub_seed.handler.lambda_handler',
+      description: 'Galaxy integration-hub hub_caller seed custom resource (add-integration-hub)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        GALAXY_HUB_CALLER_COMPONENT: 'inventory-sync',
+        GALAXY_HUB_CALLER_CLIENT_ID: props.hubCallerClientId,
+        GALAXY_HUB_CALLER_MODE: 'http',
+        GALAXY_HUB_CALLER_CALLBACK_URL: props.hubCallerCallbackUrl,
+        GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN: props.hubCallerReceiverSecretArn,
+      },
+      policyStatements: [
+        // DSQL write on the shared cluster ONLY (the seed inserts/updates one
+        // `hub_caller` row — design › §8.2: no Secrets Manager, no DynamoDB,
+        // no VP, no queues; the receiver-secret ARN is a reference, never a
+        // secret value). ICA-12: the `admin` role requires DbConnectAdmin.
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const seedProvider = new cr.Provider(this, 'HubCallerSeedProvider', {
+      onEventHandler: seedFunction,
+    });
+    const seedResource = new cdk.CustomResource(this, 'HubCallerSeed', {
+      serviceToken: seedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyIntegrationHubCallerSeed',
+      properties: {},
+    });
+    // The `hub_caller` table must exist before the seed inserts its row.
+    seedResource.node.addDependency(migrationResource);
 
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'ApiUrl', {
@@ -575,7 +628,13 @@ export class IntegrationHubStack extends cdk.Stack {
       'namespace in this account/region — exactly the destinations save-time validation ' +
       'accepts (F-02, design › §8.2).';
 
-    for (const fn of [routerFunction, healthSweeperFunction, deliverySweeperFunction, migrationFunction]) {
+    for (const fn of [
+      routerFunction,
+      healthSweeperFunction,
+      deliverySweeperFunction,
+      migrationFunction,
+      seedFunction,
+    ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
@@ -620,5 +679,8 @@ export class IntegrationHubStack extends cdk.Stack {
     Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
     Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
     Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
+    Validations.of(seedProvider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
+    Validations.of(seedProvider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
+    Validations.of(seedProvider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
   }
 }
