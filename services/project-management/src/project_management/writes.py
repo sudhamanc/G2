@@ -1,1 +1,699 @@
-"""writes — implemented in the add-project-management-core build (skeleton)."""
+"""The create/patch handlers for the three managed resources (design §4 —
+task 4.3).
+
+- ``POST /customerProject`` — the manual project (closed payload
+  ``{customerExternalId, name, description}``; ``source='manual'`` — orders
+  never auto-join it, D2);
+- ``PATCH /customerProject/{id}`` — ``application/merge-patch+json``,
+  patchable ``name``/``description``/``state`` only;
+- ``POST``/``PATCH /raItem`` and ``POST``/``PATCH /projectTask`` — the
+  PM-managed RAID/task resources.
+
+All six commands are wrapped in the delivered ``IdempotencyGateway`` with
+``IdempotencySpec(required=True)`` (missing key → 400 ``MissingIdempotencyKey``;
+a replay returns the original status+body; a failed command does not consume
+its key).
+
+Authorization (design §5): every write makes a **per-item** ``manageProjectData``
+decision (``resource=ProjectRecord``, ``target_customer=<the project's
+customer>`` — for a create, the payload's customer). Deny → 403 + ``denied``
+audit entry, **nothing written**; VP unavailable → 503 fail closed (T1/T2).
+
+The status patches validate the state machine **inside the transaction**
+(guarded ``UPDATE … WHERE status = %s``, T10) and append the server-side
+``transitions`` entry ``{from, to, at, by}`` built from the authenticated
+principal — never accepted from the payload. The outbox event row is written
+in the **same transaction** as the change and **nothing publishes for a
+rejected change** (the 400/403/409 paths raise before the transaction, or the
+transaction rolls back — no event).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from galaxy_common import (
+    IdempotencySpec,
+    TmfApiError,
+    TmfRequest,
+    TmfResponse,
+    db,
+    tmf_handler,
+)
+from galaxy_common.auth import current_caller
+from galaxy_common.policy import authorize
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from project_management import deps, domain, events, reads, repository
+from project_management.config import BASE_PATH, auth_config
+
+__all__ = [
+    "CustomerProjectCreate",
+    "CustomerProjectPatch",
+    "ProjectTaskCreate",
+    "ProjectTaskPatch",
+    "RaItemCreate",
+    "RaItemPatch",
+    "create_customer_project",
+    "create_customer_project_handler",
+    "create_project_task",
+    "create_project_task_handler",
+    "create_ra_item",
+    "create_ra_item_handler",
+    "patch_customer_project",
+    "patch_customer_project_handler",
+    "patch_project_task",
+    "patch_project_task_handler",
+    "patch_ra_item",
+    "patch_ra_item_handler",
+]
+
+_MANAGE_ACTION = "manageProjectData"
+_PROJECT_RECORD = "ProjectRecord"
+
+
+# --------------------------------------------------------------------------
+# Boundary models (closed — T3; an unknown key is a 400)
+# --------------------------------------------------------------------------
+
+
+class CustomerProjectCreate(BaseModel):
+    """The create payload (closed — contract › CustomerProjectCreate)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customerExternalId: str
+    name: str
+    description: str | None = None
+
+
+class CustomerProjectPatch(BaseModel):
+    """The patch payload (closed — contract › CustomerProjectPatch; the
+    patchable set is pinned: ``name``/``description``/``state``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    description: str | None = None
+    state: str | None = None
+
+
+class RaItemCreate(BaseModel):
+    """The RAID create payload (closed — contract › RaItemCreate)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customerProjectId: str
+    siteId: str | None = None
+    raType: str
+    title: str
+    description: str | None = None
+    owner: str
+    dueDate: str | None = None
+    status: str | None = None
+
+
+class RaItemPatch(BaseModel):
+    """The RAID patch payload (closed — contract › RaItemPatch; the patchable
+    set is pinned: ``title``/``description``/``owner``/``dueDate``/``status``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    description: str | None = None
+    owner: str | None = None
+    dueDate: str | None = None
+    status: str | None = None
+
+
+class ProjectTaskCreate(BaseModel):
+    """The task create payload (closed — contract › ProjectTaskCreate)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customerProjectId: str
+    siteId: str | None = None
+    title: str
+    description: str | None = None
+    owner: str
+    dueDate: str | None = None
+    status: str | None = None
+
+
+class ProjectTaskPatch(BaseModel):
+    """The task patch payload (closed — contract › ProjectTaskPatch)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    description: str | None = None
+    owner: str | None = None
+    dueDate: str | None = None
+    status: str | None = None
+
+
+def _validation_error(exc: ValidationError) -> TmfApiError:
+    errors = exc.errors()
+    first: Any = errors[0] if errors else {}
+    location = ".".join(str(part) for part in first.get("loc", ()))
+    return domain.invalid_input(
+        f"{location or 'body'}: {first.get('msg', 'invalid request')}"
+    )
+
+
+def _actor() -> str:
+    """The authenticated principal (the ``transitions`` ``by`` — T10: built
+    server-side, never accepted from the payload)."""
+    caller = current_caller()
+    return caller.subject if caller is not None else "anonymous"
+
+
+def _parse_due_date(value: str | None, field: str) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        raise domain.invalid_input(f"{field} must be an ISO date-time") from None
+
+
+def _authorize_write(item_id: str, target_customer: str) -> None:
+    """The per-item ``manageProjectData`` decision (deny → 403 + audit,
+    nothing written; VP unavailable → 503 fail closed — T1/T2)."""
+    authorize(
+        action=_MANAGE_ACTION,
+        resource=_PROJECT_RECORD,
+        resource_id=item_id,
+        target_customer=target_customer,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
+def _item_project_customer(project_id: str) -> str:
+    """The project's ``customer_external_id`` — the per-item decision target
+    for a RAID/task item (one parameterized read)."""
+
+    def work(conn: Any) -> str | None:
+        return reads._project_customer(conn, project_id)
+
+    customer = db.transaction(work, provider=deps.get_provider())
+    if customer is None:
+        # The item's project vanished between the two reads — an internal
+        # inconsistency, contained as a 500 (never a silent allow).
+        raise RuntimeError(f"project {project_id} vanished for an existing item")
+    return customer
+
+
+# --------------------------------------------------------------------------
+# customerProject create/patch
+# --------------------------------------------------------------------------
+
+
+def create_customer_project(request: TmfRequest) -> TmfResponse:
+    """``POST /tmf-api/projectManagement/v5/customerProject`` (manual)."""
+    if request.json is None:
+        raise domain.invalid_input("a customerProject body is required")
+    try:
+        body = CustomerProjectCreate.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    if not body.customerExternalId.strip():
+        raise domain.invalid_input("customerExternalId must not be empty")
+    if not body.name.strip():
+        raise domain.invalid_input("name must not be empty")
+
+    project_id = str(uuid.uuid4())
+    # Per-item decision on the payload's customer (T1/T2).
+    _authorize_write(project_id, body.customerExternalId)
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        row = repository.insert_manual_project(
+            conn,
+            project_id=project_id,
+            customer_external_id=body.customerExternalId,
+            name=body.name,
+            description=body.description,
+        )
+        # Creation publishes exactly one CustomerProjectCreateEvent (the
+        # manual path — contract › CustomerProjectCreateEvent), in the same
+        # transaction (no order tie → no orderid extension).
+        outbox = events.write_project_create_event(
+            conn, row=row, base_path=BASE_PATH, order_id=None
+        )
+        return row, [outbox]
+
+    row, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
+    resource = events.project_to_resource(row, BASE_PATH)
+    return TmfResponse(
+        201, resource, headers={"Location": f"{BASE_PATH}/customerProject/{project_id}"}
+    )
+
+
+def patch_customer_project(request: TmfRequest) -> TmfResponse:
+    """``PATCH /tmf-api/projectManagement/v5/customerProject/{id}``
+    (``application/merge-patch+json``; patchable ``name``/``description``/
+    ``state`` only — T3)."""
+    project_id = str(reads.uuid_or_404(reads.path_id(request, "customerProject")))
+    if request.json is None:
+        raise domain.invalid_input("a merge-patch body is required")
+    # The non-patchable-key check names the offender deterministically (T3).
+    domain.validate_patch_keys(request.json, domain.CUSTOMER_PROJECT_PATCHABLE)
+    try:
+        body = CustomerProjectPatch.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    if body.state is not None and body.state not in ("active", "closed"):
+        raise domain.invalid_input("state must be one of active, closed")
+
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    if row is None:
+        raise domain.not_found("customer project", project_id)
+    _authorize_write(project_id, str(row["customer_external_id"]))
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        current = repository.get_project_by_id(conn, project_id)
+        if current is None:  # pragma: no cover — loaded above
+            raise domain.not_found("customer project", project_id)
+        updated = repository.update_project(
+            conn,
+            project_id=project_id,
+            name=body.name if body.name is not None else str(current["name"]),
+            description=(
+                body.description
+                if body.description is not None
+                else current.get("description")
+            ),
+            state=body.state if body.state is not None else str(current["state"]),
+        )
+        outbox: list[Any] = []
+        if body.state is not None and body.state != current["state"]:
+            # A state change publishes exactly one
+            # CustomerProjectStateChangeEvent (same transaction).
+            outbox.append(events.write_project_state_change_event(conn, row=updated))
+        return updated, outbox
+
+    updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
+    return TmfResponse(200, events.project_to_resource(updated, BASE_PATH))
+
+
+# --------------------------------------------------------------------------
+# raItem create/patch
+# --------------------------------------------------------------------------
+
+
+def _load_project_and_site(
+    conn: Any, *, project_id: str, site_id: str | None
+) -> dict[str, Any]:
+    """The create-path existence checks: the project (404) and — when given —
+    the site (404; it must belong to the project, else 400)."""
+    project = repository.get_project_by_id(conn, project_id)
+    if project is None:
+        raise domain.not_found("customer project", project_id)
+    if site_id is not None:
+        site = repository.get_site_by_id(conn, site_id)
+        if site is None:
+            raise domain.not_found("project site", site_id)
+        if str(site["customer_project_id"]) != project_id:
+            raise domain.invalid_input("siteId does not belong to the customer project")
+    return project
+
+
+def create_ra_item(request: TmfRequest) -> TmfResponse:
+    """``POST /tmf-api/projectManagement/v5/raItem``."""
+    if request.json is None:
+        raise domain.invalid_input("an raItem body is required")
+    try:
+        body = RaItemCreate.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    if body.raType not in domain.RA_TYPES:
+        raise domain.invalid_input(
+            f"raType must be one of {', '.join(domain.RA_TYPES)}"
+        )
+    if not body.title.strip():
+        raise domain.invalid_input("title must not be empty")
+    if not body.owner.strip():
+        raise domain.invalid_input("owner must not be empty")
+    # A create starts at ``open`` — any other status would bypass the state
+    # machine (T10).
+    if body.status is not None and body.status != "open":
+        raise domain.invalid_input("a new raItem must start at status 'open'")
+    due_date = _parse_due_date(body.dueDate, "dueDate")
+    site_id = body.siteId
+
+    # Load the project (404) + the site (404/400) and make the per-item
+    # decision on the project's customer (T1/T2).
+    probe = db.transaction(
+        lambda conn: _load_project_and_site(
+            conn, project_id=body.customerProjectId, site_id=site_id
+        ),
+        provider=deps.get_provider(),
+    )
+    _authorize_write(str(probe["id"]), str(probe["customer_external_id"]))
+
+    item_id = str(uuid.uuid4())
+    created_by = _actor()
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        # The creation transition entry (server-side; no ``from`` — the
+        # contract's RaTransition.from is optional).
+        transitions = [
+            domain.transition_entry(
+                from_status=None,
+                to_status="open",
+                at=datetime.now(UTC),
+                by=created_by,
+            )
+        ]
+        row = repository.insert_ra_item(
+            conn,
+            item_id=item_id,
+            project_id=body.customerProjectId,
+            site_id=site_id,
+            ra_type=body.raType,
+            title=body.title,
+            description=body.description,
+            owner=body.owner,
+            status="open",
+            due_date=due_date,
+            transitions=json.dumps(transitions),
+            created_by=created_by,
+        )
+        # Creation publishes exactly one RaItemStateChangeEvent (status
+        # ``open``), in the same transaction.
+        outbox = events.write_ra_item_state_change_event(conn, row=row)
+        return row, [outbox]
+
+    row, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
+    return TmfResponse(
+        201,
+        events.ra_item_to_resource(row, BASE_PATH),
+        headers={"Location": f"{BASE_PATH}/raItem/{item_id}"},
+    )
+
+
+def patch_ra_item(request: TmfRequest) -> TmfResponse:
+    """``PATCH /tmf-api/projectManagement/v5/raItem/{id}`` (patchable
+    ``title``/``description``/``owner``/``dueDate``/``status`` — T3)."""
+    item_id = str(reads.uuid_or_404(reads.path_id(request, "raItem")))
+    if request.json is None:
+        raise domain.invalid_input("a merge-patch body is required")
+    domain.validate_patch_keys(request.json, domain.RA_ITEM_PATCHABLE)
+    try:
+        body = RaItemPatch.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    if body.status is not None and body.status not in domain.RA_STATUSES:
+        raise domain.invalid_input(
+            f"status must be one of {', '.join(domain.RA_STATUSES)}"
+        )
+    due_date = _parse_due_date(body.dueDate, "dueDate")
+
+    row = db.transaction(
+        lambda conn: repository.get_ra_item_by_id(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    if row is None:
+        raise domain.not_found("ra item", item_id)
+    _authorize_write(item_id, _item_project_customer(str(row["customer_project_id"])))
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        current = repository.get_ra_item_by_id(conn, item_id)
+        if current is None:  # pragma: no cover — loaded above
+            raise domain.not_found("ra item", item_id)
+        outbox: list[Any] = []
+        updated = current
+        if (
+            body.title is not None
+            or body.description is not None
+            or body.owner is not None
+            or body.dueDate is not None
+        ):
+            updated = repository.update_ra_item(
+                conn,
+                item_id=item_id,
+                title=body.title if body.title is not None else str(current["title"]),
+                description=(
+                    body.description
+                    if body.description is not None
+                    else current.get("description")
+                ),
+                owner=body.owner if body.owner is not None else str(current["owner"]),
+                due_date=due_date
+                if body.dueDate is not None
+                else current.get("due_date"),
+            )
+        if body.status is not None and body.status != current["status"]:
+            # The state machine is validated INSIDE the transaction against
+            # the row as it stands (T10); the transitions entry is appended
+            # server-side ({from, to, at, by} — the authenticated principal).
+            domain.validate_ra_transition(
+                current=str(current["status"]), target=body.status
+            )
+            entry = domain.transition_entry(
+                from_status=str(current["status"]),
+                to_status=body.status,
+                at=datetime.now(UTC),
+                by=_actor(),
+            )
+            applied = repository.guarded_status_update(
+                conn,
+                table="project_ra_item",
+                item_id=item_id,
+                from_status=str(current["status"]),
+                to_status=body.status,
+                transitions_json=json.dumps(
+                    list(current.get("transitions") or []) + [entry]
+                ),
+            )
+            if not applied:
+                # A concurrent patch moved the status first: re-validate
+                # against the reloaded row (409 when it is now terminal or
+                # the transition is no longer allowed).
+                reloaded = repository.get_ra_item_by_id(conn, item_id)
+                if reloaded is None:  # pragma: no cover
+                    raise domain.not_found("ra item", item_id)
+                domain.validate_ra_transition(
+                    current=str(reloaded["status"]), target=body.status
+                )
+                raise domain.state_conflict(
+                    f"raItem: transition '{reloaded['status']}' → '{body.status}' "
+                    "was applied concurrently; re-submit"
+                )
+            updated = repository.get_ra_item_by_id(conn, item_id) or updated
+            outbox.append(events.write_ra_item_state_change_event(conn, row=updated))
+        return updated, outbox
+
+    updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
+    return TmfResponse(200, events.ra_item_to_resource(updated, BASE_PATH))
+
+
+# --------------------------------------------------------------------------
+# projectTask create/patch
+# --------------------------------------------------------------------------
+
+
+def create_project_task(request: TmfRequest) -> TmfResponse:
+    """``POST /tmf-api/projectManagement/v5/projectTask``."""
+    if request.json is None:
+        raise domain.invalid_input("a projectTask body is required")
+    try:
+        body = ProjectTaskCreate.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    if not body.title.strip():
+        raise domain.invalid_input("title must not be empty")
+    if not body.owner.strip():
+        raise domain.invalid_input("owner must not be empty")
+    if body.status is not None and body.status != "open":
+        raise domain.invalid_input("a new projectTask must start at status 'open'")
+    due_date = _parse_due_date(body.dueDate, "dueDate")
+    site_id = body.siteId
+
+    probe = db.transaction(
+        lambda conn: _load_project_and_site(
+            conn, project_id=body.customerProjectId, site_id=site_id
+        ),
+        provider=deps.get_provider(),
+    )
+    _authorize_write(str(probe["id"]), str(probe["customer_external_id"]))
+
+    item_id = str(uuid.uuid4())
+    created_by = _actor()
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        transitions = [
+            domain.transition_entry(
+                from_status=None,
+                to_status="open",
+                at=datetime.now(UTC),
+                by=created_by,
+            )
+        ]
+        row = repository.insert_task(
+            conn,
+            item_id=item_id,
+            project_id=body.customerProjectId,
+            site_id=site_id,
+            title=body.title,
+            description=body.description,
+            owner=body.owner,
+            status="open",
+            due_date=due_date,
+            transitions=json.dumps(transitions),
+            created_by=created_by,
+        )
+        outbox = events.write_task_state_change_event(conn, row=row)
+        return row, [outbox]
+
+    row, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
+    return TmfResponse(
+        201,
+        events.task_to_resource(row, BASE_PATH),
+        headers={"Location": f"{BASE_PATH}/projectTask/{item_id}"},
+    )
+
+
+def patch_project_task(request: TmfRequest) -> TmfResponse:
+    """``PATCH /tmf-api/projectManagement/v5/projectTask/{id}`` (patchable
+    ``title``/``description``/``owner``/``dueDate``/``status`` — T3)."""
+    item_id = str(reads.uuid_or_404(reads.path_id(request, "projectTask")))
+    if request.json is None:
+        raise domain.invalid_input("a merge-patch body is required")
+    domain.validate_patch_keys(request.json, domain.PROJECT_TASK_PATCHABLE)
+    try:
+        body = ProjectTaskPatch.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    if body.status is not None and body.status not in domain.TASK_STATUSES:
+        raise domain.invalid_input(
+            f"status must be one of {', '.join(domain.TASK_STATUSES)}"
+        )
+    due_date = _parse_due_date(body.dueDate, "dueDate")
+
+    row = db.transaction(
+        lambda conn: repository.get_task_by_id(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    if row is None:
+        raise domain.not_found("project task", item_id)
+    _authorize_write(item_id, _item_project_customer(str(row["customer_project_id"])))
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        current = repository.get_task_by_id(conn, item_id)
+        if current is None:  # pragma: no cover — loaded above
+            raise domain.not_found("project task", item_id)
+        outbox: list[Any] = []
+        updated = current
+        if (
+            body.title is not None
+            or body.description is not None
+            or body.owner is not None
+            or body.dueDate is not None
+        ):
+            updated = repository.update_task(
+                conn,
+                item_id=item_id,
+                title=body.title if body.title is not None else str(current["title"]),
+                description=(
+                    body.description
+                    if body.description is not None
+                    else current.get("description")
+                ),
+                owner=body.owner if body.owner is not None else str(current["owner"]),
+                due_date=due_date
+                if body.dueDate is not None
+                else current.get("due_date"),
+            )
+        if body.status is not None and body.status != current["status"]:
+            domain.validate_task_transition(
+                current=str(current["status"]), target=body.status
+            )
+            entry = domain.transition_entry(
+                from_status=str(current["status"]),
+                to_status=body.status,
+                at=datetime.now(UTC),
+                by=_actor(),
+            )
+            applied = repository.guarded_status_update(
+                conn,
+                table="project_task",
+                item_id=item_id,
+                from_status=str(current["status"]),
+                to_status=body.status,
+                transitions_json=json.dumps(
+                    list(current.get("transitions") or []) + [entry]
+                ),
+            )
+            if not applied:
+                reloaded = repository.get_task_by_id(conn, item_id)
+                if reloaded is None:  # pragma: no cover
+                    raise domain.not_found("project task", item_id)
+                domain.validate_task_transition(
+                    current=str(reloaded["status"]), target=body.status
+                )
+                raise domain.state_conflict(
+                    f"projectTask: transition '{reloaded['status']}' → "
+                    f"'{body.status}' was applied concurrently; re-submit"
+                )
+            updated = repository.get_task_by_id(conn, item_id) or updated
+            outbox.append(events.write_task_state_change_event(conn, row=updated))
+        return updated, outbox
+
+    updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    events.publish_rows(outbox_rows, provider=deps.get_provider())
+    return TmfResponse(200, events.task_to_resource(updated, BASE_PATH))
+
+
+# --------------------------------------------------------------------------
+# tmf_handler wiring (auth required-by-default; commands carry the gateway)
+# --------------------------------------------------------------------------
+
+create_customer_project_handler = tmf_handler(
+    create_customer_project,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="customerProject.create",
+    auth=auth_config(),
+)
+patch_customer_project_handler = tmf_handler(
+    patch_customer_project,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="customerProject.patch",
+    auth=auth_config(),
+)
+create_ra_item_handler = tmf_handler(
+    create_ra_item,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="raItem.create",
+    auth=auth_config(),
+)
+patch_ra_item_handler = tmf_handler(
+    patch_ra_item,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="raItem.patch",
+    auth=auth_config(),
+)
+create_project_task_handler = tmf_handler(
+    create_project_task,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="projectTask.create",
+    auth=auth_config(),
+)
+patch_project_task_handler = tmf_handler(
+    patch_project_task,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="projectTask.patch",
+    auth=auth_config(),
+)

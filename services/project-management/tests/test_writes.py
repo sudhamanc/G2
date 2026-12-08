@@ -1,0 +1,505 @@
+"""Unit tests for the create/patch handlers (task 4.3) — the spec scenarios
+"Duplicate command submission is idempotent", "Non-patchable field is
+rejected", "Risk is raised and closed", "Task is assigned and completed",
+"Rejected change publishes nothing" and the terminal-status 409."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+import pytest
+from conftest import ADMIN, ASSIGNED_CUSTOMER, PM, UNASSIGNED_CUSTOMER
+from galaxy_common import db
+from galaxy_common.testing import make_api_event
+
+from project_management import deps, repository, writes
+from project_management.config import BASE_PATH
+
+
+def _post(
+    handler: Any, path: str, body: Any, key: str | None = "k-1"
+) -> dict[str, Any]:
+    headers = {"Idempotency-Key": key} if key is not None else {}
+    return handler(
+        make_api_event(method="POST", path=path, headers=headers, body=body), None
+    )
+
+
+def _patch(
+    handler: Any, path: str, body: Any, key: str | None = "k-1"
+) -> dict[str, Any]:
+    headers = {"Idempotency-Key": key} if key is not None else {}
+    return handler(
+        make_api_event(method="PATCH", path=path, headers=headers, body=body), None
+    )
+
+
+@pytest.fixture
+def project_id(dsql: Any) -> str:
+    """A project of the assigned customer (c-1)."""
+
+    def work(conn: Any) -> str:
+        row = repository.insert_manual_project(
+            conn,
+            project_id=str(uuid.uuid4()),
+            customer_external_id=ASSIGNED_CUSTOMER,
+            name="Acme rollout",
+            description=None,
+        )
+        return str(row["id"])
+
+    return db.transaction(work, provider=deps.get_provider())
+
+
+# --------------------------------------------------------------------------
+# customerProject create/patch
+# --------------------------------------------------------------------------
+
+
+def test_duplicate_command_submission_is_idempotent(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    as_caller(ADMIN)
+    body = {"customerExternalId": ASSIGNED_CUSTOMER, "name": "New project"}
+    first = _post(
+        writes.create_customer_project_handler, f"{BASE_PATH}/customerProject", body
+    )
+    assert first["statusCode"] == 201
+    assert "location" in {k.lower() for k in first["headers"]}
+
+    second = _post(
+        writes.create_customer_project_handler, f"{BASE_PATH}/customerProject", body
+    )
+    assert second["statusCode"] == 201
+    assert second["body"] == first["body"]
+
+    # Exactly one project exists.
+    def count(conn: Any) -> int:
+        return len(conn.tables["project_customer_project"])
+
+    assert db.transaction(count, provider=deps.get_provider()) == 1
+    # Exactly one create event published.
+    assert len(publisher.published) == 1
+    assert (
+        publisher.published[0]["type"]
+        == "galaxy.project-management.CustomerProjectCreateEvent"
+    )
+
+
+def test_create_without_idempotency_key_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    as_caller(ADMIN)
+    response = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": ASSIGNED_CUSTOMER, "name": "x"},
+        key=None,
+    )
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["reason"] == "MissingIdempotencyKey"
+    assert publisher.published == []
+
+
+def test_create_with_unknown_field_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """T3: the closed create payload rejects an unknown key."""
+    as_caller(ADMIN)
+    response = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": ASSIGNED_CUSTOMER, "name": "x", "source": "orderFeed"},
+    )
+    assert response["statusCode"] == 400
+    assert publisher.published == []
+
+
+def test_create_for_unassigned_customer_is_refused_no_row(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """T1/T2: the per-item manageProjectData decision on the payload's
+    customer — deny → 403, nothing written, no event."""
+    as_caller(PM)
+    response = _post(
+        writes.create_customer_project_handler,
+        f"{BASE_PATH}/customerProject",
+        {"customerExternalId": UNASSIGNED_CUSTOMER, "name": "Sneaky"},
+    )
+    assert response["statusCode"] == 403
+
+    def count(conn: Any) -> int:
+        return len(conn.tables.get("project_customer_project", []))
+
+    assert db.transaction(count, provider=deps.get_provider()) == 0
+    assert publisher.published == []
+
+
+def test_non_patchable_field_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """T3: a PATCH carrying the project's id or customer reference is a 400
+    naming the key; the project is unchanged."""
+    as_caller(ADMIN)
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"customerExternalId": "c-evil"},
+    )
+    assert response["statusCode"] == 400
+    body = json.loads(response["body"])
+    assert body["code"] == "400"
+    assert body["reason"] == "InvalidInput"
+    assert "customerExternalId" in body["message"]
+
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["customer_external_id"] == ASSIGNED_CUSTOMER
+    # A rejected change publishes nothing.
+    assert publisher.published == []
+
+
+def test_patch_renames_and_closes_with_events(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    as_caller(ADMIN)
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"name": "Renamed"},
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["name"] == "Renamed"
+    # A rename publishes no state-change event (only state changes do).
+    assert publisher.published == []
+
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"state": "closed"},
+        key="k-2",
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["state"] == "closed"
+    assert len(publisher.published) == 1
+    envelope = publisher.published[0]
+    assert (
+        envelope["type"] == "galaxy.project-management.CustomerProjectStateChangeEvent"
+    )
+    assert envelope["subject"] == project_id
+    assert envelope["data"]["event"]["customerProject"]["state"] == "closed"
+
+
+def test_patch_with_unknown_state_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    as_caller(ADMIN)
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{project_id}",
+        {"state": "bogus"},
+    )
+    assert response["statusCode"] == 400
+    assert publisher.published == []
+
+
+def test_patch_missing_project_is_404(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    as_caller(ADMIN)
+    missing = str(uuid.uuid4())
+    response = _patch(
+        writes.patch_customer_project_handler,
+        f"{BASE_PATH}/customerProject/{missing}",
+        {"name": "x"},
+    )
+    assert response["statusCode"] == 404
+    assert publisher.published == []
+
+
+# --------------------------------------------------------------------------
+# raItem: "Risk is raised and closed"
+# --------------------------------------------------------------------------
+
+
+def test_risk_is_raised_and_closed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    as_caller(PM)
+    created = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "Cabling risk",
+            "owner": "pm-1",
+        },
+    )
+    assert created["statusCode"] == 201
+    body = json.loads(created["body"])
+    assert body["status"] == "open"
+    item_id = body["id"]
+    # The creation transition is recorded server-side (no ``from``).
+    assert len(body["transitions"]) == 1
+    assert body["transitions"][0]["to"] == "open"
+    assert body["transitions"][0]["by"] == PM.subject
+    assert "at" in body["transitions"][0]
+    # Creation publishes exactly one RaItemStateChangeEvent.
+    assert len(publisher.published) == 1
+    assert (
+        publisher.published[0]["type"]
+        == "galaxy.project-management.RaItemStateChangeEvent"
+    )
+
+    # Close it (open → closed — the spec's forward skip).
+    closed = _patch(
+        writes.patch_ra_item_handler,
+        f"{BASE_PATH}/raItem/{item_id}",
+        {"status": "closed"},
+        key="k-2",
+    )
+    assert closed["statusCode"] == 200
+    body = json.loads(closed["body"])
+    assert body["status"] == "closed"
+    # Both transitions recorded with timestamps.
+    assert len(body["transitions"]) == 2
+    assert body["transitions"][1]["from"] == "open"
+    assert body["transitions"][1]["to"] == "closed"
+    assert body["transitions"][1]["by"] == PM.subject
+    assert "at" in body["transitions"][1]
+    assert len(publisher.published) == 2
+
+
+def test_terminal_status_patch_is_409(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """T10: a terminal status rejects any further transition (409, resource
+    unchanged, no event)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "issue",
+            "title": "Issue",
+            "owner": "pm-1",
+        },
+    )
+    item_id = json.loads(created["body"])["id"]
+    _patch(
+        writes.patch_ra_item_handler,
+        f"{BASE_PATH}/raItem/{item_id}",
+        {"status": "closed"},
+        key="k-2",
+    )
+    response = _patch(
+        writes.patch_ra_item_handler,
+        f"{BASE_PATH}/raItem/{item_id}",
+        {"status": "open"},
+        key="k-3",
+    )
+    assert response["statusCode"] == 409
+    body = json.loads(response["body"])
+    assert body["reason"] == "StateConflict"
+    # The resource is unchanged.
+    row = db.transaction(
+        lambda conn: repository.get_ra_item_by_id(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["status"] == "closed"
+    # No event for the rejected transition.
+    assert len(publisher.published) == 2
+
+
+def test_create_ra_item_with_non_open_status_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """T10: a create cannot skip the state machine."""
+    as_caller(PM)
+    response = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "x",
+            "owner": "pm-1",
+            "status": "closed",
+        },
+    )
+    assert response["statusCode"] == 400
+    assert publisher.published == []
+
+
+def test_create_ra_item_for_missing_project_is_404(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    as_caller(ADMIN)
+    response = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": str(uuid.uuid4()),
+            "raType": "risk",
+            "title": "x",
+            "owner": "pm-1",
+        },
+    )
+    assert response["statusCode"] == 404
+    assert publisher.published == []
+
+
+def test_ra_item_duplicate_creation_is_idempotent(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """The spec's "Duplicate creation is idempotent" for a RAID item."""
+    as_caller(PM)
+    body = {
+        "customerProjectId": project_id,
+        "raType": "risk",
+        "title": "Risk",
+        "owner": "pm-1",
+    }
+    first = _post(writes.create_ra_item_handler, f"{BASE_PATH}/raItem", body)
+    second = _post(writes.create_ra_item_handler, f"{BASE_PATH}/raItem", body)
+    assert first["statusCode"] == 201
+    assert second["body"] == first["body"]
+
+    def count(conn: Any) -> int:
+        return len(conn.tables["project_ra_item"])
+
+    assert db.transaction(count, provider=deps.get_provider()) == 1
+
+
+# --------------------------------------------------------------------------
+# projectTask: "Task is assigned and completed"
+# --------------------------------------------------------------------------
+
+
+def test_task_is_assigned_and_completed(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {
+            "customerProjectId": project_id,
+            "title": "Survey site",
+            "owner": "pm-1",
+            "dueDate": "2027-01-15T00:00:00+00:00",
+        },
+    )
+    assert created["statusCode"] == 201
+    body = json.loads(created["body"])
+    assert body["owner"] == "pm-1"
+    assert body["dueDate"].startswith("2027-01-15")
+    task_id = body["id"]
+
+    completed = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"status": "completed"},
+        key="k-2",
+    )
+    assert completed["statusCode"] == 200
+    body = json.loads(completed["body"])
+    assert body["status"] == "completed"
+    # Timestamps for both transitions.
+    assert len(body["transitions"]) == 2
+    assert all("at" in entry for entry in body["transitions"])
+    assert len(publisher.published) == 2
+    assert (
+        publisher.published[1]["type"]
+        == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    )
+
+
+def test_task_terminal_status_patch_is_409(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "t", "owner": "pm-1"},
+    )
+    task_id = json.loads(created["body"])["id"]
+    _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"status": "completed"},
+        key="k-2",
+    )
+    response = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"status": "open"},
+        key="k-3",
+    )
+    assert response["statusCode"] == 409
+
+
+def test_task_non_patchable_field_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "t", "owner": "pm-1"},
+    )
+    task_id = json.loads(created["body"])["id"]
+    response = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"customerProjectId": str(uuid.uuid4())},
+        key="k-2",
+    )
+    assert response["statusCode"] == 400
+    assert "customerProjectId" in json.loads(response["body"])["message"]
+
+
+# --------------------------------------------------------------------------
+# Fail-closed writes
+# --------------------------------------------------------------------------
+
+
+def test_policy_unavailable_write_fails_closed_503(
+    as_caller: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """T2: VP unavailable on a write → 503, nothing written, no event."""
+    from conftest import FakePolicyClient
+
+    deps.set_vp_client(FakePolicyClient(raises=RuntimeError("VP down")))
+    as_caller(PM)
+    response = _post(
+        writes.create_ra_item_handler,
+        f"{BASE_PATH}/raItem",
+        {
+            "customerProjectId": project_id,
+            "raType": "risk",
+            "title": "x",
+            "owner": "pm-1",
+        },
+    )
+    assert response["statusCode"] == 503
+    body = json.loads(response["body"])
+    assert body["reason"] == "PolicyServiceUnavailable"
+
+    def count(conn: Any) -> int:
+        return len(conn.tables.get("project_ra_item", []))
+
+    assert db.transaction(count, provider=deps.get_provider()) == 0
+    assert publisher.published == []
