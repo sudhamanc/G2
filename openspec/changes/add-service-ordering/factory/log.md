@@ -100,3 +100,7 @@ Merged fix-event-hub-followups (9d98f2b) first so EventHub carries d21cee7/4be74
 
 ## 14. archive prep · factory · 2026-12-08T02:14Z
 DoD check: all stages PASS (build/test/review/docs/deploy). Tasks 10.1/10.2 ticked as record-keeping — deploy-report sections 3/4/5/7 + R1-R7 record the endpoints, smoke green, demo legs and cost check. Task 8.3 (full real-AWS integration suite) remains: written-and-ready, deploy has now landed — dispatch test-engineer to run it against dev.
+
+## 15. build (async-channel root cause + fix) · backend-developer · PASS · 2026-12-08T04:51Z
+Root cause of the async-channel ClientError found: the CPQ simulator async path read the correlation id from the raw X-Correlation-Id header, defaulting to "" when absent; SQS rejects message attributes with empty String values (InvalidParameterValue), failing send_message. Fix (73fd545): use the active correlation context (get_correlation()) so the channel always carries a valid id. Explains the fast (~149ms) reproducible failure; the product-ordering async legs passed because their harness sent the header. Surgical redeploy of the CPQ simulator function + leg/full-suite verification dispatched to devops-engineer.
+- Decision: on a green leg + full suite, tick task 8.3 and archive service-ordering.
