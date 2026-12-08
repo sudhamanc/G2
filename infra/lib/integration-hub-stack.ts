@@ -36,10 +36,14 @@ import type { Construct } from 'constructs';
  * InventorySync stack's callback URL + receiver-secret ARN, and task 10.3's
  * seam flip references this stack's API output from InventorySync — keeping
  * the seed here would form a CFN stack cycle. This stack keeps the seed's
- * runtime wiring: the router/delivery-sweeper receiver-secret ARN grants and
- * `GALAXY_HUB_AUDIENCE_CLIENT_IDS`, threaded through
- * {@link IntegrationHubStackProps.hubAudienceClientIds} /
- * `.receiverSecretArns} and wired in `bin/galaxy.ts`.
+ * runtime wiring: the router/delivery-sweeper receiver-secret grants and
+ * `GALAXY_HUB_AUDIENCE_CLIENT_IDS` ({@link
+ * IntegrationHubStackProps.hubAudienceClientIds}). The receiver-secret
+ * grants are DETERMINISTIC ARN strings built from this stack's
+ * account/region + the secret-name constant — NOT cross-stack references
+ * (board m-0749 RR-01 → m-0751 re-arbitration): a reference here would be
+ * an IntegrationHub → InventorySync edge, and task 10.3's seam flip adds
+ * the reverse InventorySync → IntegrationHub edge — a cycle CFN rejects.
  */
 export interface IntegrationHubStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -65,15 +69,6 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
    * they onboard.
    */
   readonly hubAudienceClientIds: string;
-  /**
-   * The explicitly registered receiver-secret ARNs (design › D12/§8.2) — the
-   * hub's `GetSecretValue` grant covers these in addition to the registry
-   * namespace. The router (fast-path completion delivery, design › §4.4) and
-   * the delivery sweeper (retry delivery) both sign with the caller's receiver
-   * secret. The first entry is inventory-sync's receiver secret (the
-   * `hub_caller` seed registers it); further callers append theirs.
-   */
-  readonly receiverSecretArns?: string[];
 }
 
 /** The deployed management API base path (contract › servers; TMF652 v5). */
@@ -91,6 +86,21 @@ const OPENAPI_BUCKET = 'galaxy-dev-integration-hub-openapi';
  * ARN outside it is rejected 400 — this keeps the grant expressible in IAM).
  */
 const REGISTRY_SECRET_NAMESPACE = 'galaxy/dev/integration-hub/registry/';
+/**
+ * The caller receiver-secret namespace (design › D12/§8.2; board m-0749
+ * RR-01 → m-0751): inventory-sync's receiver secret
+ * `galaxy/dev/inventory-sync/callback-hmac` (created by the InventorySync
+ * stack, `CALLBACK_HMAC_SECRET_NAME` there). The router/delivery-sweeper
+ * `GetSecretValue` grant for the completion delivery is a DETERMINISTIC ARN
+ * built from this stack's account/region + this constant — NOT a cross-stack
+ * reference to the InventorySync secret export: that edge plus task 10.3's
+ * flip edge (InventorySync GALAXY_HUB_URL from this stack's apiUrl output)
+ * would form a CFN stack cycle. The trailing wildcard covers the random
+ * suffix Secrets Manager appends (same pattern as the `galaxy-*` queue
+ * grants). Future callers append their own deterministic namespace pattern
+ * here — never a cross-stack reference.
+ */
+const RECEIVER_SECRET_NAMESPACE = 'galaxy/dev/inventory-sync/callback-hmac';
 
 export class IntegrationHubStack extends cdk.Stack {
   /**
@@ -108,7 +118,6 @@ export class IntegrationHubStack extends cdk.Stack {
 
     const region = this.region;
     const account = this.account;
-    const receiverSecretArns = props.receiverSecretArns ?? [];
 
     // --------------------------------------------------------------- tables
     // The completion/correlation store (design › §2.2; D3/ADR-0017). One item
@@ -289,17 +298,17 @@ export class IntegrationHubStack extends cdk.Stack {
           resources: [`arn:aws:events:${region}:${account}:event-bus/galaxy-*`],
         }),
         // Receiver secrets for the fast-path completion delivery (design ›
-        // §4.4/§8.2): the explicitly registered ARNs (D12). The first entry is
-        // inventory-sync's receiver secret (the `hub_caller` seed registers
-        // it); further callers append theirs.
-        ...(receiverSecretArns.length > 0
-          ? [
-              new iam.PolicyStatement({
-                actions: ['secretsmanager:GetSecretValue'],
-                resources: receiverSecretArns,
-              }),
-            ]
-          : []),
+        // §4.4/§8.2): the caller receiver-secret namespace as a DETERMINISTIC
+        // ARN (board m-0751) — NOT a cross-stack reference to the
+        // InventorySync secret export (that edge + task 10.3's flip edge
+        // would form a CFN stack cycle). The wildcard covers the random
+        // suffix Secrets Manager appends.
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${RECEIVER_SECRET_NAMESPACE}-*`,
+          ],
+        }),
       ],
     });
 
@@ -412,17 +421,15 @@ export class IntegrationHubStack extends cdk.Stack {
           actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
           resources: [props.dsqlClusterArn],
         }),
-        // Receiver secrets ONLY (design › §8.2): the explicitly registered
-        // ARNs (D12) — the first is inventory-sync's receiver secret (the
-        // `hub_caller` seed registers it).
-        ...(receiverSecretArns.length > 0
-          ? [
-              new iam.PolicyStatement({
-                actions: ['secretsmanager:GetSecretValue'],
-                resources: receiverSecretArns,
-              }),
-            ]
-          : []),
+        // Receiver secrets ONLY (design › §8.2): the caller receiver-secret
+        // namespace as a DETERMINISTIC ARN (board m-0751 — not a cross-stack
+        // reference; see the router's grant for the cycle rationale).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${RECEIVER_SECRET_NAMESPACE}-*`,
+          ],
+        }),
       ],
     });
     const deliveryTarget = new LambdaInvoke(deliverySweeperFunction);
@@ -543,16 +550,20 @@ export class IntegrationHubStack extends cdk.Stack {
       'least-privilege inline statements (design › §8.2).';
     // IAM5 — the router + health-sweeper roles carry the registry-secret
     // namespace wildcard (Secrets Manager ARNs carry a random suffix, confined
-    // to the galaxy/dev/integration-hub/registry path) and the router role the
-    // `galaxy-*` queue/bus namespace wildcards (the F-02-scoped queue-transport
-    // destinations — the wildcard IS the least-privilege namespace, design ›
-    // §8.2).
+    // to the galaxy/dev/integration-hub/registry path), the router + delivery-
+    // sweeper roles the caller receiver-secret namespace wildcard (board m-0751:
+    // a deterministic ARN, not a cross-stack reference), and the router role
+    // the `galaxy-*` queue/bus namespace wildcards (the F-02-scoped
+    // queue-transport destinations — the wildcard IS the least-privilege
+    // namespace, design › §8.2).
     const iam5Reason =
       'The wildcard is the least-privilege namespace: the registry-secret grant is confined to ' +
-      'the galaxy/dev/integration-hub/registry path (Secrets Manager ARNs carry a random ' +
-      'suffix); the queue-transport grants are bounded to the galaxy-* SQS/EventBridge ' +
-      'namespace in this account/region — exactly the destinations save-time validation ' +
-      'accepts (F-02, design › §8.2).';
+      'the galaxy/dev/integration-hub/registry path and the receiver-secret grant to the ' +
+      'galaxy/dev/inventory-sync/callback-hmac path (Secrets Manager ARNs carry a random ' +
+      'suffix; board m-0751 — deterministic ARNs, not cross-stack references); the ' +
+      'queue-transport grants are bounded to the galaxy-* SQS/EventBridge namespace in this ' +
+      'account/region — exactly the destinations save-time validation accepts (F-02, design › ' +
+      '§8.2).';
 
     for (const fn of [
       routerFunction,
@@ -565,8 +576,9 @@ export class IntegrationHubStack extends cdk.Stack {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
       }
     }
-    // IAM5 only where a wildcard grant exists (router + health-sweeper roles).
-    for (const fn of [routerFunction, healthSweeperFunction]) {
+    // IAM5 only where a wildcard grant exists (router + health-sweeper +
+    // delivery-sweeper roles).
+    for (const fn of [routerFunction, healthSweeperFunction, deliverySweeperFunction]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
       }

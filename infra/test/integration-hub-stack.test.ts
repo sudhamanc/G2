@@ -19,10 +19,10 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
  *    timeout and the correlation TTL;
  *  - the least-privilege IAM grant lists per function (design › §8.2): router
  *    (DSQL, IsAuthorized, hub tables, five idempotency verbs, S3, scoped
- *    GetSecretValue + the galaxy-* queue grants incl. the receiver-secret
- *    ARNs), health sweeper (DSQL + registry secret only), delivery sweeper
- *    (correlation table + DSQL + receiver secrets only), migration (DSQL
- *    only);
+ *    GetSecretValue + the galaxy-* queue grants incl. the deterministic
+ *    receiver-secret namespace ARN), health sweeper (DSQL + registry secret
+ *    only), delivery sweeper (correlation table + DSQL + receiver secrets
+ *    only), migration (DSQL only);
  *  - the two hub tables (correlation TTL `ttl`), the OpenAPI bucket, the two
  *    1-minute Scheduler rules, the migrations custom resource and the outputs.
  *
@@ -36,8 +36,15 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
 // re-synthesizing per test would be needlessly slow. The template is read-only.
 let cachedTemplate: Template | undefined;
 
-const RECEIVER_SECRET_ARN =
-  'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/inventory-sync/callback-hmac-abc123';
+/**
+ * The deterministic receiver-secret grant pattern (board m-0749 RR-01 →
+ * m-0751): the hub's GetSecretValue grant is an ARN string built from the
+ * stack's account/region + the InventorySync secret-name constant — never a
+ * cross-stack reference (Fn::ImportValue) to the InventorySync secret export,
+ * which would close a cycle with task 10.3's flip edge.
+ */
+const RECEIVER_SECRET_ARN_PATTERN =
+  'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/inventory-sync/callback-hmac-*';
 
 function synthIntegrationHub(): Template {
   if (cachedTemplate) {
@@ -61,8 +68,6 @@ function synthIntegrationHub(): Template {
     // The caller M2M client id (ComponentIdentities; a deploy-time token in
     // production, a literal here for the template test).
     hubAudienceClientIds: 'inventory-sync-m2m-id-1234',
-    // The registered receiver-secret ARN (D12; a literal here for the test).
-    receiverSecretArns: [RECEIVER_SECRET_ARN],
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -247,8 +252,9 @@ describe('IntegrationHubStack — IAM grants (7.2, design §8.2)', () => {
     expect(policies).toContain(
       'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/',
     );
-    // The explicitly registered receiver-secret ARN (D12).
-    expect(policies).toContain(RECEIVER_SECRET_ARN);
+    // The deterministic receiver-secret namespace ARN (D12; board m-0751 —
+    // not a cross-stack reference).
+    expect(policies).toContain(RECEIVER_SECRET_ARN_PATTERN);
   });
 
   test('the router role grants the F-02-scoped galaxy-* queue destinations', () => {
@@ -269,7 +275,7 @@ describe('IntegrationHubStack — IAM grants (7.2, design §8.2)', () => {
     expect(policies).not.toContain('dynamodb:');
     expect(policies).not.toContain('sqs:');
     expect(policies).not.toContain('events:PutEvents');
-    expect(policies).not.toContain(RECEIVER_SECRET_ARN);
+    expect(policies).not.toContain(RECEIVER_SECRET_ARN_PATTERN);
   });
 
   test('the delivery-sweeper role grants the correlation table + DSQL + receiver secrets ONLY', () => {
@@ -280,7 +286,7 @@ describe('IntegrationHubStack — IAM grants (7.2, design §8.2)', () => {
     // DSQL to resolve the caller's hub_caller row (design §4.4; §8.2 gap flagged).
     expect(policies).toContain('dsql:DbConnect');
     // Receiver secrets only — no registry namespace, no rate-limit table.
-    expect(policies).toContain(RECEIVER_SECRET_ARN);
+    expect(policies).toContain(RECEIVER_SECRET_ARN_PATTERN);
     expect(policies).not.toContain('galaxy/dev/integration-hub/registry/');
     expect(policies).not.toContain(logicalIdOfTable('galaxy-hub-rate-limit'));
     expect(policies).not.toContain('verifiedpermissions:');
@@ -357,5 +363,32 @@ describe('IntegrationHubStack — schedulers, custom resource and outputs (7.2)'
     const keys = Object.keys(outputs);
     expect(keys).toContain('ApiUrl');
     expect(keys).toContain('OpenApiBucketName');
+  });
+});
+
+describe('IntegrationHubStack — no InventorySync cross-stack edge (RR-01, m-0751)', () => {
+  test('the template has NO Fn::ImportValue of any InventorySync export', () => {
+    // The receiver-secret grants are deterministic ARN strings (board m-0751);
+    // the only future edge between the two stacks is InventorySync →
+    // IntegrationHub (task 10.3's GALAXY_HUB_URL from this stack's apiUrl
+    // output). Any Fn::ImportValue of an InventorySync export here would
+    // recreate the cycle CloudFormation would reject.
+    const imports: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      if (node !== null && typeof node === 'object') {
+        for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+          if (key === 'Fn::ImportValue') {
+            imports.push(String(value));
+          }
+          walk(value);
+        }
+      }
+    };
+    walk(synthIntegrationHub().toJSON());
+    expect(imports.filter((i) => i.includes('InventorySync'))).toEqual([]);
   });
 });

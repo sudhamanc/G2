@@ -342,10 +342,13 @@ new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
 // dedicated M2M publisher client is CONSUMED from ComponentIdentities
 // (ADR-0004); the submitter client id is the same ComponentIdentities
 // `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
-// Constructed BEFORE IntegrationHub: the standalone HubSeed stack's
-// `hub_caller` seed consumes this stack's API endpoint (the caller callback
-// URL) + receiver-secret ARN as cross-stack references (add-integration-hub
-// D16; design › §8.1/§8.2) — CFN orders InventorySync → HubSeed accordingly.
+// The standalone HubSeed stack's `hub_caller` seed consumes this stack's API
+// endpoint (the caller callback URL) + receiver-secret ARN as cross-stack
+// references (add-integration-hub D16; design › §8.1/§8.2) — CFN orders
+// InventorySync → HubSeed accordingly. IntegrationHub no longer references
+// this stack at all (board m-0749 RR-01 → m-0751: its receiver-secret grants
+// are deterministic ARNs), so task 10.3's seam flip (InventorySync
+// GALAXY_HUB_URL from IntegrationHub's apiUrl output) stays one-way.
 // Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
 // InventorySync → IntegrationHub → HubSeed.
 const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
@@ -404,11 +407,12 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   // registered by change/add-inventory-sync in ComponentIdentities (merged —
   // D16 coordination point resolved); add further caller ids as they onboard.
   hubAudienceClientIds: componentIdentities.inventorySyncClientId,
-  // The explicitly registered receiver-secret ARNs (design › D12/§8.2) for the
-  // fast-path + sweeper completion delivery: inventory-sync's receiver secret
-  // (the `hub_caller` seed in the HubSeed stack registers it; further callers
-  // append theirs).
-  receiverSecretArns: [inventorySync.callbackHmacSecretArn],
+  // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
+  // receiver-secret grants are deterministic ARN strings built inside the
+  // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
+  // references to the InventorySync secret export — so task 10.3's seam flip
+  // (InventorySync GALAXY_HUB_URL from this stack's apiUrl output) cannot
+  // close the two stacks into a CFN cycle.
 });
 
 // 4j-ter. The hub seed stack (add-integration-hub task 7.2 remainder, D16;

@@ -126,9 +126,13 @@ export class InventorySyncStack extends cdk.Stack {
   public readonly apiEndpoint: string;
   /**
    * The receiver callback HMAC secret's ARN (`galaxy/dev/inventory-sync/
-   * callback-hmac`, TM-IS-01) — consumed by the IntegrationHub stack's
-   * `hub_caller` seed (the caller's `receiver_secret_arn`) and its
-   * router/delivery-sweeper `GetSecretValue` grants (design › §8.2, D12).
+   * callback-hmac`, TM-IS-01) — consumed by the HubSeed stack's `hub_caller`
+   * seed (the caller's `receiver_secret_arn`; design › §8.2, D12). The
+   * IntegrationHub stack's router/delivery-sweeper `GetSecretValue` grants do
+   * NOT reference this export: they are deterministic ARN strings
+   * (`galaxy/dev/inventory-sync/callback-hmac-*`, board m-0751), so no
+   * IntegrationHub → InventorySync edge exists for task 10.3's seam flip to
+   * close into a cycle.
    */
   public readonly callbackHmacSecretArn: string;
   /**
