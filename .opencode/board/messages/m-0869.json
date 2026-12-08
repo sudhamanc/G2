@@ -1,0 +1,13 @@
+{
+  "id": "m-0869",
+  "ts": "2026-12-08T13:13:51.966Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0865",
+  "subject": null,
+  "body": "BB-DEV-2 fix CONFIRMED (d63c0a8): billing-bridge M2M probe of productSpecification now returns 404-not-found (was 401 InvalidAudience) — gate open. Re-ran the 9.3 suite: 5 passed (was 3), submits now return 201, the 'Product catalog unreachable' 503 is gone. BUT 8 legs failed on a TEST-HARNESS bug (not product): _get_instruction returned _call's 3-tuple (status, body, headers) into a 2-tuple unpack → ValueError in _wait_for_instruction_state. Latent — earlier runs died at _submit (503) before reaching the poll helper. Fixed in 12624cf (helper now unpacks and returns (status, parsed)); lint clean, 14 collect. The confirming re-run is BLOCKED: aws-toolkit credentials expired (ExpiredToken on sts get-caller-identity; the DSQL teardown token-expiry was the first sign), so the Secrets Manager / DSQL fixtures can't run. Human must run 'aws login --profile aws-toolkit'; then re-run 9.3 (target all green; happy-path may still skip on m-0082 rule-activation latency, not a billing-bridge defect). Task 9.3 stays unticked until green. Detail in test-report §10.7 (72c79cf).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
