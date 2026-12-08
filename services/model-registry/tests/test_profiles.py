@@ -17,7 +17,7 @@ import pytest
 from conftest import ADMIN, CLIENT, NONADMIN
 from galaxy_common.testing import make_api_event
 
-from model_registry import router
+from model_registry import repository, router
 
 BASE = "/tmf-api/modelRegistryManagement/v1"
 
@@ -581,6 +581,57 @@ def test_deactivate_already_inactive_is_409(as_caller, vp, dsql) -> None:
         None,
     )
     assert result["statusCode"] == 409
+
+
+def test_concurrent_deactivate_lost_race_is_409_with_single_transition(
+    as_caller, vp, dsql, publisher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """review-code-4: two concurrent deactivates — the loser read the state
+    BEFORE the winner committed (a stale read), so its **guarded** transition
+    matches zero rows; the loser reports the accurate 409 and writes NO second
+    audit row and NO second event (one transition per logical change)."""
+    as_caller(ADMIN)
+    resource = _create(dsql)
+    # The winner commits first: the profile is now inactive.
+    win = router.handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/modelProfile/{resource['id']}/deactivate",
+            headers={"Idempotency-Key": "key-off-race"},
+        ),
+        None,
+    )
+    assert win["statusCode"] == 200
+    audit_count = len(dsql.tables["model_registry_audit"])
+    published_count = len(publisher.published)
+
+    # The loser's tx1 read saw state=active (stale — before the winner
+    # committed); every later read (the guarded re-check) sees the real row.
+    real_get = repository.get_profile_by_id
+    stale_row = {**dsql.tables["model_registry_profile"][0], "state": "active"}
+    calls = {"n": 0}
+
+    def stale_then_real(conn: Any, profile_id: str) -> dict[str, Any] | None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return stale_row
+        return real_get(conn, profile_id)
+
+    monkeypatch.setattr(repository, "get_profile_by_id", stale_then_real)
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/modelProfile/{resource['id']}/deactivate",
+            headers={"Idempotency-Key": "key-off-race-2"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 409
+    assert "already inactive" in (_body(result)["message"] or "")
+    # No second audit row, no second event — the guarded UPDATE matched zero
+    # rows, so the loser wrote nothing.
+    assert len(dsql.tables["model_registry_audit"]) == audit_count
+    assert len(publisher.published) == published_count
 
 
 def test_state_change_requires_idempotency_key(as_caller, vp, dsql) -> None:

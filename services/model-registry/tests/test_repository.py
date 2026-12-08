@@ -154,14 +154,43 @@ def test_update_profile_missing_row_returns_none(conn: FakeDSQL) -> None:
 
 def test_set_profile_state(conn: FakeDSQL) -> None:
     row = _insert_profile(conn)
-    updated = repository.set_profile_state(conn, str(row["id"]), "inactive")
+    updated = repository.set_profile_state(
+        conn, str(row["id"]), "inactive", expected_state="active"
+    )
     assert updated is not None and updated["state"] == "inactive"
     assert (
         repository.set_profile_state(
-            conn, "11111111-1111-1111-1111-111111111111", "active"
+            conn,
+            "11111111-1111-1111-1111-111111111111",
+            "active",
+            expected_state="active",
         )
         is None
     )
+
+
+def test_set_profile_state_guard_rejects_a_stale_expected_state(
+    conn: FakeDSQL,
+) -> None:
+    """review-code-4: the guarded transition matches only while the state is
+    the expected one — a stale ``expected_state`` (a concurrent transition
+    already moved it) matches zero rows and returns None, so the caller never
+    writes a second transition."""
+    row = _insert_profile(conn)  # state = active
+    # A concurrent transition already moved it to inactive.
+    repository.set_profile_state(
+        conn, str(row["id"]), "inactive", expected_state="active"
+    )
+    # The stale reader (expected active) matches nothing.
+    assert (
+        repository.set_profile_state(
+            conn, str(row["id"]), "inactive", expected_state="active"
+        )
+        is None
+    )
+    # The row is unchanged (still inactive, one transition only).
+    current = repository.get_profile_by_id(conn, str(row["id"]))
+    assert current is not None and current["state"] == "inactive"
 
 
 def test_delete_profile(conn: FakeDSQL) -> None:

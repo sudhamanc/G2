@@ -369,7 +369,9 @@ class FakeDSQL:
             if row_snapshot in live_keys:
                 for col, value in assignments:
                     row[col] = value
-        return _Result([])
+        # rowcount mirrors psycopg (the rows the WHERE matched) — the guarded
+        # state transition (review-code-4) relies on a zero-rowcount result.
+        return _Result([], rowcount=len(live))
 
     def _delete(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")

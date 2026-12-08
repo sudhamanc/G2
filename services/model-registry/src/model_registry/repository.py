@@ -242,15 +242,22 @@ def update_profile(
 
 
 def set_profile_state(
-    conn: Executor, profile_id: str, state: str
+    conn: Executor, profile_id: str, state: str, *, expected_state: str
 ) -> dict[str, Any] | None:
     """The activate/deactivate state transition (a distinct, audited, evented
-    change — D8). Returns None when no row matches."""
-    conn.execute(
+    change — D8), **guarded on the expected current state** (review-code-4):
+    ``UPDATE … WHERE id = %s AND state = %s`` — a zero-rowcount result means
+    the row vanished or a concurrent transition already changed the state,
+    and the caller reports the accurate outcome instead of writing a second
+    transition (one audit row + one event per logical change). Returns None
+    when the guard matched no row."""
+    result = conn.execute(
         "UPDATE model_registry_profile SET state = %s, updated_at = now() "
-        "WHERE id = %s",
-        (state, profile_id),
+        "WHERE id = %s AND state = %s",
+        (state, profile_id, expected_state),
     )
+    if not _deleted(result):
+        return None
     return get_profile_by_id(conn, profile_id)
 
 

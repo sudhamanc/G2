@@ -306,46 +306,48 @@ def patch_model_profile(request: TmfRequest) -> TmfResponse:
         allowed=_PATCHABLE_FIELDS,
     )
     patch = body.model_dump(exclude_unset=True)
-    row = db.transaction(
-        lambda conn: repository.get_profile_by_id(conn, profile_id),
-        provider=deps.get_provider(),
-    )
-    if row is None:
-        raise domain.not_found("Model profile", profile_id)
-
-    # Validate the RESULTING profile (design §1 patchModelProfile).
-    merged: dict[str, Any] = {
-        "name": str(row["name"]),
-        "provider": str(row["provider"]),
-        "base_url": str(row["base_url"]),
-        "model_id": str(row["model_id"]),
-        "auth_type": str(row["auth_type"]),
-        "secret_reference": str(row["secret_reference"]),
-        "timeout_seconds": int(row["timeout_seconds"]),
-        "max_tokens": int(row["max_tokens"]),
-    }
-    for field, column in domain.PROFILE_MUTABLE_FIELDS.items():
-        if field in patch:
-            merged[column] = patch[field]
-    domain.validate_profile_fields(
-        name=merged["name"],
-        provider=merged["provider"],
-        base_url=merged["base_url"],
-        model_id=merged["model_id"],
-        auth_type=merged["auth_type"],
-        secret_reference=merged["secret_reference"],
-        timeout_seconds=merged["timeout_seconds"],
-        max_tokens=merged["max_tokens"],
-        secret_prefix=config.model_secret_prefix(),
-    )
-    merged_fallback = patch.get("fallbackProfileName", row.get("fallback_profile_name"))
     correlation_id = tmf_helpers.current_correlation_id()
     actor, actor_kind = tmf_helpers.actor_of()
 
     def work(conn: Any) -> tuple[dict[str, Any], OutboxRow]:
+        # Read, validate and write in ONE transaction (review-code-4): the
+        # audit diff is computed from the row read **here**, never from a
+        # stale read outside the transaction — concurrent patches cannot
+        # misreport ``changed_fields`` or duplicate the event (DSQL's
+        # serializable isolation aborts a conflicting transaction, which the
+        # library's bounded OCC retry re-runs with a fresh read).
+        current = repository.get_profile_by_id(conn, profile_id)
+        if current is None:
+            raise domain.not_found("Model profile", profile_id)
+
+        # Validate the RESULTING profile (design §1 patchModelProfile).
+        merged: dict[str, Any] = {
+            "name": str(current["name"]),
+            "provider": str(current["provider"]),
+            "base_url": str(current["base_url"]),
+            "model_id": str(current["model_id"]),
+            "auth_type": str(current["auth_type"]),
+            "secret_reference": str(current["secret_reference"]),
+            "timeout_seconds": int(current["timeout_seconds"]),
+            "max_tokens": int(current["max_tokens"]),
+        }
+        for field, column in domain.PROFILE_MUTABLE_FIELDS.items():
+            if field in patch:
+                merged[column] = patch[field]
+        domain.validate_profile_fields(
+            name=merged["name"],
+            provider=merged["provider"],
+            base_url=merged["base_url"],
+            model_id=merged["model_id"],
+            auth_type=merged["auth_type"],
+            secret_reference=merged["secret_reference"],
+            timeout_seconds=merged["timeout_seconds"],
+            max_tokens=merged["max_tokens"],
+            secret_prefix=config.model_secret_prefix(),
+        )
         domain.validate_fallback_acyclicity(
-            str(row["name"]),
-            merged_fallback,
+            str(current["name"]),
+            patch.get("fallbackProfileName", current.get("fallback_profile_name")),
             lambda name: repository.get_profile_by_name(conn, name),
         )
         updated = repository.update_profile(conn, profile_id, patch)
@@ -359,7 +361,7 @@ def patch_model_profile(request: TmfRequest) -> TmfResponse:
             target_type="modelProfile",
             target_id=profile_id,
             target_name=str(updated["name"]),
-            changed_fields=domain.profile_changed_fields(row, updated),
+            changed_fields=domain.profile_changed_fields(current, updated),
             correlation_id=correlation_id,
         )
         outbox_row = events.write_profile_event(
@@ -472,9 +474,24 @@ def _set_state(
     actor, actor_kind = tmf_helpers.actor_of()
 
     def work(conn: Any) -> tuple[dict[str, Any], OutboxRow]:
-        updated = repository.set_profile_state(conn, profile_id, target)
+        # The guarded transition (review-code-4): the UPDATE matches only
+        # while the state is still the one read above — a concurrent
+        # transition (or a delete) makes it match zero rows, and the re-read
+        # below reports the accurate outcome instead of writing a second
+        # transition (one audit row + one event per logical change).
+        updated = repository.set_profile_state(
+            conn, profile_id, target, expected_state=str(row["state"])
+        )
         if updated is None:
-            raise domain.not_found("Model profile", profile_id)
+            current = repository.get_profile_by_id(conn, profile_id)
+            if current is None:
+                raise domain.not_found("Model profile", profile_id)
+            if str(current["state"]) == target:
+                raise domain.set_profile_state_error(str(current["name"]), target)
+            raise domain.conflict(
+                f"Model profile '{current['name']}' changed concurrently; "
+                "retry the transition"
+            )
         repository.insert_audit(
             conn,
             actor=actor,
