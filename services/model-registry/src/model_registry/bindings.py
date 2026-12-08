@@ -44,8 +44,11 @@ __all__ = [
 
 _MANAGE_ACTION = "manageAgentModelBinding"
 _READ_ACTION = "readModelRegistry"
+# The Cedar resource type for BOTH the manage and the read gate: the
+# identity-stack schema declares the entity type ``AgentModelBinding``
+# (readModelRegistry appliesTo ModelProfile/AgentModelBinding —
+# review-code-3; the schema declares no "ModelRegistry" type).
 _BINDING_RESOURCE = "AgentModelBinding"
-_REGISTRY_RESOURCE = "ModelRegistry"
 
 #: The ``fields=`` allow-list (contract › AgentModelBinding).
 _BINDING_FIELDS = frozenset(
@@ -94,7 +97,7 @@ def _authorize_manage(binding_id: str | None = None) -> None:
 def _authorize_read(binding_id: str | None = None) -> None:
     authorize(
         action=_READ_ACTION,
-        resource=_REGISTRY_RESOURCE,
+        resource=_BINDING_RESOURCE,
         resource_id=binding_id,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),

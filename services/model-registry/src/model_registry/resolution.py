@@ -20,7 +20,10 @@ from model_registry import config, deps, domain, repository, tmf_helpers
 __all__ = ["resolve_model_profile", "resolve_model_profile_handler"]
 
 _READ_ACTION = "readModelRegistry"
-_REGISTRY_RESOURCE = "ModelRegistry"
+# The identity-stack schema's entity type for a profile (readModelRegistry
+# appliesTo ModelProfile/AgentModelBinding — review-code-3; the schema
+# declares no "ModelRegistry" type).
+_REGISTRY_RESOURCE = "ModelProfile"
 
 #: The contract's ``ModelProfileName`` bounds (minLength 1, maxLength 128).
 _NAME_MAX_LEN = 128

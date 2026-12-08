@@ -55,8 +55,12 @@ __all__ = [
 _MANAGE_ACTION = "manageModelProfile"
 _TEST_ACTION = "testModelProfile"
 _READ_ACTION = "readModelRegistry"
+# The Cedar resource type for BOTH the manage and the read gate: the
+# identity-stack schema declares the entity type ``ModelProfile`` (and
+# ``readModelRegistry`` appliesTo ModelProfile/AgentModelBinding —
+# review-code-3; the schema declares no "ModelRegistry" type, so STRICT
+# validation would reject an undeclared one).
 _PROFILE_RESOURCE = "ModelProfile"
-_REGISTRY_RESOURCE = "ModelRegistry"
 
 #: The ``fields=`` allow-list (contract › ModelProfile — every attribute).
 _PROFILE_FIELDS = frozenset(
@@ -137,7 +141,7 @@ def _authorize_read(profile_id: str | None = None) -> None:
     """The read gate (any authenticated caller — D11/R3)."""
     authorize(
         action=_READ_ACTION,
-        resource=_REGISTRY_RESOURCE,
+        resource=_PROFILE_RESOURCE,
         resource_id=profile_id,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),

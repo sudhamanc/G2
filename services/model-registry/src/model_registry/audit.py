@@ -24,7 +24,10 @@ __all__ = [
 ]
 
 _AUDIT_ACTION = "readModelRegistryAudit"
-_AUDIT_RESOURCE = "RegistryAudit"
+# The identity-stack schema's entity type for audit entries (review-code-3;
+# the schema declares no "RegistryAudit" type, so STRICT validation would
+# reject an undeclared one).
+_AUDIT_RESOURCE = "ModelRegistryAudit"
 
 #: The ``targetType`` filter enum (contract › RegistryAuditEntry.targetType).
 _TARGET_TYPES = ("modelProfile", "agentModelBinding")

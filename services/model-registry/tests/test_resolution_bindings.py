@@ -465,3 +465,34 @@ def test_get_binding_404(as_caller, vp, dsql) -> None:
         None,
     )
     assert result["statusCode"] == 404
+
+
+def test_cedar_resource_strings_match_the_identity_schema(
+    as_caller, vp, dsql, secrets_client
+) -> None:
+    """review-code-3/test-3: the handlers' Cedar ``resource=`` strings are
+    the identity-stack schema's **declared** entity types (``ModelProfile`` /
+    ``AgentModelBinding`` / ``ModelRegistryAudit``) — STRICT VP validation
+    would reject an undeclared type. Pinned via the recorded VP decisions."""
+    as_caller(ADMIN)
+    secrets_client.secrets[VALID_ARN] = "sk-test-value"
+    _create_profile(dsql)
+    vp.calls.clear()
+    for path in (
+        f"{BASE}/modelProfile",
+        f"{BASE}/modelProfileResolution/reasoning",
+        f"{BASE}/agentModelBinding",
+        f"{BASE}/registryAuditEntry",
+    ):
+        result = router.handler(make_api_event(method="GET", path=path), None)
+        assert result["statusCode"] == 200, (path, _body(result))
+    recorded = [
+        (call["action"]["actionId"], call["resource"]["entityType"])
+        for call in vp.calls
+    ]
+    assert recorded == [
+        ("readModelRegistry", "ModelProfile"),
+        ("readModelRegistry", "ModelProfile"),
+        ("readModelRegistry", "AgentModelBinding"),
+        ("readModelRegistryAudit", "ModelRegistryAudit"),
+    ]
