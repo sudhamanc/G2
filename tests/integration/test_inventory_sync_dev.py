@@ -410,7 +410,10 @@ def _submit(
 def _get_instruction(
     cfg: dict[str, str], token: str, update_id: str
 ) -> tuple[int, Any]:
-    return is_call(cfg, "GET", f"/inventoryUpdate/{update_id}", token=token)
+    status, parsed, _ = is_call(
+        cfg, "GET", f"/inventoryUpdate/{update_id}", token=token
+    )
+    return status, parsed
 
 
 def _wait_for_instruction_state(
@@ -450,7 +453,7 @@ def _projection_for(
 
 def _assignment(
     cfg: dict[str, str], token: str, inventory_type: str
-) -> tuple[int, Any]:
+) -> tuple[int, Any, dict[str, str]]:
     return is_call(cfg, "GET", f"/inventoryAssignment/{inventory_type}", token=token)
 
 
@@ -737,7 +740,7 @@ def test_unauthorized_assignment_change_is_forbidden(
     cfg = inventory_sync_config
     before_status, before, _ = _assignment(cfg, admin_token, "product")
     assert before_status == 200
-    status, body = is_call(
+    status, body, _ = is_call(
         cfg,
         "PUT",
         "/inventoryAssignment/product",
@@ -849,7 +852,10 @@ def test_cancel_before_dispatch_cancels_without_a_call(
 
     # If the instruction already dispatched (a working seam), the cancel is a
     # 409 past PONR — that is leg 8, not this one. Skip when dispatched.
-    current, _ = _get_instruction(cfg, admin_token, update_id)
+    current_status, current = _get_instruction(cfg, admin_token, update_id)
+    assert current_status == 200, (
+        f"GET /inventoryUpdate/{update_id} returned HTTP {current_status}"
+    )
     if current.get("state") != "accepted":
         pytest.skip(
             f"the instruction dispatched before the cancel (state="
@@ -911,7 +917,10 @@ def test_cancel_after_dispatch_is_past_ponr(
         f"the cancel reason is not PastPointOfNoReturn: {body.get('reason')!r}"
     )
     # The instruction is unchanged (still dispatched, not cancelled).
-    after, _ = _get_instruction(cfg, admin_token, update_id)
+    after_status, after = _get_instruction(cfg, admin_token, update_id)
+    assert after_status == 200, (
+        f"GET /inventoryUpdate/{update_id} returned HTTP {after_status}"
+    )
     assert after.get("state") != "cancelled", "the dispatched instruction was recalled"
 
 
