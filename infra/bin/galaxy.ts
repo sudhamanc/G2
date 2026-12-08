@@ -327,6 +327,11 @@ const partyAccount = new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
   // TM-PA-01: the product-ordering M2M client id — the named-Client permit
   // pin for readPartyData (name/partyResolveReferenceClient) + audience.
   productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+  // add-project-management-core (lld-2; design D12): the project-management
+  // M2M client id — the SECOND named-Client readPartyData pin
+  // (name/projectManagementResolveReferenceClient; the event-fed consumer
+  // resolves the order's customer with its own M2M token) + audience.
+  projectManagementM2mClientId: componentIdentities.projectManagementClientId,
   // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
   // (the delivered derivation — same shape as the product-ordering stack).
   authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
