@@ -136,15 +136,30 @@ export class PartyAccountStack extends cdk.Stack {
     // non-admin triggering a sync is denied; the product-ordering M2M client
     // is allowed on resolveReferenceByExternalId; ANY OTHER Client principal
     // is denied (the named-Client permit, TM-PA-01).
+    // DEPLOY FIX (add-party-account 11.1): the resource slot must be the
+    // `resource` variable — a bare type name there (`GalaxyIdentity::PartyCollection`)
+    // is rejected by the VP API ("Failed to validate policy body", verified
+    // against the live store 2026-12-08). The type constraint moves into the
+    // `when` clause (`resource is <Type>`), which is semantically identical
+    // and accepted by the VP API.
+    // DEPLOY FIX 2 (same day): VP matches the request's `entityType` string
+    // LITERALLY against the policy's `is` check. The delivered py-common
+    // `authorize()` sends BARE entityTypes (`PartyCollection`/`PartyRecord` —
+    // the shared convention across all components; a bare `User` principal
+    // matches `principal is User` the same way). A fully-qualified
+    // `resource is GalaxyIdentity::PartyCollection` therefore NEVER matches
+    // the request and every PM collection read denied 403 (reproduced with
+    // IsAuthorized against the live store; bare form → ALLOW). The `is`
+    // checks below use the bare type names to match the wire convention.
     const readCollectionStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", ' +
-      'GalaxyIdentity::PartyCollection) ' +
-      'when { principal is User && principal.roles.contains("customerProjectManager") };';
+      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+      'when { principal is User && resource is PartyCollection ' +
+      '&& principal.roles.contains("customerProjectManager") };';
 
     const readAssignedRecordStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", ' +
-      'GalaxyIdentity::PartyRecord) ' +
-      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+      'when { principal is User && resource is PartyRecord ' +
+      '&& principal.roles.contains("customerProjectManager") ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
 
     const recordInteractionStatement =

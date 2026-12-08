@@ -159,14 +159,17 @@ describe('PartyAccountStack — Cedar policies (8.3, design §6, TM-PA-01)', () 
     const policy = cedarPolicies().find((p) => p.name === 'name/partyReadCollection');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('readPartyData');
-    expect(policy!.statementJson).toContain('GalaxyIdentity::PartyCollection');
+    // DEPLOY FIX: the type constraint lives in the `when` clause as a BARE
+    // type name — VP matches the request's entityType string literally, and
+    // py-common's authorize() sends bare entityTypes (see the stack comment).
+    expect(policy!.statementJson).toContain('resource is PartyCollection');
     expect(policy!.statementJson).toContain('roles.contains(\\"customerProjectManager\\")');
   });
 
   test('partyReadAssignedRecord grants the PM per-item reads only for assigned customers', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/partyReadAssignedRecord');
     expect(policy).toBeDefined();
-    expect(policy!.statementJson).toContain('GalaxyIdentity::PartyRecord');
+    expect(policy!.statementJson).toContain('resource is PartyRecord');
     expect(policy!.statementJson).toContain('context.assignedCustomers.contains(context.targetCustomer)');
   });
 
