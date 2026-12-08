@@ -201,9 +201,7 @@ def create_model_secret(aws: dict[str, Any], *, value: str) -> str:
     Teardown deletes it without a recovery window (test-only secret).
     """
     name = f"{MODEL_SECRET_PREFIX}it-{RUN}-{uuid.uuid4().hex[:6]}"
-    aws["secretsmanager"].create_secret(
-        Name=name, SecretString=value, ForceDeleteWithoutRecovery=False
-    )
+    aws["secretsmanager"].create_secret(Name=name, SecretString=value)
     return name
 
 
@@ -328,3 +326,480 @@ def test_model_registry_m2m_client_credentials_grant(
     )
     token = json.loads(raw).get("access_token")
     assert token, "M2M token response carried no access_token"
+
+
+# ---------------------------------------------------------------------------
+# Leg 4 — the admin round-trip (design › Migration Plan step 5)
+# ---------------------------------------------------------------------------
+
+
+def test_admin_round_trip_create_resolve_bind_rebind_test_deactivate(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """The full admin round-trip against the deployed stack: create →
+    resolve → bind → rebind → test → deactivate. Resolution after the rebind
+    returns the new profile's configuration with **no deploy** (the binding
+    read is immediate); the connectivity test is admin-gated and its result
+    never carries the credential value; deactivation makes resolution fail
+    with the distinguishable ``ProfileDeactivated``."""
+    cfg = modelregistry_config
+    sentinel = f"it-sentinel-{uuid.uuid4().hex}"
+    name_a = f"it-{RUN}-a"
+    name_b = f"it-{RUN}-b"
+    agent = f"it-{RUN}-agent"
+    secret_a = create_model_secret(aws, value=sentinel)
+    binding_id: str | None = None
+    profile_ids: list[str] = []
+    try:
+        # 1. create profile A (active on create — repository insert).
+        status, created, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name_a, secret_reference=secret_a),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create A returned HTTP {status}: {created!r}"
+        assert created["@type"] == "ModelProfile"
+        assert created["state"] == "active"
+        profile_a = str(created["id"])
+        profile_ids.append(profile_a)
+
+        # 2. resolve A — the runtime configuration, reference only.
+        status, resolved, _ = api_call(
+            cfg, "GET", f"{API_BASE}/modelProfileResolution/{name_a}", token=admin_token
+        )
+        assert status == 200, f"resolve A returned HTTP {status}: {resolved!r}"
+        assert resolved["profileName"] == name_a
+        assert resolved["secretReference"] == secret_a
+        assert sentinel not in json.dumps(resolved), (
+            "a resolution response carried the credential value"
+        )
+
+        # 3. bind the agent to A.
+        status, binding, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/agentModelBinding",
+            token=admin_token,
+            body={"agent": agent, "profileName": name_a},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"bind returned HTTP {status}: {binding!r}"
+        binding_id = str(binding["id"])
+
+        # 4. create profile B, then rebind the agent to B (no deploy).
+        status, created_b, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name_b, secret_reference=secret_a, model_id="it-model-b"),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create B returned HTTP {status}: {created_b!r}"
+        profile_ids.append(str(created_b["id"]))
+
+        status, rebound, _ = api_call(
+            cfg,
+            "PATCH",
+            f"{API_BASE}/agentModelBinding/{binding_id}",
+            token=admin_token,
+            body={"profileName": name_b},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 200, f"rebind returned HTTP {status}: {rebound!r}"
+        assert rebound["profileName"] == name_b
+        assert rebound["agent"] == agent  # the agent is immutable
+
+        # The rebind is live with no deploy: the binding read and the
+        # resolution of the new profile name both return B's configuration.
+        status, read_back, _ = api_call(
+            cfg, "GET", f"{API_BASE}/agentModelBinding/{binding_id}", token=admin_token
+        )
+        assert status == 200 and read_back["profileName"] == name_b, (
+            f"binding read after rebind did not return the new profile: {read_back!r}"
+        )
+        status, resolved_b, _ = api_call(
+            cfg, "GET", f"{API_BASE}/modelProfileResolution/{name_b}", token=admin_token
+        )
+        assert status == 200 and resolved_b["modelId"] == "it-model-b", (
+            f"resolution after rebind did not return the new profile: {resolved_b!r}"
+        )
+
+        # 5. the connectivity test (admin-gated; result never carries the value).
+        status, result, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile/{profile_a}/test",
+            token=admin_token,
+        )
+        assert status == 200, f"connectivity test returned HTTP {status}: {result!r}"
+        assert result["@type"] == "ModelProfileTestResult"
+        assert result["status"] in ("healthy", "unhealthy")
+        if result["status"] == "unhealthy":
+            assert result.get("reason") in (
+                "timeout",
+                "authenticationFailed",
+                "unreachable",
+                "providerError",
+                "secretReferenceMissing",
+            ), f"unhealthy result carried a non-fixed reason: {result!r}"
+        assert sentinel not in json.dumps(result), (
+            "the connectivity result carried the credential value"
+        )
+
+        # 6. deactivate A — resolution then fails with ProfileDeactivated.
+        status, deactivated, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile/{profile_a}/deactivate",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 200, f"deactivate returned HTTP {status}: {deactivated!r}"
+        assert deactivated["state"] == "inactive"
+        status, body, _ = api_call(
+            cfg, "GET", f"{API_BASE}/modelProfileResolution/{name_a}", token=admin_token
+        )
+        assert status == 409 and tmf_error_reason(body) == "ProfileDeactivated", (
+            f"resolution of a deactivated profile was not 409 ProfileDeactivated: "
+            f"HTTP {status} {body!r}"
+        )
+    finally:
+        _cleanup_round_trip(cfg, aws, admin_token, binding_id, profile_ids, [secret_a])
+
+
+def _cleanup_round_trip(
+    cfg: dict[str, str],
+    aws: dict[str, Any],
+    token: str,
+    binding_id: str | None,
+    profile_ids: list[str],
+    secret_names: list[str],
+) -> None:
+    """Best-effort teardown: binding, profiles (reactivating first when a
+    deletion would be blocked), then the throwaway secrets."""
+    if binding_id:
+        api_call(
+            cfg,
+            "DELETE",
+            f"{API_BASE}/agentModelBinding/{binding_id}",
+            token=token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+    for profile_id in profile_ids:
+        api_call(
+            cfg,
+            "DELETE",
+            f"{API_BASE}/modelProfile/{profile_id}",
+            token=token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+    for name in secret_names:
+        delete_model_secret(aws, name)
+
+
+def test_duplicate_profile_name_is_409(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """A duplicate ``name`` is refused with a TMF-shaped 409 naming the
+    existing profile (the natural-key uniqueness, T-12)."""
+    cfg = modelregistry_config
+    name = f"it-{RUN}-dup"
+    secret = create_model_secret(aws, value=f"it-sentinel-{uuid.uuid4().hex}")
+    profile_id: str | None = None
+    try:
+        status, created, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name, secret_reference=secret),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"first create returned HTTP {status}: {created!r}"
+        profile_id = str(created["id"])
+        status, duplicate, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name, secret_reference=secret),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 409, f"duplicate create returned HTTP {status}: {duplicate!r}"
+        assert isinstance(duplicate, dict) and duplicate.get("reason"), (
+            f"duplicate create is not a TMF Error: {duplicate!r}"
+        )
+        assert name in json.dumps(duplicate), (
+            f"the 409 does not name the existing profile: {duplicate!r}"
+        )
+    finally:
+        if profile_id:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/modelProfile/{profile_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        delete_model_secret(aws, secret)
+
+
+def test_delete_referenced_profile_is_409_naming_the_binding(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """Deleting a profile referenced by a binding is a 409 **naming the
+    binding** (the referencing agent); after the binding is removed the
+    profile deletes."""
+    cfg = modelregistry_config
+    name = f"it-{RUN}-ref"
+    agent = f"it-{RUN}-refagent"
+    secret = create_model_secret(aws, value=f"it-sentinel-{uuid.uuid4().hex}")
+    profile_id: str | None = None
+    binding_id: str | None = None
+    try:
+        status, created, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name, secret_reference=secret),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create returned HTTP {status}: {created!r}"
+        profile_id = str(created["id"])
+        status, binding, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/agentModelBinding",
+            token=admin_token,
+            body={"agent": agent, "profileName": name},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"bind returned HTTP {status}: {binding!r}"
+        binding_id = str(binding["id"])
+
+        status, blocked, _ = api_call(
+            cfg,
+            "DELETE",
+            f"{API_BASE}/modelProfile/{profile_id}",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 409, f"delete of a referenced profile returned HTTP {status}"
+        assert agent in json.dumps(blocked), (
+            f"the 409 does not name the referencing binding: {blocked!r}"
+        )
+
+        # After the binding is removed, the profile deletes.
+        status, _, _ = api_call(
+            cfg,
+            "DELETE",
+            f"{API_BASE}/agentModelBinding/{binding_id}",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 204, f"unbind returned HTTP {status}"
+        binding_id = None
+        status, _, _ = api_call(
+            cfg,
+            "DELETE",
+            f"{API_BASE}/modelProfile/{profile_id}",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 204, f"delete after unbind returned HTTP {status}"
+        profile_id = None
+    finally:
+        if binding_id:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/agentModelBinding/{binding_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        if profile_id:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/modelProfile/{profile_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        delete_model_secret(aws, secret)
+
+
+def test_resolution_three_distinguishable_failures(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """The three distinguishable resolution failures (contract ›
+    modelProfileResolution): unknown name → ``404 ProfileNotFound``;
+    deactivated profile → ``409 ProfileDeactivated``; dangling secret
+    reference → ``409 SecretReferenceMissing``."""
+    cfg = modelregistry_config
+    secret = create_model_secret(aws, value=f"it-sentinel-{uuid.uuid4().hex}")
+    dangling = f"{MODEL_SECRET_PREFIX}it-{RUN}-dangling"  # never created
+    name_off = f"it-{RUN}-off"
+    name_dangle = f"it-{RUN}-dangle"
+    profile_ids: list[str] = []
+    try:
+        # 1. unknown name → 404 ProfileNotFound.
+        status, body, _ = api_call(
+            cfg,
+            "GET",
+            f"{API_BASE}/modelProfileResolution/no-such-it-{RUN}",
+            token=admin_token,
+        )
+        assert status == 404 and tmf_error_reason(body) == "ProfileNotFound", (
+            f"unknown profile was not 404 ProfileNotFound: HTTP {status} {body!r}"
+        )
+
+        # 2. deactivated profile → 409 ProfileDeactivated.
+        status, created, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name_off, secret_reference=secret),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create returned HTTP {status}: {created!r}"
+        profile_ids.append(str(created["id"]))
+        status, _, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile/{created['id']}/deactivate",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 200, f"deactivate returned HTTP {status}"
+        status, body, _ = api_call(
+            cfg, "GET", f"{API_BASE}/modelProfileResolution/{name_off}", token=admin_token
+        )
+        assert status == 409 and tmf_error_reason(body) == "ProfileDeactivated", (
+            f"deactivated profile was not 409 ProfileDeactivated: HTTP {status} {body!r}"
+        )
+
+        # 3. dangling secret reference → 409 SecretReferenceMissing.
+        status, created, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name_dangle, secret_reference=dangling),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, (
+            f"create with a dangling reference returned HTTP {status}: {created!r}"
+        )
+        profile_ids.append(str(created["id"]))
+        status, body, _ = api_call(
+            cfg,
+            "GET",
+            f"{API_BASE}/modelProfileResolution/{name_dangle}",
+            token=admin_token,
+        )
+        assert status == 409 and tmf_error_reason(body) == "SecretReferenceMissing", (
+            f"dangling secret reference was not 409 SecretReferenceMissing: "
+            f"HTTP {status} {body!r}"
+        )
+    finally:
+        for profile_id in profile_ids:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/modelProfile/{profile_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        delete_model_secret(aws, secret)
+
+
+def test_rotation_updates_the_secret_reference_no_deploy(
+    modelregistry_config: dict[str, str],
+    aws: dict[str, Any],
+    admin_token: str,
+) -> None:
+    """Rotating credentials is an update of the secret **reference**: the
+    resolution returns the new reference immediately (no deploy), and the
+    audit records the old/new reference **identifiers** — never a value."""
+    cfg = modelregistry_config
+    sentinel_old = f"it-sentinel-old-{uuid.uuid4().hex}"
+    sentinel_new = f"it-sentinel-new-{uuid.uuid4().hex}"
+    name = f"it-{RUN}-rotate"
+    secret_old = create_model_secret(aws, value=sentinel_old)
+    secret_new = create_model_secret(aws, value=sentinel_new)
+    profile_id: str | None = None
+    try:
+        status, created, _ = api_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/modelProfile",
+            token=admin_token,
+            body=profile_body(name, secret_reference=secret_old),
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 201, f"create returned HTTP {status}: {created!r}"
+        profile_id = str(created["id"])
+
+        status, patched, _ = api_call(
+            cfg,
+            "PATCH",
+            f"{API_BASE}/modelProfile/{profile_id}",
+            token=admin_token,
+            body={"secretReference": secret_new},
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 200, f"rotation PATCH returned HTTP {status}: {patched!r}"
+        assert patched["secretReference"] == secret_new
+
+        status, resolved, _ = api_call(
+            cfg, "GET", f"{API_BASE}/modelProfileResolution/{name}", token=admin_token
+        )
+        assert status == 200, f"resolve after rotation returned HTTP {status}"
+        assert resolved["secretReference"] == secret_new, (
+            "resolution after rotation did not return the new reference (no-deploy)"
+        )
+        assert sentinel_old not in json.dumps(resolved)
+        assert sentinel_new not in json.dumps(resolved)
+
+        # The audit records the reference identifiers, never a value (T-6).
+        status, audit, _ = api_call(
+            cfg,
+            "GET",
+            f"{API_BASE}/registryAuditEntry?targetType=modelProfile&targetId={profile_id}&action=profile.update",
+            token=admin_token,
+        )
+        assert status == 200 and isinstance(audit, list) and audit, (
+            f"no profile.update audit entry after rotation: HTTP {status} {audit!r}"
+        )
+        audit_json = json.dumps(audit)
+        assert sentinel_old not in audit_json and sentinel_new not in audit_json, (
+            "the audit trail carried a credential value"
+        )
+        assert secret_new in audit_json, (
+            f"the audit does not record the new reference identifier: {audit!r}"
+        )
+    finally:
+        if profile_id:
+            api_call(
+                cfg,
+                "DELETE",
+                f"{API_BASE}/modelProfile/{profile_id}",
+                token=admin_token,
+                idempotency_key=str(uuid.uuid4()),
+            )
+        delete_model_secret(aws, secret_old)
+        delete_model_secret(aws, secret_new)
