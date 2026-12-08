@@ -11,3 +11,9 @@ Combined fast-track design delivered: design.md with High-level design (D1-D13: 
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/design.md, contracts/openapi/billing-bridge.yaml, contracts/openapi/simulators/nrm.yaml, contracts/asyncapi/billing-bridge.yaml
 - Issues: none
 - Decision: FAST TRACK — dispatch the security-reviewer for the lean pre-build threat sketch (full threat model + security review come after build, before archive); then plan.
+
+## 3. threat-model (fast-track lean sketch) · security-reviewer · PASS · 2026-12-08T08:30Z
+Lean pre-build threat sketch written (11 threats + required mitigations; da8641f). Top pre-build concerns: (1) no double-charge — all three idempotency layers must hold, retries never use a new key; (2) PONR-at-dispatch enforced via guarded transitions only; (3) split-secret callback topology (TM-IS-01/04) — the simulator never holds the receiver secret. Full STRIDE + security review deferred to post-build. Red-flag m-0778: billingAccountId accepted unverified from the submitter payload — build must record it verbatim for audit; verify-vs-party-account decision deferred to the post-build threat model.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/threat-model.md
+- Issues: m-0778 (red-flag, build must record billingAccountId verbatim for audit)
+- Decision: FAST TRACK — dispatch the delivery-planner for tasks.md (owner-tagged, verifiable); the build carries the threat-sketch mitigations + the m-0778 audit note.
