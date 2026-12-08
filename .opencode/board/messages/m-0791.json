@@ -1,0 +1,13 @@
+{
+  "id": "m-0791",
+  "ts": "2026-12-08T09:28:50.183Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0783",
+  "subject": null,
+  "body": "Reworked per D12 / §3 step 2 (commit 6918c09). projection.py ensure_project now resolves the order's relatedParty customer external id via party-account resolveReferenceByExternalId (new party_client.py: GET {PARTY_ACCOUNT_BASE_URL}/galaxy/party-account/v1/reference/customer/{externalId}, M2M token, fixed base URL from config.party_account_base_url()); the project is attributed to the resolved Customer's canonical externalId + name, never the raw relatedParty id. Failure behavior: 404/409/5xx/timeout/malformed all map to transient 503 DependencyUnavailable -> redelivery -> DLQ (a resolution 404 is transient, unlike the order read's permanent 404); no project is ever written for an unresolvable customer. Tests: test_party_client.py (17 cases incl. canonical-identifier selection + transient mapping) + 2 new projection tests; full suite 198 passed, ruff + mypy --strict clean. One contract note: the design/§6 path says 'Customer/{externalId}' but the delivered contract enum + party-account service accept only lowercase 'customer' (any other casing 404s) — I used the contract's lowercase form; design wording should follow the contract.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
