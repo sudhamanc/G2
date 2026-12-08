@@ -443,3 +443,98 @@ The jest test pins Scan alongside the other verbs.
 **PASS.** All five deploy fixes are correct, minimally scoped, test-pinned,
 and introduce no regressions. No findings. The change's final review verdict
 stands as PASS (cycle-2 §7.2 + this batch).
+
+---
+
+## 9. Re-review — post-review stub fixes e4e85ba (IH-8.4-1, IH-8.4-2)
+
+**Verdict: PASS.** Reviewed commit e4e85ba (services/ only), board review-request
+m-0768 answered and resolved in-thread. No blockers, no majors.
+
+### 9.1 IH-8.4-1 — synchronous stub callback delivery (handler.py)
+
+**Correct and Lambda-safe.** The daemon-thread path and `sync_callback` flag are
+fully removed; the signed callback is delivered inline before the 202 returns,
+which is the right fix for Lambda's freeze-after-response semantics. Verified:
+
+- **No threads remain** in the delivery path (`threading` is still imported but
+  only for `StubState.lock`, which is correct).
+- **Signing/HMAC unchanged**: same `_sign` (timestamp + body canonicalization,
+  HMAC-SHA256 hex), same `X-Galaxy-Timestamp`/`X-Galaxy-Signature` headers,
+  secret still fetched from Secrets Manager ARN at run time with the inline env
+  value test-only. No secrets or signatures appear in any log (the handler has
+  no logging at all).
+- **Error handling**: `_default_poster` catches `HTTPError`/`URLError`/
+  `TimeoutError`/`OSError` and returns a code (never raises), so an unreachable
+  or failing hub receiver cannot crash the 202 path. The activation flips to
+  `completed` regardless of the POST result — acceptable, because a failed
+  delivery leaves the hub's wait to fall back to polling, which then sees
+  `completed`. The poster's return code being ignored is a flagged, accepted
+  trade-off for a test stub.
+- **Delay clamp**: `MAX_CALLBACK_DELAY_S = 20.0` with `min()` at the sleep site;
+  the regression test pins `slept == [MAX_CALLBACK_DELAY_S]` for a 600 000 ms
+  configured delay.
+- **Tests genuinely pin the fix**: `test_default_handler_delivers_the_callback_
+  before_returning_202` uses the deployed wiring shape (`make_handler(poster=…)`,
+  defaults otherwise) and asserts the poster was called and the state flipped to
+  `completed` *before* the response is inspected — a thread-based regression
+  would fail it.
+
+*Nit (follow-up, no fix loop):* the worst-case budget is 20 s clamp + 10 s urllib
+timeout = 30 s, exactly the stub's Lambda timeout — the code comment's "headroom"
+claim holds only when the receiver is reachable (the normal case). A receiver
+down *and* a max configured delay could time out the invocation. Test-stub-only;
+owner backend-developer, fold into the change-8 simulator work if ever revisited.
+
+*Nit (observation, pre-existing):* the idempotency record is stored before
+delivery, so a transient `_callback_secret()` failure (SecretsManager error →
+unhandled 500, previously masked inside the thread) poisons the key: a resubmit
+returns the original 202 without re-delivering. Identical behaviour existed in
+the thread path, so this is not a regression; acceptable for a test stub.
+
+### 9.2 IH-8.4-2 — soft-delete revive on recreate (repository.py, registry.py)
+
+**Correct.** `repository.create_system` reads the row with the
+deleted-inclusive `_SELECT_SYSTEM_ANY_BY_ID` (column indices verified: 16 =
+`current_version`, 19 = `deleted_at`), and revives only when `deleted_at IS NOT
+NULL`:
+
+- The `_REVIVE_SYSTEM` UPDATE carries `deleted_at IS NOT NULL` in its WHERE, so
+  a concurrent revive loses (rowcount 0); the code then still inserts the
+  version row at `old + 1`, which collides on the `(system_id, version)` PK
+  against the concurrent winner's insert → the service's existing
+  `_is_unique_violation` mapping returns 409. The race path is reasoned, not
+  interleaved-tested (flagged by the developer in m-0768); acceptable for a
+  demo-scoped registry — a real interleave test would need two live
+  transactions, out of proportion here.
+- Content is replaced wholesale, `deleted_at` cleared, `health_checked_at`
+  NULLed, `health_status` reset to `unknown` (the new content is unverified),
+  `current_version` incremented, and a `created` audit row appended — the full
+  history (created → deleted → created) is preserved, as the tests pin.
+- A **live** duplicate still 409s: the revive UPDATE matches nothing (its WHERE
+  requires `deleted_at IS NOT NULL`), the code falls through to
+  `insert_system`, whose PK violation maps to 409 StateConflict — pinned by
+  `test_duplicate_live_id_still_conflicts_after_revive_fix`.
+- `insert_system` is untouched and still the new-id path; `registry.create_system`
+  keeps its single-transaction shape and 409 mapping. No regression to
+  soft-delete semantics (`delete_system`, the deleted-inclusive audit read and
+  the live reads are unchanged).
+- **Tests genuinely pin the fix**: revive succeeds with version 3 and the
+  three-row audit trail; the revived row carries the NEW payload's content with
+  `healthStatus == "unknown"` and is visible to the collection read; the
+  live-duplicate guard is unchanged.
+
+### 9.3 Suites
+
+- `services/integration-hub-stub`: **14/14 pass** (as claimed).
+- `services/integration-hub`: **288/288 pass** (as claimed).
+
+### 9.4 Follow-ups (not blocking)
+
+1. Hub router redeploy is required for IH-8.4-2 to be live on dev (the deployed
+   router still 409s on recreate) — factory/devops to schedule with the next
+   deploy; then re-run the 8.4 recreate-after-delete leg (m-0768 request).
+2. The two stub nits in §9.1, foldable into the change-8 simulator work.
+
+**Final verdict for add-integration-hub: PASS** (cycle-2 §7.2 + deploy-fix batch
+§8 + this re-review §9).
