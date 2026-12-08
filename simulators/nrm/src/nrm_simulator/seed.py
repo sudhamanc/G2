@@ -30,11 +30,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
 #: §9.2 — ``slow`` injects latency beyond the hub's 15 s read timeout;
 #: ``late-confirmation`` delays the confirmation beyond the platform's
 #: confirmation deadline).
+#:
+#: CR-SIM-02: the late-confirmation delay (180 s) must stay BELOW the
+#: simulator function's timeout (300 s — infra/lib/nrm-simulator-stack.ts).
+#: The callback sleep happens INSIDE the invocation, so a delay at/above the
+#: timeout kills the invocation before the signed callback fires — the old
+#: 300000 ms default never delivered its callback. 180 s still exceeds the
+#: platform's 120 s confirmation deadline, so the polling fallback retrieves
+#: the confirmation first and the late callback then races it (the scenario's
+#: point: demonstrate the poll-then-late-callback race).
 SCENARIO_DEFAULTS: dict[str, dict[str, int]] = {
     "happy": {"latencyMs": 250, "callbackDelayMs": 500},
     "slow": {"latencyMs": 16000, "callbackDelayMs": 500},
     "reject-charge-start": {"latencyMs": 250, "callbackDelayMs": 500},
-    "late-confirmation": {"latencyMs": 250, "callbackDelayMs": 300000},
+    "late-confirmation": {"latencyMs": 250, "callbackDelayMs": 180000},
     "down": {"latencyMs": 250, "callbackDelayMs": 500},
 }
 

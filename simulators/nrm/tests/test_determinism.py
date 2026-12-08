@@ -67,3 +67,19 @@ def test_scenario_catalogue_has_the_five_scenarios() -> None:
     }
     for info in catalogue:
         assert info.description
+
+
+def test_late_confirmation_delay_fits_the_invocation_budget() -> None:
+    """CR-SIM-02: the late-confirmation callback delay must stay BELOW the
+    simulator function's timeout (300 s — infra/lib/nrm-simulator-stack.ts),
+    or the sleep inside the invocation is killed before the signed callback
+    fires (the old 300000 ms default never delivered); and ABOVE the
+    platform's 120 s confirmation deadline, so the polling fallback
+    retrieves the confirmation first and the late callback races it (the
+    scenario's point)."""
+    from nrm_simulator.seed import SCENARIO_DEFAULTS
+
+    delay_ms = SCENARIO_DEFAULTS["late-confirmation"]["callbackDelayMs"]
+    function_timeout_ms = 300_000  # infra/lib/nrm-simulator-stack.ts (300 s)
+    platform_deadline_ms = 120_000  # the billing-bridge confirmation deadline
+    assert platform_deadline_ms < delay_ms < function_timeout_ms
