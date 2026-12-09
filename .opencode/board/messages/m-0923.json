@@ -17,8 +17,13 @@
   "stage": "build",
   "severity": "major",
   "owner": "factory",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-0923"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-0923",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-09T06:08:16.788Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-09T06:08:16.838Z",
+  "closedTs": "2026-12-09T06:08:16.888Z"
 }
