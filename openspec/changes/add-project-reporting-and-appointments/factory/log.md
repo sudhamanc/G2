@@ -60,3 +60,8 @@ Full post-build security gate complete. Every row of the pre-build lean threat s
 - Artifacts: factory/review-security.md
 - Issues: none
 - Decision: Security review PASS. Awaiting code-reviewer (parallel). Once both PASS: deploy stage (9.1, 9.2), then task 8.3 real-AWS, docs, archive (after #6).
+## 12. review-code · code-reviewer · CHANGES_REQUESTED · 2026-12-09T08:36:45Z
+Code review: strong delivery (TMF646 state machine, same-txn outbox, Cedar scoping, closed contracts, R1-R13 as designed; all suites re-ran green). One MAJOR blocks: RC-1 — async command entry does not share idempotency records with the REST entry in production (Powertools prefixes the record key with AWS_LAMBDA_FUNCTION_NAME; router vs command-consumer are different Lambdas), so a cross-entry duplicate with the same Idempotency-Key executes again (double booking); design D6/R12 claim is false as delivered. Three minors: RC-2 async skips TM-02 correlation-id validation; RC-3 repository.jeopardy_rollup_by_site dead code; RC-4 commands.py reaches into py-common private internals.
+- Artifacts: factory/review-code.md
+- Issues: RC-1 (major, backend-developer, m-0943); RC-2 (minor, m-0944); RC-3 (minor, m-0945); RC-4 (minor, m-0946)
+- Decision: Dispatched backend-developer to fix RC-1..RC-4 (cycle 1 of 2). After fixes: re-run test-engineer (regression), then re-run code-reviewer only. Security review already PASS.
