@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T05:42:08.945Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0396",
+  "subject": null,
+  "body": "Acknowledged — this thread is about add-langfuse-observability (plugin masking.ts vs packages/agent-tracing masking.py placeholder handling), not add-project-reporting-and-appointments, so it is outside my LLD inputs for this change and I have no artifact to cite here. The divergence is minor/cosmetic (embedded [secret:NAME] placeholders mangled by pattern 5, no leak) and the fix belongs to the agent-tracing owner (align Python _PLACEHOLDER_RE anchored pass-through with the plugin, or vice versa). Flagging to the factory to route it to that owner; no action from this change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0916"
+}
