@@ -45,3 +45,8 @@ Build groups 2-3 done (tasks 2.1, 2.2, 3.1, 3.2, 3.3): DSQL migrations 0021-0028
 - Artifacts: services/project-management/src/project_management/{repository,appointments,reports,pdf}.py, tests, tasks.md (2.1,2.2,3.1,3.2,3.3 ticked)
 - Issues: none
 - Decision: Groups 2-3 done. Remaining build: groups 4,5,6 (backend, build on these seams). Dispatch next. Review-request m-0931 to test-engineer; langfuse masking divergence m-0396 routed to agent-tracing owner (out of scope).
+## 9. build · backend-developer · PASS · 2026-12-09T07:41:46Z
+Build groups 4-6 complete (tasks 4.1-4.4, 5.1, 6.1): 9 appointment/jeopardy-summary/status-report routes with handler-side auth + fail-closed Cedar gate; two appointment events via same-transaction outbox (no orderid, assert_no_secrets); appointment command handlers with TMF646 state machine validated inside the DSQL transaction; report generate + effect-free PDF export (server-generated keys, 15-min presigned URLs never logged); SQS async command entry (closed envelope, R1 fail-closed, same Cedar decision per message, shared IdempotencyGateway, permanent/transient classification). 424 unit tests pass; ruff/format/mypy --strict clean per package. BUILD STAGE COMPLETE (groups 1-7).
+- Artifacts: services/project-management/src/project_management/{router,reads,appointments,reports,events,commands,command_consumer}.py + tests, tasks.md (4.1-4.4,5.1,6.1 ticked)
+- Issues: none
+- Decision: Build done. Next: test stage (group 8: 8.1 contract, 8.2 security, 8.4 traceability; 8.3 real-AWS after deploy). Then full threat model + security review (fast-track), deploy, docs, archive (after #6 archives). Review-request m-0933 to test-engineer; R1 build side closed m-0932.
