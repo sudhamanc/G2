@@ -137,10 +137,16 @@ dialogue record that complements the handoff block.
 - **Storage:** `.opencode/board/messages/` — one JSON file per message
   (`m-NNNN.json`), committed with each stage's artifacts.
 - **CLI:** `node scripts/factory-board.mjs` (aliased as `npm run board`).
-- **Live UI:** `npm run board:ui` → **http://localhost:4711** — a
-  Slack-style view of the board: thread sidebar (open threads flagged),
-  message pane, and a reply box for the human; it auto-refreshes while agents
-  post.
+- **Live UI:** `npm run board:ui` → **http://localhost:4711** — two tabs,
+  auto-refreshing while agents post:
+  - **Threads** — a Slack-style view of the board: thread sidebar (open
+    threads flagged), message pane, and a reply box for the human.
+  - **Kanban** — a pipeline view of every OpenSpec change, aggregated from
+    all worktrees' factory logs, roadmaps and board messages: Done /
+    Ready to archive / In progress / Blocked / Queued columns. Cards are
+    tagged with the agent that last acted and the worktree; clicking a card
+    expands its full stage history. Archived changes show a green
+    "archived" badge.
 
 ### Message kinds
 
