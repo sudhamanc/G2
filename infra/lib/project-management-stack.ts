@@ -145,21 +145,26 @@ export class ProjectManagementStack extends cdk.Stack {
     // order-operations caller writing is denied; the project-management M2M
     // client is allowed to publish; ANY OTHER Client principal is denied
     // (T8 — the named-Client permit, never a blanket `principal is Client`).
+    // Cedar syntax (the 017cdd3 lesson, party-account): a bare type name is
+    // NOT valid in the resource slot — the type constraint lives in the when
+    // clause (`resource is <Type>`). VP matches the request entityType string
+    // literally and py-common authorize() sends BARE entityTypes
+    // (ProjectCollection / ProjectRecord — the shared convention), so the
+    // is-checks use the bare type names.
     const readCollectionStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", ' +
-      'GalaxyIdentity::ProjectCollection) ' +
-      'when { principal is User && principal.roles.contains("customerProjectManager") };';
+      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { principal is User && resource is ProjectCollection ' +
+      '&& principal.roles.contains("customerProjectManager") };';
 
     const readAssignedRecordStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", ' +
-      'GalaxyIdentity::ProjectRecord) ' +
-      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { principal is User && resource is ProjectRecord ' +
+      '&& principal.roles.contains("customerProjectManager") ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
 
     const manageRecordStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"manageProjectData", ' +
-      'GalaxyIdentity::ProjectRecord) ' +
-      'when { principal is User ' +
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectData", resource) ' +
+      'when { principal is User && resource is ProjectRecord ' +
       '&& (principal.roles.contains("customerProjectManager") ' +
       '|| principal.roles.contains("orderOperations")) ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
