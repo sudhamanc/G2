@@ -1320,7 +1320,8 @@ def test_cancel_before_dispatch_cancels_without_a_call(
         instruction_id = str(instruction["id"])
 
         # The instruction must still be `accepted` (undispatched) to cancel.
-        current, _ = _get_instruction(cfg, admin_token, instruction_id)
+        # (_get_instruction returns (status, resource) — the resource is second.)
+        _status, current = _get_instruction(cfg, admin_token, instruction_id)
         if current.get("state") != "accepted":
             pytest.skip(
                 f"the instruction left `accepted` before the cancel "
@@ -1383,7 +1384,8 @@ def test_cancel_after_dispatch_is_past_ponr(
         f"the cancel reason is not PastPointOfNoReturn: {body_out.get('reason')!r}"
     )
     # The instruction is unchanged (not cancelled).
-    after, _ = _get_instruction(cfg, admin_token, instruction_id)
+    # (_get_instruction returns (status, resource) — the resource is second.)
+    _, after = _get_instruction(cfg, admin_token, instruction_id)
     assert after.get("state") != "cancelled", "the dispatched instruction was recalled"
 
 
