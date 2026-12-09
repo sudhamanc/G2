@@ -161,6 +161,79 @@ notes every deviation.
   fixed path carrying the charge id in the body. *Alternative rejected:*
   calling the simulator directly — bypasses the registry, SSRF guard and the
   simulator→live swap that is the showcase's core claim (AGENTS.md §2.3).
+- **D5a — Charge-start confirmation: the signed callback is the primary path
+  and the poll fallback is the resilience path; BOTH must be wired, and the
+  poll fallback's status `responseMapping` is a required registry artifact
+  (BB-DEV-3 clarification — diagnosis 340bcd8).** D5 declared
+  `completion: callback` plus a poll status path but never specified the
+  status mapping or the callback wiring — the gap BB-DEV-3 exposed. The
+  decision, now binding:
+
+  1. **Poll-fallback status mapping (required).** `startCharge.status`
+     carries `responseMapping: startcharge-status` — a JSONata mapping
+     evaluated by the hub against the **raw charge body** of
+     `GET /v1/charges/{id}`, translating the simulator's vendor `status`
+     field to the hub's canonical state (a string result **is** the state;
+     a `{state, data?}` object also works — `poll.py`).
+
+     ```jsonata
+     ( $s := string(status);
+       $s = 'active' or $s = 'stopped' ? 'completed'
+       : $s = 'rejected' or $s = 'failed' ? 'failed'
+       : 'pending' )
+     ```
+
+     Value table — `active` → `completed` (the charge is live); `stopped`
+     also maps to `completed` (a stopped charge was confirmed before the
+     stop); `rejected` / `failed` → `failed` (terminal — the simulator never
+     stores these today: rejection is a vendor 4xx at invoke time and `down`
+     is a 5xx, both classified by the hub without a poll; the branch exists
+     so a future vendor reporting a terminal status in the resource resolves
+     instead of polling forever); everything else (`pending`, unknown,
+     missing) → `pending` (non-destructive — the sweeper waits for the next
+     cycle). *Alternative rejected:* making the simulator's
+     `GET /v1/charges/{id}` return the canonical `{state: …}` shape — it
+     would change the vendor contract the registry exists to translate
+     (AGENTS.md §2.3); the mapping is the hub's documented translation
+     mechanism.
+  2. **Callback wiring (required for the declared primary path).** The
+     simulator's `callbackUrl` is set to the hub receiver
+     `${hubApiUrl}/callbacks/nrm-simulator` via
+     `PUT /_sim/nrm/config` (merge semantics — a scenario switch never
+     resets it; the url_guard validates the write). Applied by
+     `scripts/register-nrm-simulator.py`, which already holds an admin JWT
+     and both endpoints. The rest of the callback topology (hub receiver →
+     correlation → signed delivery to the `hub_caller` row → billing-bridge
+     receiver) is delivered and wired.
+  3. **Callback payload shape (required — second seam defect found while
+     specifying this; not in the diagnosis).** The hub receiver extracts the
+     external ref by evaluating the operation's `externalRefPath`
+     (`$.chargeId`) against the **callback payload root** and validates the
+     payload against the operation's `responseMapping` (`startcharge-resp` =
+     `{chargeId, status}`) — i.e. the payload must be the **vendor charge
+     shape** (`{chargeId, status: "active", activatedAt, …}`; the
+     integration-hub contract's "vendor shape" rule for
+     `POST /callbacks/{systemId}`). The simulator currently sends the
+     hub→caller *delivery envelope* (`{externalRef, confirmationId, result}`
+     — `apply.py`), which extracts no `chargeId` → the receiver answers
+     `400 MissingExternalRef` even with `callbackUrl` wired. The simulator's
+     callback body must therefore become the vendor charge resource
+     (backend-developer code fix; specified in the NRM simulator contract).
+     Until that lands, a wired `callbackUrl` produces logged 400 rejections
+     and the poll fallback still confirms — the system degrades, never
+     breaks. *Alternative rejected:* overloading `externalRefPath` to
+     `chargeId ? chargeId : externalRef` — config-only, but it stretches
+     the contract's "extracts the external ref from the target's invoke
+     response" semantics to cover two payload shapes; the vendor-shape
+     payload is the contract-clean fix.
+  4. **Ordering.** The poll mapping (1) alone unblocks every 9.3 leg (the
+     `late-confirmation` leg depends on it by design). The callback legs
+     (2)+(3) make `happy` confirm in ~500 ms instead of waiting out the
+     sweeper cycle; they land together — wiring (2) without (3) is allowed
+     but noisy (logged 400s), and (3) without (2) has no observable effect.
+
+  The billing-bridge and integration-hub **code** is correct and unchanged
+  (diagnosis §1); this is a registry/config + simulator-payload fix.
 - **D6 — The instruction lifecycle runs as plain Lambdas plus a
   reconciliation sweeper, not a durable execution (ADR-0012 pattern,
   inventory-sync D6).** Billing instructions are seconds-to-minutes with
@@ -953,7 +1026,12 @@ operations:
     requestMapping: startcharge-req
     responseMapping: startcharge-resp
     externalRefPath: $.chargeId
-    status: { path: /v1/charges/{id} }           # the poll fallback ({id} → external ref)
+    status: { path: /v1/charges/{id},
+              responseMapping: startcharge-status }
+                                                 # the poll fallback ({id} → external ref;
+                                                 # the status mapping is REQUIRED — D5a:
+                                                 # without it the hub reads a top-level
+                                                 # `state` the simulator never returns)
   stopCharge:
     method: POST
     path: /v1/charge-stops
@@ -978,6 +1056,7 @@ for Cosmos/OSO):
 |---|---|---|
 | `startcharge-req` | bridge → vendor | `{ "billingAccountId": billingAccount.id, "orderItemRef": orderItemId, "chargeStartDate": chargeStartDate, "chargeType": "recurring" }` |
 | `startcharge-resp` | vendor → bridge | `{ "chargeId": chargeId, "status": status }` (externalRefPath `$.chargeId` on the raw response) |
+| `startcharge-status` | vendor → hub (poll) | `( $s := string(status); $s = 'active' or $s = 'stopped' ? 'completed' : $s = 'rejected' or $s = 'failed' ? 'failed' : 'pending' )` — the simulator's `status` → the hub's canonical state (D5a) |
 | `stopcharge-req` | bridge → vendor | `{ "chargeId": externalChargeRef }` |
 | `stopcharge-resp` | vendor → bridge | `{ "chargeId": chargeId, "status": status, "stoppedAt": stoppedAt }` |
 
@@ -994,19 +1073,32 @@ the simulator's published OpenAPI (the demo path); a human accepts them.
 
 #### 4.4 Callback leg and poll fallback
 
-- **Callback:** the simulator POSTs the confirmation to the hub's callback
-  receiver (`/callbacks/nrm-simulator`) signed with the **registry entry's
-  callback secret**; the hub correlates by `systemId` + external ref and
-  delivers the completion to billing-bridge's `callback_url` (signed with
-  the **receiver** secret). billing-bridge verifies (5-minute replay window,
-  constant-time) and applies §3.4. Unknown/late refs: the hub stores them
-  (202) and a late correlation registration completes immediately (race
-  close, delivered behavior).
-- **Poll fallback:** the sweeper calls `/poll` with the external ref; the hub
-  queries `GET /v1/charges/{chargeId}` (status path, `{id}` substituted)
-  through the SSRF guard + rate limit; `confirmed` → §3.4; `pending` → wait
-  for the next sweep; `failed` → §3.5. This is the `late-confirmation`
-  scenario's platform path.
+- **Callback (primary):** the simulator POSTs the confirmation to the hub's
+  callback receiver (`/callbacks/nrm-simulator`) signed with the **registry
+  entry's callback secret**; the hub correlates by `systemId` + external ref
+  and delivers the completion to billing-bridge's `callback_url` (signed
+  with the **receiver** secret). billing-bridge verifies (5-minute replay
+  window, constant-time) and applies §3.4. Unknown/late refs: the hub stores
+  them (202) and a late correlation registration completes immediately (race
+  close, delivered behavior). Two wiring requirements (D5a): the
+  simulator's `callbackUrl` must be set to `${hubApiUrl}/callbacks/nrm-simulator`
+  (via `PUT /_sim/nrm/config` — merge semantics, survives scenario switches;
+  applied by `scripts/register-nrm-simulator.py`), and the callback body
+  must be the **vendor charge resource** (`{chargeId, status: "active",
+  activatedAt, …}`) — the receiver extracts the external ref at
+  `externalRefPath` (`$.chargeId`) against the payload root and validates
+  `startcharge-resp` against it (the current `{externalRef, confirmationId,
+  result}` envelope is the hub→caller delivery shape and is rejected with
+  `400 MissingExternalRef`).
+- **Poll fallback (resilience):** the sweeper calls `/poll` with the external
+  ref; the hub queries `GET /v1/charges/{chargeId}` (status path, `{id}`
+  substituted) through the SSRF guard + rate limit and maps the body with
+  the **required** status mapping `startcharge-status` (D5a — `active` /
+  `stopped` → `completed`, `rejected` / `failed` → `failed`, else
+  `pending`; without it the hub reads a top-level `state` field the
+  simulator never returns and the poll resolves `pending` forever);
+  `confirmed` → §3.4; `pending` → wait for the next sweep; `failed` → §3.5.
+  This is the `late-confirmation` scenario's platform path.
 
 ### 5. Handlers
 
