@@ -70,3 +70,13 @@ All 4 code-review findings fixed, committed per finding. RC-1 (major, 2f79b7a): 
 - Artifacts: packages/py-common/src/galaxy_common/{idempotency,observability}.py, services/project-management/src/project_management/{commands,command_consumer,repository}.py + tests
 - Issues: none
 - Decision: Fixes done (cycle 1). Next: re-run test-engineer (regression) + code-reviewer (verify RC-1..RC-4) in parallel. Security review already PASS.
+## 14. review-code · code-reviewer · PASS · 2026-12-09T12:32:29Z
+Re-review after CHANGES_REQUESTED: all four findings verified fixed in-thread (m-0943..m-0946 verified+closed; m-0962 answered). RC-1 pinning tests proven sensitive via a pre-fix-behaviour probe (prefix->None makes both fail); shared-table collision risk checked (139 static handler names unique across components); commands.py docstring/design D6/R12 claim now true. RC-2 resolve_correlation_value at both async entries; RC-3 dead code removed; RC-4 public peek_duplicate seam. Suites re-ran green (py-common 172, project-management 425), ruff + mypy --strict clean. Commit 74f60fd.
+- Artifacts: factory/review-code.md
+- Issues: none
+- Decision: Code review PASS. Awaiting test-engineer regression (parallel). Once both PASS: deploy stage (9.1, 9.2).
+## 15. test · test-engineer · PASS · 2026-12-09T12:32:29Z
+Regression re-test after RC-1..RC-4 fixes: all affected suites green (py-common 172, project-management 425, contract 113+2 skips, security 50+1 skip). RC-1 cross-entry idempotency regression proven — both pinning tests pass on HEAD and fail on pre-fix commit 170553b with the exact double-execution mode (assert 2==1). Traceability 24/24 still maps (two pre-existing wrong file-attributions corrected). Audits unchanged (pip-audit clean, npm audit 22 pre-existing dev-tool findings, m-0941). No regressions, no defects. Commit ac5d65b.
+- Artifacts: factory/test-report.md
+- Issues: none
+- Decision: Both review gates PASS. Review stage complete. Next: deploy stage (9.1, 9.2) — HOLD until #6 task 8.3 real-AWS leg completes to avoid interfering with in-flight testing on the shared dev environment, then deploy, task 8.3, docs, archive (after #6).
