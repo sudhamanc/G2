@@ -10,9 +10,11 @@
   system**; from ``sent``/``confirmed``/``failed`` → 409
   ``PastPointOfNoReturn``; from ``cancelled`` → no-op 200;
 - ``POST /{id}/retry`` — **requires a user principal holding
-  order-operations** (handler-side ``cognito:groups`` check — a machine never
-  retries a failed instruction); guarded ``failed → sent``, re-dispatch with
-  the **same idempotency key**; non-``failed`` → 409 ``StateConflict``.
+  order-operations or admin** (handler-side ``cognito:groups`` check — a
+  machine never retries a failed instruction; admin rides the gate per the
+  ``adminFullAccess`` blanket-permit convention, BB-DEV-4); guarded
+  ``failed → sent``, re-dispatch with the **same idempotency key**;
+  non-``failed`` → 409 ``StateConflict``.
 
 This module also owns the shared request helpers (path parameters, paging,
 ``fields=`` selection) and :func:`instruction_to_resource` — the TMF630
@@ -44,9 +46,10 @@ from billing_bridge import accept, config, deps, domain, events, repository
 from billing_bridge.config import API_BASE_PATH, auth_config
 
 __all__ = [
+    "ADMIN_GROUP",
     "MANAGE_ACTION",
     "MANAGE_RESOURCE",
-    "ORDER_OPERATIONS_GROUP",
+    "ORDER_OPERATIONS_GROUPS",
     "cancel_handler",
     "instruction_to_resource",
     "item_handler",
@@ -63,9 +66,19 @@ __all__ = [
 MANAGE_ACTION = "manageBillingInstruction"
 MANAGE_RESOURCE = "BillingInstruction"
 
-#: The operator role the retry requires (design D10 — a user principal holding
-#: order-operations; a machine never retries a failed instruction).
-ORDER_OPERATIONS_GROUP = "order-operations"
+#: The operator groups the retry accepts (design D10 — a user principal
+#: holding order-operations; a machine never retries a failed instruction).
+#: The canonical Cognito group is camel ``orderOperations``
+#: (infra/lib/identity-stack.ts); the kebab spelling is accepted too so a
+#: group claim in either form matches (BB-DEV-4 — the kebab-only check never
+#: matched the camel claim).
+ORDER_OPERATIONS_GROUPS = frozenset({"orderOperations", "order-operations"})
+
+#: The admin group — accepted on the retry gate alongside order-operations,
+#: consistent with the delivered ``adminFullAccess`` Cedar blanket permit
+#: (BB-DEV-4): admin is a human operator, and D10's intent is human-vs-machine,
+#: not a single named group.
+ADMIN_GROUP = "admin"
 
 #: The ``fields=`` allow-list (contract › BillingInstruction — every attribute;
 #: an unknown attribute is rejected with a TMF 400).
@@ -398,19 +411,29 @@ def _cancel_core(request: TmfRequest) -> TmfResponse:
 
 def _require_operator() -> None:
     """The retry's user-principal gate (design D10): a **user** principal
-    holding order-operations — a system client is 403 (a machine never retries
-    a failed instruction; the sweeper's in-policy retries are the machine
-    path)."""
+    holding order-operations (camel or kebab group claim) or admin — a system
+    client is 403 (a machine never retries a failed instruction; the sweeper's
+    in-policy retries are the machine path). Admin rides the gate per the
+    ``adminFullAccess`` blanket-permit convention (BB-DEV-4)."""
     caller = current_caller()
-    if (
-        caller is None
-        or caller.kind != "user"
-        or ORDER_OPERATIONS_GROUP not in caller.roles
-    ):
+    if caller is None or caller.kind != "user":
         raise TmfApiError(
             TmfErrorKind.AUTHORIZATION,
             reason="Forbidden",
-            message="Retry requires a user principal holding the order-operations role",
+            message=(
+                "Retry requires a user principal holding the order-operations "
+                "or admin role"
+            ),
+        )
+    roles = frozenset(caller.roles)
+    if not (roles & ORDER_OPERATIONS_GROUPS) and ADMIN_GROUP not in roles:
+        raise TmfApiError(
+            TmfErrorKind.AUTHORIZATION,
+            reason="Forbidden",
+            message=(
+                "Retry requires a user principal holding the order-operations "
+                "or admin role"
+            ),
         )
 
 

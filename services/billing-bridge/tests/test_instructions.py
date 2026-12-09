@@ -7,7 +7,9 @@
 - "Operator retries a failed instruction" (same key; on confirm the billing
   state becomes ``active`` and the fallout resolves);
 - "Retry by an unauthorized caller is forbidden" (403, unchanged) and the
-  system-principal retry → 403.
+  system-principal retry → 403;
+- BB-DEV-4: an ``admin`` user and the canonical camel ``orderOperations``
+  group pass the retry's operator gate.
 """
 
 from __future__ import annotations
@@ -19,7 +21,13 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
-from principals import ORDER_OPERATIONS, PM, SUBMITTER_M2M
+from principals import (
+    ADMIN,
+    ORDER_OPERATIONS,
+    ORDER_OPERATIONS_CAMEL,
+    PM,
+    SUBMITTER_M2M,
+)
 
 from billing_bridge import router
 from billing_bridge.hub_adapter import ConnectorResult
@@ -374,6 +382,63 @@ def test_retry_of_non_failed_is_409(
     )
     assert result["statusCode"] == 409
     assert _body(result)["reason"] == "StateConflict"
+
+
+def test_retry_by_admin_user_passes_operator_gate(
+    as_caller: Any,
+    db_conn: Any,
+    provider: Any,
+    vp: Any,
+    publisher: Any,
+    seam: Any,
+) -> None:
+    """BB-DEV-4: an ``admin`` user passes the retry's operator gate — admin
+    is a human operator, consistent with the ``adminFullAccess`` blanket
+    permit (design D10's intent is human-vs-machine, not a single named
+    group). The retry proceeds (same idempotency key, 200)."""
+    seam.invoke_result = ConnectorResult(
+        status="accepted", external_ref="ch-retry-admin", data=None, error=None
+    )
+    instruction_id = _seed_instruction(
+        db_conn, key="key-failed", state="failed", attempts=5
+    )
+    as_caller(ADMIN)
+    result = router.handler(
+        make_api_event(method="POST", path=f"{COLLECTION}/{instruction_id}/retry"),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert seam.invocations[0]["idempotency_key"] == "key-failed"
+    row = db_conn.tables["billing_instruction"][0]
+    assert row["state"] == "sent"
+
+
+def test_retry_by_camel_order_operations_group_passes_gate(
+    as_caller: Any,
+    db_conn: Any,
+    provider: Any,
+    vp: Any,
+    publisher: Any,
+    seam: Any,
+) -> None:
+    """BB-DEV-4: the canonical camel ``orderOperations`` Cognito group
+    (infra/lib/identity-stack.ts) passes the retry's operator gate — the
+    kebab-only check never matched the camel claim."""
+    seam.invoke_result = ConnectorResult(
+        status="accepted", external_ref="ch-retry-camel", data=None, error=None
+    )
+    instruction_id = _seed_instruction(
+        db_conn, key="key-failed", state="failed", attempts=5
+    )
+    as_caller(ORDER_OPERATIONS_CAMEL)
+    result = router.handler(
+        make_api_event(method="POST", path=f"{COLLECTION}/{instruction_id}/retry"),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert seam.invocations[0]["idempotency_key"] == "key-failed"
+    row = db_conn.tables["billing_instruction"][0]
+    assert row["state"] == "sent"
 
 
 def test_retry_by_unauthorized_caller_is_403(
