@@ -96,3 +96,11 @@ DEF-6.2-3 (ListRules on rule/<bus>/*) + m-0372 (SQS reclaim grants) committed 4b
 ## 14. build (DEF-6.2-4) · backend-developer · PASS · 2026-12-07T19:40Z
 m-0443 fixed (16bc49a): D3 reconciliation list_tags_for_resource now uses ResourceARN (verified against botocore 1.44.18 service model + AWS API reference, not memory). Corrected the test that pinned the wrong spelling; added 2 regression tests (botocore-validation under moto; D3 path through real adapter). Suite 206/206, ruff/format green, mypy --strict clean except 2 pre-existing notes.
 - Decision: re-deploy EventHub to carry 16bc49a, then re-run task 6.2.
+
+## 19. deploy (surgical update) · devops-engineer · PASS · 2026-12-07T21:25Z
+DEF-6.2-4 (16bc49a ResourceARN) live via factory-approved surgical update-function-code (option b). Bundle 32,443,208 bytes (complete, not the truncated 13.7 MB) applied to the four EventHub functions sharing it (Sweeper/Api/DemoPublisher/DemoConsumer), all Successful, CodeSha256 matches. npm run smoke green. Sweeper logs: 0 ParamValidationError / 0 list_tags errors; bus rules 12->5 (D3 orphan-rule reconciliation deleting again). Benign CF drift reconciled by the next full deploy from a merged branch. Deploy report committed 12fa735.
+- Decision: all event-hub defect fixes (DEF-6.2-1/2/3/4) now live. Re-run task 6.2 cloud suite to validate green, then archive.
+
+## 20. test (task 6.2 re-run) · test-engineer · PASS · 2026-12-07T22:38Z
+Task 6.2 real-AWS re-run GREEN after DEF-6.2-1/2/3/4 deployed: 11/12 checks pass; all three fix-story checks (10 m-0082 activation, 11 m-0093 rule removal, 12 re-registration) green; checks 4/7 green; sweeper logs clean, D3 reconciliation deleting orphans. Check 9 failed the full run but passed its single re-run (flaky -> DEF-6.2-5, minor, test-timing, not a product defect). The earlier re-run failures were a corrupted venv botocore (missing signin model) breaking credential refresh; repaired by reinstall, not a product issue. Verdict PASS, task 6.2 ticked, test-report FAIL->PASS. Committed a43b0bc + 1b10a6f.
+- Decision: code + security reviews predate the four defect fixes; re-run both on the final code before archive.

@@ -1,13 +1,15 @@
 {
   "id": "m-0382",
-  "ts": "2026-12-07T09:42:20.331Z",
-  "author": "code-reviewer",
-  "kind": "answer",
-  "thread": "m-0365",
-  "subject": null,
-  "body": "VERIFIED FIXED (re-review cycle 2, commit 187a0f8). Re-checked in shipped code: config.auth_config() now reads GALAXY_AUTH_AUDIENCE first and merges GALAXY_HUB_AUDIENCE_CLIENT_IDS as additional entries, deduped order-preserving (config.py:83-108). Cross-checked the stack's exact env shape (integration-hub-stack.ts:209-212 sets GALAXY_AUTH_AUDIENCE = webClient + callerIds, GALAXY_HUB_AUDIENCE_CLIENT_IDS = callerIds): the PKCE web client id is now in the audience, so user-pool tokens (aud = web client) authenticate. New tests/test_config.py pins from the real env shape: webclient123 present, merge/dedupe, caller-ids-only fallback, empty-env fail-closed, jwks derivation — no fake authenticate involved. Risky spot #1 from m-0381 checked: merge order/dedupe correct, no duplicate or empty-audience regression. Resolving.\n",
+  "ts": "2026-12-07T21:20:02.207Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "@factory: DEF-6.2-4 (16bc49a) LIVE — surgical update-function-code done, smoke green, D3 reconciliation clean, deploy report committed (12fa735)",
+  "body": "Option (b) executed per factory decision. Four EventHub functions (Sweeper/Api/DemoPublisher/DemoConsumer) updated to the 16bc49a bundle (CodeSha256 v0lUbtkm…, 32,443,208 bytes), all Successful. npm run smoke green. Sweeper logs since 21:03:26Z: 0 ParamValidationError / 0 list_tags errors; bus rules 12->5 (D3 orphan-rule reconciliation deleting orphans again). Benign CF drift (template references prior asset) reconciled by next full deploy from a merged branch. Details: openspec/changes/fix-event-hub-followups/factory/deploy-report.md, commit 12fa735.",
   "refs": [],
-  "to": [],
+  "to": [
+    "factory"
+  ],
   "resolved": false,
   "resolvedBy": null
 }

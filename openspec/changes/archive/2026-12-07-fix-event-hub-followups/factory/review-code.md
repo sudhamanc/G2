@@ -75,3 +75,13 @@ Board review-requests answered in-thread: m-0318 (infra 5.1), m-0321 (build 1.1�
 - The canary design is genuinely end-to-end proof (pattern-mirroring synthesis + marker discrimination under concurrent registrations), and the test suite proves it with a real pattern matcher and a fake clock rather than implementation echoes.
 - The CDK deltas are exactly the designed least-privilege shape, with `DisableRule` removed everywhere (code, protocol, IAM, stack tests) and documented cdk-nag acknowledgments.
 - The test-hygiene work (D4/D5) is complete and verified: root collect went 31 errors → 0 with per-workspace runs untouched.
+
+## Re-review addendum — defect fixes (DEF-6.2-1/2/3/4) · code-reviewer · PASS · 2026-12-08T01:13Z
+
+Re-review of the four post-review defect fixes only (the original review predated them). Verdict: **PASS — zero findings.**
+
+- **d21cee7 (DEF-6.2-1):** deferral is leak-free (atomic retire sets retired_at; delete-then-claim ordering; bounded LIMIT; contained per-row retries), idempotent and race-safe (residual SELECT->DELETE race documented/accepted, converges via the TMF-shaped 503 QueueNameInCooldown backstop; grace clamped >=61s).
+- **DEF-6.2-2:** per-table containment proven (missing table first, valid table + D3 reconciliation still run).
+- **4be7462 (DEF-6.2-3):** IAM is least-privilege (ListRules on rule/<bus>/*; SQS GetQueueUrl+DeleteQueue on galaxy-eventhub-* covering queue+DLQ; prefix pinned to the same constant).
+- **16bc49a (DEF-6.2-4):** ResourceARN verified against the AWS API reference; repo-wide grep shows no sibling misspelling; moto regression test pins botocore validation.
+- Re-verified: event-hub suite 206/206 (3 initial failures were pruned botocore data in the worktree venv — environmental, restored and green), infra jest 278/278, ruff/format clean, mypy shows only the 2 pre-existing pydantic-stub notes, merge preserved fixes byte-for-byte, no conflict markers.

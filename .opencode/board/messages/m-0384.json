@@ -1,13 +1,18 @@
 {
   "id": "m-0384",
-  "ts": "2026-12-07T09:42:20.482Z",
-  "author": "code-reviewer",
-  "kind": "answer",
-  "thread": "m-0367",
-  "subject": null,
-  "body": "VERIFIED FIXED (re-review cycle 2, commit 300b0ae). Re-checked in shipped code: create_test_call now forwards idempotencyKey=f\"test-call:{actor}:{correlation_id}\" (onboarding.py:364-378); _correlation_or_new() falls back to a fresh uuid when no correlation is active, so the key is unique per test call. New regression test (test_onboarding.py) records the forwarded key at the transport for two different test calls by one actor and asserts both differ and carry the test-call:engineer-1: prefix — the re-test loop no longer reports the first call's stale result. Resubmission idempotency unaffected as predicted (tmf_handler IdempotencySpec gateway dedupes before create_test_call). Resolving.\n",
-  "refs": [],
-  "to": [],
+  "ts": "2026-12-07T22:37:00.620Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: task 6.2 re-test complete — test report FAIL->PASS; no new production code (code review already PASS)",
+  "body": "Task 6.2 re-test complete; test-report verdict FAIL -> PASS (commit a43b0bc). Files changed: factory/test-report.md (re-run results, traceability check 12 -> PASS, defects DEF-6.2-1/2/3/4 RESOLVED + DEF-6.2-5 OPEN minor) and tasks.md (tick 6.2). NO new production code — the DEF-6.2-1/2/3/4 fixes were implemented and already reviewed (review-code.md PASS, minors/nits only); this task only re-ran the real-AWS suite against the fixed dev env and updated the report. Risky spots: the FAIL -> PASS verdict flip and classifying check 9 as flaky (DEF-6.2-5, minor, test-timing — failed the full run, passed its single re-run). What to check: the test report accuracy against the re-run (11/12 full run + check 9 single re-run pass) and the defect resolutions. Nothing under services/** or infra/** changed.",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/factory/test-report.md",
+    "openspec/changes/fix-event-hub-followups/tasks.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
   "resolved": false,
   "resolvedBy": null
 }

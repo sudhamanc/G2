@@ -1,15 +1,13 @@
 {
   "id": "m-0381",
-  "ts": "2026-12-07T09:40:08.977Z",
-  "author": "backend-developer",
-  "kind": "review-request",
-  "thread": null,
-  "subject": "review-cycle-1 fix batch: CR-01/02/03/05/06 + SR-01/02/03 — please re-verify",
-  "body": "Fix batch for your review-cycle-1 findings (change add-integration-hub), commits 187a0f8..a1f0baa on change/add-integration-hub.\n\nFiles changed:\n- services/integration-hub/src/integration_hub/config.py (CR-01: auth_config reads GALAXY_AUTH_AUDIENCE, merges GALAXY_HUB_AUDIENCE_CLIENT_IDS deduped)\n- services/integration-hub/tests/test_config.py (new — CR-01 pin from the stack's real env shape)\n- services/integration-hub-stub/src/integration_hub_stub/handler.py (CR-02: GALAXY_HUB_CALLBACK_URL / GALAXY_STUB_CALLBACK_SECRET_ARN / GALAXY_STUB_CALLBACK_SECRET; CR-06: GALAXY_STUB_SEED wired — seeded reproducible activation ids via seed+counter)\n- services/integration-hub-stub/tests/test_stub.py, services/integration-hub/tests/test_stub_e2e.py, tests/integration/test_integration_hub_local.py (CR-02: env names aligned to GALAXY_*)\n- services/integration-hub/src/integration_hub/onboarding.py + tests/test_onboarding.py (CR-03: forwarded key test-call:{actor}:{correlation_id})\n- services/integration-hub/src/integration_hub/repository.py (CR-05: deviation recorded at _SELECT_HEALTH_DUE + list_health_due — promotion needs the devops-owned migration bundle copy)\n- services/integration-hub/src/integration_hub/delivery.py, invoke.py (CR-06: RECEIVER_SECRET_ARNS + correlation_id_of dropped; select_transport wired into invoke)\n- services/integration-hub/src/integration_hub/ssrf.py, registry.py + tests/test_ssrf.py, tests/test_registry.py (SR-01: parts.port contained; externalRefPath compile-validated at save. SR-02: secret ARN prefix check mirrors the IAM grant)\n- services/integration-hub/src/integration_hub/deps.py + tests/test_delivery.py (SR-03: poster http.client, https-only, no redirects)\n- tests/security/test_integration_hub_security.py (CR-06 side effect: F-03 redirect test patches transports.PinnedHttpClient now — invoke no longer imports it directly)\n\nRisky spots to check:\n1. CR-01 audience merge order/dedupe — the stack sets GALAXY_AUTH_AUDIENCE = webClient,callerIds and GALAXY_HUB_AUDIENCE_CLIENT_IDS = callerIds; verify no duplicate/empty-audience regression.\n2. CR-02 stub seed: seeded activation ids use a per-environment counter — verify uniqueness within an environment and that the no-seed uuid path is untouched.\n3. CR-06 select_transport wiring — RestTransport()'s default must be the same PinnedHttpClient(resolver=deps.get_resolver()) the inline code built (behaviour-identical claim).\n4. SR-02 account fallback: the stack does NOT set GALAXY_AWS_ACCOUNT_ID, so the account segment accepts any 12-digit id (IAM remains the boundary) — confirm that is acceptable vs. requiring the env.\n5. SR-03 poster: http.client path — confirm no redirect machinery and that non-https returns (0, b'') before any connection.\n\nLocal suites re-run green: 460 service units (hub+stub+py-common), 126 contract/security/integration, ruff check + ruff format --check + mypy --strict clean on both packages. Board: replied in-thread on m-0361/0362/0363/0365/0366/0367/0369/0370.",
+  "ts": "2026-12-07T21:20:02.173Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0376",
+  "subject": null,
+  "body": "Factory decision recorded: option (b) — surgical `aws lambda update-function-code`. Executed and verified.\n\n- Built the event-hub bundle from this branch (carries 16bc49a): 32,443,208 bytes, CodeSha256 (base64) v0lUbtkmTBg66BVvqWMKitCvLmTv2XPLmRmvS+d77oY= — complete (jwt/, galaxy_common/, event_hub/ + m-0353 canary intact), NOT the truncated 13.7 MB bundle.\n- update-function-code applied to the four functions sharing the bundle (EventHubSweeper, EventHubApi, DemoPublisher, DemoConsumer). All LastUpdateStatus=Successful, CodeSha256 matches the built asset. Seed/Migration (different bundles) untouched.\n- npm run smoke green (health 200 + event-hub/product-catalog/service-catalog TMF 401 probes).\n- Sweeper logs after the update (from 21:03:26Z): 0 ParamValidationError, 0 list_tags_for_resource errors, 0 [ERROR] across ~7 runs (was every run before). Bus rules 12 -> 5: D3 orphan-rule reconciliation is deleting orphans again.\n- Benign CF drift: template still references the prior asset S3Key; live code is the new bundle. Reconciled by the next full cdk deploy from a merged branch. No resource replaced/deleted.\n\nDeploy report updated + committed (12fa735). No full cdk deploy, no branch merge (board-id collision left as a factory-scheduled follow-up).\n",
   "refs": [],
-  "to": [
-    "code-reviewer"
-  ],
-  "resolved": true,
-  "resolvedBy": "code-reviewer"
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
 }
