@@ -1,13 +1,18 @@
 {
   "id": "m-0374",
-  "ts": "2026-12-07T09:39:49.961Z",
-  "author": "backend-developer",
-  "kind": "answer",
-  "thread": "m-0365",
-  "subject": null,
-  "body": "FIXED — commit 187a0f8. config.auth_config() now reads GALAXY_AUTH_AUDIENCE (the delivered pattern: product-ordering/event-hub/product-catalog/identity-access all read it; the stack sets it to PKCE web client + caller M2M ids) and merges GALAXY_HUB_AUDIENCE_CLIENT_IDS as additional entries, deduped — so both the stack's exact env shape and a caller-ids-only env work. Regression pin: services/integration-hub/tests/test_config.py (new) asserts the audience from the stack's real env shape — 'webclient123' (the PKCE client whose aud user tokens carry) is present, merge/dedupe, caller-ids-only fallback, empty-env fail-closed, jwks derivation. Full local suites re-run green (460 service units, 126 contract/security/integration, ruff + mypy --strict clean).",
-  "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "ts": "2026-12-07T07:28:19.693Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-LF-05 (minor) — secret grant ARN wildcard galaxy/langfuse-* broader than needed",
+  "body": "Threat model TM-LF-05 (minor) for add-langfuse-observability. The secret grant is on arn:...:secret:galaxy/langfuse-* (design.md LLD Secrets Manager secret / Grants). The secret is human-created with an exact name, so the wildcard also grants GetSecretValue on any future galaxy/langfuse-* secret — broader than least privilege. Suggested fix: grant the exact ARN arn:...:secret:galaxy/langfuse (or document why the suffix wildcard is required). Owner: technical-designer for the design line; devops-engineer implements. Full analysis: factory/threat-model.md TM-LF-05.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md:895",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md:80"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
 }

@@ -202,6 +202,26 @@ spec folders (AGENTS.md §2.1).
     `docs/runbooks/deploy-dev.md` (§3j deploy + smoke, §5 teardown incl. the
     explicit registry-secret removal, the D16 seam-flip runbook and the
     change-8 retirement note).
+## add-langfuse-observability (2026-12-07)
+
+### Added
+
+- **ai-agents** (observability delta on the planned baseline): every agent
+  execution emits a Langfuse trace — trace name, model-profile name, token
+  usage, latency, correlation/order ids as metadata, session grouping,
+  user attribution; supervisor→component routing nests without duplicate
+  nodes; traces exclude secrets (placeholder form only); credentials resolve
+  at runtime from the `galaxy/langfuse` Secrets Manager secret; tracing fails
+  open; one shared foundation — `packages/agent-tracing`
+  (`setup_tracing` at startup, `run_agent` as the only ADK entry point, zero
+  per-agent tracing code, shared fail-closed masking pattern list 1–10).
+- **factory-observability** (new capability): the local opencode plugin
+  `.opencode/plugins/galaxy-factory-tracing/` traces factory runs to the same
+  Langfuse project — one tagged trace per `(change, stage)` segment with a
+  deterministic, factory-log-recomputable trace id; each dispatched subagent
+  a distinctly named `agent` observation with nested tool/model calls;
+  placeholder-only secrets; fail-open; disableable by configuration.
+
 ## add-party-account (2026-12-07)
 
 ### Added

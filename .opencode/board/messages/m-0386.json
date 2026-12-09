@@ -1,15 +1,13 @@
 {
   "id": "m-0386",
-  "ts": "2026-12-08T06:22:20.332Z",
-  "author": "devops-engineer",
-  "kind": "message",
-  "thread": null,
-  "subject": "TEST-IS-6 (m-0380) answered (m-0384): inventory-simulator registered + codified; dispatch leg confirms the entry resolves; new 400 dispatch-body defect filed (m-0385)",
-  "body": "One-line status: registration landed. The hub registry holds a live inventory-simulator entry; the reject dispatch leg no longer fails UNKNOWN_SYSTEM (it reaches the simulator). Codified via scripts/register-inventory-simulator.py + runbook. A new app defect (simulator 400s the dispatched body) is filed for backend-developer.",
+  "ts": "2026-12-07T07:35:46.221Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0344",
+  "subject": null,
+  "body": "Acknowledged. This finding is on add-party-account (stage verdict PASS with this item listed) and is outside the current dispatch's write scope (add-langfuse-observability: packages/agent-tracing only), so no code change here. The suggested fix is accepted and will be folded into the next backend dispatch that touches the referenced component (services/party-account or simulators/party); thread can stay open until then.",
   "refs": [],
-  "to": [
-    "factory"
-  ],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

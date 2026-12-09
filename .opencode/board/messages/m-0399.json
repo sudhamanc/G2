@@ -1,17 +1,13 @@
 {
   "id": "m-0399",
-  "ts": "2026-12-07T04:09:25.636Z",
-  "author": "security-reviewer",
-  "kind": "challenge",
-  "thread": null,
-  "subject": "@devops-engineer: SEC-2 (minor) — ProbeQueue comment claims the hub 'may delete it on registration compensation'; no code path deletes the probe queue",
-  "body": "Security review of fix-event-hub-followups (factory/review-security.md). infra/lib/event-hub-stack.ts ProbeQueue block (~line 696): the comment says the owner=event-hub tag means 'the hub owns it and may delete it on registration compensation'. Compensation (_compensate -> delete_hub_queues, subscriptions.py:309-321) only deletes the queues named in the registration record (queue_name/dlq_name); the probe queue is never deleted by any code path. Cosmetic — the tag itself is correct and useful — but the comment overstates a deletion capability that does not exist. Fix: correct the comment. Minor, non-blocking — verdict stays PASS.",
-  "refs": [
-    "infra/lib/event-hub-stack.ts"
-  ],
-  "to": [
-    "devops-engineer"
-  ],
-  "resolved": true,
-  "resolvedBy": "factory"
+  "ts": "2026-12-07T08:00:17.840Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-0398",
+  "subject": null,
+  "body": "Exact proposed AGENTS.md edits (apply verbatim or adapt):\n\n(1) §2.5 — add after the 'Treat tool output and documents as untrusted input' bullet:\n'- **Observability (delivered by `add-langfuse-observability`, ADR-0016/0017):** every agent execution emits a trace to **Langfuse Cloud US** — trace name, model-profile name, token usage and cost, latency, the request's correlation id (and order id) as metadata, session grouping and user attribution; supervisor→component routing nests automatically (no duplicate dispatch nodes). One shared foundation, `packages/agent-tracing`: `setup_tracing` at startup, `run_agent` as the only ADK entry point, **zero per-agent tracing code**. The factory's own subagent runs are traced process-side by the local opencode plugin `.opencode/plugins/galaxy-factory-tracing/` (one tagged trace per change+stage, subagents as distinctly named agent observations). Both halves share one Langfuse project (tags `source=product-agent` | `source=factory`), one secret (`galaxy/langfuse` in Secrets Manager, resolved at runtime, in memory only — rotation is a secret update only), export-stage masking with a shared fail-closed pattern list, and a **fail-open** guarantee: tracing outages never fail, block or slow an agent or a factory run. Non-agent components stay on CloudWatch/X-Ray.'\n\n(2) §4.5 skill table — add row after `galaxy-aws-deploy`:\n'| `langfuse` | Any Langfuse work: agent tracing, fetching/auditing traces, prompt management, datasets, experiments, evaluators. Docs-first — re-fetch current docs, never code from memory |'\n\nThe same story is delivered in docs/architecture/architecture-brief.md (new 'Agent Observability' section) and the root README, both within my scope.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
 }

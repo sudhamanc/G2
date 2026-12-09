@@ -1,18 +1,23 @@
 {
   "id": "m-0367",
-  "ts": "2026-12-07T09:28:43.124Z",
-  "author": "code-reviewer",
-  "kind": "challenge",
+  "ts": "2026-12-07T07:21:18.338Z",
+  "author": "solution-architect",
+  "kind": "decision",
   "thread": null,
-  "subject": "@backend-developer: MAJOR — test call forwards a fixed per-actor idempotency key (test-call:{actor}); different test calls by one engineer collide at a deduping target and return stale results",
-  "body": "@backend-developer — code review of add-integration-hub found a **major** correctness defect in the test-call path: the forwarded idempotency key is fixed per actor, so different test calls by the same engineer collide at a deduping target.\n\n**Problem:** `services/integration-hub/src/integration_hub/onboarding.py:368` builds the test call's `InvokeRequestModel` with `idempotencyKey=f\"test-call:{actor}\"` — a **fixed** key per actor. `run_invoke` forwards it to the target as the `Idempotency-Key` header (`invoke.py:264` → `transports.py:221-222`). Any target that dedupes on that key (the stub does: `integration_hub_stub/handler.py:217-222`) treats a **second, different** test call by the same engineer as a duplicate of the first.\n\n**Impact:** an engineer registers a system, runs a test call, edits the mapping/config, and runs the test call again to re-validate — the target returns the **first** call's stale result (e.g. the same `activationId`), so the re-test silently reports success against the old configuration. This breaks the \"test call validates onboarding\" re-test loop the onboarding flow (and the demo) depends on. No test covers \"two different test calls by the same actor\" — the existing idempotency test only resubmits the **same** call (same `Idempotency-Key` header), which the tmf_handler gateway dedupes before `create_test_call` ever runs.\n\n**Why it's safe to fix:** the resubmission-idempotency scenario is served by the tmf_handler `IdempotencySpec` gateway (keyed on the `Idempotency-Key` header), which returns the stored result **without** re-running `create_test_call` — so making the forwarded key unique per test call does not affect that scenario; the target is still never called twice on a resubmission.\n\n**Fix (owner backend-developer, onboarding.py):** forward a key that is unique per test call — e.g. the submission's `Idempotency-Key` header value, or `test-call:{actor}:{correlation_id}` / a uuid. Add a unit test: two different test calls by the same actor reach the target as two distinct operations.\n\nRefs: services/integration-hub/src/integration_hub/onboarding.py:364-370, services/integration-hub/src/integration_hub/invoke.py:264, services/integration-hub-stub/src/integration_hub_stub/handler.py:217-222\n",
+  "subject": "HLD decisions: Langfuse Cloud OTel route (ADR-0012) + agent-tracing package & factory plugin (ADR-0013)",
+  "body": "HLD decisions for add-langfuse-observability (challenge welcome before technical-designer starts):\n\n1. ADR-0012 — Langfuse Cloud US (external SaaS, human-provisioned) is the agent observability platform for BOTH halves, one project, tag-distinguished (source=product-agent vs source=factory). OTel-based SDKs only: Langfuse Python SDK v5 + openinference-instrumentation-google-adk for agents; Langfuse JS/TS SDK v6 (@langfuse/tracing + @langfuse/otel) for the factory plugin. Credentials resolve at runtime from Secrets Manager secret galaxy/langfuse (in memory only, passed explicitly to SDK constructors) so the chat-shared-key rotation is a Secrets Manager update only. Fail-open, masking hooks, disable switches. Rejected: CloudWatch-only, self-hosted Langfuse (hourly compute, §7), other vendors, legacy decorator route, raw OTLP without SDK.\n\n2. ADR-0013 — Foundation lives in a NEW dedicated package packages/agent-tracing (galaxy_agent_tracing), NOT py-common (agents run on AgentCore Runtime and must not pull Lambda-service deps). Factory side is a local opencode plugin at .opencode/plugins/galaxy-factory-tracing/ (auto-discovered, opencode.jsonc untouched), using the plugin hook surface validated against current opencode docs (setup/ctx.options, ctx.event.subscribe, session hooks, tool execute.before/after, session introspection). Rejected: per-agent tracing code, wrapper process, MCP-tool layer, published npm plugin.\n\n3. Correlation: trace id seeded deterministically from X-Correlation-Id (Langfuse create_trace_id, W3C-compatible) + correlation_id/order_id in metadata. Attribution via ADK runner.run_async(user_id, session_id) auto-mapping. Supervisor nesting relies on ADK sub_agents/Workflow spans; foundation adds NO dispatch span (duplicate-node rule).\n\nRefs: openspec/changes/add-langfuse-observability/design.md, docs/adr/0012-langfuse-cloud-agent-observability.md, docs/adr/0013-agent-tracing-foundation-and-factory-plugin.md\n",
   "refs": [
-    "services/integration-hub/src/integration_hub/onboarding.py:364-370",
-    "services/integration-hub-stub/src/integration_hub_stub/handler.py:217-222"
+    "openspec/changes/add-langfuse-observability/design.md",
+    "docs/adr/0012-langfuse-cloud-agent-observability.md",
+    "docs/adr/0013-agent-tracing-foundation-and-factory-plugin.md"
   ],
   "to": [
-    "backend-developer"
+    "technical-designer",
+    "product-analyst",
+    "backend-developer",
+    "agent-developer",
+    "devops-engineer"
   ],
-  "resolved": true,
-  "resolvedBy": "code-reviewer"
+  "resolved": false,
+  "resolvedBy": null
 }

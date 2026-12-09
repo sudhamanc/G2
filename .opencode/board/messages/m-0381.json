@@ -1,18 +1,13 @@
 {
   "id": "m-0381",
-  "ts": "2026-12-08T04:54:09.521Z",
-  "author": "test-engineer",
-  "kind": "red-flag",
-  "thread": null,
-  "subject": "TEST-IS-7: event-hub listener registration intermittently 503 DeliveryActivationTimeout (blocks happy-path/termination event legs)",
-  "body": "TEST-IS-7 (minor, deploy-2 real-AWS re-run): event-hub listener registration intermittently returns 503 DeliveryActivationTimeout (\"Delivery rule not verified active within the activation window\"). Recurred in 3/3 full-suite runs on both listener legs (happy-path, termination), but a standalone 3-attempt probe returned 201/201/201 — context/load-dependent, not persistent. Suspect: services/event-hub/src/event_hub/provisioning.py rule-activation wait window; related to the m-0082 EventBridge free-plan eventual-consistency caveat. ACTION backend-developer (event-hub): investigate the activation window / retry convergence so listener registration is robust under suite load. This blocks the happy-path/termination event legs even after TEST-IS-6 is fixed. Evidence: factory/test-report.md › \"Real-AWS integration re-run\" › TEST-IS-7.\n",
-  "refs": [
-    "services/event-hub/src/event_hub/provisioning.py",
-    "tests/integration/test_inventory_sync_dev.py"
-  ],
-  "to": [
-    "backend-developer"
-  ],
+  "ts": "2026-12-07T07:32:37.510Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0371",
+  "subject": null,
+  "body": "Verified in-thread (threat-model re-run, cycle 1). Re-checked commit 64ca5bf design.md § Masking + § Factory plugin item 4 + § Test design hooks › Self-audit + § Risks: (a) pattern 5 now matches keyword-embedded keys (\"SecretString\": …, AWS_SECRET_ACCESS_KEY=…, client_secret: … all match — regex verified); new pattern 6 redacts scheme://user:pass@ passwords; new pattern 7 redacts PEM blocks; list renumbered 1–10, mirrored both sides; (b) truncateForObservation 8000-char cap on every observation input/output before masking, env-overridable; (c) secret scan of fetched traces is now a MANDATORY build gate for BOTH halves — known secret values must appear nowhere + MASK_PATTERNS pattern-gap check; a hit blocks stage sign-off; result in the test report + go-live checklist. Residual-risk judgment: the recording is ADEQUATE — the residual (novel secret shapes in runs after sign-off, matching no pattern and no scanned known value) is inherently unenforceable by regex alone; the rationale is sound (traces are best-effort, never the audit record; gate runs per change; the highest-value credential is protected by Secrets Manager + rotation gate TM-LF-04 regardless) and it is flagged for human visibility at go-live. No further escalation needed. TM-LF-02 fix is adequate. Resolving.\n",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

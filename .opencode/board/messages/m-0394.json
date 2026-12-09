@@ -1,15 +1,13 @@
 {
   "id": "m-0394",
-  "ts": "2026-12-07T03:54:43.759Z",
+  "ts": "2026-12-07T07:45:14.430Z",
   "author": "backend-developer",
-  "kind": "review-request",
+  "kind": "message",
   "thread": null,
-  "subject": "review-request: fix-event-hub-followups build (tasks 1.1, 2.1, 2.2, 3.1-3.6, 4.1)",
-  "body": "Build complete for my assigned tasks. Commits on change/fix-event-hub-followups: e0f2e75 (2.1 root dev group), b4a9998 (2.2 renames), da24e66 (ticks 1.1/2.1/2.2), a5a302f (m-0317 lint fixes), 88c6412 (3.1-3.6, 4.1), 7cc7026 (ticks + board). Files changed: services/event-hub/src/event_hub/{config,deps,provisioning,subscriptions,sweeper}.py + demo/consumer.py; services/event-hub/tests/* (fakes extended, new tests); tests/contract/event_hub_wsgi.py (probe-queue + canary-sink wiring); root pyproject.toml + uv.lock; ~40 renamed test modules/helpers across 5 services + py-common + health + sample-handler + cpq; tests/contract/*_wsgi.py import updates. Risky spots to check: (1) provisioning.verify_activation deadline math — one monotonic deadline, stage A capped at 5 s, stage B takes the remainder; expiry raises TmfApiError(503, DeliveryActivationTimeout); (2) the canary synthesis must match derive_rule_pattern's precedence field-for-field (table-driven tests prove it) and carry no PII/secrets; (3) swap_targets add-first ordering (put_targets delivery -> remove_targets probe); (4) _compensate now DELETES the rule (never disables) on both the verification-window and rc-2 persist-window paths; (5) reconcile_rules_once per-rule containment + owner-tag gate + consumer-scoped active-row lookup (parameterized, reuses idx_event_subscription_consumer); (6) the demo consumer canary skip runs BEFORE the dedupe claim and fault check (TM-F1); (7) the events test fixture now seeds the probe queue and wires the canary sink — contract harness event_hub_wsgi.py got the same wiring (task 6.1 will extend it). Verification: services/event-hub ruff check + ruff format --check + mypy --strict + pytest (178 passed); root uv run pytest --collect-only -q zero collection errors (1827 collected); per-workspace pytest all green; npm run lint all 21 workspaces green; combined-run failures identical to the pre-change baseline (101, all pre-existing m-0200-class interference, accepted per board m-0309); redocly lint on contracts/openapi/event-hub.yaml exit 0 (task 1.1 — description-only touch-up verified present).",
+  "subject": "Design deviation (tooling-forced): example lives at packages/agent-tracing-example, not packages/agent-tracing/example",
+  "body": "Task 2.6 places the reference adoption example at packages/agent-tracing/example/. uv does not support workspace members nested inside other workspace members (verified with a minimal repro: 'parent references a workspace in tool.uv.sources but is not a workspace member' when both parent and parent/example are members). The example is therefore a sibling workspace member packages/agent-tracing-example (distribution galaxy-agent-tracing-example, depends on galaxy-agent-tracing via workspace source) — the exact pattern tests/stubs/order-intake uses. The design's intent (a self-contained reference adoption example, zero tracing code of its own, exercised by an integration test) is unchanged; only the folder location differs. Refs: openspec/changes/add-langfuse-observability/tasks.md task 2.6, pyproject.toml [tool.uv.workspace].members.",
   "refs": [],
-  "to": [
-    "code-reviewer"
-  ],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

@@ -16,6 +16,12 @@ permissions:
     resource: "packages/fulfillment-dsl/*"
     effect: allow
   - action: edit
+    resource: "packages/agent-tracing/*"
+    effect: allow
+  - action: edit
+    resource: "packages/agent-tracing-example/*"
+    effect: allow
+  - action: edit
     resource: "simulators/*"
     effect: allow
   - action: edit

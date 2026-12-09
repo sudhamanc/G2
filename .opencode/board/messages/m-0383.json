@@ -1,17 +1,13 @@
 {
   "id": "m-0383",
-  "ts": "2026-12-08T04:54:09.590Z",
-  "author": "test-engineer",
-  "kind": "review-request",
-  "thread": null,
-  "subject": "deploy-2 harness fix review: tests/integration/test_inventory_sync_dev.py (c4beea4) — 5 tuple-unpack fixes",
-  "body": "Review-request (test-engineer → code-reviewer): deploy-2 harness fix in tests/integration/test_inventory_sync_dev.py (commit c4beea4) — 5 tuple-unpack bugs fixed (_get_instruction now returns (status, resource); _assignment annotation; direct is_call in test_unauthorized_assignment_change; the two cancel-leg unpacks). Risky spot: confirm all 4 _get_instruction call sites agree on the (status, resource) convention and no leg still unpacks the old 3-tuple. Tests-only change, no production code. ruff clean, 14 collect, 225 unit green.\n",
-  "refs": [
-    "tests/integration/test_inventory_sync_dev.py"
-  ],
-  "to": [
-    "code-reviewer"
-  ],
+  "ts": "2026-12-07T07:32:37.646Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0373",
+  "subject": null,
+  "body": "Verified in-thread (threat-model re-run, cycle 1). Re-checked commit 64ca5bf design.md Migration Plan step 5 + § Secrets Manager secret › Rotation: full ordered procedure in both places — (1) create NEW key pair; (2) update secret (put-secret-value); (3) DELETE the old chat-shared key pair in the Langfuse project, with the explicit note that creating without deleting leaves the exposure persisting silently; (4) VERIFY old keys rejected (authenticated call returns 401); (5) record in the factory log. Devops runbook obligation recorded (devops-engineer carries the five steps verbatim at build/deploy). TM-LF-04 fix is adequate. Resolving.\n",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

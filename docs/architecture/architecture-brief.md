@@ -28,6 +28,7 @@ art-of-the-possible showcase on AWS serverless infrastructure.
   - [Request Flow Sequence — identity & access](#request-flow-sequence--identity--access)
   - [Request Flow Sequence — order orchestration, planned](#request-flow-sequence--order-orchestration-planned)
   - [Technology Stack](#technology-stack)
+- [Agent Observability (Langfuse)](#agent-observability-langfuse)
 - [System Data Models](#system-data-models)
   - [Data Model ER Diagram — identity_* tables](#data-model-er-diagram--identity_tables)
   - [Data Model Explanation](#data-model-explanation)
@@ -485,11 +486,67 @@ what the delivered foundation is being built for.
 
 - CloudWatch Logs and metrics, X-Ray, Powertools structured logs; correlation id
   (`X-Correlation-Id` / `traceparent`) propagated end to end
+- Agent execution observability: Langfuse Cloud US traces via the shared
+  `packages/agent-tracing` foundation and the `galaxy-factory-tracing`
+  opencode plugin (delivered by `add-langfuse-observability`) — see
+  [Agent Observability](#agent-observability-langfuse)
 - Cognito JWT (RS256) for users, client-credentials for systems; Verified
   Permissions (Cedar) for authorization, fail closed
 - Secrets only in Secrets Manager; redaction filter and secret-pattern guard in
   `galaxy_common.secrets`
 - `cdk-nag` compliance gate before every deploy; dependency audits per change
+
+---
+
+## Agent Observability (Langfuse)
+
+Delivered by change `add-langfuse-observability` (ADRs 0016/0017). One
+observability contract, **two implementations**, one Langfuse Cloud US
+project (`https://us.cloud.langfuse.com`), tag-distinguished sources:
+
+| | Product agents | Software factory |
+|---|---|---|
+| Implementation | `packages/agent-tracing` — shared Python foundation (Langfuse SDK v5 + OpenInference ADK instrumentation) | `.opencode/plugins/galaxy-factory-tracing/` — local opencode plugin (Langfuse JS/TS SDK v6) |
+| What it traces | every agent request: trace name, model-profile name, token usage, latency, correlation/order ids, session grouping, user attribution; supervisor→component routing nests automatically | every factory run: one trace per `(change, stage)` segment; each dispatched subagent a distinctly named `agent` observation with nested tool/model calls |
+| Trace id | deterministic — seeded from the request's `X-Correlation-Id` (findable from CloudWatch/X-Ray ids and back) | deterministic — `galaxy-factory:<change>:<stage>` (recomputable from a factory-log entry) |
+| Tags | `source=product-agent`, `agent=`, `environment=` | `source=factory`, `change=`, `stage=`, `environment=` |
+| Credentials | resolved at runtime from the `galaxy/langfuse` Secrets Manager secret by the AgentCore execution role, in memory only | resolved at plugin start via the developer's `aws-toolkit` profile, in memory only |
+| Disable | `GALAXY_TRACING_ENABLED=false` | `GALAXY_FACTORY_TRACING_DISABLED=1`, plugin option, or opencode plugin control |
+
+Both sides share: the **one secret** (`galaxy/langfuse`: `publicKey`,
+`secretKey`, `baseUrl` — rotation is a `put-secret-value` ops action only, no
+deploy; the baseUrl hostname is pinned to `us.cloud.langfuse.com`), the
+**fail-closed masking pattern list 1–10** (Langfuse keys, AWS key ids, bearer
+tokens, keyword-embedded secrets, connection-string credentials, PEM blocks,
+bare tokens, optional email/phone PII — mirrored verbatim, documented in
+[`packages/agent-tracing/README.md`](../../packages/agent-tracing/README.md)),
+and the **fail-open guarantee**: export is async and best-effort; credential
+or platform failures degrade to untraced + a local warning and never fail,
+block or slow an agent request or a factory run. Secret values appear in
+traces only as `[secret:NAME]` placeholders; a mandatory secret-scan build
+gate over fetched traces blocks sign-off on any hit.
+
+```mermaid
+flowchart LR
+  subgraph dev["Developer machine"]
+    OC["opencode + factory"] --> PL["galaxy-factory-tracing plugin"]
+  end
+  subgraph aws["AWS us-east-2"]
+    SM[("Secrets Manager\n galaxy/langfuse")]
+    AC["AgentCore Runtime\n ADK agents"] --> FT["agent-tracing foundation"]
+  end
+  LF["Langfuse Cloud US\n one project, tag-distinguished"]
+  PL -- "creds at start (in memory)" --> SM
+  FT -- "creds at runtime (in memory)" --> SM
+  PL -- "OTLP batch, async, fail-open" --> LF
+  FT -- "OTLP batch, async, fail-open" --> LF
+```
+
+Non-agent components stay on CloudWatch/X-Ray (unchanged). The product-side
+agents are not built yet — the foundation and its reference adoption example
+(`packages/agent-tracing-example`) land first; every future agent change
+adopts the foundation (zero per-agent tracing code). Demo:
+[`docs/demo/add-langfuse-observability.md`](../demo/add-langfuse-observability.md).
 
 ---
 
