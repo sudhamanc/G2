@@ -14,10 +14,15 @@ from typing import Any
 
 import boto3
 import pytest
-from aws_lambda_powertools.utilities.idempotency import DynamoDBPersistenceLayer
+from aws_lambda_powertools.utilities.idempotency import (
+    DynamoDBPersistenceLayer,
+    IdempotencyConfig,
+)
 from moto import mock_aws
 
 from galaxy_common.idempotency import (
+    GALAXY_IDEMPOTENCY_KEY_FIELD,
+    GALAXY_IDEMPOTENCY_KEY_PREFIX,
     IdempotencyGateway,
     IdempotencySpec,
     build_effective_key,
@@ -349,6 +354,62 @@ def test_record_key_is_entry_independent_across_lambda_names(
     assert ids[0].startswith("galaxy-idempotency#")
     assert "galaxy-dev-pm-router" not in ids[0]
     assert "galaxy-dev-pm-commandconsumer" not in ids[0]
+
+
+def test_peek_duplicate_returns_none_and_never_executes(moto_table: str) -> None:
+    """RC-4 / m-0946: the public pre-check is ``None`` when no record exists
+    — and it never executes the core (it only reads)."""
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 201, "body": "{}", "headers": {}}
+
+    gateway = _gateway(core)
+    assert gateway.peek_duplicate("user-1", "key-peek") is None
+    assert counter[0] == 0
+
+
+def test_peek_duplicate_returns_stored_response_after_completion(
+    moto_table: str,
+) -> None:
+    """After a completed execution the pre-check returns the stored original
+    response — the fast path the async command entry uses (R12)."""
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        return {"statusCode": 201, "body": json.dumps({"id": "order-1"}), "headers": {}}
+
+    gateway = _gateway(core)
+    event: dict[str, Any] = {}
+    request = _request({"Idempotency-Key": "key-peek"}, {})
+    first = gateway.execute(event, FakeLambdaContext(), request)
+
+    # Scope the pre-check by the SAME principal the execution resolved
+    # (resolve_principal reads the verified-caller contextvar, then the
+    # event's JWT claims — here neither, so "anonymous").
+    stored = gateway.peek_duplicate(resolve_principal(event), "key-peek")
+    assert stored == first
+
+
+def test_peek_duplicate_returns_none_while_in_progress(moto_table: str) -> None:
+    """An IN_PROGRESS record is not a completed duplicate — the pre-check
+    returns ``None`` (execute's bounded wait loop owns the race)."""
+    persistence = DynamoDBPersistenceLayer(table_name=moto_table)
+    persistence.configure(
+        config=IdempotencyConfig(
+            event_key_jmespath=GALAXY_IDEMPOTENCY_KEY_FIELD,
+            raise_on_no_idempotency_key=True,
+            expires_after_seconds=86400,
+        ),
+        key_prefix=GALAXY_IDEMPOTENCY_KEY_PREFIX,
+    )
+    effective = build_effective_key("test-handler", "user-1", "key-inprog")
+    persistence.save_inprogress(
+        {GALAXY_IDEMPOTENCY_KEY_FIELD: effective}, remaining_time_in_millis=300000
+    )
+
+    gateway = _gateway(lambda event: {"statusCode": 200, "body": "{}", "headers": {}})
+    assert gateway.peek_duplicate("user-1", "key-inprog") is None
 
 
 def test_natural_key_dedupe(moto_table: str) -> None:

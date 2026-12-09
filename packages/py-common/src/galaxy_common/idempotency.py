@@ -317,6 +317,38 @@ class IdempotencyGateway:
         finally:
             _current_request.reset(token)
 
+    def peek_duplicate(
+        self, principal: str, resolved_key: str
+    ) -> dict[str, Any] | None:
+        """Public duplicate pre-check (RC-4 / m-0946): the stored original
+        response when a COMPLETE record exists for this principal-scoped
+        effective key, else ``None``.
+
+        Never executes the command and never writes a record —
+        :meth:`execute` remains the at-most-once guarantee; this is only the
+        fast path so a caller that already resolved the key (e.g. the async
+        command entry) can return the original result without re-entering
+        the decorated core (R12). The record key is aligned by
+        :meth:`_ensure_decorated` (fixed ``key_prefix`` — entry-independent,
+        RC-1), so the pre-check reads exactly the record :meth:`execute`
+        writes — on every entry.
+        """
+        self._ensure_decorated()
+        persistence = self._persistence
+        if persistence is None:  # pragma: no cover - unreachable by construction
+            raise RuntimeError("idempotency persistence layer is not initialised")
+        effective = build_effective_key(self.handler_name, principal, resolved_key)
+        stamped = {GALAXY_IDEMPOTENCY_KEY_FIELD: effective}
+        try:
+            record = persistence.get_record(stamped)
+        except IdempotencyItemNotFoundError:
+            return None
+        if record is not None and record.status == STATUS_CONSTANTS["COMPLETED"]:
+            stored: dict[str, Any] | None = record.response_json_as_dict()
+            if stored is not None:
+                return stored
+        return None
+
     def _invoke(self, event: dict[str, Any], context: Any) -> dict[str, Any]:
         decorated = self._ensure_decorated()
         # The @idempotent decorator is loosely typed; bridge the return once.

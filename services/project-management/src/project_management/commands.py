@@ -44,20 +44,9 @@ import uuid
 from typing import Any
 
 from aws_lambda_powertools.utilities.idempotency import DynamoDBPersistenceLayer
-from aws_lambda_powertools.utilities.idempotency.exceptions import (
-    IdempotencyItemNotFoundError,
-)
-from aws_lambda_powertools.utilities.idempotency.persistence.datarecord import (
-    STATUS_CONSTANTS,
-)
 from galaxy_common import TmfRequest, TmfResponse
 from galaxy_common.auth import Caller, use_caller
-from galaxy_common.idempotency import (
-    GALAXY_IDEMPOTENCY_KEY_FIELD,
-    IdempotencyGateway,
-    IdempotencySpec,
-    build_effective_key,
-)
+from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
 from galaxy_common.observability import resolve_correlation_value, use_correlation
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, TmfResource
 from pydantic import ValidationError
@@ -248,29 +237,16 @@ def execute_command(envelope: CommandEnvelope) -> tuple[str, str]:
     )
 
     with use_correlation(correlation_id), use_caller(caller):
-        # Align the persistence layer with the gateway's record key BEFORE
-        # the pre-check (RC-1/m-0943): ``_ensure_decorated`` configures the
-        # layer with the gateway's config and the fixed ``key_prefix``, so
-        # the record key is entry-independent (the Lambda function name is
-        # out of the key) and the pre-check reads the same record the
-        # gateway writes — including records the REST router's entry wrote.
-        gateway._ensure_decorated()
-        # The duplicate pre-check: a COMPLETE record for this principal-scoped
-        # key means the command already ran — return the original result
-        # without re-executing (R12). A race is harmless: the gateway still
-        # guarantees at-most-once execution.
-        effective = build_effective_key(
-            handler_name, principal.sub, envelope.idempotencyKey
-        )
-        stamped = {GALAXY_IDEMPOTENCY_KEY_FIELD: effective}
-        try:
-            record = persistence.get_record(stamped)
-        except IdempotencyItemNotFoundError:
-            record = None
-        if record is not None and record.status == STATUS_CONSTANTS["COMPLETED"]:
-            stored = record.response_json_as_dict()
-            if stored is not None:
-                return "duplicate", correlation_id
+        # The duplicate pre-check through the gateway's public seam (RC-4 /
+        # m-0946): a COMPLETE record for this principal-scoped key means the
+        # command already ran — return the original result without
+        # re-executing (R12). The gateway aligns its own persistence layer
+        # (fixed key_prefix — the record key is entry-independent, RC-1), so
+        # the pre-check reads the same record the gateway writes, including
+        # records the REST router's entry wrote. A race is harmless: the
+        # gateway still guarantees at-most-once execution.
+        if gateway.peek_duplicate(principal.sub, envelope.idempotencyKey) is not None:
+            return "duplicate", correlation_id
         # The shared handler (the same domain service the router calls) runs
         # the Cedar decision internally and the transaction writes the
         # outbox row; a failed command does not consume its key.
