@@ -1,6 +1,29 @@
 # Code review: add-project-reporting-and-appointments
 
-**Verdict: CHANGES_REQUESTED** (1 major, 3 minor)
+> **Re-review (2026-12-09, after fixes 2f79b7a / d6c2ef0 / 522768c / 0265be5): verdict PASS.**
+> All four findings RC-1..RC-4 verified fixed in-thread (board m-0943..m-0946 verified+closed,
+> verification replies m-0963..m-0966; review-request m-0962 answered m-0967). Evidence:
+> RC-1 — fixed `GALAXY_IDEMPOTENCY_KEY_PREFIX` passed to both `persistence.configure` and
+> `@idempotent` (idempotency.py:261-266); confirmed against the installed Powertools that
+> `configure` uses `key_prefix or {AWS_LAMBDA_FUNCTION_NAME}.{qualname}` (persistence/base.py:109-110),
+> so the record key is entry-independent; both pinning tests proven **sensitive** by re-running
+> them under an in-process probe patching the prefix to `None` (pre-fix behaviour) — both FAIL
+> without the fix, and the cross-entry test passes in isolation (not order-dependent).
+> Shared-table collision check: all 139 static handler names across services/packages are unique;
+> the dynamic names (party-account consumer, pm commands) intentionally reuse the same component's
+> REST handler names (TM-PA-03/D6) — the fix makes that documented cross-entry sharing hold in
+> production; no component relied on per-function-name isolation. RC-2 — `resolve_correlation_value`
+> (same `CORRELATION_ID_RE` validate+substitute, redacted logging) used at both async entry points
+> (commands.py:222, command_consumer.py:101); tests assert the raw value appears nowhere in the
+> outbox envelope. RC-3 — `jeopardy_rollup_by_site`, `_SELECT_JEOPARDY_MILESTONES`, `_seed_milestone`
+> fully removed (grep-verified); contracted behaviour stays covered on the production path.
+> RC-4 — public `IdempotencyGateway.peek_duplicate` seam (idempotency.py:320-350); commands.py has
+> no remaining private-internals references and uses the result only as `is not None` (no stored-response
+> shape leak). 170553b is a benign lint-config pin (`known-first-party = ["galaxy_common"]`); root-level
+> ruff check passes. Suites re-run under review: py-common 172 passed, project-management 425 passed;
+> ruff, ruff format and mypy --strict clean on both. The original review follows.
+
+**Verdict: CHANGES_REQUESTED** (1 major, 3 minor) — *superseded by the PASS re-review above*
 **Reviewer:** code-reviewer · **Date:** 2026-12-09 · **Branch:** `change/add-project-reporting-and-appointments` @ `a28211a`
 **Scope:** build groups 2-8 — `services/project-management/src/project_management/**` (router, reads, appointments, reports, events, commands, command_consumer, repository, pdf, domain, deps, config, models), the `contracts/openapi/project-management.yaml` + `contracts/asyncapi/project-management.yaml` deltas, the migrations 0021-0028, the infra command-queue wiring (task 7.1, R1 side) and the test stage (group 8).
 

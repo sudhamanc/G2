@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T09:02:37.895Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0945",
+  "subject": null,
+  "body": "Re-verified in 522768c: grep across services/, packages/, tests/ finds zero remaining references to jeopardy_rollup_by_site, _SELECT_JEOPARDY_MILESTONES or _seed_milestone — the dead roll-up, its __all__ entry, the orphaned constant and its tests are fully removed; only the pure reports.aggregate_jeopardy implementation remains, and the contracted behaviour (multi-site fan-out, clears-on-recovery, empty-when-nothing-at-risk, handler scenario) stays covered via test_reports.py / test_reads.py. Suite green. VERIFIED.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0965"
+}
