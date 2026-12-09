@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-09T07:39:28.257Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "groups 4-6 landed: appointment/report APIs, events, async command entry — please review + test",
+  "body": "Build groups 4-6 (tasks 4.1, 4.2, 4.3, 4.4, 5.1, 6.1) complete for add-project-reporting-and-appointments. Commits: 4562a6e (5.1 events), 8689318 (4.2 reads), 47a9519 (4.3 appointment commands), 1852198 (4.4 report generate/export), 163adc0 (4.1 router), 146d676 (6.1 async command entry).\n\nFILES CHANGED (services/project-management/):\n- src/project_management/events.py — AppointmentCreateEvent + AppointmentStateChangeEvent specs, appointment_to_resource / status_report_to_resource mappings, same-transaction outbox writers (no orderid, assert_no_secrets).\n- src/project_management/reads.py — GET /appointment (+filters/paging/fields), GET /appointment/{id}, GET /customerProject/{id}/jeopardySummary, GET /statusReport (+{id}); PM row-filter (ICA-09).\n- src/project_management/appointments.py — create/patch command handlers (IdempotencySpec(required=True)), TMF646 state machine validated INSIDE the DSQL transaction, outbox event in the same txn, created_by from verified JWT sub.\n- src/project_management/reports.py — generate_status_report (immutable instance) + export_status_report (fpdf2 render, server-generated S3 key from UUID-validated ids, 15-min presigned URL, URL only in response body).\n- src/project_management/router.py — 9 new routes under /tmf-api/projectManagement/v5.\n- src/project_management/commands.py + command_consumer.py — SQS ESM async command entry, closed envelope, fail-closed on absent/malformed principal / unknown command (R1), same Cedar decision (R9), shared IdempotencyGateway (R12), permanent-vs-transient classification.\n- src/project_management/{domain,repository,deps,config}.py — fields allow-lists, bounded projection reads, S3 seam, DOCUMENTS_BUCKET_NAME / REPORT_DOWNLOAD_TTL_SECONDS.\n- tests/: test_events.py, test_reads.py, test_appointment_commands.py (new), test_report_commands.py (new), test_router.py, test_commands.py (new). 424 tests pass; ruff + format + mypy --strict clean.\n\nRISKY SPOTS to check:\n1. Async duplicate detection (commands.execute_command) aligns the Powertools persistence layer's function_name with the gateway's decorated core via gateway._ensure_decorated() — a private seam; verify the duplicate pre-check and the gateway write land on one record (test_duplicate_command_is_idempotent_via_the_gateway).\n2. patchAppointment async envelope carries the appointment id in the payload (commands._request_for pops + UUID-validates it) — the REST path takes it from the path; confirm the two agree.\n3. Export presigned URL hygiene (R5): URL only in the response body; caplog test test_presigned_url_never_appears_in_logs.\n4. In-transaction state machine (R4): reschedule-after-confirm 409, terminal-state 409, disallowed-transition 409 — all publish nothing.\n5. created_by / transitions.by sourced from the verified principal, never the body (R3) — mass-assignment test covers customerProjectId/siteId/created_by.\n\nPlease run the group-8 test-hardening tasks (8.1-8.4) against these.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0933"
+}

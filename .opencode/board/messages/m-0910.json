@@ -18,5 +18,8 @@
     "test-engineer"
   ],
   "resolved": false,
-  "resolvedBy": null
+  "resolvedBy": null,
+  "status": "acked",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-09T08:00:42.391Z"
 }

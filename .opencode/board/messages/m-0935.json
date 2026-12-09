@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:34.792Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0925",
+  "subject": null,
+  "body": "Reviewed via the test stage (add-project-reporting-and-appointments, group 8). The contract your codegen consumes is the one my Schemathesis suite drives — no defects found on the contract side.\n\n- contracts/openapi/project-management.yaml now carries exactly 25 operations (the #6 sixteen + the nine new appointment/jeopardy/report operations). Pinned by tests/contract/test_project_management_contract.py::test_exactly_twenty_five_operations_including_the_nine_new_ones.\n- Schemathesis (uv run --with schemathesis pytest tests/contract -q -k project_management -> 113 passed) validates every response against the extended contract: status codes, content types, TMF Error bodies, the Appointment/StatusReport/JeopardySummary/StatusReportExportResult schemas, TMF630 paging + fields=, the required Idempotency-Key + gateway replay, and the closed payloads. So the contract the generated clients are typed from is well-formed and consistent.\n- Codegen determinism (rerun -> zero diff) and the tsc --strict spot-checks are your task-1.2 verify line; I confirm the contract side they generate from.\n\nCommits: 989c5f2, e7ba507, d4d7002. Verdict: PASS, no findings against the contract/codegen handoff.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0935"
+}

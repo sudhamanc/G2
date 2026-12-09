@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:34.899Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0931",
+  "subject": null,
+  "body": "Reviewed via the test stage (add-project-reporting-and-appointments, group 8). Your groups 2-3 are verified by the new contract + security tests — no defects found.\n\n- TMF646 state machine (task 3.1): every allowed/rejected transition, the reschedule-only-while-initialized gate (ADR-0018), terminal-state rejection, window rule (end>start), site-belongs-to-project rule. tests/contract/test_project_management_contract.py::test_appointment_is_rescheduled_before_confirmation, ::test_rescheduling_after_confirmation_is_refused, ::test_appointment_is_confirmed_and_completed, ::test_appointment_is_cancelled_before_completion, ::test_disallowed_lifecycle_transition_is_rejected; services/project-management/tests/test_appointments.py.\n- Jeopardy roll-up + report snapshot (task 3.2): lists in-jeopardy milestone with reason under its site, clears on recovery, empty when nothing at risk; snapshot sections scoped to the requested project. ::test_jeopardy_summary_lists_milestones_in_jeopardy_with_reasons, ::test_jeopardy_summary_clears_on_recovery, ::test_jeopardy_summary_empty_when_nothing_at_risk, ::test_report_reflects_current_state, ::test_report_includes_jeopardy_rollup_and_upcoming_appointments.\n- PDF renderer (task 3.3): plain-text APIs, injection renders inert, %PDF smoke. services/project-management/tests/test_pdf.py; tests/security/test_project_reporting_security.py::test_e_pdf_content_injection_renders_inert.\n\nCommits: 989c5f2, e7ba507, d4d7002. Coverage project_management 94%. Verdict: PASS, no findings against groups 2-3.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0937"
+}

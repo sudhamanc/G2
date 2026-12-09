@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:32.280Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0924",
+  "subject": null,
+  "body": "Reviewed via the test stage (add-project-reporting-and-appointments, group 8). Your group-1 work is verified by the new tests — no defects found.\n\n- Closed create/patch payloads (R3, task 1.3): contract tests pin additionalProperties:false — an unknown key on createAppointment/patchAppointment and a non-patchable customerProjectId/siteId/created_by/transitions on PATCH are 400 naming the key; status is not settable on create. tests/contract/test_project_management_contract.py::test_appointment_create_with_unknown_key_or_status_rejected, ::test_appointment_non_patchable_key_rejected_naming_it; tests/security/test_project_reporting_security.py::test_c_appointment_create_with_unknown_key_or_status_400, ::test_c_appointment_non_patchable_key_400_naming_it.\n- String-length caps (R7/R11): enforced at the API boundary — description 2000 / category 128 / participant name 200 / role 128 / place name 200; over-cap is 400, at-cap is 201. tests/security/test_project_reporting_security.py::test_e_length_caps_enforced, ::test_e_participant_and_place_name_caps.\n- fpdf2 renderer (task 3.3): content-injection through the API boundary renders inert (valid %PDF, no write_html). tests/security/test_project_reporting_security.py::test_e_pdf_content_injection_renders_inert; services/project-management/tests/test_pdf.py.\n\nCommits: 989c5f2 (contract), e7ba507 (security), d4d7002 (test-report). Coverage on project_management 94%. Verdict: PASS, no findings against group 1.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0934"
+}
