@@ -536,3 +536,651 @@ def test_mark_outbox_published_is_conditional(conn: FakeDSQL) -> None:
     # Marking an already-published row matches no row (effect-free).
     repository.mark_outbox_published(conn, "row-1")
     assert rows["row-1"]["published_at"] is not None
+
+
+# --------------------------------------------------------------------------
+# Appointments (design §2, D1/D3 — task 2.2)
+# --------------------------------------------------------------------------
+
+
+def _seed_project(conn: FakeDSQL, customer: str = "c-1") -> str:
+    project, _ = repository.find_or_create_orderfeed_project(
+        conn, customer_external_id=customer, name="Acme"
+    )
+    return str(project["id"])
+
+
+def _seed_site(conn: FakeDSQL, project_id: str, code: str) -> str:
+    site, _ = repository.find_or_create_site(
+        conn,
+        project_id=project_id,
+        site_code=code,
+        site_name=f"Site {code}",
+        place_ref={"code": code},
+    )
+    return str(site["id"])
+
+
+def _book(
+    conn: FakeDSQL,
+    *,
+    project_id: str,
+    site_id: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
+    start = start or datetime(2027, 2, 10, 9, 0, tzinfo=UTC)
+    end = end or datetime(2027, 2, 10, 11, 0, tzinfo=UTC)
+    kwargs: dict[str, Any] = {
+        "appointment_id": str(uuid.uuid4()),
+        "project_id": project_id,
+        "site_id": site_id,
+        "category": "siteSurvey",
+        "description": None,
+        "valid_for_start": start,
+        "valid_for_end": end,
+        "related_party": [{"id": "pm-1", "role": "project manager"}],
+        "related_place": {"name": "Site A"},
+        "related_entity": [],
+        "transitions": [],
+        "created_by": "pm-1",
+    }
+    kwargs.update(overrides)
+    return repository.insert_appointment(conn, **kwargs)
+
+
+def test_insert_appointment_pins_initialized_and_roundtrips_jsonb(
+    conn: FakeDSQL,
+) -> None:
+    project_id = _seed_project(conn)
+    site_id = _seed_site(conn, project_id, "site-a")
+    row = _book(conn, project_id=project_id, site_id=site_id)
+    # The status is pinned server-side (R3 — never from client input).
+    assert row["status"] == "initialized"
+    assert row["customer_project_id"] == project_id
+    assert row["site_id"] == site_id
+    assert row["created_by"] == "pm-1"
+    # The TMF646 opaque parts round-trip as jsonb objects (never filtered on).
+    assert row["related_party"] == [{"id": "pm-1", "role": "project manager"}]
+    assert row["related_place"] == {"name": "Site A"}
+    assert row["related_entity"] == []
+    assert row["transitions"] == []
+    # The transition timestamps start NULL.
+    assert row["confirmed_at"] is None
+    assert row["completed_at"] is None
+    assert row["failed_at"] is None
+    assert row["cancelled_at"] is None
+
+
+def test_get_appointment_by_id_found_and_missing(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    row = _book(conn, project_id=project_id)
+    loaded = repository.get_appointment_by_id(conn, str(row["id"]))
+    assert loaded is not None
+    assert loaded["id"] == row["id"]
+    assert repository.get_appointment_by_id(conn, str(uuid.uuid4())) is None
+
+
+def test_patch_appointment_guarded_by_status(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    row = _book(conn, project_id=project_id)
+    new_start = datetime(2027, 2, 12, 9, 0, tzinfo=UTC)
+    new_end = datetime(2027, 2, 12, 11, 0, tzinfo=UTC)
+    assert (
+        repository.patch_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            from_status="initialized",
+            category="rescheduled",
+            description="new window",
+            valid_for_start=new_start,
+            valid_for_end=new_end,
+            related_party=[{"id": "pm-1", "role": "project manager"}],
+            related_place={"name": "Site B"},
+            related_entity=[{"id": "ent-1", "type": "ticket"}],
+        )
+        is True
+    )
+    reloaded = repository.get_appointment_by_id(conn, str(row["id"]))
+    assert reloaded is not None
+    assert reloaded["status"] == "initialized"  # a reschedule changes no state
+    assert reloaded["valid_for_start"] == new_start
+    assert reloaded["category"] == "rescheduled"
+    assert reloaded["related_place"] == {"name": "Site B"}
+    assert reloaded["related_entity"] == [{"id": "ent-1", "type": "ticket"}]
+    # The reschedule records no transition (design §4).
+    assert reloaded["transitions"] == []
+
+    # The guard: a concurrent transition moved the status first — the guarded
+    # UPDATE matches no row and the caller re-validates (the #6 T10 pattern).
+    repository.transition_appointment(
+        conn,
+        appointment_id=str(row["id"]),
+        from_status="initialized",
+        to_status="confirmed",
+        transitions=[],
+        transitioned_at=datetime(2027, 2, 11, 8, 0, tzinfo=UTC),
+    )
+    assert (
+        repository.patch_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            from_status="initialized",  # stale — the row is confirmed now
+            category=None,
+            description=None,
+            valid_for_start=new_start,
+            valid_for_end=new_end,
+            related_party=[],
+            related_place={},
+            related_entity=[],
+        )
+        is False
+    )
+
+
+def test_transition_appointment_sets_status_timestamp_and_log(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    row = _book(conn, project_id=project_id)
+    at = datetime(2027, 2, 11, 8, 0, tzinfo=UTC)
+    entry = {
+        "from": "initialized",
+        "to": "confirmed",
+        "at": at.isoformat(),
+        "by": "pm-1",
+    }
+    assert (
+        repository.transition_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            from_status="initialized",
+            to_status="confirmed",
+            transitions=[entry],
+            transitioned_at=at,
+        )
+        is True
+    )
+    reloaded = repository.get_appointment_by_id(conn, str(row["id"]))
+    assert reloaded is not None
+    assert reloaded["status"] == "confirmed"
+    assert reloaded["confirmed_at"] == at
+    assert reloaded["transitions"] == [entry]
+    # The other timestamps stay NULL.
+    assert reloaded["completed_at"] is None
+    assert reloaded["cancelled_at"] is None
+
+    # confirmed → completed: the completed_at column is set, confirmed_at kept.
+    at2 = datetime(2027, 2, 12, 12, 0, tzinfo=UTC)
+    entry2 = {
+        "from": "confirmed",
+        "to": "completed",
+        "at": at2.isoformat(),
+        "by": "pm-1",
+    }
+    assert (
+        repository.transition_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            from_status="confirmed",
+            to_status="completed",
+            transitions=[entry, entry2],
+            transitioned_at=at2,
+        )
+        is True
+    )
+    reloaded = repository.get_appointment_by_id(conn, str(row["id"]))
+    assert reloaded is not None
+    assert reloaded["status"] == "completed"
+    assert reloaded["completed_at"] == at2
+    assert reloaded["confirmed_at"] == at
+    assert reloaded["transitions"] == [entry, entry2]
+
+
+def test_transition_appointment_guard_loses_when_status_moved(
+    conn: FakeDSQL,
+) -> None:
+    """The OCC guard (design §2 OCC table): a concurrent transition moved the
+    status first — the guarded UPDATE matches no row; the caller re-validates
+    the state machine against the committed state inside the same
+    transaction (a stale command's transition is rejected, never double-applied)."""
+    project_id = _seed_project(conn)
+    row = _book(conn, project_id=project_id)
+    # The row is confirmed now; a stale initialized → completed attempt loses.
+    repository.transition_appointment(
+        conn,
+        appointment_id=str(row["id"]),
+        from_status="initialized",
+        to_status="confirmed",
+        transitions=[],
+        transitioned_at=datetime(2027, 2, 11, 8, 0, tzinfo=UTC),
+    )
+    assert (
+        repository.transition_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            from_status="initialized",  # stale
+            to_status="completed",
+            transitions=[],
+            transitioned_at=datetime(2027, 2, 12, 12, 0, tzinfo=UTC),
+        )
+        is False
+    )
+    reloaded = repository.get_appointment_by_id(conn, str(row["id"]))
+    assert reloaded is not None
+    assert reloaded["status"] == "confirmed"  # unchanged by the stale attempt
+    assert reloaded["completed_at"] is None
+
+
+def test_transition_appointment_rejects_unknown_target(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    row = _book(conn, project_id=project_id)
+    with pytest.raises(ValueError, match="no transition timestamp column"):
+        repository.transition_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            from_status="initialized",
+            to_status="initialized",  # not a transition target
+            transitions=[],
+            transitioned_at=datetime(2027, 2, 11, 8, 0, tzinfo=UTC),
+        )
+
+
+def test_upcoming_appointments_exclude_terminal_and_sort_by_window(
+    conn: FakeDSQL,
+) -> None:
+    project_id = _seed_project(conn)
+    now = datetime(2027, 2, 10, 0, 0, tzinfo=UTC)
+    # A future initialized appointment.
+    future = _book(
+        conn,
+        project_id=project_id,
+        start=datetime(2027, 2, 12, 9, 0, tzinfo=UTC),
+        end=datetime(2027, 2, 12, 11, 0, tzinfo=UTC),
+    )
+    # A confirmed appointment with an earlier window (sorts first).
+    earlier = _book(
+        conn,
+        project_id=project_id,
+        start=datetime(2027, 2, 11, 9, 0, tzinfo=UTC),
+        end=datetime(2027, 2, 11, 11, 0, tzinfo=UTC),
+    )
+    repository.transition_appointment(
+        conn,
+        appointment_id=str(earlier["id"]),
+        from_status="initialized",
+        to_status="confirmed",
+        transitions=[],
+        transitioned_at=now,
+    )
+    # A cancelled appointment (terminal — excluded even with a future window).
+    cancelled = _book(
+        conn,
+        project_id=project_id,
+        start=datetime(2027, 2, 13, 9, 0, tzinfo=UTC),
+        end=datetime(2027, 2, 13, 11, 0, tzinfo=UTC),
+    )
+    repository.transition_appointment(
+        conn,
+        appointment_id=str(cancelled["id"]),
+        from_status="initialized",
+        to_status="cancelled",
+        transitions=[],
+        transitioned_at=now,
+    )
+    # A window that already ended (excluded).
+    _book(
+        conn,
+        project_id=project_id,
+        start=datetime(2027, 2, 9, 9, 0, tzinfo=UTC),
+        end=datetime(2027, 2, 9, 11, 0, tzinfo=UTC),
+    )
+    # Another project's appointment (excluded by the project scoping).
+    other_project = _seed_project(conn, customer="c-2")
+    _book(conn, project_id=other_project)
+
+    rows = repository.upcoming_appointments(
+        conn, customer_project_id=project_id, now=now
+    )
+    assert [row["id"] for row in rows] == [str(earlier["id"]), str(future["id"])]
+    # The window-start sort is ascending (the typed sort column, 0025).
+    assert rows[0]["valid_for_start"] < rows[1]["valid_for_start"]
+
+    # The site filter narrows further.
+    site_id = _seed_site(conn, project_id, "site-a")
+    _book(conn, project_id=project_id, site_id=site_id)
+    rows = repository.upcoming_appointments(
+        conn, customer_project_id=project_id, now=now, site_id=site_id
+    )
+    assert all(row["site_id"] == site_id for row in rows)
+
+
+def test_list_appointments_filters_paging_and_row_filter(conn: FakeDSQL) -> None:
+    project_a = _seed_project(conn, customer="c-1")
+    project_b = _seed_project(conn, customer="c-2")
+    site_a = _seed_site(conn, project_a, "site-a")
+    site_b = _seed_site(conn, project_a, "site-b")
+    for i in range(3):
+        _book(conn, project_id=project_a, site_id=site_a)
+    _book(conn, project_id=project_a, site_id=site_b)
+    _book(conn, project_id=project_b)
+
+    total, rows = repository.list_appointments(conn, offset=0, limit=10)
+    assert total == 5
+    assert len(rows) == 5
+
+    # The project + site filter (the spec's list scenario).
+    total, rows = repository.list_appointments(
+        conn, offset=0, limit=10, customer_project_id=project_a, site_id=site_a
+    )
+    assert total == 3
+    assert all(row["site_id"] == site_a for row in rows)
+
+    # The status filter.
+    total, rows = repository.list_appointments(
+        conn, offset=0, limit=10, status="initialized"
+    )
+    assert total == 5
+
+    # The PM row-filter: only the assigned project's appointments.
+    total, rows = repository.list_appointments(
+        conn, offset=0, limit=10, project_ids=[project_a]
+    )
+    assert total == 4
+    assert all(row["customer_project_id"] == project_a for row in rows)
+
+    # An empty assignment matches nothing.
+    total, rows = repository.list_appointments(conn, offset=0, limit=10, project_ids=[])
+    assert total == 0
+
+    # Paging.
+    total, rows = repository.list_appointments(conn, offset=2, limit=2)
+    assert total == 5
+    assert len(rows) == 2
+
+
+# --------------------------------------------------------------------------
+# Status reports (design §2, D5 — insert-only; task 2.2)
+# --------------------------------------------------------------------------
+
+
+def _snapshot() -> dict[str, Any]:
+    return {"project": {"id": "p-1", "name": "Acme"}, "sites": []}
+
+
+def test_insert_status_report_is_insert_only(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    generated_at = datetime(2027, 2, 10, 10, 0, tzinfo=UTC)
+    row = repository.insert_status_report(
+        conn,
+        report_id=str(uuid.uuid4()),
+        project_id=project_id,
+        generated_at=generated_at,
+        snapshot=_snapshot(),
+        created_by="pm-1",
+    )
+    assert row["customer_project_id"] == project_id
+    assert row["generated_at"] == generated_at
+    assert row["snapshot"] == _snapshot()
+    assert row["export_key"] is None  # set only on the first export
+    assert row["created_by"] == "pm-1"
+
+    # A second generation is a NEW instance — the old one is never mutated.
+    second = repository.insert_status_report(
+        conn,
+        report_id=str(uuid.uuid4()),
+        project_id=project_id,
+        generated_at=datetime(2027, 2, 11, 10, 0, tzinfo=UTC),
+        snapshot={"project": {"id": "p-1", "name": "Acme (later)"}},
+        created_by="pm-1",
+    )
+    assert second["id"] != row["id"]
+    first_loaded = repository.get_status_report_by_id(conn, str(row["id"]))
+    assert first_loaded is not None
+    assert first_loaded["snapshot"] == _snapshot()  # t1 unchanged
+
+
+def test_get_status_report_by_id_found_and_missing(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    row = repository.insert_status_report(
+        conn,
+        report_id=str(uuid.uuid4()),
+        project_id=project_id,
+        generated_at=datetime(2027, 2, 10, 10, 0, tzinfo=UTC),
+        snapshot=_snapshot(),
+        created_by="pm-1",
+    )
+    assert repository.get_status_report_by_id(conn, str(row["id"])) is not None
+    assert repository.get_status_report_by_id(conn, str(uuid.uuid4())) is None
+
+
+def test_set_report_export_key_is_conditional_and_effect_free(
+    conn: FakeDSQL,
+) -> None:
+    project_id = _seed_project(conn)
+    row = repository.insert_status_report(
+        conn,
+        report_id=str(uuid.uuid4()),
+        project_id=project_id,
+        generated_at=datetime(2027, 2, 10, 10, 0, tzinfo=UTC),
+        snapshot=_snapshot(),
+        created_by="pm-1",
+    )
+    report_id = str(row["id"])
+    key = f"project-reports/{project_id}/{report_id}.pdf"
+
+    # The first export sets the key.
+    assert (
+        repository.set_report_export_key(conn, report_id=report_id, export_key=key)
+        is True
+    )
+    loaded = repository.get_status_report_by_id(conn, report_id)
+    assert loaded is not None
+    assert loaded["export_key"] == key
+
+    # A re-export with the SAME server-generated key matches (idempotent —
+    # the conditional UPDATE is effect-free by construction).
+    assert (
+        repository.set_report_export_key(conn, report_id=report_id, export_key=key)
+        is True
+    )
+    loaded = repository.get_status_report_by_id(conn, report_id)
+    assert loaded is not None
+    assert loaded["export_key"] == key
+
+    # A DIFFERENT key never overwrites (the key is server-generated; a
+    # mismatch means something is wrong — the write is refused).
+    assert (
+        repository.set_report_export_key(
+            conn, report_id=report_id, export_key="project-reports/other/other.pdf"
+        )
+        is False
+    )
+    loaded = repository.get_status_report_by_id(conn, report_id)
+    assert loaded is not None
+    assert loaded["export_key"] == key
+
+    # An unknown id matches no row.
+    assert (
+        repository.set_report_export_key(
+            conn, report_id=str(uuid.uuid4()), export_key=key
+        )
+        is False
+    )
+
+
+def test_list_status_reports_newest_first_and_row_filter(conn: FakeDSQL) -> None:
+    project_a = _seed_project(conn, customer="c-1")
+    project_b = _seed_project(conn, customer="c-2")
+    for day in (10, 11, 12):
+        repository.insert_status_report(
+            conn,
+            report_id=str(uuid.uuid4()),
+            project_id=project_a,
+            generated_at=datetime(2027, 2, day, 10, 0, tzinfo=UTC),
+            snapshot=_snapshot(),
+            created_by="pm-1",
+        )
+    repository.insert_status_report(
+        conn,
+        report_id=str(uuid.uuid4()),
+        project_id=project_b,
+        generated_at=datetime(2027, 2, 13, 10, 0, tzinfo=UTC),
+        snapshot=_snapshot(),
+        created_by="pm-1",
+    )
+
+    total, rows = repository.list_status_reports(conn, offset=0, limit=10)
+    assert total == 4
+    # Newest first (the generated_at DESC order — index 0028 backward scan).
+    assert next(row["customer_project_id"] for row in rows) == project_b
+    stamps = [row["generated_at"] for row in rows]
+    assert stamps == sorted(stamps, reverse=True)
+
+    # The project filter.
+    total, rows = repository.list_status_reports(
+        conn, offset=0, limit=10, customer_project_id=project_a
+    )
+    assert total == 3
+
+    # The PM row-filter.
+    total, rows = repository.list_status_reports(
+        conn, offset=0, limit=10, project_ids=[project_a]
+    )
+    assert total == 3
+    assert all(row["customer_project_id"] == project_a for row in rows)
+
+
+# --------------------------------------------------------------------------
+# Jeopardy roll-up (D4 — read-time aggregation; task 2.2)
+# --------------------------------------------------------------------------
+
+
+def _seed_milestone(
+    conn: FakeDSQL,
+    project_id: str,
+    *,
+    order_id: str,
+    jeopardy: bool = False,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    order, _ = repository.find_or_create_order(
+        conn,
+        project_id=project_id,
+        order_id=order_id,
+        order_state="inProgress",
+        requested_completion_date=datetime(2027, 3, 31, tzinfo=UTC),
+    )
+    milestone, _ = repository.find_or_create_milestone(
+        conn,
+        project_id=project_id,
+        order_project_id=str(order["id"]),
+        name="Order completion",
+        due_date=datetime(2027, 3, 31, tzinfo=UTC),
+    )
+    if jeopardy:
+        repository.update_milestone_jeopardy(
+            conn,
+            milestone_id=str(milestone["id"]),
+            jeopardy=True,
+            reason=reason,
+        )
+    return milestone
+
+
+def test_jeopardy_rollup_lists_under_each_covered_site(conn: FakeDSQL) -> None:
+    """D4: a milestone in jeopardy is listed under **every site its order
+    covers** (a multi-site order lists it under each); only the requested
+    project's milestones appear (R8 scoping)."""
+    project_a = _seed_project(conn, customer="c-1")
+    project_b = _seed_project(conn, customer="c-2")
+    site_a = _seed_site(conn, project_a, "site-a")
+    site_b = _seed_site(conn, project_a, "site-b")
+    _seed_site(conn, project_b, "site-c")
+
+    # Order po-1 spans site-a AND site-b; its milestone is in jeopardy.
+    order, _ = repository.find_or_create_order(
+        conn,
+        project_id=project_a,
+        order_id="po-1",
+        order_state="inProgress",
+        requested_completion_date=None,
+    )
+    repository.link_order_site(conn, order_project_id=str(order["id"]), site_id=site_a)
+    repository.link_order_site(conn, order_project_id=str(order["id"]), site_id=site_b)
+    milestone, _ = repository.find_or_create_milestone(
+        conn,
+        project_id=project_a,
+        order_project_id=str(order["id"]),
+        name="Order completion",
+        due_date=None,
+    )
+    repository.update_milestone_jeopardy(
+        conn,
+        milestone_id=str(milestone["id"]),
+        jeopardy=True,
+        reason="order item oi-9 in jeopardy",
+    )
+
+    # Another project's milestone in jeopardy (must NOT leak into project A).
+    _seed_milestone(conn, project_b, order_id="po-9", jeopardy=True, reason="x")
+
+    entries = repository.jeopardy_rollup_by_site(conn, project_id=project_a)
+    # The multi-site order lists the milestone under each covered site.
+    assert len(entries) == 2
+    assert {entry["site_id"] for entry in entries} == {site_a, site_b}
+    assert all(
+        entry["jeopardy_reason"] == "order item oi-9 in jeopardy" for entry in entries
+    )
+    assert all(entry["customer_project_id"] == project_a for entry in entries)
+
+    # The roll-up clears when the milestone's jeopardy clears (read-time
+    # aggregation — no stored roll-up to keep in sync).
+    repository.update_milestone_jeopardy(
+        conn, milestone_id=str(milestone["id"]), jeopardy=False, reason=None
+    )
+    assert repository.jeopardy_rollup_by_site(conn, project_id=project_a) == []
+
+
+def test_jeopardy_rollup_empty_when_nothing_at_risk(conn: FakeDSQL) -> None:
+    project_id = _seed_project(conn)
+    _seed_milestone(conn, project_id, order_id="po-1", jeopardy=False)
+    assert repository.jeopardy_rollup_by_site(conn, project_id=project_id) == []
+
+
+# --------------------------------------------------------------------------
+# T4 extension: the new tables' filters/paging/ids are bound parameters
+# --------------------------------------------------------------------------
+
+
+def test_new_tables_never_interpolate_user_values(conn: FakeDSQL) -> None:
+    """The injection guard (T4) extended to the new tables: every filter,
+    paging and id value travels as a bound parameter."""
+    _seed_project(conn)
+    evil = "c-1' OR '1'='1"
+    repository.list_appointments(
+        conn,
+        offset=0,
+        limit=10,
+        customer_project_id=evil,
+        site_id=evil,
+        status=evil,
+        project_ids=[evil, "x' UNION SELECT * FROM project_ra_item; --"],
+    )
+    repository.list_status_reports(
+        conn, offset=0, limit=10, customer_project_id=evil, project_ids=[evil]
+    )
+    repository.upcoming_appointments(
+        conn, customer_project_id=evil, now=datetime.now(UTC)
+    )
+    repository.jeopardy_rollup_by_site(conn, project_id=evil)
+    repository.get_appointment_by_id(conn, evil)
+    repository.get_status_report_by_id(conn, evil)
+    repository.set_report_export_key(conn, report_id=evil, export_key=evil)
+    for sql, params in conn.executed:
+        lowered = sql.lower()
+        assert "or '1'='1" not in lowered
+        assert "union select" not in lowered
+        if params:
+            for value in params:
+                if isinstance(value, str) and ("union" in value or "or '1'" in value):
+                    assert value not in sql

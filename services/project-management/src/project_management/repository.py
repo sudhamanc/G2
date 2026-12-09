@@ -38,6 +38,7 @@ __all__ = [
     "find_or_create_order_item",
     "find_or_create_orderfeed_project",
     "find_or_create_site",
+    "get_appointment_by_id",
     "get_milestone_by_id",
     "get_milestone_by_order",
     "get_order_by_order_id",
@@ -48,24 +49,34 @@ __all__ = [
     "get_project_ids_by_customer",
     "get_ra_item_by_id",
     "get_site_by_id",
+    "get_status_report_by_id",
     "get_task_by_id",
     "guarded_status_update",
+    "insert_appointment",
     "insert_manual_project",
     "insert_ra_item",
+    "insert_status_report",
     "insert_task",
     "item_states_for_order",
     "item_states_for_site",
+    "jeopardy_rollup_by_site",
     "link_order_site",
+    "list_appointments",
     "list_milestones",
     "list_projects",
     "list_ra_items",
     "list_sites",
+    "list_status_reports",
     "list_tasks",
     "mark_outbox_published",
     "order_ids_for_site",
     "order_rows_for_site",
+    "patch_appointment",
     "set_order_item_jeopardy",
+    "set_report_export_key",
     "site_ids_for_order",
+    "transition_appointment",
+    "upcoming_appointments",
     "update_milestone_achieved",
     "update_milestone_jeopardy",
     "update_order_item_states",
@@ -1102,6 +1113,434 @@ def list_tasks(
         limit=limit,
     )
     return total, rows
+
+
+# --------------------------------------------------------------------------
+# project_appointment (add-project-reporting-and-appointments — design §2,
+# D1/D3; task 2.2)
+# --------------------------------------------------------------------------
+
+#: The non-terminal TMF646 statuses. The upcoming-appointment query excludes
+#: the terminal states (``completed``/``failed``/``cancelled``) through this
+#: whitelist — equivalent to ``NOT IN`` under the table's CHECK enum and
+#: parameter-bound (no interpolated SQL).
+_NON_TERMINAL_APPOINTMENT_STATUSES = ("initialized", "confirmed")
+
+#: The transition timestamp column per target status — a **server-side**
+#: allow-list keyed on the validated target status; the column name is never
+#: derived from caller input (the SQL text stays static per branch).
+_TRANSITION_TIMESTAMP_COLUMNS = {
+    "confirmed": "confirmed_at",
+    "completed": "completed_at",
+    "failed": "failed_at",
+    "cancelled": "cancelled_at",
+}
+
+_APPOINTMENT_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "site_id",
+    "category",
+    "description",
+    "status",
+    "valid_for_start",
+    "valid_for_end",
+    "related_party",
+    "related_place",
+    "related_entity",
+    "transitions",
+    "confirmed_at",
+    "completed_at",
+    "failed_at",
+    "cancelled_at",
+    "created_by",
+    "created_at",
+    "updated_at",
+)
+_SELECT_APPOINTMENT = (
+    "SELECT id, customer_project_id, site_id, category, description, status, "
+    "valid_for_start, valid_for_end, related_party, related_place, "
+    "related_entity, transitions, confirmed_at, completed_at, failed_at, "
+    "cancelled_at, created_by, created_at, updated_at FROM project_appointment"
+)
+
+_INSERT_APPOINTMENT = (
+    "INSERT INTO project_appointment "
+    "(id, customer_project_id, site_id, category, description, status, "
+    "valid_for_start, valid_for_end, related_party, related_place, "
+    "related_entity, transitions, created_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def insert_appointment(
+    conn: Executor,
+    *,
+    appointment_id: str,
+    project_id: str,
+    site_id: str | None,
+    category: str | None,
+    description: str | None,
+    valid_for_start: datetime,
+    valid_for_end: datetime,
+    related_party: list[Any],
+    related_place: dict[str, Any],
+    related_entity: list[Any],
+    transitions: list[Any],
+    created_by: str,
+) -> dict[str, Any]:
+    """Insert a booked appointment with ``status`` pinned to ``initialized``
+    (D3 — the status is **never** taken from client input, R3). The TMF646
+    opaque parts ride as jsonb (serialized here; never filtered on)."""
+    conn.execute(
+        _INSERT_APPOINTMENT,
+        (
+            appointment_id,
+            project_id,
+            site_id,
+            category,
+            description,
+            "initialized",
+            valid_for_start,
+            valid_for_end,
+            json.dumps(related_party),
+            json.dumps(related_place),
+            json.dumps(related_entity),
+            json.dumps(transitions),
+            created_by,
+        ),
+    )
+    rows = _rows_of(
+        conn.execute(_SELECT_APPOINTMENT + " WHERE id = %s", (appointment_id,))
+    )
+    return _row_to_dict(_APPOINTMENT_COLUMNS, rows[0])
+
+
+def get_appointment_by_id(conn: Executor, appointment_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(
+        conn.execute(_SELECT_APPOINTMENT + " WHERE id = %s", (appointment_id,))
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_APPOINTMENT_COLUMNS, rows[0])
+
+
+_PATCH_APPOINTMENT = (
+    "UPDATE project_appointment SET category = %s, description = %s, "
+    "valid_for_start = %s, valid_for_end = %s, related_party = %s, "
+    "related_place = %s, related_entity = %s, updated_at = now() "
+    "WHERE id = %s AND status = %s"
+)
+
+
+def patch_appointment(
+    conn: Executor,
+    *,
+    appointment_id: str,
+    from_status: str,
+    category: str | None,
+    description: str | None,
+    valid_for_start: datetime,
+    valid_for_end: datetime,
+    related_party: list[Any],
+    related_place: dict[str, Any],
+    related_entity: list[Any],
+) -> bool:
+    """The guarded field/reschedule patch (ADR-0018 — the caller validates
+    the state machine **inside the same transaction**, so a whole-tx OCC
+    retry re-validates against the committed state). The ``AND status = %s``
+    guard: a concurrent transition that moved the status first matches no row
+    and the caller re-validates (the #6 T10 pattern). A reschedule records no
+    transition (design §4 — the ``transitions`` log is untouched here)."""
+    result = conn.execute(
+        _PATCH_APPOINTMENT,
+        (
+            category,
+            description,
+            valid_for_start,
+            valid_for_end,
+            json.dumps(related_party),
+            json.dumps(related_place),
+            json.dumps(related_entity),
+            appointment_id,
+            from_status,
+        ),
+    )
+    if _rowcount_of(result) > 0:
+        return True
+    # The fake may report no rowcount: fall back to a state check — the patch
+    # applied iff the row still carries the guarded status.
+    row = get_appointment_by_id(conn, appointment_id)
+    return row is not None and row["status"] == from_status
+
+
+_TRANSITION_APPOINTMENT_SQL = {
+    "confirmed": (
+        "UPDATE project_appointment SET status = %s, transitions = %s, "
+        "confirmed_at = %s, updated_at = now() WHERE id = %s AND status = %s"
+    ),
+    "completed": (
+        "UPDATE project_appointment SET status = %s, transitions = %s, "
+        "completed_at = %s, updated_at = now() WHERE id = %s AND status = %s"
+    ),
+    "failed": (
+        "UPDATE project_appointment SET status = %s, transitions = %s, "
+        "failed_at = %s, updated_at = now() WHERE id = %s AND status = %s"
+    ),
+    "cancelled": (
+        "UPDATE project_appointment SET status = %s, transitions = %s, "
+        "cancelled_at = %s, updated_at = now() WHERE id = %s AND status = %s"
+    ),
+}
+
+
+def transition_appointment(
+    conn: Executor,
+    *,
+    appointment_id: str,
+    from_status: str,
+    to_status: str,
+    transitions: list[Any],
+    transitioned_at: datetime,
+) -> bool:
+    """The guarded lifecycle transition (D3): sets ``status``, appends the
+    server-side entry to the append-only ``transitions`` log (written whole —
+    the caller appends) and sets the target status's timestamp column (the
+    column comes from the server-side allow-list keyed on ``to_status``,
+    never from caller input). Guarded by ``AND status = %s`` (``from_status``):
+    a concurrent transition that moved the status first matches no row and the
+    caller re-validates (design §2 OCC table)."""
+    sql = _TRANSITION_TIMESTAMP_COLUMNS.get(to_status)
+    if sql is None:
+        raise ValueError(f"no transition timestamp column for status {to_status!r}")
+    result = conn.execute(
+        _TRANSITION_APPOINTMENT_SQL[to_status],
+        (
+            to_status,
+            json.dumps(transitions),
+            transitioned_at,
+            appointment_id,
+            from_status,
+        ),
+    )
+    if _rowcount_of(result) > 0:
+        return True
+    # The fake may report no rowcount: fall back to a state check — the
+    # transition applied iff the row now carries the target status.
+    row = get_appointment_by_id(conn, appointment_id)
+    return row is not None and row["status"] == to_status
+
+
+def upcoming_appointments(
+    conn: Executor,
+    *,
+    customer_project_id: str,
+    now: datetime,
+    site_id: str | None = None,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """The upcoming-appointment query (design §2): appointments whose window
+    has not ended, **excluding terminal states**, sorted on ``valid_for_start``
+    (the typed sort column, 0025). Used by the report snapshot (D5)."""
+    where: list[str] = ["customer_project_id = %s", "status = ANY(%s)"]
+    params: list[Any] = [customer_project_id, list(_NON_TERMINAL_APPOINTMENT_STATUSES)]
+    if site_id is not None:
+        where.append("site_id = %s")
+        params.append(site_id)
+    where.append("valid_for_end >= %s")
+    params.append(now)
+    sql = (
+        _SELECT_APPOINTMENT
+        + " WHERE "
+        + " AND ".join(where)
+        + " ORDER BY valid_for_start LIMIT %s"
+    )
+    rows = _rows_of(conn.execute(sql, (*params, limit)))
+    return [_row_to_dict(_APPOINTMENT_COLUMNS, row) for row in rows]
+
+
+def list_appointments(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    site_id: str | None = None,
+    status: str | None = None,
+    project_ids: Sequence[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The appointment collection. ``project_ids`` = the PM's assigned
+    project ids (the sub-resource row-filter — ``customer_project_id =
+    ANY(%s)``; reads.py resolves the PM's assigned customers to project ids,
+    the #6 ``list_sites``/``list_milestones`` pattern — the tables carry the
+    typed ``customer_project_id`` scoping key, not the customer key)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if site_id is not None:
+        where.append("site_id = %s")
+        params.append(site_id)
+    if status is not None:
+        where.append("status = %s")
+        params.append(status)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_APPOINTMENT,
+        columns=_APPOINTMENT_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_appointment",
+        where=where,
+        params=params,
+        order_by="valid_for_start",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+# --------------------------------------------------------------------------
+# project_status_report (design §2, D5 — insert-only; task 2.2)
+# --------------------------------------------------------------------------
+
+
+_REPORT_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "generated_at",
+    "snapshot",
+    "export_key",
+    "created_by",
+    "created_at",
+)
+_SELECT_REPORT = (
+    "SELECT id, customer_project_id, generated_at, snapshot, export_key, "
+    "created_by, created_at FROM project_status_report"
+)
+
+_INSERT_REPORT = (
+    "INSERT INTO project_status_report "
+    "(id, customer_project_id, generated_at, snapshot, created_by) "
+    "VALUES (%s, %s, %s, %s, %s)"
+)
+
+
+def insert_status_report(
+    conn: Executor,
+    *,
+    report_id: str,
+    project_id: str,
+    generated_at: datetime,
+    snapshot: dict[str, Any],
+    created_by: str,
+) -> dict[str, Any]:
+    """Insert-only generation (D5): every generation is a **new** immutable
+    instance — an old instance is never mutated. ``export_key`` stays NULL
+    until the first export (the only later write path)."""
+    conn.execute(
+        _INSERT_REPORT,
+        (report_id, project_id, generated_at, json.dumps(snapshot), created_by),
+    )
+    rows = _rows_of(conn.execute(_SELECT_REPORT + " WHERE id = %s", (report_id,)))
+    return _row_to_dict(_REPORT_COLUMNS, rows[0])
+
+
+def get_status_report_by_id(conn: Executor, report_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_REPORT + " WHERE id = %s", (report_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_REPORT_COLUMNS, rows[0])
+
+
+_SET_REPORT_EXPORT_KEY = (
+    "UPDATE project_status_report SET export_key = %s "
+    "WHERE id = %s AND (export_key IS NULL OR export_key = %s)"
+)
+
+
+def set_report_export_key(conn: Executor, *, report_id: str, export_key: str) -> bool:
+    """The conditional export-key set (design §2 OCC table): **effect-free by
+    construction** — the first export sets the key, a re-export with the same
+    server-generated key matches (idempotent, same key), a different key never
+    overwrites, and an unknown id matches no row. No OCC conflict: the WHERE
+    makes the write commutative."""
+    result = conn.execute(_SET_REPORT_EXPORT_KEY, (export_key, report_id, export_key))
+    if _rowcount_of(result) > 0:
+        return True
+    # The fake may report no rowcount: fall back to a state check — the set
+    # applied iff the row now carries this key.
+    row = get_status_report_by_id(conn, report_id)
+    return row is not None and row["export_key"] == export_key
+
+
+def list_status_reports(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    project_ids: Sequence[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The status-report collection, **newest first** (``ORDER BY generated_at
+    DESC`` — served by the ascending ``(customer_project_id, generated_at)``
+    index 0028 via backward scan; DSQL rejects sort order on index keys,
+    m-0756). ``project_ids`` = the PM row-filter (as ``list_appointments``)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(project_ids))
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_REPORT,
+        columns=_REPORT_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_status_report",
+        where=where,
+        params=params,
+        order_by="generated_at DESC",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+# --------------------------------------------------------------------------
+# jeopardy roll-up (D4 — read-time aggregation; task 2.2)
+# --------------------------------------------------------------------------
+
+
+_SELECT_JEOPARDY_MILESTONES = (
+    _SELECT_MILESTONE + " WHERE customer_project_id = %s AND jeopardy = %s"
+)
+
+
+def jeopardy_rollup_by_site(conn: Executor, *, project_id: str) -> list[dict[str, Any]]:
+    """The jeopardy roll-up (D4): every milestone of the **requested project
+    only** (R8 — the scoping decision happens before any aggregation query)
+    in jeopardy, each listed under **every site its underlying order covers**
+    (a multi-site order lists the milestone under each covered site). The
+    join through ``project_order_site`` is two parameterized reads, no join
+    (the #6 pattern). Entries clear automatically when the milestone's
+    jeopardy clears — the aggregation reads current state (no stored roll-up).
+    Returns one entry per (milestone, covered site): the milestone columns
+    plus ``site_id``."""
+    rows = _rows_of(conn.execute(_SELECT_JEOPARDY_MILESTONES, (project_id, True)))
+    entries: list[dict[str, Any]] = []
+    for row in rows:
+        milestone = _row_to_dict(_MILESTONE_COLUMNS, row)
+        site_ids = site_ids_for_order(conn, str(milestone["order_project_id"]))
+        if site_ids:
+            for site_id in site_ids:
+                entries.append({**milestone, "site_id": site_id})
+        else:
+            entries.append({**milestone, "site_id": None})
+    return entries
 
 
 # --------------------------------------------------------------------------
