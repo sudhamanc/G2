@@ -58,7 +58,7 @@ from galaxy_common.idempotency import (
     IdempotencySpec,
     build_effective_key,
 )
-from galaxy_common.observability import new_correlation_id, use_correlation
+from galaxy_common.observability import resolve_correlation_value, use_correlation
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, TmfResource
 from pydantic import ValidationError
 
@@ -226,7 +226,11 @@ def execute_command(envelope: CommandEnvelope) -> tuple[str, str]:
     The acting context is rebuilt from the envelope's ``principal`` (the R1
     trust invariant) and the **same** Cedar decision the REST path makes runs
     inside the shared handler (R9 — no internal-command shortcut)."""
-    correlation_id = envelope.correlationId or new_correlation_id()
+    # TM-02 (RC-2/m-0944): the envelope's correlationId is a pass-through of
+    # the end caller's header — the producer trust boundary does not extend
+    # to its content. Validate + substitute exactly like the REST path's
+    # inbound header; a malformed id never rides into logs or the outbox.
+    correlation_id = resolve_correlation_value(envelope.correlationId)
     principal = envelope.principal
     caller = Caller(
         kind="user",

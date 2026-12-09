@@ -20,6 +20,7 @@ from galaxy_common.observability import (
     invoke_async,
     new_correlation_id,
     resolve_correlation_id,
+    resolve_correlation_value,
     restore_correlation,
     setup_observability,
     stamp_async_invocation,
@@ -113,6 +114,39 @@ def test_invalid_header_replaced_with_fresh_id(
     # The rejected value must not appear anywhere in the captured logs.
     if bad_id:
         assert bad_id not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        pytest.param("corr\nabc", id="control-char-newline"),
+        pytest.param("bad id!", id="charset-space-and-punct"),
+        pytest.param("corr\x00abc", id="control-char-nul"),
+        pytest.param("x" * 65, id="too-long"),
+    ],
+)
+def test_resolve_correlation_value_substitutes_invalid(
+    bad_id: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """RC-2 / m-0944 (TM-02): a correlation id carried OUTSIDE HTTP headers
+    (e.g. the async command envelope's ``correlationId`` — a pass-through of
+    the end caller's header) gets the same validation + substitution as the
+    inbound header: a mismatch is discarded, a fresh valid id is used, and
+    the rejected value is never echoed into logs."""
+    caplog.set_level(logging.DEBUG, logger="galaxy_common.observability")
+
+    resolved = resolve_correlation_value(bad_id)
+
+    assert CORRELATION_ID_RE.match(resolved) is not None
+    assert resolved != bad_id
+    assert bad_id not in caplog.text
+
+
+def test_resolve_correlation_value_passes_valid_and_generates_for_none() -> None:
+    """A valid carried id passes through unchanged; ``None`` yields a fresh id."""
+    assert resolve_correlation_value(VALID_ID) == VALID_ID
+    generated = resolve_correlation_value(None)
+    assert CORRELATION_ID_RE.match(generated) is not None
 
 
 # --------------------------------------------------------------------------

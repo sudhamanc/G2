@@ -46,6 +46,7 @@ from typing import Any
 from aws_lambda_powertools import Metrics
 from galaxy_common.observability import (
     new_correlation_id,
+    resolve_correlation_value,
     setup_observability,
     use_correlation,
 )
@@ -94,7 +95,10 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             # never executed.
             envelope = commands.parse_envelope(body)
             command = envelope.command
-            correlation_id = envelope.correlationId or new_correlation_id()
+            # TM-02 (RC-2/m-0944): validate the envelope's correlation id
+            # before it enters the log context (same substitution the REST
+            # path applies to the inbound header).
+            correlation_id = resolve_correlation_value(envelope.correlationId)
             with use_correlation(correlation_id):
                 outcome, correlation_id = commands.execute_command(envelope)
         except Exception as exc:  # noqa: BLE001 — classify per message

@@ -342,6 +342,62 @@ def test_cross_entry_duplicate_is_deduplicated(
     assert len(publisher.published) == 1
 
 
+def test_malformed_envelope_correlation_id_is_substituted(
+    dsql: Any, vp: Any, publisher: Any, project: str
+) -> None:
+    """RC-2 / m-0944 (TM-02): the envelope's ``correlationId`` is a
+    pass-through of the end caller's header — the producer trust boundary
+    does not extend to its content. It is validated against
+    ``CORRELATION_ID_RE`` and substituted on mismatch (exactly like the REST
+    path's inbound header); a malformed id never rides into the logs or the
+    outbox envelope's ``correlationid`` extension."""
+    from galaxy_common.observability import CORRELATION_ID_RE
+
+    malformed = "bad\nid\x00with-control"
+    outcome, correlation_id = commands.execute_command(
+        commands.parse_envelope(
+            _envelope(
+                "createAppointment",
+                _create_payload(project),
+                principal=_pm_principal(),
+                correlation_id=malformed,
+            )
+        )
+    )
+    assert outcome == "processed"
+    assert CORRELATION_ID_RE.match(correlation_id) is not None
+    assert correlation_id != malformed
+    # The outbox envelope carries the substituted id — the raw value appears
+    # nowhere in it (no log injection, no poison envelope extension).
+    assert publisher.published
+    for envelope in publisher.published:
+        assert malformed not in json.dumps(envelope)
+        assert envelope["correlationid"] == correlation_id
+        assert envelope["data"]["correlationId"] == correlation_id
+
+
+def test_consumer_substitutes_malformed_envelope_correlation_id(
+    dsql: Any, vp: Any, publisher: Any, project: str
+) -> None:
+    """RC-2 / m-0944: the consumer validates the envelope's correlation id
+    before it enters the log context — a malformed id is substituted and the
+    message still processes normally (acked, one appointment)."""
+    response = command_consumer.handler(
+        _sqs_event(
+            _envelope(
+                "createAppointment",
+                _create_payload(project),
+                principal=_pm_principal(),
+                correlation_id="bad id\n",
+            )
+        ),
+        None,
+    )
+    assert response == {"batchItemFailures": []}
+    rows = db.transaction(_appointments, provider=deps.get_provider())
+    assert len(rows) == 1
+
+
 def test_patch_appointment_via_command(
     dsql: Any, vp: Any, publisher: Any, project: str
 ) -> None:
