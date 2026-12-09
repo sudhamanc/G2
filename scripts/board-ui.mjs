@@ -192,7 +192,7 @@ async function loadKanban() {
   }
 
   for (const card of changes.values()) {
-    if (card.archived) { card.column = 'done'; continue; }
+    if (card.archived) { card.column = 'done'; card.status = 'archived'; continue; }
     const s = (card.status || '').toUpperCase();
     if (s.startsWith('BLOCKED') || s.startsWith('FAIL')) card.column = 'blocked';
     else if (!card.ts) card.column = 'queued';
@@ -497,6 +497,7 @@ $('body').addEventListener('keydown', e => { if ((e.ctrlKey||e.metaKey) && e.key
 // ---- kanban view ----
 function badgeClass(s) {
   s = (s||'').toUpperCase();
+  if (s === 'ARCHIVED') return 'b-pass';
   if (s.startsWith('PASS')) return 'b-pass';
   if (s.startsWith('BLOCKED')) return 'b-blocked';
   if (s.startsWith('CHANGES_REQUESTED')) return 'b-changes';
