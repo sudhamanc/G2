@@ -457,7 +457,14 @@ NRM simulator are non-agent components). No `agents/<agent>/evals/` artifacts ar
 committed leg-by-leg) · **Run:** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
 tests/integration/test_billing_bridge_dev.py -q` against the deployed dev environment.
 
-### 10.1 Verdict for 9.3 — CHANGES_REQUESTED (confirmation-path defect, BB-DEV-3)
+### 10.1 Verdict for 9.3 — CHANGES_REQUESTED (BB-DEV-3 fixed; new defect BB-DEV-4, retry gate)
+
+> **Superseded by §10.10–§10.12 (2026-12-09 re-run).** BB-DEV-3 (confirmation path) is **FIXED** —
+> the poll fallback confirms; charge-stop / slow / late-confirmation pass. The current blocker is
+> **BB-DEV-4 (§10.11)**: the operator-retry gate 403s every caller (kebab/camel group mismatch +
+> empty `orderOperations` group + admin excluded), so the *Operator retries a failed instruction*
+> scenario is unreachable. The happy-path **event** leg is blocked by m-0082 (env rule-activation
+> latency), not a defect. Latest authoritative result: **§10.10**.
 
 The 9.3 suite is **written and committed** (14 tests covering every task-9.3 leg). Both audience
 gates are **fixed + deployed** (BB-DEV-1 §10.4 c684ffe; BB-DEV-2 §10.6 d63c0a8) and the harness
@@ -733,3 +740,121 @@ confirmation), to investigate the confirmation seam with CloudWatch logs; escala
 if the root cause is the integration-hub `/invoke`//`poll` wiring or the seam-timeout budget.
 
 **Board:** red-flag posted to backend-developer; the BB-DEV-2 thread (m-0865) and a status updated.
+
+### 10.10 Re-run after the BB-DEV-3 fixes (2026-12-09) — confirmation path GREEN; new defect BB-DEV-4 (retry gate)
+
+**Re-dispatched 9.3 run** against dev after the BB-DEV-3 fixes landed: the config fix (poll status
+mapping `startcharge-status` v2 with the evaluated `$string(status)` + the simulator `callbackUrl`
+wired — devops, m-0880) and the simulator code fix (charge-start callback body = the vendor charge
+resource, a381736). **Pre-run state confirmed:** the NRM-simulator Lambda was last deployed
+2026-12-08T11:39Z — *before* a381736 — so the callback payload fix is committed but **not yet
+deployed** (m-0884 to devops unanswered). Per m-0880 the callback `400 MissingExternalRef` is
+expected and harmless until that redeploy; confirmations resolve via the **poll fallback**, so the
+suite was driven as-is.
+
+**Run 1 (before the test-harness fix below):** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit
+AWS_DEFAULT_REGION=us-east-2 uv run pytest tests/integration/test_billing_bridge_dev.py -q` →
+**3 failed, 10 passed, 1 error (18:37)**.
+
+**The BB-DEV-3 confirmation path is FIXED.** Every leg that was stuck in `sent` in §10.8 now
+resolves: `charge-stop` (two confirmations: start → active, stop → stopped with a new timestamp +
+one `<chargeId>#stop` record), `slow` (bounded retries, same key, ≤1 confirmed change), and
+`late-confirmation` (poll fallback retrieves the confirmation, applied exactly once) all **PASS**.
+The sweeper logs `outcome:"poll-confirmed"` for the dispatched instructions. The 10 passed = the
+4 auth legs (401/401/403/403), non-billable, async-dup, charge-stop, slow, late-confirmation, down.
+
+**The 3 failures + 1 error break down as:**
+
+| Leg | Result | Cause | Class |
+|---|---|---|---|
+| `test_reject_scenario_raises_fallout_and_operator_retry_confirms` | FAILED | retry → **403** "Retry requires a user principal holding the order-operations role" | **BB-DEV-4 (production defect, §10.11)** |
+| `test_cancel_before_dispatch_cancels_without_a_call` | FAILED | `AttributeError: 'int' object has no attribute 'get'` — test-harness unpacking bug | test defect (fixed, 0d42a6e) |
+| `test_cancel_after_dispatch_is_past_ponr` | FAILED | same `AttributeError` — test-harness unpacking bug | test defect (fixed, 0d42a6e) |
+| `test_happy_path_lifecycle_projection_charge_and_events` | ERROR | `event_listener` fixture: `POST /hub` → **503 DeliveryActivationTimeout** | m-0082 env latency (not a defect) |
+
+**Test-harness bug (fixed — commit 0d42a6e, test-engineer scope).** `_get_instruction` returns
+`(status, resource)`; `test_cancel_before_dispatch` and `test_cancel_after_dispatch_is_past_ponr`
+unpacked it as `current, _ = …` / `after, _ = …`, binding the HTTP **status int** to the resource
+variable → `AttributeError` at `current.get("state")`. Latent while BB-DEV-2/BB-DEV-3 failed those
+legs earlier; it surfaced only once the confirmation path worked. Fixed to `_, resource = …`. The
+reject leg's cancel-before sibling and the cancel-after-PONR leg both assert correctly once the
+resource is bound (the cancel-after-PONR cancel itself returned the expected **409
+PastPointOfNoReturn** — only the trailing "not recalled" read tripped the bug).
+
+**m-0082 (happy-path event leg) — environment, not a defect.** The `event_listener` fixture's
+`POST /hub` returned **503 `DeliveryActivationTimeout`** ("Delivery rule not verified active within
+the activation window") — the free-plan EventBridge rule-activation latency (m-0082) exceeds the
+hub's synchronous activation window, so the throwaway listener cannot register and the happy-path
+leg errors before its body. This is the same m-0082 blocker that **skipped** this leg in §10.8. The
+happy-path **charge lifecycle** (accepted → sent → confirmed, billing state `active` + timestamp,
+exactly one charge) is nonetheless **proven by the passing charge-stop / slow / late-confirmation
+legs** (each requires a confirmed charge-start and asserts the projection + one charge). The only
+unverified-against-dev piece is the **event leg** (the two state-change events on a
+`component=billing-bridge` listener); those scenarios remain covered by the developer unit tests
+(task 9.4 traceability) but are **not** re-verified on real AWS until the rule activates.
+
+**Run 2 (after the 0d42a6e harness fix) — CONFIRMED:** `1 failed, 12 passed, 1 error (18:50)`.
+The two cancel legs (`test_cancel_before_dispatch_cancels_without_a_call`,
+`test_cancel_after_dispatch_is_past_ponr`) now **PASS** — the harness fix is confirmed. The 12 passed
+= the 4 auth legs, non-billable, async-dup, cancel-before, cancel-after-PONR, charge-stop, slow,
+late-confirmation, down. The **1 failed** is `test_reject_scenario_raises_fallout_and_operator_retry_confirms`
+(**BB-DEV-4**, retry → 403; everything before the retry passes). The **1 error** is
+`test_happy_path_lifecycle_projection_charge_and_events` (**m-0082**, `POST /hub` → 503
+DeliveryActivationTimeout at the `event_listener` fixture — env rule-activation latency, not a
+defect). **Net: 12/14 legs green; the only production blocker is BB-DEV-4 (§10.11).**
+
+**Also fixed this session (test scope):**
+- **m-0883** (contract test pinned the OLD callback envelope): `tests/contract/test_nrm_simulator_contract.py::test_late_confirmation_scenario_delivers_the_callback` now pins the vendor charge resource (chargeId at the payload root, `status:"active"`, `activatedAt` set, envelope keys absent). NRM contract suite **67 passed** (was 1 failed/66). Commit 13437c0. Also dropped a pre-existing unused `API_KEY` import (F401).
+- **Corrupted worktree `.venv`:** 50/67 `*.dist-info` dirs were missing `METADATA` (an interrupted sync ~03:45) → `import moto` failed repo-wide (`LooseVersion` AttributeError) and every `uv run --with schemathesis pytest tests/contract` errored at collection. Rebuilt with `rm -rf .venv && uv sync` (no lockfile change); moto 5.2.6 imports clean; both contract suites green.
+
+### 10.11 Defect BB-DEV-4 — operator-retry scenario unreachable in dev (major, retry gate) — OPEN
+
+**Scenario blocked:** *Operator retries a failed instruction* (billing-bridge spec delta) — the
+reject→retry leg of task 9.3. The retry endpoint **403s every caller** in the deployed dev stack.
+
+**Observed (deterministic):** `POST /tmf-api/billingBridgeManagement/v5/billingInstruction/{id}/retry`
+with the admin token → **HTTP 403** `{"reason":"Forbidden","message":"Retry requires a user
+principal holding the order-operations role"}`. Everything before the retry in the leg passes
+(reject scenario → `failed` + fallout naming the order item / instruction / reason + no charge).
+
+**Root cause — three compounding gaps on the retry user-principal gate (design D10):**
+1. **Naming mismatch.** `services/billing-bridge/src/billing_bridge/instructions.py`
+   `_require_operator()` requires `ORDER_OPERATIONS_GROUP = "order-operations"` (**kebab**) in
+   `caller.roles`. `caller.roles` is the raw `cognito:groups` claim
+   (`packages/py-common/src/galaxy_common/auth.py:309-317`, no normalization). The canonical
+   Cognito group is `orderOperations` (**camel** — `infra/lib/identity-stack.ts:200`, added by
+   add-party-account). Kebab never matches camel → even a group member 403s.
+2. **Empty group.** The `orderOperations` Cognito group is **empty** in dev
+   (`aws cognito-idp list-users-in-group` → `[]`). Seeded users: `galaxy-admin` (group `admin`),
+   `galaxy-pm` (group `customerProjectManager`). No operator user exists.
+3. **Admin excluded.** `galaxy-admin` has `cognito:groups=['admin']`. The blanket `adminFullAccess`
+   Cedar policy (`identity-stack.ts:249` — "admin traverses the delivered blanket permit") lets
+   admin pass Cedar submit/manage, but the retry gate is **handler-side** and requires
+   order-operations specifically → admin 403s. (The 403 is from the gate, **not** Cedar.)
+
+**Net:** no caller can satisfy the gate → the operator-retry scenario cannot pass.
+
+**Decision needed (factory/owner):** (a) the gate should accept `admin` (consistent with the
+adminFullAccess convention — admin is a human operator; D10's intent is human-vs-machine, not
+order-ops-vs-admin), **or** (b) seed a dedicated order-operations user. **Either way the kebab/camel
+mismatch (gap 1) must be fixed** or the gate stays unreachable.
+
+**Owners:** backend-developer (`_require_operator` — group name + admin allowance); devops-engineer
+(`identity-stack.ts` orderOperations seed — empty; naming consistency).
+
+**Board:** red-flag **m-0889** posted to backend-developer + devops-engineer.
+
+**Repro:** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
+tests/integration/test_billing_bridge_dev.py::test_reject_scenario_raises_fallout_and_operator_retry_confirms -q`
+
+### 10.12 Dev-environment hygiene note — leftover instruction from the stalled run
+
+The run that stalled ~06:07 UTC (factory log #31) left instruction `3d24074b-2e1f-4277-b3de-2c7c7a8e62f2`
+(order `bb-decf6f0dd892`, key `bb-slow-fd5b9f3c76`, the slow leg) in `accepted` — its teardown failed
+on expired credentials (§10.7). The billing-bridge sweeper re-dispatches it **every minute**; each
+attempt hangs the integration-hub RouterFunction for its full 30 s (the router's idempotency gateway
+`_wait_for_duplicate` waits out `GALAXY_IDEMPOTENCY_WAIT_SECONDS`=30 on the stale IN_PROGRESS record
+while the sweeper's 10 s seam budget times out first). It does **not** block this run's instructions
+(distinct idempotency keys; they dispatch in ~700 ms and poll-confirm), but it is dev pollution and a
+latent hub-router idempotency concern worth a follow-up. Cleanup: delete the row via admin DSQL
+(`DELETE FROM billing_instruction/billing_state/billing_fallout WHERE order_id='bb-decf6f0dd892'`).
