@@ -177,11 +177,22 @@ notes every deviation.
      a `{state, data?}` object also works — `poll.py`).
 
      ```jsonata
-     ( $s := string(status);
+     ( $s := $string(status);
        $s = 'active' or $s = 'stopped' ? 'completed'
        : $s = 'rejected' or $s = 'failed' ? 'failed'
        : 'pending' )
      ```
+
+     > jsonata-python (the hub's evaluator, `mappings.py`) requires the
+     > `$`-prefixed built-in call form: a bare `string(status)` **parses**
+     > (so the save-time compile check passes) but fails at **evaluation**
+     > with "Attempted to invoke a non-function", which `poll.py` maps to
+     > `pending` forever — the exact BB-DEV-3 symptom. Always write
+     > `$string(...)` (challenge m-0879).
+
+     Candidate hardening (noted, NOT specified in this change): a save-time
+     dry-run evaluation of a mapping against a sample payload would reject
+     evaluation-time failures like this at mapping-POST time (m-0879).
 
      Value table — `active` → `completed` (the charge is live); `stopped`
      also maps to `completed` (a stopped charge was confirmed before the
@@ -1056,7 +1067,7 @@ for Cosmos/OSO):
 |---|---|---|
 | `startcharge-req` | bridge → vendor | `{ "billingAccountId": billingAccount.id, "orderItemRef": orderItemId, "chargeStartDate": chargeStartDate, "chargeType": "recurring" }` |
 | `startcharge-resp` | vendor → bridge | `{ "chargeId": chargeId, "status": status }` (externalRefPath `$.chargeId` on the raw response) |
-| `startcharge-status` | vendor → hub (poll) | `( $s := string(status); $s = 'active' or $s = 'stopped' ? 'completed' : $s = 'rejected' or $s = 'failed' ? 'failed' : 'pending' )` — the simulator's `status` → the hub's canonical state (D5a) |
+| `startcharge-status` | vendor → hub (poll) | `( $s := $string(status); $s = 'active' or $s = 'stopped' ? 'completed' : $s = 'rejected' or $s = 'failed' ? 'failed' : 'pending' )` — the simulator's `status` → the hub's canonical state (D5a; jsonata-python requires the `$`-prefixed call form — a bare `string(...)` parses but fails at evaluation, m-0879) |
 | `stopcharge-req` | bridge → vendor | `{ "chargeId": externalChargeRef }` |
 | `stopcharge-resp` | vendor → bridge | `{ "chargeId": chargeId, "status": status, "stoppedAt": stoppedAt }` |
 
