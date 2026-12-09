@@ -50,6 +50,75 @@ spec folders (AGENTS.md §2.1).
   `docs/demo/add-model-registry.md`, runbook §3n
   (`docs/runbooks/deploy-dev.md` — deploy, smoke, secret rotation, common
   failures, teardown).
+## add-nrm-simulator-and-billing-bridge (2026-12-08)
+
+### Added
+
+- **billing-bridge** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): Galaxy's billing edge — the order-to-bill
+  connection to NRM (Netcracker Revenue Management), which is not built here
+  (integrated + simulated; Galaxy updates NRM, does not own it).
+  `services/billing-bridge` (`Galaxy-dev-BillingBridge`: HTTP API
+  `galaxy-dev-billing-bridge`, base path
+  `/tmf-api/billingBridgeManagement/v5`, contract
+  `contracts/openapi/billing-bridge.yaml` — 10 operations; AsyncAPI
+  `contracts/asyncapi/billing-bridge.yaml` — 2 event types).
+  - **Charge-start / charge-stop instructions** (TMF666/TMF678 shapes; the
+    `billingInstruction` / `billingState` / `billingFallout` resources are
+    TMF630-styled Galaxy extensions) with the state machine
+    `accepted → sent → confirmed | failed` (or `cancelled` before dispatch —
+    **PONR at dispatch**); a per-order-item billing-state projection
+    (`not-billable | pending | active | stopped | failed`) updated only
+    inside the confirmation transaction.
+  - **Dual entry, one idempotent handler:** sync REST (`Idempotency-Key`
+    required) + the async SQS channel; three idempotency layers (principal-
+    scoped `IdempotencyGateway`, DSQL `UNIQUE(idempotency_key)`, the billing
+    system's own key) — retries never use a new key, so no double-charge.
+  - **Registry-resolved billing system:** the single live integration-hub
+    registry entry of kind `billing` (resolved at submission, 30 s cache;
+    `400 BillingSystemNotRegistered` / `AmbiguousBillingSystem` otherwise) —
+    switching simulator → live NRM is configuration, no deploy. Dispatch via
+    the hub seam (`/invoke` + `/poll`), JSONata mappings for the TMF ↔ vendor
+    translation.
+  - **Fallout with bounded retries:** rejections/timeouts retry within the
+    configured policy with the same key, then become `failed` + a fallout item
+    naming the order item, instruction and reason; operator retry
+    (`POST /billingInstruction/{id}/retry`, user-principal gated) re-dispatches
+    with the same key.
+  - **Events:** `BillingInstructionStateChangeEvent` per committed transition
+    and `CustomerBillStateChangeEvent` (TMF678) per confirmed billing-state
+    change, via the transactional outbox (`billing_bridge_outbox`).
+  - **Reconciliation sweeper** (Scheduler `rate(1 minute)`, plain Lambda —
+    ADR-0012, no durable executions): poll-first confirmation retrieval,
+    dispatch retries, idempotent by construction.
+  - **Security:** handler-side JWT + fail-closed Cedar
+    (`submitBillingInstruction` / `manageBillingInstruction`); HMAC callback
+    receiver (5-minute replay window, constant-time) with the **split
+    callback-secret topology** (TM-IS-01/04 — the receiver secret is held only
+    by the hub and the API function); the submitted `billingAccountId`
+    recorded **verbatim** for audit (m-0778, threat-model T-14).
+
+- **simulators** (§2.1 capability — the NRM simulator added):
+  `simulators/nrm` (`Galaxy-dev-NrmSimulator`, contract
+  `contracts/openapi/simulators/nrm.yaml`) — a vendor-style billing API
+  (billing accounts, idempotent charge start/stop, status read, charge
+  listing; vendor `VendorError` data surface) plus an admin-protected TMF-
+  shaped control API (`/_sim/nrm`: config, scenarios, seed, reset, charge
+  history). Five scripted deterministic scenarios (`happy`, `slow`,
+  `reject-charge-start`, `late-confirmation`, `down`), deterministic seeded
+  replay, split-secret callback signing (the registry entry's secret — never
+  the receiver secret), the CPQ `url_guard` callback-URL guard, and a
+  resettable charge history. Registered in the hub registry as
+  `nrm-simulator` (kind `billing`) via `scripts/register-nrm-simulator.py`.
+
+### Changed
+
+- **event-hub:** the sweeper's `GALAXY_OUTBOX_TABLES` registry gains
+  `billing_bridge_outbox` (additive).
+- **identity-access:** the Cedar schema gains the
+  `submitBillingInstruction` / `manageBillingInstruction` actions (additive).
+- **component-identities:** `PUBLISHER_REGISTRY` gains the `billing-bridge`
+  M2M entry (additive; its client id folds into the hub audience).
 
 ## add-integration-hub (2026-12-07)
 

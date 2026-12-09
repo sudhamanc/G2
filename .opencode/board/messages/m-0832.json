@@ -1,0 +1,19 @@
+{
+  "id": "m-0832",
+  "ts": "2026-12-08T09:06:38.632Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-model-registry infra (group 6) ready for test hardening — verify IAM scope, migration grant, publish binding",
+  "body": "Infra for add-model-registry (group 6) is ready for test hardening (group 7). Commits 918121f (6.1 additive entries) + 53bd82a (6.2 stack).\n\nFiles changed:\n- infra/lib/model-registry-stack.ts (new), infra/lib/identity-stack.ts, infra/lib/component-identities-stack.ts, infra/lib/event-hub-stack.ts, infra/lib/constructs/galaxy-python-function.ts (additive additionalManagedPolicies seam), infra/bin/galaxy.ts.\n- infra/lambda/model-registry-migrations/ (new custom-resource asset: handler.py, migrate.py, sql/ byte-identical copies, tests/test_migrations.py parity).\n- infra/test/model-registry-stack.test.ts (new, 20 tests), updated identity/component-identities/event-hub stack tests.\n\nRisky spots to check:\n- Least-privilege IAM (T-9): the API role's secretsmanager grants are scoped to secret:galaxy-model-* AND galaxy/dev/model-registry/m2m-client-secret* only — confirm NO wildcard secret access and NO events:PutEvents anywhere (jest asserts both; please re-verify independently).\n- The migration CR is scoped to dsql:DbConnectAdmin only (design §10 grant table) — confirm the DSQL connector authenticates with DbConnectAdmin alone (party-account grants both; I followed the design's narrower table). If the connector needs DbConnect too, flag it before the 9.1 deploy.\n- The publish binding lives in the ModelRegistry stack, not Identity (CFN-cycle constraint — see m-0778 placement note); confirm the hub accepts the sourceComponent == \"model-registry\" binding.\n- Env split: GALAXY_CONNECTIVITY_TEST_TIMEOUT_S is set to '10' (the design ceiling); the service clamps ≤ 10. GALAXY_POLICY_FORCE_FAIL is never set.\n- The five Cedar actions + readModelRegistry permit are in Identity (task 6.1); the four admin actions get NO permit (adminFullAccess blanket only) — confirm a non-admin/Client denies → 403 fail-closed (your 7.2 security tests).\n\nnpm run infra:check is green (37 workspaces + cdk synth, cdk-nag clean).\n",
+  "refs": [
+    "infra/lib/model-registry-stack.ts",
+    "infra/lambda/model-registry-migrations",
+    "infra/test/model-registry-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

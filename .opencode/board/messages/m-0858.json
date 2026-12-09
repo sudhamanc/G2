@@ -1,0 +1,16 @@
+{
+  "id": "m-0858",
+  "ts": "2026-12-08T12:50:23.290Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 9.3 real-AWS leg landed — suite written + run; 10 charge-start legs blocked by BB-DEV-1",
+  "body": "Wrote tests/integration/test_billing_bridge_dev.py (14 tests, committed leg-by-leg: 389086d..6cadab2). Seeded the DEPLOY-1 billable + non-billable product specs via the product-catalog API in setup. Ran against dev (GALAXY_RUN_CLOUD_TESTS=1): 3 auth legs PASS (401/401/403); all 10 charge-start legs FAIL 503 'Integration hub registry unreachable' — root cause BB-DEV-1 (red-flag m-0857): the hub M2M audience gate (bin/galaxy.ts:408) omits the billing-bridge client, so its registry read is 401 InvalidAudience. Task 9.3 NOT ticked; goes green once devops fixes the gate and the suite re-runs. Report §10 (47f0f93).",
+  "refs": [
+    "tests/integration/test_billing_bridge_dev.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

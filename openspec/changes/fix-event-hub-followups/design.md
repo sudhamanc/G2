@@ -134,6 +134,20 @@ schema change, no UI/agent/simulator change; everything stays serverless in
   different namespaces → Mitigation: the probe queue name is chosen to be
   unambiguous (technical designer); reconciliation matches rules by prefix +
   ownership tag, never by queue name.
+- **Hard Lambda kill mid-verification leaves a stale active row** (board
+  m-0553 / TM-F2 — residual, recorded): the 503 compensation path covers
+  exceptions inside the handler, but a runtime kill or deploy during the
+  verification window leaves the `event_subscription` row `active` with no
+  consumer target attached (or no rule); the client retry then hits the
+  one-active-per-consumer 409 guard until manual row retirement — and the
+  sweeper reconciliation (D3) deletes rules, not rows. Likelihood is low: the
+  20 s activation budget sits inside the 30 s Lambda timeout, so the deadline
+  path (compensate → 503) fires first in the normal case, and the delivered
+  insert-then-provision flow has the same class of window (widened from ms to
+  ≤20 s). Not required for this change; optional later hardening — a
+  registration retry (or a reconciliation pass) may retire/take over a stale
+  active row for the same consumer when no rule exists or the rule still
+  targets the probe and the row is older than the activation budget.
 - **Renaming test modules could break CI path references** → Mitigation:
   per-workspace commands (`uv run pytest services/<c>/tests`) are directory-
   based and unaffected; CI and archived test-report commands are re-verified in
@@ -388,7 +402,13 @@ carries every component's TMF events unchanged; the platform envelope contract
 (`contracts/asyncapi/event-hub.yaml`) is untouched. The **canary** (D1) is not a
 platform event: it is a synthetic, hub-internal verification probe, published
 only while the rule targets the probe queue, carrying a marker (subscription
-id) and no PII or secrets; it never reaches a consumer queue.
+id) and no PII or secrets. **The canary MAY be observed by consumers whose
+query filters match it** (board m-0552 / TM-F1): the canary detail-type
+`galaxy.eventhub.canary.<X>` matches a sibling consumer's `eventType=<X>`
+suffix rule, and its `Source` matches component=/empty-query source-prefix
+rules — the probe-first targeting guarantees isolation only for the
+REGISTERING consumer's own rule. `detail.canary == true` is the discriminator;
+consumers (the demo consumer included) skip messages carrying it (build task).
 
 | CloudEvents `type` | Producer | Consumers | Purpose |
 |---|---|---|---|
@@ -440,9 +460,12 @@ unchanged — same operations, same shapes).
   `TmfErrorKind.DOWNSTREAM_UNAVAILABLE` with a non-empty `reason`.
 - **Secrets:** none new. The canary carries a marker (subscription id) only —
   no PII, no secrets; `py-common`'s secret-hygiene guard is not bypassed (the
-  canary does not go through the publish boundary; it is an internal probe —
-  the technical designer must ensure it cannot be confused with a platform
-  event by any consumer, which the probe-first targeting guarantees).
+  canary does not go through the publish boundary; it is an internal probe.
+  Consumers with identical query filters MAY receive the canary on their own
+  queues (board m-0552 / TM-F1 — the probe-first targeting isolates only the
+  registering consumer's rule); `detail.canary == true` is the discriminator
+  and consumers skip messages carrying it, so the canary cannot be confused
+  with a platform event in effect).
 - **Input validation:** unchanged (callback/query grammar validated before any
   provisioning); the canary is synthesized from validated values only, built as
   a JSON structure (never string-concatenated, per the delivered T-6 rule).

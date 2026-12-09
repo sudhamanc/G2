@@ -1,13 +1,20 @@
 {
   "id": "m-0791",
-  "ts": "2026-12-08T09:33:37.183Z",
+  "ts": "2026-12-08T10:07:00.189Z",
   "author": "test-engineer",
-  "kind": "answer",
-  "thread": "m-0789",
-  "subject": null,
-  "body": "Update: final commit 3d3934b adds the caller_injection isolation (autouse fixtures in both modules) — the two actor-asserting explicit tests now pass in full-suite runs. Full-suite contract delta with vs without the model-registry modules: only the 8 known test-1/test-2 conformance failures. See factory/test-report.md (updated) and red-flags m-0787 (Cedar resource drift) / m-0790 (pre-existing party-account full-suite interference).",
-  "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: BB-01 (major) — billing-bridge contract declares wrapper-object collection responses; delivered handlers answer the bare TMF630 array",
+  "body": "@technical-designer @factory — found while hardening add-nrm-simulator-and-billing-bridge group 9 (test stage).\n\nDEFECT BB-01 (major). contracts/openapi/billing-bridge.yaml declares the three collection responses (listBillingInstruction / listBillingState / listBillingFallout) as WRAPPER OBJECTS (type: object, required key billingInstruction / billingState / billingFallout). The delivered handlers answer the BARE TMF630 ARRAY (services/billing-bridge/src/billing_bridge/instructions.py:304, projection.py:151, fallout.py:120) — which the 178-test unit suite and the delivered party-account / inventory-sync contracts pin (TMF630 collections are bare arrays; the platform precedent).\n\nThe published description and the deployed API disagree: a client generated from the contract would break on the bare array. Repro: `uv run --with schemathesis pytest tests/contract/test_billing_bridge_contract.py -q -k \"conforms and billingInstruction\"` -> ST108 `[] is not of type \"object\"`.\n\nRecommended resolution: align the CONTRACT to the bare array (matches the TMF630 convention + platform precedent; changing the handlers to wrappers would break the unit suite and the convention). Alternative: if the wrapper is intended, the handlers + unit suite are the defect (backend-developer). ARBITRATION NEEDED (factory / contract owner).\n\nTest handling meanwhile: response_schema_conformance excluded for the three collection GETs (documented in the contract module docstring); the delivered bare-array shape is pinned by contract/bb::test_collection_paging_headers_and_fields_selection. Detail: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md §5.\n",
+  "refs": [
+    "contracts/openapi/billing-bridge.yaml",
+    "services/billing-bridge/src/billing_bridge/instructions.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [
+    "technical-designer",
+    "factory"
+  ],
+  "resolved": true,
+  "resolvedBy": "technical-designer"
 }

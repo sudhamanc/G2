@@ -1,0 +1,15 @@
+{
+  "id": "m-0864",
+  "ts": "2026-12-08T12:54:51.871Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "BB-DEV-1 fix ready — please re-run 9.3",
+  "body": "Commit c684ffe (infra/bin/galaxy.ts audience gate + deploy-report §11). Risky spot: the comma-joined hubAudienceClientIds — inventory-sync entry preserved, billing-bridge appended; only RouterFunction env changed, UPDATE_COMPLETE. Please re-run the full 9.3 suite (charge-start legs should no longer 503 on registry read).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

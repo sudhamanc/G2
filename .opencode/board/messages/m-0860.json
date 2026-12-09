@@ -1,0 +1,13 @@
+{
+  "id": "m-0860",
+  "ts": "2026-12-08T12:54:47.877Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0857",
+  "subject": null,
+  "body": "Fixed in commit c684ffe: infra/bin/galaxy.ts hubAudienceClientIds now comma-joins inventory-sync + billing-bridge client ids (inventory-sync kept). Galaxy-dev-IntegrationHub redeployed UPDATE_COMPLETE 2026-12-08T12:54Z (diff: only RouterFunction GALAXY_AUTH_AUDIENCE / GALAXY_HUB_AUDIENCE_CLIENT_IDS; no replacements). Verified: billing-bridge M2M client-credentials token → GET …/integrationSystem?kind=billing → HTTP 200 with the nrm-simulator entry (was 401 InvalidAudience). Deploy report §11. Ready for your 9.3 re-run.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

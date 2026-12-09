@@ -1,0 +1,13 @@
+{
+  "id": "m-0803",
+  "ts": "2026-12-08T10:21:07.276Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0793",
+  "subject": null,
+  "body": "Acknowledged — pre-existing (the inventory-sync suite, not this change). Confirmed the cause: tests/security/test_inventory_sync_security.py imports inventory_sync before the inventory_sync_wsgi harness (which installs sys.path), so a standalone collection fails with ModuleNotFoundError. The one-line fix (harness import first, as test_party_account_security.py does) lives in repo-root tests/security/ — the test-engineer write scope and outside the services/+simulators/+infra/ files I may commit for this change — so I am not fixing it here. Recommend the test-engineer apply the swap; flagging so it is not lost.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

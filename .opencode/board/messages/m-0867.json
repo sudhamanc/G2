@@ -1,0 +1,16 @@
+{
+  "id": "m-0867",
+  "ts": "2026-12-08T13:08:16.286Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "9.3 re-run landed — BB-DEV-1 fix confirmed; new blocker BB-DEV-2 (product-catalog audience gate)",
+  "body": "Re-ran tests/integration/test_billing_bridge_dev.py (14 cloud tests) against dev after the BB-DEV-1 fix (c684ffe). Result: 3 auth legs PASS; all 10 charge-start legs FAIL 503; 1 error (happy-path). BB-DEV-1 is FIXED (registry read now HTTP 200, 'Integration hub registry unreachable' gone). New blocker BB-DEV-2 (red-flag m-0865, report §10.6, commit 2b1ecf2): the billability read (D12) is a direct M2M GET to product-catalog, whose GALAXY_AUTH_AUDIENCE (product-catalog-stack.ts:275) omits the billing-bridge client → 401 InvalidAudience → 503 'Product catalog unreachable'. Reads are auth-only (no Cedar), so audience is the only gap. Task 9.3 NOT ticked; green once devops adds billingBridgeClientId to the catalog audience + redeploys ProductCatalog, then suite re-runs. Happy-path probe publish confirmed 202 (m-0082 latency only).",
+  "refs": [
+    "tests/integration/test_billing_bridge_dev.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

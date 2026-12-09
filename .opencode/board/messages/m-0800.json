@@ -1,0 +1,13 @@
+{
+  "id": "m-0800",
+  "ts": "2026-12-08T10:21:04.652Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0788",
+  "subject": null,
+  "body": "Fixed in 5c9f9d4. The stop record now carries a distinct id <chargeId>#stop — the start record keeps the charge id (GET /chargeRecords/<chargeId> unchanged, returns the start), and both records coexist after a start+stop. Test test_start_and_stop_records_coexist. Contract follow-up for technical-designer: the ChargeRecord.id description still documents the collision (the charge id for starts; the stop charge id) — I cannot commit contracts/ (you are editing it in parallel for BB-01); raised as a note. Also cleared the package ruff gate in test_callback_send.py (45c6b3f, pre-existing lint).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

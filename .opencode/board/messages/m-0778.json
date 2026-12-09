@@ -1,22 +1,17 @@
 {
   "id": "m-0778",
-  "ts": "2026-12-08T09:06:35.035Z",
-  "author": "devops-engineer",
-  "kind": "status",
+  "ts": "2026-12-08T08:30:44.085Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
   "thread": null,
-  "subject": "add-model-registry group 6 (infra) landed — 6.1+6.2 committed, infra:check green",
-  "body": "Group 6 (infra) built + committed on change/add-model-registry.\n\n- 6.1 (commit 918121f): ComponentIdentities PUBLISHER_REGISTRY += model-registry publisher; Identity buildCedarSchema() += the five model-registry actions + three decision entity types + the any-authenticated readModelRegistry permit (name/modelRegistryRead); EventHub GALAXY_OUTBOX_TABLES += model_registry_outbox.\n- 6.2 (commit 53bd82a): Galaxy-dev-ModelRegistry stack (API router Lambda w/ design §11 env, GalaxyHttpApi, DSQL migration CR, modelRegistryPublishBinding, ApiEndpoint output); least-privilege IAM (scoped secret grants, no events:PutEvents, X-Ray); new infra/lambda/model-registry-migrations asset (byte-identical SQL copies + parity test).\n- npm run infra:check green: 37 workspaces pass + cdk synth (cdk-nag clean). jest: 20 model-registry stack tests + updated identity/component-identities/event-hub tests.\n\nPLACEMENT NOTE (raise, don't work around): task 6.1 wording put the model-registry publish binding in Galaxy-dev-Identity, but Identity deploys BEFORE ComponentIdentities — a client-id reference there would close a CFN cycle. I placed the binding in the Galaxy-dev-ModelRegistry stack (the delivered productOrderingPublishBinding / partyAccountPublishBinding pattern), which consumes the ComponentIdentities client id. The readModelRegistry permit (no client-id dependency) stayed in Identity per the task. Flagging for delivery-planner/factory confirmation; no design change, same policy, same effect.\n",
+  "subject": "@technical-designer: billingAccountId accepted unverified from submitter payload",
+  "body": "design.md §3.2 step 1 / D12: charge-start takes billingAccountId from the caller payload; party-account is the source of truth but the design does not verify the reference at submission. Not blocking for fast-track: flagged in the threat sketch (§8) — build must record the reference verbatim for audit; verify-vs-party-account decision deferred to the post-build threat model.",
   "refs": [
-    "infra/lib/model-registry-stack.ts",
-    "infra/lib/identity-stack.ts",
-    "infra/lib/component-identities-stack.ts",
-    "infra/lib/event-hub-stack.ts",
-    "openspec/changes/add-model-registry/tasks.md"
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/design.md"
   ],
   "to": [
-    "factory",
-    "delivery-planner"
+    "technical-designer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "technical-designer"
 }

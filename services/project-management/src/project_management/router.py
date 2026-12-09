@@ -1,0 +1,184 @@
+"""The project-management Lambda entry point — a single path-dispatching
+router (design §4 — task 4.1).
+
+The project-management stack (``infra/lib/project-management-stack.ts``) wires
+the sixteen contract routes of ``galaxy-dev-project-management`` (the base
+path ``/tmf-api/projectManagement/v5``) to **one** Lambda whose entry point is
+``project_management.router.handler``. This module dispatches by base path
+then resource + method, to the per-route ``tmf_handler`` handlers; each
+per-route handler then does its own full ``tmf_handler`` processing
+(correlation, parsing, authentication, authorization, idempotency).
+
+| Route                                                     | Handler               |
+|-----------------------------------------------------------|-----------------------|
+| ``GET /customerProject``                                  | ``listCustomerProject`` |
+| ``POST /customerProject``                                 | ``createCustomerProject`` |
+| ``GET /customerProject/{id}``                             | ``getCustomerProject`` |
+| ``PATCH /customerProject/{id}``                           | ``patchCustomerProject`` |
+| ``GET /projectSite``                                      | ``listProjectSite`` |
+| ``GET /projectSite/{id}``                                 | ``getProjectSite`` |
+| ``GET /milestone``                                        | ``listMilestone`` |
+| ``GET /milestone/{id}``                                   | ``getMilestone`` |
+| ``GET /raItem``                                           | ``listRaItem`` |
+| ``POST /raItem``                                          | ``createRaItem`` |
+| ``GET /raItem/{id}``                                      | ``getRaItem`` |
+| ``PATCH /raItem/{id}``                                    | ``patchRaItem`` |
+| ``GET /projectTask``                                      | ``listProjectTask`` |
+| ``POST /projectTask``                                     | ``createProjectTask`` |
+| ``GET /projectTask/{id}``                                 | ``getProjectTask`` |
+| ``PATCH /projectTask/{id}``                               | ``patchProjectTask`` |
+| anything else                                             | TMF-shaped 404 |
+
+**The #7 boundary is hard (T12):** no appointment (TMF646) and no
+exportable-report resource ships — exactly the 16 contracted operations, no
+extra routes "for later".
+
+**Correlation boundary (m-0139 lesson):** ``X-Correlation-Id`` is **not**
+bounded or rejected here — the delivered ``resolve_correlation_id``
+**substitutes** a fresh id for a malformed value (never echoes the raw one),
+so the contract deliberately declares no ``maxLength`` on the header.
+
+Authentication is **not** done here: it is required-by-default in every
+per-route ``tmf_handler`` (TM-02), so a known route always authenticates
+before any work; only a route that matches nothing is answered directly
+(404 — it addresses no protected data).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from typing import Any
+
+from galaxy_common.observability import new_correlation_id, resolve_correlation_id
+from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
+
+from project_management import reads, writes
+
+__all__ = ["handler"]
+
+#: ``(event, context) -> proxy-response`` — the shape of every tmf_handler.
+_Handler = Callable[[dict[str, Any], Any], dict[str, Any]]
+
+#: The base-path segment this router serves.
+_BASE_PATH = "projectManagement"
+
+#: The API version segment (``v5``) — skipped when matching the resource
+#: segments.
+_VERSION_RE = re.compile(r"^v\d+$")
+
+
+def _extract_path(event: Any) -> str:
+    """The API Gateway v2 ``requestContext.http.path`` ("" when absent)."""
+    if not isinstance(event, dict):
+        return ""
+    request_context = event.get("requestContext")
+    http = request_context.get("http") if isinstance(request_context, dict) else None
+    path = http.get("path") if isinstance(http, dict) else None
+    return path if isinstance(path, str) else ""
+
+
+def _extract_method(event: Any) -> str:
+    """The API Gateway v2 ``requestContext.http.method`` ("" when absent)."""
+    if not isinstance(event, dict):
+        return ""
+    request_context = event.get("requestContext")
+    http = request_context.get("http") if isinstance(request_context, dict) else None
+    method = http.get("method") if isinstance(http, dict) else None
+    return str(method).upper() if isinstance(method, str) else ""
+
+
+def _lowered_headers(event: Any) -> dict[str, str]:
+    raw = event.get("headers") if isinstance(event, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key).lower(): str(value) for key, value in raw.items()}
+
+
+def _match_handler(path: str, method: str) -> _Handler | None:
+    """The per-route handler for ``(path, method)``, or None when no route."""
+    segments = [segment for segment in path.split("/") if segment]
+    if _BASE_PATH not in segments:
+        return None
+    index = segments.index(_BASE_PATH)
+    rest = segments[index + 1 :]
+    if rest and _VERSION_RE.match(rest[0]):
+        rest = rest[1:]  # skip the API version segment (v5)
+    if not rest:
+        return None
+    resource, *tail = rest
+
+    if resource == "customerProject":
+        if not tail and method == "GET":
+            return reads.list_customer_project_handler
+        if not tail and method == "POST":
+            return writes.create_customer_project_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_customer_project_handler
+        if len(tail) == 1 and method == "PATCH":
+            return writes.patch_customer_project_handler
+        return None
+    if resource == "projectSite":
+        if not tail and method == "GET":
+            return reads.list_project_site_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_project_site_handler
+        return None
+    if resource == "milestone":
+        if not tail and method == "GET":
+            return reads.list_milestone_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_milestone_handler
+        return None
+    if resource == "raItem":
+        if not tail and method == "GET":
+            return reads.list_ra_item_handler
+        if not tail and method == "POST":
+            return writes.create_ra_item_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_ra_item_handler
+        if len(tail) == 1 and method == "PATCH":
+            return writes.patch_ra_item_handler
+        return None
+    if resource == "projectTask":
+        if not tail and method == "GET":
+            return reads.list_project_task_handler
+        if not tail and method == "POST":
+            return writes.create_project_task_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_project_task_handler
+        if len(tail) == 1 and method == "PATCH":
+            return writes.patch_project_task_handler
+        return None
+    return None
+
+
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Lambda entry point: dispatch the request to its per-route handler.
+
+    Each per-route handler is a full ``tmf_handler`` (authentication is
+    required-by-default), so a known route always authenticates before any
+    work. Only an unmatched route is answered here — a TMF-shaped 404 (it
+    addresses no protected data).
+    """
+    path = _extract_path(event)
+    method = _extract_method(event)
+
+    route = _match_handler(path, method)
+    if route is None:
+        # The 404 still carries the request's correlation id (the factory
+        # pattern): resolve it defensively (substitution, never echo).
+        correlation_id = (
+            resolve_correlation_id(_lowered_headers(event)) or new_correlation_id()
+        )
+        status, body = tmf_error_response(TmfApiError(TmfErrorKind.NOT_FOUND))
+        return {
+            "statusCode": status,
+            "body": json.dumps(body),
+            "headers": {
+                "content-type": "application/json",
+                "x-correlation-id": correlation_id,
+            },
+        }
+    return route(event, context)

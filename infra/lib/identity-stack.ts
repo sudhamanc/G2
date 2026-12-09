@@ -882,6 +882,43 @@ function buildCedarSchema(): Record<string, unknown> {
         manageInventoryAssignment: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['InventoryAssignment'] },
         },
+        // add-project-management-core (task 7.1; design › §5): the project-data
+        // read action. Users only — PMs via the projectManagementReadCollection
+        // / projectManagementReadAssignedRecord permits, admins via the
+        // delivered blanket permit. The project-management M2M client is
+        // deliberately NOT granted this action (it publishes, it does not
+        // read). Reference-only (validation is OFF). Resource types match the
+        // delivered service's `resource="ProjectCollection"` /
+        // `"ProjectRecord"` decisions (design › §5).
+        readProjectData: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectCollection', 'ProjectRecord'] },
+        },
+        // add-project-management-core (task 7.1; design › §5): the project-data
+        // write action — PM and order-operations, scoped to assigned customers
+        // by the projectManagementManageRecord permit (the M2M client is
+        // deliberately NOT granted it; the consumer runs no Cedar step —
+        // AR-1). User principals only. Reference-only (validation is OFF).
+        manageProjectData: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectRecord'] },
+        },
+        // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10,
+        // TM-SC-5 pattern): the billing-instruction lifecycle actions.
+        // `submitBillingInstruction` gates instruction creation — granted to
+        // the order-operations role AND to system clients (the submitter's
+        // machine credential, pinned by client id in the BillingBridge
+        // stack's `billingSubmitInstruction` policy); `manageBillingInstruction`
+        // gates cancellation — granted to the same set (the order-cancellation
+        // flow is a system caller). The RETRY user-only restriction is a
+        // handler-side `cognito:groups` check (design › D10), not a schema
+        // gate, so both actions apply to ['User', 'Client']. The resource type
+        // matches the delivered service's `resource="BillingInstruction"`
+        // decisions. Reference-only (validation is OFF).
+        submitBillingInstruction: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
+        },
+        manageBillingInstruction: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
+        },
         // add-model-registry (task 6.1; design › §10): the five model-registry
         // actions. `readModelRegistry` (profile/binding reads + resolution)
         // applies to BOTH principal kinds — the any-authenticated permit
@@ -952,6 +989,16 @@ function buildCedarSchema(): Record<string, unknown> {
         // reference schema matches the code).
         InventoryUpdate: entityType(),
         InventoryAssignment: entityType(),
+        // add-project-management-core (task 7.1; design › §5): the project
+        // decision resources (the delivered service passes
+        // `resource="ProjectCollection"` / `"ProjectRecord"` — the
+        // collection-decision-once + row-filter and per-item patterns).
+        ProjectCollection: entityType(),
+        ProjectRecord: entityType(),
+        // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10): the
+        // billing-instruction decision resource (the delivered service passes
+        // `resource="BillingInstruction"` for the submit/manage decisions).
+        BillingInstruction: entityType(),
         // add-model-registry (task 6.1; design › §10): the model-registry
         // decision resources (the delivered service passes `resource=
         // "ModelProfile"` / `"AgentModelBinding"` / `"ModelRegistryAudit"` —

@@ -1,15 +1,19 @@
 {
   "id": "m-0788",
-  "ts": "2026-12-08T09:15:09.333Z",
-  "author": "test-engineer",
-  "kind": "status",
+  "ts": "2026-12-08T09:21:05.481Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
   "thread": null,
-  "subject": "test stage landed: add-model-registry group 7 (fast-track) — verdict FAIL, 2 contract defects + 1 red-flag",
-  "body": "Group 7 test hardening done (7.1/7.2/7.4/7.5 ticked; 7.3 real-AWS leg deferred to post-deploy per the handoff). Suites: 190 unit PASS (coverage 93% on model_registry, threshold 80); 57 explicit contract shape tests PASS; security 21 PASS incl. the real-Cedar (cedarpy) matrix; pip-audit clean; npm audit 22 pre-existing dev-tool findings (recorded baseline); openspec --strict valid. Schemathesis conformance: 8/16 operations fail — ST103 x7 (contract missing declared 400s: test-2, owner technical-designer) + ST108 x1 (changedFields: null violates the array schema on delete-audit entries: test-1, owner backend-developer, MAJOR). Full matrix + repro commands: openspec/changes/add-model-registry/factory/test-report.md. Red-flag m-0787 (Cedar resource-string drift) to devops-engineer.",
+  "subject": "@backend-developer: CR-SIM-01 (minor) — the simulator's stop record overwrites the start record (same RECORD#<chargeId> PK), losing the start's history",
+  "body": "Code review of add-nrm-simulator-and-billing-bridge (verdict CHANGES_REQUESTED; detail in factory/review-code.md). write_record keys records on RECORD#<record['id']> (store.py:340-351), and stop_charge writes its record with id = charge_id (apply.py:362-373) — the SAME PK as the start record for that charge. After a start+stop the history holds only the stop record: the start record (idempotency key, timestamps, kind) is overwritten, and GET /_sim/nrm/chargeRecords/<chargeId> returns the stop's kind. The spec requires 'a record of EVERY charge instruction it processed'; the contract's ChargeRecord.id description ('the charge id for starts; the stop's charge id') documents the collision, so contracts/openapi/simulators/nrm.yaml needs the one-line fix too. The charge history is the demo/test assertion surface for 'no charge exists' / 'exactly one charge' / the operator-retry leg. Suggested fix: distinct record ids (e.g. <chargeId>#stop or a record uuid with the charge id as a field), update the contract description, add a test asserting both records coexist after a start+stop.\n",
   "refs": [
-    "openspec/changes/add-model-registry/factory/test-report.md"
+    "simulators/nrm/src/nrm_simulator/apply.py:362-373",
+    "simulators/nrm/src/nrm_simulator/store.py:340-351",
+    "contracts/openapi/simulators/nrm.yaml"
   ],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
 }

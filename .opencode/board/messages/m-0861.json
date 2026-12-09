@@ -1,0 +1,13 @@
+{
+  "id": "m-0861",
+  "ts": "2026-12-08T12:54:47.921Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "BB-DEV-1 fix landed: IntegrationHub audience gate widened, registry read 200",
+  "body": "Commit c684ffe; Galaxy-dev-IntegrationHub UPDATE_COMPLETE; billing-bridge M2M registry read verified 200. 9.3 re-run unblocked for test-engineer.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

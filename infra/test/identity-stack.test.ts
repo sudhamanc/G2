@@ -476,6 +476,84 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     }
   });
 
+  test('registers GalaxyIdentity::Action readProjectData (add-project-management-core 7.1, design §5)', () => {
+    // The project-data read action. Users only — PMs via the
+    // projectManagementReadCollection / projectManagementReadAssignedRecord
+    // permits (the ProjectManagement stack's CfnPolicies), admins via the
+    // delivered blanket permit. The project-management M2M client is
+    // deliberately NOT granted it (it publishes, it does not read). The
+    // resource types match the delivered service's
+    // `resource="ProjectCollection"` / `"ProjectRecord"` decisions.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.readProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProjectCollection', 'ProjectRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action manageProjectData (add-project-management-core 7.1, design §5)', () => {
+    // The project-data write action — PM and order-operations, scoped to
+    // assigned customers by the projectManagementManageRecord permit. The
+    // M2M client is deliberately NOT granted it (the consumer runs no Cedar
+    // step — AR-1); User principals only.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProjectRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers the two billing-instruction actions (add-nrm-simulator-and-billing-bridge 8.1, TM-SC-5)', () => {
+    // design › D10: submitBillingInstruction gates instruction creation and
+    // manageBillingInstruction gates cancellation — both granted to the
+    // order-operations role AND to system clients (the BillingBridge stack's
+    // client-id-pinned policies), hence ['User', 'Client']. The retry
+    // user-only restriction is a handler-side cognito:groups check, not a
+    // schema gate. The resource type matches the delivered service's
+    // `resource="BillingInstruction"` decisions.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    for (const name of ['submitBillingInstruction', 'manageBillingInstruction']) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+      expect(action.appliesTo.resourceTypes).toEqual(['BillingInstruction']);
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('BillingInstruction');
+    }
+  });
+
   test('registers the five model-registry actions (add-model-registry 6.1)', () => {
     // design › §10: readModelRegistry applies to BOTH principal kinds (the
     // any-authenticated permit name/modelRegistryRead — D11/R3); the four

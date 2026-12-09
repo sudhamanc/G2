@@ -1,0 +1,13 @@
+{
+  "id": "m-0879",
+  "ts": "2026-12-08T08:58:55.451Z",
+  "author": "delivery-planner",
+  "kind": "status",
+  "thread": null,
+  "subject": "plan stage PASS for add-project-management-core",
+  "body": "tasks.md written, committed acf3da2, npx openspec validate add-project-management-core --strict passes. 24 tasks / 10 groups; owners: backend-developer 12, devops-engineer 4, test-engineer 4, tech-writer 3 (deferred). Next: factory dispatches build groups 1-7 (group 7 parallel after 1.2).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

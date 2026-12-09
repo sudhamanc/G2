@@ -1,0 +1,489 @@
+"""Pure domain logic for project-management (design §1/§3 — task 3.1).
+
+No I/O here — every function is a plain, unit-testable transformation:
+
+- the **RAID/task state machines** (``raItem`` ``open → inProgress → closed``,
+  ``projectTask`` ``open → inProgress → completed``; a forward skip is
+  allowed — the spec's "risk raised and closed" patches ``open → closed``
+  directly; terminal statuses reject **any** further transition with a 409
+  ``StateConflict``, resource unchanged — T10);
+- the **server-side ``transitions`` entry** ``{from, to, at, by}`` built from
+  the authenticated principal, never accepted from the payload (T10);
+- the **closed create/patch payload rules**: the patchable sets pinned per
+  resource (``name/description/state`` for the project;
+  ``title/description/owner/dueDate/status`` for RAID/task); a non-patchable
+  key (``id``/``customerExternalId``/``externalId``/``source``/…) is a 400
+  naming the key (T3);
+- the **roll-up rules** (pure): the per-site status roll-up (cancelled items
+  shown as cancelled and excluded from the active roll-up), the milestone
+  achievement (all items in a final successful state — D7) and the milestone
+  jeopardy roll-up (any item in jeopardy → milestone in jeopardy, the reason
+  naming **only the item id** — T6);
+- the **jeopardy forward-seam payload validation** (the pinned shape
+  ``{orderId, orderItemId, jeopardy, reason, at}`` — malformed → permanent
+  ack, T6);
+- the **TMF error-mapping rules** (design §9) as factory functions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+__all__ = [
+    "CUSTOMER_PROJECT_FIELDS",
+    "CUSTOMER_PROJECT_PATCHABLE",
+    "CUSTOMER_PROJECT_REQUIRED",
+    "MILESTONE_FIELDS",
+    "MILESTONE_REQUIRED",
+    "PROJECT_SITE_FIELDS",
+    "PROJECT_SITE_REQUIRED",
+    "PROJECT_TASK_FIELDS",
+    "PROJECT_TASK_PATCHABLE",
+    "PROJECT_TASK_REQUIRED",
+    "RA_ITEM_FIELDS",
+    "RA_ITEM_PATCHABLE",
+    "RA_ITEM_REQUIRED",
+    "RA_STATUSES",
+    "RA_TYPES",
+    "TASK_STATUSES",
+    "JeopardySignal",
+    "is_permanent",
+    "milestone_achievable",
+    "milestone_jeopardy",
+    "not_found",
+    "ra_allowed_transitions",
+    "rollup_site_status",
+    "state_conflict",
+    "task_allowed_transitions",
+    "transition_entry",
+    "validate_jeopardy_payload",
+    "validate_patch_keys",
+    "validate_ra_transition",
+    "validate_task_transition",
+    "validate_transition",
+]
+
+#: The RAID item statuses (contract › RaItem.status) and the task statuses
+#: (contract › ProjectTask.status).
+RA_STATUSES: tuple[str, ...] = ("open", "inProgress", "closed")
+TASK_STATUSES: tuple[str, ...] = ("open", "inProgress", "completed")
+
+#: The RAID types (contract › RaItem.raType).
+RA_TYPES: tuple[str, ...] = ("risk", "assumption", "issue", "dependency")
+
+#: The terminal statuses (T10 — no further transition out of them).
+_RA_TERMINAL = frozenset({"closed"})
+_TASK_TERMINAL = frozenset({"completed"})
+
+#: The allowed forward transitions (the linear chain plus the forward skip —
+#: the spec's "risk raised and closed" patches ``open → closed`` directly).
+_RA_TRANSITIONS: dict[str, frozenset[str]] = {
+    "open": frozenset({"inProgress", "closed"}),
+    "inProgress": frozenset({"closed"}),
+    "closed": frozenset(),
+}
+_TASK_TRANSITIONS: dict[str, frozenset[str]] = {
+    "open": frozenset({"inProgress", "completed"}),
+    "inProgress": frozenset({"completed"}),
+    "completed": frozenset(),
+}
+
+#: The patchable sets pinned per resource (T3 — every other key, notably the
+#: non-patchable ``id`` / ``customerExternalId`` / ``externalId`` / ``source``
+#: / ``raType`` / ``customerProjectId`` / ``siteId`` / ``transitions``, is a
+#: 400 naming the key).
+CUSTOMER_PROJECT_PATCHABLE = frozenset({"name", "description", "state"})
+RA_ITEM_PATCHABLE = frozenset({"title", "description", "owner", "dueDate", "status"})
+PROJECT_TASK_PATCHABLE = frozenset(
+    {"title", "description", "owner", "dueDate", "status"}
+)
+
+#: The ``fields=`` allow-lists (contract › the five resource schemas — every
+#: attribute; an unknown attribute is a 400).
+CUSTOMER_PROJECT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "externalId",
+        "name",
+        "description",
+        "customerExternalId",
+        "state",
+        "source",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+PROJECT_SITE_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "siteCode",
+        "siteName",
+        "rolledUpStatus",
+        "services",
+        "lastUpdated",
+    }
+)
+MILESTONE_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "orderId",
+        "name",
+        "dueDate",
+        "state",
+        "jeopardy",
+        "jeopardyReason",
+        "achievedDate",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+RA_ITEM_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "siteId",
+        "raType",
+        "title",
+        "description",
+        "owner",
+        "status",
+        "dueDate",
+        "transitions",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+PROJECT_TASK_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "siteId",
+        "title",
+        "description",
+        "owner",
+        "status",
+        "dueDate",
+        "transitions",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+
+#: The contract ``required`` attributes (identity ``id``/``href``/``@type``
+#: excluded) per resource — the product-ordering convention: identity +
+#: required fields always survive the ``fields=`` projection, so a
+#: ``fields=`` selection can never produce a response that violates the
+#: schema's ``required`` list (PM-DEFECT-1).
+CUSTOMER_PROJECT_REQUIRED = frozenset({"name", "customerExternalId", "state", "source"})
+PROJECT_SITE_REQUIRED = frozenset(
+    {"customerProjectId", "siteCode", "siteName", "rolledUpStatus"}
+)
+MILESTONE_REQUIRED = frozenset(
+    {"customerProjectId", "orderId", "dueDate", "state", "jeopardy"}
+)
+RA_ITEM_REQUIRED = frozenset(
+    {"customerProjectId", "raType", "title", "owner", "status"}
+)
+PROJECT_TASK_REQUIRED = frozenset({"customerProjectId", "title", "owner", "status"})
+
+#: The order states that are cancelled (excluded from the active roll-up —
+#: the spec's cancellation scenario).
+_CANCELLED_STATES = frozenset({"cancelled"})
+#: The order states that are final failures (do not contribute to achievement).
+_FAILED_STATES = frozenset({"failed", "rejected"})
+#: The order states that are final successes (D7 — the achievement input).
+_FINAL_SUCCESS_STATES = frozenset({"completed"})
+#: The order states before execution starts.
+_PRE_EXECUTION_STATES = frozenset({"pending", "held", "acknowledged"})
+
+
+# --------------------------------------------------------------------------
+# State machines (T10)
+# --------------------------------------------------------------------------
+
+
+def ra_allowed_transitions(status: str) -> frozenset[str]:
+    """The statuses a ``raItem`` may move to from ``status`` (empty when the
+    status is terminal or unknown)."""
+    return _RA_TRANSITIONS.get(status, frozenset())
+
+
+def task_allowed_transitions(status: str) -> frozenset[str]:
+    """The statuses a ``projectTask`` may move to from ``status``."""
+    return _TASK_TRANSITIONS.get(status, frozenset())
+
+
+def validate_transition(
+    *, current: str, target: str, machine: dict[str, frozenset[str]], resource: str
+) -> None:
+    """Raise a 409 ``StateConflict`` when ``current → target`` is not allowed
+    (the resource is unchanged — T10). A same-status patch is a no-op (not a
+    transition; the caller emits no event)."""
+    if current == target:
+        return
+    allowed = machine.get(current, frozenset())
+    if target not in allowed:
+        raise state_conflict(
+            f"{resource}: transition '{current}' → '{target}' is not allowed"
+        )
+
+
+def validate_ra_transition(*, current: str, target: str) -> None:
+    """The ``raItem`` state-machine gate (T10)."""
+    validate_transition(
+        current=current, target=target, machine=_RA_TRANSITIONS, resource="raItem"
+    )
+
+
+def validate_task_transition(*, current: str, target: str) -> None:
+    """The ``projectTask`` state-machine gate (T10)."""
+    validate_transition(
+        current=current,
+        target=target,
+        machine=_TASK_TRANSITIONS,
+        resource="projectTask",
+    )
+
+
+def transition_entry(
+    *, from_status: str | None, to_status: str, at: datetime, by: str
+) -> dict[str, Any]:
+    """The server-side ``transitions`` entry ``{from, to, at, by}`` (D9).
+
+    ``by`` is the **authenticated principal** (the verified caller's subject)
+    — never accepted from the payload (T10). The creation entry carries no
+    ``from`` (the contract's ``RaTransition.from`` is optional)."""
+    entry: dict[str, Any] = {"to": to_status, "at": at.isoformat(), "by": by}
+    if from_status is not None:
+        entry["from"] = from_status
+    return entry
+
+
+# --------------------------------------------------------------------------
+# Closed payload rules (T3)
+# --------------------------------------------------------------------------
+
+
+def validate_patch_keys(body: dict[str, Any], patchable: frozenset[str]) -> None:
+    """Reject a PATCH carrying a key outside the pinned patchable set with a
+    400 naming the key (T3). The create/patch Pydantic models are closed
+    (``extra='forbid'``); this names the offender deterministically (the
+    Pydantic extra-input message does not)."""
+    for key in body:
+        if key not in patchable:
+            raise invalid_input(f"field '{key}' is not patchable")
+
+
+# --------------------------------------------------------------------------
+# Roll-up rules (pure — design §3)
+# --------------------------------------------------------------------------
+
+
+def rollup_site_status(states: Sequence[str]) -> str:
+    """The per-site rolled-up status from the item states of the orders
+    covering the site.
+
+    Cancelled items are shown as cancelled and **excluded from the active
+    roll-up** (the spec's cancellation scenario): a site whose every item is
+    cancelled rolls up to ``cancelled``. Otherwise: any final failure →
+    ``failed``; all final successes → ``completed``; all pre-execution →
+    ``pending``; anything else (execution under way) → ``inProgress``. An
+    empty site rolls up to ``pending``.
+    """
+    if not states:
+        return "pending"
+    active = [state for state in states if state not in _CANCELLED_STATES]
+    if not active:
+        return "cancelled"
+    if any(state in _FAILED_STATES for state in active):
+        return "failed"
+    if all(state in _FINAL_SUCCESS_STATES for state in active):
+        return "completed"
+    if all(state in _PRE_EXECUTION_STATES for state in active):
+        return "pending"
+    return "inProgress"
+
+
+def milestone_achievable(states: Sequence[str]) -> bool:
+    """True when every item of the milestone's order is in a final successful
+    state (D7). A cancelled / failed order's items do not contribute to
+    achievement — the milestone stays ``pending``."""
+    return bool(states) and all(state in _FINAL_SUCCESS_STATES for state in states)
+
+
+@dataclass(frozen=True)
+class JeopardySignal:
+    """The validated orchestration jeopardy signal (the pinned forward-seam
+    shape — D5/T6)."""
+
+    order_id: str
+    order_item_id: str
+    jeopardy: bool
+    reason: str | None
+    at: str | None
+
+
+#: The stored jeopardy reason is capped and stripped of control characters
+#: (S-1 — the raw external signal string is never stored verbatim; a future
+#: surface that exposes item-level reasons inherits a bounded, safe value).
+_JEOPARDY_REASON_MAX_LEN = 500
+
+
+def _normalize_jeopardy_reason(reason: str) -> str:
+    """Strip control characters and cap the length (S-1)."""
+    cleaned = "".join(ch for ch in reason if ord(ch) >= 32 and ord(ch) != 127)
+    return cleaned[:_JEOPARDY_REASON_MAX_LEN]
+
+
+def validate_jeopardy_payload(payload: Any) -> JeopardySignal:
+    """Validate the pinned payload shape ``{orderId, orderItemId, jeopardy,
+    reason, at}`` **before applying** (T6 — a malformed signal is a permanent
+    ack, never a partial write). The consumer branches on the payload, not the
+    event name (design › Open Questions)."""
+    if not isinstance(payload, dict):
+        raise invalid_input("jeopardy signal payload must be a JSON object")
+    order_id = payload.get("orderId")
+    order_item_id = payload.get("orderItemId")
+    jeopardy = payload.get("jeopardy")
+    reason = payload.get("reason")
+    at = payload.get("at")
+    if not isinstance(order_id, str) or not order_id:
+        raise invalid_input("jeopardy signal requires a non-empty orderId")
+    if not isinstance(order_item_id, str) or not order_item_id:
+        raise invalid_input("jeopardy signal requires a non-empty orderItemId")
+    if not isinstance(jeopardy, bool):
+        raise invalid_input("jeopardy signal requires a boolean jeopardy")
+    if reason is not None and not isinstance(reason, str):
+        raise invalid_input("jeopardy signal reason must be a string")
+    if at is not None and not isinstance(at, str):
+        raise invalid_input("jeopardy signal at must be a string")
+    return JeopardySignal(
+        order_id=order_id,
+        order_item_id=order_item_id,
+        jeopardy=jeopardy,
+        reason=_normalize_jeopardy_reason(reason) if reason is not None else None,
+        at=at,
+    )
+
+
+def milestone_jeopardy(
+    items: Sequence[dict[str, Any]],
+) -> tuple[bool, str | None]:
+    """The milestone's jeopardy rolled up from its order items' rows (T6 —
+    recompute from the projection, never trust a raw signal).
+
+    Any underlying item in jeopardy → the milestone is in jeopardy with the
+    reason naming **only the item id**; all recovered / complete → jeopardy
+    clears (``(False, None)``)."""
+    for item in items:
+        if item.get("jeopardy"):
+            item_id = str(item.get("order_item_id", ""))
+            return True, f"order item {item_id} in jeopardy"
+    return False, None
+
+
+# --------------------------------------------------------------------------
+# Consumer error classification (design §3)
+# --------------------------------------------------------------------------
+
+#: The status classes that are **permanent** (retrying cannot help).
+_PERMANENT_STATUSES = frozenset({400, 401, 403, 404, 409})
+
+
+def is_permanent(exc: BaseException) -> bool:
+    """True when the exception is a permanent (400-class) rejection; a
+    ``TmfApiError`` whose status is 400/401/403/404/409 is permanent (log +
+    ack), everything else — 503 dependency/policy/OCC, an unexpected 500, a
+    connection error — is transient (batch item failure → redelivery → DLQ
+    after 5)."""
+    if isinstance(exc, TmfApiError):
+        return exc.kind.value in _PERMANENT_STATUSES
+    return False
+
+
+# --------------------------------------------------------------------------
+# Shared helpers
+# --------------------------------------------------------------------------
+
+
+def without_none(resource: dict[str, Any]) -> dict[str, Any]:
+    """Drop ``None``-valued attributes from a TMF resource (the platform
+    convention — the contracts declare optional attributes as non-nullable;
+    an absent attribute is **omitted**, never emitted as ``null``)."""
+    return {key: value for key, value in resource.items() if value is not None}
+
+
+def iso(value: Any) -> str | None:
+    """A timestamp (or any value) as an ISO string, ``None`` passthrough."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+# --------------------------------------------------------------------------
+# TMF error-mapping rules (design §9)
+# --------------------------------------------------------------------------
+
+
+def invalid_input(message: str) -> TmfApiError:
+    """400 ``InvalidInput`` — the message names the offending field/reference."""
+    return TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput", message=message)
+
+
+def not_found(resource: str, identifier: str) -> TmfApiError:
+    """404 ``NotFound`` — the message **names the id**; nothing invented."""
+    return TmfApiError(
+        TmfErrorKind.NOT_FOUND,
+        message=f"No {resource} with id '{identifier}'",
+    )
+
+
+def forbidden(message: str = "Access denied by policy") -> TmfApiError:
+    """403 ``Forbidden`` — a Cedar deny (the helper audits it); no item data."""
+    return TmfApiError(TmfErrorKind.AUTHORIZATION, message=message)
+
+
+def state_conflict(message: str) -> TmfApiError:
+    """409 ``StateConflict`` — the state machine rejects the transition; the
+    resource is unchanged (T10)."""
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT, reason="StateConflict", message=message
+    )
+
+
+def service_unavailable() -> TmfApiError:
+    """503 ``ServiceUnavailable`` — OCC retries exhausted."""
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="ServiceUnavailable",
+        message="The service is temporarily unavailable; retry",
+    )

@@ -1,19 +1,18 @@
 {
   "id": "m-0789",
-  "ts": "2026-12-08T09:15:09.377Z",
-  "author": "test-engineer",
-  "kind": "review-request",
+  "ts": "2026-12-08T09:21:05.569Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
   "thread": null,
-  "subject": "@code-reviewer: review the group-7 test hardening (add-model-registry)",
-  "body": "Files: tests/contract/model_registry_wsgi.py (new WSGI harness), tests/contract/test_model_registry_contract.py (Schemathesis + 57 explicit shape tests), tests/security/test_model_registry_security.py (R2/R3 + T-4/5/6/11/12 legs, DeployedCedarSemantics + cedarpy matrix), openspec/changes/add-model-registry/factory/test-report.md. Risky spots to check: (1) the harness's caller-injection/policy-fake fidelity vs the deployed behaviour (missing-token 401 path, DeployedCedarSemantics vs identity-stack policies); (2) whether the 8 Schemathesis failures are correctly attributed (test-1 handler serialization vs test-2 contract gaps — repro commands in the report); (3) the SEED_TS=2020 choice (deterministic newest-first audit ordering); (4) the excluded Schemathesis checks (unsupported_method, ignored_auth, positive_data_acceptance) follow the party-account precedent. Commits: 1f3067c, df1d631.",
+  "subject": "@backend-developer: CR-SIM-02 (minor) — the late-confirmation callback can never fire (callbackDelayMs 300000 == the 300 s function timeout)",
+  "body": "Code review of add-nrm-simulator-and-billing-bridge (verdict CHANGES_REQUESTED; detail in factory/review-code.md). The late-confirmation default callbackDelayMs is 300000 ms (seed.py:37) and the simulator function timeout is 300 s (infra/lib/nrm-simulator-stack.ts:150). The callback sleep happens INSIDE the invocation (apply.py:260-273), so the invocation is killed at the timeout before callback_sender runs — the signed callback is never sent (and the 201 response is never returned either; the hub times out at its 15 s read timeout and the same-key retry returns the IDEM record, so the platform leg still works). The spec scenario says the confirmation 'arrives after the configured delay, letting the platform demonstrate its polling fallback' — the polling fallback does retrieve it, but the callback leg itself is dead in the delivered configuration, and the scenario exists to demonstrate the poll-then-late-callback race. Suggested fix: set the late-confirmation default below the remaining invocation budget (e.g. 180000 ms with the 300 s timeout — still beyond the platform's 120 s confirmation deadline), or raise the function timeout above delay + latency; note the interaction in the seed comment.\n",
   "refs": [
-    "tests/contract/model_registry_wsgi.py",
-    "tests/contract/test_model_registry_contract.py",
-    "tests/security/test_model_registry_security.py"
+    "simulators/nrm/src/nrm_simulator/seed.py:37",
+    "infra/lib/nrm-simulator-stack.ts:150"
   ],
   "to": [
-    "code-reviewer"
+    "backend-developer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
 }

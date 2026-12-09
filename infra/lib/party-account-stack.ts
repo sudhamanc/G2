@@ -44,6 +44,14 @@ import type { Construct } from 'constructs';
  * never a blanket `principal is Client` grant; `adminFullAccess` requires
  * `principal is User` and does not cover M2M.
  *
+ * **lld-2 (add-project-management-core, design D12):**
+ * `name/projectManagementResolveReferenceClient` is the SECOND named-Client
+ * readPartyData permit — it pins the project-management M2M client id, whose
+ * event-fed consumer resolves the order's customer via
+ * `resolveReferenceByExternalId` with its OWN M2M token. Additive: one new
+ * client gains the action the delivered pattern already defines; no existing
+ * grant is broadened.
+ *
  * **T-12 (queue trust):** the commands queue is IAM-only — `SendMessage` is
  * granted ONLY from scoped grants (never wildcarded). No in-stack sender
  * exists today (the product-ordering / order-operations backends land the
@@ -54,8 +62,9 @@ import type { Construct } from 'constructs';
  * `CfnPolicy`s, but D9 / §10 / the HLD component view require the
  * `sourceComponent == "party-account"` publish binding — without it the hub
  * denies `publishEvent` for this component's publisher and the party-role
- * event leg fails. This stack therefore ships SIX policies: the five named
- * ones plus `name/partyAccountPublishBinding` (the delivered
+ * event leg fails. This stack therefore ships SEVEN policies: the five named
+ * ones, the lld-2 `name/projectManagementResolveReferenceClient` named-Client
+ * permit plus `name/partyAccountPublishBinding` (the delivered
  * productOrderingPublishBinding pattern). Flagged on the board for
  * technical-designer.
  */
@@ -92,6 +101,17 @@ export interface PartyAccountStackProps extends cdk.StackProps {
    * on the resolution surface).
    */
   readonly productOrderingM2mClientId: string;
+  /**
+   * The project-management M2M client id (ComponentIdentities) — the SECOND
+   * named-Client pin for `readPartyData`
+   * (`name/projectManagementResolveReferenceClient`, add-project-management-core
+   * lld-2 / design D12): the event-fed consumer resolves the order's customer
+   * via `resolveReferenceByExternalId` with its OWN M2M token, so without this
+   * permit every order dead-letters on a Cedar deny. Also part of
+   * `GALAXY_AUTH_AUDIENCE` (its tokens are accepted on the resolution
+   * surface — same treatment as the product-ordering client).
+   */
+  readonly projectManagementM2mClientId: string;
   /** The client-credentials token endpoint (Identity) — `GALAXY_AUTH_TOKEN_ENDPOINT`. */
   readonly authTokenEndpoint: string;
   /**
@@ -114,6 +134,11 @@ const M2M_SECRET_NAME = 'galaxy/dev/party-account/m2m-client-secret';
 const COMMANDS_QUEUE_NAME = 'galaxy-dev-party-account-commands';
 
 export class PartyAccountStack extends cdk.Stack {
+  /** The party-account HTTP API endpoint (the ApiEndpoint output; consumed
+   * cross-stack by Galaxy-dev-ProjectManagement's PARTY_ACCOUNT_BASE_URL —
+   * add-project-management-core D12 customer-reference resolution). */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: PartyAccountStackProps) {
     super(scope, id, props);
 
@@ -136,15 +161,30 @@ export class PartyAccountStack extends cdk.Stack {
     // non-admin triggering a sync is denied; the product-ordering M2M client
     // is allowed on resolveReferenceByExternalId; ANY OTHER Client principal
     // is denied (the named-Client permit, TM-PA-01).
+    // DEPLOY FIX (add-party-account 11.1): the resource slot must be the
+    // `resource` variable — a bare type name there (`GalaxyIdentity::PartyCollection`)
+    // is rejected by the VP API ("Failed to validate policy body", verified
+    // against the live store 2026-12-08). The type constraint moves into the
+    // `when` clause (`resource is <Type>`), which is semantically identical
+    // and accepted by the VP API.
+    // DEPLOY FIX 2 (same day): VP matches the request's `entityType` string
+    // LITERALLY against the policy's `is` check. The delivered py-common
+    // `authorize()` sends BARE entityTypes (`PartyCollection`/`PartyRecord` —
+    // the shared convention across all components; a bare `User` principal
+    // matches `principal is User` the same way). A fully-qualified
+    // `resource is GalaxyIdentity::PartyCollection` therefore NEVER matches
+    // the request and every PM collection read denied 403 (reproduced with
+    // IsAuthorized against the live store; bare form → ALLOW). The `is`
+    // checks below use the bare type names to match the wire convention.
     const readCollectionStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", ' +
-      'GalaxyIdentity::PartyCollection) ' +
-      'when { principal is User && principal.roles.contains("customerProjectManager") };';
+      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+      'when { principal is User && resource is PartyCollection ' +
+      '&& principal.roles.contains("customerProjectManager") };';
 
     const readAssignedRecordStatement =
-      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", ' +
-      'GalaxyIdentity::PartyRecord) ' +
-      'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+      'permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) ' +
+      'when { principal is User && resource is PartyRecord ' +
+      '&& principal.roles.contains("customerProjectManager") ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
 
     const recordInteractionStatement =
@@ -159,6 +199,18 @@ export class PartyAccountStack extends cdk.Stack {
     // client id; NEVER a blanket `principal is Client` grant.
     const resolveReferenceClientStatement =
       `permit(principal == Client::"${props.productOrderingM2mClientId}", ` +
+      'action == GalaxyIdentity::Action::"readPartyData", resource);';
+
+    // add-project-management-core (lld-2; design D12): the SECOND named-Client
+    // permit — pins the project-management M2M client id for readPartyData
+    // (the event-fed consumer resolves the order's customer via
+    // resolveReferenceByExternalId with its OWN M2M token). Same shape as the
+    // product-ordering pin above: `principal == Client::<id>`, readPartyData
+    // only, NEVER a blanket `principal is Client` grant. Additive — it grants
+    // one new client the action the delivered pattern already defines; no
+    // existing grant is broadened.
+    const projectManagementResolveReferenceClientStatement =
+      `permit(principal == Client::"${props.projectManagementM2mClientId}", ` +
       'action == GalaxyIdentity::Action::"readPartyData", resource);';
 
     // D9: the publish binding — pins the party-account publisher client to
@@ -176,6 +228,10 @@ export class PartyAccountStack extends cdk.Stack {
       PartyRecordInteraction: recordInteractionStatement,
       PartyTriggerReferenceSync: triggerSyncStatement,
       PartyResolveReferenceClient: resolveReferenceClientStatement,
+      // add-project-management-core (lld-2; design D12): the project-management
+      // named-Client readPartyData pin (the event-fed consumer resolves the
+      // order's customer with its own M2M token).
+      ProjectManagementResolveReferenceClient: projectManagementResolveReferenceClientStatement,
       PartyAccountPublishBinding: publishBindingStatement,
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
@@ -259,8 +315,11 @@ export class PartyAccountStack extends cdk.Stack {
         // Allowed aud/client_id: the PKCE web client id (human users) + the
         // product-ordering M2M client id (the named-Client resolution caller,
         // TM-PA-01 — its tokens must pass audience validation before the
-        // per-item readPartyData decision).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.productOrderingM2mClientId}`,
+        // per-item readPartyData decision) AND the project-management M2M
+        // client id (add-project-management-core lld-2 / design D12 — the
+        // event-fed consumer resolves the order's customer with its OWN M2M
+        // token on the same resolution surface).
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.productOrderingM2mClientId},${props.projectManagementM2mClientId}`,
         // TM-PA-03: the shared idempotent handlers run the delivered
         // IdempotencyGateway on BOTH the REST and the queue path.
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
@@ -541,6 +600,7 @@ export class PartyAccountStack extends cdk.Stack {
     }
 
     // ---------------------------------------------------------------- outputs
+    this.apiEndpoint = partyApi.api.apiEndpoint;
     new CfnOutput(this, 'ApiEndpoint', {
       value: partyApi.api.apiEndpoint,
       description: 'Party-account HTTP API endpoint',

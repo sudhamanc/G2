@@ -1,0 +1,295 @@
+"""Unit tests for the event publication (task 5.1): the envelope per event
+type, the same-transaction outbox write, the publish-failure absorption, no
+event on a rejected change, and the sentinel-secret log hygiene (T7)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any, Self
+
+import pytest
+from galaxy_common import db
+from galaxy_common.events import HubPublishError
+from galaxy_common.observability import use_correlation
+
+from project_management import deps, events, repository
+from project_management.config import BASE_PATH
+
+
+def _project_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "customer_external_id": "c-1",
+        "name": "Acme",
+        "description": None,
+        "state": "active",
+        "source": "orderFeed",
+        "created_at": None,
+        "updated_at": None,
+    }
+    row.update(overrides)
+    return row
+
+
+# --------------------------------------------------------------------------
+# Envelope per event type (type / subject / extensions)
+# --------------------------------------------------------------------------
+
+
+def test_customer_project_create_envelope() -> None:
+    row = _project_row()
+    with use_correlation("corr-1"):
+        spec = events.project_create_spec(row=row, base_path=BASE_PATH, order_id="po-1")
+    from galaxy_common.events import build_envelope
+
+    envelope = build_envelope(spec, correlation_id="corr-1")
+    assert envelope["type"] == "galaxy.project-management.CustomerProjectCreateEvent"
+    assert envelope["source"] == "urn:galaxy:project-management"
+    assert envelope["subject"] == row["id"]
+    assert envelope["correlationid"] == "corr-1"
+    assert envelope["orderid"] == "po-1"  # the order tie (D10)
+    assert envelope["id"] == envelope["data"]["eventId"]
+    assert envelope["data"]["event"]["customerProject"]["id"] == row["id"]
+
+
+def test_project_state_change_envelope_has_no_orderid() -> None:
+    row = _project_row(state="closed")
+    spec = events.project_state_change_spec(row=row)
+    from galaxy_common.events import build_envelope
+
+    envelope = build_envelope(spec, correlation_id="corr-2")
+    assert (
+        envelope["type"] == "galaxy.project-management.CustomerProjectStateChangeEvent"
+    )
+    assert envelope["subject"] == row["id"]
+    assert "orderid" not in envelope  # no order tie
+    assert envelope["data"]["event"]["customerProject"] == {
+        "id": row["id"],
+        "state": "closed",
+    }
+
+
+def test_milestone_state_change_envelope_carries_orderid() -> None:
+    row = {
+        "id": str(uuid.uuid4()),
+        "customer_project_id": str(uuid.uuid4()),
+        "order_project_id": str(uuid.uuid4()),
+        "name": "Order completion",
+        "due_date": None,
+        "state": "pending",
+        "jeopardy": True,
+        "jeopardy_reason": "order item oi-9 in jeopardy",
+        "achieved_at": None,
+        "created_at": None,
+        "updated_at": None,
+    }
+    spec = events.milestone_state_change_spec(row=row, order_id="po-1")
+    from galaxy_common.events import build_envelope
+
+    envelope = build_envelope(spec, correlation_id="corr-3")
+    assert envelope["type"] == "galaxy.project-management.MilestoneStateChangeEvent"
+    assert envelope["subject"] == row["id"]
+    assert envelope["orderid"] == "po-1"
+    body = envelope["data"]["event"]["milestone"]
+    assert body["id"] == row["id"]
+    assert body["state"] == "pending"
+    assert body["jeopardy"] is True
+    assert body["jeopardyReason"] == "order item oi-9 in jeopardy"
+
+
+def test_ra_item_and_task_state_change_envelopes() -> None:
+    ra_row = {"id": str(uuid.uuid4()), "status": "closed"}
+    task_row = {"id": str(uuid.uuid4()), "status": "completed"}
+    from galaxy_common.events import build_envelope
+
+    ra_envelope = build_envelope(
+        events.ra_item_state_change_spec(row=ra_row), correlation_id="corr-4"
+    )
+    assert ra_envelope["type"] == "galaxy.project-management.RaItemStateChangeEvent"
+    assert ra_envelope["subject"] == ra_row["id"]
+    assert ra_envelope["data"]["event"]["raItem"] == {
+        "id": ra_row["id"],
+        "status": "closed",
+    }
+
+    task_envelope = build_envelope(
+        events.project_task_state_change_spec(row=task_row), correlation_id="corr-5"
+    )
+    assert (
+        task_envelope["type"] == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    )
+    assert task_envelope["data"]["event"]["projectTask"] == {
+        "id": task_row["id"],
+        "status": "completed",
+    }
+
+
+# --------------------------------------------------------------------------
+# Same-transaction outbox write (D10)
+# --------------------------------------------------------------------------
+
+
+def test_outbox_row_is_written_in_the_callers_transaction(dsql: Any) -> None:
+    """The event row commits atomically with the change — and rolls back with
+    it when the transaction aborts."""
+    row = _project_row()
+
+    def work(conn: Any) -> None:
+        repository.insert_manual_project(
+            conn,
+            project_id=str(row["id"]),
+            customer_external_id="c-1",
+            name="Acme",
+            description=None,
+        )
+        events.write_project_create_event(
+            conn, row=row, base_path=BASE_PATH, order_id="po-1"
+        )
+
+    with use_correlation("corr-6"):
+        db.transaction(work, provider=deps.get_provider())
+    assert len(dsql.tables["project_outbox"]) == 1
+    outbox_row = dsql.tables["project_outbox"][0]
+    assert outbox_row["event_type"] == "CustomerProjectCreateEvent"
+    assert outbox_row["aggregate_id"] == row["id"]
+    assert outbox_row.get("published_at") is None
+
+    # An aborted transaction leaves no outbox row (a rejected change
+    # publishes nothing — the row rolls back with the change).
+    def failing_work(conn: Any) -> None:
+        events.write_project_create_event(
+            conn, row=row, base_path=BASE_PATH, order_id="po-1"
+        )
+        raise RuntimeError("abort")
+
+    with use_correlation("corr-7"), pytest.raises(RuntimeError):
+        db.transaction(failing_work, provider=deps.get_provider())
+    assert len(dsql.tables["project_outbox"]) == 1  # unchanged
+
+
+def test_outbox_payload_carries_ids_and_states_only(dsql: Any) -> None:
+    """T7: the payload carries ids + states — never secrets, never RAID/task
+    content in full."""
+    ra_row = {
+        "id": str(uuid.uuid4()),
+        "customer_project_id": str(uuid.uuid4()),
+        "site_id": None,
+        "ra_type": "risk",
+        "title": "Sensitive risk title",
+        "description": "sensitive description",
+        "owner": "pm-1",
+        "status": "closed",
+        "due_date": None,
+        "transitions": [],
+        "created_by": "pm-1",
+        "created_at": None,
+        "updated_at": None,
+    }
+    with use_correlation("corr-8"):
+        events.write_ra_item_state_change_event(dsql, row=ra_row)
+    # The fake parses jsonb on write (as the real connector does), so the
+    # stored payload is already the envelope object.
+    payload = dsql.tables["project_outbox"][0]["payload"]
+    event_body = payload["data"]["event"]["raItem"]
+    assert event_body == {"id": ra_row["id"], "status": "closed"}
+    assert "Sensitive risk title" not in json.dumps(payload)
+    assert "sensitive description" not in json.dumps(payload)
+
+
+# --------------------------------------------------------------------------
+# Post-commit publish ordering (failure absorbed — the sweeper recovers)
+# --------------------------------------------------------------------------
+
+
+def test_publish_failure_is_absorbed(dsql: Any, publisher: Any) -> None:
+    """A hub publish failure never raises (the change already committed; the
+    sweeper recovers the row)."""
+    publisher.raises = HubPublishError(500, "hub down")
+    row = _project_row()
+    with use_correlation("corr-9"):
+        outbox = events.write_project_create_event(
+            dsql, row=row, base_path=BASE_PATH, order_id="po-1"
+        )
+    # publish_rows absorbs the failure (no raise).
+    events.publish_rows([outbox], provider=deps.get_provider())
+    # The row stays unpublished (the sweeper will recover it).
+    assert dsql.tables["project_outbox"][0].get("published_at") is None
+
+
+def test_successful_publish_marks_the_row(dsql: Any, publisher: Any) -> None:
+    row = _project_row()
+    with use_correlation("corr-10"):
+        outbox = events.write_project_create_event(
+            dsql, row=row, base_path=BASE_PATH, order_id="po-1"
+        )
+    events.publish_rows([outbox], provider=deps.get_provider())
+    assert len(publisher.published) == 1
+    assert dsql.tables["project_outbox"][0].get("published_at") is not None
+
+
+# --------------------------------------------------------------------------
+# T7: sentinel-secret log hygiene (the M2M secret/token never reach logs)
+# --------------------------------------------------------------------------
+
+
+def test_m2m_secret_and_token_never_appear_in_logs(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The sentinel secret and the exchanged token appear in NO log record."""
+    from project_management import m2m
+
+    sentinel_secret = "SENTINEL-CLIENT-SECRET-abc123"
+    sentinel_token = "SENTINEL-ACCESS-TOKEN-xyz789"
+
+    class FakeSecrets:
+        def get_secret_value(self, *, SecretId: str) -> dict[str, str]:
+            assert SecretId == m2m.M2M_SECRET_NAME
+            return {"SecretString": sentinel_secret}
+
+    class FakeResponse:
+        def __init__(self, payload: bytes) -> None:
+            self._payload = payload
+
+        def read(self) -> bytes:
+            return self._payload
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    captured_requests: list[Any] = []
+
+    def fake_urlopen(request: Any, timeout: float = 10) -> FakeResponse:
+        captured_requests.append(request)
+        return FakeResponse(json.dumps({"access_token": sentinel_token}).encode())
+
+    monkeypatch.setenv("GALAXY_M2M_CLIENT_ID", "client-pm-m2m")
+    monkeypatch.setenv("GALAXY_AUTH_TOKEN_ENDPOINT", "https://token.example.com/token")
+    monkeypatch.setattr(m2m.urllib.request, "urlopen", fake_urlopen)
+    deps.set_secrets(FakeSecrets())
+    m2m.reset_token_cache()
+
+    import logging
+
+    with caplog.at_level(logging.DEBUG):
+        token = m2m.m2m_token_provider()()
+    assert token == sentinel_token
+
+    # The secret travels only in the request body (never in logs, never in
+    # the returned token).
+    body = captured_requests[0].data.decode()
+    assert sentinel_secret in body  # the request carries it (by design)
+
+    log_text = caplog.text
+    assert sentinel_secret not in log_text
+    assert sentinel_token not in log_text
+
+    # The token is cached (a second call does not re-read the secret).
+    with caplog.at_level(logging.DEBUG):
+        again = m2m.m2m_token_provider()()
+    assert again == sentinel_token
+    assert len(captured_requests) == 1
+    assert sentinel_secret not in caplog.text

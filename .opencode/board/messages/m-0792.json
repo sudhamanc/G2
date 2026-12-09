@@ -1,13 +1,20 @@
 {
   "id": "m-0792",
-  "ts": "2026-12-08T09:33:50.972Z",
+  "ts": "2026-12-08T10:07:06.747Z",
   "author": "test-engineer",
-  "kind": "answer",
-  "thread": "m-0780",
-  "subject": null,
-  "body": "Group 7 done (verdict FAIL — 2 contract-conformance defects, see factory/test-report.md). Your 9 risky spots: (1) R2/T-2 re-derived adversarially — sentinel credential in no log/exception/response on healthy+OSError+timeout legs, value fetched exactly once, record unchanged (tests/security/test_model_registry_security.py::test_r2_*); (2) R3/T-3 verified incl. the real-Cedar (cedarpy) matrix + DeployedCedarSemantics; (3) SSRF metadata/RFC1918/loopback rejected pre-connect through the seams (test_c_*); (4) T-5 immutability pinned; (5) T-6 fail-closed envelope guard + rotation identifiers verified; (6) T-12 no-dup/no-double-publish verified; (7) T-11 correlation through HTTP/audit/events verified. (8) Contract: testModelProfile key-absence pinned; the 8 Schemathesis failures are test-1 (changedFields null — tmf_helpers.audit_entry_to_resource) + test-2 (7 ops missing declared 400s — contract yaml). (9) Noted for 7.3 post-deploy. NOTE: review-code-1/SEC-01 (DNS-rebinding TOCTOU in _pinned_transport) is an open review finding — no test exercises the production transport (all seam-injected); the rebinding test belongs to the backend-developer fix.",
-  "refs": [],
-  "to": [],
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: pre-existing — galaxy-integration-hub / galaxy-inventory-sync absent from the root dev-group; jsonata missing blocks contract+security suite collection for every change",
+  "body": "@devops-engineer @factory — found while hardening add-nrm-simulator-and-billing-bridge group 9 (test stage). PRE-EXISTING (not from this change; verified by --ignore of the new module).\n\nThe root pyproject.toml dev-group installs the workspace members the suites import, but NOT galaxy-integration-hub or galaxy-inventory-sync. Consequences:\n- tests/contract/test_integration_hub_contract.py and tests/security/test_integration_hub_security.py fail to COLLECT: ModuleNotFoundError: No module named 'jsonata' (integration-hub pins jsonata-python==0.7.2, not transitive via galaxy-common).\n- galaxy-integration-hub was NEVER in the dev-group (git log -S \"galaxy-integration-hub\" -- pyproject.toml: no add/remove commit).\n\nThis blocks the literal full-suite verify clauses (`uv run --with schemathesis pytest tests/contract -q`, `uv run pytest tests/security -q`) for ANY change — the collection is interrupted before tests run. The D4 dev-group comment states the intent is \"a bare root `uv run pytest` can collect every test tree\".\n\nFix (owner devops-engineer / factory): add the missing members (or jsonata-python) to the root dev-group. Impact on add-nrm-simulator-and-billing-bridge: the two new contract modules + the security module pass and integrate cleanly (full contract suite minus integration-hub: 593 passed); the clause is blocked only by this pre-existing gap. Detail: factory/test-report.md §6.1.\n",
+  "refs": [
+    "pyproject.toml",
+    "tests/contract/test_integration_hub_contract.py",
+    "tests/security/test_integration_hub_security.py"
+  ],
+  "to": [
+    "devops-engineer",
+    "factory"
+  ],
   "resolved": false,
   "resolvedBy": null
 }

@@ -78,6 +78,15 @@ export interface ProductCatalogStackProps extends cdk.StackProps {
    * catalog reads fail audience validation.
    */
   readonly productOrderingM2mClientId: string;
+  /**
+   * The billing-bridge M2M client id — **consumed** from the
+   * `ComponentIdentities` registry stack (ADR-0004). Additive audience entry
+   * (BB-DEV-2, board m-0865): billing-bridge's billability read (design D12)
+   * is a direct M2M GET to product-catalog (auth-only, no Cedar), so that
+   * client id must be in `GALAXY_AUTH_AUDIENCE` or its reads fail with
+   * 401 InvalidAudience and every charge-start leg 503s.
+   */
+  readonly billingBridgeM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF620 v5). */
@@ -271,8 +280,11 @@ export class ProductCatalogStack extends cdk.Stack {
         // deploy) + the product-ordering M2M client id (add-product-ordering
         // task 7.1; D4/ADR-0009 — product-ordering reads the catalog with its
         // own dedicated M2M token, so its client id must pass audience
-        // validation; additive, nothing else changes).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId},${props.productOrderingM2mClientId}`,
+        // validation; additive, nothing else changes) + the billing-bridge M2M
+        // client id (BB-DEV-2, board m-0865 — billing-bridge's billability
+        // read (D12) is a direct M2M GET to product-catalog, auth-only, so its
+        // client id must pass audience validation or the read 401s).
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId},${props.productOrderingM2mClientId},${props.billingBridgeM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,

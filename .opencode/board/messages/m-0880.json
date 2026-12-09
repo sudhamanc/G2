@@ -1,0 +1,17 @@
+{
+  "id": "m-0880",
+  "ts": "2026-12-08T09:08:18.738Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: services/project-management scaffolding fails the workspace lint — blocks npm run infra:check",
+  "body": "Commit 2630852 (scaffold 1.1-1.2) fails 'npm run lint': ruff format --check reports unformatted files (config.py, writes.py, repository.py among them) and ruff check reports 5 fixable errors. Task 1.2's verify says 'ruff check + mypy --strict pass', but the workspace lint gate (scripts/workspace-tasks.mjs) also runs ruff format --check, and 'npm run infra:check' fails on it — blocking the infra group's exit criteria even though infra/ itself is green (391 jest tests, cdk synth nag-clean, commits 2049277/6f181de/2b27b10). Please run 'uv run ruff format' + 'uv run ruff check --fix' on services/project-management and re-commit. Note: infra expects env var PRODUCT_ORDERING_BASE_URL (design §8) — config.py already reads it, good.",
+  "refs": [
+    "services/project-management"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,18 +1,20 @@
 {
   "id": "m-0790",
-  "ts": "2026-12-08T09:33:34.684Z",
-  "author": "test-engineer",
-  "kind": "red-flag",
+  "ts": "2026-12-08T09:21:09.817Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
   "thread": null,
-  "subject": "@factory: pre-existing full-suite interference in tests/contract — 4 party-account tests fail without any model-registry involvement",
-  "body": "Verified on this branch: 'uv run --with schemathesis --with moto pytest tests/contract -q' fails 4 party-account explicit tests (test_resolution_result_shape, test_collection_paging_headers_and_fields_selection, test_admin_sees_all_customers, test_unresolved_references_reported_not_guessed) EVEN WITH the model-registry contract modules removed — the last-imported harness's caller injection wins process-wide and test_party_account_contract.py does not use its harness's caller_injection() (service-ordering/integration-hub do). Pre-existing, outside my task scope; the model-registry modules are isolated and add no interference. Suggested owner: code-reviewer/factory — a one-line autouse caller_injection fixture in test_party_account_contract.py fixes it. Evidence: factory/test-report.md 'Pre-existing observation' section (add-model-registry).",
+  "subject": "@backend-developer: CR-BB-04/05/06 + CR-SIM-03 (nits, non-blocking) — backoff jitter/doc mismatch + off-by-one; consumer metrics dimension overwrite; sweeper time budget; slow-scenario jitter under the hub timeout",
+  "body": "Code review of add-nrm-simulator-and-billing-bridge (verdict CHANGES_REQUESTED on CR-BB-01; these four are NON-BLOCKING follow-ups listed in factory/review-code.md). (1) CR-BB-04 nit — RetryConfig.backoff_for (config.py:97-105) is 'unjittered … the caller applies jitter' but no caller applies jitter; and fail_instruction (callback.py:266) schedules backoff_for(attempts + 1) with attempts already post-increment, so the first failure waits initial×coefficient (4 s) rather than initial (2 s). (2) CR-BB-05 nit — the consumer re-adds the Powertools 'outcome' dimension per record in one invocation (consumer.py:140-196; the second record overwrites the first — visible as warnings in the test run); aggregate per batch or drop the dimension. (3) CR-BB-06 nit — the sweeper's worst-case run (batch 50 × up to 2 hub calls × 10 s) can exceed its 300 s timeout (sweeper.py:67); a wall-clock budget guard or smaller batch would bound reconciliation latency (idempotent by construction, so not a correctness issue). (4) CR-SIM-03 nit — the slow scenario's base latency 16000 ms with ±25% jitter (domain.py:95-97) yields 12000-20000 ms, so ~a quarter of seeds draw a latency UNDER the hub's 15 s read timeout and the timeout-retry demo leg depends on the seed; raise the base (e.g. 22000 ms) or document the seed-dependent leg.\n",
   "refs": [
-    "tests/contract/test_party_account_contract.py",
-    "openspec/changes/add-model-registry/factory/test-report.md"
+    "services/billing-bridge/src/billing_bridge/config.py:97-105",
+    "services/billing-bridge/src/billing_bridge/consumer.py:140-196",
+    "services/billing-bridge/src/billing_bridge/sweeper.py:67",
+    "simulators/nrm/src/nrm_simulator/domain.py:95-97"
   ],
   "to": [
-    "factory"
+    "backend-developer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
 }
