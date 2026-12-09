@@ -13,9 +13,18 @@ from typing import Any
 import pytest
 from conftest import ASSIGNED_CUSTOMER, PM
 from galaxy_common import db
+from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
-from project_management import command_consumer, commands, deps, domain, repository
+from project_management import (
+    appointments,
+    command_consumer,
+    commands,
+    deps,
+    domain,
+    repository,
+)
+from project_management.config import BASE_PATH
 
 
 @pytest.fixture
@@ -281,6 +290,53 @@ def test_duplicate_command_is_idempotent_via_the_gateway(
     second_outcome, _ = commands.execute_command(envelope)
     assert first_outcome == "processed"
     assert second_outcome == "duplicate"
+    rows = db.transaction(_appointments, provider=deps.get_provider())
+    assert len(rows) == 1
+    assert len(publisher.published) == 1
+
+
+def test_cross_entry_duplicate_is_deduplicated(
+    as_caller: Any,
+    vp: Any,
+    publisher: Any,
+    project: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RC-1 / m-0943: the REST router and the async command-consumer are
+    different Lambdas — ``AWS_LAMBDA_FUNCTION_NAME`` differs between them.
+    A duplicate submitted through the OTHER entry with the same
+    Idempotency-Key and principal must return the original result: the
+    record key is entry-independent (fixed ``key_prefix``), so nothing is
+    created twice (D6/R12)."""
+    body = _create_payload(project)
+    key = "k-cross-entry"
+
+    # Entry 1: the REST router Lambda.
+    monkeypatch.setenv(
+        "AWS_LAMBDA_FUNCTION_NAME", "galaxy-dev-projectmanagement-router"
+    )
+    as_caller(PM)
+    rest = appointments.create_appointment_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE_PATH}/appointment",
+            headers={"Idempotency-Key": key},
+            body=body,
+        ),
+        None,
+    )
+    assert rest["statusCode"] == 201
+
+    # Entry 2: the async command-consumer Lambda — a different function name.
+    monkeypatch.setenv(
+        "AWS_LAMBDA_FUNCTION_NAME", "galaxy-dev-projectmanagement-commandconsumer"
+    )
+    outcome, _ = commands.execute_command(
+        commands.parse_envelope(
+            _envelope("createAppointment", body, key=key, principal=_pm_principal())
+        )
+    )
+    assert outcome == "duplicate"
     rows = db.transaction(_appointments, provider=deps.get_provider())
     assert len(rows) == 1
     assert len(publisher.published) == 1

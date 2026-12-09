@@ -14,7 +14,9 @@ which hands each message to this module. The consumer:
    command handlers the REST router uses — one domain service, one result —
    through the **shared** principal-scoped ``IdempotencyGateway`` on the
    envelope's key (R12: a redelivered or duplicated command returns the
-   original result and creates nothing twice);
+   original result and creates nothing twice — the record key is
+   **entry-independent** (fixed ``key_prefix``, RC-1/m-0943), so this
+   consumer and the REST router share one record per key);
 4. makes the **same Cedar decision the REST path makes on every message**
    (R9 — the handlers authorize internally; there is **no internal-command
    shortcut**).
@@ -41,10 +43,7 @@ import os
 import uuid
 from typing import Any
 
-from aws_lambda_powertools.utilities.idempotency import (
-    DynamoDBPersistenceLayer,
-    IdempotencyConfig,
-)
+from aws_lambda_powertools.utilities.idempotency import DynamoDBPersistenceLayer
 from aws_lambda_powertools.utilities.idempotency.exceptions import (
     IdempotencyItemNotFoundError,
 )
@@ -86,8 +85,10 @@ TRUST_INVARIANT = (
 
 #: The command → (idempotency handler name, core handler, REST method) table.
 #: The handler names are the **same** as the REST router's ``tmf_handler``
-#: names, so a sync and an async submission of the same command share one
-#: principal-scoped idempotency record (D6/R12).
+#: names, and the gateway's record key carries a fixed ``key_prefix`` (the
+#: Lambda function name is out of the key — RC-1/m-0943), so a sync and an
+#: async submission of the same command share one principal-scoped
+#: idempotency record on **every** entry (D6/R12).
 _COMMAND_HANDLERS: dict[str, tuple[str, Any, str]] = {
     "createAppointment": (
         "appointment.create",
@@ -169,17 +170,6 @@ def _persistence() -> DynamoDBPersistenceLayer:
     return DynamoDBPersistenceLayer(table_name=table_name)
 
 
-def _gateway_config() -> IdempotencyConfig:
-    """The ``IdempotencyConfig`` the delivered ``IdempotencyGateway`` builds
-    for its decorated core (kept in step here so the duplicate pre-check
-    reads the records the gateway writes)."""
-    return IdempotencyConfig(
-        event_key_jmespath=GALAXY_IDEMPOTENCY_KEY_FIELD,
-        raise_on_no_idempotency_key=True,
-        expires_after_seconds=86400,
-    )
-
-
 def _request_for(envelope: CommandEnvelope) -> TmfRequest:
     """The REST-equivalent :class:`TmfRequest` for one envelope — the same
     body the REST operation takes, with the envelope's idempotency key as
@@ -255,17 +245,12 @@ def execute_command(envelope: CommandEnvelope) -> tuple[str, str]:
 
     with use_correlation(correlation_id), use_caller(caller):
         # Align the persistence layer with the gateway's record key BEFORE
-        # the pre-check: Powertools configures the layer with the decorated
-        # core's ``module.qualname`` on first use, and the record key is
-        # ``{function_name}#{hash(effective_key)}``. Configuring the layer
-        # with the same name keeps the pre-check and the gateway on one
-        # record (the gateway's later configure is a no-op — identical
-        # settings).
-        decorated = gateway._ensure_decorated()
-        persistence.configure(
-            config=_gateway_config(),
-            function_name=f"{decorated.__module__}.{decorated.__qualname__}",
-        )
+        # the pre-check (RC-1/m-0943): ``_ensure_decorated`` configures the
+        # layer with the gateway's config and the fixed ``key_prefix``, so
+        # the record key is entry-independent (the Lambda function name is
+        # out of the key) and the pre-check reads the same record the
+        # gateway writes — including records the REST router's entry wrote.
+        gateway._ensure_decorated()
         # The duplicate pre-check: a COMPLETE record for this principal-scoped
         # key means the command already ran — return the original result
         # without re-executing (R12). A race is harmless: the gateway still

@@ -310,6 +310,47 @@ def test_sequential_duplicate_returns_original(moto_table: str) -> None:
     assert json.loads(first["body"]) == {"id": "order-1"}
 
 
+def test_record_key_is_entry_independent_across_lambda_names(
+    moto_table: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RC-1 / m-0943: the record key must not embed ``AWS_LAMBDA_FUNCTION_NAME``.
+
+    The REST router and the async command-consumer are different Lambdas; a
+    cross-entry duplicate (the same key + principal submitted through the
+    other entry) must hit the SAME record — the core runs exactly once and
+    the stored key carries the fixed prefix, not the function name."""
+    import boto3
+
+    counter = [0]
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        return {"statusCode": 201, "body": json.dumps({"id": "order-1"}), "headers": {}}
+
+    request = _request({"Idempotency-Key": "key-cross"})
+
+    # Entry 1: the "router" Lambda.
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "galaxy-dev-pm-router")
+    first = _gateway(core).execute({}, FakeLambdaContext(), request)
+    assert first["statusCode"] == 201
+
+    # Entry 2: the "command-consumer" Lambda — a different function name.
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "galaxy-dev-pm-commandconsumer")
+    second = _gateway(core).execute({}, FakeLambdaContext(), request)
+
+    assert counter[0] == 1  # the cross-entry duplicate replayed, not re-executed
+    assert second == first
+
+    # The stored record key carries the fixed prefix and neither function name.
+    table = boto3.client("dynamodb", region_name="us-east-2")
+    items = table.scan(TableName=moto_table)["Items"]
+    ids = [item["id"]["S"] for item in items]
+    assert len(ids) == 1
+    assert ids[0].startswith("galaxy-idempotency#")
+    assert "galaxy-dev-pm-router" not in ids[0]
+    assert "galaxy-dev-pm-commandconsumer" not in ids[0]
+
+
 def test_natural_key_dedupe(moto_table: str) -> None:
     counter = [0]
 
