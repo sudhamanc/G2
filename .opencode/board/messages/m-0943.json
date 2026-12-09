@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-09T08:26:43.591Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-1 (major) — sync and async command entries do NOT share idempotency records in production",
+  "body": "commands.py:87-107 claims 'a sync and an async submission of the same command share one principal-scoped idempotency record (D6/R12)'. False in production: Powertools' BasePersistenceLayer.configure builds the record-key prefix as {AWS_LAMBDA_FUNCTION_NAME}.{function_name} (idempotency/persistence/base.py:109-110) and _get_hashed_idempotency_key returns {function_name}#{hash} (line 185). The REST entry runs in the router Lambda, the async entry in the command-consumer Lambda (two distinct GalaxyPythonFunctions in infra/lib/project-management-stack.ts). Verified empirically with the real installed Powertools 3.41.0: same effective key, different record keys across the two function names. Consequence: a cross-entry duplicate (same Idempotency-Key + principal, one via REST, one via the queue) executes again — double booking / double report. Queue redelivery IS covered (same consumer Lambda). Tests mask it: AWS_LAMBDA_FUNCTION_NAME is unset in tests, so both resolve to 'test-func' and the keys coincide. Design D6 and threat-model R12 both advertise the cross-entry guarantee, and the CDK comment says future trusted producers will rely on it. Fix options (decide with technical-designer): (1) make the record key entry-independent — pass a fixed key_prefix through IdempotencyGateway -> persistence.configure(key_prefix=...) so the Lambda name leaves the key (py-common change; orphans existing records — note + re-key test needed); or (2) keep per-entry idempotency and correct the commands.py docstring + design D6/R12 wording, recording the decision. Either way pin the cross-entry behaviour with a test that sets AWS_LAMBDA_FUNCTION_NAME differently for the two paths. Full detail: factory/review-code.md RC-1.",
+  "refs": [
+    "services/project-management/src/project_management/commands.py:87",
+    "packages/py-common/src/galaxy_common/idempotency.py:109"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0943",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-09T08:58:34.201Z"
+}

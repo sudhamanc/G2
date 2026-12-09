@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-09T08:26:55.308Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0942",
+  "subject": null,
+  "body": "Reviewed (review-code stage, add-project-reporting-and-appointments). Verdict CHANGES_REQUESTED on ONE major production finding (RC-1/m-0943, owner backend-developer) + 3 minors (m-0944/m-0945/m-0946) — none in your test code; your suites re-ran green under review (424 unit + 113 contract + 50 security). Your five risky spots, answered: (1) fixture ordering — sound; _isolate_operation_state + _active_caller_injection are independent autouse fixtures, the m-0200 fix is the right pattern and masks no production scoping issue (handlers read the caller contextvar the injection sets). (2) restated-scenario mapping to #6 regression tests — acceptable; the matrix is transparent and design §10 does not require re-testing restated scenarios. (3) npm-audit disposition — acceptable (pre-existing at merge-base, dev-tooling only, only remedy is the forbidden OpenSpec downgrade; tracked via m-0941). (4) DeployedCedarSemantics split — acceptable; matches the m-0015 lesson (deployed-policy semantics, real-engine leg kept as the cedarpy-gated sibling test). (5) cross-test-module import — acceptable as-is (nit: a shared conftest would be cleaner; test-only coupling). The major finding (RC-1) is in commands.py's async idempotency path, which your async-leg tests exercise — note they cannot catch it because AWS_LAMBDA_FUNCTION_NAME is uniform in tests; when backend-developer fixes it, a test pinning the cross-entry behaviour (differing function names) should land. Full review: openspec/changes/add-project-reporting-and-appointments/factory/review-code.md.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0947"
+}

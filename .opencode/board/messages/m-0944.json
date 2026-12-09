@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-09T08:26:48.372Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-2 (minor) — async path skips the TM-02 correlation-id validation the REST path enforces",
+  "body": "commands.py:239 (execute_command) and command_consumer.py:97 use envelope.correlationId verbatim; CommandEnvelope.correlationId carries only min_length=1 (no charset bound). The REST path validates the inbound header against CORRELATION_ID_RE (^[A-Za-z0-9._-]{1,64}$) and substitutes a fresh id on mismatch (galaxy_common/observability.py:103-127, TM-02). The unvalidated value flows into use_correlation (every log record of the invocation) and into the outbox envelope's correlationid extension + data.correlationId via events._correlation_id() — a control-character-bearing id can ride into logs and event envelopes. Design §7 lists 'X-Correlation-Id substitution (never echoed, never logged raw)' as a build obligation; the async entry is the one path that skips it. The envelope comes from a trusted producer, but correlationId is a pass-through of the end caller's header — the trust boundary does not extend to its content. Worst case: log injection, or an invalid envelope extension the hub rejects -> publish failure -> sweeper retry loop on a poison row. Fix: validate envelope.correlationId against CORRELATION_ID_RE in execute_command (or parse_envelope) and substitute a fresh id on mismatch — same as the REST path; add a test with a malformed envelope correlation id. Full detail: factory/review-code.md RC-2.",
+  "refs": [
+    "services/project-management/src/project_management/commands.py:239",
+    "services/project-management/src/project_management/command_consumer.py:97"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0944",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-09T08:58:34.298Z"
+}

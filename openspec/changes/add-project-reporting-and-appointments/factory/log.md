@@ -65,3 +65,8 @@ Code review: strong delivery (TMF646 state machine, same-txn outbox, Cedar scopi
 - Artifacts: factory/review-code.md
 - Issues: RC-1 (major, backend-developer, m-0943); RC-2 (minor, m-0944); RC-3 (minor, m-0945); RC-4 (minor, m-0946)
 - Decision: Dispatched backend-developer to fix RC-1..RC-4 (cycle 1 of 2). After fixes: re-run test-engineer (regression), then re-run code-reviewer only. Security review already PASS.
+## 13. build · backend-developer · PASS · 2026-12-09T09:00:05Z
+All 4 code-review findings fixed, committed per finding. RC-1 (major, 2f79b7a): gateway configures a fixed GALAXY_IDEMPOTENCY_KEY_PREFIX + key_prefix= on @idempotent so AWS_LAMBDA_FUNCTION_NAME leaves the record key — one record per principal-scoped effective key on every entry; D6/R12 cross-entry guarantee now holds. RC-2 (d6c2ef0): new galaxy_common.observability.resolve_correlation_value (TM-02) validates envelope.correlationId on both async entries. RC-3 (522768c): deleted dead jeopardy_rollup_by_site. RC-4 (0265be5): public IdempotencyGateway.peek_duplicate seam. Plus 170553b isort pin. 425 service + 172 py-common + 113 contract + 48 security tests pass; all 11 service suites green; cross-entry tests proven to fail without the fix.
+- Artifacts: packages/py-common/src/galaxy_common/{idempotency,observability}.py, services/project-management/src/project_management/{commands,command_consumer,repository}.py + tests
+- Issues: none
+- Decision: Fixes done (cycle 1). Next: re-run test-engineer (regression) + code-reviewer (verify RC-1..RC-4) in parallel. Security review already PASS.
