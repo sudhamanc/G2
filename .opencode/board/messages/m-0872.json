@@ -1,0 +1,16 @@
+{
+  "id": "m-0872",
+  "ts": "2026-12-09T03:45:37.401Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "9.3 confirming re-run landed — 7 pass/6 fail/1 skip; BB-DEV-2 confirmed fixed; new defect BB-DEV-3 (charge-start stuck in sent, confirmation path)",
+  "body": "Fresh-credential confirming re-run of tests/integration/test_billing_bridge_dev.py (14 cloud tests, 51:58): 7 passed, 6 failed, 1 skipped. BB-DEV-1 + BB-DEV-2 (both audience gates) CONFIRMED fixed — registry + catalog read 200/404, dispatch succeeds, NRM creates the charge (externalChargeRef set); the harness _get_instruction bug is fixed (12624cf). The happy-path leg is the 1 skip (m-0082 EventBridge rule-activation latency — NOT a billing-bridge defect) and the down-scenario leg passes (failure path works). BUT all 6 legs requiring a charge to reach confirmed are STUCK in sent and time out after 540s (ample: sweeper rate(1min), CONFIRMATION_TIMEOUT=120s), with lastError='seam-error: hub seam call failed: TimeoutError'. New defect BB-DEV-3 (red-flag m-0871 to backend-developer; report §10.8/§10.9, commit 5b38b7a): the async confirmation path (hub /invoke//poll seam or the signed callback) is not resolving. Task 9.3 stays unticked until BB-DEV-3 is resolved and the suite re-runs green. (BB-DEV-2 thread m-0865/m-0868 is resolved — that defect is fixed.)",
+  "refs": [
+    "tests/integration/test_billing_bridge_dev.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
