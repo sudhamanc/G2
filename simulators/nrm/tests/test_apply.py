@@ -224,8 +224,10 @@ def test_idempotency_record_written_before_callback(
     assert outcome.status == 201
     # The callback was sent (happy scenario, callbackUrl configured).
     assert len(callbacks) == 1
-    assert callbacks[0]["externalRef"] == outcome.body["chargeId"]
-    assert callbacks[0]["result"]["status"] == "confirmed"
+    # D5a item 3: the callback body is the vendor charge resource — chargeId
+    # at the payload root (the hub receiver's externalRefPath $.chargeId).
+    assert callbacks[0]["chargeId"] == outcome.body["chargeId"]
+    assert callbacks[0]["status"] == "active"
     # A same-key retry returns the original without re-applying.
     retry = apply.start_charge(
         _CHARGE_START,
@@ -236,3 +238,78 @@ def test_idempotency_record_written_before_callback(
     )
     assert retry.body == outcome.body
     assert len(callbacks) == 1  # the retry did not re-send the callback
+
+
+def test_callback_payload_is_the_vendor_charge_resource(
+    store: NrmSimulatorStore,
+) -> None:
+    """D5a item 3 (BB-DEV-3): the charge-start callback body is the **vendor
+    charge resource** — ``chargeId`` at the payload ROOT (the hub receiver
+    evaluates the operation's ``externalRefPath`` ``$.chargeId`` against the
+    payload root and validates the ``startcharge-resp`` response mapping
+    ``{chargeId, status}`` against it), ``status: "active"`` and
+    ``activatedAt`` set, closed per the contract's ``Charge`` schema
+    (``additionalProperties: false``). The hub→caller delivery envelope
+    (``{externalRef, confirmationId, result}`` — the hub's own delivery
+    shape) is NEVER sent: it extracts no ``chargeId`` and the receiver
+    answers 400 MissingExternalRef."""
+    callbacks: list[dict] = []
+
+    store.put_config({"callbackUrl": "https://hub.example.com/callbacks/nrm-simulator"})
+    outcome = apply.start_charge(
+        _CHARGE_START,
+        idempotency_key="key-cb-shape",
+        correlation_id="corr-1",
+        sleep=_no_sleep,
+        callback_sender=lambda payload, delay: callbacks.append(payload),
+    )
+    assert outcome.status == 201
+    assert len(callbacks) == 1
+    payload = callbacks[0]
+    # chargeId at the ROOT — the receiver's externalRefPath resolves.
+    assert payload["chargeId"] == outcome.body["chargeId"]
+    assert payload["status"] == "active"
+    assert payload["activatedAt"]
+    # The vendor Charge resource shape (contract › Charge): the required
+    # fields are present …
+    assert {"chargeId", "status", "billingAccountId", "orderItemRef"} <= set(payload)
+    # … no delivery-envelope keys …
+    assert not {"externalRef", "confirmationId", "result"} & set(payload)
+    # … and no keys outside the closed Charge schema.
+    assert set(payload) <= {
+        "chargeId",
+        "status",
+        "billingAccountId",
+        "orderItemRef",
+        "chargeStartDate",
+        "chargeType",
+        "createdAt",
+        "activatedAt",
+        "stoppedAt",
+    }
+
+
+def test_late_confirmation_callback_payload_is_the_vendor_charge_resource(
+    store: NrmSimulatorStore,
+) -> None:
+    """The ``late-confirmation`` scenario delivers the same vendor charge
+    resource body (the callback leg is scenario-independent in shape)."""
+    callbacks: list[dict] = []
+    store.put_config(
+        {
+            "scenario": "late-confirmation",
+            "callbackUrl": "https://hub.example.com/callbacks/nrm-simulator",
+        }
+    )
+    outcome = apply.start_charge(
+        _CHARGE_START,
+        idempotency_key="key-cb-late",
+        correlation_id="corr-1",
+        sleep=_no_sleep,
+        callback_sender=lambda payload, delay: callbacks.append(payload),
+    )
+    assert outcome.status == 201
+    assert len(callbacks) == 1
+    assert callbacks[0]["chargeId"] == outcome.body["chargeId"]
+    assert callbacks[0]["status"] == "active"
+    assert not {"externalRef", "confirmationId", "result"} & set(callbacks[0])
