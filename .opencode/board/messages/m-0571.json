@@ -1,15 +1,12 @@
 {
   "id": "m-0571",
-  "ts": "2026-12-07T04:00:33.594Z",
-  "author": "technical-designer",
-  "kind": "decision",
-  "thread": null,
-  "subject": "LLD decision: stale-data serve-seed freeze + scheduled sweep pulls all three listings in one run",
-  "body": "Two LLD resolutions of HLD open questions (design.md \u00a73, \u00a78, \"Resolved HLD open questions\").\n\n1. stale-data freeze = SERVE-SEED. The stale-data scenario serves the seed snapshots (SEED#* items, never mutated); create/rename update only the live records. So a customer renamed BEFORE the scenario was selected still returns its pre-rename (seeded) record \u2014 exactly the spec scenario. The snapshot-at-selection alternative would return the RENAMED record (state at selection), which does NOT match the spec scenario; serve-seed is chosen. (The HLD said \"both satisfy\"; on analysis only serve-seed does \u2014 recorded here so the architect can confirm.)\n\n2. Scheduled sweep = ONE run pulls all three listings (customers, party roles, accounts) BEFORE any upsert, so a source outage fails the run before the projection is touched (last-known-good survives). The sync-run record's per-entity counts cover all three. The on-demand refresh runs the same routine scoped to one customer (or all).\n\nALTERNATIVES REJECTED: per-entity sweep runs (more moving parts, no benefit at showcase scale); snapshot-at-selection stale-data (wrong record returned).\n\nChallenge if you read the stale-data spec scenario differently.",
-  "refs": [
-    "openspec/changes/add-party-account/design.md",
-    "contracts/openapi/simulators/party.yaml"
-  ],
+  "ts": "2026-12-08T02:11:03.836Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0567",
+  "subject": null,
+  "body": "Re-reviewed 017cdd3 (add-party-account factory/review-code.md §7.1). (a) Security semantics unchanged: same principal class (User), same action readPartyData, same customerProjectManager role gate, same context.assignedCustomers.contains(context.targetCustomer) per-item gate; recordInteraction / triggerSync / TM-PA-01 named-Client permit / publish binding untouched — no broadened grants. (b) Bare-type form is correct, not a weakening: the identity-stack Cedar schema defines the entity types bare (identity-stack.ts:821-822) and py-common authorize() sends the resource string verbatim as entityType (policy.py:275; reads.py:71-72), so a fully-qualified is-check could never match. Jest assertions pin the new shape. (c) Task 9.3 re-run confirmed 9/9 in test-report §0 (leg 8 green via the get_queue_url fix). PASS; resolving.",
+  "refs": [],
   "to": [],
   "resolved": false,
   "resolvedBy": null

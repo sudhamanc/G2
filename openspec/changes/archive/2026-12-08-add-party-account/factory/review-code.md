@@ -391,3 +391,37 @@ emulation (stable least-significant-first sort), test-only.
 - **m-0344, m-0348..m-0353** (the seven finding threads): replied in-thread with the re-check detail and **resolved** (fixes verified at the cited commits).
 - **m-0385** (new red-flag, @backend-developer): CR-8 per-package ruff regression.
 - **m-0386** (new red-flag, @technical-designer): CR-9 contract drift (409 undeclared).
+---
+
+## 7. Re-review addendum — post-review fixes (2026-12-08)
+
+**Scope:** the three commits after the original PASS — `017cdd3` (fix infra: Cedar policy syntax), `4a432ee` (fix tests: deploy-1/2/3), `94ca0a4` (test report + board). Board review-requests m-0567 (devops-engineer) and m-0570 (test-engineer). Original findings not re-litigated.
+
+### 7.1 Cedar policy fix (017cdd3) — verified correct, no scope broadening
+
+- **Syntax:** `permit(principal, action == GalaxyIdentity::Action::"readPartyData", resource) when { … resource is PartyCollection … }` — the type constraint moved from the (invalid) resource slot into the `when` clause. Semantically identical to the original intent; accepted by the VP API (deploy CREATE_FAILED → UPDATE_COMPLETE, deploy-report §1).
+- **Bare type names are correct, not a weakening:** the identity-stack Cedar schema defines the entity types bare (`PartyCollection: entityType()`, `PartyRecord: entityType()` — `infra/lib/identity-stack.ts:821-822`), and py-common `authorize()` sends the resource string verbatim as `entityType` (`packages/py-common/src/galaxy_common/policy.py:275`; `services/party-account/src/party_account/reads.py:71-72` pass bare `"PartyCollection"`/`"PartyRecord"`). A fully-qualified `is`-check could never match the wire convention.
+- **Least privilege unchanged:** same principal class (User), same action, same role gate (`customerProjectManager`), same per-item assigned-customer gate (`context.assignedCustomers.contains(context.targetCustomer)`). `recordInteraction`, `triggerSync`, the TM-PA-01 named-Client permit and the publish binding are untouched. Live-verified: assigned PM ALLOW, unassigned PM 403.
+- **Tests:** jest assertions updated to pin the new shape (`resource is PartyCollection` / `resource is PartyRecord` + the role and context gates); 278/278 infra tests, synth nag-clean per the commit and deploy-report.
+
+### 7.2 Test fixes (4a432ee) — correct, no logic weakened
+
+- **deploy-1** (`test_party_account_dev.py`): `_queue_url` now resolves via `sqs.get_queue_url` (same helper as the event-hub suite); the hand-built colon URL and the `_account_id` helper are removed with no dangling references. Leg 8 passes 9/9.
+- **deploy-2** (`test_identity_access_dev.py` act3): the PM→customer-a restore is inside the `finally` (step 6), so it runs even when the step-4 grant assertion fails; idempotency-keyed POST; assertions unchanged.
+- **deploy-3** (disable test): `_restore_seeded_directory_state` invokes the Identity seed custom-resource Lambda with `RequestType: "Update"` — the handler treats any non-Delete request as a seed run (`infra/lambda/seed/src/galaxy_seed/handler.py:47-62`) and the seed is idempotent get-or-create, mirrors both users `active` (`seed.py:178-179`) and re-creates the PM→customer-a assignment (`seed.py:189`). The hardcoded emails match `identity-stack.ts:46-47`; the `Galaxy-dev-Identity-SeedFunction` prefix correctly excludes `OrderOperationsSeedFunction`. Raising `RuntimeError` on a missing function / `FunctionError` is the right call — a silently-skipped restore would re-corrupt shared dev state.
+- **No assertion weakened:** the only assertion changes are cosmetic (unused `raw` → `_`, reformatting).
+
+### 7.3 Nits (follow-up, non-blocking)
+
+- **N-1 (nit, test-engineer):** in act3, if the step-5 403 assertion inside the `finally` fails, the step-6 restore is skipped and the PM is left unassigned. A nested `try/finally` around the restore would make cleanup unconditional. Same pattern (restore inside `finally`) is fine in the disable test.
+- **N-2 (nit, test-engineer):** `_restore_seeded_directory_state` hardcodes the seeded emails, duplicating `identity-stack.ts` constants — drift risk if they change; a comment cross-ref already exists, acceptable for a dev-only suite.
+- **N-3 (nit, technical-designer, already noted by devops):** LLD §6 policy texts still show the resource-slot/fully-qualified form; fold into the next design touch (deploy-report §1 design note).
+
+### 7.4 Verdict
+
+**PASS.** The Cedar fix is semantically equivalent with no broadened grants and matches the schema + wire convention; the test fixes restore seeded state correctly without weakening any assertion. No blocker/major findings.
+
+### 7.5 Board record
+
+- **m-0567** (devops-engineer review-request): answered in-thread — Cedar semantics, jest pins and the 9/9 re-run all verified; resolved.
+- **m-0570** (test-engineer review-request): answered in-thread — the three risky spots ruled on (seed invoke acceptable; RuntimeError surfacing correct; teardowns do not mask failures except nit N-1); resolved.

@@ -386,24 +386,18 @@ def _unregister_listener(cfg: dict[str, str], token: str, subscription_id: str) 
 
 
 def _queue_url(aws: dict[str, Any], region: str, consumer_id: str) -> str:
-    """The listener's delivery queue URL (``galaxy-eventhub-<consumerId>``)."""
-    sqs = aws["sqs"]
-    # The queue name follows the event-hub convention; resolve its URL.
-    return (
-        f"https://sqs.{region}.amazonaws.com/"
-        + _account_id(sqs)
-        + f":{queue_name(consumer_id)}"
-    )
+    """The listener's delivery queue URL (``galaxy-eventhub-<consumerId>``).
+
+    Resolved via ``sqs.get_queue_url`` (the same helper as
+    ``tests/integration/test_event_hub_dev.py::queue_url``) — never built by
+    hand: a hand-built URL with a colon instead of a slash made every
+    ReceiveMessage raise QueueDoesNotExist (defect deploy-1, board m-0566).
+    """
+    return aws["sqs"].get_queue_url(QueueName=queue_name(consumer_id))["QueueUrl"]
 
 
 def queue_name(consumer_id: str) -> str:
     return f"galaxy-eventhub-{consumer_id}"
-
-
-def _account_id(sqs: Any) -> str:
-    import boto3
-
-    return boto3.client("sts").get_caller_identity()["Account"]
 
 
 def _publish_probe(

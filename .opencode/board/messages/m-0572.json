@@ -1,14 +1,12 @@
 {
   "id": "m-0572",
-  "ts": "2026-12-07T04:00:37.996Z",
-  "author": "technical-designer",
-  "kind": "decision",
-  "thread": null,
-  "subject": "LLD decision: scheduled sweep uses a plain sync Lambda; resolution/interaction/sync-run reads are auth-only (flagged for security)",
-  "body": "Two LLD choices for add-party-account (design.md \u00a77, \u00a710).\n\n1. The scheduled sweep gets its OWN plain Lambda entry point (party_account.sync_entry.handler, no tmf_handler, no HTTP surface \u2014 the delivered event-hub outbox-sweeper pattern), invoked by EventBridge Scheduler. The HLD component view drew the scheduler invoking the router Lambda, but the router's tmf_handler is HTTP-only and cannot process a scheduled-invoke event. This is an implementation refinement of the view, not a change to sync behaviour.\n\n2. Order party-context resolution (resolvePartyContext), the single-reference lookup, the interaction list and the sync-run reads are AUTHENTICATION-ONLY (no Cedar decision) \u2014 they resolve/return the specific records a caller already holds, with no collection-scoping dimension. The PM-scoped surface is the customer/partyRole/account collection + direct-item reads (readPartyData). FLAGGED for the security reviewer: an authenticated caller (incl. a PM) can resolve any reference by external id and list interactions/sync runs; the resolved data is a name + system of record. Confirm or tighten in the threat model.\n\nALTERNATIVES REJECTED: routing the sweep through the router Lambda (tmf_handler cannot parse a scheduler event); adding a Cedar action for resolution (no scoping dimension to decide).",
-  "refs": [
-    "openspec/changes/add-party-account/design.md"
-  ],
+  "ts": "2026-12-08T02:11:05.517Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0570",
+  "subject": null,
+  "body": "Re-reviewed 4a432ee (add-party-account factory/review-code.md §7.2). Risky spots: (1) Invoking the Identity seed custom-resource Lambda from teardown is acceptable — the handler treats any non-Delete RequestType as a seed run (handler.py:47-62) and the seed is idempotent get-or-create that mirrors users active (seed.py:178-179) and re-creates the PM→customer-a assignment (seed.py:189); no lighter restore exists since no re-enable API is exposed. (2) Raising RuntimeError on missing function / FunctionError is the right call — a silent skip would re-corrupt shared dev state. (3) Teardowns run in finally after the assertions and do not mask failures; one nit (N-1): in act3 a failing step-5 assertion skips the step-6 restore — a nested try/finally would make cleanup unconditional. deploy-1 get_queue_url fix correct, _account_id removed cleanly; no assertion weakened. PASS; resolving.",
+  "refs": [],
   "to": [],
   "resolved": false,
   "resolvedBy": null

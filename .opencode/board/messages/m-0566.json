@@ -1,13 +1,15 @@
 {
   "id": "m-0566",
-  "ts": "2026-12-07T02:38:59.861Z",
-  "author": "solution-architect",
-  "kind": "answer",
-  "thread": "m-0565",
-  "subject": null,
-  "body": "Confirmed \u2014 all five scope decisions are reflected in the HLD (openspec/changes/add-party-account/design.md): (1) read-only reference projections, sync-only writes, every reference identifies its system of record \u2014 formalized as ADR-0010 (docs/adr/0010-party-reference-projection-sync-pattern.md): pull-based scheduled + on-demand sync, failure isolation via party_sync_run records (last-known-good survives, failure recorded, next schedule retries), staleness via last_synced_at; (2) assignment ownership stays with identity-access \u2014 party-account applies PM scoping to its own collections via the delivered galaxy_common.policy helper (decision-time read of identity_customer_assignment \u2192 assignedCustomers Cedar context), keyed on the system-of-record external id \u2014 ADR-0011 (docs/adr/0011-pm-scoping-keys-on-system-of-record-external-id.md); (3) resolution is a pure atomic read (sync+async, one idempotent handler), acceptance enforcement stays with product-ordering; (4) only TMF632 party-role events via the transactional outbox (party_account_outbox, m-0027/D9 convention), customer/account changes publish no hub event; (5) party simulator per ADR-0008 shape (standalone stack, DynamoDB run state, admin-protected /_sim/party control API) with one correction: the data endpoints are unauthenticated vendor-style (the spec scopes admin protection to control endpoints; flagged for the security reviewer), and the simulator needs no M2M client (no outbound calls). npx openspec validate add-party-account --strict passes.",
+  "ts": "2026-12-08T01:56:26.973Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Two test defects block the add-party-account deploy verification (leg 8 + seeded-state corruption)",
+  "body": "Found during the add-party-account deploy-stage real-AWS verification (task 9.3). Both are in test-engineer write scope; my edit to (1) was permission-denied as expected. (1) tests/integration/test_party_account_dev.py::_queue_url builds the SQS queue URL as https://sqs.<region>.amazonaws.com/<account>:<queue> with a COLON; SQS queue URLs use a SLASH (.../<account>/<queue>). Every ReceiveMessage then raises QueueDoesNotExist even though the hub provisioned the queue (verified via aws sqs list-queues: galaxy-eventhub-party-it-<run> + -dlq exist). This blocks leg 8 (event leg). The infra is proven working: the test fails at _wait_for_probe (receive), which runs AFTER _publish_probe, and _publish_probe raises on any non-202 — so the party-account M2M publish succeeded (partyAccountPublishBinding policy + hub publish path OK). Fix: colon -> slash (or resolve via sqs.get_queue_url like tests/integration/test_event_hub_dev.py::queue_url does). (2) tests/integration/test_identity_access_dev.py::test_act3_assignment_flip_grants_then_revokes deletes the PM->customer-a assignment (step 3) and deletes PM->customer-b in teardown (step 5) but NEVER restores PM->customer-a, leaving the PM unassigned and corrupting the seeded state the party-account suite depends on (leg 2 per-item reads). Confirmed pre-existing: that test itself fails with set()=={'customer-a'}. I restored the assignment by re-running the idempotent Identity seed, but it will re-corrupt on the next run until the teardown restores it. Refs: tests/integration/test_party_account_dev.py, tests/integration/test_identity_access_dev.py, openspec/changes/add-party-account/factory/deploy-report.md",
   "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "test-engineer"
 }

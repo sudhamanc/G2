@@ -127,3 +127,20 @@ Folded change/add-service-ordering (cfaa14c) + change/fix-event-hub-followups (a
 ## 15. deploy · devops-engineer · BLOCKED · 2026-12-08T01:14Z
 Deploy preflight failed: aws-toolkit session expired (sts get-caller-identity + freetier get-account-plan-state both fail). No stacks deployed or mutated; worktree untouched. Local pre-verification (synth nag-clean, jest 278, party-account suite 171) still stands.
 - Decision: escalate to human for `aws login --profile aws-toolkit`; re-dispatch deploy after re-auth. Meanwhile dispatch the integration-hub cumulative merge (local work, no AWS needed).
+
+## 16. deploy (retry) · devops-engineer · CHANGES_REQUESTED · 2026-12-08T01:56Z
+Deploy landed green: all 13 stacks CREATE/UPDATE_COMPLETE (ComponentIdentities reconciled from UPDATE_ROLLBACK_COMPLETE), npm run smoke green, real-AWS integration suite 8/9 legs green, deploy report written (bc2633a), tasks 11.1/11.2 ticked. Two infra defects fixed during deploy: Cedar policy syntax (017cdd3, review-request m-0567) + missing PM seed assignment restored via idempotent Identity seed re-run. Non-green leg 8 blocked by TEST defects (outside devops scope): deploy-1 malformed SQS queue URL in test_party_account_dev.py (colon vs slash, blocks leg 8); deploy-2 test_identity_access_dev.py deletes PM->customer assignment without restore (corrupts seeded state). Both owner test-engineer, board m-0566. Task 9.3 intentionally unticked pending the test fixes.
+- Decision: dispatch test-engineer to fix deploy-1/deploy-2 and re-run the cloud suite to 9/9; then code-reviewer re-review of the Cedar fix (017cdd3) before archive.
+
+## 17. test (deploy-defect fixes + cloud re-run) · test-engineer · PASS · 2026-12-08T02:10Z
+Fixed deploy-1 (leg-8 SQS queue URL colon -> sqs.get_queue_url), deploy-2 (act3 teardown restores the PM->customer-a assignment), and newly-found deploy-3 (disable test teardown restores the identity_user mirror via the idempotent Identity seed). Party-account suite 9/9 against dev; identity-access suite green (7 pass, 1 by-design skip) and re-runnable back-to-back. Task 9.3 ticked; test-report §0 added. Commits 4a432ee + 94ca0a4 + 77984c5.
+- Issues: test-6 (minor, backend-developer) — leg-8 event delivery intermittent (1 of 3 full runs failed the 150s poll window; passes standalone/re-run; suspected EventBridge/outbox latency variance). Monitor; not a blocker.
+- Decision: dispatch code-reviewer re-review of the Cedar fix (017cdd3, m-0567) + test fixes (m-0570); then archive.
+
+## 18. review-code (re-review: Cedar fix + test fixes) · code-reviewer · PASS · 2026-12-08T02:11Z
+Re-reviewed 017cdd3 (Cedar policy syntax) + 4a432ee (test fixes) + 94ca0a4. Cedar fix semantically identical — type constraint moved from the invalid resource slot into the when clause; bare type names match the identity-stack Cedar schema + py-common wire convention; no grant broadened (role gate, assigned-customer gate, TM-PA-01 named-Client permit intact; live-verified ALLOW/deny). Test fixes correct: get_queue_url replaces the hand-built URL; both teardowns restore seeded state via idempotent paths; no weakened assertions. Three non-blocking nits logged (act3 restore skip on step-5 failure; hardcoded seed emails; LLD §6 text drift). m-0567/m-0570 answered + resolved.
+- Decision: Cedar fix is security-relevant and postdates the security review — dispatch security-reviewer re-review before archive (event-hub precedent).
+
+## 19. review-security (re-review: Cedar fix) · security-reviewer · PASS · 2026-12-08T02:13Z
+Re-review of 017cdd3: PASS. When-clause type constraints semantically equivalent, no grant broadening; bare type names match the identity-stack schema + py-common wire convention; entityType server-controlled (no type-confusion path). Role gate, assigned-customer gate, TM-PA-01 named-Client permit intact; TM-PA-01/02/03 mitigations unaffected; Identity seed re-run idempotent, no privilege change. Infra jest 32/32. Addendum committed 538d7ec.
+- Decision: party-account DoD met (build/test/code review/security review/docs/deploy all PASS). Archive.

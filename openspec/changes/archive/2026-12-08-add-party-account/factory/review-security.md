@@ -107,3 +107,80 @@ issues:
     detail: SEC-PA-01 — simulators/party/src/party_simulator/router.py:200-202 _list_data parses offset/limit with bare int(): non-integer values 500 on the unauthenticated public data API, negative values slice unexpectedly. Validate as integers >= 0 and answer a vendor-style 400. Non-blocking (board m-0344); fold into the next simulator touch.
 next: factory
 ```
+
+---
+
+# Re-review addendum — Cedar policy syntax fix (017cdd3), 2026-12-08
+
+**Scope:** the security-relevant change since the original PASS — commit `017cdd3`
+(fix infra: party-account Cedar policy syntax for the Verified Permissions API,
+deploy-stage). The original review is not re-litigated. Independent check of the
+code-reviewer's re-review addendum (review-code.md §7.1).
+
+## 1. Cedar policy fix — verified, no grant broadening
+
+- **Semantic equivalence:** the type constraint moved from the invalid resource
+  slot into the `when` clause (`resource is PartyCollection` / `resource is
+  PartyRecord`). For a permit whose resource slot is the unrestricted `resource`
+  variable, an `is`-check in the `when` clause is the standard Cedar encoding of
+  the same type restriction — no grant broadening. The original resource-slot
+  form was rejected by the VP API and never deployed, so there is no regression
+  against live state; the fix is purely additive.
+- **Bare type names are correct, not a weakening:** the identity-stack Cedar
+  schema declares the entity types bare (`PartyCollection` / `PartyRecord` —
+  `infra/lib/identity-stack.ts:821-822`), and py-common `authorize()` sends the
+  server-side constant verbatim as the request `entityType`
+  (`packages/py-common/src/galaxy_common/policy.py:275`;
+  `services/party-account/src/party_account/reads.py:71-72`). A fully-qualified
+  `is`-check could never match the wire convention.
+- **No type-confusion bypass:** the `entityType` in the IsAuthorized request is
+  set by server code per operation (fixed constants), never from request payload
+  or user input; `targetCustomer` is likewise derived server-side from the item's
+  customer. A caller cannot influence which `is`-check a decision is evaluated
+  against.
+- **Least privilege intact:** same principal class (User), same action
+  (`readPartyData`), same role gate (`customerProjectManager`), same per-item
+  assigned-customer gate (`context.assignedCustomers.contains(context.targetCustomer)`).
+  The other four policies (recordInteraction, triggerSync, the TM-PA-01
+  named-Client permit, the publish binding) are untouched by the commit.
+- **Threat-model alignment:** TM-PA-01 (per-item gate + named-Client permit),
+  TM-PA-02 (PM row-filter) and TM-PA-03 (queue-path idempotency) all live in
+  service code, which this commit does not touch — the mitigations hold
+  unchanged. Live-verified per the deploy report: assigned PM ALLOW, unassigned
+  PM 403.
+- **Tests:** `npx jest test/party-account-stack.test.ts` re-run here — 32/32
+  pass, pinning the corrected bare-type form plus the role and context gates.
+
+## 2. Identity seed re-run (deploy-stage) — no privilege change
+
+The seed custom-resource handler treats any non-Delete request as a seed run and
+`run_seed` is get-or-create throughout, including
+`store.get_or_create_assignment(pm.sub, ASSIGNED_CUSTOMER_KEY)`
+(`infra/lambda/seed/src/galaxy_seed/seed.py:189`). The re-run restores the
+designed seeded state (PM → customer-a assignment, both users mirrored
+`active`); it grants nothing beyond the seed's fixed, reviewed scope. No new
+attack surface.
+
+## 3. Board record
+
+- `threads --open --to security-reviewer` → none at review start.
+- No findings → no challenge/red-flag messages posted.
+
+## 4. Verdict
+
+**PASS.** The corrected Cedar policies match the design and threat model with no
+principal/action/resource broadening; the `when`-clause constraints are sound
+(server-controlled entityType, no type-confusion path); the seed re-run is
+idempotent with no privilege change.
+
+```handoff
+status: PASS
+change: add-party-account
+stage: review-security
+agent: security-reviewer
+summary: Re-review of the deploy-stage Cedar syntax fix (017cdd3): PASS. The type constraint moved from the invalid resource slot into the when clause is semantically equivalent with no grant broadening; bare type names match the identity-stack schema and the py-common wire convention, and the request entityType is server-controlled (no type-confusion bypass). Role gate, assigned-customer gate and the TM-PA-01 named-Client permit are intact; TM-PA-01/02/03 mitigations unaffected (service code untouched); the Identity seed re-run is idempotent with no privilege change. Infra jest re-run 32/32.
+artifacts:
+  - openspec/changes/add-party-account/factory/review-security.md
+issues: []
+next: factory
+```
