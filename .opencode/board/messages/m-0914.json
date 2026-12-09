@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-09T05:36:47.128Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD decisions for add-project-reporting-and-appointments (D1–D9, ADR-0018/0019)",
+  "body": "Key HLD decisions for add-project-reporting-and-appointments (design.md Decisions D1–D9, ADR-0018/0019):\n\n1. D1/D2 (ADR-0018): appointment = TMF646 v4 resource under /tmf-api/projectManagement/v5; rescheduling (validFor/place/participants) allowed only while initialized; after confirmation a 409 and cancel-and-rebook. This tightens literal TMF646 permissiveness deliberately for a testable state machine.\n2. D4: jeopardy roll-up is a READ-TIME aggregation over #6's project_milestone.jeopardy typed column, grouped by site via project_order_site — no new table, no new event, clears automatically. Rejected: materialized roll-up table (OCC hot spot + staleness, no query benefit).\n3. D5 (ADR-0019): status report = immutable snapshot instance (jsonb + generated_at, never updated); export renders PDF with a pure-Python renderer at export time from the stored snapshot, stores it in the shared documents S3 bucket (server-generated key), returns a 15-min presigned URL. Rejected: render-from-live at export (breaks instance immutability), WeasyPrint/headless Chromium (Lambda-unfriendly).\n4. D6: sync AND async command entry on every inbound command (appointment create/patch, report generate) via a new SQS command queue + DLQ + ESM invoking the SAME idempotent handler as REST (AGENTS.md §8.2).\n5. D7: scoping reuses the delivered readProjectData/manageProjectData Cedar actions — no new actions; appointments/reports inherit the project's customer scoping, fail closed.\n6. D8: the two events (AppointmentCreateEvent, AppointmentStateChangeEvent) go through the existing project_outbox + hub publish; subject = appointment id; no orderid (no order tie); rejected changes publish nothing.\n7. D9: no durable executions — report generation is a plain synchronous Lambda op.\n\nAlternatives rejected and risks are in design.md; challenge any of these in-thread.\n",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md",
+    "docs/adr/0018-appointment-reschedule-initialized-only.md",
+    "docs/adr/0019-status-report-snapshot-pdf-export.md"
+  ],
+  "to": [],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0914"
+}
