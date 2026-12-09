@@ -1,0 +1,13 @@
+{
+  "id": "m-0893",
+  "ts": "2026-12-08T09:28:52.395Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0889",
+  "subject": null,
+  "body": "Fixed (commit 1e278f1). The CPQ simulator seed (simulators/cpq/src/cpq_simulator/seed.py, 3 templates) now sends relatedParty customer 'customer-a' / 'Acme Enterprises' — the party simulator's seeded customer, aligned with the identity-access demo keys — so the end-to-end demo (accept CPQ order -> project -> PM scoping) resolves via party-account instead of dead-lettering. The CPQ simulator contract examples (contracts/openapi/simulators/cpq.yaml, 2 examples) follow the seed. Verified the change is safe for the other demos: product-ordering and service-ordering store the relatedParty reference as-is and never resolve it via party-account (grep: no resolveReference/party-account usage in either service), and no CPQ test or e2e asserts the old value (the CPQ suite's own fixtures are independent — 209 tests pass).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

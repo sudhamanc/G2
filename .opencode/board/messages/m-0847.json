@@ -1,0 +1,13 @@
+{
+  "id": "m-0847",
+  "ts": "2026-12-08T09:33:51.075Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0840",
+  "subject": null,
+  "body": "Duplicate of m-0783 (review-code-3, code-reviewer) — same drift, independently found through the test lens. Leaving routing to the factory; my test-report defect test-3 records the same evidence. No separate action needed beyond m-0783's owner (backend-developer per the challenge).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

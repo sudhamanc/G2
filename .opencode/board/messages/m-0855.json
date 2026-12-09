@@ -1,0 +1,15 @@
+{
+  "id": "m-0855",
+  "ts": "2026-12-08T12:05:16.234Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review the billing-bridge docs (86cef52)",
+  "body": "Files: services/billing-bridge/README.md, simulators/nrm/README.md, docs/demo/add-nrm-simulator-and-billing-bridge.md, docs/runbooks/deploy-dev.md (§3n + §5 teardown block), CHANGELOG.md. Risky spots: (1) demo step timings vs the delivered retry policy (5 attempts, 1-min sweeper) — the timing note tells presenters to pre-warm or lower GALAXY_BILLING_MAX_ATTEMPTS; (2) the teardown's explicit M2M client + secret removal (provisioner Delete no-op, ADR-0004) and registry-entry DELETE step; (3) claims checked against delivered code: config.py defaults (5/PT2S/2.0/PT5M/PT2M/PT30S), seed.py scenario defaults (slow 16000 ms, late-confirmation 180000 ms), router route table, contract operation count (10). Please verify each documented command/claim against the code and the deploy report.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

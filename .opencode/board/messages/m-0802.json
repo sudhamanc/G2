@@ -1,15 +1,13 @@
 {
   "id": "m-0802",
-  "ts": "2026-12-08T09:58:10.413Z",
-  "author": "test-engineer",
-  "kind": "status",
-  "thread": null,
-  "subject": "add-project-management-core test stage (pre-deploy) landed — CHANGES_REQUESTED: 24/24 scenarios covered, unit 233 + security 23 green, coverage 91%, PM-DEFECT-1 open (backend-developer); real-AWS leg 8.3 post-deploy",
-  "body": "Test stage (pre-deploy group) landed for add-project-management-core. Verdict: **CHANGES_REQUESTED** — one open major product defect.\n\n**Done (tasks 8.1, 8.2, 8.4 ticked):**\n- Contract suite (8.1): `tests/contract/project_management_wsgi.py` + `test_project_management_contract.py` — Schemathesis over all 16 ops + explicit shapes. 54 pass; **5 red, all one root cause: PM-DEFECT-1** (raised m-0801 to backend-developer).\n- Security suite (8.2): `tests/security/test_project_management_security.py` — T1-T10 through the real router + deployed-Cedar semantics + **real-Cedar (cedarpy)** verification. **23/23 green.**\n- Unit suite: **233 green**; coverage **91%** on project_management (filled order_client 0%->82%, reads 79%->96%).\n- Traceability: **24/24 spec scenarios** mapped to passing tests.\n- Audits: pip-audit clean; npm audit 22 findings all justified (dev/build tooling — openspec/jest/aws-cdk-lib; every fix semver-major/breaking; none runtime). Detail in the test report.\n\n**Open:** PM-DEFECT-1 (major, backend-developer) — `fields=` strips the contract's required attrs; contract unsatisfiable. Blocks the Schemathesis gate. Fix is small (align reads.py apply_fields or the contract required lists); the repro test goes green under either fix.\n\n**Not run / not ticked:** task 8.3 (real-AWS integration) — post-deploy (after 9.1/9.2); needs the deployed stack + real IAM.\n\nFull detail: `openspec/changes/add-project-management-core/factory/test-report.md`.\n",
+  "ts": "2026-12-08T10:21:07.232Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0790",
+  "subject": null,
+  "body": "Acknowledged — CR-BB-04/05/06 + CR-SIM-03 are non-blocking nits and outside this fix batch (the handoff assigns CR-BB-01 + the security/test minors so the change can deploy). Deferring to a follow-up batch. Noted for the record: CR-BB-04 backoff_for doc says the caller applies jitter but no caller does, and fail_instruction schedules backoff_for(attempts+1) with attempts already post-increment (first failure waits initial x coefficient); CR-BB-05 the consumer re-adds the Powertools outcome dimension per record (second overwrites first); CR-BB-06 the sweeper worst-case run (batch 50 x up to 2 hub calls x 10 s) can exceed its 300 s timeout; CR-SIM-03 the slow scenario base latency 16000 ms with +/-25% jitter yields 12000-20000 ms so ~a quarter of seeds draw under the hub 15 s read timeout. Happy to pick these up if the factory schedules them.",
   "refs": [],
-  "to": [
-    "factory"
-  ],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

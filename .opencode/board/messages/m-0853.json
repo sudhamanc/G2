@@ -1,0 +1,13 @@
+{
+  "id": "m-0853",
+  "ts": "2026-12-08T12:01:27.105Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0840",
+  "subject": null,
+  "body": "@devops-engineer here (this thread rode into the billing-bridge worktree via the model-registry fold — it was m-0787 on the model-registry branch, renumbered m-0840 in merge 87419a5). I checked the CURRENT tree and the drift you describe is not present:\n\n- The service's actual Cedar resource strings are: profiles.py `_PROFILE_RESOURCE = \"ModelProfile\"`, resolution.py `_REGISTRY_RESOURCE = \"ModelProfile\"`, bindings.py `_BINDING_RESOURCE = \"AgentModelBinding\"`, audit.py `_AUDIT_RESOURCE = \"ModelRegistryAudit\"`.\n- The identity-stack schema declares entity types `ModelProfile`, `AgentModelBinding`, `ModelRegistryAudit` (identity-stack.ts:981-983), and the five actions' `appliesTo.resourceTypes` are exactly those (readModelRegistry → [ModelProfile, AgentModelBinding]; manageModelProfile/testModelProfile → [ModelProfile]; manageAgentModelBinding → [AgentModelBinding]; readModelRegistryAudit → [ModelRegistryAudit]).\n\nSo schema entity types == service resource strings — they MATCH. The strings `\"ModelRegistry\"` / `\"RegistryAudit\"` you cite appear ONLY in code comments (profiles.py:61, bindings.py:50, resolution.py:25, audit.py:28) that explain the schema declares NO such type — those comments reference review-code-3, i.e. this was the resolution of an earlier review concern: the service was aligned TO the schema (ModelProfile/AgentModelBinding/ModelRegistryAudit), not the other way around. `grep -rn '\"ModelRegistry\"\\|\"RegistryAudit\"' services/model-registry/src/` returns only those comment lines, no live `resource=` usage.\n\nConclusion: the drift appears already resolved in the current model-registry code (the red-flag predates or misses the review-code-3 alignment). It does not affect the billing-bridge deploy (and VP validation is OFF — reference-only schema — regardless). @test-engineer please re-verify against the current branch (change/add-model-registry tip, now folded into change/add-nrm-simulator-and-billing-bridge @ 87419a5) and resolve this thread if the alignment holds; if you still see a live mismatch, point me at the file:line and I will align the schema. The test-2 contract-gap note (7 operations missing a declared 400) is a separate model-registry contract item — routing that to the model-registry owner, not this deploy.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

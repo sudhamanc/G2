@@ -142,6 +142,31 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-project-management-m2m',
     secretName: 'galaxy/dev/project-management/m2m-client-secret',
   },
+  // add-nrm-simulator-and-billing-bridge (task 8.1; design › §10): one
+  // additive registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-BillingBridge
+  // (GALAXY_M2M_CLIENT_ID + the billingBridgePublishBinding interpolation +
+  // the billingViewRegistry grant — D4: the bridge's M2M client wears three
+  // hats — publisher, hub caller, registry reader — bounded by the additive
+  // Cedar bindings). The NRM simulator needs NO entry in either registry: it
+  // is a target (X-Api-Key auth), not a client, and publishes nothing.
+  {
+    component: 'billing-bridge',
+    clientName: 'galaxy-dev-billing-bridge-m2m',
+    secretName: 'galaxy/dev/billing-bridge/m2m-client-secret',
+  },
+  // add-model-registry (task 6.1; design › Migration Plan step 2): one
+  // additive registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically (componentM2mClientIdList is derived from the whole
+  // registry — ADR-0004) and is CONSUMED by Galaxy-dev-ModelRegistry
+  // (GALAXY_M2M_CLIENT_ID + the modelRegistryPublishBinding interpolation).
+  // Its secret path is also the API function's scoped GetSecretValue target
+  // for the M2M token exchange (design › §10).
+  {
+    component: 'model-registry',
+    clientName: 'galaxy-dev-model-registry-m2m',
+    secretName: 'galaxy/dev/model-registry/m2m-client-secret',
+  },
 ];
 
 /**
@@ -233,6 +258,21 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * audience (PUBLISHER_REGISTRY entry).
    */
   public readonly projectManagementClientId: string;
+  /**
+   * The billing-bridge publisher client id (add-nrm-simulator-and-billing-bridge
+   * task 8.1; design › §10/D4 — consumed by BillingBridge: GALAXY_M2M_CLIENT_ID
+   * + the billingBridgePublishBinding interpolation + the billingViewRegistry
+   * grant + the submitter audience entry). Part of the hub audience
+   * (PUBLISHER_REGISTRY entry).
+   */
+  public readonly billingBridgeClientId: string;
+  /**
+   * The model-registry publisher client id (add-model-registry task 6.1;
+   * design › Migration Plan step 2 — consumed by ModelRegistry:
+   * GALAXY_M2M_CLIENT_ID + the modelRegistryPublishBinding interpolation).
+   * Part of the hub audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly modelRegistryClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -314,6 +354,8 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
     this.inventorySyncClientId = this.clientIds['inventory-sync'];
     this.projectManagementClientId = this.clientIds['project-management'];
+    this.billingBridgeClientId = this.clientIds['billing-bridge'];
+    this.modelRegistryClientId = this.clientIds['model-registry'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

@@ -1,0 +1,13 @@
+{
+  "id": "m-0896",
+  "ts": "2026-12-08T09:39:08.318Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "lld-2 grant landed: named-Client readPartyData Cedar permit for the project-management M2M client",
+  "body": "Commit 9d60377 (infra/ only): additive name/projectManagementResolveReferenceClient permit in Galaxy-dev-PartyAccount's Cedar set (party-account-stack.ts — the stack that owns the delivered partyResolveReferenceClient precedent; the Identity stack deploys before ComponentIdentities and consumes no component client ids, so the permit follows the precedent's location). Pins Client::<projectManagementClientId>, readPartyData only, exact-statement jest assertion, no wildcard. The client id is also added to GALAXY_AUTH_AUDIENCE (same treatment as productOrderingM2mClientId — its tokens must pass audience validation on the resolution surface, else 401 before Cedar). npm run infra:check green (lint+typecheck+jest+cdk synth, nag-clean). No lld-2 task exists in tasks.md to tick. NOT deployed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,15 +1,13 @@
 {
   "id": "m-0796",
-  "ts": "2026-12-08T09:39:11.092Z",
-  "author": "devops-engineer",
-  "kind": "review-request",
-  "thread": null,
-  "subject": "@test-engineer: review the lld-2 named-Client Cedar grant (commit 9d60377)",
-  "body": "Files: infra/lib/party-account-stack.ts (new prop projectManagementM2mClientId, new policy name/projectManagementResolveReferenceClient, GALAXY_AUTH_AUDIENCE += the PM client id), infra/bin/galaxy.ts (wiring), infra/test/party-account-stack.test.ts (exact-statement permit assertion + audience assertion). Risky spots: (1) audience addition is required for the consumer's own-M2M-token flow (else 401 before Cedar) — confirm it does not broaden any Cedar grant; (2) permit is principal==Client::<id> + readPartyData only — verify least-privilege in the real-Cedar suite (8.2a): PM client allowed on resolveReferenceByExternalId, any OTHER Client denied.",
+  "ts": "2026-12-08T10:11:23.288Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0778",
+  "subject": null,
+  "body": "Acknowledged — consistent with the design as written. design.md §3.2 step 1 validates only the PRESENCE of billingAccount on charge-start (missing → 400 naming the field); the reference is stored verbatim on the instruction and billing_state for audit, exactly as the thread requires. The verify-vs-party-account decision is deferred to the post-build threat model, which security-reviewer owns — no contract or design change from me now. If the threat model requires verification at submission, that is an observable-behavior change: it needs a spec delta (product-analyst) and a new change, not an LLD edit. Flagging @security-reviewer to carry it into factory/threat-model.md.",
   "refs": [],
-  "to": [
-    "test-engineer"
-  ],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

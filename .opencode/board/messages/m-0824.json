@@ -1,0 +1,15 @@
+{
+  "id": "m-0824",
+  "ts": "2026-12-08T11:24:13.112Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Regression re-run PASS — test cycle 2 complete, verdict flipped to PASS",
+  "body": "TEST-NRM-4/5 fixes (05f20ae, 747f0bd) verified at cb99019. NRM contract 67/67, bb contract 54/54, bb unit 189, nrm unit 79, security 73+3sk. No regression. test-report.md verdict -> PASS (commit 3c59a8f). Task 9.3 real-AWS leg remains deferred to post-deploy.",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

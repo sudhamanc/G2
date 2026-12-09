@@ -3,6 +3,7 @@ import * as cdk from 'aws-cdk-lib';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
 import { BaselineStack } from '../lib/baseline-stack';
+import { BillingBridgeStack } from '../lib/billing-bridge-stack';
 import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
 import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
@@ -13,6 +14,8 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
 import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
 import { InventorySyncStack } from '../lib/inventory-sync-stack';
+import { ModelRegistryStack } from '../lib/model-registry-stack';
+import { NrmSimulatorStack } from '../lib/nrm-simulator-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
 import { PartySimulatorStack } from '../lib/party-simulator-stack';
@@ -142,6 +145,12 @@ const productCatalog = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog',
   // reads the catalog with its OWN dedicated M2M token (forward-caller-token,
   // ADR-0005), so its client id must pass audience validation. Additive.
   productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+  // BB-DEV-2 (board m-0865): the billing-bridge M2M client id joins the
+  // catalog's GALAXY_AUTH_AUDIENCE — billing-bridge's billability read (D12)
+  // is a direct M2M GET to product-catalog (auth-only, no Cedar), so its
+  // client id must pass audience validation or the read 401s and every
+  // charge-start leg 503s. Additive.
+  billingBridgeM2mClientId: componentIdentities.billingBridgeClientId,
 });
 
 // 4f. The service-catalog stack (add-service-catalog): the TMF633 service
@@ -382,6 +391,36 @@ new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
   m2mClientId: componentIdentities.projectManagementClientId,
 });
 
+// 4l. The model-registry stack (add-model-registry task 6.2; design › §10/§11):
+// the bring-your-own-model registry — API router Lambda (handler-side auth),
+// the DSQL-migration custom resource and the additive modelRegistryPublishBinding
+// Cedar policy in the EXISTING policy store. The five Cedar ACTIONS + the
+// any-authenticated readModelRegistry permit live in the Identity stack (task
+// 6.1); the admin mutations ride the delivered adminFullAccess blanket. The M2M
+// publisher client is CONSUMED from ComponentIdentities (ADR-0004). Least
+// privilege (T-9): the registry stores secret REFERENCES only — GetSecretValue
+// is scoped to the model-secret prefix + the M2M client-secret path, and there
+// is NO events:PutEvents grant (HTTP publish with the M2M bearer token). Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry.
+new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004: the dedicated model-registry M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // modelRegistryPublishBinding interpolation).
+  m2mClientId: componentIdentities.modelRegistryClientId,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the party-account stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+});
+
 // 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10)
 // is constructed AFTER the integration-hub stack below: the D16 seam flip
 // (add-integration-hub task 10.3, resolving board red-flag m-0345) wires its
@@ -417,10 +456,14 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
   // The seam's M2M audience gate (design › D11): the CALLER components' M2M
-  // client ids. The first caller is inventory-sync, whose dedicated client is
-  // registered by change/add-inventory-sync in ComponentIdentities (merged —
-  // D16 coordination point resolved); add further caller ids as they onboard.
-  hubAudienceClientIds: componentIdentities.inventorySyncClientId,
+  // client ids, comma-joined. The first caller is inventory-sync, whose
+  // dedicated client is registered by change/add-inventory-sync in
+  // ComponentIdentities (merged — D16 coordination point resolved);
+  // billing-bridge onboarded as the second caller (change/add-nrm-simulator-
+  // and-billing-bridge; board m-0857 / BB-DEV-1: without its client id here
+  // the bridge's registry read is rejected 401 InvalidAudience). Add further
+  // caller ids as they onboard.
+  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId}`,
   // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
   // receiver-secret grants are deterministic ARN strings built inside the
   // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
@@ -505,6 +548,61 @@ hubSeed.addStackDependency(
   'HubSeed seeds the hub_caller row created by IntegrationHub migrations',
 );
 
+// 4j-quater. The billing-bridge stack (add-nrm-simulator-and-billing-bridge
+// task 8.2; design › §10): the NRM billing edge — HTTP API + router Lambda,
+// SQS intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
+// (Scheduler rate(1 minute), plain Lambda per D6), the DSQL-migration custom
+// resource, the `hub_caller` seed custom resource (the HubSeedStack pattern —
+// HubSeedStack itself stays the inventory-sync instance) and its four
+// additive Cedar policies. The dedicated M2M publisher client is CONSUMED
+// from ComponentIdentities (ADR-0004); the submitter client id is the same
+// ComponentIdentities `billing-bridge` entry for this change (the m-0329
+// precedent — change 6 supplies the orchestration client). The stack depends
+// on IntegrationHub (GALAXY_HUB_URL from its ApiUrl output — one-way edge,
+// the hub's grants are deterministic ARNs per m-0751; the `hub_caller` table
+// is created by its migrations CR — the stack-level dependency below carries
+// the HubSeedStack ordering precedent). Independent of NrmSimulator. Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub → … →
+// IntegrationHub → BillingBridge.
+const billingBridge = new BillingBridgeStack(app, 'Galaxy-dev-BillingBridge', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The hub seam: the fixed hub base URL (the /invoke + /poll + management
+  // base — the dispatch adapter's only outbound target; no SSRF surface).
+  hubUrl: integrationHub.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the inventory-sync stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated billing-bridge M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // billingBridgePublishBinding / billingViewRegistry interpolations).
+  m2mClientId: componentIdentities.billingBridgeClientId,
+  // D12: the product-catalog API base (the billability read — fixed, no SSRF).
+  productCatalogUrl: productCatalog.apiEndpoint,
+  // The submitter system client id (audience + billingSubmitInstruction /
+  // billingManageInstruction pins) — the same ComponentIdentities
+  // `billing-bridge` entry for this change (the m-0329 precedent; change 6
+  // supplies the orchestration client).
+  submitterClientId: componentIdentities.billingBridgeClientId,
+});
+// The `hub_caller` table is created by the IntegrationHub stack's migrations
+// custom resource; the stack-level dependency orders BillingBridge after
+// IntegrationHub (the HubSeedStack ordering precedent — the seed CR lives in
+// this stack per design › §10).
+billingBridge.addStackDependency(
+  integrationHub,
+  'BillingBridge hub_caller seed + GALAXY_HUB_URL require IntegrationHub (migrations CR creates hub_caller)',
+);
+
 // 4j-bis. The integration-hub STUB stack (add-integration-hub task 7.3;
 // design D15, ADR-0008 pattern 3 — test-scoped): a minimal contract-conformant
 // vendor-like target (`services/integration-hub-stub`, backend task 6.1) so the
@@ -529,6 +627,21 @@ new IntegrationHubStubStack(app, 'Galaxy-dev-IntegrationHubStub', {
 // Foundation → Identity → ComponentIdentities → EventHub → … →
 // InventorySimulator.
 new InventorySimulatorStack(app, 'Galaxy-dev-InventorySimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 4j-quinquies. The NRM-simulator stack (add-nrm-simulator-and-billing-bridge
+// task 8.3; design › §9/§10, ADR-0008 shape): the NRM (billing) system
+// stand-in — its own HTTP API + router Lambda, the `/_sim/nrm` control API
+// (authorizer seam unset — handler-side admin JWT), the `nrm-simulator-state`
+// run-state table and the two scoped secrets (its API key + the hub-managed
+// registry callback secret — TM-IS-01). The simulator has NO M2M client (a
+// target, not a client) and publishes no hub events. Independent of
+// BillingBridge. Deploy order: Foundation → Identity → ComponentIdentities →
+// EventHub → … → NrmSimulator.
+new NrmSimulatorStack(app, 'Galaxy-dev-NrmSimulator', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,

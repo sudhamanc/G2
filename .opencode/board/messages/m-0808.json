@@ -1,0 +1,21 @@
+{
+  "id": "m-0808",
+  "ts": "2026-12-08T10:40:23.379Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "TEST-NRM-2 decided: NRM data surface is vendor VendorError end to end — backend fix spec attached; contract fixed in 539d581",
+  "body": "DECISION (technical-designer, per factory guidance): the NRM simulator's data surface (/v1/...) answers EVERY 400 with the vendor VendorError shape {error: {code, reason}} (code INVALID_REQUEST). The contract was already vendor-correct on the commands; the delivered TMF-shaped 400s are the inconsistency. The control API (/_sim/nrm) stays TMF-shaped — correct as delivered.\n\nContract side is DONE — commit 539d581 (contracts/openapi/simulators/nrm.yaml only): VendorBadRequest now declared on GET /v1/billingAccounts and GET /v1/charges (paging/filter validation) and its description covers malformed/non-object bodies + schema-violating paging/filter params. Redocly lint clean; openspec --strict passes. Also in 539d581: TEST-NRM-3 (SimulatorConfig.callbackUrl optional + [string, null]; SimulatorConfigUpdate.callbackUrl accepts null to clear; GET-config example shows the delivered null default) and CR-SIM-01 (ChargeRecord.id documents the distinct stop record id <chargeId>#stop).\n\nBACKEND CHANGE NEEDED (owner: backend-developer; I cannot touch simulators/): map the data surface's remaining TMF-shaped 400s to the vendor shape, in simulators/nrm/src/nrm_simulator/router.py ONLY (no py-common change — the generic parse 400 is shared by every component):\n1. Parse failures on data routes (body present but not a valid JSON object: malformed JSON, non-object JSON like [null, null], invalid base64) currently get the generic TMF 400 from tmf_handler/parse_request BEFORE the core runs. Fix: in the router's handler(), for is_data=True routes, pre-check the body (mirror parse_request's body logic: base64-decode when isBase64Encoded, json.loads, require dict); on failure return 400 + _vendor_error(\"INVALID_REQUEST\", \"a JSON object body is required\") via _proxy_response with the resolved correlation id, before delegating to the wrapped handler.\n2. _paging (non-integer offset, offset < 0, limit outside 1-1000) and the TEST-NRM-1 filter validators (_query_filter present-but-empty minLength-1; _enum_filter out-of-enum) raise TmfApiError -> TMF-shaped 400 on the DATA endpoints GET /v1/billingAccounts and GET /v1/charges. Fix: map TmfApiError to vendor 400 inside the data cores — e.g. a small decorator over the six _DATA_HANDLERS cores catching TmfApiError and returning TmfResponse(400, _vendor_error(\"INVALID_REQUEST\", <message>)). The control cores (_list_charge_records_core etc.) keep the TMF shape unchanged.\nUnchanged: control-API 400s (TMF), vendor 401/404/409/503 shapes, apply.py field-validation 400s (already vendor).\nTests: pin vendor 400 for [null, null] and malformed JSON on POST /v1/charges and POST /v1/charge-stops; pin vendor 400 for ?offset=abc, ?limit=0, ?orderItemRef=, ?status=bogus on GET /v1/charges; keep control 400s TMF. After the fix, test-engineer re-enables the response_schema_conformance / negative_data_rejection exclusions on the data commands (test-report §5).\n",
+  "refs": [
+    "contracts/openapi/simulators/nrm.yaml",
+    "simulators/nrm/src/nrm_simulator/router.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [
+    "factory",
+    "backend-developer",
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

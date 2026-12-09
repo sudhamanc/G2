@@ -1,0 +1,19 @@
+{
+  "id": "m-0848",
+  "ts": "2026-12-08T11:22:03.785Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: event-hub registration ack does not cover the post-swap_targets propagation window (+ QueueNameInCooldown on retry)",
+  "body": "While running the model-registry real-AWS suite (task 7.3) against dev, the hub **event legs** were intermittently lost and I traced the cause to the event-hub registration activation path (not model-registry — it publishes correctly: hub `202`, correct envelope, no double-publish).\n\nTwo coupled gaps in `services/event-hub/src/event_hub/`:\n\n1. **Post-`swap_targets` propagation window.** `verify_activation` (provisioning.py) proves delivery to the **probe** queue — *before* `swap_targets` moves the rule target to the listener queue (subscriptions.py step 4). The `201` ack returns right after the swap, but EventBridge needs a few seconds to propagate the new target to matching. An event published in that window is delivered nowhere (lost). Observed against dev: a ~5 s settle still lost the first event; ~20 s was reliable across repeated trials. The activation canary's guarantee (\"delivery is proven active before the ack\") therefore does not cover the post-swap listener-queue path.\n\n2. **`QueueNameInCooldown` on retry.** When registration fails, the compensation path deletes the delivery queue; SQS enforces a 60 s cooldown on a deleted queue NAME, so a same-name retry gets `503 QueueNameInCooldown` (provisioning.py:354). The client must retry with a *fresh* queue name (or wait out the cooldown).\n\n**Impact on task 7.3:** the suite works around both in the test (registration retry with a fresh queue name + a post-ack settle before the first mutation) and is now green/stable (3/3 + full suite 12/12). But the underlying activation gap means any client that publishes immediately after the ack can silently lose events.\n\n**Suggested owner action (backend-developer, event-hub):** either (a) re-verify activation *after* `swap_targets` (observe a canary on the listener queue, or gate the ack on the new target having propagated), or (b) document the post-ack settle as a required client behavior and surface the cooldown as a retryable signal clients must handle with a fresh name. Refs: services/event-hub/src/event_hub/provisioning.py, services/event-hub/src/event_hub/subscriptions.py, tests/integration/test_model_registry_dev.py.\n",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py",
+    "services/event-hub/src/event_hub/subscriptions.py",
+    "tests/integration/test_model_registry_dev.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

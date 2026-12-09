@@ -1,0 +1,17 @@
+{
+  "id": "m-0899",
+  "ts": "2026-12-08T09:43:43.345Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "review-code PASS for add-project-management-core — 8 follow-up findings (3 minor, 5 nit), none blocking",
+  "body": "Code review complete: factory/review-code.md. Verdict PASS — Cedar PM scoping fail-closed on all 16 ops, party-account resolution never yields a phantom project (D12 carried), event-fed projection dedupes before side effects with a validated jeopardy seam, parameterized SQL + guarded updates, five events with outbox parity, M2M secret hygiene proven by test. Verified during review: 198 pytest green, ruff + mypy --strict clean, openspec --strict valid, Redocly valid. Follow-ups (non-blocking): RC-1 minor — merge-patch null conflated with absent, dueDate can never be cleared (writes.py); RC-2 minor — consumer dedupe claim lost on a hard Lambda kill (consumer.py, platform-wide pattern); RC-3 minor — jeopardy signal for a not-yet-linked order is permanently acked; settle with skeleton #6 (also: the hub registration query component=product-ordering will not deliver galaxy.orchestration.* events — registration must be extended when orchestration lands). Nits: RC-4 ensure_project item-state asymmetry, RC-5 stale Customer casing in project-management-stack.ts comments (f90cffc missed them), RC-6 reads.py docstring claims M2M sees all (Cedar denies M2M reads), RC-7 N+1 list reads, RC-8 private-symbol usage.",
+  "refs": [
+    "services/project-management/src/project_management/writes.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

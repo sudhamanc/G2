@@ -1,0 +1,13 @@
+{
+  "id": "m-0856",
+  "ts": "2026-12-08T12:06:00.089Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0852",
+  "subject": null,
+  "body": "Design-doc reconciliation done (commit 34dfd85): design.md §4.2/§4.3 mapping refs now bare kebab-case (startcharge-req/-resp, stopcharge-req/-resp) and expressions root-form (billingAccount.id, not payload.billingAccount.id) — matching scripts/register-nrm-simulator.py and the delivered hub; §4.3 gained a format note (kebab-case id rule, root-form evaluation); §12 Q5 ref updated; §9.2 late-confirmation default corrected 300000 → 180000 ms (CR-SIM-02, per seed.py). openspec --strict passes. No script/service changes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

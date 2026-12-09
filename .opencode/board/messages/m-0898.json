@@ -1,0 +1,20 @@
+{
+  "id": "m-0898",
+  "ts": "2026-12-08T09:41:56.246Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: security review PASS — 3 minors (informational, no fix required for this change)",
+  "body": "add-project-management-core security review (full STRIDE threat model + code review) is PASS. Three minors recorded in openspec/changes/add-project-management-core/factory/review-security.md, informational only — none blocks archive: S-1 projection.py:404-410 apply_jeopardy persists the raw external signal.reason on project_order_item.jeopardy_reason (not API-exposed today; normalize when orchestration lands); S-2 writes.py:167-171 _actor() 'anonymous' fallback is unreachable under required-by-default auth but would silently anonymize the transitions log if auth were ever relaxed; S-3 consumer.py:87-95 _dedupe_table() hard-coded fallback table name fails closed via IAM but could fail fast at startup instead. All 18 threat-model mitigations (T1-T18) verified; pip-audit/npm-audit/cdk-nag/secret-grep clean.",
+  "refs": [
+    "openspec/changes/add-project-management-core/factory/review-security.md",
+    "services/project-management/src/project_management/projection.py:404",
+    "services/project-management/src/project_management/writes.py:167",
+    "services/project-management/src/project_management/consumer.py:87"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

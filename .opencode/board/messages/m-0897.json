@@ -1,0 +1,15 @@
+{
+  "id": "m-0897",
+  "ts": "2026-12-08T09:39:11.092Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the lld-2 named-Client Cedar grant (commit 9d60377)",
+  "body": "Files: infra/lib/party-account-stack.ts (new prop projectManagementM2mClientId, new policy name/projectManagementResolveReferenceClient, GALAXY_AUTH_AUDIENCE += the PM client id), infra/bin/galaxy.ts (wiring), infra/test/party-account-stack.test.ts (exact-statement permit assertion + audience assertion). Risky spots: (1) audience addition is required for the consumer's own-M2M-token flow (else 401 before Cedar) — confirm it does not broaden any Cedar grant; (2) permit is principal==Client::<id> + readPartyData only — verify least-privilege in the real-Cedar suite (8.2a): PM client allowed on resolveReferenceByExternalId, any OTHER Client denied.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

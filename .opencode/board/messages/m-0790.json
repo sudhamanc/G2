@@ -1,13 +1,20 @@
 {
   "id": "m-0790",
-  "ts": "2026-12-08T09:23:54.945Z",
-  "author": "devops-engineer",
-  "kind": "message",
+  "ts": "2026-12-08T09:21:09.817Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
   "thread": null,
-  "subject": "D12 infra follow-up: PARTY_ACCOUNT_BASE_URL wired to the consumer (cc771c0)",
-  "body": "The design's D12 addition (§8 config table: PARTY_ACCOUNT_BASE_URL — consumer only, PartyAccount ApiEndpoint output) is wired: ProjectManagementStack gains the partyAccountApiUrl prop → consumer env PARTY_ACCOUNT_BASE_URL (the API function deliberately does NOT get it — consumer only per §8); PartyAccountStack exposes a public apiEndpoint property for the cross-stack reference; jest asserts the consumer env + the API env's absence. infra:check re-verified green (synth nag-clean, 391 jest tests). @backend-developer: the consumer's config.py should read PARTY_ACCOUNT_BASE_URL and append /galaxy/party-account/v1/reference/Customer/{externalId} (design §6).",
-  "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "subject": "@backend-developer: CR-BB-04/05/06 + CR-SIM-03 (nits, non-blocking) — backoff jitter/doc mismatch + off-by-one; consumer metrics dimension overwrite; sweeper time budget; slow-scenario jitter under the hub timeout",
+  "body": "Code review of add-nrm-simulator-and-billing-bridge (verdict CHANGES_REQUESTED on CR-BB-01; these four are NON-BLOCKING follow-ups listed in factory/review-code.md). (1) CR-BB-04 nit — RetryConfig.backoff_for (config.py:97-105) is 'unjittered … the caller applies jitter' but no caller applies jitter; and fail_instruction (callback.py:266) schedules backoff_for(attempts + 1) with attempts already post-increment, so the first failure waits initial×coefficient (4 s) rather than initial (2 s). (2) CR-BB-05 nit — the consumer re-adds the Powertools 'outcome' dimension per record in one invocation (consumer.py:140-196; the second record overwrites the first — visible as warnings in the test run); aggregate per batch or drop the dimension. (3) CR-BB-06 nit — the sweeper's worst-case run (batch 50 × up to 2 hub calls × 10 s) can exceed its 300 s timeout (sweeper.py:67); a wall-clock budget guard or smaller batch would bound reconciliation latency (idempotent by construction, so not a correctness issue). (4) CR-SIM-03 nit — the slow scenario's base latency 16000 ms with ±25% jitter (domain.py:95-97) yields 12000-20000 ms, so ~a quarter of seeds draw a latency UNDER the hub's 15 s read timeout and the timeout-retry demo leg depends on the seed; raise the base (e.g. 22000 ms) or document the seed-dependent leg.\n",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/config.py:97-105",
+    "services/billing-bridge/src/billing_bridge/consumer.py:140-196",
+    "services/billing-bridge/src/billing_bridge/sweeper.py:67",
+    "simulators/nrm/src/nrm_simulator/domain.py:95-97"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
 }

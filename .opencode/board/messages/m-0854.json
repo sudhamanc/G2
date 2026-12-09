@@ -1,0 +1,13 @@
+{
+  "id": "m-0854",
+  "ts": "2026-12-08T12:05:16.182Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "docs landed — billing-bridge + NRM simulator (86cef52)",
+  "body": "Deferred docs stage complete (tasks 11.1-11.3 ticked), commit 86cef52: services/billing-bridge/README.md + simulators/nrm/README.md (full component docs incl. m-0778 audit note, TM-IS-01/04 split-secret topology, forward obligations), docs/demo/add-nrm-simulator-and-billing-bridge.md (proposal demo story, ~5 min), docs/runbooks/deploy-dev.md §3n + §5 teardown, CHANGELOG entry. One code-vs-design reconciliation applied: late-confirmation callbackDelayMs default documented as 180000 ms (delivered seed.py) not 300000 ms (design §9.2) — deploy-2-style design-doc reconciliation belongs to technical-designer. No threads addressed to tech-writer were open.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

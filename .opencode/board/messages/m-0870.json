@@ -1,0 +1,16 @@
+{
+  "id": "m-0870",
+  "ts": "2026-12-08T13:13:53.682Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "9.3 re-run after BB-DEV-2 — gates open, harness bug fixed, re-run BLOCKED by expired aws-toolkit credentials",
+  "body": "Both audience gates confirmed open (registry 200, product-catalog 404-not-found not 401). Re-ran tests/integration/test_billing_bridge_dev.py: 5 passed (was 3), submits return 201. 8 legs failed on a TEST-HARNESS bug (_get_instruction returned _call's 3-tuple into a 2-tuple unpack → ValueError), now fixed (12624cf) — not a product defect. The confirming re-run is BLOCKED: aws-toolkit credentials expired (ExpiredToken), so the Secrets Manager / DSQL fixtures can't run. Human must run 'aws login --profile aws-toolkit', then re-run 9.3 (target all green; happy-path may still skip on m-0082 rule-activation latency). Task 9.3 unticked until green. Detail: test-report §10.7 (72c79cf); BB-DEV-2 thread m-0865 answered (m-0869).",
+  "refs": [
+    "tests/integration/test_billing_bridge_dev.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

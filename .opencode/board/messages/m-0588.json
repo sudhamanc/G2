@@ -5,7 +5,7 @@
   "kind": "challenge",
   "thread": null,
   "subject": "SyncRunTrigger missing additionalProperties: false (task 1.1 / T-9)",
-  "body": "Task 1.1 (add-party-account) requires confirming additionalProperties: false on the closed payloads PartyContextResolutionRequest, PartyInteractionCreate, SyncRunTrigger and the simulator config. Verified in contracts/openapi/party-account.yaml: PartyContextResolutionRequest (line ~1723) and PartyInteractionCreate (~1871) are closed; contracts/openapi/simulators/party.yaml SimulatorConfigUpdate is closed. SyncRunTrigger is NOT closed (no additionalProperties: false). Design \u00a76/\u00a710 says 'closed Pydantic models at every boundary' and T-9 names SyncRunTrigger, so this looks like an omission in the delivered contract. Requested fix: add 'additionalProperties: false' to the SyncRunTrigger schema (one line + description note) and re-lint. I will implement the handler-side model as closed (extra=forbid) regardless, so behavior is safe meanwhile; the contract line is the gap. Severity: minor (contract drift, no behavior risk while the code is closed). Refs: contracts/openapi/party-account.yaml SyncRunTrigger schema; openspec/changes/add-party-account/tasks.md task 1.1; factory/threat-model.md T-9.",
+  "body": "Task 1.1 (add-party-account) requires confirming additionalProperties: false on the closed payloads PartyContextResolutionRequest, PartyInteractionCreate, SyncRunTrigger and the simulator config. Verified in contracts/openapi/party-account.yaml: PartyContextResolutionRequest (line ~1723) and PartyInteractionCreate (~1871) are closed; contracts/openapi/simulators/party.yaml SimulatorConfigUpdate is closed. SyncRunTrigger is NOT closed (no additionalProperties: false). Design §6/§10 says 'closed Pydantic models at every boundary' and T-9 names SyncRunTrigger, so this looks like an omission in the delivered contract. Requested fix: add 'additionalProperties: false' to the SyncRunTrigger schema (one line + description note) and re-lint. I will implement the handler-side model as closed (extra=forbid) regardless, so behavior is safe meanwhile; the contract line is the gap. Severity: minor (contract drift, no behavior risk while the code is closed). Refs: contracts/openapi/party-account.yaml SyncRunTrigger schema; openspec/changes/add-party-account/tasks.md task 1.1; factory/threat-model.md T-9.",
   "refs": [
     "contracts/openapi/party-account.yaml",
     "openspec/changes/add-party-account/tasks.md"
@@ -13,6 +13,6 @@
   "to": [
     "technical-designer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "technical-designer"
 }

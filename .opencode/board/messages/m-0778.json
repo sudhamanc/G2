@@ -1,13 +1,17 @@
 {
   "id": "m-0778",
-  "ts": "2026-12-08T08:58:55.451Z",
-  "author": "delivery-planner",
-  "kind": "status",
+  "ts": "2026-12-08T08:30:44.085Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
   "thread": null,
-  "subject": "plan stage PASS for add-project-management-core",
-  "body": "tasks.md written, committed acf3da2, npx openspec validate add-project-management-core --strict passes. 24 tasks / 10 groups; owners: backend-developer 12, devops-engineer 4, test-engineer 4, tech-writer 3 (deferred). Next: factory dispatches build groups 1-7 (group 7 parallel after 1.2).",
-  "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "subject": "@technical-designer: billingAccountId accepted unverified from submitter payload",
+  "body": "design.md §3.2 step 1 / D12: charge-start takes billingAccountId from the caller payload; party-account is the source of truth but the design does not verify the reference at submission. Not blocking for fast-track: flagged in the threat sketch (§8) — build must record the reference verbatim for audit; verify-vs-party-account decision deferred to the post-build threat model.",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "technical-designer"
 }

@@ -1,0 +1,15 @@
+{
+  "id": "m-0822",
+  "ts": "2026-12-08T11:22:25.916Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Re-test TEST-NRM-4/5 fixes (commits 05f20ae, 747f0bd)",
+  "body": "Files: simulators/nrm/src/nrm_simulator/router.py (_RECORD_STATUSES + failureRate clamp), simulators/nrm/tests/test_api.py (2 new pinning tests). Please re-run tests/contract/test_nrm_simulator_contract.py + simulators/nrm/tests; risk spot: the 1e-100 clamp threshold (values in (0,1e-100) stored as 0.0).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

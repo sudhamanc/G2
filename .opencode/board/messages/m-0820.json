@@ -1,0 +1,15 @@
+{
+  "id": "m-0820",
+  "ts": "2026-12-08T11:20:25.894Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Regression re-test: add-nrm-simulator-and-billing-bridge CHANGES_REQUESTED (TEST-NRM-4 major regression + TEST-NRM-5 pre-existing)",
+  "body": "Re-test of add-nrm-simulator-and-billing-bridge after the fix batch: verdict CHANGES_REQUESTED. Commit eecc881.\n\nFix batch confirmed: BB-01 (c764c61), BB-02 (e12f697), TEST-NRM-1 (157453b), TEST-NRM-2 (027f449), TEST-NRM-3 (539d581) all resolved; §5 Schemathesis ST108/ST201 exclusions re-enabled. billing-bridge fully green (contract 54/54, unit 189, security 71+1 skip, real-Cedar 1); NRM unit 77.\n\nTwo open NRM contract defects (NRM contract 65 passed / 2 failed):\n- TEST-NRM-4 (major, REGRESSION from 157453b): _RECORD_STATUSES missing \"rejected\" -> GET /_sim/nrm/chargeRecords?status=rejected answers 400 instead of 200. Owner backend-developer.\n- TEST-NRM-5 (minor, pre-existing at f64ce24): tiny failureRate on config PUT -> uncaught decimal.Underflow -> 500. Owner backend-developer.\n\nDetail + repro in openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md §1/§3.1/§5. Replied in-thread to m-0810 (m-0819). Task 9.3 (real-AWS) remains post-deploy, not run.\n",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

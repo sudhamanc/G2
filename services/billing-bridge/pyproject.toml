@@ -1,0 +1,36 @@
+[project]
+name = "galaxy-billing-bridge"
+version = "0.1.0"
+description = "Billing-bridge component: the Galaxy <-> NRM billing edge — charge start/stop instructions (sync + async, one idempotent handler), registry-resolved billing system of kind `billing`, per-order-item billing-state projection, fallout with bounded retries, HMAC callback receiver and reconciliation sweeper (add-nrm-simulator-and-billing-bridge, ADR-0012 pattern)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: accept.py catches psycopg.errors.UniqueViolation
+# to map the UNIQUE(idempotency_key) cross-entry collision to the original result
+# (same reason as inventory-sync's declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/billing_bridge"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0190 pattern — see the
+# inventory-sync service's pyproject for the rationale).
+[tool.ruff.lint.isort]
+known-first-party = ["billing_bridge"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]

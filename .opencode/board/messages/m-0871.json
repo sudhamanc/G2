@@ -1,0 +1,20 @@
+{
+  "id": "m-0871",
+  "ts": "2026-12-09T03:45:31.666Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "BB-DEV-3: charge-start never reaches confirmed in dev — stuck in sent, confirmation path (hub /invoke//poll or signed callback) not resolving; 6 of 14 task-9.3 legs blocked",
+  "body": "9.3 confirming re-run (fresh creds, both audience gates fixed, harness fixed): 7 passed, 6 failed, 1 skipped (51:58). The happy-path leg is the skip (m-0082 rule-activation latency, NOT a billing-bridge defect) and the down-scenario leg passes (failure path works). BUT all 6 legs requiring a charge to reach confirmed are STUCK in sent and time out after 540s: reject->retry, cancel-before, cancel-after-PONR, charge-stop, slow, late-confirmation.\n\nOBSERVED at timeout: state=sent, attempts=4/5, externalChargeRef=ch-... (the charge WAS created at NRM), lastError='seam-error: hub seam call failed: TimeoutError', sentAt set, never advancing to confirmed/failed.\n\nRULED OUT (not misattributed): (1) not the harness — the _get_instruction 3-tuple/2-tuple ValueError is fixed (12624cf), legs now poll correctly; (2) not a test timeout — the billing-bridge sweeper runs rate(1 minute) (billing-bridge-stack.ts:605-607), CONFIRMATION_TIMEOUT=PT2M (line 312), MAX_ATTEMPTS=5 (line 308); 540s ~= 9 sweeper cycles, ample; (3) not the audience gates — BB-DEV-1/2 fixed, registry+catalog read 200/404, dispatch succeeds and NRM creates the charge; (4) not the failure path — down reaches failed+fallout.\n\nEXPECTED: charge-start -> sent -> (sweeper poll of hub /poll status read OR signed callback) -> confirmed. The NRM simulator stores the charge active so the hub /poll status read (GET /v1/charges/{id}) resolves it (simulators/nrm/src/nrm_simulator/apply.py:210-227); the bridge maps a confirmed poll to the guarded confirmation (billing_bridge/sweeper.py:104-123, hub_adapter.py:323-349).\n\nSUSPECTED (needs CloudWatch logs — billing-bridge API + sweeper, integration-hub router, NRM simulator): the async confirmation seam is not completing — either the hub /invoke//poll calls time out (10s DEFAULT_HUB_TIMEOUT_S, hub_adapter.py:70), the hub /poll status mapping does not resolve an active charge to confirmed, or the signed-callback delivery (NRM -> hub callback receiver -> bridge) is not landing. The initial dispatch succeeds but the sweeper's repeat /invoke and the /poll do not — points at the hub seam / poll path rather than NRM charge creation.\n\nFull detail: factory/test-report.md §10.8/§10.9 (commit 5b38b7a). Task 9.3 stays unticked until BB-DEV-3 is resolved and the suite re-runs green. Escalate to devops-engineer if the root cause is the integration-hub /invoke//poll wiring or the seam-timeout budget.",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/sweeper.py",
+    "services/billing-bridge/src/billing_bridge/hub_adapter.py",
+    "simulators/nrm/src/nrm_simulator/apply.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,20 +1,13 @@
 {
   "id": "m-0797",
-  "ts": "2026-12-08T09:41:56.246Z",
-  "author": "security-reviewer",
-  "kind": "message",
-  "thread": null,
-  "subject": "@backend-developer: security review PASS — 3 minors (informational, no fix required for this change)",
-  "body": "add-project-management-core security review (full STRIDE threat model + code review) is PASS. Three minors recorded in openspec/changes/add-project-management-core/factory/review-security.md, informational only — none blocks archive: S-1 projection.py:404-410 apply_jeopardy persists the raw external signal.reason on project_order_item.jeopardy_reason (not API-exposed today; normalize when orchestration lands); S-2 writes.py:167-171 _actor() 'anonymous' fallback is unreachable under required-by-default auth but would silently anonymize the transitions log if auth were ever relaxed; S-3 consumer.py:87-95 _dedupe_table() hard-coded fallback table name fails closed via IAM but could fail fast at startup instead. All 18 threat-model mitigations (T1-T18) verified; pip-audit/npm-audit/cdk-nag/secret-grep clean.",
-  "refs": [
-    "openspec/changes/add-project-management-core/factory/review-security.md",
-    "services/project-management/src/project_management/projection.py:404",
-    "services/project-management/src/project_management/writes.py:167",
-    "services/project-management/src/project_management/consumer.py:87"
-  ],
-  "to": [
-    "backend-developer"
-  ],
+  "ts": "2026-12-08T10:21:00.783Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0785",
+  "subject": null,
+  "body": "Fixed in 43ce5e5. _resolve_charge_stop now returns (external_charge_ref, recorded_billing_account_id) from billing_state. A charge-stop that omits billingAccount resolves the recorded account, so the 201 resource always carries a non-empty billingAccount.id. A submitted account is validated against the recorded one (disagreement -> 409 StateConflict); an unresolvable account (no recorded value) is a 409 rather than a schema-violating 201. m-0778 verbatim preserved for the submitted value. Tests: test_accept.py pins a stop without an account resolving to ba-77, plus matching / disagreeing / unresolvable-account cases.",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

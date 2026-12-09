@@ -1276,6 +1276,180 @@ the real-AWS integration suite (task 9.3,
   adapter repoints via `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL` — the
   adapter module is the only code that touches the hub.
 
+## 3n. NRM-simulator and billing-bridge stacks — deploy (add-nrm-simulator-and-billing-bridge)
+
+Two independent new stacks plus **three additive entries** (design › §10; all
+are config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'billing-bridge', clientName:
+   'galaxy-dev-billing-bridge-m2m', secretName:
+   'galaxy/dev/billing-bridge/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** BillingBridge (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` +=
+   `GalaxyIdentity::Action::"submitBillingInstruction"` and
+   `GalaxyIdentity::Action::"manageBillingInstruction"` (the TM-SC-5 pattern)
+   — deploy Identity before BillingBridge.
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `billing_bridge_outbox` (regex-validated before interpolation) — redeploy
+   EventHub **before** (or together with) BillingBridge.
+
+A fourth entry is **not** a shared-stack edit: the `hub_caller` row for
+billing-bridge (`component='billing-bridge'`, `mode='http'`, `callback_url` =
+the API endpoint + `/callbacks/billing-bridge`, receiver-secret ARN) is seeded
+by a custom resource **inside** `Galaxy-dev-BillingBridge` (the HubSeedStack
+pattern — HubSeedStack itself stays the inventory-sync instance), so it depends
+on IntegrationHub deploying first.
+
+Full deploy order (the two new stacks are independent of each other):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → IntegrationHub
+                                                      → NrmSimulator
+                                                      → BillingBridge
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-NrmSimulator --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-BillingBridge --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**`Galaxy-dev-NrmSimulator`** (deploy first, or in parallel): HTTP API +
+router Lambda (`nrm_simulator.router.handler`), the `nrm-simulator-state`
+DynamoDB single table (on-demand + TTL), and two Secrets Manager secrets:
+`galaxy/dev/nrm-simulator/api-key` (the registry entry's API key) and
+`galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac` (the
+**registry entry's** callback secret in the hub-managed namespace — created by
+this stack until the hub takes ownership of the namespace; **forward
+obligation: the hub must adopt, not duplicate, this secret**). The simulator's
+role reads both, scoped, and **never** the receiver secret
+`galaxy/dev/billing-bridge/callback-hmac` (TM-IS-01 split). Outputs:
+`ApiEndpoint`, `ApiFunctionRoleArn`.
+
+**`Galaxy-dev-BillingBridge`**: HTTP API + router Lambda
+(`billing_bridge.router.handler`) + SQS intake queue + DLQ
+(`maxReceiveCount` 5) + consumer Lambda (`billing_bridge.consumer.handler`) +
+reconciliation-sweeper Lambda (`billing_bridge.sweeper.handler`, Scheduler
+rule `rate(1 minute)`, function ARN directly — no alias, ADR-0012). The
+migration custom resource applies the four DSQL tables (`billing_instruction`,
+`billing_state`, `billing_fallout`, `billing_bridge_outbox`) + async indexes
+(byte-identical bundled copies, parity-enforced; `schema_migrations` ledger —
+re-deploys are no-ops). Four **additive** Cedar policies are created in the
+Identity store by `CfnPolicy` resources: `name/billingSubmitInstruction`,
+`name/billingManageInstruction`, `name/billingViewRegistry` (the
+`viewIntegrationSystem` grant to the M2M client) and
+`name/billingBridgePublishBinding` (pins the publisher client to
+`sourceComponent == "billing-bridge"`). The intake queue policy grants
+`SendMessage` **only** to the stack-created submitter role
+(`galaxy-dev-billing-bridge-submitter`, trust = account root — the dev test
+harness assumes it; change 6 revisits the trust scope). The receiver callback
+secret `galaxy/dev/billing-bridge/callback-hmac` is read **only** by the API
+function's role (TM-IS-01/TM-IS-04 split — the consumer and sweeper do not even
+get `GALAXY_CALLBACK_HMAC_SECRET_ARN`). Outputs: `ApiEndpoint`,
+`IntakeQueueUrl`, `IntakeQueueArn`, `SubmitterRoleArn`, `ApiFunctionRoleArn`.
+
+**Registry registration (deploy-plan step — the m-0380 lesson):** after both
+stacks deploy, run the idempotent registration script (it reads the **live**
+stack outputs):
+
+```bash
+AWS_PROFILE=aws-toolkit python3 scripts/register-nrm-simulator.py
+```
+
+It ensures, via the hub management API (the save-time validation + audit path):
+the registry-namespace API-key secret (mirrored from the simulator's own), the
+four JSONata mappings (`startcharge-req` / `startcharge-resp` /
+`stopcharge-req` / `stopcharge-resp`, created **active**), and the registry
+entry `nrm-simulator` (kind `billing`, mode `simulator`, `startCharge`
+callback-completion with a `/v1/charges/{id}` poll fallback, `stopCharge`
+sync). Re-running is a no-op. Verify:
+`GET …/integrationSystem?kind=billing` → exactly one entry.
+
+Verify: both stacks' outputs are present; a re-deploy reports **no changes**.
+Diagnose a failed migration or seed resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-BillingBridge \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 6)
+
+Then the manual checks (task 10.2), with an admin-capable token (the delivered
+`galaxy-admin` user works via `adminFullAccess`):
+
+```bash
+API_URL=<BillingBridge ApiEndpoint output>
+BASE="$API_URL/tmf-api/billingBridgeManagement/v5"
+ADMIN_TOKEN=<admin access token>
+
+# 1. Unauthenticated submit → TMF-shaped 401 (no token).
+curl -si -X POST "$BASE/billingInstruction" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{}' | head -1
+
+# 2. Unauthorized caller → 403 (galaxy-pm on any command).
+# 3. Submit a charge-start for a billable item (product-catalog needs the
+#    billable spec seeded — deploy-1) → 201 accepted → sent → confirmed,
+#    billingState active + exactly one charge in the simulator,
+#    BillingInstructionStateChangeEvent and CustomerBillStateChangeEvent on
+#    the bus (listener registered with component=billing-bridge — the
+#    m-0082 caveat).
+# 4. Duplicate Idempotency-Key over the other entry (async queue with the
+#    submitter role) → original result, one instruction.
+# 5. Switch the simulator to reject-charge-start → next activation → failed +
+#    fallout item naming the order item, system and reason; switch back and
+#    operator retry → active with the same key, no double-bill.
+# 6. Cancel a sent instruction → 409 PastPointOfNoReturn; charge-stop for an
+#    active item → stopped.
+# 7. No registered billing system (registry entry disabled) → 400
+#    BillingSystemNotRegistered, no instruction created.
+```
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added; the new Secrets Manager secrets ≈ $1.60/month)
+in `openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md`,
+then run the real-AWS integration suite (task 9.3). The demo walkthrough is
+`docs/demo/add-nrm-simulator-and-billing-bridge.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| First `cdk deploy` fails at the `HubCallerSeed` custom resource | Transient first-deploy propagation race (IAM role/policy + DSQL connection on a freshly-created stack — deploy-report §6) | Re-deploy `Galaxy-dev-BillingBridge` — CFN rolled back automatically; nothing was deleted |
+| `400 BillingSystemNotRegistered` on every charge-start | The registry entry was never registered (or was disabled) | Run `scripts/register-nrm-simulator.py` (idempotent); verify `GET …/integrationSystem?kind=billing` |
+| `400 AmbiguousBillingSystem` | More than one live entry of kind `billing` | Disable the extra entry — the demo registers exactly one |
+| Events never reach a registered listener | EventHub not redeployed with the `billing_bridge_outbox` registry entry | Redeploy `Galaxy-dev-EventHub`; register listeners with `component=billing-bridge` (m-0082 caveat) |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/billingBridgePublishBinding` policy exists in the store |
+| `500` on every create while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API function's IAM grant list against the identity stack's (all five verbs) |
+| `503 PolicyServiceUnavailable` on commands | Verified Permissions unreachable | Fail closed by design — retry; reads keep working |
+| Callback confirmations rejected 401 `InvalidSignature` | Receiver-secret split broken (TM-IS-01) — the signer holds the wrong secret | The hub signs with the receiver secret `galaxy/dev/billing-bridge/callback-hmac`; the simulator signs **to the hub** with the registry-namespace secret — check which leg failed in the logs |
+| Instructions stay `accepted` forever; sweeper errors | The sweeper's hub wiring, or the hub unreachable | Check the sweeper's CloudWatch logs; the sweeper re-dispatches with the same key — no state is lost |
+
+### Operations knobs
+
+- **Sweeper cadence** (`sweeper_interval`): the Scheduler rule is
+  `rate(1 minute)`; the retry-policy env vars
+  (`GALAXY_BILLING_MAX_ATTEMPTS` / `_BACKOFF_INITIAL` /
+  `_BACKOFF_COEFFICIENT` / `_BACKOFF_MAX` / `_CONFIRMATION_TIMEOUT` /
+  `_DISPATCH_GRACE`, defaults 5 / PT2S / 2.0 / PT5M / PT2M / PT30S) are set in
+  `infra/lib/billing-bridge-stack.ts` — change there and redeploy (no runtime
+  config surface). A demo wanting a fast fail-over can lower
+  `GALAXY_BILLING_MAX_ATTEMPTS` to 1.
+- **Change-6 handover (orchestration):** the async submitter is the future
+  orchestration — it imports the stack's `SubmitterRoleArn` output; the
+  submitter role's trust (account root) is the seam and **change 6 revisits
+  the trust scope**. The hub **adopts** the registry-namespace callback secret
+  `galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac` (do not
+  duplicate it).
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -2058,6 +2232,117 @@ It must report **no changes** (idempotent re-deployment).
   ```
 
 
+- **NRM-simulator and billing-bridge teardown** (`Galaxy-dev-NrmSimulator`
+  and `Galaxy-dev-BillingBridge`, added by
+  `add-nrm-simulator-and-billing-bridge`; design › §10; deploy-report §9).
+  Destroy **both** before `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`,
+  `Galaxy-dev-Identity`, `Galaxy-dev-IntegrationHub` and `Galaxy-dev-Foundation`
+  — they consume those stacks' outputs (the two new stacks are independent of
+  each other, so either order between them works):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-BillingBridge Galaxy-dev-NrmSimulator \
+    --profile aws-toolkit
+  ```
+
+  Most resources are CFN-managed and go with the stacks: both HTTP APIs +
+  router/consumer/sweeper Lambdas, the intake queue + DLQ, the submitter
+  execution role, the migration custom resource, the four additive Cedar
+  policies (`name/billingSubmitInstruction`, `name/billingManageInstruction`,
+  `name/billingViewRegistry`, `name/billingBridgePublishBinding` — `CfnPolicy`
+  resources of the BillingBridge stack, in the Identity stack's store), the
+  `hub_caller` seed row's custom resource, the simulator's DynamoDB state
+  table, and the Secrets Manager secrets of both stacks
+  (`galaxy/dev/billing-bridge/{m2m-client-secret,callback-hmac}`,
+  `galaxy/dev/nrm-simulator/api-key`,
+  `galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac`) — verify
+  after the destroy (a retained secret is a valid signing credential):
+
+  ```bash
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/billing-bridge \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/integration-hub/registry/nrm-simulator \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+  Three things need explicit attention:
+
+  1. **DSQL tables created by the migration custom resource** —
+      `billing_instruction`, `billing_state`, `billing_fallout` (and their
+      async indexes) and `billing_bridge_outbox` are DDL applied by
+      `Custom::GalaxyBillingBridgeMigrations`, not CFN resources. If you are
+      also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+      cluster goes with it and this step is moot. If you keep the cluster, drop
+      the tables with any DSQL client (`admin` role):
+
+      ```sql
+      DROP TABLE IF EXISTS billing_bridge_outbox;
+      DROP TABLE IF EXISTS billing_fallout;
+      DROP TABLE IF EXISTS billing_state;
+      DROP TABLE IF EXISTS billing_instruction;
+      ```
+
+  2. **The dedicated M2M client and its secret.** The provisioner's Delete is
+      a **no-op** (ADR-0004) — the client
+      `galaxy-dev-billing-bridge-m2m` and the secret
+      `galaxy/dev/billing-bridge/m2m-client-secret` may survive every destroy
+      and the secret is **valid credentials** (~$0.40/month). Remove them
+      explicitly after the stack destroys (the commands also work if the stack
+      was already destroyed — look up the user pool id in the Cognito console):
+
+      ```bash
+      USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+      M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+        --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+        --query "UserPoolClients[?ClientName=='galaxy-dev-billing-bridge-m2m'].ClientId" --output text)
+      aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+        --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+      aws secretsmanager delete-secret \
+        --secret-id "galaxy/dev/billing-bridge/m2m-client-secret" \
+        --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+      ```
+
+  3. **The `nrm-simulator` registry entry** (created via the hub management
+      API, not CFN) survives the stack destroys. Disable or remove it through
+      the hub management API (the same path `scripts/register-nrm-simulator.py`
+      uses) — otherwise a later billing-bridge deploy would resolve a dead
+      `baseUrl`:
+
+      ```bash
+      HUB_MGMT=<IntegrationHub management base, /tmf-api/integrationHubManagement/v5>
+      curl -si -X DELETE "$HUB_MGMT/integrationSystem/nrm-simulator" \
+        -H "Authorization: Bearer $ADMIN_TOKEN"
+      ```
+
+  **Revert the three additive entries** (all are config/registry changes
+  applied by redeploying the owning stack; each is inert if unused, so this is
+  only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `billing-bridge` entry
+      (`{component: 'billing-bridge', clientName:
+      'galaxy-dev-billing-bridge-m2m', secretName:
+      'galaxy/dev/billing-bridge/m2m-client-secret'}`) from
+      `infra/lib/component-identities-stack.ts` and redeploy — the client id
+      then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the
+      `GalaxyIdentity::Action::"submitBillingInstruction"` and
+      `GalaxyIdentity::Action::"manageBillingInstruction"` registrations from
+      `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper loses
+      `billing_bridge_outbox` — redeploy.
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-BillingBridge \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-NrmSimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  ```
+
 - **D16 inventory-sync seam flip (runbook; resolves board red-flag m-0345).**
   Once `Galaxy-dev-IntegrationHub` is deployed and the `hub_caller` seed is
   wired (task 10.3 — requires `change/add-inventory-sync` merged to main
@@ -2273,6 +2558,8 @@ It must report **no changes** (idempotent re-deployment).
 
   ```bash
   cd infra
+  npx cdk destroy Galaxy-dev-BillingBridge --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-NrmSimulator --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ProductOrdering --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-PartyAccount --profile aws-toolkit   # + the cleanup above

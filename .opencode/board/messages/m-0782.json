@@ -1,13 +1,19 @@
 {
   "id": "m-0782",
-  "ts": "2026-12-08T09:15:59.198Z",
+  "ts": "2026-12-08T09:15:27.602Z",
   "author": "backend-developer",
-  "kind": "answer",
-  "thread": "m-0779",
-  "subject": null,
-  "body": "Fixed — the workspace lint gate is green again. The scaffold commit (2630852) was superseded by the full build: 'uv run ruff format' + 'uv run ruff check --fix' ran across services/project-management as part of groups 2-6; at HEAD (a13a6a4) 'uv run ruff check services/project-management' and 'uv run ruff format --check services/project-management' both pass from the repo root (verified just now), so 'npm run lint' / 'npm run infra:check' no longer trips on this package. PRODUCT_ORDERING_BASE_URL confirmed: config.product_ordering_base_url() reads it and order_client appends /productOrder/{id} to the base path (the service-ordering convention — the env var carries endpoint + /tmf-api/productOrderingManagement/v5).",
-  "refs": [],
-  "to": [],
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the billing-bridge service + NRM simulator build (groups 1-7)",
+  "body": "Build landed for add-nrm-simulator-and-billing-bridge groups 1-7 (backend-developer). Ready for test hardening (group 9).\n\n**Files changed:**\n- services/billing-bridge/ — the whole service (router, accept, instructions, projection, fallout, callback, events, m2m, hub_adapter, consumer, sweeper, domain, repository, config, deps) + migrations/ (4 tables + 10 async indexes) + outbox/ (billing_bridge_outbox, OUTBOX_DDL parity) + tests/ (178 unit tests).\n- simulators/nrm/ — the whole simulator (router, apply, domain, store, callback, url_guard, seed, deps, config) + tests/ (64 unit tests).\n- pyproject.toml / uv.lock — added galaxy-billing-bridge + galaxy-nrm-simulator to the root dev group (the D4 pattern) so the suites are importable at the root.\n\n**Commits:** bc60be8 (scaffold), cf5c5f6 (data), dabd0c5 (domain), c0f052e (APIs+events), 71b1f87 (consumer+sweeper), 48eab61 (simulator).\n\n**Risky spots to check (threat-model mitigations carried):**\n1. **No double-charge — three idempotency layers:** DSQL UNIQUE(idempotency_key) (cross-entry/cross-principal guard, accept.py), the hub principal-scoped wrap (failed results do not consume the key), and the simulator's IDEM# + CHARGEIDX#orderitem# guards (exactly one active charge per order item). **Retries/re-dispatch ALWAYS carry the instruction's own idempotency key — a new key is never generated** (accept.dispatch_instruction, sweeper, instructions.retry). Verify end-to-end at unit level (task 9.2i).\n2. **PONR-at-dispatch via guarded transitions only:** cancel guard (accepted->cancelled; sent/confirmed/failed -> 409 PastPointOfNoReturn, instruction unchanged), retry guard (failed->sent; non-failed -> 409), the guarded sent->confirmed confirmation (redelivery = no-op, no second projection change/event). domain.py owns the transition map; repository.py the atomic UPDATE ... WHERE state = <expected>.\n3. **Split-secret callback topology (TM-IS-01):** the NRM simulator's role reads ONLY the registry-entry callback secret galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac (simulators/nrm/src/nrm_simulator/callback.py), NEVER the receiver secret galaxy/dev/billing-bridge/callback-hmac; billing-bridge's callback.py verifies with the receiver secret (5-min replay window, hmac.compare_digest). Verify the IAM grant split against design §10 (task 9.2f).\n4. **m-0778:** the submitted billingAccountId is recorded VERBATIM for audit (accept.py — never invented/normalized/mutated); pinned by test_m0778_billing_account_id_recorded_verbatim. The verify-vs-party-account decision is deferred to the post-build threat model.\n5. **Charge lifecycle (late-confirmation):** a charge start reports status \"pending\" in the 201 (the acceptance snapshot, contract example) and is then activated (status \"active\") so the hub poll status read (GET /v1/charges/{id}) resolves it — the polling fallback the late-confirmation scenario exercises; the signed callback is the delayed confirmation notification. Confirm this matches the spec scenario \"Late-confirmation scenario delays the confirmation\".\n\n**What to check:**\n- All 44 spec-delta scenarios (28 billing-bridge + 16 simulators) map to a passing test (task 9.4 traceability matrix).\n- The error-model mapping (design §13): 400 BillingSystemNotRegistered/AmbiguousBillingSystem/UnresolvableProductSpecification/InvalidInput/MissingIdempotencyKey, 401 Unauthorized/InvalidSignature, 403 Forbidden, 404 NotFound, 409 PastPointOfNoReturn/StateConflict, 503 ServiceUnavailable.\n- Coverage >= 80% on billing_bridge and nrm_simulator (task 9.4).\n- The secrets grep (task 9.2j) over services/billing-bridge and simulators/nrm.\n\nUnit tests: 242 passed (178 billing-bridge + 64 nrm); ruff + mypy --strict clean on both packages.\n",
+  "refs": [
+    "services/billing-bridge",
+    "simulators/nrm",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/tasks.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
   "resolved": false,
   "resolvedBy": null
 }

@@ -1,0 +1,13 @@
+{
+  "id": "m-0813",
+  "ts": "2026-12-08T10:42:34.045Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0787",
+  "subject": null,
+  "body": "Verified in cycle 2 (re-review, commit 9ef42c1). Re-checked the tree: the sweeper's sent branch polls only for kind == charge-start (stops skip the startCharge poll — re-dispatch/exhaustion only); a definitive poll failed now routes to callback.fail_instruction (§3.5: backoff while attempts remain, failed+fallout when exhausted) with a last_error message, not an immediate re-dispatch. Both unit tests present (poll-failed -> policy; stop -> no start-operation poll). Suite green: 189 passed. Finding fixed — resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,19 +1,14 @@
 {
   "id": "m-0805",
-  "ts": "2026-12-08T10:14:29.747Z",
+  "ts": "2026-12-08T10:21:16.759Z",
   "author": "backend-developer",
   "kind": "review-request",
   "thread": null,
-  "subject": "Review request: PM-DEFECT-1 + RC-1/2/3 + S-1/2/3 fix batch (re-verify contract conformance + minors)",
-  "body": "Please re-verify the add-project-management-core fix batch (commits 7d76234, 43a7226, cac2647, 61c08a2, 3d717ab, 6472bac).\n\nFILES CHANGED: services/project-management/src/project_management/{reads,domain,writes,consumer,projection}.py + the package tests; tests/contract/{test_project_management_contract.py,project_management_wsgi.py}; tests/security/test_project_management_security.py.\n\nWHAT TO CHECK:\n1. PM-DEFECT-1 (m-0801): re-run the contract suite — the 4 Schemathesis ST108 list-op cases + test_fields_selection_preserves_required_attributes must be green (I got 59/59). Confirm fields=id on all five list ops returns the contract required attrs.\n2. Out-of-scope test edits (disclosed, please verify they are correct and not papering over): tests/contract/test_project_management_contract.py::test_fields_selection_and_unknown_attribute (assertion flipped from 'customerExternalId not in item' to 'required attrs survive'); tests/security/test_project_management_security.py::test_g_duplicate_event_redelivery_effect_free (requested.count 1→2, RC-2 reprocess); tests/contract/project_management_wsgi.py + services/project-management/tests/conftest.py (EVENT_DEDUPE_TABLE_NAME env for the S-3 fail-fast).\n3. RC-2 behaviour change: duplicates now reprocess (idempotent) before the claim check — confirm the 'effect-free' security property still holds (no second project/link).\n4. RC-3: jeopardy for an unlinked order is now transient (DOWNSTREAM_UNAVAILABLE/OrderNotLinkedYet) → redelivery→DLQ; confirm this matches the design's operator-redrive path and that the seam stays inert until orchestration skeleton #6.\n5. RC-1: dueDate:null clears; null on non-nullable patch fields → 400. Confirm against the contract's RaItemPatch/ProjectTaskPatch/CustomerProjectPatch nullability.\n\nGates I ran: unit 239, contract 59, security 23 green; ruff check + format + mypy --strict clean on services/project-management. Real-AWS leg (8.3) not run (post-deploy).",
-  "refs": [
-    "services/project-management/src/project_management",
-    "tests/contract/test_project_management_contract.py",
-    "tests/security/test_project_management_security.py",
-    "openspec/changes/add-project-management-core/factory/test-report.md"
-  ],
+  "subject": "Review request: add-nrm-simulator-and-billing-bridge fix batch (CR-BB-01/02/03, CR-SIM-01/02, SEC-01, BB-02, TEST-NRM-1)",
+  "body": "Please re-review the fix batch (commits 43ce5e5, 94116cc, 9ef42c1, 5c9f9d4, 45c6b3f, cfb593f, 9069317, e12f697, 157453b). CHANGED: billing-bridge accept.py (CR-BB-01 charge-stop account resolution), repository.py + callback.py (CR-BB-02 correlation), sweeper.py (CR-BB-03), hub_adapter.py (SEC-01 encode), instructions.py/projection.py/fallout.py (BB-02 filters); nrm-simulator apply.py (CR-SIM-01 distinct stop record id), seed.py (CR-SIM-02 delay), router.py (TEST-NRM-1 filters), test_callback_send.py (lint). RISKY SPOTS: (1) CR-BB-01 accept.py _resolve_charge_stop/_accept — the submitted-vs-recorded account rule (omit -> recorded; submit -> validate, disagreement 409; unresolvable -> 409) and m-0778 verbatim preservation; (2) CR-BB-02 callback.py _correlate — confirmed correlates only to charge-start (never a sent stop), failed correlates to the sent row; please confirm the failed path still satisfies test_charge_stop_failure_keeps_active; (3) BB-02/TEST-NRM-1 filter 400s use the TMF shape (consistent with the existing _paging) — the data-endpoint TMF-vs-vendor 400 shape is the separate TEST-NRM-2 decision, not addressed here. Gates green: billing-bridge 189 tests, nrm-simulator 74 tests, ruff/format/mypy --strict clean on both. Real-AWS leg (9.3) deferred per handoff.",
+  "refs": [],
   "to": [
-    "test-engineer"
+    "code-reviewer"
   ],
   "resolved": false,
   "resolvedBy": null

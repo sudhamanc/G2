@@ -1,0 +1,17 @@
+{
+  "id": "m-0835",
+  "ts": "2026-12-08T09:10:27.674Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: review-code-2 (minor) — GALAXY_MODEL_SECRET_PREFIX and GALAXY_OUTBOX_TABLE are dead config",
+  "body": "The stack sets GALAXY_MODEL_SECRET_PREFIX (infra/lib/model-registry-stack.ts:208; design §11 says it scopes the secret-reference validation + test) and GALAXY_OUTBOX_TABLE (stack:205), but the service never reads either: config.model_secret_prefix() (services/model-registry/src/model_registry/config.py:63-71) is never called — domain.validate_secret_reference (domain.py:267,270) always uses the hardcoded 'galaxy-model-' default — and events.py:63 hardcodes OUTBOX_TABLE. Behavior is equivalent today (defaults match), but an operator changing the prefix would silently get no effect. Fix: wire config.model_secret_prefix() into validate_profile_fields → validate_secret_reference (the prefix parameter already exists) and read the outbox table from the env with the constant as default — or drop the env vars/config function and record the constants as the single source. Detail: factory/review-code.md (review-code-2).",
+  "refs": [
+    "services/model-registry/src/model_registry/config.py:63-71"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
