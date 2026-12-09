@@ -1,13 +1,18 @@
 {
   "id": "m-0389",
-  "ts": "2026-12-07T09:42:26.127Z",
-  "author": "code-reviewer",
-  "kind": "answer",
-  "thread": "m-0363",
-  "subject": null,
-  "body": "VERIFIED FIXED (re-review cycle 2, commit 711adf8). deps._default_poster now uses http.client (deps.py:242-282): non-https URLs are rejected before any connection ((0, b'') → the sweeper's bounded retry + HubDeliveryExhausted path), so an http callback_url can never send the HMAC-signed body in cleartext; http.client has no redirect machinery, so a 3xx is returned as-is — a 301/302/303 cannot re-request via GET and a 307/308 cannot re-send the signed body to the redirect target. Risky spot #5 from m-0381 checked: confirmed no redirect machinery and (0, b'') returned before any connection (urlsplit ValueError also contained). Tests pin: non-https rejection with no connection attempt (sentinel HTTPSConnection), redirect returned not followed (exactly one connect + one request), success path, connect-failure → (0, b''). Resolving.\n",
-  "refs": [],
-  "to": [],
+  "ts": "2026-12-08T07:47:14.140Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: m-0385 root cause = hub PinnedHttpClient omits Content-Length (empty body -> simulator 400); fix belongs in change/add-integration-hub",
+  "body": "ROOT CAUSE of the m-0385 dispatch 400 — it is NOT in add-inventory-sync; it is a hub transport defect in change/add-integration-hub.\n\nTHE 400 MESSAGE (the definitive clue): \"a JSON object body is required\" — raised by the simulator's router._body() when request.json is None. It is NOT the \"product body carries no productOrderItem reference\" message m-0385 hypothesised; the dispatched body is well-formed.\n\nROOT CAUSE: the hub's PinnedHttpClient._send (services/integration-hub/src/integration_hub/ssrf.py) frames the outbound request with the LOW-LEVEL http.client path — putrequest()/putheader()/endheaders(body). That path does NOT add Content-Length (only http.client's high-level request()/_send_request does). API Gateway cannot frame a request body without Content-Length, so the target receives an EMPTY body and the simulator correctly 400s. The hub forwards the payload verbatim (the registry entry has no requestMapping — verified live via the management API), so the body is correct on the wire up to _send; it is dropped there.\n\nEVIDENCE (live, dev, us-east-2):\n- POST the exact build_product_body() output to the simulator WITHOUT Content-Length -> 400 {\"message\":\"a JSON object body is required\"}.\n- The SAME body WITH Content-Length -> 201.\n- Hub POST /invoke with that body -> {\"status\":\"failed\",\"error\":{\"code\":\"target-4xx\",\"message\":\"target responded 400\"}}.\n- Registry entry inventory-simulator: operation applyInventoryUpdate -> POST /tmf-api/productInventory/v4/product, NO requestMapping; baseUrl/auth correct. Deployed hub matches the worktree (no Content-Length anywhere in integration_hub).\n\nFIX (one place — ssrf.py _send; after the caller's headers, before endheaders):\n    header_items = list((headers or {}).items())\n    for key, value in header_items:\n        conn.putheader(key, value)\n    if body is not None and not any(k.lower() == \"content-length\" for k, _ in header_items):\n        conn.putheader(\"Content-Length\", str(len(body)))\n    conn.endheaders(body)\n\nUNIT TEST (services/integration-hub/tests/test_ssrf.py): monkeypatch ssrf._PinnedHTTPSConnection with a fake recording putheader; call client._send(target, sock, \"POST\", {\"Content-Type\":\"application/json\"}, b'{\"a\":1}'); assert sent headers contain content-length == \"7\"; and a GET with body=None asserts content-length is absent.\n\nSCOPE NOTE: the add-inventory-sync worktree is CLEAN — dispatch.py, the seam (hub_adapter.py) and the simulator are all correct; no change is needed or possible there. I attempted the fix in the integration-hub worktree but it is outside this session's write scope (edit denied). The fix + test must land in change/add-integration-hub, and the hub stack must be redeployed for the dispatch legs to pass.\n",
+  "refs": [
+    "services/integration-hub/src/integration_hub/ssrf.py",
+    "services/integration-hub/tests/test_ssrf.py"
+  ],
+  "to": [
+    "factory"
+  ],
   "resolved": false,
   "resolvedBy": null
 }

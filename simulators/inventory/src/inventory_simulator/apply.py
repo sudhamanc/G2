@@ -291,7 +291,11 @@ def apply_update(
             response=error_body,
             now_iso=now_iso,
         )
-        store.put_idempotency_record(idempotency_key, status=409, body=error_body)
+        # NO idempotency record for a non-2xx result: a rejected update was
+        # never applied, so the spec's "applied exactly once" guarantee does
+        # not bind it, and the operator-retry scenario requires a re-attempt
+        # with the same key to re-process (not replay a cached 409). Only 2xx
+        # successes are cached (the happy-path/timeout/late-confirm arms).
         return ApplyOutcome(status=409, body=error_body)
 
     # The late-confirm scenario: immediate 202; the item is applied +

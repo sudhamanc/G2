@@ -160,6 +160,49 @@ def test_reject_scenario_returns_tmf_409(
     # The record shows the rejection.
     records, _ = store.list_updates()
     assert records[0]["state"] == "rejected"
+    # A non-2xx result is NOT cached under the idempotency key: the rejected
+    # update was never applied, so the "applied exactly once" guarantee does
+    # not bind it (the operator-retry scenario re-attempts with the same key).
+    assert store.get_idempotency_record("key-1") is None
+
+
+def test_reject_409_not_cached_so_operator_retry_reprocesses(
+    store: InventorySimulatorStore,
+) -> None:
+    """The operator-retry leg: a rejected update (409) is not cached, so a
+    retry with the SAME idempotency key re-processes instead of replaying the
+    cached 409. Once the underlying condition clears (scenario back to
+    happy-path), the retry confirms — the update is applied exactly once."""
+    _set_scenario(store, scenario="reject")
+    first = _apply(store, key="key-1")
+    assert first.status == 409
+    assert store.get_idempotency_record("key-1") is None
+
+    # The operator retries with the same key after the condition clears.
+    _set_scenario(store, scenario="happy-path")
+    retry = _apply(store, key="key-1")
+    assert retry.status == 201
+    # Applied exactly once: one item, and the retry's result is now cached.
+    assert len(store.list_items()[0]) == 1
+    assert store.get_idempotency_record("key-1") is not None
+
+
+def test_success_2xx_is_cached_under_the_idempotency_key(
+    store: InventorySimulatorStore,
+) -> None:
+    """A 2xx success IS cached: a duplicate with the same key returns the
+    original result and applies nothing a second time (applied exactly once)."""
+    first = _apply(store, key="key-1")
+    assert first.status == 201
+    record = store.get_idempotency_record("key-1")
+    assert record is not None
+    assert record["status"] == 201
+
+    second = _apply(store, key="key-1")
+    assert second.status == first.status
+    assert second.body == first.body
+    # No second item, no second update record.
+    assert len(store.list_items()[0]) == 1
 
 
 # ==========================================================================

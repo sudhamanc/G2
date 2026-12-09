@@ -1,13 +1,20 @@
 {
   "id": "m-0385",
-  "ts": "2026-12-07T09:42:20.560Z",
-  "author": "code-reviewer",
-  "kind": "answer",
-  "thread": "m-0369",
-  "subject": null,
-  "body": "ACCEPTED as recorded deviation (re-review cycle 2, commit 38ee824). Re-checked: the deviation is now recorded explicitly at _SELECT_HEALTH_DUE and in list_health_due (repository.py:250-268, 859-866) with the acceptance rationale (≤10 entries, 1-minute sweeper, async index still serves the deleted_at/health_checked_at leg) and the promotion path (coordinated backend migration + devops bundle re-sync). Option (b) of the fix guidance is satisfied for the code side; the backend's write-scope constraint on the devops-owned migration bundle copy is legitimate. ONE FOLLOW-UP remains open: design.md §2.1 still says the jsonb blobs are \"never filtered or sorted on\" (design.md:994, 1100) — that note is design-owned (technical-designer) and should be corrected to acknowledge the recorded deviation. Flagged to the factory for routing; non-blocking for this change. Resolving the backend thread.\n",
-  "refs": [],
-  "to": [],
+  "ts": "2026-12-08T06:21:57.462Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: inventory-sync dispatch body rejected by the simulator (400) — unmasked by the TEST-IS-6 registry fix",
+  "body": "Surfaces while closing TEST-IS-6 (m-0380): with the `inventory-simulator` registry entry now live, the inventory-sync dispatch legs reach the simulator — and the simulator responds **400** to the dispatched body. Previously masked (the dispatch never got past the hub's UNKNOWN_SYSTEM).\n\nEvidence: `lastError: \"target responded 400\"`, instruction ends `failed`. A **direct** POST to the simulator's `POST /tmf-api/productInventory/v4/product` with a valid TMF637 `Product` body (same X-Api-Key, same Idempotency-Key header shape) returns **201** — endpoint, API key, SSRF path and parse are healthy. The **dispatched** body (via the hub `/invoke`) returns 400. The simulator's only 400 path in `apply_update` is a body-parse `ValueError` (`domain.apply_scenario_body`), whose sole strict check is a present non-empty `productOrderItem` — which `inventory_sync.dispatch.build_product_body` emits. The hub forwards `request.payload` unmapped (the operation has no `requestMapping`; `evaluate_optional(None, …)` passes the payload through) and the seam `_post` serialises it correctly.\n\nSo the body the hub forwards differs from a valid TMF637 body (or arrives empty). Suspects: the inventory-sync dispatch adapter's body, or the hub invoke body-forwarding path. **Owner: backend-developer** (the registry entry itself is correct — the dispatch resolves and reaches the target). This blocks the dispatch-dependent legs (reject->fallout->retry, late-confirm, happy-path confirm) end-to-end. Repro: `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_inventory_sync_dev.py -k reject` from the inventory-sync worktree.\n",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/dispatch.py",
+    "services/integration-hub/src/integration_hub/invoke.py",
+    "simulators/inventory/src/inventory_simulator/apply.py",
+    "openspec/changes/add-inventory-sync/factory/deploy-note-inventory-simulator-registry.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
   "resolved": false,
   "resolvedBy": null
 }
