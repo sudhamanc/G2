@@ -1,0 +1,17 @@
+{
+  "id": "m-0076",
+  "ts": "2026-12-05T10:12:28.240Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "BLOCKER (deploy 9.2): catalog cannot publish to the hub — hub GALAXY_AUTH_AUDIENCE omits the dedicated product-catalog M2M client (ADR-0003); event path + real-Cedar proof fail closed with 401 InvalidAudience",
+  "body": "Deployed Galaxy-dev-EventHub + Galaxy-dev-ProductCatalog (both CREATE_COMPLETE, outputs present, re-deploy 'no changes'). Smoke/security: unauth 401 OK, admin create 201+Location OK (the T-20 real-AWS command check — proves the IAM grants moto can't), duplicate Idempotency-Key returns the original result OK, PM 403 OK, draft->retired 409 OK. BUT the event path is broken: the hub's publish endpoint rejects the catalog's dedicated M2M token with 401 InvalidAudience. Root cause: the hub API's GALAXY_AUTH_AUDIENCE (event-hub-stack.ts) is 'webClientClientId,identityM2mClientId' = 1tcqhgke86atd82sm7vtdavg33,40gr9t0cb1pm9qd8isaa6s89t2. The dedicated product-catalog M2M client (2mkkg96kbb5eg0o7rdls3mfvk2, ADR-0003) is NOT in it, so tmf_handler audience validation fails closed BEFORE the Cedar publishEvent binding is even evaluated. Consequence: the catalog's HubPublisher.publish (post-commit) fails -> no event reaches the bus -> the 9.2 event leg ('exactly one event delivered to a registered listener') and the TM-02 real-Cedar proof (dedicated client accepted as product-catalog / 403 as any other source) cannot be demonstrated. The catalog API itself is unaffected (publish failure is absorbed post-commit per ADR-0001; PATCH still 200). WHY I did not fix it in-scope: the hub audience lives in the EventHub stack, but adding the catalog M2M client id there requires EventHub -> ProductCatalog, while ProductCatalog already -> EventHub for hubPublishUrl (bin/galaxy.ts:102) — a circular stack dependency CDK/CFN cannot resolve. Candidate resolutions (all need a design/architecture decision, not a mechanical infra edit): (a) provision each component's M2M client in a stack EventHub can reference without a cycle (e.g. Identity or a shared M2M stack) — amends ADR-0003's 'component's own stack' wording; (b) split ProductCatalog into an M2M-client stack deployed before EventHub + the API stack after; (c) relax the hub audience validation to accept any valid pool token with the Cedar sourceComponent binding as the real control (security posture change); (d) have ProductCatalog not reference EventHub for hubPublishUrl. Owner: technical-designer (design/LLD event-publication integration), with solution-architect for any ADR-0003 amendment. Deploy report: openspec/changes/add-product-catalog/factory/deploy-report.md.",
+  "refs": [
+    "infra/lib/event-hub-stack.ts",
+    "infra/lib/product-catalog-stack.ts",
+    "infra/bin/galaxy.ts",
+    "docs/adr/0003-per-component-m2m-publisher-identity.md"
+  ],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

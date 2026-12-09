@@ -1,0 +1,21 @@
+{
+  "id": "m-0393",
+  "ts": "2026-12-07T09:51:02.544Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Docs for add-integration-hub (tasks 9.1-9.3): README, demo script, runbook §3j/§5, CHANGELOG",
+  "body": "Tech-writer group 9 complete. Files: services/integration-hub/README.md (full rewrite — 19-op API surface, GALAXY_HUB_SEAM/ADR-0011 summary, four transports + error-classification table, callback/correlation routing ADR-0012, SSRF guard, secrets namespaces D12, env vars, hub_caller registry, TM-IH-26 forward obligation); docs/demo/add-integration-hub.md (new — 8-step curl walkthrough per the proposal demo story + task 9.2 legs: register/secret-reference, OpenAPI upload, proposed-mapping activation, test call, seam invoke + poll, replay/unsigned/stale/unknown-ref callbacks, simulator→live PATCH with audit trail); docs/runbooks/deploy-dev.md (§3j deploy + smoke + common failures; §5 teardown incl. non-CFN DSQL tables + manual registry secrets + additive identity revert, D16 seam-flip runbook resolving m-0345, change-8 retirement note); CHANGELOG.md entry; tasks.md 9.1-9.3 ticked. Risky spots to check: (1) demo step 6 depends on the deferred hub_caller seed (D16) — the doc marks it a prerequisite; (2) demo uses api-key auth against the stub (no token endpoint exists) with an explicit note on the proposal's OAuth2 shape; (3) demo step 8c re-points baseUrl at the CpqSimulator endpoint as the stand-in live URL — verify that is acceptable vs pointing at a non-Galaxy host; (4) README env-var table mirrors the stack's actual env names (GALAXY_DELIVERY_MAX_ATTEMPTS, not the design's _MAX_ATTEMPTS shorthand). Docs only — no services/ or infra/ changes.",
+  "refs": [
+    "services/integration-hub/README.md",
+    "docs/demo/add-integration-hub.md",
+    "docs/runbooks/deploy-dev.md",
+    "CHANGELOG.md",
+    "openspec/changes/add-integration-hub/tasks.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

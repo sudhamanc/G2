@@ -1,0 +1,15 @@
+{
+  "id": "m-0164",
+  "ts": "2026-12-06T18:30:55.881Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: requirements PASS -> HLD",
+  "body": "Dispatching solution-architect. See decisions m-0162 (scope/delta strategy) and m-0163 (stub-receiver-until-change-4, admin-role choice).",
+  "refs": [],
+  "to": [
+    "solution-architect"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0171",
+  "ts": "2026-12-06T18:42:07.643Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: LLD PASS -> threat model",
+  "body": "Dispatching security-reviewer. See LLD decisions m-0170 and ADR-0008 conformance m-0166.",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

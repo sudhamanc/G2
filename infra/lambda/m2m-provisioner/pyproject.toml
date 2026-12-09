@@ -1,0 +1,37 @@
+[project]
+name = "galaxy-m2m-provisioner"
+version = "0.1.0"
+description = "CFN custom resource: get-or-create the galaxy-dev-m2m confidential client and write its secret to Secrets Manager (add-identity-access task 5.3)"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.35,<2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/galaxy_m2m_provisioner"]
+
+[tool.mypy]
+strict = true
+
+# boto3 ships no type stubs (py.typed); the Lambda runtime provides it.
+[[tool.mypy.overrides]]
+module = "boto3.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "botocore.*"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+src = ["src"]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]

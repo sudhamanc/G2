@@ -1,0 +1,15 @@
+{
+  "id": "m-0299",
+  "ts": "2026-12-06T23:18:35.983Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: test gate, dispatching DEF-PO-01 contract fix (build<->test cycle 1)",
+  "body": "test-engineer CHANGES_REQUESTED: DEF-PO-01 (m-0297) — POST /productOrder returns 404 for unknown-order revision but the contract omits the 404 response (Schemathesis ST103). Dispatching technical-designer to add the 404 response.",
+  "refs": [],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

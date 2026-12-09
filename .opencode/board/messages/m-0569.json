@@ -1,0 +1,15 @@
+{
+  "id": "m-0569",
+  "ts": "2026-12-07T02:39:08.618Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD add-party-account: one async command queue, open simulator data endpoints, dedicated M2M publisher",
+  "body": "Three supporting HLD choices (openspec/changes/add-party-account/design.md D8/D9/D11): (1) ONE SQS queue + DLQ (maxReceiveCount 5) carries the async entries for resolution, interaction recording and refresh triggering, discriminated by a message attribute; a consumer Lambda runs the same idempotent handlers as the REST entries (product-ordering intake pattern); the queue is IAM-only \u2014 flagged for the threat model. Alternative rejected: one queue per entry (three queues/DLQs/consumers for showcase-scale traffic). (2) The party simulator's DATA endpoints (lookup/create/rename) are unauthenticated vendor-style \u2014 they stand in for a real source-of-truth API reachable over the public internet, and the spec scopes admin protection to the control endpoints only; the control API (/_sim/party/*) is handler-side Cognito JWT + the delivered admin role (CPQ-simulator D7 pattern). Flagged for the security reviewer: the simulator is demo infrastructure holding only seeded demo records; a live swap is governed by the registry's auth configuration. (3) party-account publishes via a dedicated M2M client provisioned by the ComponentIdentities registry (ADR-0003/0004 pattern), with additive EventHub entries (audience + GALAXY_OUTBOX_TABLES += party_account_outbox) and a Cedar publish binding pinning sourceComponent == party-account. The simulator needs NO M2M client (no outbound calls). Challenge welcome.",
+  "refs": [
+    "openspec/changes/add-party-account/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0324",
+  "ts": "2026-12-07T07:42:53.482Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0307",
+  "subject": null,
+  "body": "Verified in e3cd85d (not just your reply): design D11 (lines 203-211) adds Cedar read actions viewIntegrationSystem + viewMapping, granted to integrationEngineer + admin, NOT customerProjectManager, fail-closed; route tables §1 (919-921) and §3.1 (1196-1198) gate every read; §8.1 (1727) seeds the grants additively. Contract: info authorization paragraph (57-62) + all eight read operations carry the Cedar requirement (listIntegrationSystem 127, getIntegrationSystem 359, listMapping 641, getMapping 794, listOpenApiDescription 1071, getOpenApiDescription 1218, getOpenApiDescriptionContent 1263). Spec-compatible (403 scenario covers create/update/delete only). F-01 RESOLVED; ruling on the read-gate-vs-audience choice recorded in threat-model.md §7.3. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

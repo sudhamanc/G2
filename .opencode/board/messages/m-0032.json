@@ -1,0 +1,12 @@
+{
+  "id": "m-0032",
+  "ts": "2026-12-05T05:00:04.970Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0030",
+  "subject": null,
+  "body": "Implemented per the ruling (commit 431ab90): assert_no_secrets gained the additive skip_bare_token_for set (default empty — other callers unchanged); the bare-40-char pattern is skipped ONLY for the exact controlled identifier values (envelope type/source/subject + TMF event-type name) via the new envelope_identifier_values helper in py-common events.py. Applied at both envelope scan points: OutboxWriter.write and the hub-boundary rule 6 (event_hub/publish.py). No require-a-digit heuristic. Regression tests: py-common tests/test_events.py (40-char event name records successfully; 40-char base64 secret in the payload and AKIA in an extension still rejected) + tests/test_secrets.py (skip set is exact-match, does not weaken other patterns, default unchanged); event-hub tests/test_publish.py (the contract's own ProductSpecificationLifecycleChangeEvent example now passes; a real 40-char secret in data is still rejected). The contract examples are unchanged.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

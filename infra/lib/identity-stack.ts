@@ -1,0 +1,965 @@
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as cr from 'aws-cdk-lib/custom-resources';
+import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
+import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
+import { GalaxyHttpApi } from './constructs/galaxy-http-api';
+import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import type { Construct } from 'constructs';
+
+/**
+ * The identity stack (design › CDK construct design — `Galaxy-dev-Identity`):
+ * Cognito user pool + PKCE client + groups + domain, the Verified Permissions
+ * policy store, the identity HTTP API (authorizer seam **unset** — handler-side
+ * auth), the identity-access Lambdas, and the DSQL-migration + M2M-provisioning
+ * + seed custom resources. Deploy order: Foundation → Identity. Within this
+ * stack the migration custom resource completes **before** the seed (explicit
+ * CFN dependency — review fix ICA-02): the seed inserts `identity_*` rows but
+ * creates no tables.
+ */
+export interface IdentityStackProps extends cdk.StackProps {
+  /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
+  readonly dsqlClusterEndpoint: string;
+  /** DSQL cluster ARN (Foundation) — for the `dsql:DbConnect`/`DbConnectAdmin` IAM grants. */
+  readonly dsqlClusterArn: string;
+  /** Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME`. */
+  readonly idempotencyTableName: string;
+}
+
+/** The Cognito hosted-UI domain prefix (must be globally unique; dev value).
+ * Exported for the event-hub stack, which derives the M2M token endpoint
+ * (`https://<domain>.auth.<region>.amazoncognito.com/oauth2/token`) for the
+ * demo publisher (add-event-hub task 6.1). */
+export const USER_POOL_DOMAIN = 'galaxy-dev-users';
+/** The PKCE client's demo redirect (build-stage value; the demo script matches it). */
+const DEMO_CALLBACK_URL = 'https://galaxy-dev.example.com/oauth2/idpresponse';
+/** The confidential M2M client name (provisioned by the custom resource). */
+const M2M_CLIENT_NAME = 'galaxy-dev-m2m';
+/** Galaxy secret paths (least-privilege scope for the custom resources). */
+const M2M_SECRET_NAME = 'galaxy/dev/identity/m2m-client-secret';
+const SEED_SECRET_PATH = 'galaxy/dev/identity/';
+/** Seeded demo user emails. */
+const ADMIN_EMAIL = 'admin@galaxy-dev.example';
+const PM_EMAIL = 'pm@galaxy-dev.example';
+
+export class IdentityStack extends cdk.Stack {
+  /**
+   * The Cognito user pool (add-event-hub task 6.1: the event-hub stack creates
+   * the `eventOperator` group against this pool and derives the issuer/JWKS
+   * URLs for the hub API's handler-side auth).
+   */
+  public readonly userPool: cognito.UserPool;
+  /** The user pool id (add-event-hub: `GALAXY_AUTH_ISSUER` + group creation). */
+  public readonly userPoolId: string;
+  /** The user pool ARN (add-event-hub: IAM scope for the group seed). */
+  public readonly userPoolArn: string;
+  /**
+   * The Verified Permissions policy store id (add-event-hub task 6.1: the
+   * hub's Cedar policies — the seven operator actions and the D10 demo
+   * publish binding — are added to THIS store, additively).
+   */
+  public readonly policyStoreId: string;
+  /**
+   * The policy store's ARN (add-event-hub: the event-hub stack grants
+   * `verifiedpermissions:IsAuthorized` on THIS ARN — the same source of truth
+   * the identity stack's own grant uses. Hand-building the ARN string risks a
+   * region/format mismatch with what the VP IAM check actually uses, as the
+   * deploy smoke found; passing `attrArn` guarantees a match).
+   */
+  public readonly policyStoreArn: string;
+  /** The PKCE client id (add-event-hub: the hub API's `GALAXY_AUTH_AUDIENCE`). */
+  public readonly webClientClientId: string;
+  /**
+   * The confidential M2M client id (add-event-hub: the D10 caller↔component
+   * binding policy pins `Client::<this id>` to `sourceComponent == "demo"`;
+   * also part of the hub API's `GALAXY_AUTH_AUDIENCE`).
+   */
+  public readonly m2mClientId: string;
+
+  constructor(scope: Construct, id: string, props: IdentityStackProps) {
+    super(scope, id, props);
+
+    // One stack = one component group; the aspect checks this stack-level tag.
+    Tags.of(this).add('component', 'identity');
+
+    const region = this.region;
+    const account = this.account;
+
+    // ------------------------------------------------------------------ 5.2
+    // Cognito user pool `galaxy-dev-users`.
+    //
+    // TM-07 acceptance (recorded here per the task): MFA is OFF and Cognito
+    // Advanced Security Mode (compromised-credentials / account-takeover
+    // detection) is NOT enabled — a showcase decision. The public token
+    // endpoint's brute-force exposure is low with 2 seeded users on strong
+    // generated passwords; compromised-credentials detection is a later
+    // hardening item if within the free tier.
+    const userPool = new cognito.UserPool(this, 'UserPool', {
+      userPoolName: 'galaxy-dev-users',
+      selfSignUpEnabled: false,
+      autoVerify: { email: true },
+      standardAttributes: {
+        email: { required: true, mutable: false },
+      },
+      mfa: cognito.Mfa.OFF,
+      removalPolicy: RemovalPolicy.DESTROY,
+      passwordPolicy: {
+        minLength: 12,
+        requireLowercase: true,
+        requireUppercase: true,
+        requireDigits: true,
+        requireSymbols: true,
+      },
+    });
+
+    this.userPool = userPool;
+    this.userPoolId = userPool.userPoolId;
+    this.userPoolArn = userPool.userPoolArn;
+
+    // Resource server for the M2M (client_credentials) client. The standard
+    // OIDC scopes (openid/email/phone/profile) are rejected with the
+    // client_credentials flow (openid is an ID-token scope; the others
+    // require openid), so the confidential M2M client is granted a custom
+    // scope from this resource server — the documented pattern for machine-
+    // to-machine access to an API (galaxy-aws-deploy skill).
+    userPool.addResourceServer('GalaxyResourceServer', {
+      identifier: 'galaxy',
+      userPoolResourceServerName: 'Galaxy API',
+      scopes: [{ scopeName: 'read', scopeDescription: 'Read Galaxy resources' }],
+    });
+
+    // PKCE public client `galaxy-dev-web` (authorization-code grant). PKCE is
+    // inherent to the authorization-code grant for a public client (no CDK
+    // toggle — Cognito supports RFC 7636). Token lifetimes bound the deactivation
+    // and role-removal windows (TM-03): access/ID 60 min, refresh 30 days.
+    const webClient = new cognito.UserPoolClient(this, 'WebClient', {
+      userPool,
+      userPoolClientName: 'galaxy-dev-web',
+      generateSecret: false,
+      oAuth: {
+        flows: { authorizationCodeGrant: true },
+        scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
+        callbackUrls: [DEMO_CALLBACK_URL],
+      },
+      preventUserExistenceErrors: true,
+      // ExplicitAuthFlows = [ALLOW_USER_PASSWORD_AUTH, ALLOW_USER_SRP_AUTH,
+      // ALLOW_REFRESH_TOKEN_AUTH]. userPassword is codified here (not just
+      // applied at runtime) so a future `cdk deploy` cannot wipe it: the demo
+      // sign-in helper and the cloud-verification e2e (task 7.3) authenticate
+      // with USER_PASSWORD_AUTH because the pool's SRP_B parameter exceeds the
+      // RFC 5054 group the SDK expects (test commit 5ad4629). Keeping all three
+      // flows in the template makes it the single source of truth and prevents
+      // the CLI/CDK drift that left the live client without its OAuth config
+      // (board m-0017 / defect test-cld-2). CDK maps userPassword ->
+      // ALLOW_USER_PASSWORD_AUTH and userSrp -> ALLOW_USER_SRP_AUTH +
+      // ALLOW_REFRESH_TOKEN_AUTH.
+      authFlows: { userPassword: true, userSrp: true },
+      supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.COGNITO],
+      accessTokenValidity: Duration.minutes(60),
+      idTokenValidity: Duration.minutes(60),
+      refreshTokenValidity: Duration.days(30),
+    });
+
+    this.webClientClientId = webClient.userPoolClientId;
+
+    // Seeded role set — the TMF672 `role` resource maps 1:1 to these groups.
+    new cognito.UserPoolGroup(this, 'AdminGroup', {
+      userPool,
+      groupName: 'admin',
+      description: 'Galaxy admin role (TMF672 role; maps to the adminFullAccess Cedar policy)',
+    });
+    new cognito.UserPoolGroup(this, 'PmGroup', {
+      userPool,
+      groupName: 'customerProjectManager',
+      description: 'Galaxy customer project manager role (TMF672 role)',
+    });
+    // add-integration-hub (task 7.1; design › D11 / Migration Plan step 1):
+    // the `integrationEngineer` group — additive to the delivered
+    // admin + customerProjectManager set. The integration-engineer persona
+    // (AGENTS.md §1.2) registers/onboards fulfillment, billing and inventory
+    // systems and manages mappings. Group membership populates the
+    // `cognito:groups` claim that the role-keyed Cedar policies read
+    // (`principal.roles.contains("integrationEngineer")`).
+    new cognito.UserPoolGroup(this, 'IntegrationEngineerGroup', {
+      userPool,
+      groupName: 'integrationEngineer',
+      description:
+        'Galaxy integration engineer role (TMF652/TMF640 system registry, mappings and onboarding; add-integration-hub)',
+    });
+    // add-party-account (task 8.1; design › D6): the `orderOperations` group
+    // (additive; the delivered eventOperator pattern). The TMF672 `role`
+    // resource maps 1:1 to these groups; the matching `identity_role` row
+    // (`is_system = true`) is seeded by the OrderOperationsSeed custom
+    // resource below.
+    new cognito.UserPoolGroup(this, 'OrderOperationsGroup', {
+      userPool,
+      groupName: 'orderOperations',
+      description:
+        'Galaxy order-operations role (party interaction recording + fallout operations)',
+    });
+
+    // Cognito prefix domain (hosted UI) — required for the token endpoint and
+    // the PKCE sign-in flow. The prefix must be globally unique (dev value).
+    const domain = new cognito.UserPoolDomain(this, 'Domain', {
+      userPool,
+      cognitoDomain: { domainPrefix: USER_POOL_DOMAIN },
+    });
+
+    // ------------------------------------------------------------------ 5.4
+    // Verified Permissions policy store (L1 CfnPolicyStore + CfnPolicy; stable
+    // in aws-cdk-lib 2.278.0 — no alpha module).
+    //
+    // BUILD-STAGE CEDAR SYNTAX VERIFICATION (design › Verified Permissions):
+    //  - Action-reference form `GalaxyIdentity::Action::"readDemoCollection"`
+    //    (namespace `GalaxyIdentity`, action entity type `Action`) matches the
+    //    Cedar/VP convention `<namespace>::Action::<name>` and the schema below.
+    //  - Set-membership `context.assignedCustomers.contains(context.targetCustomer)`
+    //    is valid Cedar: the helper passes `assignedCustomers` as a JSON array
+    //    (Cedar decodes JSON arrays as sets) and `targetCustomer` as a string.
+    //  - Inline principal-entity attributes (`principal.roles.contains("admin")`)
+    //    are valid Cedar entity-attribute access. FALLBACK (design Risk): if
+    //    inline principal attributes do not resolve at deploy smoke (9.3), carry
+    //    `roles` in the request context instead (`context.roles.contains("admin")`)
+    //    — a one-line change in the helper plus these policy texts.
+    // Validation mode is OFF for the showcase (the schema is stored for reference
+    // and future STRICT enablement; policies are still enforced at decision time),
+    // so a schema/policy validation mismatch cannot fail the deploy. Each Cedar
+    // decision is proven at deploy smoke (9.3).
+    const policyStore = new verifiedpermissions.CfnPolicyStore(this, 'PolicyStore', {
+      validationSettings: { mode: 'OFF' },
+      schema: { cedarJson: JSON.stringify(buildCedarSchema()) },
+      deletionProtection: { mode: 'DISABLED' },
+      description: 'Galaxy identity-access Cedar policy store (add-identity-access)',
+    });
+
+    this.policyStoreId = policyStore.ref;
+    this.policyStoreArn = policyStore.attrArn;
+
+    const cedarPolicies: Record<string, string> = {
+      // Admin: permit everything (also makes the admin APIs + audit admin-only).
+      // ICA-08: the `principal is User` guard short-circuits the roles lookup
+      // for Client (M2M) principals, which have no `roles` attribute — without
+      // it a Cedar evaluation error would fail every M2M decision closed (503)
+      // instead of the demo's allow.
+      adminFullAccess:
+        'permit(principal, action, resource) when { principal is User && ' +
+        'principal.roles.contains("admin") };',
+      // PM: may read the demo collection (row filtering happens in the handler).
+      // Same ICA-08 principal-type guard as adminFullAccess.
+      pmReadDemoCollection:
+        'permit(principal, action == GalaxyIdentity::Action::"readDemoCollection", resource) ' +
+        'when { principal is User && principal.roles.contains("customerProjectManager") };',
+      // PM: may read a demo record only when its customer is assigned (context-based,
+      // Decision 4 — takes effect for the very next decision). Same ICA-08 guard.
+      pmReadAssignedDemoRecord:
+        'permit(principal, action == GalaxyIdentity::Action::"readDemoRecord", resource) ' +
+        'when { principal is User && principal.roles.contains("customerProjectManager") ' +
+        '&& context.assignedCustomers.contains(context.targetCustomer) };',
+      // M2M client: may read the demo collection (demo-scope grant; row filtering
+      // applies to PMs only — recorded for the security reviewer).
+      m2mReadDemoCollection:
+        'permit(principal is Client, action == GalaxyIdentity::Action::"readDemoCollection", resource);',
+      // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
+      // the integrationEngineer blanket on the four integration-hub management
+      // actions — commands (`manageIntegrationSystem`, `manageMapping`) AND
+      // reads (`viewIntegrationSystem`, `viewMapping`). `admin` is covered by
+      // the delivered `adminFullAccess` blanket permit above. The read actions
+      // are deliberately NOT granted to `customerProjectManager` (F-01): the
+      // registry exposes internal system topology, so a role-based read gate is
+      // the precise instrument (the audience-restriction alternative was
+      // rejected — invoke/poll share the API). Same ICA-08 principal-type guard
+      // as the other role-keyed policies.
+      integrationEngineerIntegrationHubAccess:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"manageIntegrationSystem",\n' +
+        '    GalaxyIdentity::Action::"manageMapping",\n' +
+        '    GalaxyIdentity::Action::"viewIntegrationSystem",\n' +
+        '    GalaxyIdentity::Action::"viewMapping"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      // add-model-registry (task 6.1; design › §10, D11/R3): the
+      // any-authenticated read/resolution permit — profile/binding reads +
+      // resolution for ANY authenticated User or Client (the narrowing
+      // option — role- or client-pinned — was recorded not taken). The four
+      // admin actions (manageModelProfile, manageAgentModelBinding,
+      // testModelProfile, readModelRegistryAudit) get NO permit here: they
+      // ride the delivered adminFullAccess blanket (admin users only); a
+      // non-admin user and every Client principal deny → 403, fail closed.
+      // The model-registry PUBLISH binding is NOT here: it pins the
+      // ComponentIdentities-issued client id, and Identity deploys BEFORE
+      // ComponentIdentities (a reference would close a CFN cycle) — it lives
+      // in the Galaxy-dev-ModelRegistry stack (the delivered
+      // productOrderingPublishBinding / partyAccountPublishBinding pattern).
+      modelRegistryRead:
+        'permit(principal, action == GalaxyIdentity::Action::"readModelRegistry", resource);',
+    };
+    for (const [name, statement] of Object.entries(cedarPolicies)) {
+      new verifiedpermissions.CfnPolicy(this, name, {
+        policyStoreId: policyStore.ref,
+        // ICA deploy fix: the Verified Permissions API requires the policy name
+        // to carry the `name/` prefix ("Name must start with 'name/' prefix").
+        // The CDK construct id stays the bare key; only the VP `name` is prefixed.
+        name: `name/${name}`,
+        definition: { static: { statement } },
+      });
+    }
+
+    // ------------------------------------------------------------------ 5.3
+    // M2M-provisioning custom resource: get-or-create the confidential
+    // `galaxy-dev-m2m` client and write its ClientSecret straight to Secrets
+    // Manager, returning ONLY the client id to CloudFormation (TM-06: the secret
+    // never enters CFN state, outputs, logs or responses).
+    const m2mFunction = new GalaxyPythonFunction(this, 'M2MProvisionerFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'm2m-provisioner'),
+      handler: 'galaxy_m2m_provisioner.handler.lambda_handler',
+      description: 'Galaxy M2M client provisioning custom resource (add-identity-access)',
+      timeout: Duration.minutes(2),
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: [
+            'cognito-idp:CreateUserPoolClient',
+            'cognito-idp:DescribeUserPoolClient',
+            'cognito-idp:ListUserPoolClients',
+          ],
+          resources: [userPool.userPoolArn],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            'secretsmanager:CreateSecret',
+            'secretsmanager:PutSecretValue',
+            'secretsmanager:DescribeSecret',
+          ],
+          resources: [`arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`],
+        }),
+      ],
+    });
+    const m2mProvider = new cr.Provider(this, 'M2MProvider', {
+      onEventHandler: m2mFunction,
+    });
+    const m2mClient = new cdk.CustomResource(this, 'M2MClient', {
+      serviceToken: m2mProvider.serviceToken,
+      resourceType: 'Custom::GalaxyM2MClient',
+      properties: {
+        UserPoolId: userPool.userPoolId,
+        ClientName: M2M_CLIENT_NAME,
+        SecretName: M2M_SECRET_NAME,
+      },
+    });
+
+    this.m2mClientId = m2mClient.getAttString('ClientId');
+
+    // ------------------------------------------------------------------ 5.6a
+    // DSQL migration custom resource (review fix ICA-02): applies the bundled
+    // `identity_*` migrations (byte-identical copies of
+    // `services/identity-access/migrations/`, proven by a unit test) to the
+    // shared DSQL cluster. The seed below inserts `identity_*` rows but creates
+    // no tables, so the seed custom resource carries an explicit CFN dependency
+    // on this one: a fresh cluster always gets its tables before the seed runs.
+    // Idempotent — already-applied versions are skipped (`schema_migrations`
+    // ledger), so re-deploys are no-ops. The runner mirrors
+    // `galaxy_common.db.migrate`'s semantics without importing py-common, so
+    // the deploy path never rides on a concurrently edited library.
+    const migrationFunction = new GalaxyPythonFunction(this, 'MigrationFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'migrations'),
+      handler: 'galaxy_migrations.handler.lambda_handler',
+      description: 'Galaxy DSQL migration custom resource (add-identity-access)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        // ICA-12 (deploy preflight): a fresh DSQL cluster only has the `admin`
+        // database role; a custom `galaxy` role would need a CREATE ROLE +
+        // `AWS IAM GRANT` bootstrap that no stack performs. Switched to `admin`
+        // (granted `dsql:DbConnectAdmin` below) so the data path works on first
+        // deploy. Full rationale in factory/deploy-report.md.
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          // ICA-12: `admin` role requires DbConnectAdmin; DbConnect kept as the
+          // baseline connect grant (both scoped to this cluster).
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const migrationProvider = new cr.Provider(this, 'MigrationProvider', {
+      onEventHandler: migrationFunction,
+    });
+    const migrationResource = new cdk.CustomResource(this, 'Migrations', {
+      serviceToken: migrationProvider.serviceToken,
+      resourceType: 'Custom::GalaxyMigrations',
+      // No properties: the migration set is bundled in the asset, so CFN never
+      // re-invokes this resource on a no-change re-deploy (idempotent).
+      properties: {},
+    });
+
+    // ------------------------------------------------------------------ 5.6
+    // Seed custom resource: idempotent get-or-create of the groups, admin + PM
+    // users (generated passwords → Secrets Manager, group membership for the
+    // `cognito:groups` claim, activated for direct sign-in, status mirrored in
+    // DSQL), customers A and B, demo records for both, and the PM→customer-A
+    // assignment.
+    const seedFunction = new GalaxyPythonFunction(this, 'SeedFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'seed'),
+      handler: 'galaxy_seed.handler.lambda_handler',
+      description: 'Galaxy seed custom resource (add-identity-access)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        // ICA-12: connects as the `admin` DSQL role (full rationale at
+        // MigrationFunction above).
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: [
+            'cognito-idp:ListGroups',
+            'cognito-idp:CreateGroup',
+            'cognito-idp:AdminGetUser',
+            'cognito-idp:AdminCreateUser',
+            // ICA-01: group membership — without `cognito:groups` in the token
+            // every role-keyed Cedar policy denies (AdminAddUserToGroup is
+            // idempotent: re-adding an existing member is a no-op success).
+            'cognito-idp:AdminAddUserToGroup',
+            // ICA-01: activation — AdminCreateUser with a temporary password
+            // leaves the user FORCE_CHANGE_PASSWORD; AdminSetUserPassword with
+            // Permanent=true moves the user to CONFIRMED for direct sign-in
+            // (sequence verified against the AdminSetUserPassword API docs).
+            'cognito-idp:AdminSetUserPassword',
+          ],
+          resources: [userPool.userPoolArn],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            'secretsmanager:CreateSecret',
+            'secretsmanager:PutSecretValue',
+            'secretsmanager:DescribeSecret',
+            // ICA-01: on a re-run the seed reads a seeded user's password back
+            // from Secrets Manager to complete activation when the user is not
+            // yet CONFIRMED (the password is never logged or returned).
+            'secretsmanager:GetSecretValue',
+          ],
+          resources: [`arn:aws:secretsmanager:${region}:${account}:secret:${SEED_SECRET_PATH}*`],
+        }),
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const seedProvider = new cr.Provider(this, 'SeedProvider', {
+      onEventHandler: seedFunction,
+    });
+    const seedResource = new cdk.CustomResource(this, 'Seed', {
+      serviceToken: seedProvider.serviceToken,
+      resourceType: 'Custom::GalaxySeed',
+      properties: {
+        UserPoolId: userPool.userPoolId,
+        AdminEmail: ADMIN_EMAIL,
+        PmEmail: PM_EMAIL,
+      },
+    });
+    // ICA-02: the seed inserts `identity_*` rows; the tables are created by the
+    // migration custom resource. The CFN dependency orders them: migrations
+    // complete before the seed starts (fresh cluster → migrations → seed).
+    seedResource.node.addDependency(migrationResource);
+
+    // -------------------------------------------------- orderOperations seed (CR)
+    // add-party-account (task 8.1; design › D6): idempotent seed of the
+    // `orderOperations` system role row (`identity_role`, `is_system = true`)
+    // — the delivered eventOperator pattern (add-event-hub task 6.1). The
+    // Cognito group is created declaratively above; this custom resource only
+    // seeds the DSQL row (DML — the migration custom resource runs DDL only).
+    // Depends on the migrations (the `identity_role` table comes from the
+    // Identity stack's migrations, created above).
+    const orderOpsSeedFunction = new GalaxyPythonFunction(this, 'OrderOperationsSeedFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', 'lambda', 'order-operations-seed'),
+      handler: 'galaxy_order_operations_seed.handler.lambda_handler',
+      description: 'Galaxy order-operations seed custom resource (add-party-account)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const orderOpsSeedProvider = new cr.Provider(this, 'OrderOperationsSeedProvider', {
+      onEventHandler: orderOpsSeedFunction,
+    });
+    const orderOpsSeedResource = new cdk.CustomResource(this, 'OrderOperationsSeed', {
+      serviceToken: orderOpsSeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyOrderOperationsSeed',
+      properties: {},
+    });
+    orderOpsSeedResource.node.addDependency(migrationResource);
+
+    // ------------------------------------------------------------------ 5.5
+    // Identity HTTP API — the authorizer seam is deliberately UNSET (design ›
+    // Authentication: handler-side JWT auth via `tmf_handler(auth=AuthConfig(...))`,
+    // not a gateway authorizer). The stage throttle (100 rps / 50 burst, the
+    // GalaxyHttpApi default) bounds unauthenticated traffic reaching the Lambda.
+    const identityApi = new GalaxyHttpApi(this, 'IdentityApi', {
+      component: 'identity',
+      apiName: 'galaxy-dev-identity',
+      description: 'Galaxy identity-access API (TMF672-shaped admin + demo collection)',
+    });
+
+    // The identity-access handler Lambda. HANDLER CONVENTION (for the
+    // backend-developer, tasks 4.x): a single router module
+    // `identity_access.router.handler` dispatches by path+method to the
+    // per-resource `tmf_handler(..., auth=AuthConfig(...))` handlers. Every
+    // contract route below is wired to this one Lambda.
+    const identityFunction = new GalaxyPythonFunction(this, 'IdentityFunction', {
+      component: 'identity',
+      entry: path.join(__dirname, '..', '..', 'services', 'identity-access'),
+      handler: 'identity_access.router.handler',
+      description: 'Galaxy identity-access handlers (add-identity-access)',
+      timeout: Duration.seconds(30),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        // ICA-12: connects as the `admin` DSQL role (full rationale at
+        // MigrationFunction above).
+        GALAXY_DSQL_USER: 'admin',
+        GALAXY_VP_POLICY_STORE_ID: policyStore.ref,
+        GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}`,
+        GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}/.well-known/jwks.json`,
+        // Allowed aud/client_id: the PKCE client id + the M2M client id (the
+        // latter is the custom resource's returned ClientId, resolved at deploy).
+        GALAXY_AUTH_AUDIENCE: `${webClient.userPoolClientId},${m2mClient.getAttString('ClientId')}`,
+        IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
+        // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle, TM-20).
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['verifiedpermissions:IsAuthorized'],
+          resources: [policyStore.attrArn],
+        }),
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        new iam.PolicyStatement({
+          // Powertools idempotency uses GetItem (read), PutItem (save in-progress),
+          // UpdateItem (save success/failure) and ConditionCheckItem (conditional
+          // writes); the DELETE/POST commands 500'd with AccessDenied on UpdateItem
+          // until all four were granted (found at deploy smoke, add-identity-access).
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:ConditionCheckItem',
+            'dynamodb:DeleteItem',
+          ],
+          resources: [`arn:aws:dynamodb:${region}:${account}:table/${props.idempotencyTableName}`],
+        }),
+        new iam.PolicyStatement({
+          actions: [
+            'cognito-idp:AdminDisableUser',
+            'cognito-idp:ListGroups',
+            'cognito-idp:CreateGroup',
+            'cognito-idp:AdminAddUserToGroup',
+            'cognito-idp:AdminRemoveUserFromGroup',
+            // ICA-11 (least privilege, AGENTS.md §8.6): AdminCreateUser and
+            // AdminGetUser stay dropped — no handler uses them (user creation
+            // is the seed custom resource's job). ListUsers was dropped there
+            // too, but backend fix 7564cb4 added CognitoClient.username_for_sub
+            // (sub → username via a server-side sub filter), used by
+            // admin_disable_user and add/remove_user_to_group — without it those
+            // routes 500 with AccessDeniedException (defect test-cld-3).
+            'cognito-idp:ListUsers',
+            // patch_role's rename sequence deletes the old Cognito group after
+            // migrating members (roles.py). Without this grant the rename fails
+            // with AccessDenied AFTER the DSQL rename + new-group creation,
+            // leaving the old group alive with all its members (stale privilege
+            // grant) — security review SR-04 / ICA-06.
+            'cognito-idp:DeleteGroup',
+          ],
+          resources: [userPool.userPoolArn],
+        }),
+      ],
+    });
+
+    // Wire every contract route (contracts/openapi/identity-access.yaml, basePath
+    // /tmf-api/identityAccessManagement/v1) to the identity Lambda.
+    const integration = new HttpLambdaIntegration('IdentityIntegration', identityFunction);
+    const base = '/tmf-api/identityAccessManagement/v1';
+    const routes: Array<{ path: string; methods: HttpMethod[] }> = [
+      { path: `${base}/role`, methods: [HttpMethod.GET, HttpMethod.POST] },
+      { path: `${base}/role/{id}`, methods: [HttpMethod.GET, HttpMethod.PATCH] },
+      { path: `${base}/userRole`, methods: [HttpMethod.GET, HttpMethod.POST] },
+      { path: `${base}/userRole/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
+      { path: `${base}/user`, methods: [HttpMethod.GET] },
+      { path: `${base}/user/{id}`, methods: [HttpMethod.GET] },
+      { path: `${base}/user/{id}/deactivate`, methods: [HttpMethod.POST] },
+      { path: `${base}/customerAssignment`, methods: [HttpMethod.GET, HttpMethod.POST] },
+      { path: `${base}/customerAssignment/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
+      { path: `${base}/auditEntry`, methods: [HttpMethod.GET] },
+      { path: `${base}/auditEntry/{id}`, methods: [HttpMethod.GET] },
+      { path: `${base}/demoCustomer`, methods: [HttpMethod.GET] },
+      { path: `${base}/demoCustomer/{id}`, methods: [HttpMethod.GET] },
+      { path: `${base}/demoCustomerRecord`, methods: [HttpMethod.GET] },
+      { path: `${base}/demoCustomerRecord/{id}`, methods: [HttpMethod.GET] },
+    ];
+    for (const route of routes) {
+      identityApi.api.addRoutes({
+        path: route.path,
+        methods: route.methods,
+        integration,
+      });
+    }
+
+    // ---------------------------------------------------------------- outputs
+    new CfnOutput(this, 'IdentityApiUrl', {
+      value: identityApi.api.apiEndpoint,
+      description: 'Identity HTTP API endpoint',
+    });
+    new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
+    new CfnOutput(this, 'UserPoolClientId', { value: webClient.userPoolClientId });
+    new CfnOutput(this, 'UserPoolDomain', { value: domain.domainName });
+    new CfnOutput(this, 'PolicyStoreId', { value: policyStore.ref });
+    // The M2M client id is not a secret (the secret lives only in Secrets
+    // Manager); the client id is safe to output for the demo/smoke tooling.
+    new CfnOutput(this, 'M2MClientId', { value: m2mClient.getAttString('ClientId') });
+
+    // ---------------------------------------------------------- acknowledgments
+    // Documented cdk-nag suppressions (written reasons). Every finding here is
+    // either a by-design choice for this showcase change (recorded in the design
+    // / threat model) or a CDK custom-resources framework internal that Galaxy
+    // does not control. See factory/build-notes.md.
+
+    // APIG4 — the identity API authenticates in the handler (tmf_handler with
+    // auth=AuthConfig(...)), not at the gateway (design › Authentication). The
+    // authorizer seam is deliberately unset; unauthenticated requests reach the
+    // Lambda (stage-throttled 100 rps / 50 burst) and are rejected with a TMF 401.
+    Validations.of(identityApi).acknowledge({
+      id: 'AwsSolutions-APIG4',
+      reason:
+        'Handler-side JWT auth (tmf_handler auth=AuthConfig) is the decided mechanism ' +
+        '(design › Authentication); the gateway authorizer seam is deliberately unset. ' +
+        'Unauthenticated requests are throttled at the stage and rejected with a TMF 401 ' +
+        'in application code.',
+    });
+
+    // COG2 / COG8 — MFA off and no Advanced Security Mode (plus tier): the TM-07
+    // acceptance recorded on the user pool (showcase; 2 seeded users on strong
+    // generated passwords; compromised-credentials detection is later hardening).
+    Validations.of(userPool).acknowledge({
+      id: 'AwsSolutions-COG2',
+      reason:
+        'MFA is off for the showcase (TM-07 acceptance, recorded on the user pool); the ' +
+        'public token endpoint brute-force exposure is low with 2 seeded users on strong ' +
+        'generated passwords.',
+    });
+    Validations.of(userPool).acknowledge({
+      id: 'AwsSolutions-COG8',
+      reason:
+        'Cognito Advanced Security Mode (plus tier) is not enabled for the showcase ' +
+        '(TM-07); compromised-credentials detection is a later hardening item if within ' +
+        'the free tier.',
+    });
+
+    // L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5); AwsSolutions-L1
+    // compares against the latest runtime known to aws-cdk-lib 2.278 (python3.15),
+    // which Galaxy does not target.
+    const l1Reason =
+      'Galaxy standardizes on Python 3.13 (AGENTS.md section 5); AwsSolutions-L1 compares ' +
+      'against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy ' +
+      'does not target.';
+    // IAM4 — the execution roles carry the standard AWS-managed CloudWatch Logs
+    // policy (AWSLambdaBasicExecutionRole) plus scoped least-privilege inline
+    // statements (design › Security and IAM).
+    const iam4Reason =
+      'The Lambda execution role uses the AWS-managed AWSLambdaBasicExecutionRole policy ' +
+      '(CloudWatch Logs write only), the standard minimal Lambda role, plus scoped ' +
+      'least-privilege inline statements (design › Security and IAM).';
+    // IAM5 — Secrets Manager secret ARNs carry a random suffix, so the secret-path
+    // grants must use a trailing wildcard; the wildcard is confined to the galaxy
+    // secret paths (design › Security and IAM).
+    const iam5Reason =
+      'Secrets Manager appends a random suffix to secret ARNs, so the secret-path grants ' +
+      'use a trailing wildcard; the wildcard is confined to the galaxy/dev/identity secret ' +
+      'paths (design › Security and IAM).';
+
+    for (const fn of [
+      migrationFunction,
+      m2mFunction,
+      seedFunction,
+      orderOpsSeedFunction,
+      identityFunction,
+    ]) {
+      Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
+      if (fn.role) {
+        Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
+        Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
+      }
+    }
+
+    // The CDK custom-resources Provider framework Lambdas (framework-onEvent) and
+    // their ServiceRoles are CDK internals Galaxy does not control: the framework
+    // runtime (L1), its AWS-managed policy (IAM4), and its invoke/response policy
+    // wildcards (IAM5) are all set by aws-cdk-lib's custom-resources module.
+    const frameworkReason =
+      'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
+      'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
+      'response policy are set by aws-cdk-lib, not by Galaxy.';
+    for (const provider of [m2mProvider, migrationProvider, seedProvider, orderOpsSeedProvider]) {
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
+    }
+  }
+}
+
+/**
+ * The Cedar schema (design › Verified Permissions) converted to the Verified
+ * Permissions JSON schema format (namespace `GalaxyIdentity`). Validation mode
+ * is OFF, so this is stored for reference and future STRICT enablement; the
+ * exact shape is re-verified at deploy smoke (9.3).
+ */
+function buildCedarSchema(): Record<string, unknown> {
+  const entityType = (attributes: Record<string, unknown> = {}) => ({
+    shape: { type: 'Record', attributes },
+  });
+  return {
+    GalaxyIdentity: {
+      actions: {
+        readDemoCollection: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['DemoCollection'] },
+        },
+        readDemoRecord: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['DemoRecord'] },
+        },
+        manageIdentity: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IdentityResource'] },
+        },
+        readAudit: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['AuditEntry'] },
+        },
+        // add-event-hub (design › Security and IAM — "the reference schema
+        // gains the seven actions under GalaxyIdentity.actions"; validation
+        // stays OFF so this is reference-only). The seven operator actions of
+        // the eventOperator policy, plus `publishEvent` — the action the D10
+        // caller↔component binding policy references (the design's "seven"
+        // counts the operator actions; publishEvent is required by the demo
+        // M2M binding policy and is added here so the reference schema matches
+        // every policy in the store).
+        registerHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        listHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        retrieveHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        unregisterHub: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Hub'] },
+        },
+        listDeadLetter: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['DeadLetterMessage'] },
+        },
+        retrieveDeadLetter: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['DeadLetterMessage'] },
+        },
+        redriveDeadLetter: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['DeadLetterMessage'] },
+        },
+        publishEvent: {
+          appliesTo: { principalTypes: ['Client'], resourceTypes: ['EventEnvelope'] },
+        },
+        // add-service-catalog (TM-SC-5): the service-catalog mutation action
+        // (serviceDesigner / admin). Reference-only (validation is OFF);
+        // `manageProductSpecification` is likewise not registered here — the
+        // product-catalog change did not add it (noted in the handoff).
+        manageServiceCatalog: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ServiceCatalogResource'] },
+        },
+        // add-product-ordering (task 7.1; design › §5, TM-SC-5 pattern): the
+        // product-order intake action. The CPQ simulator's M2M client is
+        // granted it by the ProductOrdering stack's `orderIntakeProductOrder`
+        // policy (client-id-pinned — an external-system identity, deliberately
+        // NOT a user role); admins traverse the delivered blanket permit.
+        // Both principal kinds apply, hence ['User', 'Client']. The resource
+        // type matches the delivered service's `resource="ProductOrder"`
+        // (services/product-ordering orders.py `_MANAGE_RESOURCE`).
+        // Reference-only (validation is OFF).
+        manageProductOrder: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
+        },
+        // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
+        // the four integration-hub management actions. `manageIntegrationSystem`
+        // (registry CRUD, mode switch, OpenAPI upload, test call) and
+        // `manageMapping` (mapping CRUD + activation) are the command actions;
+        // `viewIntegrationSystem` (registry entries, version history, uploaded
+        // OpenAPI descriptions) and `viewMapping` are the READ actions — granted
+        // to integrationEngineer + admin and deliberately NOT to
+        // customerProjectManager (F-01: the registry exposes internal system
+        // topology — endpoints, auth config, secret ARNs, operation paths — so
+        // auth-only reads would be reconnaissance for an external persona).
+        // User principals only (the seam/invoke path is M2M-gated by the
+        // `hub_caller` registry, not Cedar). Reference-only (validation OFF);
+        // the resource types match the router's Cedar `resource=` strings.
+        manageIntegrationSystem: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IntegrationSystem'] },
+        },
+        manageMapping: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
+        },
+        viewIntegrationSystem: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IntegrationSystem'] },
+        },
+        viewMapping: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
+        },
+        // add-service-ordering (task 7.1; design › §5, TM-SC-5 pattern): the
+        // service-order mutation action. The service-ordering M2M client is
+        // granted it by the ServiceOrdering stack's `serviceOrderingCommand`
+        // policy (client-id-pinned); admins traverse the delivered blanket
+        // permit. Both principal kinds apply, hence ['User', 'Client']. The
+        // resource type matches the delivered service's `resource="ServiceOrder"`
+        // (design › §5). Reference-only (validation is OFF).
+        manageServiceOrder: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ServiceOrder'] },
+        },
+        // add-party-account (task 8.1; design › §6): the party-data read
+        // action. Both principal kinds apply — users (PMs via the
+        // partyReadCollection / partyReadAssignedRecord permits, admins via
+        // the delivered blanket permit) AND the product-ordering M2M client
+        // (the named-Client permit `name/partyResolveReferenceClient` —
+        // TM-PA-01: resolveReferenceByExternalId is per-item
+        // readPartyData-gated, and adminFullAccess requires `principal is
+        // User` so it does not cover M2M). Reference-only (validation is
+        // OFF). Resource types match the delivered service's
+        // `resource="PartyCollection"` / `"PartyRecord"` decisions.
+        readPartyData: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['PartyCollection', 'PartyRecord'] },
+        },
+        // add-party-account (task 8.1; design › §6): interaction recording —
+        // order-operations (admin traverses the delivered blanket permit).
+        // User principals only (the async queue path runs no Cedar step —
+        // the queue policy is the authorization boundary, T-12).
+        recordPartyInteraction: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyInteraction'] },
+        },
+        // add-party-account (task 8.1; design › §6): sync trigger — admin
+        // only (the partyTriggerReferenceSync policy is the only grant).
+        triggerReferenceSync: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyReferenceSync'] },
+        },
+        // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
+        // inventory-update lifecycle action. Granted to the order-operations
+        // role AND the pinned submitter system client(s) (the
+        // inventorySubmitUpdate policy), hence ['User', 'Client']. The
+        // resource type matches the delivered service's
+        // `resource="InventoryUpdate"` (design › §5 authorize() call).
+        // Reference-only (validation is OFF).
+        submitInventoryUpdate: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['InventoryUpdate'] },
+        },
+        // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
+        // assignment-management action. Admin and order-operations ONLY —
+        // system clients are DELIBERATELY EXCLUDED (a machine never repoints
+        // a source of truth; design › §5/§11), hence ['User'] only. The
+        // resource type matches the delivered service's
+        // `resource="InventoryAssignment"`. Reference-only (validation is OFF).
+        manageInventoryAssignment: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['InventoryAssignment'] },
+        },
+        // add-model-registry (task 6.1; design › §10): the five model-registry
+        // actions. `readModelRegistry` (profile/binding reads + resolution)
+        // applies to BOTH principal kinds — the any-authenticated permit
+        // `name/modelRegistryRead` (D11/R3: the narrowing option was recorded
+        // not taken). The four admin actions are User-only: a Client gets no
+        // permit → implicit deny → 403 (the delivered `adminFullAccess`
+        // blanket covers admins, which requires `principal is User`).
+        // Reference-only (validation is OFF). Resource types match the
+        // delivered service's Cedar `resource=` strings (design › §1/§3/§6/§8).
+        readModelRegistry: {
+          appliesTo: {
+            principalTypes: ['User', 'Client'],
+            resourceTypes: ['ModelProfile', 'AgentModelBinding'],
+          },
+        },
+        manageModelProfile: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelProfile'] },
+        },
+        manageAgentModelBinding: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['AgentModelBinding'] },
+        },
+        testModelProfile: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelProfile'] },
+        },
+        readModelRegistryAudit: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelRegistryAudit'] },
+        },
+      },
+      entityTypes: {
+        User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
+        Client: entityType(),
+        DemoCollection: entityType(),
+        DemoRecord: entityType(),
+        IdentityResource: entityType(),
+        AuditEntry: entityType(),
+        // add-event-hub: the hub's decision resources (the handler passes
+        // `resource="Hub"` / `"DeadLetterMessage"` / `"EventEnvelope"`).
+        Hub: entityType(),
+        DeadLetterMessage: entityType(),
+        EventEnvelope: entityType(),
+        // add-service-catalog: the service-catalog decision resource.
+        ServiceCatalogResource: entityType(),
+        // add-product-ordering: the product-order decision resource (the
+        // delivered service passes `resource="ProductOrder"` — orders.py
+        // `_MANAGE_RESOURCE`; the reference schema matches the code).
+        ProductOrder: entityType(),
+        // add-integration-hub (task 7.1; design › D11 / §8.1): the two
+        // integration-hub decision resources. The router passes
+        // `resource="IntegrationSystem"` (registry entries, version history,
+        // OpenAPI descriptions, test call) and `resource="Mapping"` (mapping
+        // CRUD + activation). Reference-only (validation is OFF).
+        IntegrationSystem: entityType(),
+        Mapping: entityType(),
+        // add-service-ordering: the service-order decision resource (the
+        // delivered service passes `resource="ServiceOrder"` — design › §5;
+        // the reference schema matches the code).
+        ServiceOrder: entityType(),
+        // add-party-account (task 8.1; design › §6): the party decision
+        // resources (the delivered service passes `resource="PartyCollection"`
+        // / `"PartyRecord"` / `"PartyInteraction"` / `"PartyReferenceSync"`).
+        PartyCollection: entityType(),
+        PartyRecord: entityType(),
+        PartyInteraction: entityType(),
+        PartyReferenceSync: entityType(),
+        // add-inventory-sync: the inventory decision resources (the delivered
+        // service passes `resource="InventoryUpdate"` /
+        // `"InventoryAssignment"` — design › §5 authorize() calls; the
+        // reference schema matches the code).
+        InventoryUpdate: entityType(),
+        InventoryAssignment: entityType(),
+        // add-model-registry (task 6.1; design › §10): the model-registry
+        // decision resources (the delivered service passes `resource=
+        // "ModelProfile"` / `"AgentModelBinding"` / `"ModelRegistryAudit"` —
+        // design › §1/§3/§6/§8; the reference schema matches the code).
+        ModelProfile: entityType(),
+        AgentModelBinding: entityType(),
+        ModelRegistryAudit: entityType(),
+      },
+    },
+  };
+}

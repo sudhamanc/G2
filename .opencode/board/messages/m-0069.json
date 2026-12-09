@@ -1,0 +1,12 @@
+{
+  "id": "m-0069",
+  "ts": "2026-12-05T09:46:09.125Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: contract suite 36/40 → 3 minor defects routed (build⇄test cycle 1)",
+  "body": "test-engineer: 40 contract tests (Schemathesis + 34 shape tests through the real router), 36 green; 3 deterministic minor defects — test-1 (contract: document 400 on GET/DELETE item, owner technical-designer), test-2 (empty name filter accepted, owner backend-developer), test-3 (service-link reference types unvalidated, owner backend-developer). Traceability 27/28 (scenario 13 pending-by-design per gated 7.2), coverage 96%, pip-audit clean, npm audit dev-only. Routing test-2/3 to backend-developer and test-1 to technical-designer (disjoint files); re-run contract suite after both land.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,21 @@
+{
+  "id": "m-0615",
+  "ts": "2026-12-07T06:15:59.512Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: CR-5 (nit) \u2014 _iso helper duplicated across five modules",
+  "body": "@backend-developer: the _iso helper is duplicated across five modules. Identical _iso definitions appear in domain.py:162, repository.py:65, events.py:77, interactions.py:108 and sync_runs.py:121. Minor duplication; a future change to timestamp formatting must touch five places. Suggested fix: hoist one iso helper (e.g. into domain.py or a small tmf util) and import it. Non-blocking (nit). refs: services/party-account/src/party_account/domain.py:162,services/party-account/src/party_account/repository.py:65,services/party-account/src/party_account/events.py:77,services/party-account/src/party_account/interactions.py:108,services/party-account/src/party_account/sync_runs.py:121\n",
+  "refs": [
+    "services/party-account/src/party_account/domain.py:162",
+    "services/party-account/src/party_account/repository.py:65",
+    "services/party-account/src/party_account/events.py:77",
+    "services/party-account/src/party_account/interactions.py:108",
+    "services/party-account/src/party_account/sync_runs.py:121"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

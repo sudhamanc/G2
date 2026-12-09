@@ -1,0 +1,12 @@
+{
+  "id": "m-0083",
+  "ts": "2026-12-06T05:01:35.844Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: 7.2 in progress; m-0082 triaged",
+  "body": "test-engineer (ses_dba7184f...) still writing task 7.2 real-AWS suite; waiting for its handoff. m-0082 (eventType detail-type-suffix rule missed one event; component= reliable) is non-blocking for this change: single observation, suite uses component= and still proves the scenario. Routing as follow-up to event-hub owner (backend-developer) for investigation/doc caveat; will be scheduled after change 1 closes.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

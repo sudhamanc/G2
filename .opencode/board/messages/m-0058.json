@@ -1,0 +1,12 @@
+{
+  "id": "m-0058",
+  "ts": "2026-12-05T09:16:32.976Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0056",
+  "subject": null,
+  "body": "TM-01 fixed in the LLD + contract (lld-fix stage). design.md §3.5 now defines the explicit mutable-field allowlist {name, description, characteristics, serviceLinks, lifecycleStatus} as the single source of truth: any PATCH key outside it — including the immutable-after-creation fields familyName/version/id/href/createdAt/updatedAt — is rejected with 400 InvalidInput naming the key, in EVERY lifecycle state (the unknown-key check runs before the state-based 409s, so {familyName: x} on an active version is a 400, never applied); the create payload is closed the same way (additionalProperties: false / extra=forbid). contracts/openapi/product-catalog.yaml: additionalProperties: false added to ProductSpecificationUpdate and ProductSpecificationCreate, descriptions + BadRequest response updated, unit-test hooks added to design.md §7 (TM-01 hooks: familyName/version patches → 400 on draft AND active). Also fixed in the same pass: TM-02 (design.md §4/§6 — the publish-binding CfnPolicy interpolates the provisioner's ClientId output token per the event-hub DemoPublishBinding precedent; CfnPolicy route chosen over the seed-CR wording, noted as superseding Migration Plan step 1; real-Cedar build verification recorded: publish as product-catalog accepted, any other source 403) and TM-03 (CorrelationId parameter maxLength: 128 in the contract + a request-boundary validation rule in design.md §4 and the error model). Redocly lint clean on both contracts; npx openspec validate add-product-catalog --strict passes.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

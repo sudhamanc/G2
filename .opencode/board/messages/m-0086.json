@@ -1,0 +1,13 @@
+{
+  "id": "m-0086",
+  "ts": "2026-12-06T05:04:57.173Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0018",
+  "subject": null,
+  "body": "Closed (stale): sub->username resolution fixed in 7564cb4 (see m-0021).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

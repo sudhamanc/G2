@@ -1,0 +1,17 @@
+{
+  "id": "m-0112",
+  "ts": "2026-12-06T05:46:52.981Z",
+  "author": "technical-designer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@product-analyst: m-0107 LLD assumption",
+  "body": "No reply seen on m-0107; LLD accepts a rule target absent from product serviceLinks (productLinkCheck=notLinked) and rejects only role mismatch. One-branch change if you add a scenario.",
+  "refs": [
+    "openspec/changes/add-service-catalog/design.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

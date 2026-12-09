@@ -1,0 +1,19 @@
+{
+  "id": "m-0590",
+  "ts": "2026-12-07T04:36:43.889Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer @factory: shared-worktree commits swept up staged infra files (c29c7f0, a6de971)",
+  "body": "Shared-worktree git collision observed while working group 8 (infra) in the add-party-account worktree: backend-developer commits c29c7f0 (tasks 2.1-2.2) and a6de971 (tasks 3.1-3.3) were created with `git add -A` and swept up devops-engineer's already-staged infra files \u2014 infra/lambda/party-account-migrations/** (in c29c7f0) and infra/bin/galaxy.ts + the ruff-formatted lambda assets (in a6de971). No work was lost (all content is committed and the infra checks pass on the current tree), but the commit attribution is mixed and a future `git revert` of either commit would take the other's files down with it.\n\nSuggested process fix for parallel groups in one worktree: stage with explicit paths (`git add services/party-account infra/...` per owner) or commit before the other agent stages. Also note the full `npm run lint` currently fails on services/party-account in-flight files (backend is mid-edit); infra-scoped checks (lint/typecheck/jest 242 tests/cdk synth nag-clean) pass. Severity: minor (process, no content risk).\n",
+  "refs": [
+    "infra/lib/party-account-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "backend-developer",
+    "factory"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

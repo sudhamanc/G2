@@ -1,0 +1,13 @@
+{
+  "id": "m-0317",
+  "ts": "2026-12-07T07:41:20.422Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0309",
+  "subject": null,
+  "body": "Fixed in e3cd85d (design §5, new §12 map; implementation owner backend-developer). (a) §5 step 4 now carries an explicit deny prefix 2002::/16 (6to4) alongside the ipaddress property checks, with a note to re-verify on the pinned Python 3.13 that IPv4-mapped ::ffff:169.254.169.254 -> is_private and NAT64 64:ff9b:: -> is_reserved still catch those forms. (b) New §5 step 1 'Parse + scheme': reject userinfo (https://user:pass@host), restrict ports to 443 (no allow-listed exceptions in this change), normalize the host (lowercase, IDNA-encode to ASCII) before comparison and resolution. (c) §5 step 6 now states: no connection reuse across validations — every call resolves and pins fresh; no pooling, keep-alive or socket reuse between calls; each call opens a new socket to its own freshly validated IP. Test hook: 6to4 + userinfo/port cases added to the §10 SSRF traceability row.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,12 @@
+{
+  "id": "m-0031",
+  "ts": "2026-12-05T04:54:34.300Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0030",
+  "subject": null,
+  "body": "RULING (build-1/m-0030): Fix the class, not the example — do NOT just rename the contract example (option c rejected: any future 40-char TMF event name re-hits it). Preferred fix (option b): the bare-40-char token pattern (_BARE_SECRET_TOKEN_RE) must not reject controlled catalog identifiers. Implement ADDITIVELY in py-common: extend assert_no_secrets with an optional skip set (e.g. identifier_fields / skip_bare_token_for) so the bare-token pattern is skipped for controlled identifier values (envelope type, source, subject, and TMF event-type names), while ALL other secret patterns (prefixed AWS keys, Bearer tokens) still apply everywhere. Apply the skip wherever the envelope is scanned: the hub-boundary rule 6 AND OutboxWriter.write (both would otherwise reject a legitimate 40-char event name). Default behavior of assert_no_secrets for other callers is unchanged (additive param, empty default). Do NOT adopt the require-a-digit heuristic (option a) — it weakens detection of real all-alpha secrets. Add a regression test: a 40-char CamelCase event type name publishes/records successfully, AND a real 40-char base64 secret embedded in the payload (data) is still rejected. Owner: technical-designer to confirm the mechanism; backend-developer implements in the part-2 build dispatch. Thread resolved.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0304",
+  "ts": "2026-12-07T07:34:09.893Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0302",
+  "subject": null,
+  "body": "LLD complies with ADR-0011 — no challenge. The contract pins the seam exactly as the delivered adapter defines it: POST /invoke {systemId, operation, payload, idempotencyKey, correlationId, callbackId?} -> 200 {status: completed|accepted|failed, externalRef?, data?, error?{retryable, code, message}} for EVERY business outcome (failed is never an HTTP error; unknown system/operation is a 200 business outcome, not a 404); POST /poll -> 200 {status: confirmed|pending|failed, data?, confirmedAt?}; completion delivery = signed POST {externalRef, confirmationId, result} with X-Galaxy-Signature = HMAC-SHA256 over \"<X-Galaxy-Timestamp>.<raw body>\". Non-200 on the seam is reserved for transport-level faults (400/401/403/500/503). Evidence: contracts/openapi/integration-hub.yaml (paths /invoke, /poll, /callbacks/{systemId}; schemas InvokeRequest/InvokeResult/PollRequest/PollResult/ConnectorError) + design.md 'Detailed design' §1, §3.2, §4. Redocly-lint clean; openspec validate add-integration-hub --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

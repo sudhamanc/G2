@@ -1,0 +1,16 @@
+{
+  "id": "m-0044",
+  "ts": "2026-12-05T07:25:10.990Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "event-hub unregister is broken against real AWS: Boto3EventBridgeClient.disable_rule/describe_rule omit EventBusName (500 on every DELETE /hub)",
+  "body": "Task 7.3 real-AWS integration run (post-deploy) found a product defect invisible to the moto/fake-based unit and contract suites — the m-0015 lesson again. Evidence: DELETE /tmf-api/event/v4/hub/<id> returns 500; the API Lambda logs show botocore ResourceNotFoundException 'Rule galaxy-eventhub-<consumer> does not exist on EventBus default' from services/event-hub/src/event_hub/deps.py:172 (disable_rule calls self._client.disable_rule(Name=name) with NO EventBusName). The hub's rules live on the CUSTOM bus galaxy-events (create_rule/put_targets pass EventBusName; describe_rule at deps.py:168-169 and disable_rule at 171-172 do not), so EventBridge looks on the default bus and fails. Impact: unregister_listener (subscriptions.py:362) disables the rule BEFORE retiring the row, so every unregister 500s — spec scenario 'Unregistered listener stops receiving' is unprovable against real AWS, and stranded rows/rules/queues accumulate (design says 'every failure mode converges on retry' — retry cannot converge while the bus name is missing). describe_rule has the same gap and breaks the RuleAlreadyExists retry path (provisioning.py:331). Fix (owner backend-developer): pass EventBusName in both adapters (extend the protocol or read the bus from config like create_rule does), add a unit test asserting the bus name reaches the boto3 call, then redeploy Galaxy-dev-EventHub. Test-engineer did NOT fix (tests-only scope). Repro: GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_event_hub_dev.py::test_register_listener_provisions_queue_dlq_and_rule -q (teardown unregister 500s).",
+  "refs": [
+    "services/event-hub/src/event_hub/deps.py",
+    "services/event-hub/src/event_hub/provisioning.py",
+    "tests/integration/test_event_hub_dev.py"
+  ],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

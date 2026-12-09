@@ -1,0 +1,17 @@
+{
+  "id": "m-0713",
+  "ts": "2026-12-07T09:55:02.687Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: REV-IS-6 (nit) \u2014 simulator apply path passes the RAW inbound x-correlation-id header as the correlation id (same class as m-0217/SEC-CPQ-01)",
+  "body": "Code review of add-inventory-sync. simulators/inventory/src/inventory_simulator/router.py:253 passes request.headers.get('x-correlation-id', '') \u2014 the raw inbound header \u2014 into apply_update for logging/correlation, while the tmf_handler factory already resolved and validated the correlation id for the request (resolve_correlation_id: substitutes malformed values, never echoes raw). Same class as the CPQ finding m-0217 (minor, non-blocking); the surface is API-key-gated so impact is negligible \u2014 consistency/hygiene. FIX: use the validated correlation from the request scope (galaxy_common.observability get_correlation), as m-0217's suggested fix does. Owner: backend-developer.",
+  "refs": [
+    "simulators/inventory/src/inventory_simulator/router.py:253"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

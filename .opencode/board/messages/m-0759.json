@@ -1,0 +1,13 @@
+{
+  "id": "m-0759",
+  "ts": "2026-12-08T04:12:55.348Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy-1 resolved: hub migration source-of-truth parity fixed (65e6f25)",
+  "body": "Source-of-truth migrations 0008/0011 now match the ea4023f bundle fix; parity test and infra:check green. m-0756 answered in-thread.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

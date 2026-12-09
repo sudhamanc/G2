@@ -1,0 +1,348 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Service Catalog — state-change events
+  version: 1.0.0
+  description: |
+    The `service-catalog` component's event contract: three state-change events, each
+    emitted **exactly once per successful lifecycle transition**; a rejected change, a
+    resource creation, a draft edit, a pattern attach/detach and a pattern dry run publish
+    nothing.
+
+    | `type` | Subject | Emitted when |
+    |---|---|---|
+    | `galaxy.service-catalog.ServiceSpecificationStateChangeEvent` | service specification version id | `draft→test`, `test→active`, `active→retired` |
+    | `galaxy.service-catalog.DecompositionRuleStateChangeEvent` | rule version id | rule version `draft→active` and `active→retired`; **two** events when an activation retires its predecessor (one `active`, one `retired`) |
+    | `galaxy.service-catalog.FulfillmentPatternStateChangeEvent` | pattern version id | `draft→test`, `test→published`, `published→retired` |
+
+    The envelope is the **platform event contract** in `contracts/asyncapi/event-hub.yaml`
+    (CloudEvents 1.0, enforced at the hub boundary `POST /tmf-api/event/v4/publish`,
+    ADR-0001) and is **not redefined here**; this contract adds the concrete
+    `data.event` bodies. **Envelope invariants:** `source` = `urn:galaxy:service-catalog`;
+    `datacontenttype` = `application/json`; the `correlationid` extension equals the
+    acting request's effective correlation id; the `orderid` extension is **omitted** (no
+    event name contains `Order`); `data.eventId` equals the envelope `id`. The outbox row
+    is written in the **same DSQL transaction** as the state change
+    (`service_catalog_outbox`); publication is at-least-once (the hub sweeper republishes
+    rows unpublished after 60 s), so consumers MUST deduplicate on `data.eventId`.
+    Event bodies carry no secrets or PII.
+
+    **Transport.** The EventBridge custom bus `galaxy-events` (us-east-2), written only
+    through the hub-boundary publish endpoint with the dedicated M2M client bound by
+    Cedar to `sourceComponent == "service-catalog"` (ADR-0003/0004). Any hub-registered
+    listener whose query matches receives the event on its per-registration SQS queue.
+    No consumer is required by this change. Registering with `component=service-catalog`
+    is the reliable filter (see board m-0082 for the `eventType` query caveat).
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: >
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 (the TMF688 hub).
+      Written only through the hub-boundary publish endpoint; listeners receive events
+      through their per-registration SQS queues.
+channels:
+  serviceSpecificationStateChange:
+    address: galaxy-events
+    title: Service specification lifecycle state changes
+    messages:
+      ServiceSpecificationStateChangeEvent:
+        $ref: "#/components/messages/ServiceSpecificationStateChangeEvent"
+  decompositionRuleStateChange:
+    address: galaxy-events
+    title: Decomposition rule version state changes
+    messages:
+      DecompositionRuleStateChangeEvent:
+        $ref: "#/components/messages/DecompositionRuleStateChangeEvent"
+  fulfillmentPatternStateChange:
+    address: galaxy-events
+    title: Fulfillment pattern version state changes
+    messages:
+      FulfillmentPatternStateChangeEvent:
+        $ref: "#/components/messages/FulfillmentPatternStateChangeEvent"
+operations:
+  publishServiceSpecificationStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/serviceSpecificationStateChange"
+    title: Publish a service specification state-change event
+    description: >
+      Called after the transition commits (outbox row in the same transaction), through
+      `galaxy_common.events.HubPublisher` with the component's M2M token. A publish
+      failure never affects the API response; the sweeper republishes.
+    messages:
+      - $ref: "#/channels/serviceSpecificationStateChange/messages/ServiceSpecificationStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishDecompositionRuleStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/decompositionRuleStateChange"
+    title: Publish a decomposition rule state-change event
+    description: >
+      One event per rule version whose state changed; an activation that retires the
+      previously active version publishes both, written in the same transaction.
+    messages:
+      - $ref: "#/channels/decompositionRuleStateChange/messages/DecompositionRuleStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishFulfillmentPatternStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/fulfillmentPatternStateChange"
+    title: Publish a fulfillment pattern state-change event
+    description: Published on every pattern version lifecycle transition; never on dry run.
+    messages:
+      - $ref: "#/channels/fulfillmentPatternStateChange/messages/FulfillmentPatternStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Cognito M2M (client-credentials) access token of the dedicated `service-catalog`
+        client, bound by Cedar to `context.sourceComponent == "service-catalog"` (ADR-0003).
+  messages:
+    ServiceSpecificationStateChangeEvent:
+      name: ServiceSpecificationStateChangeEvent
+      title: Service specification state change (CloudEvents 1.0)
+      contentType: application/json
+      payload:
+        type: object
+        required: [specversion, id, source, type, subject, datacontenttype, correlationid, data]
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: Event id; equals `data.eventId` and the outbox row id (dedupe key).
+          source:
+            type: string
+            const: urn:galaxy:service-catalog
+          type:
+            type: string
+            const: galaxy.service-catalog.ServiceSpecificationStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The service specification version id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ServiceSpecificationStateChange"
+        examples:
+          - name: activation
+            payload:
+              specversion: "1.0"
+              id: "2d1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              source: "urn:galaxy:service-catalog"
+              type: "galaxy.service-catalog.ServiceSpecificationStateChangeEvent"
+              subject: "5a1c2d3e-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-1"
+              data:
+                eventId: "2d1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+                eventTime: "2026-12-06T10:06:00Z"
+                eventType: "ServiceSpecificationStateChangeEvent"
+                correlationId: "corr-1"
+                event:
+                  serviceSpecification:
+                    id: "5a1c2d3e-0000-4000-8000-000000000001"
+                    name: "Managed SD-WAN Site"
+                    version: 1
+                    familyName: "Managed SD-WAN Site"
+                    serviceRole: "CFS"
+                    lifecycleStatus: "active"
+    DecompositionRuleStateChangeEvent:
+      name: DecompositionRuleStateChangeEvent
+      title: Decomposition rule version state change (CloudEvents 1.0)
+      contentType: application/json
+      payload:
+        type: object
+        required: [specversion, id, source, type, subject, datacontenttype, correlationid, data]
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:service-catalog
+          type:
+            type: string
+            const: galaxy.service-catalog.DecompositionRuleStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The decomposition rule version id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/DecompositionRuleStateChange"
+        examples:
+          - name: predecessor retired
+            payload:
+              specversion: "1.0"
+              id: "3e1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              source: "urn:galaxy:service-catalog"
+              type: "galaxy.service-catalog.DecompositionRuleStateChangeEvent"
+              subject: "8c1c2d3e-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-3"
+              data:
+                eventId: "3e1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+                eventTime: "2026-12-06T10:31:00Z"
+                eventType: "DecompositionRuleStateChangeEvent"
+                correlationId: "corr-3"
+                event:
+                  decompositionRule:
+                    id: "8c1c2d3e-0000-4000-8000-000000000001"
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    versionNumber: 1
+                    lifecycleStatus: "retired"
+    FulfillmentPatternStateChangeEvent:
+      name: FulfillmentPatternStateChangeEvent
+      title: Fulfillment pattern version state change (CloudEvents 1.0)
+      contentType: application/json
+      payload:
+        type: object
+        required: [specversion, id, source, type, subject, datacontenttype, correlationid, data]
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:service-catalog
+          type:
+            type: string
+            const: galaxy.service-catalog.FulfillmentPatternStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The fulfillment pattern version id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/FulfillmentPatternStateChange"
+        examples:
+          - name: publication
+            payload:
+              specversion: "1.0"
+              id: "4f1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              source: "urn:galaxy:service-catalog"
+              type: "galaxy.service-catalog.FulfillmentPatternStateChangeEvent"
+              subject: "7f1c2d3e-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-2"
+              data:
+                eventId: "4f1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+                eventTime: "2026-12-06T10:08:00Z"
+                eventType: "FulfillmentPatternStateChangeEvent"
+                correlationId: "corr-2"
+                event:
+                  fulfillmentPattern:
+                    id: "7f1c2d3e-0000-4000-8000-000000000001"
+                    serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
+                    versionNumber: 1
+                    lifecycleStatus: "published"
+  schemas:
+    ServiceSpecificationStateChange:
+      type: object
+      required: [serviceSpecification]
+      properties:
+        serviceSpecification:
+          type: object
+          required: [id, lifecycleStatus]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            version:
+              type: integer
+            familyName:
+              type: string
+            serviceRole:
+              type: string
+              enum: [CFS, RFS]
+            lifecycleStatus:
+              type: string
+              enum: [draft, test, active, retired]
+    DecompositionRuleStateChange:
+      type: object
+      required: [decompositionRule]
+      properties:
+        decompositionRule:
+          type: object
+          required: [id, productSpecificationVersionId, versionNumber, lifecycleStatus]
+          properties:
+            id:
+              type: string
+            productSpecificationVersionId:
+              type: string
+            versionNumber:
+              type: integer
+            lifecycleStatus:
+              type: string
+              enum: [active, retired]
+    FulfillmentPatternStateChange:
+      type: object
+      required: [fulfillmentPattern]
+      properties:
+        fulfillmentPattern:
+          type: object
+          required: [id, serviceSpecificationId, versionNumber, lifecycleStatus]
+          properties:
+            id:
+              type: string
+            serviceSpecificationId:
+              type: string
+            versionNumber:
+              type: integer
+            lifecycleStatus:
+              type: string
+              enum: [test, published, retired]

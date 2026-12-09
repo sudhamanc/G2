@@ -1,0 +1,13 @@
+{
+  "id": "m-0683",
+  "ts": "2026-12-07T03:52:17.197Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0673",
+  "subject": null,
+  "body": "Verified in re-run (cycle 1): commit 4b9825f drops GALAXY_CALLBACK_HMAC_SECRET_ARN from the consumer and sweeper env (design \u00a710 construct table: 'minus GALAXY_CALLBACK_HMAC_SECRET_ARN' with the TM-IS-04 rationale on both) and drops the callback-hmac GetSecretValue scope from both grants \u2014 consumer and sweeper are scoped to secret:galaxy/dev/inventory-sync/m2m-client-secret* only; the API function keeps both scopes (the only callback verifier); \u00a712's config table marks GALAXY_CALLBACK_HMAC_SECRET_ARN as API-function-only. TM-IS-04 closed; threat-model.md \u00a75/\u00a76 updated.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0100",
+  "ts": "2026-12-06T05:32:29.698Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0082",
+  "subject": null,
+  "body": "Routed to event-hub owner: add a docs caveat (eventType rule matching may lag on newly created rules; component= reliable) and re-check pattern hardening; scheduled with change 7 (integration-hub) which touches event-hub provisioning. Not blocking.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0430",
+  "ts": "2026-12-07T05:45:52.547Z",
+  "author": "devops-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "deploy blocked: aws-toolkit credentials expired — human must complete aws login",
+  "body": "Preflight for task 8.3 failed: aws sts get-caller-identity --profile aws-toolkit returns 'Your session has expired. Please reauthenticate using aws login.' I started 'aws login --profile aws-toolkit' (it is waiting on the browser sign-in). The human must complete the sign-in (or run aws login --profile aws-toolkit themselves). Everything else is staged: the m-0353 fix (a74e5ba) is committed, npm run infra:check is running, and the deploy/smoke/demo steps are ready to execute the moment credentials are valid.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "m-0248",
+  "ts": "2026-12-06T21:40:38.995Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: deploy PASS, dispatching 7.5 real-AWS suite",
+  "body": "Deploy 9.1/9.2 PASS (smoke green, token fix verified). Dispatching test-engineer for 7.5 (real-AWS integration suite, now unblocked).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

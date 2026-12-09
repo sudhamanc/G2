@@ -1,0 +1,20 @@
+{
+  "id": "m-0361",
+  "ts": "2026-12-07T09:25:43.734Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SR-01 (minor, security review) — malformed-port URLs and non-compile-validated externalRefPath surface as TMF 500 instead of 400",
+  "body": "Security review of add-integration-hub (review-security stage, PASS verdict — this is a MINOR finding, non-blocking, recorded for a future hardening pass).\n\nTwo related edges, same class as the fixed IH-02 (user input must never produce a 500):\n\n(1) Malformed port: ssrf.parse_url accesses parts.port (ssrf.py:121) outside the urlsplit try — urlsplit does not validate the port and .port raises a raw ValueError for e.g. https://host:abc (probe-confirmed). registry.validate_entry_payload (registry.py:336-339) and _check_token_url_pinned (registry.py:243-252) catch only SsrfBlockedError, so a baseUrl/tokenUrl with a non-integer port propagates to the handler factory and is contained as a TMF 500 instead of 400 InvalidInput.\n\n(2) externalRefPath is not compile-validated at save time (mapping expressions are, via compile_expression; externalRefPath is only checked for presence, registry.py:409-416). A saved non-compilable path (e.g. '!') makes the receiver's step-3 evaluation raise InvalidMappingExpressionError, which the receiver/invoke/poll evaluation catch-sets do not catch (receiver.py:220-225, invoke.py:236-245/282-305, poll.py:160-165 catch only MappingTimeoutError/MappingEvaluationError) → contained 500 on the callback/invoke path. Reachable only by an authorized integration engineer saving the entry, and only triggered by a validly-signed callback.\n\nImpact: none security-wise — contained, fail-closed, no leak (generic TMF 500 body). Robustness/contract-conformance drift (AGENTS.md §8.1: invalid input → 400).\n\nFix guidance: (1) wrap the parts.port access in parse_url and raise SsrfBlockedError (or broaden the registry-boundary except to ValueError); (2) compile-validate externalRefPath at save time like mapping expressions (preferred), or add InvalidMappingExpressionError to the evaluation catch-sets. Pin both with strict tests.\n\nDetail: openspec/changes/add-integration-hub/factory/review-security.md §2 SR-01.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/ssrf.py:121",
+    "services/integration-hub/src/integration_hub/registry.py:336",
+    "services/integration-hub/src/integration_hub/receiver.py:220",
+    "openspec/changes/add-integration-hub/factory/review-security.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m-0173",
+  "ts": "2026-12-06T18:43:28.449Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-CPQ-02 async channel target validation is underspecified — state the queue-URL / bus-ARN patterns",
+  "body": "Threat model (openspec/changes/add-cpq-simulator/factory/threat-model.md §5) finding TM-CPQ-02, minor. design.md §5.3 validates channel.target as 'a valid SQS queue URL / bus ARN' without stating the pattern. Make it explicit: sqs -> ^https://sqs\\.[a-z0-9-]+\\.amazonaws\\.com/\\d{12}/[A-Za-z0-9._-]+$ ; eventbridge -> ^arn:aws:events:[a-z0-9-]+:\\d{12}:event-bus/[A-Za-z0-9._-]+$. The IAM queue-scoped grant (stub stack grants sqs:SendMessage on the stub queue only) is the real backstop — a repointed queue is denied — so this is fail-fast hygiene, not a boundary fix. Add to the contract's ChannelConfig.target description and the config-validation rule list (design §1/§5.3 + error model). No design rework needed; a description + validation-rule edit.",
+  "refs": [
+    "openspec/changes/add-cpq-simulator/design.md:942",
+    "contracts/openapi/simulators/cpq.yaml:1378"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

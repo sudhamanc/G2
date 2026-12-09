@@ -1,0 +1,15 @@
+{
+  "id": "m-0128",
+  "ts": "2026-12-06T10:48:10.555Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-service-catalog product-catalog client + RuleService/EvaluationService (3.9)",
+  "body": "Files: services/service-catalog/src/service_catalog/{product_catalog_client,rules,evaluation,common,patterns}.py, tests/{test_product_catalog_client,test_rules,memstore}.py. Risky: (1) client raises failures OUTSIDE except blocks so no __context__ can carry headers (the sentinel test caught a real leak via __context__ when only 'from None' was used); (2) product-catalog GET happens before the DSQL unit of work, rule activation re-reads product state and targets inside it (G1/G2 via repository.activate_rule; CT-1/CT-2 still need the conflict-injecting fake); (3) sample/evaluate 'sites' are contract Site objects {id,name?} — I changed DryRunService's sample parsing from bare strings accordingly (common.parse_sites); (4) rule events: predecessor retirement is emitted before the activation event via TransitionSink. Group 4 (APIs) NOT started this dispatch.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

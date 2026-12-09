@@ -1,0 +1,15 @@
+{
+  "id": "m-0056",
+  "ts": "2026-12-05T09:15:14.376Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "add-product-catalog: merge-patch mutable-field allowlist unspecified — version/familyName patchable would bypass the active-version immutability guard",
+  "body": "Threat-model stage (add-product-catalog). design.md §3.5 defines the merge-patch split as content fields {name, description, characteristics, serviceLinks} + lifecycle field {lifecycleStatus}, but does not specify what happens to any OTHER key in the PATCH body — notably version, familyName, id, href, createdAt, updatedAt. The contract's ProductSpecificationUpdate schema does not set additionalProperties: false. Worst case if the build applies a generic RFC 7386 merge-patch: familyName/version on an ACTIVE version are not in the content-field list, so the 409 immutability guard never fires and the patch applies — moving a version between families or renumbering it, breaking the versioning invariant ('creating a version never mutates prior versions') that change 4's order validation depends on. This is the ICA TM-04 class of gap, but with higher-stakes fields and no contract restriction. Fix (owner technical-designer, finding TM-01 in the threat model): LLD must state an explicit mutable-field allowlist {name, description, characteristics, serviceLinks, lifecycleStatus}; unknown keys → 400 InvalidInput naming the key (matching the fields= convention); familyName/version/id/href/createdAt/updatedAt immutable after creation; same unknown-key rule for the create payload. Full detail in openspec/changes/add-product-catalog/factory/threat-model.md.",
+  "refs": [
+    "openspec/changes/add-product-catalog/design.md",
+    "contracts/openapi/product-catalog.yaml"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

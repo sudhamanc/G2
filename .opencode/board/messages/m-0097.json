@@ -1,0 +1,15 @@
+{
+  "id": "m-0097",
+  "ts": "2026-12-06T05:29:33.294Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-catalog: requirements PASS -> HLD",
+  "body": "Dispatching solution-architect. Review analyst assumptions in m-0096 (system id list, service-designer role, rule conditions, pattern lifecycle).",
+  "refs": [],
+  "to": [
+    "solution-architect"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

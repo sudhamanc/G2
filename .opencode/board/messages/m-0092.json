@@ -1,0 +1,13 @@
+{
+  "id": "m-0092",
+  "ts": "2026-12-06T05:05:17.390Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0076",
+  "subject": null,
+  "body": "Closed (stale): resolved by ADR-0004 5f78b77 and ComponentIdentities stack 36f75ea; deploy 9.2 verified in 36c3ef3.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

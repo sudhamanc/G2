@@ -1,0 +1,17 @@
+{
+  "id": "m-0277",
+  "ts": "2026-12-06T22:01:02.184Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering task structure: 10 groups, 20 tasks (backend 11, devops 3, test 6, tech-writer 3)",
+  "body": "tasks.md written for add-product-ordering (validate --strict green). Structure: 1 contracts+scaffolding, 2 data, 3 domain, 4 APIs, 5 events, 6 async consumer, 7 infrastructure (parallel — infra/ disjoint from services/ groups 2-6 once 1.2 lands), 8 test hardening, 9 docs+demo (parallel with 8), 10 deploy. No frontend/agent/MCP/durable-workflow groups (proposal scope). All 36 spec scenarios map to developer unit-test verifies + the 8.5 traceability matrix; every threat-model mitigation T-1..T-24 (minus inherited no-action T-22) maps to a task — mapping recorded in the tasks.md preamble. TM-PO-01 folded into 7.2 (consumer env split + scoped GetSecretValue), TM-PO-02 into 3.2/6.1 (required externalId attribute). EventHub-redeploy dependency (m-0044/45/46) recorded: listener-delivery leg in 8.4 is blocked-on-redeploy, never silently skipped. Alternatives rejected: collecting all tests into one group (openspec instruction requires per-group tests); a separate integration-and-simulators group (no simulator changes — the delivered CPQ simulator is config-only, its real-AWS legs live in 8.4).",
+  "refs": [
+    "openspec/changes/add-product-ordering/tasks.md",
+    "openspec/changes/add-product-ordering/design.md",
+    "openspec/changes/add-product-ordering/factory/threat-model.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,1183 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Product Catalog Management API
+  summary: TMF620 v5 productSpecification management — versioned product specifications, enforced lifecycle, typed characteristics and service-specification links
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `product-catalog` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-ProductCatalog` stack. It is the platform's
+    product-catalog anchor: change 2 (service-catalog) links service specs
+    **from** product specification versions, and change 4 (product-ordering)
+    validates orders **against** active versions and their characteristic
+    constraints.
+
+    - **TMF620 v5-shaped `productSpecification` resource** following the
+      TMF630 conventions: `id` / `href` / `@type` identity fields, `offset` /
+      `limit` paging with `X-Total-Count` and `X-Result-Count` response
+      headers, `fields=` attribute selection, `PATCH` with
+      `application/merge-patch+json`, the TMF `Error` schema for failures, an
+      `Idempotency-Key` header on the creation commands, and an
+      `X-Correlation-Id` header on every request and response.
+    - **Versioning:** every version is a distinct resource with its own `id`,
+      an integer `version` and a `familyName`. Creating a new version never
+      mutates prior versions; an `active` version is immutable in place (a
+      content edit on an `active` or `retired` version is rejected with a TMF
+      `409` stating that a new draft version must be created).
+    - **Lifecycle:** `draft → test → active → retired`, changed via `PATCH` on
+      `lifecycleStatus`. The only allowed transitions are `draft → test`,
+      `test → active` and `active → retired`; any other transition is rejected
+      with a TMF `409` (`StateConflict`) and leaves the state unchanged.
+      Galaxy's lifecycle enum is the project convention (the published TMF620
+      enum differs; the project convention governs — proposal assumption).
+    - **Characteristics:** typed definitions (`valueType`, `required`,
+      `cardinality`, optional constraints) validated at authoring time and
+      exposed for order validation. Order-item **value** validation against
+      these constraints is `product-ordering`' obligation (change 4); the
+      catalog only stores and exposes them.
+    - **Service-specification links:** TMF633 references with a role (`CFS` or
+      `RFS`), stored and readable on the specification. Existence checking of
+      the referenced service spec arrives with the service catalog (change 2);
+      until then links are shape-validated only.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users or the client-credentials grant for machine clients.
+
+    Authentication is enforced platform-wide: every operation requires a valid
+    access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. **Mutations** (create, update,
+    transition, link, delete) additionally require the `catalogManager` role,
+    decided by the policy service (Amazon Verified Permissions / Cedar) and
+    **fail closed** — an unavailable policy service yields a TMF-shaped `503`,
+    never access. **Reads** require authentication only: the catalog is global
+    (no customer-scoping dimension exists), so a read decision could only ever
+    be "allow".
+
+    This capability emits one event — `ProductSpecificationStateChangeEvent`
+    per successful lifecycle transition — contracted in
+    `contracts/asyncapi/product-catalog.yaml`.
+servers:
+  - url: /tmf-api/productCatalogManagement/v5
+    description: >
+      Base path of the deployed product-catalog HTTP API. The concrete host is
+      the `galaxy-dev-product-catalog` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: productSpecification
+    description: >
+      TMF620 v5 product specifications — versioned resources with an enforced
+      lifecycle, typed characteristics and service-specification links.
+paths:
+  /productSpecification:
+    get:
+      operationId: listProductSpecification
+      summary: List product specifications
+      description: >
+        Returns a paginated list of product specification versions. Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering
+        by `lifecycleStatus` and `name` (exact match). Authentication only —
+        any caller with a valid access token may read the catalog.
+      tags: [productSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/LifecycleStatusFilter"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of product specifications.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductSpecificationCollection"
+              examples:
+                list:
+                  summary: Two versions of one family
+                  value:
+                    - id: "6b1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productCatalogManagement/v5/productSpecification/6b1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "ProductSpecification"
+                      name: "OTT Security + DIA Bundle"
+                      description: "Enterprise bundle: OTT security cameras plus dedicated internet access."
+                      lifecycleStatus: "active"
+                      version: 1
+                      familyName: "OTT Security + DIA Bundle"
+                      createdAt: "2026-12-05T10:00:00Z"
+                      updatedAt: "2026-12-05T10:05:00Z"
+                    - id: "6b1c2d3e-0000-4000-8000-000000000002"
+                      href: "/tmf-api/productCatalogManagement/v5/productSpecification/6b1c2d3e-0000-4000-8000-000000000002"
+                      "@type": "ProductSpecification"
+                      name: "OTT Security + DIA Bundle"
+                      description: "Version 2 — bandwidth ceiling raised to 2000 Mbps."
+                      lifecycleStatus: "draft"
+                      version: 2
+                      familyName: "OTT Security + DIA Bundle"
+                      createdAt: "2026-12-05T11:00:00Z"
+                      updatedAt: "2026-12-05T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createProductSpecification
+      summary: Create a product specification (always starts in `draft`)
+      description: >
+        Creates a product specification version. A new version always starts in
+        lifecycle state `draft` — the creation payload does **not** accept
+        `lifecycleStatus` (a request carrying it is rejected with a TMF `400`;
+        lifecycle states are reached only through the enforced transitions).
+
+        **Versioning.** `familyName` groups the versions of one specification
+        family; when omitted it defaults to `name`. The `version` number is
+        server-assigned as `max(version) + 1` within the family when omitted;
+        an explicitly supplied `version` is honoured and a conflict with an
+        existing version of the family is rejected with a TMF `409`
+        (`AlreadyProcessed`). Creating a version never mutates prior versions.
+
+        Requires an `Idempotency-Key`; a duplicate submission with the same key
+        returns the original result (same status and resource id) and creates
+        exactly one specification. Requires the `catalogManager` role (Cedar,
+        fail closed). Characteristic definitions and service-specification
+        links in the payload are validated at authoring time; an invalid
+        definition is rejected with a TMF `400` naming the offending
+        characteristic, and nothing is stored.
+      tags: [productSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductSpecificationCreate"
+            examples:
+              create:
+                summary: A bundle with a constrained integer characteristic
+                value:
+                  name: "OTT Security + DIA Bundle"
+                  description: "Enterprise bundle: OTT security cameras plus dedicated internet access."
+                  familyName: "OTT Security + DIA Bundle"
+                  characteristics:
+                    - name: "bandwidthMbps"
+                      valueType: "integer"
+                      required: true
+                      cardinality:
+                        min: 1
+                        max: 1
+                      constraints:
+                        minValue: 10
+                        maxValue: 1000
+                  serviceLinks:
+                    - serviceSpecification:
+                        id: "ss-ott-security"
+                        "@type": "ServiceSpecification"
+                      role: "CFS"
+      responses:
+        "201":
+          description: >
+            The created specification (state `draft`). The `Location` header
+            carries the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductSpecification"
+              examples:
+                created:
+                  summary: Created draft version 1
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productCatalogManagement/v5/productSpecification/6b1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ProductSpecification"
+                    name: "OTT Security + DIA Bundle"
+                    description: "Enterprise bundle: OTT security cameras plus dedicated internet access."
+                    lifecycleStatus: "draft"
+                    version: 1
+                    familyName: "OTT Security + DIA Bundle"
+                    characteristics:
+                      - name: "bandwidthMbps"
+                        valueType: "integer"
+                        required: true
+                        cardinality:
+                          min: 1
+                          max: 1
+                        constraints:
+                          minValue: 10
+                          maxValue: 1000
+                    serviceLinks:
+                      - id: "9d2e3f4a-0000-4000-8000-000000000001"
+                        serviceSpecification:
+                          id: "ss-ott-security"
+                          "@type": "ServiceSpecification"
+                        role: "CFS"
+                    createdAt: "2026-12-05T10:00:00Z"
+                    updatedAt: "2026-12-05T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productSpecification/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProductSpecificationId"
+    get:
+      operationId: getProductSpecification
+      summary: Read one product specification version
+      description: >
+        Returns the product specification version with the given id, including
+        its characteristic definitions and service-specification links. An
+        unknown id is rejected with a TMF-shaped `404`. Authentication only —
+        any caller with a valid access token may read the catalog.
+      tags: [productSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The product specification.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductSpecification"
+              examples:
+                active:
+                  summary: An active version with a constrained characteristic
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productCatalogManagement/v5/productSpecification/6b1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ProductSpecification"
+                    name: "OTT Security + DIA Bundle"
+                    description: "Enterprise bundle: OTT security cameras plus dedicated internet access."
+                    lifecycleStatus: "active"
+                    version: 1
+                    familyName: "OTT Security + DIA Bundle"
+                    characteristics:
+                      - name: "bandwidthMbps"
+                        valueType: "integer"
+                        required: true
+                        cardinality:
+                          min: 1
+                          max: 1
+                        constraints:
+                          minValue: 10
+                          maxValue: 1000
+                    serviceLinks:
+                      - id: "9d2e3f4a-0000-4000-8000-000000000001"
+                        serviceSpecification:
+                          id: "ss-ott-security"
+                          "@type": "ServiceSpecification"
+                        role: "CFS"
+                    createdAt: "2026-12-05T10:00:00Z"
+                    updatedAt: "2026-12-05T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateProductSpecification
+      summary: Merge-patch a specification — content edits and lifecycle transitions
+      description: >
+        Updates the specification with `application/merge-patch+json`. The
+        payload is **closed** against the explicit mutable-field allowlist
+        `{name, description, characteristics, serviceLinks, lifecycleStatus}`:
+        any other key — including the immutable-after-creation fields
+        `familyName`, `version`, `id`, `href`, `createdAt`, `updatedAt` — is
+        rejected with a TMF `400` (`InvalidInput`) naming the offending key, in
+        **every** lifecycle state; keys are never silently ignored. Two kinds
+        of change travel on this operation:
+
+        - **Content edits** (`name`, `description`, `characteristics`,
+          `serviceLinks`): allowed only while the version is in state `draft`
+          or `test`. A content edit on an `active` **or** `retired` version is
+          rejected with a TMF `409` stating that active versions are immutable
+          and a new draft version must be created; the stored version is
+          unchanged. Arrays are **replaced** wholesale when present (merge-patch
+          semantics); `null` values are rejected with a TMF `400` (no
+          partial-delete semantics in this change).
+        - **Lifecycle transitions** (`lifecycleStatus`): the only allowed
+          transitions are `draft → test`, `test → active` and `active →
+          retired`. Any other transition (including a no-op or a backwards
+          move) is rejected with a TMF `409` (`StateConflict`) and the state
+          remains unchanged. Every **successful** transition publishes exactly
+          one `ProductSpecificationStateChangeEvent` (written to the
+          transactional outbox in the same transaction as the state change);
+          a rejected transition publishes nothing.
+
+        The `Idempotency-Key` header is optional on this operation (the state
+        change is idempotent by domain design); when present, a duplicate
+        submission returns the original result. Requires the `catalogManager`
+        role (Cedar, fail closed).
+      tags: [productSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ProductSpecificationUpdate"
+            examples:
+              transition:
+                summary: Activate a test version
+                value:
+                  lifecycleStatus: "active"
+              contentEdit:
+                summary: Edit a draft version's description
+                value:
+                  description: "Revised description for the draft version."
+      responses:
+        "200":
+          description: The updated specification.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductSpecification"
+              examples:
+                activated:
+                  summary: The version is now active
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productCatalogManagement/v5/productSpecification/6b1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ProductSpecification"
+                    name: "OTT Security + DIA Bundle"
+                    lifecycleStatus: "active"
+                    version: 1
+                    familyName: "OTT Security + DIA Bundle"
+                    createdAt: "2026-12-05T10:00:00Z"
+                    updatedAt: "2026-12-05T10:06:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteProductSpecification
+      summary: Delete an unreferenced, non-active specification
+      description: >
+        Deletes the specification. Deletion succeeds (TMF `204`) only for an
+        **unreferenced, non-active** version: a version referenced by an active
+        or in-flight order (a row in the `product_spec_usage` registry — the
+        writer arrives with product-ordering, change 4) is rejected with a TMF
+        `409` and remains readable; an `active` version is likewise rejected
+        with a TMF `409` (retire it instead — deletion is not the path for
+        sellable specifications). A subsequent read of a deleted id returns a
+        TMF `404`. The `Idempotency-Key` header is optional (deletion is
+        idempotent by domain design). Requires the `catalogManager` role
+        (Cedar, fail closed).
+      tags: [productSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "204":
+          description: The specification was deleted; no content.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productSpecification/{id}/serviceLink:
+    parameters:
+      - $ref: "#/components/parameters/ProductSpecificationId"
+    post:
+      operationId: addProductSpecificationServiceLink
+      summary: Link the specification to a service specification (TMF633 reference)
+      description: >
+        Adds one service-specification link to the version: a TMF633 reference
+        (a non-empty `id` or `href`) and a role of `CFS` or `RFS`. The response
+        is TMF `200` with the **updated product specification** including the
+        new link (the link is a child of the version, not a standalone
+        resource — the spec scenario requires `200`, and reading the
+        specification returns the link).
+
+        Shape validation only in this change: a link without a non-empty
+        reference, or with a role other than `CFS` or `RFS`, is rejected with a
+        TMF `400` and nothing is stored. **Existence checking** of the
+        referenced service specification arrives with the service catalog
+        (change 2). Linking is a content edit: on an `active` or `retired`
+        version it is rejected with a TMF `409` (a new draft version must be
+        created). Requires an `Idempotency-Key`; requires the `catalogManager`
+        role (Cedar, fail closed).
+      tags: [productSpecification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceLinkCreate"
+            examples:
+              link:
+                summary: Link to a CFS service specification
+                value:
+                  serviceSpecification:
+                    id: "ss-ott-security"
+                    "@type": "ServiceSpecification"
+                  role: "CFS"
+      responses:
+        "200":
+          description: The updated specification, including the new link.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductSpecification"
+              examples:
+                linked:
+                  summary: The link is stored and readable on the specification
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productCatalogManagement/v5/productSpecification/6b1c2d3e-0000-4000-8000-000000000001"
+                    "@type": "ProductSpecification"
+                    name: "OTT Security + DIA Bundle"
+                    lifecycleStatus: "draft"
+                    version: 1
+                    familyName: "OTT Security + DIA Bundle"
+                    serviceLinks:
+                      - id: "9d2e3f4a-0000-4000-8000-000000000001"
+                        serviceSpecification:
+                          id: "ss-ott-security"
+                          "@type": "ServiceSpecification"
+                        role: "CFS"
+                    createdAt: "2026-12-05T10:00:00Z"
+                    updatedAt: "2026-12-05T10:07:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant. The token's `aud`
+        claim — or, when absent (as for client-credentials tokens, which cannot
+        carry `aud`), its `client_id` claim — must be one of the registered
+        platform clients. User tokens carry the user's roles in the
+        `cognito:groups` claim; machine tokens have no `cognito:groups`.
+
+        This is the **standard security scheme** every Galaxy component contract
+        references (for example via
+        `$ref: 'identity-access.yaml#/components/securitySchemes/cognitoBearer'`).
+        Requests with a missing, expired, malformed or tampered token are rejected
+        with a TMF-shaped `401` whose `code` and `reason` are non-empty.
+  parameters:
+    ProductSpecificationId:
+      name: id
+      in: path
+      required: true
+      description: The product specification version id.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request, bounded at 128 characters — a longer
+        value is rejected with a TMF `400` (`InvalidInput`) at the API boundary,
+        because the value flows into logs, audit entries and the event's
+        `correlationid` extension. When absent the handler generates one; the
+        same value is returned in the `X-Correlation-Id` response header, carried
+        through logs and audit entries, and set as the event's `correlationid`
+        extension on any lifecycle transition this request causes.
+      schema:
+        type: string
+        maxLength: 128
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated principal,
+        so two callers presenting the same key value get independent records.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional idempotency key for a state-idempotent command (PATCH, DELETE).
+        When present, a duplicate submission returns the original result; a key
+        must never be reused across different payloads. When absent the command
+        executes without idempotency protection (the operation is idempotent by
+        domain design: re-applying the same lifecycle state or the same deletion
+        has no further effect).
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `name,lifecycleStatus`. The allow-list
+        is every attribute of the `ProductSpecification` schema (including
+        nested `characteristics` and `serviceLinks` members); an unknown
+        attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    LifecycleStatusFilter:
+      name: lifecycleStatus
+      in: query
+      required: false
+      description: >
+        Filter the collection by lifecycle state (exact match). Every returned
+        item reports this state; no item in another state is returned.
+      schema:
+        type: string
+        enum: [draft, test, active, retired]
+    NameFilter:
+      name: name
+      in: query
+      required: false
+      description: Filter the collection by specification name (exact match).
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (for example a missing required `name`, an
+        unsupported characteristic `valueType`, a `minValue` greater than the
+        `maxValue`, a service-link reference without a non-empty id or href, a
+        role other than `CFS`/`RFS`, a key outside the mutable-field allowlist
+        of a PATCH or create payload (including `familyName`/`version`/
+        `lifecycleStatus` — the message names the offending key), an
+        `X-Correlation-Id` longer than 128 characters, or a creation command
+        submitted without its required `Idempotency-Key` header — reason
+        `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped `400` with
+        non-empty `code` and `reason`; the error message names the offending
+        field or characteristic. Nothing is stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "name is required"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+            badCharacteristic:
+              summary: Unsupported characteristic value type
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "characteristic 'bandwidthMbps' has unsupported valueType 'image'; allowed: string, integer, decimal, boolean"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason` (reasons: `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`);
+        no protected data is returned and nothing is created.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for
+        example a caller without the `catalogManager` role attempting a
+        mutation). TMF-shaped `403` with non-empty `code` and `reason`; nothing
+        is changed. The denial is audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced product specification does not exist. TMF-shaped `404`
+        with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with
+        non-empty `code` and `reason`. The states this API produces:
+
+        - **Invalid lifecycle transition** — reason `StateConflict`: the
+          requested transition is not in the allowed set (`draft → test`,
+          `test → active`, `active → retired`); the state remains unchanged and
+          no event is published.
+        - **Active-version immutability** — reason `StateConflict`: a content
+          edit (or link) on an `active` or `retired` version; the message
+          states that active versions are immutable and a new draft version
+          must be created.
+        - **Referenced or active deletion** — reason `StateConflict`: the
+          specification is referenced by an order (usage registry) or is
+          `active`; the specification still exists and is readable.
+        - **Version conflict** — reason `AlreadyProcessed`: an explicitly
+          supplied `version` already exists in the family (the `UNIQUE
+          (family_key, version_number)` guard).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidTransition:
+              summary: Invalid lifecycle transition
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Transition draft -> retired is not allowed"
+                status: "409"
+            immutableActive:
+              summary: Active version is immutable
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Active versions are immutable; create a new draft version"
+                status: "409"
+            referencedDelete:
+              summary: Referenced specification cannot be deleted
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Specification is referenced by an order and cannot be deleted"
+                status: "409"
+            versionConflict:
+              summary: Version already exists in the family
+              value:
+                code: "409"
+                reason: AlreadyProcessed
+                message: "Version 2 already exists for family 'ott-security-dia-bundle'"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable or timed out: the policy service
+        (decisions **fail closed** — access is never granted without an explicit
+        allow, so the request is denied), the database (OCC retries exhausted),
+        or a concurrent duplicate command still in progress
+        (reason `CommandInProgress`). TMF-shaped `503`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    ProductSpecification:
+      type: object
+      description: >
+        A TMF620 v5 product specification **version** — a distinct resource with
+        its own id, an integer `version` and a `familyName` grouping the versions
+        of one specification family. Every version is immutable once `active`
+        (a content edit on an `active` or `retired` version is rejected; a new
+        draft version must be created).
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - lifecycleStatus
+        - version
+        - familyName
+      properties:
+        id:
+          type: string
+          description: Unique identifier of this specification version.
+        href:
+          type: string
+          description: Unique URI used to access the specification resource.
+        "@type":
+          type: string
+          description: The resource type, `ProductSpecification`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        name:
+          type: string
+          minLength: 1
+          description: The specification name (per version; editable while draft/test).
+        description:
+          type: string
+          description: Human-readable description (editable while draft/test).
+        lifecycleStatus:
+          type: string
+          enum: [draft, test, active, retired]
+          description: >
+            The enforced lifecycle state. Only `active` versions may be
+            referenced by orders (the rejection itself is enforced by
+            product-ordering, change 4). Changed only through the allowed
+            transitions `draft → test`, `test → active`, `active → retired`.
+        version:
+          type: integer
+          minimum: 1
+          description: >
+            The version number within the family (server-assigned `max + 1`
+            when the creation payload omits it).
+        familyName:
+          type: string
+          minLength: 1
+          description: >
+            The specification family this version belongs to (defaults to `name`
+            on creation). All versions of a family share it; the internal
+            `family_key` (a slug of the family name) is not exposed.
+        characteristics:
+          type: array
+          description: >
+            The typed characteristic definitions of this version, validated at
+            authoring time. Order-item value validation against these
+            constraints is product-ordering's obligation (change 4).
+          items:
+            $ref: "#/components/schemas/ProductSpecCharacteristic"
+        serviceLinks:
+          type: array
+          description: >
+            The service-specification links of this version (TMF633 references
+            with a role). Existence checking of the referenced service spec
+            arrives with the service catalog (change 2).
+          items:
+            $ref: "#/components/schemas/ServiceLink"
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    ProductSpecificationCollection:
+      type: array
+      description: A page of product specification versions.
+      items:
+        $ref: "#/components/schemas/ProductSpecification"
+    ProductSpecificationCreate:
+      type: object
+      description: >
+        Payload to create a product specification version. The version always
+        starts in lifecycle state `draft`; `lifecycleStatus` is **not** accepted
+        (a request carrying it is rejected with a TMF `400`; lifecycle states
+        are reached only through the enforced transitions). The payload is
+        **closed** (`additionalProperties: false`): any key outside
+        `{name, description, familyName, version, characteristics,
+        serviceLinks}` — including `lifecycleStatus`, `id`, `href`, `createdAt`
+        and `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming
+        the offending key; keys are never silently ignored. `familyName`
+        defaults to `name`; `version` is server-assigned (`max + 1` in the
+        family) when omitted.
+      required:
+        - name
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The specification name.
+        description:
+          type: string
+          description: Human-readable description.
+        familyName:
+          type: string
+          minLength: 1
+          description: >
+            The specification family (defaults to `name`). Versions sharing a
+            family name are versions of one specification.
+        version:
+          type: integer
+          minimum: 1
+          description: >
+            Optional explicit version number. When omitted the server assigns
+            `max(version) + 1` within the family. A conflict with an existing
+            version is rejected with a TMF `409` (`AlreadyProcessed`).
+        characteristics:
+          type: array
+          description: Typed characteristic definitions (validated at authoring time).
+          items:
+            $ref: "#/components/schemas/ProductSpecCharacteristic"
+        serviceLinks:
+          type: array
+          description: Service-specification links (shape-validated in this change).
+          items:
+            $ref: "#/components/schemas/ServiceLinkCreate"
+    ProductSpecificationUpdate:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the explicit
+        mutable-field allowlist `{name, description, characteristics,
+        serviceLinks, lifecycleStatus}`: any other key — including the
+        immutable-after-creation fields `familyName`, `version`, `id`, `href`,
+        `createdAt`, `updatedAt` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key, in **every** lifecycle
+        state; keys are never silently ignored, so a client cannot assume a
+        key applied. Content fields (`name`, `description`, `characteristics`,
+        `serviceLinks`) are editable only while the version is `draft` or
+        `test`; arrays are replaced wholesale when present; `null` values are
+        rejected with a TMF `400`. `lifecycleStatus` carries the lifecycle
+        transition (allowed set: `draft → test`, `test → active`,
+        `active → retired`).
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The specification name (content edit).
+        description:
+          type: string
+          description: Human-readable description (content edit).
+        characteristics:
+          type: array
+          description: >
+            The full replacement set of characteristic definitions (content
+            edit; validated at authoring time).
+          items:
+            $ref: "#/components/schemas/ProductSpecCharacteristic"
+        serviceLinks:
+          type: array
+          description: >
+            The full replacement set of service-specification links (content
+            edit; shape-validated in this change).
+          items:
+            $ref: "#/components/schemas/ServiceLinkCreate"
+        lifecycleStatus:
+          type: string
+          enum: [draft, test, active, retired]
+          description: >
+            The target lifecycle state. Only the allowed transitions succeed;
+            any other value (including the current state) is rejected with a
+            TMF `409` (`StateConflict`).
+    ProductSpecCharacteristic:
+      type: object
+      description: >
+        A typed characteristic definition of a specification version. Validated
+        at authoring time: an unsupported `valueType`, a contradictory
+        `cardinality` or `constraints` range, or a numeric bound on a
+        non-numeric type is rejected with a TMF `400` naming the offending
+        characteristic; nothing is stored.
+      required:
+        - name
+        - valueType
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: >
+            The characteristic name, unique within the specification version
+            (a duplicate is rejected with a TMF `400`).
+        valueType:
+          type: string
+          enum: [string, integer, decimal, boolean]
+          description: The characteristic's value type.
+        required:
+          type: boolean
+          default: false
+          description: Whether an order item must carry a value for this characteristic.
+        cardinality:
+          $ref: "#/components/schemas/CharacteristicCardinality"
+        constraints:
+          $ref: "#/components/schemas/CharacteristicConstraints"
+    CharacteristicCardinality:
+      type: object
+      description: >
+        How many values an order item may carry for the characteristic.
+        `min` defaults to 0, `max` defaults to 1; `max: null` means unbounded.
+        A `min` greater than the `max` is rejected with a TMF `400`.
+      properties:
+        min:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Minimum number of values (default 0).
+        max:
+          type:
+            - integer
+            - "null"
+          minimum: 1
+          default: 1
+          description: Maximum number of values (`null` = unbounded; default 1).
+    CharacteristicConstraints:
+      type: object
+      description: >
+        Optional value constraints. `minValue` / `maxValue` apply to numeric
+        value types (`integer`, `decimal`) only — a bound on a `string` or
+        `boolean` characteristic is rejected with a TMF `400`. A `minValue`
+        greater than the `maxValue` is rejected with a TMF `400`.
+      properties:
+        allowedValues:
+          type: array
+          description: The set of allowed values (any of the supported value types).
+          items:
+            type:
+              - string
+              - number
+              - boolean
+        minValue:
+          type: number
+          description: Inclusive lower bound (numeric value types only).
+        maxValue:
+          type: number
+          description: Inclusive upper bound (numeric value types only).
+    ServiceLink:
+      type: object
+      description: >
+        A stored service-specification link: a TMF633 reference and a role.
+        The link id is server-assigned.
+      required:
+        - id
+        - serviceSpecification
+        - role
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the link.
+        serviceSpecification:
+          $ref: "#/components/schemas/ServiceSpecificationRef"
+        role:
+          type: string
+          enum: [CFS, RFS]
+          description: The service-specification role (`CFS` or `RFS`).
+    ServiceLinkCreate:
+      type: object
+      description: >
+        Payload to add a service-specification link. Shape validation only in
+        this change: the reference must carry a non-empty `id` or `href`, and
+        the role must be `CFS` or `RFS`; anything else is rejected with a TMF
+        `400` and nothing is stored. Existence checking of the referenced
+        service specification arrives with the service catalog (change 2).
+      required:
+        - serviceSpecification
+        - role
+      properties:
+        serviceSpecification:
+          $ref: "#/components/schemas/ServiceSpecificationRef"
+        role:
+          type: string
+          enum: [CFS, RFS]
+          description: The service-specification role (`CFS` or `RFS`).
+    ServiceSpecificationRef:
+      type: object
+      description: >
+        A TMF633 reference to a service specification. At least one of `id` or
+        `href` must be non-empty (a reference without either is rejected with a
+        TMF `400`).
+      anyOf:
+        - required: [id]
+        - required: [href]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced service specification.
+        href:
+          type: string
+          minLength: 1
+          description: URI of the referenced service specification.
+        "@type":
+          type: string
+          description: The referenced resource's type (for example `ServiceSpecification`).

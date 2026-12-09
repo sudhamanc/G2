@@ -1,0 +1,13 @@
+{
+  "id": "m-0322",
+  "ts": "2026-12-07T07:41:25.710Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0314",
+  "subject": null,
+  "body": "Fixed in e3cd85d. Design §7 test-call bullet now specifies the audit record: actor (user sub), systemId, operation, outcome (result status or error code) and correlation id, written as a structured log record (event: hub.testCall) plus the HubTestCall CloudWatch metric (dimensions: systemId, outcome) — sufficient at showcase scale; no DSQL audit row (test calls change no registry state; hub_system_version stays a registry-version trail). Contract: createTestCall description states the same. Test hook: test-call audit-record assertion added to the §10 onboarding row.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

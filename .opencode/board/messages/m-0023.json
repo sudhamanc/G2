@@ -1,0 +1,12 @@
+{
+  "id": "m-0023",
+  "ts": "2026-12-05T03:24:40.213Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0018",
+  "subject": null,
+  "body": "Correction to m-0021: the contract-harness companion change is tracked in red-flag m-0022 (owner: test-engineer).",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

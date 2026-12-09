@@ -1,0 +1,2311 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Product Ordering Management API
+  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `product-ordering` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-ProductOrdering` stack. It is the platform's
+    order-intake edge: the CPQ simulator (and, later, a live CPQ) submits
+    TMF622 v5 `ProductOrder` resources here over **sync REST** and an
+    **async SQS channel**; both entries run one idempotent handler.
+
+    - **TMF622 v5-shaped `ProductOrder` resource** following the TMF630
+      conventions: `id` / `href` / `@type` identity fields, `offset` / `limit`
+      paging with `X-Total-Count` and `X-Result-Count` response headers,
+      `fields=` attribute selection, `PATCH` with
+      `application/merge-patch+json`, the TMF `Error` schema for failures, an
+      `Idempotency-Key` header on the creation commands, and an
+      `X-Correlation-Id` header on every request and response.
+    - **State machine:** `acknowledged → inProgress → completed | failed |
+      partial | cancelled`, plus `pending`, `held`, `rejected` and the
+      cancellation states `assessingCancellation` / `pendingCancellation`.
+      Any transition not allowed by the TMF622 state machine is rejected with
+      a TMF `409` (`StateConflict`) and leaves the state unchanged. Orders are
+      **never** force-closed or aged out: an order open for more than 12
+      months stays valid and trackable (structural — no TTL, no sweeper, no
+      expiry anywhere).
+    - **Catalog validation at acceptance:** every order item's referenced
+      product specification version must exist and be `active` in the product
+      catalog (TMF620), and item characteristics must satisfy the version's
+      typed constraints. Any failure rejects the **whole** order with a TMF
+      `400` naming the offending item and reason; no partially accepted order
+      is ever created. If the catalog cannot be read, intake fails with a TMF
+      `503` and nothing is stored, so the sender can retry with the same
+      idempotency key.
+    - **Cancellation (TMF622 v5 `cancelProductOrder`):** a cancellation
+      request on a cancellable order creates a `CancelProductOrder` resource
+      and moves the order through `pendingCancellation` (or
+      `assessingCancellation` when fulfillment work must first be stopped) to
+      `cancelled` once all fulfillment work has stopped; a cancellation on a
+      final-state order is rejected with a TMF `409`. Work already past the
+      point of no return (PONR) is **reported** on the cancellation record —
+      never silently dropped. PONR decisions belong to orchestration (change
+      6); this component stores and reports the fact.
+    - **Revisions (supplements):** a create carrying an `orderRelationship`
+      entry with `relationshipType: "supplements"` references the original
+      order. The revision is validated exactly like a new order; a reference
+      to a final-state original is rejected with a TMF `409`. The
+      original↔revision relationship is retrievable from both orders as
+      `orderRelationship` entries.
+    - **Item relationships:** TMF622 v5 `productOrderItemRelationship`
+      (TMF622 v5 models these as `OrderItemRelationship` entries nested on
+      order items). They can be declared at order creation
+      (`productOrderItem[].productOrderItemRelationship[]`) and created and
+      read as standalone resources under
+      `POST|GET /productOrder/{id}/productOrderItemRelationship` (a Galaxy
+      extension path — TMF622 v5 publishes no standalone item-relationship
+      resource). A relationship referencing an item that does not exist in
+      the same order is rejected with a TMF `400`.
+    - **Galaxy extensions** (marked per operation, not published TMF622
+      operations): the fulfillment status report
+      (`POST /productOrder/{id}/fulfillmentStatusReport` — the internal path
+      by which fulfillment components drive order state progression and
+      cancellation confirmation), hold/unhold
+      (`POST /productOrder/{id}/hold`, `.../unhold`), and the standalone
+      item-relationship sub-resource above.
+    - **Events:** every accepted state change publishes exactly one
+      `ProductOrderStateChangeEvent`; acceptance publishes
+      `ProductOrderCreateEvent`; cancellation publishes
+      `CancelProductOrderCreateEvent` and
+      `CancelProductOrderStateChangeEvent` — all on the platform event hub in
+      the platform envelope convention, contracted in
+      `contracts/asyncapi/product-ordering.yaml`.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users or the client-credentials grant for machine clients.
+
+    Authentication is enforced platform-wide: every operation requires a valid
+    access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. **Commands** (create, cancel,
+    revision, hold/unhold, status report, item relationships) additionally
+    require the `manageProductOrder` authorization (Amazon Verified
+    Permissions / Cedar), **fail closed** — an unavailable policy service
+    yields a TMF-shaped `503`, never access. **Reads** require authentication
+    only (no customer-scoping dimension exists yet — the delivered posture of
+    the catalog's read API).
+
+    **Async entry (not an HTTP operation):** the same order is accepted over
+    the platform's asynchronous channel — a standard SQS queue + DLQ whose
+    event-source consumer runs the **same** idempotent accept module. Message
+    contract: `MessageBody` = the `ProductOrder` JSON (this contract's
+    `ProductOrderCreate` schema); `MessageAttributes` = `externalId` (the CPQ
+    natural key — **required**), `Idempotency-Key` and `X-Correlation-Id`. A
+    message missing the `externalId` attribute, or whose attribute disagrees
+    with the body's `externalId`, is a permanent rejection (logged and acked,
+    never redelivered) — every accepted async order carries a natural key, so
+    redelivery always resolves to the original. Duplicate
+    submissions on either entry — same `Idempotency-Key` or same `externalId`
+    — return the original result and never create a second order.
+servers:
+  - url: /tmf-api/productOrderingManagement/v5
+    description: >
+      Base path of the deployed product-ordering HTTP API. The concrete host is
+      the `galaxy-dev-product-ordering` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: productOrder
+    description: >
+      TMF622 v5 product orders — the intake edge. Accepted over sync REST and
+      the async SQS channel with one idempotent handler; catalog-validated at
+      acceptance; TMF622 state machine enforced.
+  - name: cancelProductOrder
+    description: >
+      TMF622 v5 cancellations — a `CancelProductOrder` resource per accepted
+      cancellation request, driving the order through the cancellation states.
+  - name: productOrderItemRelationship
+    description: >
+      TMF622 v5 item relationships (`OrderItemRelationship` shape) between
+      items of the same order — declared at creation or managed as standalone
+      resources (Galaxy extension path).
+  - name: galaxyExtensions
+    description: >
+      Galaxy-extension operations that are not published TMF622 operations:
+      the fulfillment status report (internal state-progression path) and
+      hold/unhold.
+paths:
+  /productOrder:
+    get:
+      operationId: listProductOrder
+      summary: List product orders
+      description: >
+        Returns a paginated list of product orders, newest first. Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering
+        by `state` (exact match). Authentication only — any caller with a
+        valid access token may read orders.
+      tags: [productOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/OrderFields"
+        - $ref: "#/components/parameters/StateFilter"
+      responses:
+        "200":
+          description: A page of product orders.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrderCollection"
+              examples:
+                list:
+                  summary: Two orders in different states
+                  value:
+                    - id: "a1b2c3d4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                      "@type": "ProductOrder"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "cpq-simulator"
+                          externalIdentifierType: "ProductOrder"
+                          id: "ext-1"
+                      state: "acknowledged"
+                      category: "enterprise"
+                      requestedStartDate: "2026-12-15T00:00:00Z"
+                      requestedCompletionDate: "2027-01-15T00:00:00Z"
+                      creationDate: "2026-12-06T18:00:00Z"
+                    - id: "a1b2c3d4-0000-4000-8000-000000000002"
+                      href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000002"
+                      "@type": "ProductOrder"
+                      state: "inProgress"
+                      creationDate: "2026-12-06T18:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      operationId: createProductOrder
+      summary: Accept a product order (idempotent, catalog-validated)
+      description: >
+        Accepts a TMF622 v5 `ProductOrder` submission. The order is validated
+        against the **published catalog version** its items reference: every
+        referenced product specification version must exist and be `active`,
+        and item characteristics must satisfy the version's typed constraints
+        (value type, required flag, cardinality, allowed values, numeric
+        bounds). Any failure rejects the **whole** order with a TMF `400`
+        naming the offending item and reason; **no partially accepted order is
+        ever created**. If the catalog cannot be read, intake fails with a
+        TMF `503` and nothing is stored — the sender can retry with the same
+        key and get exactly one order.
+
+        **Idempotency.** Requires an `Idempotency-Key`; a duplicate submission
+        with the same key returns the original result (same status and body)
+        and creates exactly one order. Independently, the order's `externalId`
+        natural key (the `id` of the `ExternalIdentifier` entry owned by the
+        submitting system) is a **cross-entry, cross-principal** guard: a
+        duplicate arriving on the other entry (sync vs the async SQS channel)
+        with the same `externalId` resolves to the original order and never
+        creates a second one. Concurrent duplicates execute once by
+        construction.
+
+        **State.** An accepted order starts in state `acknowledged`; the
+        creation payload does **not** accept `state` (a request carrying it is
+        rejected with a TMF `400`). Progression past `acknowledged` is driven
+        by fulfillment status reports.
+
+        **Revisions (supplements).** A create carrying an `orderRelationship`
+        entry with `relationshipType: "supplements"` amends an in-flight
+        order: the revision is validated exactly like a new order, references
+        the original, and the original↔revision relationship is retrievable
+        from both orders. A reference to an unknown order is a TMF `404`; a
+        reference to a **final-state** order is a TMF `409` and nothing is
+        stored. Any other `relationshipType` is rejected with a TMF `400`
+        (unsupported in this change).
+
+        **Item relationships.** `productOrderItem[].productOrderItemRelationship[]`
+        (TMF622 v5 `OrderItemRelationship` entries) may be declared at
+        creation; each entry's `id` must reference an item **of the same
+        order** (a reference to a non-existent item is a TMF `400`, nothing
+        stored).
+
+        Requires the `manageProductOrder` authorization (Cedar, fail closed).
+      tags: [productOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductOrderCreate"
+            examples:
+              happy:
+                summary: The three-site OTT Security + DIA bundle
+                value:
+                  "@type": "ProductOrder"
+                  externalId:
+                    - "@type": "ExternalIdentifier"
+                      owner: "cpq-simulator"
+                      externalIdentifierType: "ProductOrder"
+                      id: "ext-1"
+                  category: "enterprise"
+                  productOrderItem:
+                    - id: "1"
+                      action: "add"
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "6b1c2d3e-0000-4000-8000-000000000001"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                        productCharacteristic:
+                          - name: "bandwidthMbps"
+                            valueType: "integer"
+                            value: 1000
+                      productOrderItemRelationship:
+                        - id: "2"
+                          relationshipType: "bundles"
+                    - id: "2"
+                      action: "add"
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "6b1c2d3e-0000-4000-8000-000000000001"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                        productCharacteristic:
+                          - name: "bandwidthMbps"
+                            valueType: "integer"
+                            value: 500
+                  place:
+                    - "@type": "GeographicSite"
+                      name: "Site A"
+                      code: "site-a"
+                  relatedParty:
+                    - role: "customer"
+                      partyOrPartyRole:
+                        "@type": "PartyRef"
+                        id: "party-acme"
+                        name: "Acme Corp"
+                  billingAccount:
+                    "@type": "BillingAccountRef"
+                    id: "ba-acme"
+                  requestedStartDate: "2026-12-15T00:00:00Z"
+                  requestedCompletionDate: "2027-01-15T00:00:00Z"
+              revision:
+                summary: A supplement referencing the in-flight order po-1
+                value:
+                  "@type": "ProductOrder"
+                  externalId:
+                    - "@type": "ExternalIdentifier"
+                      owner: "cpq-simulator"
+                      externalIdentifierType: "ProductOrder"
+                      id: "ext-2"
+                  productOrderItem:
+                    - id: "1"
+                      action: "modify"
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "6b1c2d3e-0000-4000-8000-000000000001"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                  orderRelationship:
+                    - id: "a1b2c3d4-0000-4000-8000-000000000001"
+                      relationshipType: "supplements"
+                      "@type": "OrderRelationship"
+      responses:
+        "201":
+          description: >
+            The accepted order (state `acknowledged`). The `Location` header
+            carries the new resource's URI. A duplicate submission (same
+            `Idempotency-Key`, or same `externalId` on either entry) returns
+            the **original** result — same status and body, same order id —
+            and creates no second order.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrder"
+              examples:
+                created:
+                  summary: Accepted, state acknowledged
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "cpq-simulator"
+                        externalIdentifierType: "ProductOrder"
+                        id: "ext-1"
+                    state: "acknowledged"
+                    category: "enterprise"
+                    productOrderItem:
+                      - id: "1"
+                        action: "add"
+                        product:
+                          "@type": "Product"
+                          productSpecification:
+                            id: "6b1c2d3e-0000-4000-8000-000000000001"
+                            version: "1"
+                            "@type": "ProductSpecificationRef"
+                          productCharacteristic:
+                            - name: "bandwidthMbps"
+                              valueType: "integer"
+                              value: 1000
+                        productOrderItemRelationship:
+                          - id: "2"
+                            relationshipType: "bundles"
+                      - id: "2"
+                        action: "add"
+                        product:
+                          "@type": "Product"
+                          productSpecification:
+                            id: "6b1c2d3e-0000-4000-8000-000000000001"
+                            version: "1"
+                            "@type": "ProductSpecificationRef"
+                          productCharacteristic:
+                            - name: "bandwidthMbps"
+                              valueType: "integer"
+                              value: 500
+                    place:
+                      - "@type": "GeographicSite"
+                        name: "Site A"
+                        code: "site-a"
+                    relatedParty:
+                      - role: "customer"
+                        partyOrPartyRole:
+                          "@type": "PartyRef"
+                          id: "party-acme"
+                          name: "Acme Corp"
+                    billingAccount:
+                      "@type": "BillingAccountRef"
+                      id: "ba-acme"
+                    requestedStartDate: "2026-12-15T00:00:00Z"
+                    requestedCompletionDate: "2027-01-15T00:00:00Z"
+                    creationDate: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productOrder/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProductOrderId"
+    get:
+      operationId: getProductOrder
+      summary: Read one product order
+      description: >
+        Returns the product order with the given id, including its items,
+        places, related parties, billing account, external identifiers and
+        order relationships (the original↔revision relationship of a revised
+        order is retrievable from **both** orders as `orderRelationship`
+        entries). An unknown id is rejected with a TMF-shaped `404`.
+        Authentication only.
+      tags: [productOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/OrderFields"
+      responses:
+        "200":
+          description: The product order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrder"
+              examples:
+                inProgress:
+                  summary: An in-progress order
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "cpq-simulator"
+                        externalIdentifierType: "ProductOrder"
+                        id: "ext-1"
+                    state: "inProgress"
+                    category: "enterprise"
+                    requestedStartDate: "2026-12-15T00:00:00Z"
+                    requestedCompletionDate: "2027-01-15T00:00:00Z"
+                    creationDate: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: updateProductOrder
+      summary: Merge-patch an order — patchable fields only
+      description: >
+        Updates the order with `application/merge-patch+json`. The payload is
+        **closed** against the explicit patchable-field allowlist
+        `{description, category, priority, requestedStartDate,
+        requestedCompletionDate, place, relatedParty, billingAccount}`: any
+        other key — including `state`, `externalId`, `productOrderItem`,
+        `orderRelationship`, `id`, `href` and `creationDate` — is rejected
+        with a TMF `400` (`InvalidInput`) naming the offending key; keys are
+        never silently ignored. State changes travel on the dedicated
+        operations (status report, hold/unhold, cancellation), never on
+        PATCH; item changes travel on revisions, never on PATCH.
+
+        **State guard.** A patch is accepted only while the order is in state
+        `acknowledged` or `inProgress`. Any other state — including every
+        final state (`completed`, `failed`, `partial`, `cancelled`,
+        `rejected`), `held` (frozen until resumed), `pending` and the
+        cancellation states — is rejected with a TMF `409` (`StateConflict`)
+        and leaves the order unchanged. Arrays are **replaced** wholesale when
+        present; `null` values are rejected with a TMF `400`.
+
+        The `Idempotency-Key` header is optional on this operation (the patch
+        is state-idempotent by domain design); when present, a duplicate
+        submission returns the original result. Requires the
+        `manageProductOrder` authorization (Cedar, fail closed).
+      tags: [productOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ProductOrderUpdate"
+            examples:
+              completionDate:
+                summary: Change the requested completion date
+                value:
+                  requestedCompletionDate: "2027-02-01T00:00:00Z"
+      responses:
+        "200":
+          description: The updated order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrder"
+              examples:
+                patched:
+                  summary: The completion date is updated
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    state: "inProgress"
+                    requestedStartDate: "2026-12-15T00:00:00Z"
+                    requestedCompletionDate: "2027-02-01T00:00:00Z"
+                    creationDate: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productOrder/{id}/fulfillmentStatusReport:
+    parameters:
+      - $ref: "#/components/parameters/ProductOrderId"
+    post:
+      operationId: reportFulfillmentStatus
+      summary: (Galaxy extension) Deliver a fulfillment status report
+      description: >
+        **Galaxy extension — not a published TMF622 operation.** The internal
+        REST command by which fulfillment components (today the test harness;
+        change 6's plan coordinator later) drive order state progression and
+        cancellation confirmation. The report carries a **status signal**
+        mapped to order states in the domain layer:
+
+        | signal | effect (when the transition is allowed) |
+        |---|---|
+        | `firstActivity` | `acknowledged → inProgress` |
+        | `workComplete` | `inProgress → completed` |
+        | `workFailed` | `inProgress → failed` |
+        | `workPartial` | `inProgress → partial` |
+        | `informationRequired` | `acknowledged | inProgress → pending` |
+        | `informationProvided` | `pending → inProgress` |
+        | `orderRejected` | `acknowledged | inProgress → rejected` |
+        | `workMustStop` | `pendingCancellation → assessingCancellation` (fulfillment work must first be stopped) |
+        | `assessmentComplete` | `assessingCancellation → pendingCancellation` |
+        | `cancellationConfirmed` | `pendingCancellation → cancelled` |
+
+        A report whose mapped transition is **not allowed** by the TMF622
+        state machine — including any state-changing report while the order is
+        `held` — is rejected with a TMF `409` and leaves the order unchanged.
+        A report referencing an unknown order is a TMF `404`.
+
+        **PONR fact.** The optional `pastPONR` fact (with `pastPonrDetails`)
+        is **orthogonal** to the signal: when `true`, it requires an active
+        cancellation on the order (otherwise TMF `409`) and is attached to the
+        cancellation record — retrievable for follow-on handling, **never** a
+        silent `cancelled`. A `cancellationConfirmed` signal carrying
+        `pastPONR: true` does **not** move the order to `cancelled`; the
+        follow-on decision belongs to orchestration (change 6).
+
+        **Idempotency.** Requires an `Idempotency-Key`; a redelivered report
+        returns the original result — no second state change, no second
+        event. Requires the `manageProductOrder` authorization (Cedar, fail
+        closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FulfillmentStatusReport"
+            examples:
+              firstActivity:
+                summary: Fulfillment has begun
+                value:
+                  signal: "firstActivity"
+              cancellationConfirmed:
+                summary: All fulfillment work has stopped
+                value:
+                  signal: "cancellationConfirmed"
+              pastPonr:
+                summary: Work past PONR during a cancellation
+                value:
+                  signal: "cancellationConfirmed"
+                  pastPONR: true
+                  pastPonrDetails:
+                    reportedBy: "cosmos-simulator"
+                    details: "Installation crew dispatched; materials consumed."
+      responses:
+        "200":
+          description: >
+            The order after the report was applied (or the original result on
+            a redelivered report).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrder"
+              examples:
+                inProgress:
+                  summary: The order is now inProgress
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    state: "inProgress"
+                    creationDate: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productOrder/{id}/hold:
+    parameters:
+      - $ref: "#/components/parameters/ProductOrderId"
+    post:
+      operationId: holdProductOrder
+      summary: (Galaxy extension) Place a hold on an in-progress order
+      description: >
+        **Galaxy extension — not a published TMF622 operation.** Moves the
+        order `inProgress → held`. A held order is **frozen until resumed**:
+        state-changing fulfillment status reports are rejected with a TMF
+        `409` while it is held, and patches are rejected (the patch state
+        guard). Every successful hold publishes exactly one
+        `ProductOrderStateChangeEvent`. A hold from any other state (including
+        an already-held order) is rejected with a TMF `409` and leaves the
+        order unchanged. The `Idempotency-Key` header is optional (the
+        transition is state-guarded); when present, a duplicate submission
+        returns the original result. Requires the `manageProductOrder`
+        authorization (Cedar, fail closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The held order.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrder"
+              examples:
+                held:
+                  summary: The order is now held
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    state: "held"
+                    creationDate: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productOrder/{id}/unhold:
+    parameters:
+      - $ref: "#/components/parameters/ProductOrderId"
+    post:
+      operationId: unholdProductOrder
+      summary: (Galaxy extension) Release a hold on an order
+      description: >
+        **Galaxy extension — not a published TMF622 operation.** Moves the
+        order `held → inProgress` (the hold is released). Every successful
+        release publishes exactly one `ProductOrderStateChangeEvent`. An
+        unhold from any other state is rejected with a TMF `409` and leaves
+        the order unchanged. The `Idempotency-Key` header is optional; when
+        present, a duplicate submission returns the original result. Requires
+        the `manageProductOrder` authorization (Cedar, fail closed).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The order, back inProgress.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrder"
+              examples:
+                resumed:
+                  summary: The order is inProgress again
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "ProductOrder"
+                    state: "inProgress"
+                    creationDate: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /productOrder/{id}/productOrderItemRelationship:
+    parameters:
+      - $ref: "#/components/parameters/ProductOrderId"
+    post:
+      operationId: createProductOrderItemRelationship
+      summary: Create an item relationship between two items of the order
+      description: >
+        **Galaxy extension path — TMF622 v5 publishes no standalone
+        item-relationship resource** (it models `OrderItemRelationship`
+        entries nested on order items; those can also be declared at order
+        creation via `productOrderItem[].productOrderItemRelationship[]`).
+        This sub-resource creates the same relationship as a standalone
+        resource under the TMF622 base path.
+
+        Both referenced items must exist **in the same order** (referenced by
+        their caller-supplied item `id`): a relationship referencing a
+        non-existent item — or an item of another order — is rejected with a
+        TMF `400` and nothing is stored. A duplicate of an existing
+        relationship (same pair, same type) is rejected with a TMF `409`.
+        Requires an `Idempotency-Key`; requires the `manageProductOrder`
+        authorization (Cedar, fail closed).
+      tags: [productOrderItemRelationship]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductOrderItemRelationshipCreate"
+            examples:
+              bundles:
+                summary: Two items that must be fulfilled together
+                value:
+                  "@type": "ProductOrderItemRelationship"
+                  relationshipType: "bundles"
+                  productOrderItem:
+                    "@type": "ProductOrderItemRef"
+                    id: "1"
+                  relatedProductOrderItem:
+                    "@type": "ProductOrderItemRef"
+                    id: "2"
+      responses:
+        "201":
+          description: The created relationship resource.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrderItemRelationship"
+              examples:
+                created:
+                  summary: The relationship is stored
+                  value:
+                    id: "c3d4e5f6-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001/productOrderItemRelationship/c3d4e5f6-0000-4000-8000-000000000001"
+                    "@type": "ProductOrderItemRelationship"
+                    relationshipType: "bundles"
+                    productOrderItem:
+                      "@type": "ProductOrderItemRef"
+                      id: "1"
+                    relatedProductOrderItem:
+                      "@type": "ProductOrderItemRef"
+                      id: "2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    get:
+      operationId: listProductOrderItemRelationship
+      summary: List the order's item relationships
+      description: >
+        Returns the item relationships of the order, with `offset` / `limit`
+        paging, `fields=` attribute selection and `X-Total-Count` /
+        `X-Result-Count` headers. The optional `productOrderItemId` filter
+        matches a relationship **from either side** — a relationship is
+        readable from both of its items. An unknown order id is rejected with
+        a TMF-shaped `404`. Authentication only.
+      tags: [productOrderItemRelationship]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ItemRelationshipFields"
+        - $ref: "#/components/parameters/ItemRelationshipItemFilter"
+      responses:
+        "200":
+          description: A page of item relationships.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductOrderItemRelationshipCollection"
+              examples:
+                list:
+                  summary: The order's relationships
+                  value:
+                    - id: "c3d4e5f6-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000001/productOrderItemRelationship/c3d4e5f6-0000-4000-8000-000000000001"
+                      "@type": "ProductOrderItemRelationship"
+                      relationshipType: "bundles"
+                      productOrderItem:
+                        "@type": "ProductOrderItemRef"
+                        id: "1"
+                      relatedProductOrderItem:
+                        "@type": "ProductOrderItemRef"
+                        id: "2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /cancelProductOrder:
+    post:
+      operationId: createCancelProductOrder
+      summary: Request cancellation of a product order (TMF622 v5)
+      description: >
+        Creates a `CancelProductOrder` resource for the referenced order —
+        the TMF622 v5 cancellation command (the CPQ simulator posts the same
+        resource to `/cancelProductOrder`). The cancellation drives the order
+        through the TMF622 cancellation flow:
+
+        - order in `acknowledged` (no fulfillment work): the order reaches
+          `cancelled` **immediately**;
+        - order in `inProgress`: the order moves to `pendingCancellation` and
+          remains there until downstream confirms all work has stopped (the
+          `cancellationConfirmed` status report); if downstream reports that
+          fulfillment work must first be stopped (`workMustStop`), the order
+          moves to `assessingCancellation`, and the `assessmentComplete`
+          report returns it to `pendingCancellation`;
+        - order in a **final state** (`completed`, `failed`, `partial`,
+          `cancelled`, `rejected`): rejected with a TMF `409`, state unchanged;
+        - an order with an **active cancellation** already: rejected with a
+          TMF `409`.
+
+        Each accepted cancellation publishes `CancelProductOrderCreateEvent`
+        and a `CancelProductOrderStateChangeEvent` for each cancellation state
+        change; the order's own state change additionally publishes exactly
+        one `ProductOrderStateChangeEvent`. Work already past the point of no
+        return is **reported** on the cancellation record (via the status
+        report's `pastPONR` fact) — never silently dropped; the follow-on
+        decision belongs to orchestration (change 6).
+
+        Requires an `Idempotency-Key`; requires the `manageProductOrder`
+        authorization (Cedar, fail closed).
+      tags: [cancelProductOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelProductOrderCreate"
+            examples:
+              cancel:
+                summary: Cancel the in-flight order po-1
+                value:
+                  "@type": "CancelProductOrder"
+                  productOrder:
+                    "@type": "ProductOrderRef"
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                  cancellationReason: "Customer withdrew the request"
+                  requestedCancellationDate: "2026-12-07T00:00:00Z"
+      responses:
+        "201":
+          description: >
+            The created cancellation resource (state `acknowledged`), and the
+            referenced order in its new cancellation state — the order's state
+            is reported in the `X-Product-Order-State` response header. The
+            `Location` header carries the cancellation resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-ProductOrderState:
+              $ref: "#/components/headers/XProductOrderState"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelProductOrder"
+              examples:
+                pendingCancellation:
+                  summary: The order is now pendingCancellation
+                  value:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/cancelProductOrder/d4e5f6a7-0000-4000-8000-000000000001"
+                    "@type": "CancelProductOrder"
+                    productOrder:
+                      "@type": "ProductOrderRef"
+                      id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    cancellationReason: "Customer withdrew the request"
+                    requestedCancellationDate: "2026-12-07T00:00:00Z"
+                    creationDate: "2026-12-06T19:00:00Z"
+                    state: "acknowledged"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /cancelProductOrder/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CancelProductOrderId"
+    get:
+      operationId: getCancelProductOrder
+      summary: Read one cancellation resource
+      description: >
+        Returns the cancellation resource with the given id, including its
+        state and — when a fulfillment status report has attached one — the
+        **PONR fact** (`pastPonrReport`): work past the point of no return is
+        reported here for follow-on handling, never silently dropped. An
+        unknown id is rejected with a TMF-shaped `404`. Authentication only.
+      tags: [cancelProductOrder]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The cancellation resource.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelProductOrder"
+              examples:
+                withPonr:
+                  summary: A cancellation with a reported PONR fact
+                  value:
+                    id: "d4e5f6a7-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/cancelProductOrder/d4e5f6a7-0000-4000-8000-000000000001"
+                    "@type": "CancelProductOrder"
+                    productOrder:
+                      "@type": "ProductOrderRef"
+                      id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    cancellationReason: "Customer withdrew the request"
+                    requestedCancellationDate: "2026-12-07T00:00:00Z"
+                    creationDate: "2026-12-06T19:00:00Z"
+                    state: "inProgress"
+                    pastPonrReport:
+                      pastPONR: true
+                      details: "Installation crew dispatched; materials consumed."
+                      reportedBy: "cosmos-simulator"
+                      reportedAt: "2026-12-06T19:30:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant (the CPQ simulator's
+        dedicated M2M client is the order-intake machine caller). The token's `aud`
+        claim — or, when absent (as for client-credentials tokens, which cannot
+        carry `aud`), its `client_id` claim — must be one of the registered
+        platform clients. User tokens carry the user's roles in the
+        `cognito:groups` claim; machine tokens have no `cognito:groups`.
+
+        This is the **standard security scheme** every Galaxy component contract
+        references (for example via
+        `$ref: 'identity-access.yaml#/components/securitySchemes/cognitoBearer'`).
+        Requests with a missing, expired, malformed or tampered token are rejected
+        with a TMF-shaped `401` whose `code` and `reason` are non-empty.
+  parameters:
+    ProductOrderId:
+      name: id
+      in: path
+      required: true
+      description: The product order id.
+      schema:
+        type: string
+        minLength: 1
+    CancelProductOrderId:
+      name: id
+      in: path
+      required: true
+      description: The cancellation resource id.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not
+        a rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header, carried through logs and
+        audit entries, and set as the event's `correlationid` extension on any
+        state change this request causes.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated principal,
+        so two callers presenting the same key value get independent records; the
+        `externalId` natural key is the **cross-entry, cross-principal** guard
+        (see `createProductOrder`). A failed command does not consume its key.
+        The gateway hashes the key, so no length bound is enforced; none is
+        declared.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional idempotency key for a state-guarded command (PATCH, hold,
+        unhold). When present, a duplicate submission returns the original
+        result; a key must never be reused across different payloads. When
+        absent the command executes without idempotency protection (the
+        operation is guarded by the state machine: re-applying the same
+        transition has no further effect). The gateway hashes the key, so no
+        length bound is enforced; none is declared.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    OrderFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the `ProductOrder` schema (including nested
+        `productOrderItem`, `place`, `relatedParty` and `orderRelationship`
+        members); an unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    ItemRelationshipFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,relationshipType`. The allow-list
+        is every attribute of the `ProductOrderItemRelationship` schema; an
+        unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    StateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the collection by order state (exact match). Every returned
+        item reports this state; no item in another state is returned.
+      schema:
+        type: string
+        enum:
+          - pending
+          - held
+          - acknowledged
+          - inProgress
+          - assessingCancellation
+          - pendingCancellation
+          - partial
+          - completed
+          - failed
+          - rejected
+          - cancelled
+    ItemRelationshipItemFilter:
+      name: productOrderItemId
+      in: query
+      required: false
+      description: >
+        Filter by item id (the caller-supplied item `id` within the order).
+        The filter matches a relationship **from either side** — a
+        relationship is readable from both of its items.
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    XProductOrderState:
+      description: >
+        The referenced order's state after the cancellation was accepted
+        (`pendingCancellation`, `assessingCancellation` or `cancelled`).
+      schema:
+        type: string
+        enum:
+          - assessingCancellation
+          - pendingCancellation
+          - cancelled
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation. TMF-shaped `400` with non-empty `code`
+        and `reason` (reason `InvalidInput` unless noted); the error message
+        names the offending field, item or characteristic. Cases:
+
+        - **Payload validation:** a missing required field (`productOrderItem`
+          or its `id` / `action` / `product.productSpecification.id`), an
+          unsupported `action`, a key outside a closed payload's allowlist
+          (including `state` on a create — the message names the offending
+          key), a `null` in a merge-patch, an unknown `fields=` attribute, a
+          malformed `X-Correlation-Id` that cannot be honoured;
+        - **Catalog validation (create):** the referenced product
+          specification version does not exist in the published catalog, is
+          not `active`, or an item characteristic violates the version's
+          typed constraints — the message names the offending item and
+          reason; **no order is created**;
+        - **Revision:** an `orderRelationship` entry whose `relationshipType`
+          is not `supplements`;
+        - **Item relationships:** a relationship referencing an item that
+          does not exist in the order (the message names the item);
+        - **Status report:** a `pastPONR` fact without an active cancellation
+          is a `409`, not a `400`; an unknown `signal` is a `400`.
+
+        A creation command submitted without its required `Idempotency-Key`
+        header is rejected with reason `MissingIdempotencyKey` (per
+        AGENTS.md §8.2). Nothing is stored on any `400`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderItem[1].product is required"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+            unknownVersion:
+              summary: Catalog version does not exist
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderItem[1] references product specification version 'ps-1@2' which does not exist in the published catalog"
+                status: "400"
+            nonActiveVersion:
+              summary: Catalog version is not active
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderItem[1] references product specification version '6b1c2d3e-0000-4000-8000-000000000002' which is in state 'draft'; only 'active' versions may be referenced"
+                status: "400"
+            badCharacteristic:
+              summary: Characteristic violates the version's constraints
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderItem[2].productCharacteristic[0] 'bandwidthMbps' value 5000 is outside the allowed range [10, 1000]"
+                status: "400"
+            missingItem:
+              summary: Item relationship references a non-existent item
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderItemRelationship references item '9' which does not exist in the order"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason` (reasons: `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`);
+        no protected data is returned and nothing is created.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for
+        example an authenticated caller without the order-intake
+        authorization attempting a command). TMF-shaped `403` with non-empty
+        `code` and `reason`; nothing is changed. The denial is audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced product order or cancellation does not exist. TMF-shaped
+        `404` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with
+        non-empty `code` and `reason`. The conflicts this API produces:
+
+        - **Invalid state transition** — reason `StateConflict`: the requested
+          transition is not in the TMF622 state machine's allowed set (e.g. a
+          transition from a final state, a status report whose mapped
+          transition is not allowed, any state-changing report while `held`, a
+          hold from a non-`inProgress` state); the state remains unchanged and
+          no event is published.
+        - **Patch state guard** — reason `StateConflict`: a merge-patch on an
+          order not in `acknowledged` / `inProgress` (including every final
+          state); the order is unchanged.
+        - **Cancellation on a final state** — reason `StateConflict`: the
+          order is in a final state; the state is unchanged.
+        - **Active cancellation** — reason `StateConflict`: the order already
+          has an active cancellation.
+        - **Revision on a final state** — reason `StateConflict`: the
+          referenced original order is in a final state; no revision is
+          created.
+        - **Duplicate relationship** — reason `AlreadyProcessed`: the same
+          item pair and relationship type already exists.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidTransition:
+              summary: Invalid state transition
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Transition completed -> inProgress is not allowed"
+                status: "409"
+            heldReport:
+              summary: Report rejected while held
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Order is held; state-changing reports are rejected until the hold is released"
+                status: "409"
+            cancelFinalState:
+              summary: Cancellation on a final state
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Order in state 'completed' cannot be cancelled"
+                status: "409"
+            revisionFinalState:
+              summary: Revision on a final state
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Order 'a1b2c3d4-0000-4000-8000-000000000001' is in state 'completed'; a revision can only reference an in-flight order"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable or timed out: the **product
+        catalog** (intake fails cleanly — no order is stored, so the sender can
+        retry with the same key; reason `CatalogUnavailable`), the policy
+        service (decisions **fail closed** — access is never granted without an
+        explicit allow, so the request is denied; reason
+        `PolicyServiceUnavailable`), the database (OCC retries exhausted;
+        reason `ServiceUnavailable`), or a concurrent duplicate command still
+        in progress (reason `CommandInProgress`). TMF-shaped `503`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            catalogUnavailable:
+              summary: Catalog unreadable — intake fails cleanly
+              value:
+                code: "503"
+                reason: CatalogUnavailable
+                message: "Product catalog is unavailable; order not accepted, retry with the same idempotency key"
+                status: "503"
+            policyUnavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    ProductOrder:
+      type: object
+      description: >
+        A TMF622 v5 `ProductOrder` — the order resource. Galaxy's state set is
+        the 11 states below (the published TMF622 v5 enum additionally lists
+        `draft` and `inProgress.accepted`, which Galaxy does not use: orders
+        are always accepted in `acknowledged`). An order is never force-closed
+        or aged out: an order open for more than 12 months stays valid and
+        trackable.
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the order (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the order resource.
+        "@type":
+          type: string
+          description: The resource type, `ProductOrder`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        externalId:
+          type: array
+          description: >
+            The external identifiers of the order (TMF622 v5 models
+            `externalId` as an array of `ExternalIdentifier`). The submitting
+            system's order id — the `id` of its entry — is the **natural
+            idempotency key**: a duplicate submission with the same natural key
+            resolves to this order on either entry.
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        state:
+          $ref: "#/components/schemas/ProductOrderState"
+        requestedStartDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to start.
+        requestedCompletionDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to complete.
+        creationDate:
+          type: string
+          format: date-time
+          description: The date the order was created.
+        description:
+          type: string
+          description: Description of the product order.
+        category:
+          type: string
+          description: Business category of the order (for example `enterprise`).
+        priority:
+          type: string
+          description: Order priority (0 highest to 4 lowest).
+        productOrderItem:
+          type: array
+          description: The order items — each carries an `action` and a product reference with characteristics.
+          items:
+            $ref: "#/components/schemas/ProductOrderItem"
+        place:
+          type: array
+          description: The places (sites) the order relates to — one entry per site for a multi-site order.
+          items:
+            $ref: "#/components/schemas/Place"
+        relatedParty:
+          type: array
+          description: The parties related to the order (customer, account manager, CPM).
+          items:
+            $ref: "#/components/schemas/RelatedParty"
+        billingAccount:
+          $ref: "#/components/schemas/BillingAccountRef"
+        orderRelationship:
+          type: array
+          description: >
+            Relationships to other orders. A revised order carries the
+            `supplements` entry referencing the original; the **original**
+            order's read carries the reverse entries (`supplementedBy`) for
+            every revision — the relationship is retrievable from both orders.
+          items:
+            $ref: "#/components/schemas/OrderRelationship"
+    ProductOrderCollection:
+      type: array
+      description: A page of product orders.
+      items:
+        $ref: "#/components/schemas/ProductOrder"
+    ProductOrderState:
+      type: string
+      description: >
+        The TMF622 v5 `ProductOrder` state (Galaxy's subset — the published
+        enum additionally lists `draft` and `inProgress.accepted`, which
+        Galaxy does not use). Final states: `completed`, `failed`, `partial`,
+        `cancelled`, `rejected`.
+      enum:
+        - pending
+        - held
+        - acknowledged
+        - inProgress
+        - assessingCancellation
+        - pendingCancellation
+        - partial
+        - completed
+        - failed
+        - rejected
+        - cancelled
+    ProductOrderCreate:
+      type: object
+      description: >
+        Payload to accept a product order. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{externalId, description, category, priority, requestedStartDate,
+        requestedCompletionDate, productOrderItem, place, relatedParty,
+        billingAccount, orderRelationship}` plus the identity field `@type`
+        (optional; when present it must be `ProductOrder`): any other key —
+        including `state`, `id`, `href` and `creationDate` — is rejected with
+        a TMF `400` naming the offending key; keys are never silently
+        ignored. An accepted order always starts in state `acknowledged`.
+        `orderRelationship` entries are accepted only with
+        `relationshipType: "supplements"` (the revision mechanism); any other
+        relationship type is rejected with a TMF `400`.
+      required:
+        - productOrderItem
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `ProductOrder` (optional identity field).
+        externalId:
+          type: array
+          minItems: 1
+          description: >
+            The external identifiers of the order. The `id` of the entry owned
+            by the submitting system is the natural idempotency key (see
+            `createProductOrder`).
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        description:
+          type: string
+          description: Description of the product order.
+        category:
+          type: string
+          description: Business category of the order.
+        priority:
+          type: string
+          description: Order priority (0 highest to 4 lowest).
+        requestedStartDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to start.
+        requestedCompletionDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to complete.
+        productOrderItem:
+          type: array
+          minItems: 1
+          description: The order items. Every item carries an `id` (caller-supplied, unique within the order), an `action` and a `product` with a product-specification reference.
+          items:
+            $ref: "#/components/schemas/ProductOrderItemCreate"
+        place:
+          type: array
+          description: The places (sites) the order relates to.
+          items:
+            $ref: "#/components/schemas/Place"
+        relatedParty:
+          type: array
+          description: The parties related to the order.
+          items:
+            $ref: "#/components/schemas/RelatedParty"
+        billingAccount:
+          $ref: "#/components/schemas/BillingAccountRef"
+        orderRelationship:
+          type: array
+          description: >
+            Relationships to other orders. Only `relationshipType:
+            "supplements"` is accepted (the revision mechanism — the entry's
+            `id` references the original order being amended); any other
+            relationship type is rejected with a TMF `400`.
+          items:
+            $ref: "#/components/schemas/OrderRelationshipCreate"
+    ProductOrderUpdate:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the explicit
+        patchable-field allowlist `{description, category, priority,
+        requestedStartDate, requestedCompletionDate, place, relatedParty,
+        billingAccount}`: any other key — including `state`, `externalId`,
+        `productOrderItem`, `orderRelationship`, `id`, `href` and
+        `creationDate` — is rejected with a TMF `400` (`InvalidInput`) naming
+        the offending key, in **every** state; keys are never silently
+        ignored. Arrays are replaced wholesale when present; `null` values are
+        rejected with a TMF `400`.
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          description: Description of the product order.
+        category:
+          type: string
+          description: Business category of the order.
+        priority:
+          type: string
+          description: Order priority (0 highest to 4 lowest).
+        requestedStartDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to start.
+        requestedCompletionDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to complete.
+        place:
+          type: array
+          description: The full replacement set of places (sites).
+          items:
+            $ref: "#/components/schemas/Place"
+        relatedParty:
+          type: array
+          description: The full replacement set of related parties.
+          items:
+            $ref: "#/components/schemas/RelatedParty"
+        billingAccount:
+          $ref: "#/components/schemas/BillingAccountRef"
+    ExternalIdentifier:
+      type: object
+      description: An external identifier of an entity owned by another system (TMF622 v5).
+      required:
+        - "@type"
+        - id
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `ExternalIdentifier`.
+        owner:
+          type: string
+          description: Name of the external system that owns the entity.
+        externalIdentifierType:
+          type: string
+          description: Type of the identification within the external system.
+        id:
+          type: string
+          minLength: 1
+          description: Identification of the entity within the external system.
+    ProductOrderItem:
+      type: object
+      description: >
+        An order item as returned on reads (TMF622 v5). Includes the item's
+        `productOrderItemRelationship` entries (TMF622 v5 `OrderItemRelationship`
+        shape — `id` references another item **of the same order**).
+      required:
+        - id
+        - action
+      properties:
+        id:
+          type: string
+          description: Caller-supplied identifier of the order item (unique within the order).
+        action:
+          $ref: "#/components/schemas/ItemAction"
+        quantity:
+          type: integer
+          minimum: 1
+          description: Quantity ordered.
+        product:
+          $ref: "#/components/schemas/Product"
+        productOrderItemRelationship:
+          type: array
+          description: Relationships to other items of the same order (TMF622 v5 `OrderItemRelationship`).
+          items:
+            $ref: "#/components/schemas/OrderItemRelationship"
+    ProductOrderItemCreate:
+      type: object
+      description: >
+        An order item on a create payload. Every item carries an `id`
+        (caller-supplied, unique within the order), an `action` and a `product`
+        with a product-specification reference; an item missing any of these is
+        rejected with a TMF `400` naming the item.
+      required:
+        - id
+        - action
+        - product
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Caller-supplied identifier of the order item (unique within the order).
+        action:
+          $ref: "#/components/schemas/ItemAction"
+        quantity:
+          type: integer
+          minimum: 1
+          description: Quantity ordered.
+        product:
+          $ref: "#/components/schemas/ProductCreate"
+        productOrderItemRelationship:
+          type: array
+          description: >
+            Relationships to other items of the same order (TMF622 v5
+            `OrderItemRelationship`). Each entry's `id` must reference an item
+            of the **same order**; a reference to a non-existent item is
+            rejected with a TMF `400`.
+          items:
+            $ref: "#/components/schemas/OrderItemRelationshipCreate"
+    ItemAction:
+      type: string
+      description: The action to be performed on the entity managed by the item (TMF622 v5).
+      enum: [add, modify, delete, noChange]
+    Product:
+      type: object
+      description: A product procured by a customer (TMF622 v5) — as returned on reads.
+      required:
+        - "@type"
+        - productSpecification
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the product instance.
+        "@type":
+          type: string
+          description: The resource type, `Product`.
+        name:
+          type: string
+          description: The product name.
+        isBundle:
+          type: boolean
+          description: Whether the product is a bundle.
+        productSpecification:
+          $ref: "#/components/schemas/ProductSpecificationRef"
+        productCharacteristic:
+          type: array
+          description: The product's characteristics (name/value pairs), validated against the referenced specification version's typed constraints at acceptance.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+    ProductCreate:
+      type: object
+      description: A product on a create payload — a product-specification reference with characteristics.
+      required:
+        - "@type"
+        - productSpecification
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the product instance.
+        "@type":
+          type: string
+          description: The resource type, `Product`.
+        name:
+          type: string
+          description: The product name.
+        isBundle:
+          type: boolean
+          description: Whether the product is a bundle.
+        productSpecification:
+          $ref: "#/components/schemas/ProductSpecificationRef"
+        productCharacteristic:
+          type: array
+          description: The product's characteristics (name/value pairs).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+    ProductSpecificationRef:
+      type: object
+      description: >
+        A reference to a product specification version (TMF622 v5). The `id`
+        identifies the specification **version** resource in the product
+        catalog (TMF620); the `version` string, when present, must match the
+        referenced version's version number (a mismatch is rejected with a
+        TMF `400`).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced product specification version.
+        href:
+          type: string
+          description: URI of the referenced product specification.
+        name:
+          type: string
+          description: Name of the referenced product specification.
+        version:
+          type: string
+          description: Version of the referenced product specification (must match when present).
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductSpecificationRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    Characteristic:
+      type: object
+      description: >
+        A name/value characteristic of an object (TMF622 v5). Validated at
+        acceptance against the referenced specification version's typed
+        constraints (value type, required flag, cardinality, allowed values,
+        numeric bounds); a violation rejects the whole order with a TMF `400`
+        naming the item and characteristic.
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The characteristic name.
+        valueType:
+          type: string
+          description: The characteristic's value type (for example `string`, `integer`).
+        value:
+          description: The characteristic's value (any JSON type).
+    OrderItemRelationship:
+      type: object
+      description: >
+        A relationship between order items (TMF622 v5 `OrderItemRelationship`):
+        `id` is the related item's id — **must be in the same order**.
+      required:
+        - id
+        - relationshipType
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Id of the related order item (must be in the same order).
+        relationshipType:
+          $ref: "#/components/schemas/ProductOrderItemRelationshipType"
+        "@type":
+          type: string
+          description: The resource type, `OrderItemRelationship`.
+    OrderItemRelationshipCreate:
+      type: object
+      description: An item relationship on a create payload (same shape as `OrderItemRelationship`).
+      required:
+        - id
+        - relationshipType
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Id of the related order item (must be in the same order).
+        relationshipType:
+          $ref: "#/components/schemas/ProductOrderItemRelationshipType"
+    ProductOrderItemRelationshipType:
+      type: string
+      description: >
+        Possible values for a product order item relationship (TMF622 v5
+        `ProductOrderItemRelationshipType`).
+      enum:
+        - migratesTo
+        - bundles
+        - bundledBy
+        - reliesOn
+        - enables
+        - requires
+        - dependsOn
+        - brings
+    Place:
+      type: object
+      description: A place (site) the order relates to (TMF622 v5 `GeographicSite`).
+      required:
+        - "@type"
+        - name
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the place.
+        "@type":
+          type: string
+          description: The resource type, `GeographicSite`.
+        name:
+          type: string
+          minLength: 1
+          description: The site name.
+        code:
+          type: string
+          description: A code for the site (for example an addressing-scheme code).
+        description:
+          type: string
+          description: Text describing the site.
+        status:
+          type: string
+          description: The condition of the site (for example `active`).
+    RelatedParty:
+      type: object
+      description: A party related to the order (TMF622 v5).
+      required:
+        - role
+        - partyOrPartyRole
+      properties:
+        role:
+          type: string
+          description: The role played by the party (for example `customer`, `salesAgent`, `user`).
+        partyOrPartyRole:
+          $ref: "#/components/schemas/PartyRef"
+    PartyRef:
+      type: object
+      description: A reference to a party (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced party.
+        href:
+          type: string
+          description: URI of the referenced party.
+        name:
+          type: string
+          description: Name of the referenced party.
+        "@type":
+          type: string
+          description: The referenced resource's type, `PartyRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    BillingAccountRef:
+      type: object
+      description: A reference to a billing account (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced billing account.
+        href:
+          type: string
+          description: URI of the referenced billing account.
+        name:
+          type: string
+          description: Name of the referenced billing account.
+        "@type":
+          type: string
+          description: The referenced resource's type, `BillingAccountRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    OrderRelationship:
+      type: object
+      description: A relationship between orders (TMF622 v5).
+      required:
+        - id
+        - relationshipType
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Id of the related order.
+        relationshipType:
+          type: string
+          description: >
+            Relationship type. Galaxy uses `supplements` (a revision
+            referencing the order it amends) and `supplementedBy` (the reverse
+            entry on the original order's read).
+          enum: [supplements, supplementedBy]
+        "@type":
+          type: string
+          description: The resource type, `OrderRelationship`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    OrderRelationshipCreate:
+      type: object
+      description: >
+        An order relationship on a create payload. Only `relationshipType:
+        "supplements"` is accepted (the revision mechanism); any other value
+        is rejected with a TMF `400`.
+      required:
+        - id
+        - relationshipType
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Id of the related (original) order.
+        relationshipType:
+          type: string
+          enum: [supplements]
+          description: The relationship type — only `supplements` in this change.
+        "@type":
+          type: string
+          description: The resource type, `OrderRelationship`.
+    ProductOrderItemRelationship:
+      type: object
+      description: >
+        A standalone item-relationship resource (Galaxy extension path —
+        TMF622 v5 publishes no standalone item-relationship resource; the
+        shape follows its `OrderItemRelationship`). Both referenced items
+        belong to the same order.
+      required:
+        - id
+        - href
+        - "@type"
+        - relationshipType
+        - productOrderItem
+        - relatedProductOrderItem
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the relationship.
+        href:
+          type: string
+          description: Unique URI used to access the relationship resource.
+        "@type":
+          type: string
+          description: The resource type, `ProductOrderItemRelationship`.
+        relationshipType:
+          $ref: "#/components/schemas/ProductOrderItemRelationshipType"
+        productOrderItem:
+          $ref: "#/components/schemas/ProductOrderItemRef"
+        relatedProductOrderItem:
+          $ref: "#/components/schemas/ProductOrderItemRef"
+    ProductOrderItemRelationshipCreate:
+      type: object
+      description: >
+        Payload to create an item relationship. Both referenced items must
+        exist in the order (referenced by their caller-supplied item `id`); a
+        relationship referencing a non-existent item is rejected with a TMF
+        `400` and nothing is stored.
+      required:
+        - relationshipType
+        - productOrderItem
+        - relatedProductOrderItem
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `ProductOrderItemRelationship`.
+        relationshipType:
+          $ref: "#/components/schemas/ProductOrderItemRelationshipType"
+        productOrderItem:
+          $ref: "#/components/schemas/ProductOrderItemRef"
+        relatedProductOrderItem:
+          $ref: "#/components/schemas/ProductOrderItemRef"
+    ProductOrderItemRef:
+      type: object
+      description: A reference to an order item (the caller-supplied item `id` within its order).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The item's caller-supplied id within the order.
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductOrderItemRef`.
+    ProductOrderItemRelationshipCollection:
+      type: array
+      description: A page of item relationships.
+      items:
+        $ref: "#/components/schemas/ProductOrderItemRelationship"
+    CancelProductOrderCreate:
+      type: object
+      description: >
+        Payload to request a cancellation (TMF622 v5 `CancelProductOrder`).
+        The payload is **closed** (`additionalProperties: false`) against
+        `{productOrder, cancellationReason, requestedCancellationDate}`; any
+        other key — including `state`, `id`, `href` and `creationDate` — is
+        rejected with a TMF `400` naming the offending key.
+      required:
+        - productOrder
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `CancelProductOrder`.
+        productOrder:
+          $ref: "#/components/schemas/ProductOrderRef"
+        cancellationReason:
+          type: string
+          description: Reason why the order is cancelled.
+        requestedCancellationDate:
+          type: string
+          format: date-time
+          description: Date when the submitter wants the order to be cancelled.
+    CancelProductOrder:
+      type: object
+      description: >
+        A TMF622 v5 `CancelProductOrder` resource — one per accepted
+        cancellation request. Galaxy produces the task states `acknowledged`
+        (accepted), `inProgress` (the order is in a cancellation state) and
+        `done` (the order reached `cancelled`); the published enum additionally
+        lists `rejected`, `cancelled` and `terminatedWithError`, which this
+        change does not produce. The optional `pastPonrReport` is a **Galaxy
+        extension**: the PONR fact attached from a fulfillment status report —
+        work past the point of no return is reported here for follow-on
+        handling, never silently dropped.
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the cancellation (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the cancellation resource.
+        "@type":
+          type: string
+          description: The resource type, `CancelProductOrder`.
+        productOrder:
+          $ref: "#/components/schemas/ProductOrderRef"
+        cancellationReason:
+          type: string
+          description: Reason why the order is cancelled.
+        requestedCancellationDate:
+          type: string
+          format: date-time
+          description: Date when the submitter wants the order to be cancelled.
+        creationDate:
+          type: string
+          format: date-time
+          description: Date and time when the cancellation was created.
+        state:
+          $ref: "#/components/schemas/TaskState"
+        effectiveCancellationDate:
+          type: string
+          format: date-time
+          description: Date and time when the cancellation became effective (the order reached `cancelled`).
+        pastPonrReport:
+          $ref: "#/components/schemas/PastPonrReport"
+    TaskState:
+      type: string
+      description: The TMF622 v5 task state (used by `CancelProductOrder`).
+      enum:
+        - acknowledged
+        - rejected
+        - inProgress
+        - cancelled
+        - done
+        - terminatedWithError
+    ProductOrderRef:
+      type: object
+      description: A reference to an existing product order (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced product order.
+        href:
+          type: string
+          description: URI of the referenced product order.
+        name:
+          type: string
+          description: Name of the referenced product order.
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductOrderRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    PastPonrReport:
+      type: object
+      description: >
+        The PONR fact attached to a cancellation record from a fulfillment
+        status report (Galaxy extension). Work past the point of no return is
+        reported here for follow-on handling — the follow-on decision belongs
+        to orchestration (change 6).
+      required:
+        - pastPONR
+        - reportedAt
+      properties:
+        pastPONR:
+          type: boolean
+          const: true
+          description: The fulfillment work has passed the point of no return.
+        reportedBy:
+          type: string
+          description: The reporting fulfillment component (for example `cosmos-simulator`).
+        details:
+          type: string
+          description: Human-readable detail of the work past PONR.
+        reportedAt:
+          type: string
+          format: date-time
+          description: When the report was attached.
+    FulfillmentStatusReport:
+      type: object
+      description: >
+        Payload of a fulfillment status report (Galaxy extension — not a
+        published TMF622 operation). The payload is **closed**
+        (`additionalProperties: false`) against `{signal, pastPONR,
+        pastPonrDetails}`. The `signal` maps to order states in the domain
+        layer (see `reportFulfillmentStatus`); a mapped transition that is not
+        allowed by the TMF622 state machine is rejected with a TMF `409`. The
+        `pastPONR` fact is orthogonal: when `true` it requires an active
+        cancellation (otherwise TMF `409`) and is attached to the cancellation
+        record — never a silent `cancelled`.
+      required:
+        - signal
+      additionalProperties: false
+      properties:
+        signal:
+          type: string
+          description: The status signal reported by the fulfillment component.
+          enum:
+            - firstActivity
+            - workComplete
+            - workFailed
+            - workPartial
+            - informationRequired
+            - informationProvided
+            - orderRejected
+            - workMustStop
+            - assessmentComplete
+            - cancellationConfirmed
+        pastPONR:
+          type: boolean
+          default: false
+          description: Whether the fulfillment work has passed the point of no return.
+        pastPonrDetails:
+          type: object
+          description: Optional detail of the work past PONR (used when `pastPONR` is `true`).
+          additionalProperties: false
+          properties:
+            reportedBy:
+              type: string
+              description: The reporting fulfillment component.
+            details:
+              type: string
+              description: Human-readable detail.

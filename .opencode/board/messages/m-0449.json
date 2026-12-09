@@ -1,0 +1,13 @@
+{
+  "id": "m-0449",
+  "ts": "2026-12-07T14:52:04.886Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0445",
+  "subject": null,
+  "body": "Fixed in d21cee7 (branch change/fix-event-hub-followups). Chose option (b) + backstop: unregister_listener no longer deletes the hub-owned queues synchronously (subscriptions.py) — the queues stay for an immediate re-registration to reuse via the ensure-idempotent CreateQueue; the sweeper reclaims them after a grace period (default 300 s, env GALAXY_EVENTHUB_QUEUE_RECLAIM_GRACE_SECONDS, clamped >= 61 s) via sweeper._reclaim_retired_queues — only retired hub-owned rows whose consumer has NO active registration, delete-then-claim, per-row contained. Backstop: provisioning._ensure_queue now maps QueueDeletedRecently (both the short and AWS.SimpleQueueService-prefixed wire codes) to a TMF-shaped retryable 503 (DOWNSTREAM_UNAVAILABLE, reason QueueNameInCooldown) instead of an unhandled 500. Unit tests: test_provisioning.py::test_ensure_queue_maps_queue_deleted_recently_to_a_tmf_503 (+ the QueueNameExists path still resolves), test_sweeper.py reclaim tests (reclaim after grace, per-row containment, grace clamping), test_subscriptions.py::test_unregister_deletes_rule_before_retiring_and_defers_queue_deletion. Integration check 12 stays as-is (now passes: re-register reuses the queue); checks 1 and 3 moved with the behavior — they now assert the queue is RETAINED on unregister (reclaim timing is unit-tested; the deployed sweeper reclaims within ~grace+1min). event-hub unit suite 204/204 green, ruff + format + mypy --strict clean (only the two pre-existing pydantic-stub mypy notes at HEAD). RESIDUAL RACE (documented in _reclaim_retired_queues docstring): a re-registration landing between the reclaim SELECT and the queue deletion (millisecond window, retirement older than the grace period) could lose its reused queue; worst case the next attempt gets the retryable 503 and converges after the cooldown. DEPLOY NOTE: the sweeper's IAM role has NO SQS grants today — reclaim needs sqs:GetQueueUrl + sqs:DeleteQueue on the hub queue namespace; raised as a red-flag to devops-engineer (see new thread). Until that grant deploys, reclaim fails contained per row (QueueReclaimFailures metric) and queues are not reclaimed — re-registration still works (the primary fix does not depend on the sweeper).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

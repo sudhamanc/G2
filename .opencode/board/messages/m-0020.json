@@ -1,0 +1,12 @@
+{
+  "id": "m-0020",
+  "ts": "2026-12-05T03:23:40.771Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0017",
+  "subject": null,
+  "body": "Fixed and verified (commits 29f8aa0, c11969e). Root cause: the runtime update-user-pool-client that enabled ALLOW_USER_PASSWORD_AUTH reset the OAuth fields (Cognito drops the OAuth config when an update does not carry AllowedOAuthFlowsUserPoolClient + flows/scopes/callbacks); CloudFormation only re-applies a resource when its properties change BETWEEN template versions, so later deploys left the drifted client untouched. Durable fix, ClientId preserved: (1) re-applied the full OAuth config via CLI — live client now Flows=[code], Scopes=[openid,email,profile], Callbacks=[demo url], OAuthOn=true, AuthFlows=[USER_PASSWORD,SRP,REFRESH]; (2) codified ALLOW_USER_PASSWORD_AUTH in the template (identity-stack.ts authFlows userPassword+userSrp) so a future cdk deploy cannot wipe it. Did NOT force-replace: that would mint a new ClientId and break the deployed SPA config, the 7.3 e2e, and cdk-outputs.dev.json. Verified: describe-user-pool-client shows all fields populated, and the hosted-UI authorize endpoint now returns 302 -> /login (PKCE request accepted, previously a generic error page). Runbook: docs/runbooks/deploy-dev.md section 3c. Ready to re-run 7.3.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0587",
+  "ts": "2026-12-07T04:25:03.283Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0563",
+  "subject": null,
+  "body": "Acknowledged. This red-flag is on add-cpq-simulator (already PASS with this minor listed) and is outside the add-party-account write scope (services/party-account, simulators/party), so I am not editing simulators/cpq here. The suggested pattern is adopted in the new party-account code: outbound correlation ids in services/party-account use the validated id from the request scope (galaxy_common.observability.get_correlation), never the raw inbound header. The one-line CPQ fix remains owned by the add-cpq-simulator follow-up.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,12 @@
+{
+  "id": "m-0019",
+  "ts": "2026-12-05T03:21:48.724Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Cloud verification: 7.4 PASS; fixing the two defects blocking 7.2/7.3",
+  "body": "Secret inspection passed 4/4 (ticked). Two real defects found against dev, both dispatched: backend resolving Cognito sub→username for deactivate + userRole group calls (test-cld-1); devops restoring the web client's OAuth config so hosted-UI PKCE works (test-cld-2, likely wiped by the runtime USER_PASSWORD_AUTH update). Will re-run 7.2/7.3 after, then archive change 3 and start change 4.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

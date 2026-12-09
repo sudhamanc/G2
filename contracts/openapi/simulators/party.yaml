@@ -1,0 +1,1436 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Party Simulator API
+  summary: >
+    The customer source-of-truth stand-in — a vendor-style data API (customers,
+    party roles, billing accounts) plus an admin-protected control API
+    (scenario, configuration, seeding, reset).
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `simulators/party` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-PartySimulator` stack (ADR-0008 shape). The party
+    simulator is the **customer source of truth** stand-in: it holds seeded,
+    mutable customers, party roles and billing accounts that the `party-account`
+    component's projection sync pulls from. Platform reference resolution works
+    against it with **no code change**, and swapping it for a live party system
+    is a configuration change (the sync's base URL).
+
+    The API has **two surfaces**:
+
+    - **Vendor-style data API** (base paths `/customers`, `/partyRoles`,
+      `/billingAccounts`). This stands in for a real source-of-truth API
+      reachable over the public internet. It is **unauthenticated** (the spec
+      scopes admin protection to the control endpoints only — flagged for the
+      security reviewer) and **vendor-style**: its resource shapes are the
+      simulator's own (not TMF), its errors are vendor-style, and it supports
+      lookup by id and by external identifier, mutation (create, update
+      including rename), and state retention between calls. This published
+      description is the machine-readable contract a live party system with the
+      same shape would satisfy.
+    - **Control API** (base path `/_sim/party`). Admin-protected (handler-side
+      Cognito JWT + the delivered `admin` role — no new role, no new Cedar
+      policy, ADR-0008 / HLD D8). It selects the **scripted scenario**
+      (`happy`, `stale-data`, `down`), configures response latency and failure
+      rate, and seeds / resets the run state — all **without redeployment**.
+      Control-API errors are TMF-shaped.
+
+    - **Scripted, deterministic scenarios.** `happy` serves the current records;
+      `stale-data` serves the seeded (pre-mutation) records, so the platform can
+      demonstrate detectable staleness; `down` rejects every data call with a
+      vendor-style error. The selected scenario deterministically controls the
+      data API's responses for the duration of the run, and can be switched
+      mid-run with no redeployment.
+    - **Configurable without redeployment.** Scenario, injected latency, failure
+      rate and seed are changed through the control API and take effect for
+      subsequent calls. Invalid configuration (a `failureRate` outside 0–100, a
+      negative `latencyMs`) is rejected with a TMF-shaped `400` and the
+      **previous configuration remains in effect**.
+    - **Admin-protected control.** Every control operation requires an
+      authenticated caller holding the `admin` role. A missing or invalid token
+      is rejected with a TMF-shaped `401`; an authenticated caller without the
+      `admin` role with a TMF-shaped `403`; both with no state change.
+    - **No events.** The simulator emits and consumes no events — it is a pure
+      source-of-truth stand-in that the platform pulls from. There is no
+      AsyncAPI contract for this component.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references. It protects
+      the **control API only**; the vendor-style data API is unauthenticated.
+servers:
+  - url: /
+    description: >
+      Base of the deployed party-simulator HTTP API (`galaxy-dev-party-simulator`
+      execute-api endpoint, stack output). The vendor-style data API lives at the
+      root (`/customers`, `/partyRoles`, `/billingAccounts`); the admin-protected
+      control API lives under `/_sim/party`.
+security:
+  - cognitoBearer: []
+tags:
+  - name: data
+    description: >
+      The vendor-style source-of-truth data API — customers, party roles and
+      billing accounts. Unauthenticated; lookup by id and external identifier,
+      create, update (rename), state retention. This is the surface the
+      `party-account` projection sync pulls from.
+  - name: control
+    description: >
+      The admin-protected control API — scenario selection, run configuration
+      (latency, failure rate, seed), seeding and reset. Changed without
+      redeployment; TMF-shaped errors.
+paths:
+  /customers:
+    get:
+      operationId: listSimCustomers
+      summary: List the simulator's customers
+      description: >
+        Returns the simulator's customers. With no filter, returns the full
+        listing the `party-account` scheduled sweep pulls. With `externalId`,
+        returns the customer(s) carrying that external identifier (the
+        on-demand refresh's single-customer lookup). Under the `stale-data`
+        scenario this returns the **seeded** (pre-mutation) records; under
+        `down` it is rejected with a vendor-style error.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimExternalIdFilter"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The matching customers (vendor-style shape).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SimCustomer"
+              examples:
+                listing:
+                  summary: The seeded demo customers
+                  value:
+                    - id: "sim-cust-1"
+                      externalId: "ext-cust-9"
+                      name: "Acme Enterprises"
+                      description: "Enterprise customer — demo seed"
+                      status: "active"
+                    - id: "sim-cust-2"
+                      externalId: "customer-b"
+                      name: "Globex Corporation"
+                      status: "active"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    post:
+      operationId: createSimCustomer
+      summary: Create a customer
+      description: >
+        Creates a customer with a unique external identifier and returns it with
+        its server-generated id. The customer is retrievable by both its id and
+        its external identifier. Under `down` the call is rejected with a
+        vendor-style error.
+      tags: [data]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimCustomerCreate"
+            examples:
+              create:
+                summary: A new customer
+                value:
+                  externalId: "ext-cust-new"
+                  name: "Initech LLC"
+                  status: "active"
+      responses:
+        "201":
+          description: The created customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimCustomer"
+              examples:
+                created:
+                  summary: The created customer
+                  value:
+                    id: "sim-cust-3"
+                    externalId: "ext-cust-new"
+                    name: "Initech LLC"
+                    status: "active"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "409":
+          $ref: "#/components/responses/VendorConflict"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /customers/{id}:
+    get:
+      operationId: getSimCustomer
+      summary: Read one customer by id
+      description: >
+        Returns the customer with the given id. Under `stale-data` this returns
+        the **seeded** (pre-mutation) record; under `down` it is rejected with a
+        vendor-style error. An unknown id is a vendor-style `404`.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimCustomerId"
+      responses:
+        "200":
+          description: The customer (vendor-style shape).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimCustomer"
+              examples:
+                customer:
+                  summary: A seeded customer
+                  value:
+                    id: "sim-cust-1"
+                    externalId: "ext-cust-9"
+                    name: "Acme Enterprises"
+                    description: "Enterprise customer — demo seed"
+                    status: "active"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    patch:
+      operationId: updateSimCustomer
+      summary: Update (rename) a customer
+      description: >
+        Updates the customer's mutable fields (name, description, status). The
+        id and external identifier are **not** mutable — a rename changes the
+        name and leaves the id and external identifier unchanged, so the rename
+        is reflected in subsequent lookups. The payload is closed; an unknown
+        key (including `id` or `externalId`) is rejected with a vendor-style
+        `400`. Under `down` the call is rejected with a vendor-style error.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimCustomerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimCustomerUpdate"
+            examples:
+              rename:
+                summary: Rename the customer
+                value:
+                  name: "Acme Enterprises International"
+      responses:
+        "200":
+          description: The updated customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimCustomer"
+              examples:
+                renamed:
+                  summary: The renamed customer
+                  value:
+                    id: "sim-cust-1"
+                    externalId: "ext-cust-9"
+                    name: "Acme Enterprises International"
+                    description: "Enterprise customer — demo seed"
+                    status: "active"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /partyRoles:
+    get:
+      operationId: listSimPartyRoles
+      summary: List the simulator's party roles
+      description: >
+        Returns the simulator's party roles. With no filter, returns the full
+        listing the scheduled sweep pulls. With `externalId`, returns the party
+        role(s) carrying that external identifier. Under `stale-data` this
+        returns the **seeded** (pre-mutation) records; under `down` it is
+        rejected with a vendor-style error.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimExternalIdFilter"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The matching party roles (vendor-style shape).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SimPartyRole"
+              examples:
+                listing:
+                  summary: A seeded party role
+                  value:
+                    - id: "sim-party-1"
+                      externalId: "ext-party-3"
+                      name: "Site Contact — Acme HQ"
+                      role: "siteContact"
+                      customerExternalId: "ext-cust-9"
+                      characteristics:
+                        email: "site-contact@acme.example"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    post:
+      operationId: createSimPartyRole
+      summary: Create a party role
+      description: >
+        Creates a party role with a unique external identifier and returns it
+        with its server-generated id. Under `down` the call is rejected with a
+        vendor-style error.
+      tags: [data]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimPartyRoleCreate"
+            examples:
+              create:
+                summary: A new party role
+                value:
+                  externalId: "ext-party-new"
+                  name: "New Site Contact"
+                  role: "siteContact"
+                  customerExternalId: "ext-cust-9"
+      responses:
+        "201":
+          description: The created party role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimPartyRole"
+              examples:
+                created:
+                  summary: The created party role
+                  value:
+                    id: "sim-party-2"
+                    externalId: "ext-party-new"
+                    name: "New Site Contact"
+                    role: "siteContact"
+                    customerExternalId: "ext-cust-9"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "409":
+          $ref: "#/components/responses/VendorConflict"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /partyRoles/{id}:
+    get:
+      operationId: getSimPartyRole
+      summary: Read one party role by id
+      description: >
+        Returns the party role with the given id. Under `stale-data` this
+        returns the **seeded** (pre-mutation) record; under `down` it is
+        rejected with a vendor-style error. An unknown id is a vendor-style
+        `404`.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimPartyRoleId"
+      responses:
+        "200":
+          description: The party role (vendor-style shape).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimPartyRole"
+              examples:
+                partyRole:
+                  summary: A seeded party role
+                  value:
+                    id: "sim-party-1"
+                    externalId: "ext-party-3"
+                    name: "Site Contact — Acme HQ"
+                    role: "siteContact"
+                    customerExternalId: "ext-cust-9"
+                    characteristics:
+                      email: "site-contact@acme.example"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    patch:
+      operationId: updateSimPartyRole
+      summary: Update a party role
+      description: >
+        Updates the party role's mutable fields (name, role, customerExternalId,
+        characteristics). The id and external identifier are **not** mutable.
+        The payload is closed; an unknown key is rejected with a vendor-style
+        `400`. Under `down` the call is rejected with a vendor-style error.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimPartyRoleId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimPartyRoleUpdate"
+            examples:
+              rename:
+                summary: Rename the party role
+                value:
+                  name: "Site Contact — Acme Campus"
+      responses:
+        "200":
+          description: The updated party role.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimPartyRole"
+              examples:
+                renamed:
+                  summary: The renamed party role
+                  value:
+                    id: "sim-party-1"
+                    externalId: "ext-party-3"
+                    name: "Site Contact — Acme Campus"
+                    role: "siteContact"
+                    customerExternalId: "ext-cust-9"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /billingAccounts:
+    get:
+      operationId: listSimBillingAccounts
+      summary: List the simulator's billing accounts
+      description: >
+        Returns the simulator's billing accounts. With no filter, returns the
+        full listing the scheduled sweep pulls. With `externalId`, returns the
+        billing account(s) carrying that external identifier. Under `stale-data`
+        this returns the **seeded** (pre-mutation) records; under `down` it is
+        rejected with a vendor-style error.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimExternalIdFilter"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The matching billing accounts (vendor-style shape).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SimBillingAccount"
+              examples:
+                listing:
+                  summary: A seeded billing account
+                  value:
+                    - id: "sim-ba-1"
+                      externalId: "ba-77"
+                      name: "Acme Enterprises — Billing"
+                      customerExternalId: "ext-cust-9"
+                      accountType: "billing"
+                      state: "active"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    post:
+      operationId: createSimBillingAccount
+      summary: Create a billing account
+      description: >
+        Creates a billing account with a unique external identifier and returns
+        it with its server-generated id. Under `down` the call is rejected with
+        a vendor-style error.
+      tags: [data]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimBillingAccountCreate"
+            examples:
+              create:
+                summary: A new billing account
+                value:
+                  externalId: "ba-88"
+                  name: "Initech LLC — Billing"
+                  customerExternalId: "ext-cust-new"
+      responses:
+        "201":
+          description: The created billing account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimBillingAccount"
+              examples:
+                created:
+                  summary: The created billing account
+                  value:
+                    id: "sim-ba-2"
+                    externalId: "ba-88"
+                    name: "Initech LLC — Billing"
+                    customerExternalId: "ext-cust-new"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "409":
+          $ref: "#/components/responses/VendorConflict"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /billingAccounts/{id}:
+    get:
+      operationId: getSimBillingAccount
+      summary: Read one billing account by id
+      description: >
+        Returns the billing account with the given id. Under `stale-data` this
+        returns the **seeded** (pre-mutation) record; under `down` it is
+        rejected with a vendor-style error. An unknown id is a vendor-style
+        `404`.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimBillingAccountId"
+      responses:
+        "200":
+          description: The billing account (vendor-style shape).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimBillingAccount"
+              examples:
+                account:
+                  summary: A seeded billing account
+                  value:
+                    id: "sim-ba-1"
+                    externalId: "ba-77"
+                    name: "Acme Enterprises — Billing"
+                    customerExternalId: "ext-cust-9"
+                    accountType: "billing"
+                    state: "active"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    patch:
+      operationId: updateSimBillingAccount
+      summary: Update a billing account
+      description: >
+        Updates the billing account's mutable fields (name, customerExternalId,
+        accountType, state). The id and external identifier are **not** mutable.
+        The payload is closed; an unknown key is rejected with a vendor-style
+        `400`. Under `down` the call is rejected with a vendor-style error.
+      tags: [data]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/SimBillingAccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimBillingAccountUpdate"
+            examples:
+              rename:
+                summary: Rename the billing account
+                value:
+                  name: "Acme Enterprises — Primary Billing"
+      responses:
+        "200":
+          description: The updated billing account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimBillingAccount"
+              examples:
+                renamed:
+                  summary: The renamed billing account
+                  value:
+                    id: "sim-ba-1"
+                    externalId: "ba-77"
+                    name: "Acme Enterprises — Primary Billing"
+                    customerExternalId: "ext-cust-9"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /_sim/party/config:
+    get:
+      operationId: getSimConfig
+      summary: Read the simulator's run configuration
+      description: >
+        Returns the simulator's current run configuration: the selected
+        scenario, the injected-latency and failure-rate overrides, and the
+        deterministic seed. Requires the `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The current configuration.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                current:
+                  summary: A configured run
+                  value:
+                    scenario: "happy"
+                    latencyMs: null
+                    failureRate: null
+                    seed: "party-demo-seed"
+                    updatedAt: "2026-12-06T18:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      operationId: putSimConfig
+      summary: Replace the run configuration
+      description: >
+        Replaces the run configuration. The payload is **closed** against the
+        mutable fields `{scenario, latencyMs, failureRate, seed}`; the resource
+        identity fields and `updatedAt` are not accepted (a request carrying
+        them is rejected with a TMF `400` naming the offending key).
+
+        **Validation.** Every value is validated before it is written: a
+        `failureRate` outside 0–100, a negative `latencyMs`, or an unknown
+        `scenario` is rejected with a TMF `400` (`InvalidInput`) naming the
+        offending field, and the **previous configuration remains in effect**.
+        The `Idempotency-Key` header is optional (the replacement is idempotent
+        by domain design); when present, a duplicate submission returns the
+        original result. Requires the `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatorConfigUpdate"
+            examples:
+              goDown:
+                summary: Flip the simulator down mid-run
+                value:
+                  scenario: "down"
+              slowItDown:
+                summary: Add latency and a failure rate
+                value:
+                  scenario: "happy"
+                  latencyMs: 2000
+                  failureRate: 25
+      responses:
+        "200":
+          description: The updated configuration (the previous one is replaced).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                updated:
+                  summary: The configuration is now in effect
+                  value:
+                    scenario: "down"
+                    latencyMs: null
+                    failureRate: null
+                    seed: "party-demo-seed"
+                    updatedAt: "2026-12-06T18:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /_sim/party/scenarios:
+    get:
+      operationId: listSimScenarios
+      summary: List the available scenarios
+      description: >
+        Returns the scripted scenarios the simulator supports, each with a short
+        description of the data API's behaviour under it. Requires the `admin`
+        role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The available scenarios.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SimScenario"
+              examples:
+                scenarios:
+                  summary: The three scripted scenarios
+                  value:
+                    - name: "happy"
+                      description: "Serves the current (live) records."
+                    - name: "stale-data"
+                      description: "Serves the seeded (pre-mutation) records, so the platform can demonstrate detectable staleness."
+                    - name: "down"
+                      description: "Rejects every data call with a vendor-style error."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /_sim/party/seed:
+    post:
+      operationId: seedSimulator
+      summary: (Re)create the seeded records and configuration
+      description: >
+        Idempotently (re)creates the seeded demo customers, party roles and
+        billing accounts and the default run configuration **if absent** — it
+        does **not** clear existing records or overwrite an existing
+        configuration (use `POST /_sim/party/reset` for that). The seeded
+        customers' external identifiers are aligned with the identity-access
+        demo customer keys (`customer-a`, `customer-b`) so the delivered PM→
+        customer assignment scopes party-account's data. This is the manual
+        equivalent of the deploy-time seed. The `Idempotency-Key` header is
+        optional (seeding is idempotent by domain design). Requires the `admin`
+        role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The seed result.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeedResult"
+              examples:
+                seeded:
+                  summary: Seeded state ensured
+                  value:
+                    seededAt: "2026-12-06T18:01:00Z"
+                    customersSeeded: 2
+                    partyRolesSeeded: 1
+                    billingAccountsSeeded: 1
+                    configCreated: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /_sim/party/reset:
+    post:
+      operationId: resetSimulator
+      summary: Reset the simulator to its seeded state
+      description: >
+        Clears all run state and returns the simulator to its seeded state: the
+        customers, party roles and billing accounts (including any created or
+        renamed during the run) are deleted and the seeded demo records are
+        (re)created, and the run configuration is restored to its seeded
+        defaults (scenario `happy`, the seeded default seed, no latency or
+        failure-rate override). A subsequent data listing returns the seeded
+        records. The `Idempotency-Key` header is optional (reset is idempotent
+        by domain design). Requires the `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The reset result.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetResult"
+              examples:
+                reset:
+                  summary: State cleared and seeded state restored
+                  value:
+                    resetAt: "2026-12-06T18:20:00Z"
+                    recordsCleared: 4
+                    customersSeeded: 2
+                    partyRolesSeeded: 1
+                    billingAccountsSeeded: 1
+                    configRestored: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified), from the
+        authorization-code + PKCE flow against the managed user directory. User
+        tokens carry the user's roles in the `cognito:groups` claim; the control
+        API requires the `admin` role (handler-side role check — no new Cedar
+        policy, ADR-0008 / HLD D8).
+
+        This is the **standard security scheme** every Galaxy component contract
+        references. It protects the **control API only** — the vendor-style data
+        API is unauthenticated (it stands in for a real source-of-truth API
+        reachable over the public internet; flagged for the security reviewer).
+        Requests with a missing, expired, malformed or tampered token are
+        rejected with a TMF-shaped `401`; an authenticated caller without the
+        `admin` role is rejected with a TMF-shaped `403`.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the same value is returned in the
+        `X-Correlation-Id` response header and carried through logs.
+      schema:
+        type: string
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional idempotency key for a control command (config replacement,
+        seed, reset — all idempotent by domain design). When present, a
+        duplicate submission returns the original result. The gateway hashes the
+        key, so no length bound is enforced; none is declared.
+      schema:
+        type: string
+        minLength: 1
+    SimCustomerId:
+      name: id
+      in: path
+      required: true
+      description: The simulator customer id.
+      schema:
+        type: string
+        minLength: 1
+    SimPartyRoleId:
+      name: id
+      in: path
+      required: true
+      description: The simulator party-role id.
+      schema:
+        type: string
+        minLength: 1
+    SimBillingAccountId:
+      name: id
+      in: path
+      required: true
+      description: The simulator billing-account id.
+      schema:
+        type: string
+        minLength: 1
+    SimExternalIdFilter:
+      name: externalId
+      in: query
+      required: false
+      description: >
+        Filter by external identifier (exact match). With no filter the
+        operation returns the full listing; with one, the matching record(s).
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first record of the page.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: >
+        Maximum number of records to return. When absent the operation returns
+        every matching record (the scheduled sweep pulls the full listing).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+  headers:
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+  responses:
+    VendorBadRequest:
+      description: >
+        The request failed validation (a missing required field, a duplicate
+        external identifier on create, a key outside a closed payload's
+        allowlist, or invalid query/paging parameters on a listing).
+        Vendor-style `400` with a non-empty `error`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            badRequest:
+              summary: Validation failure
+              value:
+                error: "invalid_request"
+                message: "externalId is required"
+    VendorNotFound:
+      description: >
+        The referenced record does not exist. Vendor-style `404` with a
+        non-empty `error`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                error: "not_found"
+                message: "No customer with the given id"
+    VendorConflict:
+      description: >
+        The create conflicts with an existing record (a duplicate external
+        identifier). Vendor-style `409` with a non-empty `error`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            conflict:
+              summary: Duplicate external identifier
+              value:
+                error: "conflict"
+                message: "A record with this externalId already exists"
+    VendorUnavailable:
+      description: >
+        The `down` scenario is active (or the injected failure rate rejected the
+        call): the simulator rejects the call with a vendor-style error and
+        returns no record data. Vendor-style `503` with a non-empty `error`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            down:
+              summary: The down scenario
+              value:
+                error: "service_unavailable"
+                message: "The source of truth is unavailable"
+    BadRequest:
+      description: >
+        The control request failed validation (an out-of-range `failureRate`, a
+        negative `latencyMs`, an unknown `scenario`, or a key outside the closed
+        configuration payload's allowlist). TMF-shaped `400` with non-empty
+        `code` and `reason`; the **previous configuration remains in effect**.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            badFailureRate:
+              summary: Out-of-range failure rate
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "failureRate must be between 0 and 100"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason`; no state change.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The caller is authenticated but does not hold the `admin` role.
+        TMF-shaped `403` with non-empty `code` and `reason`; no state change.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Not an admin
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "The admin role is required"
+                status: "403"
+    InternalServerError:
+      description: >
+        An unexpected failure. TMF-shaped `500` with non-empty `code` and
+        `reason`; the response carries no internal detail.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Internal error
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable. TMF-shaped `503` with non-empty
+        `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unavailable:
+              summary: Unavailable
+              value:
+                code: "503"
+                reason: ServiceUnavailable
+                message: "Service unavailable"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630), used by the control API. `code` and
+        `reason` are always present and non-empty.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          minLength: 1
+        message:
+          type: string
+        status:
+          type: string
+        referenceError:
+          type: string
+        "@type":
+          type: string
+    VendorError:
+      type: object
+      description: >
+        The vendor-style error body the data API returns (the `down` scenario,
+        validation failures, duplicates). `error` is always present and
+        non-empty.
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          minLength: 1
+          description: A machine-readable error code (for example `service_unavailable`).
+        message:
+          type: string
+          description: Human-readable detail.
+    SimCustomer:
+      type: object
+      description: >
+        A simulator customer (vendor-style shape — the simulator's own, not
+        TMF). The `id` is server-generated; the `externalId` is the
+        system-of-record identifier the platform resolves against.
+      required:
+        - id
+        - externalId
+        - name
+      properties:
+        id:
+          type: string
+          description: The server-generated simulator customer id.
+        externalId:
+          type: string
+          description: The external identifier (unique across the simulator).
+        name:
+          type: string
+          description: The customer name.
+        description:
+          type: string
+          description: A description of the customer.
+        status:
+          type: string
+          description: The customer status.
+    SimCustomerCreate:
+      type: object
+      description: The payload to create a customer. Closed — the `id` is server-generated.
+      additionalProperties: false
+      required:
+        - externalId
+        - name
+      properties:
+        externalId:
+          type: string
+          minLength: 1
+          description: The external identifier (must be unique).
+        name:
+          type: string
+          minLength: 1
+          description: The customer name.
+        description:
+          type: string
+          description: A description of the customer.
+        status:
+          type: string
+          description: The customer status.
+    SimCustomerUpdate:
+      type: object
+      description: >
+        The payload to update (rename) a customer. Closed — the `id` and
+        `externalId` are **not** mutable (a rename leaves them unchanged).
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The new customer name.
+        description:
+          type: string
+          description: The new description.
+        status:
+          type: string
+          description: The new status.
+    SimPartyRole:
+      type: object
+      description: >
+        A simulator party role (vendor-style shape). `customerExternalId` is the
+        external identifier of the customer the party role belongs to.
+      required:
+        - id
+        - externalId
+        - name
+        - customerExternalId
+      properties:
+        id:
+          type: string
+          description: The server-generated simulator party-role id.
+        externalId:
+          type: string
+          description: The external identifier (unique across the simulator).
+        name:
+          type: string
+          description: The party-role name.
+        role:
+          type: string
+          description: The role played (for example `siteContact`).
+        customerExternalId:
+          type: string
+          description: The external identifier of the owning customer.
+        characteristics:
+          type: object
+          additionalProperties: true
+          description: The party role's attributes (a name/value map).
+    SimPartyRoleCreate:
+      type: object
+      description: The payload to create a party role. Closed — the `id` is server-generated.
+      additionalProperties: false
+      required:
+        - externalId
+        - name
+        - customerExternalId
+      properties:
+        externalId:
+          type: string
+          minLength: 1
+          description: The external identifier (must be unique).
+        name:
+          type: string
+          minLength: 1
+          description: The party-role name.
+        role:
+          type: string
+          description: The role played.
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: The external identifier of the owning customer.
+        characteristics:
+          type: object
+          additionalProperties: true
+          description: The party role's attributes.
+    SimPartyRoleUpdate:
+      type: object
+      description: >
+        The payload to update a party role. Closed — the `id` and `externalId`
+        are **not** mutable.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The new party-role name.
+        role:
+          type: string
+          description: The new role.
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: The new owning customer's external identifier.
+        characteristics:
+          type: object
+          additionalProperties: true
+          description: The new attributes.
+    SimBillingAccount:
+      type: object
+      description: >
+        A simulator billing account (vendor-style shape). `customerExternalId`
+        is the external identifier of the customer the account belongs to.
+      required:
+        - id
+        - externalId
+        - name
+        - customerExternalId
+      properties:
+        id:
+          type: string
+          description: The server-generated simulator billing-account id.
+        externalId:
+          type: string
+          description: The external identifier (unique across the simulator).
+        name:
+          type: string
+          description: The billing-account name.
+        customerExternalId:
+          type: string
+          description: The external identifier of the owning customer.
+        accountType:
+          type: string
+          description: The account categorization (for example `billing`).
+        state:
+          type: string
+          description: The account state.
+    SimBillingAccountCreate:
+      type: object
+      description: The payload to create a billing account. Closed — the `id` is server-generated.
+      additionalProperties: false
+      required:
+        - externalId
+        - name
+        - customerExternalId
+      properties:
+        externalId:
+          type: string
+          minLength: 1
+          description: The external identifier (must be unique).
+        name:
+          type: string
+          minLength: 1
+          description: The billing-account name.
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: The external identifier of the owning customer.
+        accountType:
+          type: string
+          description: The account categorization.
+        state:
+          type: string
+          description: The account state.
+    SimBillingAccountUpdate:
+      type: object
+      description: >
+        The payload to update a billing account. Closed — the `id` and
+        `externalId` are **not** mutable.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The new billing-account name.
+        customerExternalId:
+          type: string
+          minLength: 1
+          description: The new owning customer's external identifier.
+        accountType:
+          type: string
+          description: The new account categorization.
+        state:
+          type: string
+          description: The new account state.
+    SimulatorConfig:
+      type: object
+      description: The simulator's run configuration.
+      required:
+        - scenario
+      properties:
+        scenario:
+          type: string
+          enum: [happy, stale-data, down]
+          description: The selected scripted scenario.
+        latencyMs:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          description: Injected response latency in milliseconds (null = none).
+        failureRate:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: >
+            Percentage of data calls rejected with a vendor-style error
+            (null = none). Validated 0–100.
+        seed:
+          type: string
+          description: The deterministic seed for the run.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the configuration was last changed.
+    SimulatorConfigUpdate:
+      type: object
+      description: >
+        The payload to replace the run configuration. Closed against the mutable
+        fields; `updatedAt` and the resource identity fields are not accepted.
+      additionalProperties: false
+      properties:
+        scenario:
+          type: string
+          enum: [happy, stale-data, down]
+          description: The selected scripted scenario.
+        latencyMs:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          description: Injected response latency in milliseconds (null = none).
+        failureRate:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: Percentage of data calls to reject (null = none).
+        seed:
+          type: string
+          description: The deterministic seed for the run.
+    SimScenario:
+      type: object
+      description: A scripted scenario and its behaviour.
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+          enum: [happy, stale-data, down]
+          description: The scenario name.
+        description:
+          type: string
+          description: The data API's behaviour under this scenario.
+    SeedResult:
+      type: object
+      description: The result of an idempotent seed.
+      required:
+        - seededAt
+      properties:
+        seededAt:
+          type: string
+          format: date-time
+          description: When the seed ran.
+        customersSeeded:
+          type: integer
+          description: Customers (re)created.
+        partyRolesSeeded:
+          type: integer
+          description: Party roles (re)created.
+        billingAccountsSeeded:
+          type: integer
+          description: Billing accounts (re)created.
+        configCreated:
+          type: boolean
+          description: Whether the default configuration was created (false if one already existed).
+    ResetResult:
+      type: object
+      description: The result of a reset to the seeded state.
+      required:
+        - resetAt
+      properties:
+        resetAt:
+          type: string
+          format: date-time
+          description: When the reset ran.
+        recordsCleared:
+          type: integer
+          description: Records deleted by the reset.
+        customersSeeded:
+          type: integer
+          description: Customers (re)created.
+        partyRolesSeeded:
+          type: integer
+          description: Party roles (re)created.
+        billingAccountsSeeded:
+          type: integer
+          description: Billing accounts (re)created.
+        configRestored:
+          type: boolean
+          description: Whether the configuration was restored to its seeded defaults.

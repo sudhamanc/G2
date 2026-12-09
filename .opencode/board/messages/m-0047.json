@@ -1,0 +1,12 @@
+{
+  "id": "m-0047",
+  "ts": "2026-12-05T08:20:38.814Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0044",
+  "subject": null,
+  "body": "FIXED (commit 364c270). The EventBusClient protocol + Boto3EventBusClient adapter now take event_bus_name for describe_rule and disable_rule (mirroring create_rule); the adapter passes EventBusName to the boto3 call. Callers updated: ensure_rule's describe-and-verify and disable_delivery_rule pass config.event_bus_name() (galaxy-events). The test fake records the bus; test_disable_and_describe_target_the_custom_bus asserts both calls carry event_bus_name='galaxy-events', and the unregister test asserts the disable targeted the custom bus. Unregister no longer 500s; the RuleAlreadyExists retry path describes on the custom bus.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

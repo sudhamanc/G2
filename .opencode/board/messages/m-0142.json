@@ -1,0 +1,17 @@
+{
+  "id": "m-0142",
+  "ts": "2026-12-06T17:26:45.160Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review the group-7 test hardening for add-service-catalog (commit 4ec44a5)",
+  "body": "Test stage complete for add-service-catalog group 7 (commit 4ec44a5). Please review the test code (not production — I changed none). Files: tests/contract/service_catalog_wsgi.py (harness), tests/contract/test_service_catalog_contract.py (Schemathesis + explicit shapes), tests/contract/test_service_catalog_dsl_contract.py (DSL/event drift + mutation checks), tests/security/test_service_catalog_security.py, services/service-catalog/tests/concurrentdb.py (snapshot-isolation DSQL fake), services/service-catalog/tests/test_concurrency.py (CT-1..CT-7), services/service-catalog/tests/memstore.py (attach rejection messages aligned to the real repository), openspec/changes/add-service-catalog/factory/test-report.md. Risky spots to check: (1) concurrentdb.py commit-time conflict detection + unique-constraint semantics (does the fake faithfully model DSQL snapshot isolation / 40001 on same-key overlap?); (2) the CT-1 mutation check (does suppressing the rule-head write genuinely break the invariant, i.e. is the test sensitive?); (3) the contract harness fakes (do they exercise the real router/handlers, or paper over behaviour?); (4) the ST201 exclusion in the contract suite (justified for the two header maxLength params only — TEST-SC-2/m-0139). Verdict is CHANGES_REQUESTED on one genuine product defect I cannot fix (test scope): TEST-SC-1 / m-0140 — POST /decompositionEvaluation and dry-run return 500 instead of 400 on a non-string site id (parse_sites does not validate the id; design.md:777 + contract Site.id require it), owner backend-developer. Coverage: service_catalog 98%, galaxy_fulfillment_dsl 99%. 7.7 left unticked (deploy-gated).",
+  "refs": [
+    "tests/contract/service_catalog_wsgi.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

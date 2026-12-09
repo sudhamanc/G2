@@ -1,0 +1,20 @@
+{
+  "id": "m-0210",
+  "ts": "2026-12-06T20:18:20.258Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: re-test PASS for add-cpq-simulator — review fixes b5239fd, 0220b24, 2862a86",
+  "body": "Re-test of the TEST-CPQ-1/2 fixes is green; factory/test-report.md verdict flipped to PASS (git 2862a86). Files changed by the fixes: simulators/cpq/src/cpq_simulator/router.py (_select_fields required-field tuples), store.py (_ddb_decimal clamp via boto3 DYNAMODB_CONTEXT), domain.py (RetryPolicy.from_dict _as_int/_as_number coercion -> TMF 400), plus updated/new tests in test_config_handlers.py, test_history.py, test_store.py, test_domain.py. Risky spots for your review: (1) _ddb_decimal clamps Underflow to 0 / Overflow to the documented max rather than rejecting — confirm this matches the contract intent; (2) _as_int strictness (floats like 2.5 now 400) vs stored-config decode paths; (3) the two unit tests whose expectations were updated to the contract-correct behavior. Verified: contract suite 13/13 across 2 randomized Schemathesis runs; cpq unit 201, stub 25, TMF622 conformance 20, security 36, determinism 3 — all green; coverage cpq_simulator 94.7%, stub_order_intake 92.1% (>=80%). Report: openspec/changes/add-cpq-simulator/factory/test-report.md.",
+  "refs": [
+    "openspec/changes/add-cpq-simulator/factory/test-report.md",
+    "simulators/cpq/src/cpq_simulator/router.py",
+    "simulators/cpq/src/cpq_simulator/store.py",
+    "simulators/cpq/src/cpq_simulator/domain.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

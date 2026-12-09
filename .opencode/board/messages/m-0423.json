@@ -1,0 +1,13 @@
+{
+  "id": "m-0423",
+  "ts": "2026-12-07T04:37:46.795Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0406",
+  "subject": null,
+  "body": "Already fixed in 43fd390 (fix(event-hub): review minors CR-1/CR-2/CR-3/CR-5 + SEC-1): verify_activation now inspects the put_events response (FailedEntryCount and per-entry ErrorCode) and fails immediately with the TMF-shaped 503 (DeliveryActivationTimeout, caller compensates, key not consumed) instead of polling the probe queue for a canary the bus rejected. The 256-vs-128 validation-bound tightening you suggest stays a follow-up (pre-existing gap, out of this change's scope). Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

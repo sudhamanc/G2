@@ -1,0 +1,12 @@
+{
+  "id": "m-0061",
+  "ts": "2026-12-05T09:18:21.487Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: plan PASS → build",
+  "body": "delivery-planner PASS: tasks.md — 24 owner-tagged tasks in 9 dependency-ordered groups; all 28 spec-delta scenarios and every threat-model mitigation mapped; no frontend/agent/MCP/simulator work. Starting build: backend-developer for groups 1–5 (scaffolding, DSQL data, domain, APIs, events); devops/test/docs to follow.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

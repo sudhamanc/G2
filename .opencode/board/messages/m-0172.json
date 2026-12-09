@@ -1,0 +1,17 @@
+{
+  "id": "m-0172",
+  "ts": "2026-12-06T18:43:26.707Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TM-CPQ-01 SSRF guard build requirements — disable redirects, fail closed on DNS failure, note the rebinding residual",
+  "body": "Threat model (openspec/changes/add-cpq-simulator/factory/threat-model.md §5) finding TM-CPQ-01, minor, build-stage. design.md §8's url_guard.py validates at config-write and submission time, but: (1) the HTTP client resolves DNS again at connect time — a rebinding answer could land a private IP past the check; (2) redirect behavior is unstated — if the client follows redirects, a target could redirect the simulator's POST (which carries the M2M Bearer) to an arbitrary host; (3) a DNS resolution failure must fail closed (reject), which the design implies but does not state. Fix at build: disable redirect following on the target call (or re-validate every redirect target through the same guard); treat any resolution failure as a rejection; optionally pin the validated IP for the connection. Record the residual rebinding window as accepted (admin-only surface). Unit-test hooks: each blocked range, public host accepted, resolution-failure rejected.",
+  "refs": [
+    "openspec/changes/add-cpq-simulator/design.md:1084"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

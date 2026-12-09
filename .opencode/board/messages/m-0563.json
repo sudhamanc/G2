@@ -1,0 +1,18 @@
+{
+  "id": "m-0563",
+  "ts": "2026-12-06T20:20:08.247Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SEC-CPQ-01 (minor, non-blocking) \u2014 outbound X-Correlation-Id uses the raw inbound header, not the validated correlation id",
+  "body": "Code review of add-cpq-simulator (commit a79e085). router._create_submission passes correlation_id=request.headers.get('x-correlation-id', '') \u2014 the RAW inbound header \u2014 into TargetClient._post (outbound X-Correlation-Id header), send_async SQS message attributes and the EventBridge Detail. The tmf_handler factory already resolved and validated the correlation id for this request (resolve_correlation_id: ^[A-Za-z0-9._-]{1,64}$, else generated) and holds it in the request scope (use_correlation / get_correlation in galaxy_common.observability). The raw value is gateway-constrained (no control characters) and the surface is admin-only, so impact is negligible \u2014 this is hygiene/consistency, NOT a blocker. Fix (one line): use the validated id from the request scope, e.g. from galaxy_common.observability import get_correlation; ctx = get_correlation(); correlation_id = ctx.correlation_id if ctx else ''. Same pattern in tests/stubs/order-intake router.py is harmless there (the response header is overwritten by _shape anyway) but could be aligned for consistency. Non-blocking: the stage verdict is PASS with this minor listed.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/router.py:706",
+    "simulators/cpq/src/cpq_simulator/router.py:721"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

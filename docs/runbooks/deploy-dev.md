@@ -1,0 +1,2478 @@
+# Runbook: deploy the dev environment
+
+Deploys the Galaxy dev environment (us-east-2, profile `aws-toolkit`) through
+the CDK app in `infra/`. Written for the `add-platform-baseline` change and
+matches its design's Migration Plan one-for-one; later changes extend the same
+procedure (more stacks, same gates).
+
+**Hard rules:** every `cdk` command runs from `infra/` (that is where
+`cdk.json` lives). Deploy and destroy are human-approval points
+(AGENTS.md §4.4) — never route around the approval prompt with scripts.
+
+## 1. Preflight
+
+Confirm credentials and region:
+
+```bash
+aws sts get-caller-identity --profile aws-toolkit
+```
+
+If this fails with expired credentials, the human runs
+`aws login --profile aws-toolkit` and the deploy is blocked until then.
+
+Confirm the CDK toolkit is bootstrapped in us-east-2:
+
+```bash
+aws cloudformation describe-stacks --stack-name CDKToolkit \
+  --profile aws-toolkit --region us-east-2
+```
+
+If the stack does not exist, bootstrap it — **this requires human approval**:
+
+```bash
+cd infra
+npx cdk bootstrap aws://<account-id>/us-east-2 --profile aws-toolkit
+```
+
+(`<account-id>` is the `Account` from the `sts get-caller-identity` call.)
+
+## 2. Compliance gate
+
+From the repo root:
+
+```bash
+npm run infra:check
+```
+
+This runs the root tooling (lint, typecheck, test across all workspaces) and
+then `cdk synth`, which enforces the region-confinement and required-tags
+aspects and cdk-nag. **It must pass with zero findings** — a failing gate
+means no resources are created, by construction. Fix any finding before
+proceeding.
+
+## 3. Diff, then deploy
+
+From `infra/`, review what will change:
+
+```bash
+npx cdk diff --profile aws-toolkit
+```
+
+Report replacements and deletions, and stop if any resource carries an hourly
+or idle cost (there should be none).
+
+Then deploy — the approval prompt is the human gate:
+
+```bash
+npx cdk deploy Galaxy-dev-Baseline --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+On success the stack prints its outputs, including `HealthEndpointUrl`, and
+writes `infra/cdk-outputs.dev.json` (git-ignored; contains no secrets).
+
+## 3b. Identity stack — migrations before seed (add-identity-access, ICA-02)
+
+`Galaxy-dev-Identity` consumes the Foundation outputs (DSQL cluster endpoint,
+cluster ARN, idempotency table), so deploy it **after** `Galaxy-dev-Foundation`:
+
+```bash
+npx cdk deploy Galaxy-dev-Foundation Galaxy-dev-Identity --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**There is no manual migration step.** The stack applies the `identity_*` DSQL
+migrations itself, in order, during the deploy:
+
+1. The `Custom::GalaxyMigrations` custom resource (`infra/lambda/migrations/`)
+   runs the bundled migrations — byte-identical copies of
+   `services/identity-access/migrations/`, with the parity enforced by a unit
+   test — against the shared DSQL cluster. Each migration is applied once and
+   recorded in the `schema_migrations` ledger table; re-runs are no-ops. The
+   runner mirrors `galaxy_common.db.migrate`'s semantics (one DDL per
+   transaction, `CREATE INDEX ASYNC` jobs waited on via `sys.wait_for_job`)
+   without importing py-common.
+2. The `Custom::GalaxySeed` custom resource carries an explicit CloudFormation
+   dependency on the migration resource: CFN does not start seeding until the
+   tables exist (the seed inserts `identity_*` rows but creates no tables).
+
+**Proving the ordering (task 9.2).** On a fresh cluster — or after dropping the
+`identity_*` tables and the `schema_migrations` ledger:
+
+1. `npx cdk deploy Galaxy-dev-Identity --profile aws-toolkit` — must succeed;
+2. the migration Lambda's log group (`MigrationFunction`) shows
+   `migrations applied: 12` (or fewer on a re-run, 0 when up to date);
+3. the seed completes and the stack outputs include `IdentityApiUrl`;
+4. re-run the same deploy — it must report **no changes** (the migration
+   resource is not re-invoked without property changes; the seed is idempotent).
+
+If the migration resource fails, CloudFormation rolls back the stack
+automatically. Diagnose with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-Identity \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped. Never drop tables to "fix" a failed migration without
+human approval.
+
+## 3c. Web client OAuth config — do not wipe (defect test-cld-2 / board m-0017)
+
+The PKCE public client `galaxy-dev-web` must keep its **live OAuth config**:
+`AllowedOAuthFlows=[code]`, `AllowedOAuthScopes=[openid,email,profile]`,
+`CallbackURLs=[https://galaxy-dev.example.com/oauth2/idpresponse]`,
+`AllowedOAuthFlowsUserPoolClient=true`. The hosted-UI authorization-code + PKCE
+sign-in (and the Playwright e2e, task 7.3) cannot start without it.
+
+**Root cause of the drift:** a runtime
+`aws cognito-idp update-user-pool-client` call made to enable
+`ALLOW_USER_PASSWORD_AUTH` for the demo reset the OAuth fields to null (Cognito
+drops the OAuth config when the update does not carry `AllowedOAuthFlowsUserPoolClient`
+and the flows/scopes/callbacks). CloudFormation only re-applies a resource when
+the resource's properties change **between template versions**, so a later
+deploy that touched other resources (e.g. an IAM grant) left the drifted client
+untouched.
+
+**Durable fix (applied):**
+1. The full OAuth config is re-applied to the live client via the CLI (keeps the
+   existing `ClientId` — a force-replace would mint a new id and break the
+   deployed SPA config, the e2e, and `cdk-outputs.dev.json`).
+2. `ALLOW_USER_PASSWORD_AUTH` is now codified in the CDK template
+   (`infra/lib/identity-stack.ts`, `authFlows: { userPassword: true,
+   userSrp: true }`), so the template — not an ad-hoc CLI call — is the single
+   source of truth for `ExplicitAuthFlows` and a future `cdk deploy` cannot wipe
+   it.
+
+**Verify after any change to the client:**
+
+```bash
+USER_POOL_ID=<UserPoolId output>; CLIENT_ID=<UserPoolClientId output>
+aws cognito-idp describe-user-pool-client \
+  --user-pool-id "$USER_POOL_ID" --client-id "$CLIENT_ID" \
+  --profile aws-toolkit --region us-east-2 \
+  --query 'UserPoolClient.{Flows:AllowedOAuthFlows,Scopes:AllowedOAuthScopes,Callbacks:CallbackURLs,OAuthOn:AllowedOAuthFlowsUserPoolClient,AuthFlows:ExplicitAuthFlows}'
+```
+
+Expect `Flows=[code]`, `Scopes=[openid,email,profile]`, `Callbacks` non-empty,
+`OAuthOn=true`, and `AuthFlows` containing all three `ALLOW_*` flows. If the
+OAuth fields are ever null again, re-apply with:
+
+```bash
+aws cognito-idp update-user-pool-client \
+  --user-pool-id "$USER_POOL_ID" --client-id "$CLIENT_ID" \
+  --allowed-o-auth-flows code \
+  --allowed-o-auth-scopes openid email profile \
+  --callback-urls https://galaxy-dev.example.com/oauth2/idpresponse \
+  --allowed-o-auth-flows-user-pool-client \
+  --explicit-auth-flows ALLOW_USER_PASSWORD_AUTH ALLOW_USER_SRP_AUTH ALLOW_REFRESH_TOKEN_AUTH \
+  --profile aws-toolkit --region us-east-2
+```
+
+## 3d. Component-identities stack — deploy (ADR-0004, add-product-catalog deploy-fix)
+
+`Galaxy-dev-ComponentIdentities` is the publisher-identity registry
+(ADR-0004, amending ADR-0003). It breaks the EventHub↔ProductCatalog M2M
+audience cycle (board m-0076): the hub's `GALAXY_AUTH_AUDIENCE` must list each
+component publisher's dedicated M2M client id, but a component stack cannot be
+a dependency of the hub it publishes to (ProductCatalog already depends on
+EventHub for the publish URL). This stack is deployed **after Identity and
+before EventHub**; it depends only on Identity (user pool id/arn). Full deploy
+order: Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog
+→ ServiceCatalog (§3g) → CpqSimulator / OrderIntakeStub (§3h) →
+ProductOrdering (§3i) → ServiceOrdering (§3j) → PartySimulator / PartyAccount (§3k) →
+IntegrationHub / IntegrationHubStub (§3l) → InventorySimulator / InventorySync (§3m).
+
+It reuses the delivered `infra/lambda/m2m-provisioner` asset (get-or-create by
+client name) to provision each registry entry's dedicated confidential M2M
+publisher client + its secret written **straight to Secrets Manager** (never in
+CloudFormation state; only the client id is returned). The registry initially
+has one entry — `product-catalog` (`galaxy-dev-product-catalog-m2m`, secret
+`galaxy/dev/product-catalog/m2m-client-secret`); future publishers add one
+entry. The provisioner is get-or-create, so it **adopts** an already-deployed
+client + secret (no duplicate, no regeneration); removing a component's old M2M
+custom resource does not delete them (Delete is a no-op, TM-06/T-21).
+
+```bash
+npx cdk deploy Galaxy-dev-ComponentIdentities --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+Verify: the stack outputs include `PublisherClientIds` (the component→client-id
+map) and `ComponentM2mClientIdList` (comma-joined ids, folded into EventHub's
+`GALAXY_AUTH_AUDIENCE`); a re-deploy reports **no changes**.
+
+## 3e. Event-hub stack — deploy (add-event-hub)
+
+`Galaxy-dev-EventHub` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (policy store, user pool, M2M
+client) and the ComponentIdentities output (`ComponentM2mClientIdList`, folded
+into the hub's `GALAXY_AUTH_AUDIENCE` — ADR-0004), so deploy it **after** all
+three:
+
+```bash
+npx cdk deploy Galaxy-dev-EventHub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+Same migrations-before-seed pattern as §3b: the stack applies the hub's DSQL
+migrations (`event_subscription`, `event_redrive_audit`, `event_sweep_state` +
+async indexes, and the `demo_outbox` table) itself during the deploy
+(`Custom::GalaxyEventHubMigrations`, byte-identical copies of
+`services/event-hub/migrations/` + `outbox/` with parity enforced by a unit
+test; re-runs are no-ops), and the seed custom resource (the `eventOperator`
+system role row in `identity_role`) carries an explicit dependency on it. The
+`eventOperator` Cognito group and the two **additive** Cedar policies
+(`name/eventOperatorHubAccess`, `name/demoPublishBinding`) are created by the
+stack in the existing policy store — no existing identity-access policy
+changes.
+
+Verify: the stack outputs include `EventHubApiUrl`, `DemoPublisherFunctionName`,
+`DemoConsumerFunctionName`, `DemoFaultsTableName`; a re-deploy with no changes
+reports **no changes** and the seeds create no duplicates.
+
+**Fix-event-hub-followups redeploy (additive).** The EventHub redeploy for
+`fix-event-hub-followups` adds the shared activation probe queue
+`galaxy-eventhub-_probe` (CFN-managed, 300 s retention, no DLQ) and two API
+function env vars (`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`,
+`GALAXY_EVENTHUB_PROBE_QUEUE`); registration is now acknowledged only when
+delivery is verified active, unregister **removes** the bus rule instead of
+disabling it, and the sweeper reconciles orphaned `galaxy-eventhub-*` rules on
+every run. Existing registrations keep their rules and keep receiving events
+(no re-registration needed for delivery — design › Migration Plan step 2);
+the activation guarantee covers registrations acknowledged after this change.
+
+Then smoke and demo (deploy task 9.3): `npm run smoke` now includes an
+unauthenticated event-hub probe (expects a TMF-shaped 401; skipped with a
+notice when the hub stack is not deployed), and
+`uv run --with boto3 python scripts/demo-event-hub.py` plays Act 4 — see
+`docs/demo/add-event-hub.md`; its fix-story legs (registration activation,
+rule removal, re-registration with a different query) are documented in
+`docs/demo/fix-event-hub-followups.md`.
+
+## 3f. Product-catalog stack — deploy (add-product-catalog)
+
+`Galaxy-dev-ProductCatalog` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (policy store, user pool, token
+endpoint), the EventHub output (publish URL) and the ComponentIdentities output
+(the product-catalog M2M publisher client id — **consumed, not provisioned**;
+ADR-0004), so deploy it **after all four**:
+
+```bash
+npx cdk deploy Galaxy-dev-ProductCatalog --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+Same migrations-before-seed pattern as §3b/§3e: the stack applies the
+`product_*` DSQL migrations (`product_specification`, `product_characteristic`,
+`product_service_link`, `product_spec_usage` + async indexes, and
+`product_catalog_outbox`) itself during the deploy
+(`Custom::GalaxyProductCatalogMigrations`, byte-identical copies of
+`services/product-catalog/migrations/` + `outbox/` with parity enforced by a
+unit test; re-runs are no-ops). The seed custom resource
+(`Custom::GalaxyProductCatalogSeed`, dependent on the migration resource)
+get-or-creates the `catalogManager` system role row in `identity_role`; the
+`catalogManager` Cognito group is declarative. The dedicated confidential
+client `galaxy-dev-product-catalog-m2m` and its secret
+(`galaxy/dev/product-catalog/m2m-client-secret` — never in CloudFormation
+state; only the client id is returned) are provisioned by the
+`Galaxy-dev-ComponentIdentities` registry stack (§3d, ADR-0004) — **not** by
+this stack, which consumes that client id. Two **additive** Cedar policies are
+created in the existing Identity policy store by CDK `CfnPolicy` resources:
+`name/catalogManagerManageProductSpecification` and
+`name/productCatalogPublishBinding` (the latter interpolates the consumed
+ComponentIdentities client id — the `DemoPublishBinding` precedent; it pins the
+dedicated client to `sourceComponent == "product-catalog"`).
+
+**EventHub sweeper registry (additive, ships with this change's EventHub
+redeploy).** The `Galaxy-dev-EventHub` sweeper's `GALAXY_OUTBOX_TABLES` env
+gains `product_catalog_outbox` (`'demo_outbox,product_catalog_outbox'`).
+Redeploy EventHub **before** (or together with) ProductCatalog — the same
+redeploy also ships the pending m-0044/m-0045/m-0046 fixes, which the demo's
+"registered listener receives the event" leg depends on (Migration Plan step
+0). No other EventHub behavior changes.
+
+Verify: the stack outputs include `ApiEndpoint` (the M2M client id is **not** an
+output of this stack — it is owned by `Galaxy-dev-ComponentIdentities` and
+exposed there as `PublisherClientIds` / `ComponentM2mClientIdList`, ADR-0004);
+a re-deploy reports **no changes** and the seed creates no duplicates. Diagnose a failed
+migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProductCatalog \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 3)
+
+`npm run smoke` includes the unauthenticated product-catalog probe (expects a
+TMF-shaped 401; added by task 6.3). Then the manual checks, with a
+`catalogManager`-capable token (the delivered `galaxy-admin` user works via
+`adminFullAccess`; `galaxy-pm` is the 403 branch):
+
+```bash
+API_URL=<ApiEndpoint output>
+BASE="$API_URL/tmf-api/productCatalogManagement/v5"
+ADMIN_TOKEN=<admin access token>; PM_TOKEN=<pm access token>
+
+# 1. Unauthenticated read → TMF-shaped 401 (no token).
+curl -si "$BASE/productSpecification" | head -1
+
+# 2. catalogManager create → 201 + Location (Idempotency-Key required).
+curl -si -X POST "$BASE/productSpecification" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"name":"smoke-spec","characteristics":[]}' | head -3
+
+# 3. Duplicate Idempotency-Key → the original result, one specification.
+# 4. Non-role caller mutation → 403 (PM_TOKEN on any mutation).
+# 5. draft → retired jump → 409 StateConflict (state unchanged, no event).
+# 6. Activate a test version → exactly one event on the bus, delivered to a
+#    registered listener (depends on the EventHub redeploy above).
+# 7. Real-Cedar proof (TM-02): the dedicated client publishing as
+#    urn:galaxy:product-catalog is accepted; the SAME client claiming any
+#    other source component → 403 fail closed at the hub boundary.
+# 8. Real-AWS command check (T-20, the m-0015 lesson): a create with
+#    Idempotency-Key through the deployed stack succeeds — moto cannot prove
+#    the IAM grants.
+```
+
+Record the results (endpoints, smoke outcomes, the Cedar proof, the command
+check) in `openspec/changes/add-product-catalog/factory/deploy-report.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Events never reach a registered listener | EventHub not redeployed with the m-0044/m-0045/m-0046 fixes and/or the sweeper-registry entry | Redeploy `Galaxy-dev-EventHub` (Migration Plan step 0) |
+| Sweeper does not republish `product_catalog_outbox` rows | `GALAXY_OUTBOX_TABLES` registry entry not deployed | Redeploy `Galaxy-dev-EventHub`; check the sweeper function env |
+| `500` on every create/delete while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API function's IAM grant list against the identity stack's (all five verbs) |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the `M2MClientId` output and the `name/productCatalogPublishBinding` policy exists in the store |
+| `503 PolicyServiceUnavailable` on mutations | Verified Permissions unreachable | Fail closed by design — retry; reads keep working |
+
+## 3g. Service-catalog stack — deploy (add-service-catalog)
+
+`Galaxy-dev-ServiceCatalog` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (policy store, user pool, token
+endpoint), the EventHub output (publish URL), the ComponentIdentities output
+(the service-catalog M2M publisher client id — **consumed, not provisioned**;
+ADR-0004) and the ProductCatalog output (`ApiEndpoint` →
+`GALAXY_PRODUCT_CATALOG_URL`), so deploy it **after all five** — the last
+stack in the deploy order:
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ServiceCatalog --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+Same migrations-before-seed pattern as §3b/§3e/§3f: the stack applies the
+`service_catalog_*` DSQL migrations (spec, characteristic, pattern, dry-run,
+rule, rule-target, rule-head guard row + 14 async indexes, and
+`service_catalog_outbox` + its published-at index) itself during the deploy
+(`Custom::GalaxyServiceCatalogMigrations`, byte-identical copies of
+`services/service-catalog/migrations/` + `outbox/` with parity enforced by a
+unit test; re-runs are no-ops). Two seed custom resources follow, each with
+an explicit dependency on the migration resource:
+`Custom::GalaxyServiceCatalogRoleSeed` (the `serviceDesigner` role row in
+`identity_role`; the `serviceDesigner` Cognito group is declarative) and
+`Custom::GalaxyServiceCatalogContentSeed` (the demo content: CFS "Managed
+SD-WAN Site" + RFS "Edge Activation" `active`, the Act-1 pattern `published`
+with a matching dry-run record, attached to the CFS — deterministic UUIDv5
+ids, idempotent, no outbox rows). Two **additive** Cedar policies are created
+in the existing Identity policy store by CDK `CfnPolicy` resources:
+`name/serviceDesignerManageServiceCatalog` and
+`name/serviceCatalogPublishBinding` (the latter interpolates the consumed
+ComponentIdentities client id — it pins the dedicated client to
+`sourceComponent == "service-catalog"`). The action
+`GalaxyIdentity::Action::"manageServiceCatalog"` is registered in the
+identity stack's Cedar schema (`buildCedarSchema()`).
+
+**EventHub sweeper registry (additive, ships with this change's EventHub
+redeploy).** The `Galaxy-dev-EventHub` sweeper's `GALAXY_OUTBOX_TABLES` env
+gains `service_catalog_outbox` (`'demo_outbox,product_catalog_outbox,service_catalog_outbox'`).
+Redeploy EventHub **before** (or together with) ServiceCatalog — the
+"listener receives the event" leg of the demo depends on it. No other
+EventHub behavior changes.
+
+**Known-systems seam (design › D6).** Call-step `system` values are validated
+against `GALAXY_KNOWN_SYSTEMS` (stack-level env, default `cosmos,oso,nrm,cpq`,
+non-secret, read once per environment). Until the integration-hub registry
+(change 7) exists this config list is the only source; adding a system for a
+demo is a stack env change + redeploy of this stack, no code.
+
+Verify: the stack outputs include `ApiEndpoint` and `M2MClientId` (the M2M
+client id is also owned by `Galaxy-dev-ComponentIdentities`, exposed there as
+`PublisherClientIds` / `ComponentM2MClientIdList`, ADR-0004); a re-deploy
+reports **no changes** and the seeds create no duplicates. Diagnose a failed
+migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ServiceCatalog \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, task 9.2)
+
+`npm run smoke` includes the unauthenticated service-catalog probe (expects a
+TMF-shaped 401 on
+`/tmf-api/serviceCatalogManagement/v5/serviceSpecification`; added by task
+6.4). Then the manual checks, with a `serviceDesigner`-capable token (the
+delivered `galaxy-admin` user works via `adminFullAccess`; `galaxy-pm` is the
+403 branch):
+
+```bash
+API_URL=<ApiEndpoint output>
+BASE="$API_URL/tmf-api/serviceCatalogManagement/v5"
+DESIGN_TOKEN=<serviceDesigner-capable access token>; PM_TOKEN=<pm access token>
+
+# 1. Unauthenticated read → TMF-shaped 401 (no token).
+curl -si "$BASE/serviceSpecification" | head -1
+
+# 2. serviceDesigner create → 201 + Location (Idempotency-Key required).
+curl -si -X POST "$BASE/serviceSpecification" \
+  -H "Authorization: Bearer $DESIGN_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"name":"smoke-cfs","serviceRole":"CFS","characteristics":[]}' | head -3
+
+# 3. catalogManager-only (or galaxy-pm) caller → 403 on every mutation.
+# 4. draft → retired jump → 409 StateConflict (state unchanged, no event).
+# 5. test → published without a dry run → 409 DryRunRequired.
+# 6. Duplicate Idempotency-Key → the original result, one resource.
+# 7. One event per transition delivered to a registered listener registered
+#    with component=service-catalog (depends on the EventHub redeploy above).
+# 8. Real-Cedar proof (TM-02): the dedicated client publishing as
+#    urn:galaxy:service-catalog is accepted; the SAME client claiming any
+#    other source component → 403 fail closed at the hub boundary.
+# 9. Real-AWS command check (the m-0015 lesson): a create with
+#    Idempotency-Key through the deployed stack succeeds — moto cannot prove
+#    the IAM grants.
+```
+
+Record the results (endpoints, smoke outcomes, the Cedar proof, the command
+check) in `openspec/changes/add-service-catalog/factory/deploy-report.md`,
+then run the real-AWS integration suite (task 7.7,
+`tests/integration/test_service_catalog_dev.py`). The demo walkthrough is
+`docs/demo/add-service-catalog.md`.
+
+## 3h. CPQ-simulator and order-intake-stub stacks — deploy (add-cpq-simulator)
+
+The CPQ simulator (`Galaxy-dev-CpqSimulator`) and its test-scoped target
+(`Galaxy-dev-OrderIntakeStub`) are the first delivered simulators (ADR-0008).
+Deploy order (stack dependency):
+
+```text
+Foundation → Identity → ComponentIdentities → CpqSimulator → OrderIntakeStub
+```
+
+Neither stack touches DSQL — run state is simulator-owned DynamoDB
+(`cpq-simulator-state`, `stub-orders`), so there are **no migrations, no
+Cedar policies and no EventHub sweeper-registry changes**. The simulator
+stack consumes the Identity outputs (auth config, token endpoint) and the
+ComponentIdentities output `SimulatorClientIds` (the
+`galaxy-dev-cpq-simulator-m2m` client id — **consumed, not provisioned**;
+the `SIMULATOR_REGISTRY` entry, kept separate from `PUBLISHER_REGISTRY` so
+the client id never joins the hub audience). The stub stack imports the
+simulator's API-function role for the cross-stack `sqs:SendMessage` grant.
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ComponentIdentities --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json   # additive: the cpq-simulator entry
+npx cdk deploy Galaxy-dev-CpqSimulator --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-OrderIntakeStub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+The `Custom::GalaxyCpqSimulatorSeed` custom resource runs at deploy
+(get-or-create: the default config + 7 scenarios + 3 templates; a re-deploy
+never wipes operator configuration and creates no duplicates). **Default
+config: scenario `happy`, sync channel, `targetUrl` unset** — submissions
+are rejected `400 TargetNotConfigured` until an operator points them
+(fail-safe default).
+
+Verify: the CpqSimulator outputs include `ApiEndpoint`, `StateTableName`,
+`ApiFunctionRoleArn`; the OrderIntakeStub outputs include `ApiEndpoint`,
+`QueueUrl`; a re-deploy reports **no changes**. Diagnose a failed seed with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-CpqSimulator \
+  --profile aws-toolkit --region us-east-2
+```
+
+### Point the target, then smoke (deploy verification, Migration Plan step 4)
+
+Point the simulator's `targetUrl` at the stub (config only — this is the
+seam change 9 will use to repoint at the real product-ordering endpoint):
+
+```bash
+API_URL=<CpqSimulator ApiEndpoint output>
+STUB_URL=<OrderIntakeStub ApiEndpoint output>
+BASE="$API_URL/_sim/cpq"
+ADMIN_TOKEN=<admin access token>; PM_TOKEN=<pm access token>
+
+curl -s -X PUT "$BASE/config" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d "{\"targetUrl\": \"$STUB_URL\"}"
+```
+
+Then the smoke checks (each maps to a Migration Plan step-4 item):
+
+1. Unauthenticated control call (`GET $BASE/config`, no token) → TMF-shaped
+   **401**;
+2. Non-admin (`PM_TOKEN` on any route) → TMF-shaped **403**, no state change;
+3. Admin `happy` submission (`POST $BASE/submissions` with an
+   `Idempotency-Key`) → **201** recorded with order id `po-1` at the stub;
+4. Re-submit the same target-facing `Idempotency-Key` → the **original
+   result**, one order at the stub;
+5. `invalid-payload` scenario → recorded **400** naming the item, **no
+   retry**;
+6. `downstream-error` at 100% failure → retries with the **same key**,
+   attempt count recorded;
+7. Async mode (`channel: {mode: async, kind: sqs, target: <QueueUrl>}`) →
+   channel marker + acceptance recorded;
+8. Invalid config (`PUT /config {"failureRate": 150}`) → **400**, previous
+   config still in effect;
+9. Reset (`POST $BASE/reset`) → empty collection, `X-Total-Count: 0`.
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added) in
+`openspec/changes/add-cpq-simulator/factory/deploy-report.md`, then run the
+real-AWS integration suite (task 7.5,
+`tests/integration/test_cpq_simulator_dev.py`). The demo walkthrough is
+`docs/demo/add-cpq-simulator.md`.
+
+## 3i. Product-ordering stack — deploy (add-product-ordering)
+
+`Galaxy-dev-ProductOrdering` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (policy store, user pool, token
+endpoint), the EventHub output (publish URL), the ProductCatalog output (catalog
+API URL) and the ComponentIdentities outputs (the product-ordering M2M publisher
+client id — **consumed, not provisioned**; ADR-0004, and the CPQ simulator's
+client id for the audience + Cedar config), and it imports the CpqSimulator
+output `ApiFunctionRoleArn` for the intake-queue `sqs:SendMessage` grant — so
+deploy it **after all of them**. Full deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog
+           → CpqSimulator → ProductOrdering
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ProductOrdering --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**Four additive entries ship with this change** (design › Migration Plan
+steps 1–4; all are config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'product-ordering', clientName:
+   'galaxy-dev-product-ordering-m2m', secretName:
+   'galaxy/dev/product-ordering/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** ProductOrdering (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` +=
+   `GalaxyIdentity::Action::"manageProductOrder"` (the TM-SC-5 pattern) —
+   deploy Identity before ProductOrdering.
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `product_ordering_outbox` (regex-validated before interpolation) — redeploy
+   EventHub **before** (or together with) ProductOrdering; the same redeploy
+   also ships the pending m-0044/m-0045/m-0046 fixes, which the demo's
+   "registered listener receives the event" leg depends on (Migration Plan step
+   0).
+4. `Galaxy-dev-ProductCatalog` `GALAXY_AUTH_AUDIENCE` += the product-ordering
+   M2M client id, so the component's catalog-read tokens pass audience
+   validation (design › D4/ADR-0009) — deploy ProductCatalog before
+   ProductOrdering. No cycle: ComponentIdentities deploys before both.
+
+Same migrations-before-seed pattern as §3b/§3e/§3f: the stack applies the
+`product_order*` DSQL migrations (`product_order`, `product_order_item`,
+`product_order_item_relationship`, `product_order_revision`,
+`product_order_cancellation` + seven async indexes, and
+`product_ordering_outbox` + its published-at index) itself during the deploy
+(`Custom::GalaxyProductOrderingMigrations`, byte-identical copies of
+`services/product-ordering/migrations/` + `outbox/` with parity enforced by a
+unit test; re-runs are no-ops). There is **no seed custom resource** — the
+component seeds no data. Two **additive** Cedar policies are created in the
+existing Identity policy store by CDK `CfnPolicy` resources:
+`name/orderIntakeProductOrder` (grants `manageProductOrder` to the CPQ
+simulator's client id — interpolated from the ComponentIdentities
+`SIMULATOR_REGISTRY` output, a deploy-time token, never a literal) and
+`name/productOrderingPublishBinding` (pins the dedicated publisher client to
+`sourceComponent == "product-ordering"`). The intake queue + DLQ
+(`maxReceiveCount` 5) carry a queue policy granting `SendMessage` **only** to
+the imported CPQ simulator role (scoped cross-stack grant, never a wildcard).
+
+Verify: the stack outputs include `ApiEndpoint`, `IntakeQueueUrl`,
+`IntakeQueueArn`; a re-deploy reports **no changes** and reseeding creates no
+duplicates. Diagnose a failed migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProductOrdering \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 6)
+
+Then the manual checks (task 10.2), with an admin-capable token (the delivered
+`galaxy-admin` user works via `adminFullAccess`):
+
+```bash
+API_URL=<ApiEndpoint output>
+BASE="$API_URL/tmf-api/productOrderingManagement/v5"
+ADMIN_TOKEN=<admin access token>
+
+# 1. Unauthenticated create → TMF-shaped 401 (no token).
+curl -si -X POST "$BASE/productOrder" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"productOrderItem":[]}' | head -1
+
+# 2. CPQ-simulator M2M happy → 201 acknowledged + ProductOrderCreateEvent on
+#    the bus (listener registered with component=product-ordering; point the
+#    simulator's targetUrl here first — config only, see §3h).
+# 3. Duplicate Idempotency-Key → original result, one order.
+# 4. Async duplicate with the same externalId → no second order.
+# 5. Item citing a draft version → 400 naming the item.
+# 6. Cancel an acknowledged order → cancelled + cancellation events.
+# 7. Catalog unavailable (simulated) → 503, then same-key retry → exactly
+#    one order.
+# 8. Status report advancing acknowledged → inProgress + one state-change
+#    event; redelivered report → no change, no second event.
+```
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added; one Secrets Manager secret ~$0.40/month) in
+`openspec/changes/add-product-ordering/factory/deploy-report.md`, then run the
+real-AWS integration suite (task 8.4,
+`tests/integration/test_product_ordering_dev.py`). The demo walkthrough is
+`docs/demo/add-product-ordering.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Events never reach a registered listener | EventHub not redeployed with the m-0044/m-0045/m-0046 fixes and/or the `product_ordering_outbox` registry entry | Redeploy `Galaxy-dev-EventHub` (Migration Plan step 0). `eventType`-filtered listeners are guaranteed delivery for events published after acknowledgment since `fix-event-hub-followups`; a listener registered **before** that change was never activation-verified — re-register it (unregister + register) if events still miss |
+| Sweeper does not republish `product_ordering_outbox` rows | `GALAXY_OUTBOX_TABLES` registry entry not deployed | Redeploy `Galaxy-dev-EventHub`; check the sweeper function env |
+| `503 CatalogUnavailable` on every create | ProductCatalog audience entry missing, or `GALAXY_CATALOG_API_URL` wrong | Check the ProductCatalog `GALAXY_AUTH_AUDIENCE` includes the product-ordering client id; check the stack env |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/productOrderingPublishBinding` policy exists in the store |
+| `500` on every create while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API function's IAM grant list against the identity stack's (all five verbs) |
+| `503 PolicyServiceUnavailable` on commands | Verified Permissions unreachable | Fail closed by design — retry; reads keep working |
+
+**Change-6 seam note (operational).** The status-report endpoint
+(`POST /productOrder/{id}/fulfillmentStatusReport`) is what change 6's plan
+coordinator will call to drive progression and cancellation confirmation. Two
+behaviors to know when that lands: a state-changing report delivered while an
+order is `held` is rejected 409 — the coordinator must **re-report after a
+hold release**; and a `pastPONR` fact is attached to the cancellation record
+(`pastPonrReport`), never a silent `cancelled` — the follow-on decision is
+orchestration's.
+
+## 3j. Service-ordering stack — deploy (add-service-ordering)
+
+`Galaxy-dev-ServiceOrdering` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (policy store, user pool, token
+endpoint), the EventHub output (publish URL), the ProductOrdering output
+(order-read API URL), the ServiceCatalog output (evaluation + spec-read API
+URL) and the ComponentIdentities output (the service-ordering M2M client id —
+**consumed, not provisioned**; ADR-0004), so deploy it **after all of them** —
+the last stack in the deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog
+           → ProductOrdering → ServiceCatalog → ServiceOrdering
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ServiceOrdering --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**Five additive entries ship with this change** (design › Migration Plan
+steps 1–5; all are config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'service-ordering', clientName:
+   'galaxy-dev-service-ordering-m2m', secretName:
+   'galaxy/dev/service-ordering/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** ServiceOrdering (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` +=
+   `GalaxyIdentity::Action::"manageServiceOrder"` (the TM-SC-5 pattern) —
+   deploy Identity before ServiceOrdering.
+3. `Galaxy-dev-ProductOrdering` `GALAXY_AUTH_AUDIENCE` += the service-ordering
+   M2M client id, so the component's order-read tokens pass audience
+   validation (design › D3/ADR-0015) — deploy ProductOrdering before
+   ServiceOrdering.
+4. `Galaxy-dev-ServiceCatalog` `GALAXY_AUTH_AUDIENCE` += the same client id
+   (design › D4/ADR-0015) — deploy ServiceCatalog before ServiceOrdering.
+5. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `service_ordering_outbox` (regex-validated before interpolation) — redeploy
+   EventHub **before** (or together with) ServiceOrdering; the same redeploy
+   must carry the pending m-0082 fixes, which the demo's "registered listener
+   receives the event" leg depends on.
+
+Same migrations-before-seed pattern as §3b/§3e/§3f: the stack applies the
+`service_order*` DSQL migrations (`service_order`, `service_order_item`,
+`decomposition_run`, `service_order_cancellation`, `service_order_revision` +
+seven async indexes, and `service_ordering_outbox` + its published-at index)
+itself during the deploy (`Custom::GalaxyServiceOrderingMigrations`,
+byte-identical copies of `services/service-ordering/migrations/` + `outbox/`
+with parity enforced by a unit test; re-runs are no-ops via the
+`schema_migrations` ledger). There is **no seed custom resource** — the
+component seeds no data. Three **additive** Cedar policies are created in the
+existing Identity policy store by CDK `CfnPolicy` resources:
+`name/serviceOrderingCommand` (grants `manageServiceOrder` to the
+service-ordering M2M client id — interpolated from the ComponentIdentities
+output, a deploy-time token, never a literal),
+`name/serviceOrderingRegisterHub` (grants the same client the hub registration
+action) and `name/serviceOrderingPublishBinding` (pins the publisher client to
+`sourceComponent == "service-ordering"`). The delivery queue + DLQ
+(`galaxy-eventhub-service-ordering` + `-dlq`, `maxReceiveCount` 5) carry a
+queue policy granting `SendMessage` **only** to EventBridge (the hub's bus
+rule target; scoped + SSL-only, the demo-consumer pattern) and carry **no**
+`owner=event-hub` tag (the hub never deletes it on unregister); the consumer
+Lambda is wired as an SQS event source (`ReportBatchItemFailures`, batch 10).
+The deploy-time hub listener registration (`Custom::GalaxyServiceOrderingHubRegistration`,
+`POST /hub` with `{callback: "sqs:service-ordering", query:
+"component=product-ordering"}` using the component M2M token) is
+ensure-idempotent: `201` / `409 AlreadyRegistered` → success, any other error
+→ fail the deploy.
+
+Verify: the stack outputs include `ApiEndpoint`, `DeliveryQueueUrl`,
+`DeliveryQueueArn`; a re-deploy reports **no changes**; re-running the hub
+registration reports AlreadyRegistered. Diagnose a failed migration or
+registration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ServiceOrdering \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 7)
+
+`npm run smoke` includes the unauthenticated service-ordering probe (expects a
+TMF-shaped 401). Then the manual checks (task 10.2), with an admin-capable
+token (the delivered `galaxy-admin` user works via `adminFullAccess`;
+`galaxy-pm` is the 403 branch):
+
+```bash
+API_URL=<ApiEndpoint output>
+BASE="$API_URL/tmf-api/serviceOrderingManagement/v5"
+ADMIN_TOKEN=<admin access token>
+
+# 1. Unauthenticated trigger → TMF-shaped 401 (no token).
+curl -si -X POST "$BASE/decomposition" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"productOrderId": "00000000-0000-0000-0000-000000000000"}' | head -1
+
+# 2. Authorized sync trigger on a CPQ-simulator order → one ServiceOrder with
+#    per-site items + ServiceOrderCreateEvent on the bus (listener with
+#    component=service-ordering; seed the catalog first — see
+#    docs/demo/add-service-ordering.md).
+# 3. Duplicate trigger (both entries) → original result, nothing duplicated.
+# 4. Order citing a spec with no active rule → whole-order failure, failure
+#    report retrievable via GET /decomposition/{po}, one
+#    DecompositionFailedEvent, no service orders.
+# 5. Catalog unavailable (simulated) → 503, then retry → exactly one set.
+# 6. Cancellation event → service orders through the cancellation states to
+#    cancelled with events.
+# 7. Status report advancing acknowledged → inProgress + one state-change
+#    event; redelivered report → no change, no second event.
+```
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added; one Secrets Manager secret ~$0.40/month) in
+`openspec/changes/add-service-ordering/factory/deploy-report.md`, then run the
+real-AWS integration suite (task 8.3,
+`tests/integration/test_service_ordering_dev.py`). The demo walkthrough is
+`docs/demo/add-service-ordering.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Events never reach a registered listener | EventHub not redeployed with the m-0082 fixes and/or the `service_ordering_outbox` registry entry | Redeploy `Galaxy-dev-EventHub`; register listeners with `component=` (m-0082 caveat) |
+| Sweeper does not republish `service_ordering_outbox` rows | `GALAXY_OUTBOX_TABLES` registry entry not deployed | Redeploy `Galaxy-dev-EventHub`; check the sweeper function env |
+| `503 DependencyUnavailable` on every decomposition | ProductOrdering or ServiceCatalog audience entry missing, or the API URL env wrong | Check both stacks' `GALAXY_AUTH_AUDIENCE` include the service-ordering client id; check `GALAXY_PRODUCT_ORDERING_API_URL` / `GALAXY_SERVICE_CATALOG_API_URL` |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/serviceOrderingPublishBinding` policy exists in the store |
+| `500` on every command while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API function's IAM grant list against the identity stack's (all five verbs) |
+| `503 PolicyServiceUnavailable` on commands | Verified Permissions unreachable | Fail closed by design — retry; reads keep working |
+| Async channel never fires | Hub listener registration failed at deploy, or the bus rule is not active | Check the `Custom::GalaxyServiceOrderingHubRegistration` resource; re-deploy the stack (registration is ensure-idempotent) |
+
+**Change-6 seam note (operational).** The status-report endpoint
+(`POST /serviceOrder/{id}/fulfillmentStatusReport`) is what change 6's plan
+coordinator will call to drive progression, report PONR facts and confirm
+cancellations — the coordinator is the PONR reporter; service-ordering stores
+and reports the fact, never decides it. Two behaviors to know when that
+lands: a state-changing report delivered while a service order is `held` is
+rejected 409 — the coordinator must **re-report after a hold release**; and
+the cancellation-confirmation loop back to product-ordering is change 6's
+roll-up (service-ordering deliberately does not call product-ordering's
+command API in this change — a product order cancelled mid-flight stays
+`pendingCancellation` until the coordinator confirms on product-ordering's
+own report path).
+
+## 3k. Party-simulator and party-account stacks — deploy (add-party-account)
+
+Two new stacks. `Galaxy-dev-PartySimulator` is independent of the platform
+stacks beyond Identity (the control-API auth). `Galaxy-dev-PartyAccount`
+consumes the Foundation outputs (DSQL cluster, idempotency table), the
+Identity outputs (policy store, user pool, token endpoint), the EventHub
+output (publish URL), the PartySimulator output (`ApiEndpoint` — the
+`PARTY_SYSTEM_BASE_URL` the sync pulls from) and the ComponentIdentities
+output (the party-account M2M publisher client id — **consumed, not
+provisioned**; ADR-0004), plus the product-ordering M2M client id (the
+named-Client permit `name/partyResolveReferenceClient`). Full deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → PartySimulator
+           → PartyAccount
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-PartySimulator --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-PartyAccount --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**Three additive platform entries ship with this change** (design › Migration
+Plan step 0; all are config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'party-account', clientName:
+   'galaxy-dev-party-account-m2m', secretName:
+   'galaxy/dev/party-account/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** PartyAccount (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` += the actions `readPartyData`
+   (resource types `PartyCollection`, `PartyRecord`),
+   `recordPartyInteraction` (`PartyInteraction`) and `triggerReferenceSync`
+   (`PartyReferenceSync`), plus the `orderOperations` Cognito group +
+   `identity_role` row seed (the delivered `eventOperator` pattern) — deploy
+   Identity before PartyAccount.
+3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` += `party_account_outbox`
+   and `GALAXY_AUTH_AUDIENCE` += the party-account client id — redeploy
+   EventHub **before** PartyAccount (the event leg of the smoke depends on
+   it).
+
+`Galaxy-dev-PartySimulator` runs its **seed custom resource at deploy**
+(idempotent get-or-create: seed snapshots + default config; a re-deploy
+creates no duplicates and never wipes operator config). Confirm the seeded
+customer external ids match the identity-access demo keys (`customer-a`,
+`customer-b`) — the PM→customer-A assignment scopes party-account's data with
+no change to identity-access (D7/ADR-0011).
+
+`Galaxy-dev-PartyAccount` applies the `party_*` DSQL migrations
+(`party_customer`, `party_role`, `party_account`, `party_interaction`,
+`party_sync_run` + async indexes, and `party_account_outbox` + its
+published-at index) itself during the deploy
+(`Custom::GalaxyPartyAccountMigrations`, byte-identical copies of
+`services/party-account/migrations/` + `outbox/` with parity enforced by a
+unit test; re-runs are no-ops). Six **additive** Cedar policies are created
+in the existing Identity policy store by CDK `CfnPolicy` resources:
+`name/partyReadCollection`, `name/partyReadAssignedRecord`,
+`name/partyRecordInteraction`, `name/partyTriggerReferenceSync`,
+`name/partyResolveReferenceClient` (the **named-Client** permit pinning the
+product-ordering M2M client id — never a blanket `principal is Client` grant)
+and `name/partyAccountPublishBinding` (pins the dedicated publisher client to
+`sourceComponent == "party-account"`). The commands queue + DLQ
+(`galaxy-dev-party-account-commands`, `maxReceiveCount` 5) carry **no
+in-stack `SendMessage` grant** — the queue is IAM-only and the grants land
+with the product-ordering / order-operations backends (T-12); the deploy/test
+tooling uses the deployer's credentials. The scheduled sweep is an
+EventBridge Scheduler schedule on the sync function at the deployment-
+configured interval — the **`sweepInterval` CDK prop** (default 5 minutes);
+changing it is a stack-parameter change, not an env var.
+
+Verify: the stack outputs include `ApiEndpoint` (both stacks),
+`CommandsQueueUrl` and `CommandsQueueArn` (PartyAccount); a re-deploy reports
+**no changes** and reseeding creates no duplicates. Diagnose a failed
+migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-PartyAccount \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 3)
+
+Then the manual checks (task 11.2), with an admin-capable token (the delivered
+`galaxy-admin` user works via `adminFullAccess`) and the PM token (`galaxy-pm`,
+assigned to customer-a):
+
+```bash
+PA_URL=<PartyAccount ApiEndpoint output>
+EXT="$PA_URL/galaxy/party-account/v1"
+CUST="$PA_URL/tmf-api/customerManagement/v5/customer"
+SIM_URL=<PartySimulator ApiEndpoint output>
+ADMIN_TOKEN=<admin access token>
+PM_TOKEN=<PM access token>
+
+# 1. Unauthenticated lookup → TMF-shaped 401 (no token).
+curl -si "$CUST" | head -1
+
+# 2. Admin lookup by external id → 200 with system of record
+#    (customer, billing account, party role); unknown external id → TMF 404
+#    naming the id.
+curl -s "$EXT/reference/account/ba-77" -H "Authorization: Bearer $ADMIN_TOKEN"
+
+# 3. PM collection query → only assigned customers; PM direct request for an
+#    unassigned customer → TMF 403 no item data.
+curl -s "$CUST" -H "Authorization: Bearer $PM_TOKEN"
+
+# 4. Resolution with one resolvable + one unresolvable reference → explicit
+#    unresolvable list.
+curl -s -X POST "$EXT/resolvePartyContext" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"relatedParty": [{"role": "siteContact", "externalId": "ext-party-3"},
+                         {"role": "siteContact", "externalId": "ext-party-missing"}],
+       "billingAccount": {"externalId": "ba-77"}}'
+
+# 5. Duplicate Idempotency-Key on resolution/recording/refresh → original
+#    result, one side effect.
+# 6. Rename in the simulator + on-demand refresh → new name with refreshed
+#    timestamp and exactly one PartyRoleAttributeValueChangeEvent on the bus
+#    (listener registered with component=party-account — never eventType,
+#    m-0082; depends on the EventHub redeploy above).
+# 7. Simulator down scenario → sync run records the failure
+#    (SourceOfTruthUnavailable), last-known-good intact, next scheduled run
+#    recovers.
+# 8. Non-admin refresh trigger → 403; PM interaction recording → 403.
+```
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added; one Secrets Manager secret ~$0.40/month) in
+`openspec/changes/add-party-account/factory/deploy-report.md`, then run the
+real-AWS integration suite (task 9.3,
+`tests/integration/test_party_account_dev.py`, `GALAXY_RUN_CLOUD_TESTS=1`).
+The demo walkthrough is `docs/demo/add-party-account.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Events never reach a registered listener | EventHub not redeployed with the `party_account_outbox` registry entry and/or the audience entry | Redeploy `Galaxy-dev-EventHub` (Migration Plan step 0); register listeners with `component=party-account` (m-0082 caveat) |
+| Sweeper does not republish `party_account_outbox` rows | `GALAXY_OUTBOX_TABLES` registry entry not deployed | Redeploy `Galaxy-dev-EventHub`; check the sweeper function env |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/partyAccountPublishBinding` policy exists in the store |
+| Sync runs fail `SourceOfTruthUnavailable` | Simulator `down` scenario selected, or `PARTY_SYSTEM_BASE_URL` wrong | Check the simulator's config (`GET $SIM_URL/_sim/party/config`); check the stack env |
+| `503 PolicyServiceUnavailable` on gated operations | Verified Permissions unreachable | Fail closed by design — retry; authentication-only reads keep working |
+| `500` on commands while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API **and consumer** function IAM grant lists (all five verbs on both — TM-PA-03) |
+
+**D10 live-swap seam (operational).** Swapping the party simulator for a live
+party system is a **configuration change, no deploy of the component code**:
+point `PARTY_SYSTEM_BASE_URL` at the live system's base URL (the sync pulls
+`/customers`, `/partyRoles`, `/billingAccounts` from it — the live system must
+serve that shape, or the mapping lands in the integration hub's system
+registry when it is delivered). The URL is fixed stack configuration — no
+caller-supplied URL is ever fetched (no SSRF surface, T-7).
+
+## 3l. Integration-hub and integration-hub-stub stacks — deploy (add-integration-hub)
+
+`Galaxy-dev-IntegrationHub` consumes the Foundation outputs (DSQL cluster,
+idempotency table), the Identity outputs (user pool, policy store, audience)
+and the ComponentIdentities outputs (the **caller components' M2M client
+ids** — imported into `GALAXY_HUB_AUDIENCE_CLIENT_IDS`, consumed not
+provisioned; ADR-0004), so deploy it **after all of them**. It does **not**
+publish to the event bus (design D13 — no `PUBLISHER_REGISTRY` entry, no
+`GALAXY_OUTBOX_TABLES` entry). `Galaxy-dev-IntegrationHubStub` consumes the
+hub's `apiEndpoint` output (the stub signs its callbacks to
+`{hubApiEndpoint}/callbacks/integration-hub-stub`), so deploy it **after**
+the hub. Full deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → … → IntegrationHub
+           → IntegrationHubStub
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-IntegrationHub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-IntegrationHubStub --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+What the deploy does:
+
+1. **`Galaxy-dev-IntegrationHub`** — HTTP API (`galaxy-dev-integration-hub`,
+   handler-side auth, throttled per design §8.5: stage default 100 rps/200
+   burst, `/callbacks/*` 20/40, `/invoke` + `/poll` 50/100, management
+   50/100), the router Lambda, the health-sweeper + delivery-sweeper Lambdas
+   with two 1-minute Scheduler rules, the DSQL migration custom resource
+   (the five `hub_*` tables + seven async indexes — byte-identical copies of
+   `services/integration-hub/migrations/`, idempotent via the
+   `schema_migrations` ledger), the two DynamoDB tables
+   (`galaxy-hub-callback-correlation` with TTL attribute `ttl`,
+   `galaxy-hub-rate-limit`), the S3 bucket
+   `galaxy-dev-integration-hub-openapi` (encrypted, public access blocked)
+   and the `hub_caller` seed custom resource. Outputs: `ApiUrl` (the
+   consumers' `GALAXY_HUB_URL`) and `OpenApiBucketName`.
+2. **`Galaxy-dev-IntegrationHubStub`** (test-scoped, D15) — one Lambda +
+   HTTP API behaving like a vendor fulfillment system, with its registry
+   callback secret created in the hub-managed namespace
+   `galaxy/dev/integration-hub/registry/integration-hub-stub/callback-hmac`
+   (CFN-managed; the hub's registry-namespace `GetSecretValue` grant already
+   covers it — no cross-component grants). Outputs: `ApiEndpoint`,
+   `CallbackSecretArn`, `StubSystemId`. **Retired or absorbed when the
+   change-8 simulators land** — it must never become a de-facto simulator.
+
+**Additive identity entries ship with this change** (design › Migration Plan
+step 1 — deploy Identity before the hub): the four Cedar actions
+`manageIntegrationSystem`, `manageMapping`, `viewIntegrationSystem`,
+`viewMapping` in `buildCedarSchema()`, the `integrationEngineer` Cognito
+group + role attribute seed, and the Cedar grants (integrationEngineer +
+admin blanket on all four actions; **the read actions are NOT granted to
+`customerProjectManager`** — F-01).
+
+**Deferred: the `hub_caller` seed (D16, factory-scheduled).** The seed
+custom resource registers inventory-sync (http mode) and imports its API
+endpoint + receiver-secret ARN from the InventorySync stack — which lives on
+branch `change/add-inventory-sync` (not yet merged into this branch). The
+router + delivery-sweeper receiver-secret grants and
+`GALAXY_HUB_AUDIENCE_CLIENT_IDS` are threaded through
+`IntegrationHubStackProps` and left as marked TODOs in `bin/galaxy.ts` +
+`integration-hub-stack.ts` for the factory to wire **after the merge**
+(tasks 7.2/10.3). Until then the hub deploys and serves the management API,
+the test call and the callback receiver; the seam's M2M invoke leg needs the
+seed (the demo's step 6 prerequisite).
+
+Verify: the stack outputs include `ApiUrl` + `OpenApiBucketName` (hub) and
+`ApiEndpoint` + `CallbackSecretArn` + `StubSystemId` (stub); a re-deploy
+reports **no changes** and reseeding creates no duplicates. Diagnose a
+failed migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-IntegrationHub \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, task 10.2 / Migration Plan step 5)
+
+The full walkthrough is the demo script
+[`docs/demo/add-integration-hub.md`](../demo/add-integration-hub.md); the
+deploy smoke is its short form. With `HUB_URL` = the `ApiUrl` output,
+`STUB_URL` = the stub `ApiEndpoint` output and an admin access token:
+
+```text
+1. Unauthenticated management read → TMF-shaped 401 (no token).
+2. Register a system pointing at the stub (id `integration-hub-stub`,
+   api-key auth + a hub-managed secret, hmac-sha256 callback + the
+   stub's CallbackSecretArn, two operations) → 201 + Location.
+3. Upload an OpenAPI description → 201 metadata.
+4. Create + activate a proposed mapping → 200; a test call before
+   activation → 200 {failed, mapping-not-active}; after activation →
+   200 {accepted|completed}.
+5. One invoke round-trip against the stub target (the seam leg, once the
+   hub_caller seed is deployed) → 200 {accepted, externalRef}; the stub's
+   signed callback completes the wait; poll → 200 {confirmed}.
+6. A replayed callback → 200 {result: duplicate}; an unsigned callback →
+   401 InvalidSignature.
+7. Flip mode simulator→live and re-point the baseUrl (no deploy) → 200;
+   the next call goes to the new endpoint; the versions endpoint shows
+   the audit trail.
+8. The health endpoint responds (the stub's /health; the hub's health
+   sweeper marks the entry healthy within one interval).
+```
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Every management request 401s after deploy | Audience env mismatch (the CR-01 class) | Check `GALAXY_AUTH_AUDIENCE` + `GALAXY_HUB_AUDIENCE_CLIENT_IDS` on the router Lambda match the Identity/ComponentIdentities outputs |
+| `403 CallerNotRegistered` on `/invoke` | The `hub_caller` seed is not deployed (D16 deferral) or the caller's client id is not in the audience | Deploy the seed after the `change/add-inventory-sync` merge (task 10.3); check `GALAXY_HUB_AUDIENCE_CLIENT_IDS` |
+| The stub never calls back | `GALAXY_HUB_CALLBACK_URL` unset/wrong on the stub (the CR-02 class) | Check the stub stack wires it from the hub's `apiEndpoint` output |
+| `400 SsrfBlocked` on register/patch | The `baseUrl` host resolves to a blocked range, is not https, or carries userinfo/port | The guard is working as designed — register a public https endpoint |
+| `503 PolicyServiceUnavailable` on management | Verified Permissions unreachable | Fail closed by design — retry; the seam (M2M, no Cedar) keeps working |
+| Test call `mapping-not-active` | The referenced mappings are still `proposed` | Activate them (`POST /mapping/{id}/activate`) — proposed mappings are never used by calls |
+
+
+## 3m. Inventory-simulator and inventory-sync stacks — deploy (add-inventory-sync)
+
+Two independent new stacks plus **three additive entries** (design › Migration
+Plan steps 1–3; all are config/registry additions — no existing behavior
+changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'inventory-sync', clientName:
+   'galaxy-dev-inventory-sync-m2m', secretName:
+   'galaxy/dev/inventory-sync/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** InventorySync (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` +=
+   `GalaxyIdentity::Action::"submitInventoryUpdate"` and
+   `GalaxyIdentity::Action::"manageInventoryAssignment"` (the TM-SC-5 pattern)
+   — deploy Identity before InventorySync.
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `inventory_sync_outbox` (regex-validated before interpolation) — redeploy
+   EventHub **before** (or together with) InventorySync.
+
+Full deploy order (the two new stacks are independent of each other):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → InventorySimulator
+                                                       → InventorySync
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-InventorySimulator --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+npx cdk deploy Galaxy-dev-InventorySync --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**`Galaxy-dev-InventorySimulator`** (deploy first, or in parallel): HTTP API +
+router Lambda (`inventory_simulator.router.handler`), the
+`inventory-simulator-state` DynamoDB single table (on-demand + TTL), and two
+Secrets Manager secrets: `galaxy/dev/inventory-simulator/api-key` (the
+registry entry's API key) and
+`galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac` (the
+**registry entry's** callback secret in the hub-managed namespace — created by
+this stack until change 7's hub takes ownership; **forward obligation: change
+7 must adopt, not duplicate, this secret**). The simulator's role reads both,
+scoped, and **never** the receiver secret
+`galaxy/dev/inventory-sync/callback-hmac`. Outputs: `ApiEndpoint`,
+`ApiFunctionRoleArn`.
+
+**`Galaxy-dev-InventorySync`**: HTTP API + router Lambda
+(`inventory_sync.router.handler`) + SQS intake queue + DLQ
+(`maxReceiveCount` 5) + consumer Lambda (`inventory_sync.consumer.handler`) +
+reconciliation-sweeper Lambda (`inventory_sync.sweeper.handler`, Scheduler
+rule `rate(1 minute)`, function ARN directly — no alias, ADR-0012). The
+migration custom resource applies the five DSQL tables (`inventory_update`,
+`inventory_projection`, `inventory_assignment`, `inventory_fallout`,
+`inventory_sync_outbox`) + nine async indexes (byte-identical bundled copies,
+parity-enforced; `schema_migrations` ledger — re-deploys are no-ops) and
+**seeds the three assignments** (product/service → the simulator registry
+entry, resource → NULL; reseeding creates no duplicates). Three **additive**
+Cedar policies are created in the Identity store by `CfnPolicy` resources:
+`name/inventorySubmitUpdate` (order-operations role + the deploy-time
+client-id token), `name/inventoryManageAssignment` (admin/order-operations
+**only** — system clients excluded) and
+`name/inventorySyncPublishBinding` (pins the publisher client to
+`sourceComponent == "inventory-sync"`). The intake queue policy grants
+`SendMessage` **only** to the stack-created submitter role
+(`galaxy-dev-inventory-sync-submitter`, scoped cross-stack grant, never a
+wildcard — AR-1). The receiver callback secret
+`galaxy/dev/inventory-sync/callback-hmac` is read **only** by the API
+function's role (TM-IS-01/TM-IS-04 split — the consumer and sweeper do not
+even get `GALAXY_CALLBACK_HMAC_SECRET_ARN`). Outputs: `ApiEndpoint`,
+`IntakeQueueUrl`, `IntakeQueueArn`, `SubmitterRoleArn`.
+
+**Known deploy-stage dependency (board m-0345 / test-report TEST-IS-5):** the
+stack sets `GALAXY_HUB_SEAM='stub'`, but the test-scoped stub is never bundled
+(only `src/` ships) and `get_hub_seam()` raises for any seam other than `http`
+— the deployed component therefore **accepts but does not dispatch** (the
+instruction stays `accepted`; the sweeper re-raises) until the integration hub
+(change 7) exists or the factory-arbitrated stack fix lands. The
+dispatch-dependent smoke legs below are gated on that resolution.
+
+Verify: both stacks' outputs are present; a re-deploy reports **no changes**;
+reseeding creates no duplicates. Diagnose a failed migration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-InventorySync \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 6)
+
+Then the manual checks (task 11.2), with an admin-capable token (the delivered
+`galaxy-admin` user works via `adminFullAccess`):
+
+```bash
+API_URL=<InventorySync ApiEndpoint output>
+BASE="$API_URL/tmf-api/inventorySyncManagement/v5"
+ADMIN_TOKEN=<admin access token>
+
+# 1. Unauthenticated submit → TMF-shaped 401 (no token).
+curl -si -X POST "$BASE/inventoryUpdate" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{}' | head -1
+
+# 2. Unauthorized caller → 403 (galaxy-pm on any command).
+# 3. Submit with no assignment for the type (resource → NULL seed) → 400
+#    NoSourceOfTruthAssigned naming the type, no instruction created.
+# 4. happy-path submit → 201 accepted → sent → confirmed, projection active
+#    + timestamp, InventoryUpdateStateChangeEvent and ProductStateChangeEvent
+#    on the bus (listener registered with component=inventory-sync — the
+#    m-0082 caveat). [Gated on the hub-seam resolution above.]
+# 5. Duplicate Idempotency-Key over the other entry (async queue with the
+#    submitter role) → original result, one instruction.
+# 6. reject scenario → failed + fallout item naming the order item, system
+#    and reason, projection unchanged; operator retry → confirmed, fallout
+#    resolved. [Gated on the hub seam.]
+# 7. timeout scenario → retried with the same key; late-confirm → polling
+#    fallback retrieves the confirmation, applied exactly once. [Gated.]
+# 8. Cancel an accepted instruction → cancelled, no call; cancel a sent
+#    instruction → 409 PastPointOfNoReturn.
+# 9. Termination instruction after confirmation → projection terminated +
+#    the type's state-change event. [Gated.]
+# 10. Switch the product assignment to a second registered system →
+#     subsequent updates go to the new system, none to the old. [Gated.]
+# 11. Unauthorized assignment change → 403, unchanged.
+```
+
+Record the results (endpoints, smoke outcomes, the cost check — no
+hourly-charged service is added; four Secrets Manager secrets ≈ $1.60/month)
+in `openspec/changes/add-inventory-sync/factory/deploy-report.md`, then run
+the real-AWS integration suite (task 9.3,
+`tests/integration/test_inventory_sync_dev.py`). The demo walkthrough is
+`docs/demo/add-inventory-sync.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Instructions stay `accepted` forever; sweeper errors in CloudWatch | The hub-seam dependency (m-0345/TEST-IS-5): `GALAXY_HUB_SEAM='stub'` with no bundled stub | Factory arbitration — change 7's hub (`GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL`) or the stack fix; do not work around by editing the stack env alone |
+| Events never reach a registered listener | EventHub not redeployed with the `inventory_sync_outbox` registry entry | Redeploy `Galaxy-dev-EventHub`; register listeners with `component=inventory-sync` (m-0082 caveat) |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `name/inventorySyncPublishBinding` policy exists in the store |
+| `500` on every create while reads pass | Missing DynamoDB idempotency verb (the m-0015 class) | Compare the API function's IAM grant list against the identity stack's (all five verbs) |
+| `503 PolicyServiceUnavailable` on commands | Verified Permissions unreachable | Fail closed by design — retry; reads keep working |
+| Callback confirmations rejected 401 `InvalidSignature` | Receiver-secret split broken (TM-IS-01) — the signer holds the wrong secret | The hub/stub signs with the receiver secret `galaxy/dev/inventory-sync/callback-hmac`; the simulator signs **to the hub** with the registry-namespace secret — check which leg failed in the logs |
+
+### Operations knobs
+
+- **Sweeper cadence** (`sweeper_interval`): the Scheduler rule is
+  `rate(1 minute)`; the retry-policy env vars
+  (`GALAXY_INVENTORY_MAX_ATTEMPTS` / `_BACKOFF_INITIAL` /
+  `_BACKOFF_COEFFICIENT` / `_BACKOFF_MAX` / `_CONFIRMATION_TIMEOUT` /
+  `_DISPATCH_GRACE`, defaults 3 / 2 s / 2.0 / 60 s / 30 s / 30 s) are set in
+  `infra/lib/inventory-sync-stack.ts` — change there and redeploy (no runtime
+  config surface).
+- **Change-7 handover:** when the integration hub lands, the hub **adopts**
+  the registry-namespace callback secret
+  `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`
+  (do not duplicate it), the test-scoped stub is deleted, and the dispatch
+  adapter repoints via `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL` — the
+  adapter module is the only code that touches the hub.
+
+## 3n. Model-registry stack — deploy (add-model-registry)
+
+One new stack plus **three additive entries** in the shared stacks (design ›
+Migration Plan; all config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'model-registry', clientName:
+   'galaxy-dev-model-registry-m2m', secretName:
+   'galaxy/dev/model-registry/m2m-client-secret'}` — its client id folds into
+   the hub's `GALAXY_AUTH_AUDIENCE` automatically; deploy ComponentIdentities
+   **before** ModelRegistry (the stack consumes the client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` += the five model-registry
+   actions (`readModelRegistry`, `manageModelProfile`,
+   `manageAgentModelBinding`, `testModelProfile`, `readModelRegistryAudit`)
+   plus the additive `modelRegistryRead` permit and the
+   `ModelRegistryPublishBinding` publish policy — deploy Identity before
+   ModelRegistry.
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `model_registry_outbox` — redeploy EventHub **before** (or together with)
+   ModelRegistry.
+
+Full deploy order:
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-ComponentIdentities Galaxy-dev-Identity \
+  Galaxy-dev-EventHub Galaxy-dev-ModelRegistry --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+node scripts/merge-cdk-outputs.mjs   # refresh infra/cdk-outputs.dev.json
+```
+
+The `Custom::GalaxyModelRegistryMigrations` custom resource runs the DSQL
+migrations during the stack create (ledger-guarded, idempotent — a re-deploy
+after any rollback is safe). The four `model_registry_*` tables live in the
+**existing** DSQL cluster (no new cluster).
+
+### Smoke (deploy verification, tasks 9.1/9.2)
+
+`npm run smoke` from the repo root (baseline health + the existing component
+401 probes), then the model-registry deploy-stage probes (unauthenticated —
+each must be a TMF-shaped `401`):
+
+| Probe | Expected |
+|---|---|
+| `GET <ApiEndpoint>/tmf-api/modelRegistryManagement/v1/modelProfile` | `401` `{code:401, reason:MissingToken}` |
+| `GET …/modelProfileResolution/reasoning` | `401` TMF |
+| `GET …/agentModelBinding` | `401` TMF |
+| `POST …/modelProfile` | `401` TMF |
+
+Real-AWS checks (the m-0015 lesson — several, all against live AWS):
+
+1. DSQL ledger: `schema_migrations` carries the eight model-registry entries
+   and the four tables exist in `public`.
+2. Cedar schema: the store defines the five model-registry actions.
+3. Cognito: the `galaxy-dev-model-registry-m2m` client exists and its secret
+   (`galaxy/dev/model-registry/m2m-client-secret`) is readable.
+4. EventHub sweeper: `GALAXY_OUTBOX_TABLES` ends with `model_registry_outbox`.
+5. Authenticated read path (seeded `galaxy-admin` via `USER_PASSWORD_AUTH`):
+   `GET /modelProfile` → `200`; `GET /modelProfileResolution/no-such-profile`
+   → `404 ProfileNotFound`; `GET /registryAuditEntry` → `200`. The publisher
+   M2M token is rejected on the API with `401 InvalidAudience` — expected: the
+   API audience is the PKCE web client only; the M2M client is the
+   hub-publish identity.
+
+The full admin round-trip (create → resolve → bind → rebind → test →
+deactivate, the hub-event legs, the non-admin 403s and the connectivity-test
+legs) is the real-AWS integration suite
+(`tests/integration/test_model_registry_dev.py`, task 7.3) — run it after the
+deploy. The demo walkthrough is `docs/demo/add-model-registry.md`.
+
+### Secret rotation (model API keys)
+
+The registry stores secret **references** (ARNs under the `galaxy-model-`
+prefix), never values. Rotating a model API key is a reference update — five
+steps, no deploy:
+
+1. **Store the new key** in Secrets Manager under a new secret name inside the
+   `galaxy-model-` prefix (the function's `GetSecretValue` IAM is scoped to
+   that prefix):
+
+   ```bash
+   aws secretsmanager create-secret --name galaxy-model-<provider>-<date> \
+     --secret-string '{"apiKey": "<new-key>"}' --profile aws-toolkit --region us-east-2
+   ```
+
+2. **Point the profile at the new reference** (admin; audited — the audit
+   records the old and new reference identifiers only, never a value):
+
+   ```bash
+   curl -s -X PATCH "$BASE/modelProfile/<profile-id>" \
+     -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/merge-patch+json" \
+     -H "Idempotency-Key: $(uuidgen)" \
+     -d '{"secretReference": "arn:aws:secretsmanager:us-east-2:<acct>:secret:galaxy-model-<provider>-<date>"}'
+   ```
+
+3. **Verify connectivity** with the new key — `POST /modelProfile/<id>/test`
+   must report `healthy` (or an `unhealthy` reason that is not
+   `authenticationFailed`):
+
+   ```bash
+   curl -s -X POST "$BASE/modelProfile/<profile-id>/test" \
+     -H "Authorization: Bearer $ADMIN_TOKEN"
+   ```
+
+4. **Confirm resolution** returns the new ARN and no credential value:
+   `GET /modelProfileResolution/<name>`.
+
+5. **Retire the old secret** once no profile references it (check the audit
+   trail / `GET /modelProfile` for references), then delete it:
+
+   ```bash
+   aws secretsmanager delete-secret --secret-id galaxy-model-<provider>-<old> \
+     --recovery-window-in-days 7 --profile aws-toolkit --region us-east-2
+   ```
+
+A profile left pointing at a deleted secret fails resolution with
+`409 SecretReferenceMissing` (distinguishable — never a silent fallback).
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `401 InvalidAudience` with the M2M token on the API | Expected — the publisher client is the hub-publish identity, not an API caller | Use a user token (PKCE) for API calls |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities `PublisherClientIds` entry and the `ModelRegistryPublishBinding` policy exists in the store |
+| `503 PolicyServiceUnavailable` on any operation | Verified Permissions unreachable | Fail closed by design — retry; never a workaround toggle |
+| Events never reach a listener | EventHub not redeployed with the `model_registry_outbox` registry entry, or listener registered with `eventType=` | Redeploy EventHub; register listeners with `component=model-registry` (m-0082 caveat) |
+| `409 SecretReferenceMissing` at resolution | The referenced secret was deleted | Re-store the key and PATCH the profile's `secretReference` (rotation steps above) |
+| Connectivity test `unhealthy: unreachable` with a real provider URL | SSRF guard rejected the host (private/link-local/metadata range) or DNS failure | The guard is intentional (T-4); only public provider endpoints are allowed |
+
+## 4. Smoke test, then idempotency re-run
+
+From the repo root, run the smoke test (it reads the URL from
+`infra/cdk-outputs.dev.json`):
+
+```bash
+npm run smoke
+```
+
+Exit 0 means the endpoint answered HTTP 200 with `status: "ok"` and a
+non-empty `version`. Exit 1 means it did not become healthy within the
+timeout (tune with `SMOKE_TIMEOUT_S` / `SMOKE_POLL_INTERVAL_S`); diagnose via
+the Lambda and API Gateway logs in CloudWatch.
+
+Then confirm the baseline is stable — re-run the deploy from `infra/`:
+
+```bash
+npx cdk deploy Galaxy-dev-Baseline --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+It must report **no changes** (idempotent re-deployment).
+
+## 5. Rollback and teardown
+
+- **Failed deploy:** CloudFormation rolls back automatically. Diagnose with:
+
+  ```bash
+  aws cloudformation describe-stack-events --stack-name Galaxy-dev-Baseline \
+    --profile aws-toolkit --region us-east-2
+  ```
+
+  Fix infrastructure issues in `infra/`; hand app defects to the owning
+  developer. Never delete stacks to work around a failure without human
+  approval.
+
+- **Full teardown** — only on human decision:
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-Baseline --profile aws-toolkit
+  ```
+
+  Then confirm no retained resources remain (the baseline uses
+  `RemovalPolicy.DESTROY` throughout, so nothing should be left).
+
+- **Identity-stack teardown** (`Galaxy-dev-Identity`, added by
+  `add-identity-access`; TM-06 / design › Teardown runbook). Two caveats make
+  this stack different from the baseline:
+
+  1. **Non-CFN resources survive `cdk destroy`.** The M2M client
+     `galaxy-dev-m2m` and every secret under `galaxy/dev/identity/`
+     (`m2m-client-secret`, `admin-user-password`, `pm-user-password`) are
+     created by the custom-resource Lambdas, not by CloudFormation. After
+     destroy they remain — the M2M secret is **valid credentials** (~$0.40/month
+     for the secret alone), so delete them explicitly.
+  2. **Non-empty user pool.** `cdk destroy` can fail to delete a user pool that
+     still contains users. Delete the seeded users (`galaxy-admin`,
+     `galaxy-pm`) before destroying the stack.
+
+  Run these steps **before** `cdk destroy Galaxy-dev-Identity`, in order.
+  Capture the user pool id first (the `M2MClientId` output is also only
+  available while the stack exists):
+
+  ```bash
+  USER_POOL_ID=$(aws cloudformation describe-stacks \
+    --stack-name Galaxy-dev-Identity --profile aws-toolkit --region us-east-2 \
+    --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+
+  # 1. Delete the seeded users (required before the user pool can be deleted).
+  aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+    --username galaxy-admin --profile aws-toolkit --region us-east-2
+  aws cognito-idp admin-delete-user --user-pool-id "$USER_POOL_ID" \
+    --username galaxy-pm --profile aws-toolkit --region us-east-2
+
+  # 2. Delete the orphaned M2M client (not CFN-managed).
+  M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+    --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+    --query "UserPoolClients[?ClientName=='galaxy-dev-m2m'].ClientId" --output text)
+  aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+    --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+
+  # 3. Delete the galaxy secret paths (M2M secret + seeded user passwords).
+  #    Irreversible in dev — no recovery window.
+  for SECRET in m2m-client-secret admin-user-password pm-user-password; do
+    aws secretsmanager delete-secret \
+      --secret-id "galaxy/dev/identity/$SECRET" \
+      --force-delete-without-recovery \
+      --profile aws-toolkit --region us-east-2
+  done
+  ```
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/identity \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-Identity \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  ```
+
+  If the stack was already destroyed before this cleanup ran, the same
+  `cognito-idp` and `secretsmanager` commands still apply — look up the user
+  pool id in the Cognito console (or `aws cognito-idp list-user-pools`) since
+  the stack outputs are gone.
+
+- **Product-catalog stack teardown** (`Galaxy-dev-ProductCatalog`, added by
+  `add-product-catalog`; design › Migration Plan step 4; threat-model
+  TM-06/T-21). Destroy it **before** `Galaxy-dev-EventHub`,
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` — it consumes their
+  outputs. Most resources are CFN-managed and go with the stack: the API +
+  Lambda, the two additive Cedar policies
+  (`name/catalogManagerManageProductSpecification`,
+  `name/productCatalogPublishBinding` — `CfnPolicy` resources of this stack,
+  in the Identity stack's store) and the `catalogManager` Cognito group.
+
+  Two things are **not** CFN-managed and survive `cdk destroy`. (The dedicated
+  M2M client `galaxy-dev-product-catalog-m2m` + its secret
+  `galaxy/dev/product-catalog/m2m-client-secret` are owned by
+  `Galaxy-dev-ComponentIdentities` — ADR-0004 — and are cleaned up in its
+  teardown below, not here.)
+
+  1. **DSQL tables created by the migration custom resource** —
+     `product_specification`, `product_characteristic`, `product_service_link`,
+     `product_spec_usage` (and their async indexes) and `product_catalog_outbox`
+     are DDL applied by `Custom::GalaxyProductCatalogMigrations`, not CFN
+     resources. If you are also destroying `Galaxy-dev-Foundation` (full
+     teardown), the shared cluster goes with it and this step is moot. If you
+     keep the cluster, drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS product_catalog_outbox;
+     DROP TABLE IF EXISTS product_spec_usage;
+     DROP TABLE IF EXISTS product_service_link;
+     DROP TABLE IF EXISTS product_characteristic;
+     DROP TABLE IF EXISTS product_specification;
+     ```
+
+  2. **The `catalogManager` seed row** (DML by `Custom::GalaxyProductCatalogSeed`
+     in `identity_role`, `is_system = true`) — survives the destroy; harmless
+     (a re-deploy re-seeds it idempotently). Optional cleanup:
+     `DELETE FROM identity_role WHERE name = 'catalogManager';`
+
+  **Revert the sweeper-registry entry:** `GALAXY_OUTBOX_TABLES` on the
+  `Galaxy-dev-EventHub` sweeper goes back to `'demo_outbox'` — an additive
+  config change in the EventHub stack, applied by redeploying it. Moot under a
+  full teardown (the EventHub stack is destroyed anyway).
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ProductCatalog --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ProductCatalog \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  # (The product-catalog M2M client + secret are owned by
+  #  Galaxy-dev-ComponentIdentities — ADR-0004 — verified in its teardown.)
+  ```
+
+- **Service-catalog stack teardown** (`Galaxy-dev-ServiceCatalog`, added by
+  `add-service-catalog`; design › Migration Plan step 3). Destroy it
+  **before** `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`,
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` — it consumes their
+  outputs. Most resources are CFN-managed and go with the stack: the API +
+  router Lambda, the two additive Cedar policies
+  (`name/serviceDesignerManageServiceCatalog`,
+  `name/serviceCatalogPublishBinding` — `CfnPolicy` resources of this stack,
+  in the Identity stack's store) and the `serviceDesigner` Cognito group.
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `service_catalog_spec`, `service_catalog_characteristic`,
+     `service_catalog_pattern`, `service_catalog_dry_run`,
+     `service_catalog_rule`, `service_catalog_rule_target`,
+     `service_catalog_rule_head` (and their async indexes) and
+     `service_catalog_outbox` are DDL applied by
+     `Custom::GalaxyServiceCatalogMigrations`, not CFN resources. If you are
+     also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+     cluster goes with it and this step is moot. If you keep the cluster,
+     drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS service_catalog_outbox;
+     DROP TABLE IF EXISTS service_catalog_rule_head;
+     DROP TABLE IF EXISTS service_catalog_rule_target;
+     DROP TABLE IF EXISTS service_catalog_rule;
+     DROP TABLE IF EXISTS service_catalog_dry_run;
+     DROP TABLE IF EXISTS service_catalog_pattern;
+     DROP TABLE IF EXISTS service_catalog_characteristic;
+     DROP TABLE IF EXISTS service_catalog_spec;
+     ```
+
+  2. **The `serviceDesigner` seed row** (DML by
+     `Custom::GalaxyServiceCatalogRoleSeed` in `identity_role`,
+     `is_system = true`) — survives the destroy; harmless (a re-deploy
+     re-seeds it idempotently). Optional cleanup:
+     `DELETE FROM identity_role WHERE name = 'serviceDesigner';`
+
+  3. **The seeded demo content** (CFS/RFS/pattern rows in the
+     `service_catalog_*` tables by `Custom::GalaxyServiceCatalogContentSeed`)
+     — moot once the tables are dropped (step 1), or on a full teardown.
+
+  **Revert the sweeper-registry entry:** `GALAXY_OUTBOX_TABLES` on the
+  `Galaxy-dev-EventHub` sweeper goes back to
+  `'demo_outbox,product_catalog_outbox'` — an additive config change in the
+  EventHub stack, applied by redeploying it. Moot under a full teardown (the
+  EventHub stack is destroyed anyway).
+
+  **Revert the ComponentIdentities registry entry:** remove the
+  `service-catalog` entry (`{component: 'service-catalog', clientName:
+  'galaxy-dev-service-catalog-m2m', secretName:
+  'galaxy/dev/service-catalog/m2m-client-secret'}`) from
+  `infra/lib/component-identities-stack.ts` and redeploy
+  `Galaxy-dev-ComponentIdentities` — the client id then leaves the hub's
+  `GALAXY_AUTH_AUDIENCE` automatically. The entry is inert if unused, so
+  this is only needed for a clean teardown.
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ServiceCatalog --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ServiceCatalog \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  # (The service-catalog M2M client + secret are owned by
+  #  Galaxy-dev-ComponentIdentities — ADR-0004 — deleted explicitly in its
+  #  teardown below.)
+  ```
+
+- **CPQ-simulator and order-intake-stub teardown** (`Galaxy-dev-CpqSimulator`
+  + `Galaxy-dev-OrderIntakeStub`, added by `add-cpq-simulator`; design ›
+  Migration Plan step 5). Destroy them in **reverse deploy order** —
+  `Galaxy-dev-OrderIntakeStub` **before** `Galaxy-dev-CpqSimulator` (the stub
+  stack imports the simulator's API-function role for the SQS grant), and
+  both **before** `Galaxy-dev-ComponentIdentities` and `Galaxy-dev-Identity`.
+  Everything the two stacks create is CFN-managed and goes with the stacks —
+  the APIs + Lambdas, the `cpq-simulator-state` and `stub-orders` DynamoDB
+  tables (DESTROY policy), the stub SQS queue and recorder, the seed custom
+  resource. No DSQL tables, no Cedar policies, no Cognito groups, no
+  sweeper-registry entries.
+
+  1. **Revert the `ComponentIdentities` `SIMULATOR_REGISTRY` entry:** remove
+     the `cpq-simulator` entry (`{component: 'cpq-simulator', clientName:
+     'galaxy-dev-cpq-simulator-m2m', secretName:
+     'galaxy/dev/cpq-simulator/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy
+     `Galaxy-dev-ComponentIdentities`. The entry is inert if unused, so this
+     is only needed for a clean teardown.
+  2. **Explicitly remove the M2M client and its secret.** The provisioner's
+     Delete is a **no-op** (ADR-0004, threat-model T-15) — the client
+     `galaxy-dev-cpq-simulator-m2m` and the secret
+     `galaxy/dev/cpq-simulator/m2m-client-secret` survive every destroy and
+     the secret is **valid credentials** (~$0.40/month). Delete them after
+     the stack destroys (the commands also work if the stacks were already
+     destroyed — look up the user pool id in the Cognito console):
+
+     ```bash
+     USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+       --query "UserPoolClients[?ClientName=='galaxy-dev-cpq-simulator-m2m'].ClientId" --output text)
+     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id "galaxy/dev/cpq-simulator/m2m-client-secret" \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  Then destroy the stacks (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-OrderIntakeStub --profile aws-toolkit
+  npx cdk destroy Galaxy-dev-CpqSimulator --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-OrderIntakeStub \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-CpqSimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/cpq-simulator \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **Product-ordering stack teardown** (`Galaxy-dev-ProductOrdering`, added by
+  `add-product-ordering`; design › Migration Plan step 7; threat-model T-23).
+  Destroy it **before** `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`,
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` — it consumes their outputs
+  (and imports the CpqSimulator role ARN for the queue grant, so destroy
+  `Galaxy-dev-ProductOrdering` before `Galaxy-dev-CpqSimulator` too). Most
+  resources are CFN-managed and go with the stack: the API + router Lambda +
+  consumer Lambda, the intake queue + DLQ, the migration custom resource and
+  the two additive Cedar policies (`name/orderIntakeProductOrder`,
+  `name/productOrderingPublishBinding` — `CfnPolicy` resources of this stack,
+  in the Identity stack's store).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `product_order`, `product_order_item`,
+     `product_order_item_relationship`, `product_order_revision`,
+     `product_order_cancellation` (and their async indexes) and
+     `product_ordering_outbox` are DDL applied by
+     `Custom::GalaxyProductOrderingMigrations`, not CFN resources. If you are
+     also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+     cluster goes with it and this step is moot. If you keep the cluster,
+     drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS product_ordering_outbox;
+     DROP TABLE IF EXISTS product_order_cancellation;
+     DROP TABLE IF EXISTS product_order_revision;
+     DROP TABLE IF EXISTS product_order_item_relationship;
+     DROP TABLE IF EXISTS product_order_item;
+     DROP TABLE IF EXISTS product_order;
+     ```
+
+  2. **The `product_spec_usage` seam rows** (DML by the acceptance
+     transactions, `consumer_component = 'product-ordering'`) — they survive
+     the destroy and keep blocking deletion of the referenced catalog versions
+     (the catalog's delete guard reads them). Moot once the catalog tables are
+     dropped or on a full teardown. Optional cleanup if you keep the catalog:
+     `DELETE FROM product_spec_usage WHERE consumer_component = 'product-ordering';`
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+     a **no-op** (ADR-0004, threat-model T-23/AR-4) — the client
+     `galaxy-dev-product-ordering-m2m` and the secret
+     `galaxy/dev/product-ordering/m2m-client-secret` survive every destroy and
+     the secret is **valid credentials** (~$0.40/month). Remove them
+     explicitly after the stack destroys (the commands also work if the stack
+     was already destroyed — look up the user pool id in the Cognito console):
+
+     ```bash
+     USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+       --query "UserPoolClients[?ClientName=='galaxy-dev-product-ordering-m2m'].ClientId" --output text)
+     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id "galaxy/dev/product-ordering/m2m-client-secret" \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  **Revert the four additive entries** (design › Migration Plan step 7 — all
+  are config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `product-ordering` entry
+     (`{component: 'product-ordering', clientName:
+     'galaxy-dev-product-ordering-m2m', secretName:
+     'galaxy/dev/product-ordering/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy — the client id
+     then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the
+     `GalaxyIdentity::Action::"manageProductOrder"` registration from
+     `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper goes back to
+     `'demo_outbox,product_catalog_outbox,service_catalog_outbox'` — redeploy.
+  4. `Galaxy-dev-ProductCatalog`: remove the product-ordering M2M client id
+     from `GALAXY_AUTH_AUDIENCE` and redeploy.
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ProductOrdering --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ProductOrdering \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/product-ordering \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **Service-ordering stack teardown** (`Galaxy-dev-ServiceOrdering`, added by
+  `add-service-ordering`; design › Migration Plan step 8; threat-model
+  T-24/AR-4). Destroy it **before** `Galaxy-dev-ComponentIdentities`,
+  `Galaxy-dev-EventHub`, `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` —
+  it consumes their outputs. Most resources are CFN-managed and go with the
+  stack: the API + router Lambda + consumer Lambda, the delivery queue + DLQ +
+  ESM, the migration custom resource, the hub-registration custom resource and
+  the three additive Cedar policies (`name/serviceOrderingCommand`,
+  `name/serviceOrderingRegisterHub`, `name/serviceOrderingPublishBinding` —
+  `CfnPolicy` resources of this stack, in the Identity stack's store).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `service_order`, `service_order_item`, `decomposition_run`,
+     `service_order_cancellation`, `service_order_revision` (and their async
+     indexes) and `service_ordering_outbox` are DDL applied by
+     `Custom::GalaxyServiceOrderingMigrations`, not CFN resources. If you are
+     also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+     cluster goes with it and this step is moot. If you keep the cluster,
+     drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS service_ordering_outbox;
+     DROP TABLE IF EXISTS service_order_revision;
+     DROP TABLE IF EXISTS service_order_cancellation;
+     DROP TABLE IF EXISTS decomposition_run;
+     DROP TABLE IF EXISTS service_order_item;
+     DROP TABLE IF EXISTS service_order;
+     ```
+
+  2. **The hub listener registration** (the `event_subscription` row + bus
+     rule the deploy-time registration created) — unregister it **before** the
+     destroy (the hub deletes its own queue on unregister):
+
+     ```bash
+     API_URL=<EventHubApiUrl output>
+     ADMIN_TOKEN=<admin access token>
+     BASE="$API_URL/tmf-api/event/v4"
+     curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub?state=active&limit=50"
+     curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub/<subscription-id>"
+     ```
+
+     (The stack's own delivery queue `galaxy-eventhub-service-ordering` + DLQ
+     are CFN-managed and go with the stack; only the hub-created registration
+     artifacts need this step.)
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+     a **no-op** (ADR-0004, threat-model T-24/AR-4) — the client
+     `galaxy-dev-service-ordering-m2m` and the secret
+     `galaxy/dev/service-ordering/m2m-client-secret` survive every destroy and
+     the secret is **valid credentials** (~$0.40/month). Remove them
+     explicitly after the stack destroys (the commands also work if the stack
+     was already destroyed — look up the user pool id in the Cognito console):
+
+     ```bash
+     USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+       --query "UserPoolClients[?ClientName=='galaxy-dev-service-ordering-m2m'].ClientId" --output text)
+     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id "galaxy/dev/service-ordering/m2m-client-secret" \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  **Revert the five additive entries** (design › Migration Plan step 8 — all
+  are config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `service-ordering` entry
+     (`{component: 'service-ordering', clientName:
+     'galaxy-dev-service-ordering-m2m', secretName:
+     'galaxy/dev/service-ordering/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy — the client id
+     then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the
+     `GalaxyIdentity::Action::"manageServiceOrder"` registration from
+     `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper goes back to
+     `'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox'`
+     — redeploy.
+  4. `Galaxy-dev-ProductOrdering`: remove the service-ordering M2M client id
+     from `GALAXY_AUTH_AUDIENCE` and redeploy.
+  5. `Galaxy-dev-ServiceCatalog`: remove the service-ordering M2M client id
+     from `GALAXY_AUTH_AUDIENCE` and redeploy.
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit
+
+- **Party-account and party-simulator teardown** (`Galaxy-dev-PartyAccount` +
+  `Galaxy-dev-PartySimulator`, added by `add-party-account`; design ›
+  Migration Plan step 4; threat-model T-15). Destroy them in **reverse deploy
+  order** — `Galaxy-dev-PartyAccount` **before** `Galaxy-dev-PartySimulator`
+  (it imports the simulator's `ApiEndpoint` output), and both **before**
+  `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`, `Galaxy-dev-Identity`
+  and `Galaxy-dev-Foundation`. Most resources are CFN-managed and go with the
+  stacks: the APIs + Lambdas (router, consumer, sync entry), the commands
+  queue + DLQ, the scheduler sweep schedule, the migration custom resource,
+  the six additive Cedar policies (`name/partyReadCollection`,
+  `name/partyReadAssignedRecord`, `name/partyRecordInteraction`,
+  `name/partyTriggerReferenceSync`, `name/partyResolveReferenceClient`,
+  `name/partyAccountPublishBinding` — `CfnPolicy` resources of the
+  PartyAccount stack, in the Identity stack's store), the
+  `party-simulator-state` DynamoDB table (DESTROY policy) and the simulator
+  seed custom resource.
+
+  Four things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+      `party_customer`, `party_role`, `party_account`, `party_interaction`,
+      `party_sync_run` (and their async indexes) and `party_account_outbox`
+      are DDL applied by `Custom::GalaxyPartyAccountMigrations`, not CFN
+      resources. If you are also destroying `Galaxy-dev-Foundation` (full
+      teardown), the shared cluster goes with it and this step is moot. If you
+      keep the cluster, drop the tables with any DSQL client (`admin` role):
+
+      ```sql
+      DROP TABLE IF EXISTS party_account_outbox;
+      DROP TABLE IF EXISTS party_sync_run;
+      DROP TABLE IF EXISTS party_interaction;
+      DROP TABLE IF EXISTS party_account;
+      DROP TABLE IF EXISTS party_role;
+      DROP TABLE IF EXISTS party_customer;
+      ```
+
+  2. **The `orderOperations` seed row** (DML by the Identity stack's role seed
+      in `identity_role`, `is_system = true`) — survives the destroy; harmless
+      (a re-deploy re-seeds it idempotently). Optional cleanup:
+      `DELETE FROM identity_role WHERE name = 'orderOperations';`
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+      a **no-op** (ADR-0004, threat-model T-15) — the client
+      `galaxy-dev-party-account-m2m` and the secret
+      `galaxy/dev/party-account/m2m-client-secret` survive every destroy and
+      the secret is **valid credentials** (~$0.40/month). Remove them
+      explicitly after the stack destroys (the commands also work if the stack
+      was already destroyed — look up the user pool id in the Cognito console):
+
+      ```bash
+      USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+      M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+        --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+        --query "UserPoolClients[?ClientName=='galaxy-dev-party-account-m2m'].ClientId" --output text)
+      aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+        --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+      aws secretsmanager delete-secret \
+        --secret-id "galaxy/dev/party-account/m2m-client-secret" \
+        --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+      ```
+
+  4. **Runtime-created listener pipelines** — if the demo's listener
+      (`component=party-account`) was registered, unregister it **before** the
+      destroy (the hub deletes its own queues on unregister), per the
+      EventHub teardown's orphan sweep below.
+
+  **Revert the three additive entries** (design › Migration Plan step 4 — all
+  are config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `party-account` entry
+      (`{component: 'party-account', clientName:
+      'galaxy-dev-party-account-m2m', secretName:
+      'galaxy/dev/party-account/m2m-client-secret'}`) from
+      `infra/lib/component-identities-stack.ts` and redeploy — the client id
+      then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the `readPartyData`,
+      `recordPartyInteraction` and `triggerReferenceSync` action registrations
+      (and their entity types) from `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper goes back to
+      `'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox'`
+      — redeploy.
+
+  Then destroy the stacks (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-PartyAccount --profile aws-toolkit
+  npx cdk destroy Galaxy-dev-PartySimulator --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ServiceOrdering \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/service-ordering \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-PartyAccount \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-PartySimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/party-account \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **Change-9 repoint seam (no teardown needed).** When `add-product-ordering`
+  (change 4) lands, the simulator is repointed with **target configuration
+  only** — `PUT /_sim/cpq/config {"targetUrl": "<real product-ordering
+  ApiEndpoint>"}` (the real endpoint uses the same TMF630 base path, so the
+  simulator appends the same resource paths) — no code change, no redeploy.
+  The stub stack is then retired with the destroy commands above.
+
+- **Integration-hub and integration-hub-stub teardown**
+  (`Galaxy-dev-IntegrationHub` + `Galaxy-dev-IntegrationHubStub`, added by
+  `add-integration-hub`; design › Migration Plan). Destroy
+  `Galaxy-dev-IntegrationHubStub` **before** `Galaxy-dev-IntegrationHub`
+  (the stub imports the hub's `apiEndpoint` output), and both **before**
+  `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-Identity` and
+  `Galaxy-dev-Foundation` (the hub consumes their outputs). Most resources
+  are CFN-managed and go with the stacks: the two HTTP APIs, the router +
+  health-sweeper + delivery-sweeper + stub Lambdas, the two Scheduler rules,
+  the migration custom resource, the two DynamoDB tables
+  (`galaxy-hub-callback-correlation`, `galaxy-hub-rate-limit`), the S3
+  bucket `galaxy-dev-integration-hub-openapi` and the stub's registry
+  callback secret (`galaxy/dev/integration-hub/registry/integration-hub-stub/
+  callback-hmac` — a CFN `Secret` of the stub stack).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** — `hub_system`,
+     `hub_system_version`, `hub_mapping`, `hub_openapi`, `hub_caller` (and
+     their async indexes) are DDL applied by
+     `Custom::GalaxyIntegrationHubMigrations`, not CFN resources. If you are
+     also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+     cluster goes with it and this step is moot. If you keep the cluster,
+     drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS hub_caller;
+     DROP TABLE IF EXISTS hub_openapi;
+     DROP TABLE IF EXISTS hub_mapping;
+     DROP TABLE IF EXISTS hub_system_version;
+     DROP TABLE IF EXISTS hub_system;
+     ```
+
+  2. **Manually created registry secrets.** The demo (and any operator) may
+     create secrets in the hub-managed namespace by hand — e.g.
+     `galaxy/dev/integration-hub/registry/integration-hub-stub/api-key`
+     (the demo's auth secret). The provisioner/stack delete does **not**
+     touch them; remove them explicitly (the secret is ~$0.40/month):
+
+     ```bash
+     aws secretsmanager list-secrets \
+       --filters Key=name,Values=galaxy/dev/integration-hub/registry \
+       --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id galaxy/dev/integration-hub/registry/integration-hub-stub/api-key \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  3. **The additive identity entries** (design › Migration Plan step 1) —
+     revert them by editing the Identity stack and redeploying it: remove
+     the four Cedar actions (`manageIntegrationSystem`, `manageMapping`,
+     `viewIntegrationSystem`, `viewMapping`) from `buildCedarSchema()`, the
+     `integrationEngineer` Cognito group + role attribute seed and the
+     integration-hub Cedar grants (integrationEngineer + admin blanket; the
+     read actions are not granted to `customerProjectManager`). Each entry
+     is inert once the hub stacks are destroyed, so this is only needed for
+     a clean teardown.
+
+  Then destroy the stacks (human-approval prompts):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-IntegrationHubStub --profile aws-toolkit
+  npx cdk destroy Galaxy-dev-IntegrationHub --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-IntegrationHub \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/integration-hub \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **Inventory-simulator and inventory-sync teardown** (`Galaxy-dev-InventorySimulator`
+  and `Galaxy-dev-InventorySync`, added by `add-inventory-sync`; design ›
+  Migration Plan step 7; threat-model T-28). Destroy **both** before
+  `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`, `Galaxy-dev-Identity`
+  and `Galaxy-dev-Foundation` — they consume those stacks' outputs (the two new
+  stacks are independent of each other, so either order between them works):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-InventorySync Galaxy-dev-InventorySimulator \
+    --profile aws-toolkit
+  ```
+
+  Most resources are CFN-managed and go with the stacks: both HTTP APIs +
+  router/consumer/sweeper Lambdas, the intake queue + DLQ, the submitter
+  execution role, the migration custom resource, the three additive Cedar
+  policies (`name/inventorySubmitUpdate`, `name/inventoryManageAssignment`,
+  `name/inventorySyncPublishBinding` — `CfnPolicy` resources of the
+  InventorySync stack, in the Identity stack's store), the simulator's
+  DynamoDB state table, and the simulator stack's two Secrets Manager secrets
+  (`galaxy/dev/inventory-simulator/api-key`,
+  `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `inventory_update`, `inventory_projection`, `inventory_assignment`,
+     `inventory_fallout` (and their async indexes) and `inventory_sync_outbox`
+     are DDL applied by the migration custom resource, not CFN resources. If
+     you are also destroying `Galaxy-dev-Foundation` (full teardown), the
+     shared cluster goes with it and this step is moot. If you keep the
+     cluster, drop the tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS inventory_sync_outbox;
+     DROP TABLE IF EXISTS inventory_fallout;
+     DROP TABLE IF EXISTS inventory_assignment;
+     DROP TABLE IF EXISTS inventory_projection;
+     DROP TABLE IF EXISTS inventory_update;
+     ```
+
+  2. **The receiver callback secret** `galaxy/dev/inventory-sync/callback-hmac`
+     — created by the InventorySync stack's `CallbackHmacSecret` construct; if
+     it is CFN-managed it goes with the stack, but verify after the destroy
+     (a retained secret is a valid signing credential):
+
+     ```bash
+     aws secretsmanager list-secrets \
+       --filters Key=name,Values=galaxy/dev/inventory-sync \
+       --profile aws-toolkit --region us-east-2   # expect no matches
+     ```
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+     a **no-op** (ADR-0004, threat-model T-28) — the client
+     `galaxy-dev-inventory-sync-m2m` and the secret
+     `galaxy/dev/inventory-sync/m2m-client-secret` survive every destroy and
+     the secret is **valid credentials** (~$0.40/month). Remove them
+     explicitly after the stack destroys (the commands also work if the stack
+     was already destroyed — look up the user pool id in the Cognito console):
+
+     ```bash
+     USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+       --query "UserPoolClients[?ClientName=='galaxy-dev-inventory-sync-m2m'].ClientId" --output text)
+     aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+       --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+     aws secretsmanager delete-secret \
+       --secret-id "galaxy/dev/inventory-sync/m2m-client-secret" \
+       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+     ```
+
+  **Revert the three additive entries** (design › Migration Plan step 7 — all
+  are config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `inventory-sync` entry
+     (`{component: 'inventory-sync', clientName:
+     'galaxy-dev-inventory-sync-m2m', secretName:
+     'galaxy/dev/inventory-sync/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy — the client id
+     then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the
+     `GalaxyIdentity::Action::"submitInventoryUpdate"` and
+     `GalaxyIdentity::Action::"manageInventoryAssignment"` registrations from
+     `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper goes back to
+     `'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox'`
+     — redeploy.
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-InventorySync \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-InventorySimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  ```
+
+
+- **D16 inventory-sync seam flip (runbook; resolves board red-flag m-0345).**
+  Once `Galaxy-dev-IntegrationHub` is deployed and the `hub_caller` seed is
+  wired (task 10.3 — requires `change/add-inventory-sync` merged to main
+  first, factory-scheduled), flip the inventory-sync seam from the
+  test-scoped stub to the real hub. The flip is **one env pair** in
+  `infra/lib/inventory-sync-stack.ts` (a file on the
+  `change/add-inventory-sync` branch):
+
+  1. Set `GALAXY_HUB_SEAM='http'` and `GALAXY_HUB_URL` = the IntegrationHub
+     stack's `ApiUrl` output on the inventory-sync functions.
+  2. Delete the inventory-sync test-scoped hub stub (its stack/construct and
+     any `GALAXY_HUB_SEAM='stub'` wiring).
+  3. Redeploy `Galaxy-dev-InventorySync`.
+
+  Verify: an inventory-sync dispatch through the real hub completes via the
+  signed callback at `POST /callbacks/inventory-sync` (the m-0345 dispatch
+  legs — accepted→sent→confirmed, type events, reject→fallout,
+  timeout/late-confirm, assignment-switch redirect — become runnable against
+  dev), and `factory/deploy-report.md` records the resolution. **Trivially
+  reversible:** flip `GALAXY_HUB_SEAM` back to `'stub'` and redeploy.
+
+- **Change-8 retirement note (integration-hub-stub).** The stub target
+  (`Galaxy-dev-IntegrationHubStub`, D15) is **retired or absorbed when the
+  Cosmos/OSO simulators land** (change 8) — the simulators are registered as
+  ordinary registry entries pointing at their own endpoints, and the stub
+  stack is destroyed with the commands above. It must never become a
+  de-facto simulator.
+
+- **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
+  added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` (after
+  `Galaxy-dev-ProductOrdering`, `Galaxy-dev-ProductCatalog`,
+  `Galaxy-dev-ServiceCatalog`, `Galaxy-dev-PartyAccount` and
+  `Galaxy-dev-EventHub`, which consume its
+  client ids — and after `Galaxy-dev-ServiceOrdering`, which consumes its
+  publisher client id, and after `Galaxy-dev-CpqSimulator` /
+  `Galaxy-dev-OrderIntakeStub`, which consume the simulator client id). The
+  dedicated M2M clients — `galaxy-dev-product-catalog-m2m` + its secret
+  `galaxy/dev/product-catalog/m2m-client-secret`, (added by
+  `add-service-catalog`) `galaxy-dev-service-catalog-m2m` + its secret
+  `galaxy/dev/service-catalog/m2m-client-secret`, (added by
+  `add-cpq-simulator`, `SIMULATOR_REGISTRY`) `galaxy-dev-cpq-simulator-m2m` +
+  its secret `galaxy/dev/cpq-simulator/m2m-client-secret`, (added by
+  `add-product-ordering`, `PUBLISHER_REGISTRY`)
+  `galaxy-dev-product-ordering-m2m` + its secret
+  `galaxy/dev/product-ordering/m2m-client-secret`, (added by
+  `add-service-ordering`, `PUBLISHER_REGISTRY`)
+  `galaxy-dev-service-ordering-m2m` + its secret
+  `galaxy/dev/service-ordering/m2m-client-secret`, and (added by
+  `add-party-account`, `PUBLISHER_REGISTRY`) `galaxy-dev-party-account-m2m` +
+  its secret `galaxy/dev/party-account/m2m-client-secret` — are owned by this
+  stack and are **not** CFN-managed — the provisioner's delete is a no-op
+  (TM-06/T-21, T-15, T-23, T-24), so delete all six pairs explicitly after
+  the destroy (each secret is valid credentials, ~$0.40/month):
+
+  ```bash
+  USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+  for CLIENT_NAME in galaxy-dev-product-catalog-m2m galaxy-dev-service-catalog-m2m \
+                     galaxy-dev-cpq-simulator-m2m galaxy-dev-product-ordering-m2m \
+                     galaxy-dev-service-ordering-m2m \
+                     galaxy-dev-party-account-m2m; do
+    M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+      --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+      --query "UserPoolClients[?ClientName=='$CLIENT_NAME'].ClientId" --output text)
+    aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+      --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+  done
+  for SECRET in galaxy/dev/product-catalog/m2m-client-secret \
+                galaxy/dev/service-catalog/m2m-client-secret \
+                galaxy/dev/cpq-simulator/m2m-client-secret \
+                galaxy/dev/product-ordering/m2m-client-secret \
+                galaxy/dev/service-ordering/m2m-client-secret \
+                galaxy/dev/party-account/m2m-client-secret; do
+    aws secretsmanager delete-secret \
+      --secret-id "$SECRET" \
+      --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+  done
+  ```
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ComponentIdentities --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ComponentIdentities \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/product-catalog \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/service-catalog \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/cpq-simulator \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/product-ordering \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/service-ordering \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/party-account \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+- **Event-hub stack teardown** (`Galaxy-dev-EventHub`, added by
+  `add-event-hub`; design › Migration Plan; threat-model T-17). Destroy it
+  **before** `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` — it consumes
+  their outputs and imports the Identity user pool. Most resources are
+  CFN-managed and go with the stack: the bus `galaxy-events`, the hub API +
+  Lambda, the sweeper + its Scheduler schedule, the demo publisher/consumer
+  Lambdas, the demo consumer's pre-provisioned queue + DLQ + ESM, the shared
+  activation probe queue `galaxy-eventhub-_probe` (added by
+  `fix-event-hub-followups`), the
+  `galaxy-event-dedupe` / `galaxy-event-demo-faults` DynamoDB tables
+  (DESTROY policy), the CloudWatch alarm
+  `galaxy-dev-eventhub-sweeper-publish-failures`, the two additive Cedar
+  policies (`name/eventOperatorHubAccess`, `name/demoPublishBinding` —
+  CfnPolicy resources of this stack, in the Identity stack's store) and the
+  `eventOperator` Cognito group.
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **Runtime-created delivery pipelines** — the queues
+     `galaxy-eventhub-<consumerId>` (+ `-dlq`) and bus rule
+     `galaxy-eventhub-<consumerId>` the hub API creates at listener
+     registration. Cleanest: unregister active listeners **before** the
+     destroy (the hub deletes its own queues on unregister). Since
+     `fix-event-hub-followups` the unregister path **removes** the bus rule
+     (not disables it — ADR-0014), and the sweeper's per-minute reconciliation
+     deletes any orphaned `galaxy-eventhub-*` rule whose consumer has no
+     active row — so residue should be near zero even without the unregister
+     pass. Note: the CFN-managed probe queue `galaxy-eventhub-_probe` matches
+     the `galaxy-eventhub-` prefix listings below **while the stack is still
+     alive** — it is not an orphan; it goes with the stack (never delete it
+     manually):
+
+     ```bash
+     API_URL=<EventHubApiUrl output>
+     ADMIN_TOKEN=<admin access token>
+     BASE="$API_URL/tmf-api/event/v4"
+     curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub?state=active&limit=50"
+     curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub/<subscription-id>"
+     ```
+
+     After the destroy, sweep for orphans (expect none):
+
+     ```bash
+     aws events list-rules --name-prefix galaxy-eventhub- \
+       --profile aws-toolkit --region us-east-2 --query 'Rules[].Name' --output text
+     aws sqs list-queues --queue-name-prefix galaxy-eventhub- \
+       --profile aws-toolkit --region us-east-2 --query 'QueueUrls' --output text
+
+     # For each orphaned rule: remove its target(s), then delete the rule:
+     RULE=<rule-name>
+     aws events list-targets-by-rule --rule "$RULE" \
+       --profile aws-toolkit --region us-east-2 --query 'Targets[].Id' --output text
+     aws events remove-targets --rule "$RULE" --ids <id-from-above> \
+       --profile aws-toolkit --region us-east-2
+     aws events delete-rule --rule "$RULE" --profile aws-toolkit --region us-east-2
+
+     # For each orphaned queue (DLQ first, then the source queue):
+     aws sqs delete-queue --queue-url <queue-url> \
+       --profile aws-toolkit --region us-east-2
+     ```
+
+  2. **DSQL tables created by the migration custom resource** —
+     `event_subscription`, `event_redrive_audit`, `event_sweep_state` (and
+     their async indexes) and `demo_outbox` are DDL applied by
+     `Custom::GalaxyEventHubMigrations`, not CFN resources. If you are also
+     destroying `Galaxy-dev-Foundation` (full teardown), the shared cluster
+     goes with it and this step is moot. If you keep the cluster, drop the
+     tables with any DSQL client (`admin` role):
+
+     ```sql
+     DROP TABLE IF EXISTS demo_outbox;
+     DROP TABLE IF EXISTS event_sweep_state;
+     DROP TABLE IF EXISTS event_redrive_audit;
+     DROP TABLE IF EXISTS event_subscription;
+     ```
+
+  3. **The `eventOperator` seed row** (DML by `Custom::GalaxyEventHubSeed` in
+     `identity_role`, `is_system = true`) — survives the destroy; harmless
+     (a re-deploy re-seeds it idempotently). Optional cleanup:
+     `DELETE FROM identity_role WHERE name = 'eventOperator';`
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-EventHub \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudwatch describe-alarms --alarm-name-prefix galaxy-dev-eventhub- \
+    --profile aws-toolkit --region us-east-2 \
+    --query 'MetricAlarms[].AlarmName' --output text   # expect empty
+  # The shared activation probe queue is CFN-managed — expect "does not exist":
+  aws sqs get-queue-url --queue-name galaxy-eventhub-_probe \
+    --profile aws-toolkit --region us-east-2
+  ```
+
+- **Model-registry stack teardown** (`Galaxy-dev-ModelRegistry`, added by
+  `add-model-registry`):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ModelRegistry --profile aws-toolkit
+  ```
+
+  Two things survive the destroy (dev-only, listed for the human's cleanup
+  decision): the four `model_registry_*` DSQL tables (owned by the migration
+  custom resource's DDL, not CFN resources — drop manually if desired; they
+  hold no data in dev) and any `galaxy-model-*` model secrets created for
+  demos (the M2M client secret `galaxy/dev/model-registry/m2m-client-secret`
+  is CDK-owned by ComponentIdentities — destroyed with that stack, not this
+  one). The three shared-stack changes (ComponentIdentities publisher entry,
+  Identity Cedar actions, EventHub `GALAXY_OUTBOX_TABLES` entry) are additive
+  and can be left in place (harmless) or reverted by redeploying the previous
+  branch's templates.
+
+- **Foundation stack teardown** (`Galaxy-dev-Foundation`, added by
+  `add-identity-access`). The DSQL cluster (created with
+  `deletionProtectionEnabled: false`) and the `galaxy-idempotency` DynamoDB
+  table are CFN-managed, so `cdk destroy` removes them with the stack — no
+  manual cleanup. Destroy it **after** `Galaxy-dev-Identity` and
+  `Galaxy-dev-EventHub` (both consume the Foundation outputs):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ProductOrdering --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-PartyAccount --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ModelRegistry --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-PartySimulator --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ServiceCatalog --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ProductCatalog --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-OrderIntakeStub --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-CpqSimulator --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-EventHub --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-ComponentIdentities --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-Identity --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-Foundation --profile aws-toolkit
+  ```
+
+  ⚠️ Destroying Foundation deletes the shared DSQL cluster — **every
+  component's `identity_*` and future domain tables go with it**. Only do this
+  on an explicit human decision (AGENTS.md §4.4).
+
+- **Demo state after Act 3.** The Act-3 demo flips the PM's assignment from
+  customer-a to customer-b, and the seed is get-or-create — a re-deploy does
+  **not** restore it, so a second demo run fails at its first assertion (the
+  PM would see customer-b). Restore the seed state before re-demoing, with an
+  admin access token (sign in as `galaxy-admin` at the hosted UI and copy the
+  token) and the `IdentityApiUrl` output:
+
+  ```bash
+  API_URL=<IdentityApiUrl output>
+  ADMIN_TOKEN=<admin access token>
+  BASE="$API_URL/tmf-api/identityAccessManagement/v1"
+
+  # Find the PM's current assignment (user id = the PM token's `sub` claim).
+  curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$BASE/customerAssignment?user=<pm-sub>"
+  # Delete the PM→customer-b assignment, then re-create PM→customer-a:
+  curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
+    "$BASE/customerAssignment/<assignment-id>"
+  curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+    -d '{"user": {"id": "<pm-sub>"}, "customer": {"id": "customer-a"}}' \
+    "$BASE/customerAssignment"
+  ```
+
+  (Both commands are audited like any admin change; the flip takes effect for
+  the very next policy decision — no redeploy.)
+
+## Record
+
+Write the results to `openspec/changes/<change-id>/factory/deploy-report.md`:
+stacks, outputs (URL), smoke results, idempotency re-run, tag and idle-cost
+checks, rollback notes, and the cleanup command.

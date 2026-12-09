@@ -1,0 +1,17 @@
+{
+  "id": "m-0120",
+  "ts": "2026-12-06T10:29:03.599Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: service_catalog.seed must expose a CFN Provider onEvent handler",
+  "body": "infra/lib/service-catalog-stack.ts ContentSeedFunction uses handler service_catalog.seed.lambda_handler (event, context) -> {PhysicalResourceId, Data?}; Delete must be a no-op; env GALAXY_DSQL_HOST/REGION/USER=admin only (DSQL admin grant, no secrets/VP/DynamoDB). It runs after the migrations CR. Bundled migrations in infra/lambda/service-catalog-migrations/.../sql are byte copies of services/service-catalog/{migrations,outbox} as of now; any change there needs re-copy (jest parity test fails otherwise).",
+  "refs": [
+    "infra/lib/service-catalog-stack.ts"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

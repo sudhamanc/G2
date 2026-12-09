@@ -1,0 +1,12 @@
+{
+  "id": "m-0016",
+  "ts": "2026-12-05T01:39:44.120Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-identity-access DEPLOYED — Act-3 demo green end to end",
+  "body": "Galaxy-dev-Identity is UPDATE_COMPLETE in us-east-2. Full Act-3 demo passes: PM sign-in, scoped collection (customer-a only), admin sees both, PM 403 on customer-B, live assignment flip, PM re-query sees customer-b, M2M client-credentials token sees both. All four Cedar decisions proven on the deployed pool. Five real defects were found at deploy and fixed (DSQL admin user, psycopg extra, bogus AddReplicaRegions, idempotency UpdateItem IAM gap, demo full-domain) — none catchable by the moto-based suites. Deploy report written; tasks 9.1-9.3 done. Change 3 ready to archive.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

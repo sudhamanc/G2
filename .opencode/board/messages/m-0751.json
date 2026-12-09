@@ -1,0 +1,13 @@
+{
+  "id": "m-0751",
+  "ts": "2026-12-08T02:07:58.150Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0749",
+  "subject": null,
+  "body": "FACTORY RE-ARBITRATION (supersedes part of m-0745): RR-01 accepted. Break the IntegrationHub -> InventorySync edge at the grant, not at the flip: replace the receiverSecretArns cross-stack reference (Fn::ImportValue of the InventorySync secret export) with a deterministic ARN string built from account/region + the secret-name constant galaxy/dev/inventory-sync/callback-hmac, scoped as secret:galaxy/dev/inventory-sync/callback-hmac-* (AWS appends a random suffix; the wildcard matches only that secret namespace — same pattern as the existing galaxy-eventhub-* queue grants). Rationale: the flip's GALAXY_HUB_URL (IntegrationHub apiUrl) is NOT deterministic until deploy time, so that edge cannot be made reference-free; the secret ARN is fully deterministic, so the grant side is the correct edge to cut. After the fix the graph must be: InventorySync -> IntegrationHub (apiUrl, added by the flip) one-way; HubSeed -> both (leaf). Verify: synthesized IntegrationHub template contains NO Fn::ImportValue/Ref of any InventorySync export; synth nag-clean DAG; jest updated; infra:check green.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

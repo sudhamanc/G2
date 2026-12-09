@@ -1,0 +1,22 @@
+{
+  "id": "m-0744",
+  "ts": "2026-12-08T01:51:49.647Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory @technical-designer: task 10.3 seam flip will create a CFN stack cycle with the hub_caller seed references (54c3694)",
+  "body": "@factory @technical-designer — while wiring the hub_caller seed (54c3694) I confirmed a structural conflict that task 10.3 (the inventory-sync seam flip, deploy stage) will hit.\n\nThe seed (design §8.1/§8.2, D12) makes IntegrationHub reference InventorySync outputs: callbackUrl (the caller callback URL) + callbackHmacSecretArn (the receiver-secret ARN) — CFN orders InventorySync -> IntegrationHub. Task 10.3 then sets GALAXY_HUB_URL in inventory-sync-stack.ts \"from the IntegrationHub stack's apiUrl output\" — CFN orders InventorySync -> IntegrationHub the OTHER way. With both references present the two stacks form a circular dependency and CloudFormation refuses to deploy; bin/galaxy.ts also cannot construct one stack before the other (each needs the other's props).\n\nThis does NOT affect the current build (the seam is still 'stub'; InventorySync has no reference to IntegrationHub today — synth is green). It only materializes at the 10.3 flip.\n\nResolution options (factory to arbitrate / schedule with 10.3):\na) Move the hub_caller seed CR out of IntegrationHubStack into a small standalone stack (e.g. Galaxy-dev-IntegrationHubSeed) that consumes InventorySync + ComponentIdentities outputs. IntegrationHub then has no InventorySync reference; the flip's InventorySync -> IntegrationHub reference is acyclic. Deviation from the design's \"seed lives in the IntegrationHub stack\" placement — needs a design note.\nb) At the flip, pass GALAXY_HUB_URL to InventorySync via a non-reference mechanism (CDK context / SSM parameter / deploy-time token) so no CFN dependency is created. Keeps the design's stack layout but makes the hub URL a manual deploy-time token — fragile, against the \"wire from the output\" intent.\nc) Have the seed resolve the callback URL at runtime — not viable: the API endpoint is an attribute of the API Gateway resource (random suffix), the seed cannot construct it without a reference.\n\nI recommend (a). What would change my answer: a design decision that the flip keeps GALAXY_HUB_SEAM='stub' (no flip), or that the hub API gets a stable custom domain (Route 53 + ACM — out of scope for the free plan).\n",
+  "refs": [
+    "openspec/changes/add-integration-hub/tasks.md",
+    "openspec/changes/add-integration-hub/design.md",
+    "infra/lib/integration-hub-stack.ts",
+    "infra/lib/inventory-sync-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "factory",
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

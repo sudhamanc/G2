@@ -1,0 +1,2181 @@
+openapi: 3.1.0
+info:
+  title: Galaxy CPQ Simulator Control API
+  summary: >
+    Control API and submission-history resources for the CPQ simulator — a
+    deployable stand-in for the sales CPQ system that submits TMF622 v5
+    ProductOrder resources to a configurable order-intake endpoint.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `simulators/cpq` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-CpqSimulator` stack (ADR-0008). The CPQ
+    simulator is the platform's **first delivered simulator**: an external
+    system that submits multi-site enterprise TMF622 orders — built from
+    seeded, data-defined order templates — to a configurable order-intake
+    target over sync REST and an async channel, recording every submission.
+
+    This contract describes the simulator's **own control API** (base path
+    `/_sim/cpq`) and its **submission-history resources**, in TMF630 style:
+    `id` / `href` / `@type` identity fields, `offset` / `limit` paging with
+    `X-Total-Count` and `X-Result-Count` response headers, `fields=`
+    attribute selection, the TMF `Error` schema for failures, an
+    `Idempotency-Key` header on commands, and an `X-Correlation-Id` header on
+    every request and response. It is kept strictly conformant so it doubles
+    as the future AgentCore Gateway MCP tool surface without rework.
+
+    - **TMF622 as a client.** The simulator *sends* TMF622 v5 `ProductOrder`
+      resources (and `CancelProductOrder` resources for the cancellation
+      scenario) to the configured order-intake target; it does not own a
+      TMF622 server API. The `ProductOrder` / `CancelProductOrder` schemas
+      published below are the **TMF622 v5-shaped subset** the simulator
+      builds and records, so a recorded submission's request body validates
+      against the published TMF622 schema and a live CPQ posting the same
+      payload would be accepted identically.
+    - **Scripted, deterministic scenarios.** Seven scenarios (`happy`,
+      `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`,
+      `slow`, `downstream-error`) are seeded, data-defined scripts. A seeded
+      RNG derived from `(seed, scenario, submission counter, attempt)` decides
+      which attempts fail and what latencies apply, so the same seed plus the
+      same scenario replays the same outcome pattern.
+    - **Configurable without redeployment.** Scenario, seed, injected
+      latency, failure rate, retry policy, read timeout and the order-intake
+      target are changed through this control API and take effect for
+      subsequent submissions. Invalid configuration is rejected with a TMF
+      `400` and the previous configuration remains in effect.
+    - **Admin-protected.** Every operation requires an authenticated caller
+      holding the `admin` role (handler-side Cognito JWT + role check; no new
+      role, no new Cedar policy — ADR-0008 / HLD D7). A missing or invalid
+      token is rejected with a TMF-shaped `401`; an authenticated caller
+      without the `admin` role with a TMF-shaped `403`; both with no state
+      change.
+    - **No events.** The simulator emits and consumes no events — it is a
+      pure external client (HLD D10). There is no AsyncAPI contract for this
+      component.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users.
+
+    The order-intake **target** is runtime configuration (`targetUrl`), never
+    deploy-time wiring: until `add-product-ordering` (change 4) exists, the
+    target is a contract-conformant stub receiver; change 9 repoints the
+    configuration at the real endpoint with no simulator change.
+servers:
+  - url: /_sim/cpq
+    description: >
+      Base path of the deployed CPQ simulator HTTP API. The concrete host is
+      the `galaxy-dev-cpq-simulator` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: config
+    description: >
+      The simulator's run configuration — scenario selection, seed, injected
+      latency, failure rate, retry policy, read timeout, order-intake target
+      and delivery channel. Changed without redeployment.
+  - name: scenario
+    description: The seeded, data-defined scenario scripts that control the simulator's submissions.
+  - name: template
+    description: >
+      Seeded, data-defined TMF622 order templates (the walking-skeleton
+      "OTT Security + DIA bundle" shapes). Read-only in this change — new
+      order shapes are new template rows, not code.
+  - name: submission
+    description: >
+      Submission triggering and the submission-history resources — a record
+      of every submission with its request payload, the target's response,
+      the returned order id, the attempt count and timestamps.
+  - name: control
+    description: Simulator lifecycle controls — reset to the seeded state and re-seed.
+paths:
+  /config:
+    get:
+      operationId: getConfig
+      summary: Read the current run configuration
+      description: >
+        Returns the simulator's current run configuration: the selected
+        scenario, the deterministic seed, the injected-latency and
+        failure-rate overrides, the retry policy, the read timeout, the
+        order-intake target URL and the delivery channel. `submissionCounter`
+        is server-managed run state (the number of submission triggers run so
+        far) and is reported read-only. Authentication requires the `admin`
+        role.
+      tags: [config]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The current configuration.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                current:
+                  summary: A configured run pointing at the stub receiver
+                  value:
+                    scenario: "happy"
+                    seed: "demo-seed-1"
+                    latencyMs: null
+                    failureRate: null
+                    readTimeoutMs: 10000
+                    retryPolicy:
+                      maxAttempts: 3
+                      initialIntervalMs: 500
+                      backoffCoefficient: 2.0
+                      maxIntervalMs: 5000
+                    targetUrl: "https://abc123.execute-api.us-east-2.amazonaws.com"
+                    channel:
+                      mode: "sync"
+                    submissionCounter: 7
+                    updatedAt: "2026-12-06T18:00:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      operationId: putConfig
+      summary: Replace the run configuration
+      description: >
+        Replaces the run configuration. The payload is **closed**
+        (`additionalProperties: false`) against the mutable configuration
+        fields `{scenario, seed, latencyMs, failureRate, readTimeoutMs,
+        retryPolicy, targetUrl, channel}`; the server-managed
+        `submissionCounter` and the resource identity fields are **not**
+        accepted (a request carrying them is rejected with a TMF `400`
+        naming the offending key). `submissionCounter` is preserved across
+        configuration changes (it is run state, not configuration).
+
+        **Validation.** Every value is validated before it is written: an
+        out-of-range `failureRate` (outside 0–100), a negative `latencyMs`, a
+        malformed `targetUrl` (non-`https`, or resolving to a private,
+        loopback, link-local, unique-local or metadata address — the SSRF
+        guard), an invalid `channel`, or a retry/latency/read-timeout
+        combination whose worst-case total exceeds the bounded injection
+        budget is rejected with a TMF `400` (`InvalidInput`) naming the
+        offending field, and the **previous configuration remains in
+        effect**. A `targetUrl` of `null` is valid (the fail-safe default:
+        submissions are then rejected with `400 TargetNotConfigured` until an
+        operator points them). The `Idempotency-Key` header is optional (the
+        replacement is idempotent by domain design); when present, a
+        duplicate submission returns the original result. Requires the
+        `admin` role.
+      tags: [config]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatorConfigUpdate"
+            examples:
+              pointAtStub:
+                summary: Point the target at the stub receiver and slow down
+                value:
+                  scenario: "slow"
+                  seed: "demo-seed-1"
+                  latencyMs: 2000
+                  targetUrl: "https://abc123.execute-api.us-east-2.amazonaws.com"
+              failEverything:
+                summary: 100% failure rate with retries
+                value:
+                  scenario: "downstream-error"
+                  failureRate: 100
+      responses:
+        "200":
+          description: The updated configuration (the previous one is replaced).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                updated:
+                  summary: The configuration is now in effect
+                  value:
+                    scenario: "slow"
+                    seed: "demo-seed-1"
+                    latencyMs: 2000
+                    failureRate: null
+                    readTimeoutMs: 10000
+                    retryPolicy:
+                      maxAttempts: 3
+                      initialIntervalMs: 500
+                      backoffCoefficient: 2.0
+                      maxIntervalMs: 5000
+                    targetUrl: "https://abc123.execute-api.us-east-2.amazonaws.com"
+                    channel:
+                      mode: "sync"
+                    submissionCounter: 7
+                    updatedAt: "2026-12-06T18:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /scenario:
+    put:
+      operationId: selectScenario
+      summary: Select the active scripted scenario
+      description: >
+        Selects the scenario that deterministically controls the simulator's
+        submissions for the duration of the run. The payload carries the
+        scenario `name`; an unknown scenario is rejected with a TMF `400`
+        (`InvalidInput`) naming the allowed set, and the previous scenario
+        remains in effect. The selection takes effect for subsequent
+        submissions with no redeployment. The `Idempotency-Key` header is
+        optional (the selection is idempotent by domain design). Requires the
+        `admin` role.
+      tags: [scenario]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScenarioSelection"
+            examples:
+              switchToSlow:
+                summary: Switch the run to the slow scenario mid-flight
+                value:
+                  scenario: "slow"
+      responses:
+        "200":
+          description: The updated configuration with the new scenario in effect.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                selected:
+                  summary: The scenario is now slow
+                  value:
+                    scenario: "slow"
+                    seed: "demo-seed-1"
+                    latencyMs: null
+                    failureRate: null
+                    readTimeoutMs: 10000
+                    retryPolicy:
+                      maxAttempts: 3
+                      initialIntervalMs: 500
+                      backoffCoefficient: 2.0
+                      maxIntervalMs: 5000
+                    targetUrl: "https://abc123.execute-api.us-east-2.amazonaws.com"
+                    channel:
+                      mode: "sync"
+                    submissionCounter: 7
+                    updatedAt: "2026-12-06T18:06:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /scenarios:
+    get:
+      operationId: listScenarios
+      summary: List the available scenario scripts
+      description: >
+        Returns the seeded scenario scripts — the curated set the simulator
+        supports (`happy`, `invalid-payload`, `duplicate-submission`,
+        `revision`, `cancellation`, `slow`, `downstream-error`) — each with
+        its template, submission kind, identity policy, related-order
+        requirement and default injection. Read-only; authentication requires
+        the `admin` role.
+      tags: [scenario]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The scenario catalog.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScenarioDescriptor"
+              examples:
+                catalog:
+                  summary: The seven seeded scenarios
+                  value:
+                    - name: "happy"
+                      description: "One clean submission of the three-site bundle."
+                      templateId: "tpl-ott-dia-3site"
+                      kind: "order"
+                      identity: "new"
+                      requiresRelatedOrderId: false
+                      injection:
+                        latencyMs: 0
+                        failureRate: 0
+                    - name: "downstream-error"
+                      description: "Submissions fail downstream per the seeded RNG, retried per policy with the same key."
+                      templateId: "tpl-ott-dia-3site"
+                      kind: "order"
+                      identity: "new"
+                      requiresRelatedOrderId: false
+                      injection:
+                        latencyMs: 0
+                        failureRate: 100
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /templates:
+    get:
+      operationId: listOrderTemplate
+      summary: List the seeded order templates
+      description: >
+        Returns a paginated list of the seeded order templates (the
+        walking-skeleton "OTT Security + DIA bundle" shapes). Supports
+        `offset` / `limit` paging, `fields=` attribute selection and
+        `X-Total-Count` / `X-Result-Count` headers. Templates are read-only in
+        this change — new order shapes are new template rows, not code.
+        Authentication requires the `admin` role.
+      tags: [template]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/TemplateFields"
+      responses:
+        "200":
+          description: A page of order templates.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderTemplateCollection"
+              examples:
+                list:
+                  summary: The seeded template set
+                  value:
+                    - id: "tpl-ott-dia-3site"
+                      href: "/_sim/cpq/templates/tpl-ott-dia-3site"
+                      "@type": "OrderTemplate"
+                      name: "OTT Security + DIA bundle — three sites"
+                      description: "Happy-path three-site enterprise bundle."
+                      createdAt: "2026-12-06T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /templates/{id}:
+    parameters:
+      - $ref: "#/components/parameters/TemplateId"
+    get:
+      operationId: getOrderTemplate
+      summary: Read one order template
+      description: >
+        Returns the order template with the given id, including its full
+        TMF622 `ProductOrder` document (with any placeholders such as
+        `{{relatedOrderId}}` for the revision shape). An unknown id is
+        rejected with a TMF-shaped `404`. Authentication requires the `admin`
+        role.
+      tags: [template]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/TemplateFields"
+      responses:
+        "200":
+          description: The order template.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderTemplate"
+              examples:
+                template:
+                  summary: The three-site happy template
+                  value:
+                    id: "tpl-ott-dia-3site"
+                    href: "/_sim/cpq/templates/tpl-ott-dia-3site"
+                    "@type": "OrderTemplate"
+                    name: "OTT Security + DIA bundle — three sites"
+                    description: "Happy-path three-site enterprise bundle."
+                    productOrder:
+                      "@type": "ProductOrder"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "cpq-simulator"
+                          externalIdentifierType: "ProductOrder"
+                          id: "{{externalId}}"
+                      category: "enterprise"
+                      productOrderItem:
+                        - id: "1"
+                          action: "add"
+                          product:
+                            "@type": "Product"
+                            productSpecification:
+                              id: "ps-ott-security-dia"
+                              version: "1"
+                              "@type": "ProductSpecificationRef"
+                            productCharacteristic:
+                              - name: "bandwidthMbps"
+                                valueType: "integer"
+                                value: 1000
+                      place:
+                        - "@type": "GeographicSite"
+                          name: "Site A"
+                          code: "site-a"
+                      relatedParty:
+                        - role: "customer"
+                          partyOrPartyRole:
+                            "@type": "PartyRef"
+                            id: "party-acme"
+                            name: "Acme Corp"
+                      billingAccount:
+                        "@type": "BillingAccountRef"
+                        id: "ba-acme"
+                      requestedStartDate: "2026-12-15T00:00:00Z"
+                      requestedCompletionDate: "2027-01-15T00:00:00Z"
+                    createdAt: "2026-12-06T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /submissions:
+    post:
+      operationId: createSubmission
+      summary: Trigger a submission
+      description: >
+        Triggers one submission: builds the `ProductOrder` (or, for the
+        `cancellation` scenario, the `CancelProductOrder`) from the selected
+        scenario's template, sends it to the configured order-intake target
+        over the configured channel, and records the result. The submission
+        executes synchronously in the request path with bounded injection
+        (HLD D3); the submission record is written **before** the first
+        attempt and updated after each, so history survives a timeout.
+
+        **Identity.** Every submission carries a stable `externalId` and an
+        `Idempotency-Key` to the target. Retries of a failed submission reuse
+        the same `externalId` and `Idempotency-Key`. The target-facing
+        identity is resolved as: (1) under the `duplicate-submission`
+        scenario's `repeat-last` identity policy, the most recent prior
+        submission's `externalId` and `Idempotency-Key` are reused (a TMF
+        `400` is returned when no prior submission exists); otherwise (2) the
+        request's explicit `externalId` / `idempotencyKey` are used when
+        supplied, else (3) a deterministic identity is derived from the
+        template and the submission counter.
+
+        **Outcome.** The response is TMF `201` with the submission record
+        regardless of the target's verdict — the record's `status` carries the
+        outcome (`completed` for a 2xx, `rejected` for a non-retryable 4xx,
+        `failed` when every retryable attempt was exhausted). A target
+        rejection is recorded with its TMF error body and is **not** retried.
+        Requires an `Idempotency-Key` (the control command's own idempotency,
+        distinct from the target-facing key the submission carries); a
+        duplicate control submission returns the original record. Requires
+        the `admin` role.
+      tags: [submission]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmissionCreate"
+            examples:
+              happy:
+                summary: Submit the selected scenario's template (sync)
+                value:
+                  channel: "sync"
+              duplicate:
+                summary: Re-submit with an explicit target-facing identity
+                value:
+                  externalId: "ext-1"
+                  idempotencyKey: "key-1"
+              revision:
+                summary: Amend an in-flight order
+                value:
+                  relatedOrderId: "po-1"
+      responses:
+        "201":
+          description: >
+            The submission record. The `Location` header carries the record's
+            URI. The record's `status` carries the outcome regardless of the
+            target's verdict.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+              examples:
+                completed:
+                  summary: A completed happy submission
+                  value:
+                    id: "sub-0000-0001"
+                    href: "/_sim/cpq/submissions/sub-0000-0001"
+                    "@type": "Submission"
+                    externalId: "cpq-tpl-ott-dia-3site-1"
+                    idempotencyKey: "cpq-key-tpl-ott-dia-3site-1"
+                    templateId: "tpl-ott-dia-3site"
+                    scenario: "happy"
+                    channel: "sync"
+                    status: "completed"
+                    request:
+                      "@type": "ProductOrder"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "cpq-simulator"
+                          externalIdentifierType: "ProductOrder"
+                          id: "cpq-tpl-ott-dia-3site-1"
+                      productOrderItem:
+                        - id: "1"
+                          action: "add"
+                      place:
+                        - "@type": "GeographicSite"
+                          name: "Site A"
+                      relatedParty:
+                        - role: "customer"
+                          partyOrPartyRole:
+                            "@type": "PartyRef"
+                            id: "party-acme"
+                            name: "Acme Corp"
+                      billingAccount:
+                        "@type": "BillingAccountRef"
+                        id: "ba-acme"
+                      state: "acknowledged"
+                    responseStatus: 201
+                    responseBody:
+                      "@type": "ProductOrder"
+                      id: "po-1"
+                      state: "acknowledged"
+                    orderId: "po-1"
+                    attempts: 1
+                    attemptLog:
+                      - attempt: 1
+                        outcome: "success"
+                        responseStatus: 201
+                        plannedLatencyMs: 0
+                        injected: false
+                        startedAt: "2026-12-06T18:10:00Z"
+                    createdAt: "2026-12-06T18:10:00Z"
+                    updatedAt: "2026-12-06T18:10:01Z"
+                rejected:
+                  summary: A target rejection (invalid-payload), not retried
+                  value:
+                    id: "sub-0000-0002"
+                    href: "/_sim/cpq/submissions/sub-0000-0002"
+                    "@type": "Submission"
+                    externalId: "cpq-tpl-ott-dia-3site-invalid-2"
+                    idempotencyKey: "cpq-key-tpl-ott-dia-3site-invalid-2"
+                    templateId: "tpl-ott-dia-3site-invalid"
+                    scenario: "invalid-payload"
+                    channel: "sync"
+                    status: "rejected"
+                    request:
+                      "@type": "ProductOrder"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "cpq-simulator"
+                          externalIdentifierType: "ProductOrder"
+                          id: "cpq-tpl-ott-dia-3site-invalid-2"
+                      productOrderItem:
+                        - id: "1"
+                          action: "add"
+                    responseStatus: 400
+                    responseBody:
+                      code: "400"
+                      reason: "InvalidInput"
+                      message: "productOrderItem[1].product is required"
+                      status: "400"
+                    orderId: null
+                    attempts: 1
+                    attemptLog:
+                      - attempt: 1
+                        outcome: "rejected"
+                        responseStatus: 400
+                        plannedLatencyMs: 0
+                        injected: false
+                        startedAt: "2026-12-06T18:11:00Z"
+                    createdAt: "2026-12-06T18:11:00Z"
+                    updatedAt: "2026-12-06T18:11:01Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    get:
+      operationId: listSubmission
+      summary: List the submission history
+      description: >
+        Returns a paginated list of submission records, newest first,
+        supporting `offset` / `limit` paging, `fields=` attribute selection
+        and filtering by `scenario`, `channel`, `status` and `externalId`
+        (exact match), with `X-Total-Count` and `X-Result-Count` headers.
+        Authentication requires the `admin` role.
+      tags: [submission]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/SubmissionFields"
+        - $ref: "#/components/parameters/ScenarioFilter"
+        - $ref: "#/components/parameters/ChannelFilter"
+        - $ref: "#/components/parameters/StatusFilter"
+        - $ref: "#/components/parameters/ExternalIdFilter"
+      responses:
+        "200":
+          description: A page of submission records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionCollection"
+              examples:
+                list:
+                  summary: Two recorded submissions
+                  value:
+                    - id: "sub-0000-0001"
+                      href: "/_sim/cpq/submissions/sub-0000-0001"
+                      "@type": "Submission"
+                      externalId: "cpq-tpl-ott-dia-3site-1"
+                      scenario: "happy"
+                      channel: "sync"
+                      status: "completed"
+                      orderId: "po-1"
+                      attempts: 1
+                      createdAt: "2026-12-06T18:10:00Z"
+                    - id: "sub-0000-0002"
+                      href: "/_sim/cpq/submissions/sub-0000-0002"
+                      "@type": "Submission"
+                      externalId: "cpq-tpl-ott-dia-3site-invalid-2"
+                      scenario: "invalid-payload"
+                      channel: "sync"
+                      status: "rejected"
+                      attempts: 1
+                      createdAt: "2026-12-06T18:11:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /submissions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SubmissionId"
+    get:
+      operationId: getSubmission
+      summary: Read one submission record
+      description: >
+        Returns the submission record with the given id, including its
+        `externalId`, `scenario`, `channel`, request payload, response status,
+        returned order id, attempt count, per-attempt log and timestamps. An
+        unknown id is rejected with a TMF-shaped `404`. Authentication
+        requires the `admin` role.
+      tags: [submission]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/SubmissionFields"
+      responses:
+        "200":
+          description: The submission record.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Submission"
+              examples:
+                record:
+                  summary: A completed submission
+                  value:
+                    id: "sub-0000-0001"
+                    href: "/_sim/cpq/submissions/sub-0000-0001"
+                    "@type": "Submission"
+                    externalId: "cpq-tpl-ott-dia-3site-1"
+                    idempotencyKey: "cpq-key-tpl-ott-dia-3site-1"
+                    templateId: "tpl-ott-dia-3site"
+                    scenario: "happy"
+                    channel: "sync"
+                    status: "completed"
+                    request:
+                      "@type": "ProductOrder"
+                    responseStatus: 201
+                    responseBody:
+                      "@type": "ProductOrder"
+                      id: "po-1"
+                      state: "acknowledged"
+                    orderId: "po-1"
+                    attempts: 1
+                    attemptLog:
+                      - attempt: 1
+                        outcome: "success"
+                        responseStatus: 201
+                        plannedLatencyMs: 0
+                        injected: false
+                        startedAt: "2026-12-06T18:10:00Z"
+                    createdAt: "2026-12-06T18:10:00Z"
+                    updatedAt: "2026-12-06T18:10:01Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /reset:
+    post:
+      operationId: resetSimulator
+      summary: Reset the simulator to its seeded state
+      description: >
+        Clears the submission history and returns the simulator to its seeded
+        state: all submission records are deleted, the seeded order templates
+        and scenario scripts are (re)created, and the run configuration is
+        restored to its seeded defaults (scenario `happy`, the seeded default
+        seed and retry policy, `targetUrl` `null` — the fail-safe default —
+        sync channel, and the submission counter reset to 0). A subsequent
+        collection read returns an empty result with `X-Total-Count` 0. The
+        `Idempotency-Key` header is optional (reset is idempotent by domain
+        design). Requires the `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The reset result.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResetResult"
+              examples:
+                reset:
+                  summary: History cleared and seeded state restored
+                  value:
+                    resetAt: "2026-12-06T18:20:00Z"
+                    submissionsCleared: 12
+                    templatesSeeded: 3
+                    configRestored: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /seed:
+    post:
+      operationId: seedSimulator
+      summary: (Re)create the seeded templates and configuration
+      description: >
+        Idempotently (re)creates the seeded order templates and scenario
+        scripts and the default run configuration **if absent** — it does
+        **not** clear the submission history or overwrite an existing
+        configuration (use `POST /reset` for that). This is the manual
+        equivalent of the deploy-time seed. The `Idempotency-Key` header is
+        optional (seeding is idempotent by domain design). Requires the
+        `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The seed result.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeedResult"
+              examples:
+                seeded:
+                  summary: Seeded state ensured
+                  value:
+                    seededAt: "2026-12-06T18:21:00Z"
+                    templatesSeeded: 3
+                    configCreated: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified), from the
+        authorization-code + PKCE flow against the managed user directory. The
+        token's `aud` claim must be a registered platform client. User tokens
+        carry the user's roles in the `cognito:groups` claim; the control API
+        requires the `admin` role (handler-side role check — no new Cedar
+        policy, ADR-0008 / HLD D7).
+
+        This is the **standard security scheme** every Galaxy component contract
+        references. Requests with a missing, expired, malformed or tampered
+        token are rejected with a TMF-shaped `401` whose `code` and `reason`
+        are non-empty; an authenticated caller without the `admin` role is
+        rejected with a TMF-shaped `403`.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the same value is returned in the
+        `X-Correlation-Id` response header and carried through logs. The value
+        is also sent to the target as the async channel's correlation marker.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the control command. A duplicate
+        submission with the same key returns the original result (same status
+        and body) and repeats no side effect. The key is scoped to the
+        authenticated principal, so two callers presenting the same key value
+        get independent records. This is the **control command's** idempotency
+        key, distinct from the target-facing `Idempotency-Key` the submission
+        itself carries to the order-intake target.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional idempotency key for a state-idempotent command (PUT config,
+        PUT scenario, POST reset, POST seed). When present, a duplicate
+        submission returns the original result. When absent the command
+        executes without idempotency protection (the operation is idempotent
+        by domain design).
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    TemplateFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,name`. The allow-list is every
+        attribute of the `OrderTemplate` schema (including nested `productOrder`
+        members); an unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    SubmissionFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,status,orderId`. The allow-list
+        is every attribute of the `Submission` schema (including nested
+        `request`, `responseBody` and `attemptLog` members); an unknown
+        attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    TemplateId:
+      name: id
+      in: path
+      required: true
+      description: The order template id.
+      schema:
+        type: string
+        minLength: 1
+    SubmissionId:
+      name: id
+      in: path
+      required: true
+      description: The submission record id.
+      schema:
+        type: string
+        minLength: 1
+    ScenarioFilter:
+      name: scenario
+      in: query
+      required: false
+      description: Filter the collection by scenario (exact match).
+      schema:
+        type: string
+        enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+    ChannelFilter:
+      name: channel
+      in: query
+      required: false
+      description: Filter the collection by delivery channel (exact match).
+      schema:
+        type: string
+        enum: [sync, async]
+    StatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Filter the collection by submission status (exact match).
+      schema:
+        type: string
+        enum: [pending, completed, rejected, failed]
+    ExternalIdFilter:
+      name: externalId
+      in: query
+      required: false
+      description: Filter the collection by the target-facing external id (exact match).
+      schema:
+        type: string
+        minLength: 1
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation. TMF-shaped `400` with non-empty `code`
+        and `reason`; the error message names the offending field. Reasons
+        include: `InvalidInput` (an out-of-range `failureRate` or negative
+        `latencyMs`, a malformed or SSRF-blocked `targetUrl`, an invalid
+        `channel`, a retry/latency/read-timeout combination over the bounded
+        injection budget, a key outside a closed payload's allowlist, an
+        unknown scenario, a missing `relatedOrderId` for the `revision` or
+        `cancellation` scenario, an unknown `templateId`, a `duplicate-submission`
+        trigger with no prior submission to repeat, or an `X-Correlation-Id`
+        that cannot be honoured), `MissingIdempotencyKey` (a command submitted
+        without its required `Idempotency-Key` header), and
+        `TargetNotConfigured` (a submission triggered while `targetUrl` is
+        `null` — the fail-safe default). Nothing is changed on a `400`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "failureRate must be between 0 and 100"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+            targetNotConfigured:
+              summary: Submission with no target configured
+              value:
+                code: "400"
+                reason: TargetNotConfigured
+                message: "No order-intake target is configured; set targetUrl before submitting"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason` (reasons: `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`);
+        no protected data is returned and nothing is changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The authenticated caller does not hold the `admin` role (for example a
+        `customer-project-manager`). TMF-shaped `403` with non-empty `code`
+        and `reason`; nothing is changed and the scenario/configuration is
+        unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Caller without the admin role
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "The admin role is required for this operation"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced submission or order template does not exist. TMF-shaped
+        `404` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable or a concurrent duplicate
+        command is still in progress (reason `CommandInProgress`). TMF-shaped
+        `503`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unavailable:
+              summary: Concurrent duplicate command in progress
+              value:
+                code: "503"
+                reason: CommandInProgress
+                message: "A command with this idempotency key is still in progress"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    SimulatorConfig:
+      type: object
+      description: >
+        The simulator's run configuration. `submissionCounter` is server-managed
+        run state (read-only); every other field is mutable through
+        `PUT /config`. Changes take effect for subsequent submissions with no
+        redeployment.
+      required:
+        - scenario
+        - seed
+        - retryPolicy
+        - channel
+        - submissionCounter
+      properties:
+        scenario:
+          type: string
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          description: The active scripted scenario.
+        seed:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: >
+            The deterministic seed. The same seed plus the same scenario
+            replays the same outcome pattern.
+        latencyMs:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 60000
+          description: >
+            Injected-latency override in milliseconds per attempt (`null` =
+            use the scenario's default). Bounded by the injection budget.
+        failureRate:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: >
+            Injected failure-rate override as a percentage (`null` = use the
+            scenario's default). The seeded RNG decides which attempts fail.
+        readTimeoutMs:
+          type: integer
+          minimum: 1000
+          maximum: 30000
+          default: 10000
+          description: >
+            The read timeout for a target call in milliseconds. An attempt
+            that does not respond within it fails as a timeout (retryable).
+        retryPolicy:
+          $ref: "#/components/schemas/RetryPolicy"
+        targetUrl:
+          type:
+            - string
+            - "null"
+          description: >
+            The order-intake target base URL (`https` only; private, loopback,
+            link-local, unique-local and metadata ranges are rejected). `null`
+            is the fail-safe default — submissions are then rejected with
+            `400 TargetNotConfigured`. The simulator appends the TMF630
+            resource paths (`/tmf-api/productOrderingManagement/v5/productOrder`
+            and `/cancelProductOrder`) to this base URL.
+        channel:
+          $ref: "#/components/schemas/ChannelConfig"
+        submissionCounter:
+          type: integer
+          minimum: 0
+          description: >
+            Server-managed run state — the number of submission triggers run
+            so far. Read-only; not settable through `PUT /config`. Feeds the
+            seeded-RNG derivation and the default external-id derivation.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the configuration was last changed.
+    SimulatorConfigUpdate:
+      type: object
+      description: >
+        Payload to replace the run configuration. The payload is **closed**
+        (`additionalProperties: false`) against the mutable fields
+        `{scenario, seed, latencyMs, failureRate, readTimeoutMs, retryPolicy,
+        targetUrl, channel}`; the server-managed `submissionCounter` and the
+        resource identity fields are rejected with a TMF `400` naming the
+        offending key. `submissionCounter` is preserved across changes. Every
+        value is validated before it is written; an invalid value is rejected
+        with a TMF `400` and the previous configuration remains in effect.
+      additionalProperties: false
+      properties:
+        scenario:
+          type: string
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+        seed:
+          type: string
+          minLength: 1
+          maxLength: 64
+        latencyMs:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 60000
+        failureRate:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          maximum: 100
+        readTimeoutMs:
+          type: integer
+          minimum: 1000
+          maximum: 30000
+        retryPolicy:
+          $ref: "#/components/schemas/RetryPolicy"
+        targetUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+        channel:
+          $ref: "#/components/schemas/ChannelConfig"
+    RetryPolicy:
+      type: object
+      description: >
+        The retry policy for retryable target failures (5xx, timeouts,
+        connection errors, 429). Non-retryable classes (4xx validation and
+        auth) are never retried. Retries reuse the same `externalId` and
+        `Idempotency-Key`. The worst-case total
+        `maxAttempts × (latencyMs + readTimeoutMs) + Σ backoff intervals` must
+        fit the bounded injection budget (HLD D3); a combination over the
+        budget is rejected with a TMF `400`.
+      required:
+        - maxAttempts
+        - initialIntervalMs
+        - backoffCoefficient
+        - maxIntervalMs
+      properties:
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 5
+          default: 3
+          description: Maximum number of attempts (including the first).
+        initialIntervalMs:
+          type: integer
+          minimum: 100
+          maximum: 10000
+          default: 500
+          description: The first backoff interval in milliseconds.
+        backoffCoefficient:
+          type: number
+          minimum: 1.0
+          maximum: 3.0
+          default: 2.0
+          description: The backoff multiplier applied per attempt.
+        maxIntervalMs:
+          type: integer
+          minimum: 1000
+          maximum: 30000
+          default: 5000
+          description: The cap on any single backoff interval in milliseconds.
+    ChannelConfig:
+      type: object
+      description: >
+        The delivery channel. `mode: sync` posts the order to the target over
+        REST; `mode: async` posts the **same** order body, `externalId` and
+        `Idempotency-Key` (as message attributes, plus `X-Correlation-Id`) to
+        the configured asynchronous channel. The async `kind` is `sqs` (the
+        default) or `eventbridge`; `target` is the queue URL or bus ARN.
+      required:
+        - mode
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [sync, async]
+          description: The delivery mode.
+        kind:
+          type: string
+          enum: [sqs, eventbridge]
+          description: >
+            The async channel transport. Required when `mode` is `async`;
+            forbidden when `mode` is `sync`.
+        target:
+          type: string
+          description: >
+            The async channel target — an SQS queue URL (`sqs`) or an
+            EventBridge bus ARN (`eventbridge`). Required when `mode` is
+            `async`; forbidden when `mode` is `sync`. Validated fail-fast
+            against the transport's shape: `sqs` must match
+            `^https://sqs\.[a-z0-9-]+\.amazonaws\.com/\d{12}/[A-Za-z0-9._-]+$`;
+            `eventbridge` must match
+            `^arn:aws:events:[a-z0-9-]+:\d{12}:event-bus/[A-Za-z0-9._-]+$`.
+            A non-matching target is rejected with a TMF `400` before any
+            submission uses it.
+    ScenarioSelection:
+      type: object
+      description: Payload to select the active scenario. An unknown scenario is rejected with a TMF `400`.
+      required:
+        - scenario
+      additionalProperties: false
+      properties:
+        scenario:
+          type: string
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          description: The scenario to activate for subsequent submissions.
+    ScenarioDescriptor:
+      type: object
+      description: >
+        A seeded, data-defined scenario script. The scenario deterministically
+        controls the simulator's submissions: the template it submits, the
+        submission kind, the identity policy, whether a related order id is
+        required, and the default injection. The same seed plus the same
+        scenario replays the same outcome pattern.
+      required:
+        - name
+        - templateId
+        - kind
+        - identity
+        - requiresRelatedOrderId
+        - injection
+      properties:
+        name:
+          type: string
+          description: The scenario name.
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+        description:
+          type: string
+          description: Human-readable description of the scenario.
+        templateId:
+          type: string
+          description: >
+            The order template the scenario submits. Empty for the
+            `cancellation` scenario (which builds a `CancelProductOrder` from
+            the related order id).
+        kind:
+          type: string
+          enum: [order, cancellation]
+          description: >
+            What the scenario sends: a `ProductOrder` (`order`) or a
+            `CancelProductOrder` (`cancellation`).
+        identity:
+          type: string
+          enum: [new, repeat-last]
+          description: >
+            The target-facing identity policy: `new` derives a fresh
+            `externalId` / `Idempotency-Key`; `repeat-last` reuses the most
+            recent prior submission's identity (the `duplicate-submission`
+            scenario).
+        requiresRelatedOrderId:
+          type: boolean
+          description: >
+            Whether the trigger must supply a `relatedOrderId` (the `revision`
+            and `cancellation` scenarios). A trigger without it is rejected
+            with a TMF `400`.
+        injection:
+          $ref: "#/components/schemas/ScenarioInjection"
+    ScenarioInjection:
+      type: object
+      description: >
+        The scenario's default injection. A configuration override
+        (`latencyMs` / `failureRate`) takes precedence when set.
+      required:
+        - latencyMs
+        - failureRate
+      properties:
+        latencyMs:
+          type: integer
+          minimum: 0
+          maximum: 60000
+          description: Default injected latency per attempt in milliseconds.
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Default injected failure rate as a percentage.
+    OrderTemplate:
+      type: object
+      description: >
+        A seeded, data-defined TMF622 order template. The `productOrder`
+        document may carry placeholders (for example `{{externalId}}` and
+        `{{relatedOrderId}}`) that the builder substitutes at submission time.
+        Read-only in this change.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the template.
+        href:
+          type: string
+          description: Unique URI used to access the template resource.
+        "@type":
+          type: string
+          description: The resource type, `OrderTemplate`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        name:
+          type: string
+          minLength: 1
+          description: The template name.
+        description:
+          type: string
+          description: Human-readable description.
+        productOrder:
+          $ref: "#/components/schemas/ProductOrder"
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+    OrderTemplateCollection:
+      type: array
+      description: A page of order templates.
+      items:
+        $ref: "#/components/schemas/OrderTemplate"
+    SubmissionCreate:
+      type: object
+      description: >
+        Payload to trigger a submission. All fields are optional — the
+        selected scenario supplies the template, kind, identity policy and
+        injection, and the configuration supplies the channel. `relatedOrderId`
+        is required for the `revision` and `cancellation` scenarios (a trigger
+        without it is rejected with a TMF `400`).
+      additionalProperties: false
+      properties:
+        templateId:
+          type: string
+          minLength: 1
+          description: >
+            Overrides the scenario's template. Ignored for the `cancellation`
+            scenario (which builds a `CancelProductOrder` from
+            `relatedOrderId`). An unknown id is rejected with a TMF `400`.
+        channel:
+          type: string
+          enum: [sync, async]
+          description: Overrides the configured delivery channel for this submission.
+        externalId:
+          type: string
+          minLength: 1
+          description: >
+            Explicit target-facing `externalId`. When omitted (and the identity
+            policy is not `repeat-last`), a deterministic identity is derived
+            from the template and the submission counter.
+        idempotencyKey:
+          type: string
+          minLength: 1
+          description: >
+            Explicit target-facing `Idempotency-Key`. When omitted (and the
+            identity policy is not `repeat-last`), a deterministic key is
+            derived from the `externalId`.
+        relatedOrderId:
+          type: string
+          minLength: 1
+          description: >
+            The in-flight order id this submission amends (`revision`) or
+            cancels (`cancellation`). Required for those scenarios.
+    Submission:
+      type: object
+      description: >
+        A record of one submission — written before the first attempt and
+        updated after each, so history survives a timeout. The `status`
+        carries the outcome regardless of the target's verdict: `completed`
+        (2xx), `rejected` (non-retryable 4xx, recorded with the target's TMF
+        error body, not retried) or `failed` (every retryable attempt
+        exhausted). `pending` is the transient state before the first attempt.
+      required:
+        - id
+        - href
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the submission record.
+        href:
+          type: string
+          description: Unique URI used to access the submission resource.
+        "@type":
+          type: string
+          description: The resource type, `Submission`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        externalId:
+          type: string
+          description: >
+            The target-facing `externalId` (the `id` of the `ProductOrder`'s
+            `externalId` entry). Stable across retries; reused under the
+            `repeat-last` identity policy.
+        idempotencyKey:
+          type: string
+          description: >
+            The target-facing `Idempotency-Key`. Stable across retries; reused
+            under the `repeat-last` identity policy.
+        templateId:
+          type: string
+          description: The order template the submission was built from.
+        scenario:
+          type: string
+          description: The scenario active when the submission ran.
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+        channel:
+          type: string
+          enum: [sync, async]
+          description: The delivery channel used.
+        status:
+          type: string
+          enum: [pending, completed, rejected, failed]
+          description: The submission outcome.
+        request:
+          description: >
+            The request payload sent to the target — a TMF622 `ProductOrder`
+            (or `CancelProductOrder` for the cancellation scenario), conformant
+            to the published TMF622 schema.
+          anyOf:
+            - $ref: "#/components/schemas/ProductOrder"
+            - $ref: "#/components/schemas/CancelProductOrder"
+        responseStatus:
+          type:
+            - integer
+            - "null"
+          description: >
+            The target's response status (or, for an async submission, the
+            channel's acceptance status). `null` before the first attempt.
+        responseBody:
+          description: >
+            The target's response body — the created `ProductOrder` on success,
+            the TMF `Error` body on a rejection, or the channel's acceptance
+            result for an async submission.
+          anyOf:
+            - $ref: "#/components/schemas/ProductOrder"
+            - $ref: "#/components/schemas/CancelProductOrder"
+            - $ref: "#/components/schemas/Error"
+            - $ref: "#/components/schemas/AsyncAcceptance"
+        orderId:
+          type:
+            - string
+            - "null"
+          description: >
+            The order id returned by the target (the `id` of the created
+            `ProductOrder`), or `null` when the target returned none (a
+            rejection, or an async submission whose outcome is the target's
+            business).
+        attempts:
+          type: integer
+          minimum: 0
+          description: The number of attempts made (retries reuse the same identity).
+        attemptLog:
+          type: array
+          description: The per-attempt log — every attempt, its outcome, status, planned latency and whether it was an injected failure.
+          items:
+            $ref: "#/components/schemas/AttemptLogEntry"
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp (written before the first attempt).
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    SubmissionCollection:
+      type: array
+      description: A page of submission records, newest first.
+      items:
+        $ref: "#/components/schemas/Submission"
+    AttemptLogEntry:
+      type: object
+      description: One attempt within a submission.
+      required:
+        - attempt
+        - outcome
+        - startedAt
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+          description: The attempt number (1-based).
+        outcome:
+          type: string
+          enum: [success, rejected, failed, timeout]
+          description: The attempt's outcome.
+        responseStatus:
+          type:
+            - integer
+            - "null"
+          description: The response status observed for this attempt.
+        plannedLatencyMs:
+          type: integer
+          minimum: 0
+          description: The seeded-RNG-planned injected latency for this attempt (deterministic under the seed).
+        injected:
+          type: boolean
+          description: Whether this attempt's failure was injected by the simulator's seeded RNG (rather than a real target response).
+        startedAt:
+          type: string
+          format: date-time
+          description: When the attempt started.
+    AsyncAcceptance:
+      type: object
+      description: >
+        The acceptance result for an async submission — the channel accepted
+        the message for delivery. The target-side outcome (order created or
+        original returned) is the target's business; the simulator records what
+        it observed (delivery accepted).
+      required:
+        - channel
+        - accepted
+      properties:
+        channel:
+          type: string
+          enum: [sqs, eventbridge]
+          description: The async channel transport used.
+        accepted:
+          type: boolean
+          description: Whether the channel accepted the message.
+        messageId:
+          type: string
+          description: The channel's message id (SQS message id or EventBridge event id).
+        acceptedAt:
+          type: string
+          format: date-time
+          description: When the channel accepted the message.
+    ResetResult:
+      type: object
+      description: The result of a reset — history cleared and seeded state restored.
+      required:
+        - resetAt
+        - submissionsCleared
+        - templatesSeeded
+        - configRestored
+      properties:
+        resetAt:
+          type: string
+          format: date-time
+          description: When the reset completed.
+        submissionsCleared:
+          type: integer
+          minimum: 0
+          description: The number of submission records cleared.
+        templatesSeeded:
+          type: integer
+          minimum: 0
+          description: The number of order templates (re)created.
+        configRestored:
+          type: boolean
+          description: Whether the run configuration was restored to its seeded defaults.
+    SeedResult:
+      type: object
+      description: The result of a seed — seeded state ensured without clearing history.
+      required:
+        - seededAt
+        - templatesSeeded
+        - configCreated
+      properties:
+        seededAt:
+          type: string
+          format: date-time
+          description: When the seed completed.
+        templatesSeeded:
+          type: integer
+          minimum: 0
+          description: The number of order templates (re)created.
+        configCreated:
+          type: boolean
+          description: Whether the default run configuration was created (false when one already existed).
+    # ------------------------------------------------------------------
+    # TMF622 v5-shaped subset — the order payloads the simulator builds and
+    # records. A recorded submission's request body validates against the
+    # published TMF622 ProductOrder schema (field names, types and shapes are
+    # taken from TMF622 v5.0.0), so a live CPQ posting the same payload would
+    # be accepted identically.
+    # ------------------------------------------------------------------
+    ProductOrder:
+      type: object
+      description: >
+        A TMF622 v5 `ProductOrder` — the order the simulator submits. This is
+        the subset the simulator builds and records; it is a valid instance of
+        the published TMF622 v5 `ProductOrder` schema (which declares no
+        required fields — the simulator's builder always populates `externalId`,
+        `productOrderItem[]` with an `action`, `place[]`, `relatedParty[]` and
+        `billingAccount`, as the specs require).
+      required:
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the order (assigned by the target on creation).
+        href:
+          type: string
+          description: Unique URI used to access the order resource.
+        "@type":
+          type: string
+          description: The resource type, `ProductOrder`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        externalId:
+          type: array
+          minItems: 1
+          description: >
+            The external identifiers of the order (TMF622 v5 models `externalId`
+            as an array of `ExternalIdentifier`). The simulator's CPQ order id
+            is the `id` of the entry owned by `cpq-simulator`.
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        state:
+          $ref: "#/components/schemas/ProductOrderState"
+        requestedStartDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to start.
+        requestedCompletionDate:
+          type: string
+          format: date-time
+          description: The date the customer requests the order to complete.
+        creationDate:
+          type: string
+          format: date-time
+          description: The date the order was created.
+        description:
+          type: string
+          description: Description of the product order.
+        category:
+          type: string
+          description: Business category of the order (for example `enterprise`).
+        priority:
+          type: string
+          description: Order priority (0 highest to 4 lowest).
+        productOrderItem:
+          type: array
+          minItems: 1
+          description: The order items — each carries an `action` and a product reference with characteristics.
+          items:
+            $ref: "#/components/schemas/ProductOrderItem"
+        place:
+          type: array
+          minItems: 1
+          description: The places (sites) the order relates to — one entry per site for a multi-site order.
+          items:
+            $ref: "#/components/schemas/Place"
+        relatedParty:
+          type: array
+          minItems: 1
+          description: The parties related to the order (customer, account manager, CPM).
+          items:
+            $ref: "#/components/schemas/RelatedParty"
+        billingAccount:
+          $ref: "#/components/schemas/BillingAccountRef"
+        orderRelationship:
+          type: array
+          description: >
+            Relationships to other orders. The `revision` scenario carries an
+            entry referencing the in-flight order being amended.
+          items:
+            $ref: "#/components/schemas/OrderRelationship"
+    ProductOrderState:
+      type: string
+      description: The TMF622 v5 `ProductOrder` state.
+      enum:
+        - acknowledged
+        - rejected
+        - pending
+        - held
+        - inProgress
+        - cancelled
+        - completed
+        - failed
+        - partial
+        - assessingCancellation
+        - pendingCancellation
+        - draft
+    ExternalIdentifier:
+      type: object
+      description: An external identifier of an entity owned by another system (TMF622 v5).
+      required:
+        - "@type"
+        - id
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `ExternalIdentifier`.
+        owner:
+          type: string
+          description: Name of the external system that owns the entity.
+        externalIdentifierType:
+          type: string
+          description: Type of the identification within the external system.
+        id:
+          type: string
+          description: Identification of the entity within the external system.
+    ProductOrderItem:
+      type: object
+      description: >
+        An identified part of the order (TMF622 v5). The simulator's builder
+        always populates `product` (a product-specification reference with
+        characteristics), as the specs require.
+      required:
+        - id
+        - action
+      properties:
+        id:
+          type: string
+          description: Identifier of the order item.
+        action:
+          $ref: "#/components/schemas/ItemAction"
+        quantity:
+          type: integer
+          minimum: 1
+          description: Quantity ordered.
+        product:
+          $ref: "#/components/schemas/Product"
+    ItemAction:
+      type: string
+      description: The action to be performed on the entity managed by the item (TMF622 v5).
+      enum: [add, modify, delete, noChange]
+    Product:
+      type: object
+      description: >
+        A product procured by a customer (TMF622 v5) — the subset the simulator
+        builds: a product-specification reference with characteristics.
+      required:
+        - "@type"
+        - productSpecification
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the product instance.
+        "@type":
+          type: string
+          description: The resource type, `Product`.
+        name:
+          type: string
+          description: The product name.
+        isBundle:
+          type: boolean
+          description: Whether the product is a bundle.
+        productSpecification:
+          $ref: "#/components/schemas/ProductSpecificationRef"
+        productCharacteristic:
+          type: array
+          description: The product's characteristics (name/value pairs).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+    ProductSpecificationRef:
+      type: object
+      description: A reference to a product specification (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced product specification.
+        href:
+          type: string
+          description: URI of the referenced product specification.
+        name:
+          type: string
+          description: Name of the referenced product specification.
+        version:
+          type: string
+          description: Version of the product specification.
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductSpecificationRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    Characteristic:
+      type: object
+      description: A name/value characteristic of an object (TMF622 v5).
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: The characteristic name.
+        valueType:
+          type: string
+          description: The characteristic's value type (for example `string`, `integer`).
+        value:
+          description: The characteristic's value (any JSON type).
+    Place:
+      type: object
+      description: >
+        A place (site) the order relates to (TMF622 v5 `GeographicSite`). One
+        entry per site for a multi-site order.
+      required:
+        - "@type"
+        - name
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the place.
+        "@type":
+          type: string
+          description: The resource type, `GeographicSite`.
+        name:
+          type: string
+          minLength: 1
+          description: The site name.
+        code:
+          type: string
+          description: A code for the site (for example an addressing-scheme code).
+        description:
+          type: string
+          description: Text describing the site.
+        status:
+          type: string
+          description: The condition of the site (for example `active`).
+    RelatedParty:
+      type: object
+      description: A party related to the order (TMF622 v5 `RelatedPartyOrPartyRole`).
+      required:
+        - role
+        - partyOrPartyRole
+      properties:
+        role:
+          type: string
+          description: >
+            The role played by the party (for example `customer`,
+            `salesAgent`, `user`).
+        partyOrPartyRole:
+          $ref: "#/components/schemas/PartyRef"
+    PartyRef:
+      type: object
+      description: A reference to a party (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced party.
+        href:
+          type: string
+          description: URI of the referenced party.
+        name:
+          type: string
+          description: Name of the referenced party.
+        "@type":
+          type: string
+          description: The referenced resource's type, `PartyRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    BillingAccountRef:
+      type: object
+      description: A reference to a billing account (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced billing account.
+        href:
+          type: string
+          description: URI of the referenced billing account.
+        name:
+          type: string
+          description: Name of the referenced billing account.
+        "@type":
+          type: string
+          description: The referenced resource's type, `BillingAccountRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    OrderRelationship:
+      type: object
+      description: A relationship between orders (TMF622 v5).
+      required:
+        - id
+        - relationshipType
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Id of the related order.
+        relationshipType:
+          type: string
+          description: >
+            Relationship type (for example `supplements` for a revision
+            referencing the order it amends).
+        "@type":
+          type: string
+          description: The resource type, `OrderRelationship`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    CancelProductOrder:
+      type: object
+      description: >
+        A TMF622 v5 `CancelProductOrder` — the cancellation the simulator
+        submits for the `cancellation` scenario. This is the subset the
+        simulator builds and records; it is a valid instance of the published
+        TMF622 v5 `CancelProductOrder` schema (the simulator's builder always
+        populates `productOrder` and `state`).
+      required:
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the cancellation (assigned by the target on creation).
+        href:
+          type: string
+          description: Unique URI used to access the cancellation resource.
+        "@type":
+          type: string
+          description: The resource type, `CancelProductOrder`.
+        productOrder:
+          $ref: "#/components/schemas/ProductOrderRef"
+        cancellationReason:
+          type: string
+          description: Reason why the order is cancelled.
+        requestedCancellationDate:
+          type: string
+          format: date-time
+          description: Date when the submitter wants the order to be cancelled.
+        creationDate:
+          type: string
+          format: date-time
+          description: Date and time when the cancellation was created.
+        state:
+          $ref: "#/components/schemas/TaskState"
+    ProductOrderRef:
+      type: object
+      description: A reference to an existing product order (TMF622 v5).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced product order.
+        href:
+          type: string
+          description: URI of the referenced product order.
+        name:
+          type: string
+          description: Name of the referenced product order.
+        "@type":
+          type: string
+          description: The referenced resource's type, `ProductOrderRef`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance when needed for disambiguation.
+    TaskState:
+      type: string
+      description: The TMF622 v5 task state (used by `CancelProductOrder`).
+      enum:
+        - acknowledged
+        - rejected
+        - inProgress
+        - cancelled
+        - done
+        - terminatedWithError

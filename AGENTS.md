@@ -2,6 +2,8 @@
 
 This file is the single source of truth for any AI agent working in this repository, whether opencode factory agents, OpenSpec skills or ad-hoc assistants. Read it fully before doing anything. If something here conflicts with a request, stop and ask the human.
 
+Companion docs: the detailed system brief (C4 diagrams, data model, flows) is `docs/architecture/architecture-brief.md`; delivery status and sequencing live in `docs/roadmap/`; delivered behavior is specified in `openspec/specs/` (components not yet built carry planned-baseline specs there).
+
 ---
 
 ## 1. What we are building
@@ -188,7 +190,7 @@ Add `--checkpoint plan` to a `/factory` requirement to pause for human approval 
 | `technical-designer` | Lead engineer | LLD | `design.md` (LLD part), `contracts/**` |
 | `security-reviewer` | AppSec engineer | Threat model, Security review | `factory/threat-model.md`, `factory/review-security.md` |
 | `delivery-planner` | Tech lead / scrum master | Plan | `tasks.md` |
-| `backend-developer` | Python engineer | Build | `services/**`, `packages/py-common/**`, `simulators/**` |
+| `backend-developer` | Python engineer | Build | `services/**`, `packages/py-common/**`, `packages/fulfillment-dsl/**`, `simulators/**` |
 | `frontend-developer` | React engineer | Build | `apps/**`, `packages/ui-kit/**`, `packages/api-clients/**` |
 | `agent-developer` | AI engineer | Build | `agents/**`, MCP/AgentCore Gateway config, eval sets |
 | `devops-engineer` | DevOps / release engineer | Build (infra), Deploy | `infra/**`, scripts, `factory/deploy-report.md` |
@@ -228,6 +230,22 @@ next: <recommended next agent-id or "factory">
 - Subagents never ask the human directly. They return `BLOCKED` with questions, and the factory asks.
 - Subagents never edit outside their write scope. Their opencode permissions enforce it.
 - **Loop limits:** at most 3 build⇄test cycles and 2 build⇄review cycles per change. After that, the factory escalates to the human.
+
+### 4.3b Collaboration board
+
+Agents collaborate through a persistent, threadable message board — the dialogue record that complements the handoff block (which stays the verdict channel). Storage: `.opencode/board/messages/`. CLI: `node scripts/factory-board.mjs` (`post`, `reply`, `list`, `threads`, `show`, `resolve`). Live UI for the human: `npm run board:ui` → http://localhost:4711 (thread sidebar, message pane, reply box, auto-refresh).
+
+**Kinds:** `question` (clarification needed), `challenge` (disagreement with an assumption in an input artifact — cite the artifact and the assumption), `red-flag` (risk or defect found outside your own task), `answer` (in-thread response), `decision` (arbitration, usually by the factory or a contract/design owner), `status` (stage transitions, posted by the factory), `message` (anything else).
+
+**Obligations:**
+- **Before starting a stage**, read open threads relevant to your inputs (`threads --open`); an unanswered challenge or red flag on your inputs is yours to address.
+- **Raise, don't work around:** if you disagree with an assumption in a design, contract, task or another agent's output, or you find a risk your task doesn't cover, post a `challenge` or `red-flag` with refs — never silently code around it and never bury it only in your handoff summary.
+- **Answer in-thread:** when you address a question or challenge (in your fix, your review, or your handoff), reply in that thread saying what you did and where (commit/artifact). The addressed agent or the factory must reply before the stage's handoff is accepted.
+- **A challenge does not stop work** unless its severity is blocker — then the factory arbitrates with a `decision` reply. Minors and majors proceed; the thread stays open until answered.
+- **The factory** posts a `status` message per dispatch and per report, routes unresolved challenges to their owners, and records arbitrations as `decision`.
+- **Enforcement:** a handoff is not accepted while a thread addressed to that agent (`--to` / `@agent:` subject prefix) is unanswered. The factory checks `threads --open --to <agent>` before accepting every handoff.
+- **Reviewers** post one message per finding addressed to the owner and verify the fix in-thread before PASS. **Developers and test-engineer** post a `review-request` to the next downstream agent at the end of each task. **Upstream agents** post `decision` messages for key choices. The factory commits `.opencode/board/messages/` with each stage's artifacts.
+- The human can watch the board at any time through the UI; keep messages specific (artifact refs, commits, what would change the answer).
 
 ### 4.4 Human approval points
 
@@ -420,6 +438,11 @@ Folders are created by the changes that need them. Do not scaffold empty folders
 ### 8.8 Git
 - **If the workspace is a git repository:** one branch per change, `change/<change-id>`. Commit locally per task group with Conventional Commits (`feat(product-catalog): …`).
 - **Never push or rewrite history** without human approval.
+
+### 8.9 Current library knowledge (Context7)
+- Before writing code against any third-party library or framework (AWS CDK, boto3/botocore, Lambda Durable Functions SDK, Google ADK, Powertools, React, TanStack, shadcn/ui, …), resolve its current documentation with the **Context7** MCP tool (`resolve-library-id` → `get-library-docs`) and code against the resolved version — never from memory.
+- API signatures, constructor parameters and SDK behaviour drift between versions; a signature written from memory is a defect even when it compiles. This extends §8.3's "read the SDK docs before writing SDK calls" to every dependency.
+- When a task names a specific library version (lockfile, `pyproject.toml`, `package.json`), resolve docs for that version where Context7 offers it.
 
 ---
 

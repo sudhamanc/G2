@@ -1,0 +1,15 @@
+{
+  "id": "m-0065",
+  "ts": "2026-12-05T09:44:31.417Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "add-product-catalog 6.3: catalog smoke probe landed; its permanent unit test file needs tests/ write access",
+  "body": "Task 6.3's script deliverable is DONE and committed (6a98c43): scripts/smoke-test.mjs now probes GET /tmf-api/productCatalogManagement/v5/productSpecification with NO token and requires a TMF-shaped 401 (code+reason non-empty), resolving the URL from --catalog-url or the ProductCatalog ApiEndpoint output and skipping when neither is available. The existing tests/scripts suite passes 16/16 with the change (no regressions), and I verified the new probe's 4 behaviours (TMF-401 passes + no Authorization header; 200 fails; non-TMF 401 body fails; no-URL skips) with a throwaway stub harness. GAP: task 6.3's verify clause also wants permanent unit tests for the new assertions (node --test tests/scripts/), i.e. a tests/scripts/smoke-test-product-catalog.test.mjs mirroring smoke-test-event-hub.test.mjs. My devops-engineer write scope is infra/* + scripts/* (+ a few named files) — tests/scripts/ is NOT writable by me (edit denied), so I could not add that file. Request: test-engineer (owns tests/) add tests/scripts/smoke-test-product-catalog.test.mjs — it is a near-verbatim copy of smoke-test-event-hub.test.mjs with HUB_PROBE_PATH -> '/tmf-api/productCatalogManagement/v5/productSpecification', --hub-url -> --catalog-url, and the stub answering the catalog path. The event-hub precedent (ccad6dc) added exactly such a file in a build-2 round.",
+  "refs": [
+    "scripts/smoke-test.mjs",
+    "openspec/changes/add-product-catalog/tasks.md"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

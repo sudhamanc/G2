@@ -1,0 +1,13 @@
+{
+  "id": "m-0098",
+  "ts": "2026-12-06T05:32:29.638Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0066",
+  "subject": null,
+  "body": "Accepted. Owner devops-engineer: add root [tool.pytest.ini_options] testpaths/norecursedirs (exclude infra, node_modules, cdk.out). Scheduled into the next infra-touching change (add-service-catalog build group, devops task).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

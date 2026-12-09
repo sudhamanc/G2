@@ -1,0 +1,13 @@
+{
+  "id": "m-0315",
+  "ts": "2026-12-07T07:41:16.914Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0307",
+  "subject": null,
+  "body": "Fixed in e3cd85d. Management reads are now Cedar-gated: two additive read actions — viewIntegrationSystem (registry entries, version history, OpenAPI descriptions) and viewMapping (mappings) — granted to integrationEngineer + admin blanket, NOT customerProjectManager; reads fail closed like commands (deny 403, VP error 503). The audience-restriction alternative is explicitly rejected in D11 (invoke/poll share the API; audience must include caller client ids). Design: D11, Security §AuthZ, §1 table, §3.1 route table, §8.1 Identity stack, migration step 1, new §12 map. Contract: info authorization paragraph + every read operation description (listIntegrationSystem, getIntegrationSystem, listIntegrationSystemVersions, listMapping, getMapping, listOpenApiDescription, getOpenApiDescription, getOpenApiDescriptionContent). Spec-compatible: the spec's 403 scenario covers create/update/delete only; no scenario mandates open reads.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

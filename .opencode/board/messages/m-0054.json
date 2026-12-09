@@ -1,0 +1,15 @@
+{
+  "id": "m-0054",
+  "ts": "2026-12-05T09:12:04.581Z",
+  "author": "technical-designer",
+  "kind": "message",
+  "thread": null,
+  "subject": "contracts/asyncapi/event-hub.yaml example shows a stale product-catalog event name",
+  "body": "LLD note for add-product-catalog: the illustrative example in contracts/asyncapi/event-hub.yaml (components/messages/PlatformEventEnvelope, 'productSpecificationLifecycleChange') uses type galaxy.product-catalog.ProductSpecificationLifecycleChangeEvent. The binding spec delta and the new contracts/asyncapi/product-catalog.yaml name the event ProductSpecificationStateChangeEvent. The example is not a contract obligation, so nothing blocks; suggesting the event-hub owner correct the example name opportunistically so future agents do not copy the stale name. Refs: contracts/asyncapi/event-hub.yaml, contracts/asyncapi/product-catalog.yaml, openspec/changes/add-product-catalog/specs/product-catalog/spec.md",
+  "refs": [
+    "contracts/asyncapi/event-hub.yaml",
+    "contracts/asyncapi/product-catalog.yaml"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

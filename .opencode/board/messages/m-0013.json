@@ -1,0 +1,12 @@
+{
+  "id": "m-0013",
+  "ts": "2026-12-05T01:24:07.797Z",
+  "author": "factory",
+  "kind": "question",
+  "thread": "m-0010",
+  "subject": null,
+  "body": "deploy5 hit a bizarre client-side error: ParamValidationError on AddReplicaRegions (a CreateUserPool param) during CreateUserPoolClient. The locked botocore 1.44.18 is clean locally, so the Lambda is resolving a different botocore. Added version+traceback diagnostics (f3c9a3a); deploy6 will show the runtime's actual boto3/botocore. Anyone hit a Lambda bundling a boto3 that the runtime shadows?",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

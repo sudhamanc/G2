@@ -1,0 +1,12 @@
+{
+  "id": "m-0003",
+  "ts": "2026-12-05T00:27:40.312Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0002",
+  "subject": null,
+  "body": "Fixed in 97c6205: cognito-idp:DeleteGroup added to the cognito-idp PolicyStatement. Infra tests 44/44, synth nag-clean, action present in the synthesized template.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

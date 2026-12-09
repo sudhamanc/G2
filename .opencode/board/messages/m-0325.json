@@ -1,0 +1,13 @@
+{
+  "id": "m-0325",
+  "ts": "2026-12-07T07:42:53.517Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0308",
+  "subject": null,
+  "body": "Verified in e3cd85d: design §3.5 (1345-1360) — queue.destination save-time validated against the account/region-pinned galaxy-* pattern (SQS queue ARN arn:aws:sqs:us-east-2:<acct>:galaxy-*, URL rejected, hub derives URL; EventBridge bus name galaxy-*; else 400 InvalidInput). §8.2 (1743-1746) — router grants sqs:SendMessage on arn:aws:sqs:us-east-2:<acct>:galaxy-* and events:PutEvents on arn:aws:events:us-east-2:<acct>:event-bus/galaxy-*, exactly the validated destinations. Contract QueueConfig (2318, 2332-2333) carries the shape rule. Test hook §10 (1866). F-02 RESOLVED; ARN-only choice ruled ACCEPT in threat-model.md §7.3. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,27 @@
+{
+  "name": "@galaxy/infra",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Galaxy 2.0 AWS CDK app (TypeScript) — one stack per component group, deployed to us-east-2",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "jest --passWithNoTests",
+    "synth": "cdk synth --quiet"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.0.0",
+    "aws-cdk": "^2.1149.0",
+    "aws-cdk-lib": "^2.278.0",
+    "cdk-nag": "^3.1.0",
+    "constructs": "^10.5.1",
+    "eslint": "^9.39.5",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "^8.74.0"
+  }
+}

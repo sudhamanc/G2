@@ -1,0 +1,218 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Product Catalog — ProductSpecificationStateChangeEvent
+  version: 1.0.0
+  description: |
+    The `product-catalog` component's event contract. It emits exactly one
+    event per **successful** lifecycle transition of a product specification
+    version (`draft → test`, `test → active`, `active → retired`); a rejected
+    transition publishes nothing, and creation publishes nothing (creation is
+    not a transition).
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource body (`ProductSpecificationStateChange`, a subset of the
+    `ProductSpecification` resource in `contracts/openapi/product-catalog.yaml`).
+
+    **Envelope invariants for this event:**
+
+    - `type` = `galaxy.product-catalog.ProductSpecificationStateChangeEvent`;
+    - `source` = `urn:galaxy:product-catalog`;
+    - `subject` = the product specification **version** id;
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the acting request's
+      correlation id (the `X-Correlation-Id` of the PATCH that caused the
+      transition);
+    - the `orderid` extension is **omitted** — the TMF event name contains no
+      `Order`, so the hub's order-scoped rule accepts its absence;
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the state
+      change (`product_catalog_outbox`); publication is at-least-once — the
+      hub outbox sweeper republishes anything unpublished past 60 s, so
+      consumers MUST deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events` (us-east-2),
+    written only through the hub-boundary publish endpoint with a dedicated M2M
+    client bound to `sourceComponent == "product-catalog"` (ADR-0003). Any
+    hub-registered listener (TMF688 `POST /hub` on the event-hub API) whose
+    query matches `ProductSpecificationStateChangeEvent` receives the event
+    through its per-registration SQS delivery queue; no consumer is required by
+    the change that introduces this event.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  productSpecificationStateChange:
+    address: galaxy-events
+    title: Product specification lifecycle state changes
+    description: |
+      One message per successful lifecycle transition of a product
+      specification version. Consumers read the EventBridge event JSON whose
+      `detail` is exactly the CloudEvents envelope below (delivered unchanged,
+      see `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      ProductSpecificationStateChangeEvent:
+        $ref: "#/components/messages/ProductSpecificationStateChangeEvent"
+operations:
+  publishProductSpecificationStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/productSpecificationStateChange"
+    title: Publish a product specification state-change event
+    summary: product-catalog publishes one envelope per successful transition
+    description: |
+      Called by the `product-catalog` component after the state-change
+      transaction commits: the outbox row (written in the same transaction) is
+      published through `galaxy_common.events.HubPublisher` to the hub-boundary
+      publish endpoint with the component's dedicated M2M token (ADR-0003). On
+      publish failure the API response is unaffected (the transition already
+      committed) and the hub outbox sweeper republishes the row — at-least-once
+      delivery; consumers deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/components/messages/ProductSpecificationStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the product-catalog stack and bound by an additive Cedar
+        policy to `context.sourceComponent == "product-catalog"` (ADR-0003).
+        The shared `galaxy-dev-m2m` client stays bound to `demo` only.
+  messages:
+    ProductSpecificationStateChangeEvent:
+      name: ProductSpecificationStateChangeEvent
+      title: Product specification state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One lifecycle transition of a product specification version. The
+        envelope is the platform contract (`event-hub.yaml` ›
+        CloudEventsEnvelope); `data.event` carries the concrete body below —
+        a subset of the `ProductSpecification` resource defined in
+        `contracts/openapi/product-catalog.yaml` (the fields that identify the
+        version and report its new state).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `product_catalog_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-catalog
+          type:
+            type: string
+            const: galaxy.product-catalog.ProductSpecificationStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The product specification version id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the PATCH's
+              `X-Correlation-Id`), preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProductSpecificationStateChange"
+        examples:
+          - name: activation
+            summary: test → active, published with the acting request's correlation id
+            payload:
+              specversion: "1.0"
+              id: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              source: "urn:galaxy:product-catalog"
+              type: "galaxy.product-catalog.ProductSpecificationStateChangeEvent"
+              subject: "6b1c2d3e-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-xyz-789"
+              data:
+                eventId: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+                eventTime: "2026-12-05T10:05:00Z"
+                eventType: "ProductSpecificationStateChangeEvent"
+                correlationId: "corr-xyz-789"
+                event:
+                  productSpecification:
+                    id: "6b1c2d3e-0000-4000-8000-000000000001"
+                    name: "OTT Security + DIA Bundle"
+                    version: 1
+                    familyName: "OTT Security + DIA Bundle"
+                    lifecycleStatus: "active"
+  schemas:
+    ProductSpecificationStateChange:
+      type: object
+      description: >
+        The `event` body of a `ProductSpecificationStateChangeEvent`:
+        identifies the specification version and reports its new
+        `lifecycleStatus`. A subset of the `ProductSpecification` resource in
+        `contracts/openapi/product-catalog.yaml` (the identifying fields plus
+        the new state). Published exactly once per successful lifecycle
+        transition, through the transactional outbox.
+      required:
+        - productSpecification
+      properties:
+        productSpecification:
+          type: object
+          required:
+            - id
+            - lifecycleStatus
+          properties:
+            id:
+              type: string
+              description: The specification version id (also the envelope `subject`).
+            name:
+              type: string
+              description: The specification name.
+            version:
+              type: integer
+              description: The version number within the family.
+            familyName:
+              type: string
+              description: The specification family name.
+            lifecycleStatus:
+              type: string
+              enum: [draft, test, active, retired]
+              description: The new lifecycle state after the transition.

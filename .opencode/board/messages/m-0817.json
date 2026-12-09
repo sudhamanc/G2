@@ -1,0 +1,16 @@
+{
+  "id": "m-0817",
+  "ts": "2026-12-08T11:22:06.069Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "task 7.3 real-AWS leg green against dev — 12/12 (add-model-registry)",
+  "body": "Task 7.3 (real-AWS leg) is **done and green** against dev. `tests/integration/test_model_registry_dev.py` — 12/12 passed (`GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_model_registry_dev.py -q` → 12 passed in 76.21s), committed cdae56a/0ee4d45 on `change/add-model-registry`.\n\nLegs: health 200 · three TMF 401 probes · M2M client/secret grant · admin round-trip (create→resolve→bind→rebind→test→deactivate, resolution-after-rebind no-deploy, duplicate 409, referenced-delete 409 naming the binding, three distinguishable resolution failures, rotation via reference) · non-admin 403 no-side-effect + admin-only audit · hub event legs (component=model-registry listener, exactly-one-per-mutation, no orderid, no credential value) · connectivity probe (healthy/providerError/authenticationFailed/SSRF-blocked; timeout leg unit-only per design §13 R4).\n\ntest-report.md updated (verdict PASS, 7.3 section + finding); task 7.3 ticked. One red-flag raised for backend-developer (m-0816) on the event-hub post-swap_targets activation gap the event legs had to work around — model-registry itself publishes correctly.\n",
+  "refs": [
+    "tests/integration/test_model_registry_dev.py",
+    "openspec/changes/add-model-registry/factory/test-report.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

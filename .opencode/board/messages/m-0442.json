@@ -1,0 +1,19 @@
+{
+  "id": "m-0442",
+  "ts": "2026-12-07T14:56:27.155Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review m-0437 fix (place[].code decomposition) — commit d657c52",
+  "body": "m-0437 fix (arbitration m-0440) committed as d657c52 on change/add-service-ordering. FILES CHANGED: services/service-ordering/src/service_ordering/decomposition.py (_bounded_sites reads place[].code canonically, id fallback, drop-with-warning for neither), services/service-ordering/tests/conftest.py (FakeServiceCatalogClient now records the sites each evaluate call received in .site_calls), services/service-ordering/tests/test_decomposition.py (+2 regression tests: CPQ-shaped 3-site order fans out to 3 per-site CFS + 1 RFS with codes reaching the catalog as site ids; unit-level code-wins/id-fallback/drop). RISKY SPOTS TO CHECK: (1) an entry carrying BOTH code and id now resolves to code — confirm that matches the arbitration reading (it does: 'code is canonical, id fallback'); (2) the site id sent to the catalog is now the code value — downstream item.site_id / service.place[].id will carry the code (e.g. site-a), same values the old id-shaped orders used; (3) the drop-with-warning path (CR-SO-03) is unchanged for entries with neither code nor id. SUGGESTED TESTS: a real-AWS integration leg exercising the CPQ simulator's seeded 3-site template end-to-end (place[].code shape) expecting 4 serviceOrderItem entries — the deploy-report already recommended adding this leg so CI catches the shape; the existing integration _order_payload (place[].id) still passes via the fallback. Gates I ran: unit 391 pass, security 57 pass, ruff/format/mypy --strict green; contract suite skipped locally (pre-existing env skip).",
+  "refs": [
+    "services/service-ordering/src/service_ordering/decomposition.py",
+    "services/service-ordering/tests/test_decomposition.py",
+    "services/service-ordering/tests/conftest.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

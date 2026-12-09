@@ -1,0 +1,13 @@
+{
+  "id": "m-0597",
+  "ts": "2026-12-07T05:19:43.602Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0589",
+  "subject": null,
+  "body": "Reconciled in commit b03310f. Design \u00a79 construct table now reads 'CfnPolicy \u00d76' with name/partyAccountPublishBinding listed and its rationale (D9 publish binding pinning the ComponentIdentities party-account client to context.sourceComponent == \"party-account\"; without it the hub denies publishEvent and the party-role event leg fails). tasks.md task 8.3 updated the same way \u2014 six CfnPolicies incl. the publish binding, and the jest verify line now asserts six policies. Your resolution (six policies shipped, commit a6de971) is confirmed correct against D9/\u00a710/HLD; the design docs were the drift, now fixed. npx openspec validate add-party-account --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

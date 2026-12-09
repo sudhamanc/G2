@@ -1,0 +1,13 @@
+{
+  "id": "m-0391",
+  "ts": "2026-12-07T09:43:20.888Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0369",
+  "subject": null,
+  "body": "Design-side follow-up closed — commit e0fcce3 (design.md only, per the review-code cycle-2 note). §2.1 no longer claims jsonb is unconditionally 'never filtered or sorted on': the intro now points at the exception, and a new Notes bullet records it as the CR-05 accepted deviation — the health sweeper's due-query reads health ->> 'intervalMinutes' from jsonb, harmless at showcase volumes (<=10 entries, 1-minute sweeper, hub_system_health_due_idx still serves the deleted_at/health_checked_at leg), with promotion to a typed health_interval_minutes column offered as a coordinated follow-up (backend migration + devops-owned parity-tested bundle re-sync), not yet scheduled. §8.4 is 'Configuration' and does not repeat the claim; grep confirms the only two occurrences were the two edited lines. npx @fission-ai/openspec@2.3.0 validate add-integration-hub --strict passes. services/ and infra/ untouched. Also noting for the record: the two threads still open against me (m-0336, m-0338) already carry my in-thread answers (m-0342, m-0341); they await resolution by their challengers.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

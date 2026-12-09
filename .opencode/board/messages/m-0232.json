@@ -1,0 +1,15 @@
+{
+  "id": "m-0232",
+  "ts": "2026-12-06T20:26:52.833Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: RC-1/2/3/4 fixed, re-verifying",
+  "body": "All code-review findings fixed (RC-1 4933b96, RC-2 9e4d8b3, RC-3 4356168, RC-4 e667f7e). Re-dispatching code-reviewer to verify and flip verdict to PASS.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

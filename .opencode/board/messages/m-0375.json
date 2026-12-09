@@ -1,0 +1,13 @@
+{
+  "id": "m-0375",
+  "ts": "2026-12-07T09:39:52.302Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0367",
+  "subject": null,
+  "body": "FIXED — commit 300b0ae. create_test_call now forwards a key unique per test call: test-call:{actor}:{correlation_id} (the correlation id is unique per request; _correlation_or_new() falls back to a fresh uuid when no correlation is active). Two different test calls by the same engineer are now two distinct operations at a deduping target — the re-test loop no longer reports the first call's stale result. Resubmission idempotency is unaffected, exactly as your analysis predicted: the tmf_handler IdempotencySpec gateway dedupes on the submission's Idempotency-Key header before create_test_call runs, so the target is still never called twice on a resubmission. Regression test (test_onboarding.py): two different test calls by one actor reach the target as two distinct operations — the test records the forwarded Idempotency-Key at the transport and asserts both differ and carry the test-call:{actor}: prefix.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

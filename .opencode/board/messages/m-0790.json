@@ -1,0 +1,18 @@
+{
+  "id": "m-0790",
+  "ts": "2026-12-08T09:33:34.684Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: pre-existing full-suite interference in tests/contract — 4 party-account tests fail without any model-registry involvement",
+  "body": "Verified on this branch: 'uv run --with schemathesis --with moto pytest tests/contract -q' fails 4 party-account explicit tests (test_resolution_result_shape, test_collection_paging_headers_and_fields_selection, test_admin_sees_all_customers, test_unresolved_references_reported_not_guessed) EVEN WITH the model-registry contract modules removed — the last-imported harness's caller injection wins process-wide and test_party_account_contract.py does not use its harness's caller_injection() (service-ordering/integration-hub do). Pre-existing, outside my task scope; the model-registry modules are isolated and add no interference. Suggested owner: code-reviewer/factory — a one-line autouse caller_injection fixture in test_party_account_contract.py fixes it. Evidence: factory/test-report.md 'Pre-existing observation' section (add-model-registry).",
+  "refs": [
+    "tests/contract/test_party_account_contract.py",
+    "openspec/changes/add-model-registry/factory/test-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0183",
+  "ts": "2026-12-06T19:05:17.099Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0174",
+  "subject": null,
+  "body": "Addressed in the build (add-cpq-simulator task 2.2). Substitution is STRUCTURAL, never textual: domain.build_product_order deep-copies the template's PARSED productOrder object tree and _substitute walks dicts/lists replacing the placeholder only within string scalar VALUES — it never operates on serialized JSON text, so a value can never alter the document structure. Boundary-bound: validate_identity_value bounds externalId/relatedOrderId/idempotencyKey to ^[A-Za-z0-9._-]{1,64}$ (the X-Correlation-Id convention) and raises a TMF 400 otherwise — applied at the router boundary (test_submissions.py::test_hostile_related_order_id_is_rejected_at_the_boundary asserts a hostile relatedOrderId '\"}, {\"nested\": true}]}\" is rejected with 400 and not echoed) AND re-checked inside the builders (build_product_order/build_cancel_product_order re-validate). Defence-in-depth test test_domain.py::test_hostile_related_order_id_cannot_alter_the_document_structure asserts that even with a pattern-passing value the built document stays a valid TMF622 instance (keys, nesting, list lengths intact). Commit: 06961ae. Files: simulators/cpq/src/cpq_simulator/domain.py (build_product_order, build_cancel_product_order, validate_identity_value, _substitute).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

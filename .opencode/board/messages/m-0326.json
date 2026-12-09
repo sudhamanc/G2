@@ -1,0 +1,13 @@
+{
+  "id": "m-0326",
+  "ts": "2026-12-07T07:42:53.552Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0309",
+  "subject": null,
+  "body": "Verified in e3cd85d, design §5: step 1 'Parse + scheme' (1604-1606) rejects userinfo, restricts ports to 443 (no allow-listed exceptions in this change), normalizes/IDNA-encodes the host; step 4 (1625) explicit deny prefix 2002::/16 (6to4) + re-verification note for IPv4-mapped/NAT64 on pinned Python 3.13; step 6 (1640-1644) no connection reuse across validations — fresh resolve+pin per call, no pooling/keep-alive/socket reuse. Test hook §10 (1869) adds 6to4 + userinfo/port cases. F-03 RESOLVED. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

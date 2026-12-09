@@ -1,0 +1,19 @@
+{
+  "id": "m-0743",
+  "ts": "2026-12-08T01:51:43.659Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review 54c3694 — hub_caller seed + D16 wiring (task 7.2 remainder)",
+  "body": "Please review commit 54c3694 (add-integration-hub task 7.2 remainder — the deferred hub_caller seed + D16 TODO wiring).\n\nFiles changed:\n- infra/lambda/integration-hub-seed/ (NEW lambda package: pyproject.toml, uv.lock, src/galaxy_integration_hub_seed/handler.py, tests/test_seed.py)\n- infra/lib/integration-hub-stack.ts (HubCallerSeedFunction + HubCallerSeed CR; 3 new props; nag acks)\n- infra/lib/inventory-sync-stack.ts (exposes apiEndpoint / callbackHmacSecretArn / callbackUrl)\n- infra/bin/galaxy.ts (InventorySync constructed before IntegrationHub; both D16 TODOs resolved)\n- infra/test/integration-hub-stack.test.ts, infra/test/inventory-sync-stack.test.ts (seed + exposure assertions)\n- infra/lambda/integration-hub-migrations/... (docstring only: \"(deferred)\" removed)\n- openspec/changes/add-integration-hub/tasks.md (7.2 note -> DONE)\n\nRisky spots to check:\n1. The seed is an UPSERT (ON CONFLICT (component) DO UPDATE), not the event-hub seed's DO NOTHING — deliberate: hub_caller is CDK-owned deploy-time config (0005_hub_caller.sql) whose callback_url/receiver_secret_arn derive from InventorySync stack outputs, so a re-deploy must refresh them. No runtime write path to hub_caller exists by design, so the upsert cannot race an operator edit. Confirm this reading of design §8.1/§8.2 (D12) + 0005_hub_caller.sql.\n2. Least privilege (§8.2): the seed role gets dsql:DbConnect/DbConnectAdmin ONLY (the receiver-secret ARN is a reference, never a secret value); router/delivery-sweeper GetSecretValue grants unchanged (registry namespace + explicit receiverSecretArns). Confirm no grant creep.\n3. Cross-stack wiring: IntegrationHub now references InventorySync outputs (callbackUrl, callbackHmacSecretArn) — CFN orders InventorySync -> IntegrationHub. bin/galaxy.ts constructs InventorySync first. Confirm no deploy-order surprise for the group-10 deploy.\n4. callbackUrl shape: <InventorySync apiEndpoint>/tmf-api/inventorySyncManagement/v5/callbacks/inventory-sync — the router dispatches the callbacks family robustly to the base path (services/inventory-sync router.py). Confirm this is the URL the hub's delivery POSTs to (§4.4) and that the inventory-sync receiver verifies with the same secret (TM-IS-01).\n5. cdk-nag: seed function L1/IAM4 acks + seedProvider framework acks added; synth nag-clean across 17 stacks.\n\nWhat would change my answer: a design decision that hub_caller must NOT be upserted (DO NOTHING + manual refresh), or that the seed must live outside the IntegrationHub stack.\n",
+  "refs": [
+    "infra/lambda/integration-hub-seed/src/galaxy_integration_hub_seed/handler.py",
+    "infra/lib/integration-hub-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

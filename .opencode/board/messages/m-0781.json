@@ -1,0 +1,17 @@
+{
+  "id": "m-0781",
+  "ts": "2026-12-08T09:10:23.018Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: review-code-1 (major) — connectivity probe SSRF guard does not pin the validated IP (DNS-rebinding TOCTOU)",
+  "body": "services/model-registry/src/model_registry/domain.py:572-592 (_pinned_transport), called from domain.py:682-688. The guard (_resolve_and_validate) validates every resolved IP, but the production transport then connects with HTTPSConnection(host, port, ...) — by hostname, re-resolving DNS at connect time. The validated IP is never the IP connected to. D12 says to reuse the integration-hub pinned-client pattern, and that pattern (services/integration-hub/src/integration_hub/ssrf.py:215-252, _open_pinned_socket + _PinnedHTTPSConnection) connects to the validated IP with SNI=hostname precisely to close the DNS-rebinding TOCTOU. With rebinding, an admin-supplied baseUrl whose DNS answers a public IP to the guard and 169.254.169.254 to the connect defeats the guard — the exact threat D12/T-4 exist to stop. Secondary: if the second resolution returns a blocked IP, SsrfBlockedError escapes the probe's except clauses and surfaces as a 500 instead of unhealthy. No test exercises _pinned_transport (all tests inject the transport seam). Fix: resolve+validate once, connect to the validated IP (AF_INET/AF_INET6 from the IP), wrap with server_hostname=host, Host preserved; add a rebinding test (resolver returns a different IP on the second call; assert the socket is never opened against the unvalidated address). Full detail in openspec/changes/add-model-registry/factory/review-code.md (review-code-1).",
+  "refs": [
+    "services/model-registry/src/model_registry/domain.py:572-592"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

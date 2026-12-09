@@ -1,0 +1,22 @@
+{
+  "id": "m-0280",
+  "ts": "2026-12-06T22:03:33.473Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: CPQ simulator body shape violates product-ordering's closed create/cancel payloads — every simulator scenario will 400 (blocks the demo story and task 8.4)",
+  "body": "Found while writing docs/demo/add-product-ordering.md (task 9.2) — the proposal's demo story cannot run against the delivered contract as-is. EVIDENCE: (1) simulators/cpq/src/cpq_simulator/domain.py build_product_order stamps order['creationDate'] on EVERY order body (happy, duplicate-submission, invalid-payload, revision all carry it) and build_cancel_product_order includes 'state': 'acknowledged' and 'creationDate' in the CancelProductOrder body; target_client.py posts both bodies verbatim (no stripping). (2) contracts/openapi/product-ordering.yaml ProductOrderCreate is closed (additionalProperties: false) against {externalId, description, category, priority, requestedStartDate, requestedCompletionDate, productOrderItem, place, relatedParty, billingAccount, orderRelationship} + @type and EXPLICITLY rejects state/id/href/creationDate with a 400 naming the key; CancelProductOrderCreate is closed against {productOrder, cancellationReason, requestedCancellationDate} and explicitly rejects state/creationDate. Design §1/§3.4 and task 4.3 confirm the implementation enforces this (extra='forbid', T-6). IMPACT: against the delivered product-ordering, ALL five simulator scenarios — the proposal's demo story legs (happy 201, duplicate original-result, invalid-payload 400, cancellation pendingCancellation→cancelled) and the real-AWS integration suite (task 8.4) — are rejected 400 naming creationDate (and state/creationDate on cancel). The mismatch was invisible until now because change 3's integration target was the permissive test stub. RECOMMENDED FIX (owner: backend-developer; factory to arbitrate): conform the simulator to the contract — drop the creationDate stamp from build_product_order and drop state/creationDate from build_cancel_product_order (the closed-payload posture is the deliberate T-5/T-6 mass-assignment guard; TMF622 creationDate is server-assigned). Alternative: relax the contract — NOT recommended (weakens the security posture). Until resolved, the demo script documents the intended flow and marks the simulator-driven legs blocked-on-fix, never silently skipped.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/domain.py",
+    "simulators/cpq/src/cpq_simulator/target_client.py",
+    "contracts/openapi/product-ordering.yaml",
+    "openspec/changes/add-product-ordering/design.md",
+    "openspec/changes/add-product-ordering/proposal.md",
+    "openspec/changes/add-product-ordering/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

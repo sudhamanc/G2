@@ -1,0 +1,554 @@
+#!/usr/bin/env node
+import * as cdk from 'aws-cdk-lib';
+import { AwsSolutionsChecks } from 'cdk-nag';
+import { RegionConfinementCheck, RequiredTagsCheck } from '../lib/aspects';
+import { BaselineStack } from '../lib/baseline-stack';
+import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
+import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
+import { EventHubStack } from '../lib/event-hub-stack';
+import { FoundationStack } from '../lib/foundation-stack';
+import { HubSeedStack } from '../lib/hub-seed-stack';
+import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
+import { IntegrationHubStack } from '../lib/integration-hub-stack';
+import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
+import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
+import { InventorySyncStack } from '../lib/inventory-sync-stack';
+import { ModelRegistryStack } from '../lib/model-registry-stack';
+import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
+import { PartyAccountStack } from '../lib/party-account-stack';
+import { PartySimulatorStack } from '../lib/party-simulator-stack';
+import { ProductCatalogStack } from '../lib/product-catalog-stack';
+import { ProductOrderingStack } from '../lib/product-ordering-stack';
+import { ServiceCatalogStack } from '../lib/service-catalog-stack';
+import { ServiceOrderingStack } from '../lib/service-ordering-stack';
+
+/**
+ * Galaxy CDK app entry point (task 3.4 of add-platform-baseline).
+ *
+ * Wires, in order:
+ *  1. app-level tags (`project`, `env`) applied to every stack and resource;
+ *  2. the two synth-time guard aspects (region confinement, required tags);
+ *  3. cdk-nag v3 `AwsSolutionsChecks` as a policy-validation plugin;
+ *  4. the baseline stack, pinned to us-east-2 (AGENTS.md §7);
+ *  5. the single acknowledged `AwsSolutions-APIG4` suppression on the health
+ *     API construct (design.md §Nag).
+ *
+ * Later changes add sibling stacks here, each with the same pinned env.
+ */
+const app = new cdk.App();
+
+// 1. App-level tags. `Tags.of(app)` propagates to every stack and resource.
+cdk.Tags.of(app).add('project', 'galaxy');
+cdk.Tags.of(app).add('env', 'dev');
+
+// 2. Synth-time guards. RequiredTagsCheck must run at READONLY priority so it
+// observes the final tag state after the mutating Tag aspects (see aspects.ts).
+cdk.Aspects.of(app).add(new RegionConfinementCheck('us-east-2'));
+cdk.Aspects.of(app).add(new RequiredTagsCheck(['project', 'env', 'component']), {
+  priority: cdk.AspectPriority.READONLY,
+});
+
+// 3. cdk-nag v3: register the AwsSolutions pack as a policy-validation plugin.
+// Nag errors fail `cdk synth`, so no resources are created when the scan fails.
+cdk.Validations.of(app).addPlugins(new AwsSolutionsChecks(app));
+
+// 4. The baseline stack, pinned to us-east-2. The account resolves from the
+// CLI profile at deploy time (CDK_DEFAULT_ACCOUNT is unset during synth).
+const baseline = new BaselineStack(app, 'Galaxy-dev-Baseline', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+});
+
+// 4b. The platform's first shared data infrastructure (add-identity-access
+// Decision 7): the DSQL cluster + shared idempotency table. Deploy order is
+// Foundation → Identity (the Identity stack consumes the Foundation outputs).
+const foundation = new FoundationStack(app, 'Galaxy-dev-Foundation', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+});
+
+// 4c. The identity stack (add-identity-access): Cognito, Verified Permissions,
+// the identity HTTP API (authorizer seam unset — handler-side auth), and the
+// M2M-provisioning + seed custom resources. Its cdk-nag acknowledgments live on
+// the constructs inside the stack, so no handle is kept here — except the
+// cross-stack outputs the event-hub stack consumes (policy store, user pool,
+// M2M client), which are read off the stack instance below.
+const identity = new IdentityStack(app, 'Galaxy-dev-Identity', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+});
+
+// 4c-bis. The component-identities stack (ADR-0004, deploy-fix for board
+// m-0076): the publisher-identity registry. Deployed AFTER Identity and BEFORE
+// EventHub; depends only on Identity (user pool id/arn). It provisions each
+// component publisher's dedicated M2M client (reusing the delivered
+// m2m-provisioner asset, get-or-create by client name) and exposes the
+// component→client-id map. EventHub folds the ids into its audience;
+// ProductCatalog consumes its own. Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → ProductCatalog (acyclic).
+const componentIdentities = new ComponentIdentitiesStack(app, 'Galaxy-dev-ComponentIdentities', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+});
+
+// 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
+// the TMF688 hub, the dedupe/fault tables, the hub HTTP API (authorizer seam
+// unset — handler-side auth; explicit stage throttle), the outbox sweeper, the
+// additive Cedar policies in the EXISTING policy store, the eventOperator role
+// seed + group, and the demo consumer's pre-provisioned queue + DLQ + ESM.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub.
+const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  m2mClientId: identity.m2mClientId,
+  // ADR-0004 (the m-0076 fix): the component M2M publisher client ids are
+  // folded into the hub's GALAXY_AUTH_AUDIENCE so each component publisher's
+  // dedicated token passes audience validation before the Cedar binding.
+  componentM2mClientIds: componentIdentities.componentM2mClientIdList,
+});
+
+// 4e. The product-catalog stack (add-product-catalog): the TMF620 product
+// specification API + router Lambda, the DSQL-migration + seed custom
+// resources, the catalogManager role seed + group, and its two additive Cedar
+// policies in the EXISTING policy store. ADR-0004 (deploy-fix): the dedicated
+// M2M publisher client is CONSUMED from ComponentIdentities (not provisioned
+// here), which breaks the EventHub↔ProductCatalog audience cycle. Deploy order:
+// Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog.
+const productCatalog = new ProductCatalogStack(app, 'Galaxy-dev-ProductCatalog', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004: the dedicated product-catalog M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // productCatalogPublishBinding interpolation).
+  m2mClientId: componentIdentities.productCatalogClientId,
+  // add-product-ordering task 7.1 (D4/ADR-0009): the product-ordering M2M
+  // client id joins the catalog's GALAXY_AUTH_AUDIENCE — product-ordering
+  // reads the catalog with its OWN dedicated M2M token (forward-caller-token,
+  // ADR-0005), so its client id must pass audience validation. Additive.
+  productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+});
+
+// 4f. The service-catalog stack (add-service-catalog): the TMF633 service
+// specification / decomposition rule / fulfillment-pattern API + router Lambda,
+// migration + seed custom resources, the serviceDesigner group + role seed and
+// its two additive Cedar policies. The M2M publisher client is CONSUMED from
+// ComponentIdentities (ADR-0004); the product-catalog API endpoint feeds
+// GALAXY_PRODUCT_CATALOG_URL. Deploy order: ... → ProductCatalog → ServiceCatalog.
+const serviceCatalog = new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  m2mClientId: componentIdentities.serviceCatalogClientId,
+  productCatalogApiEndpoint: productCatalog.apiEndpoint,
+  // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
+  // client id joins the catalog's GALAXY_AUTH_AUDIENCE — service-ordering
+  // reads/evaluates the catalog with its OWN dedicated M2M token
+  // (forward-caller-token), so its client id must pass audience validation.
+  // Additive.
+  serviceOrderingM2mClientId: componentIdentities.serviceOrderingClientId,
+});
+
+// 4g. The CPQ simulator stack (add-cpq-simulator task 6.2; ADR-0008): the
+// simulator deployed as a standalone external-system unit with its own HTTP API
+// + router Lambda, the `/_sim/cpq` control API (authorizer seam unset —
+// handler-side auth, D7), the `cpq-simulator-state` run-state table and the
+// seed custom resource. The dedicated outbound M2M client is CONSUMED from the
+// ComponentIdentities SIMULATOR_REGISTRY (ADR-0008 decision 4) — the simulator
+// publishes no hub events (HLD D10), so its client id is NOT in the hub
+// audience. Deploy order: ... → ComponentIdentities → CpqSimulator.
+const cpqSimulator = new CpqSimulatorStack(app, 'Galaxy-dev-CpqSimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (`<domain>.auth.<region>.amazoncognito.com`), NOT on `amazonaws.com` — the
+  // latter does not resolve (NXDOMAIN), so the simulator's M2M token exchange
+  // would fail. Same host shape as the product-catalog / service-catalog /
+  // event-hub stacks.
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+  // The shared idempotency table the delivered IdempotencyGateway persists the
+  // control command's Idempotency-Key to (design › Two-layer idempotency;
+  // threat model T-11 — the gateway is reused, as in every component stack).
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+});
+
+// 4h. The order-intake stub stack (add-cpq-simulator task 6.3; HLD D6,
+// ADR-0008 decision 3): a test-scoped stand-in for the product-ordering intake
+// edge (retired when change 4 lands). The stub's auth audience is the CPQ
+// simulator's client id (T-10); the cross-stack grant imports the simulator's
+// API-function role and grants it sqs:SendMessage on the stub queue ONLY (T-5).
+// Deploy order: ... → CpqSimulator → OrderIntakeStub.
+new OrderIntakeStubStack(app, 'Galaxy-dev-OrderIntakeStub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+  cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+});
+
+// 4i. The product-ordering stack (add-product-ordering task 7.2; design › §8):
+// the TMF622 intake edge — HTTP API + router Lambda, SQS intake queue + DLQ +
+// consumer Lambda (one idempotent accept module on both entries), the DSQL
+// migration custom resource and its two additive Cedar policies. The dedicated
+// M2M publisher client is CONSUMED from ComponentIdentities (ADR-0004); the
+// intake-queue grant imports the CpqSimulator API-function role (T-17/AR-1).
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
+// ProductCatalog → CpqSimulator → ProductOrdering.
+const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrdering', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // D4/ADR-0009: the catalog read base URL (endpoint + the catalog base path).
+  catalogApiEndpoint: productCatalog.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the cpq-simulator stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated product-ordering M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // productOrderingPublishBinding interpolation).
+  m2mClientId: componentIdentities.productOrderingClientId,
+  // The CPQ simulator's M2M client id (audience + orderIntakeProductOrder pin)
+  // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
+  cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
+  cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
+  // add-service-ordering task 7.1 (D3/ADR-0015): the service-ordering M2M
+  // client id joins the audience — service-ordering reads product orders with
+  // its OWN dedicated M2M token (forward-caller-token), so its client id must
+  // pass audience validation. Additive.
+  serviceOrderingM2mClientId: componentIdentities.serviceOrderingClientId,
+});
+
+// 4j. The service-ordering stack (add-service-ordering task 7.2; design › §8):
+// the TMF641 decomposition edge — HTTP API + router Lambda, SQS delivery queue
+// + DLQ + consumer Lambda (one idempotent decomposition module on both
+// entries), the DSQL migration + deploy-time hub listener registration custom
+// resources and its three additive Cedar policies. The dedicated M2M publisher
+// client is CONSUMED from ComponentIdentities (ADR-0004); the delivery queue
+// policy is the async authorization boundary (T-17/AR-1 — the bus registration
+// is the trust boundary). Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → ProductCatalog → ProductOrdering →
+// ServiceCatalog → ServiceOrdering.
+new ServiceOrderingStack(app, 'Galaxy-dev-ServiceOrdering', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  // The shared dedupe table (EventHub) — the consumer's claim/release dedupe.
+  dedupeTableName: eventHub.dedupeTableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus; the
+  // hub API endpoint is the deploy-time listener registration's target.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  hubApiUrl: eventHub.apiEndpoint,
+  // D3/ADR-0015: the product-order read base URL (endpoint; the order-read
+  // client appends /productOrder/{id}).
+  productOrderingApiUrl: productOrdering.apiEndpoint,
+  // D4/ADR-0015: the service-catalog read/evaluation base URL (endpoint; the
+  // catalog client appends /decompositionEvaluation, /serviceSpecification/{id}).
+  serviceCatalogApiUrl: serviceCatalog.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated service-ordering M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the three
+  // Cedar policy interpolations).
+  m2mClientId: componentIdentities.serviceOrderingClientId,
+});
+
+// 4j. The party simulator stack (add-party-account task 8.2; design › §8, D8,
+// ADR-0008 shape): the customer source-of-truth stand-in — vendor-style data
+// API (unauthenticated) + admin-protected /_sim/party control API, the
+// party-simulator-state run-state table and the idempotent seed custom
+// resource. NO M2M client (D8 — the simulator makes no outbound calls).
+// Deploy order: ... → EventHub → PartySimulator → PartyAccount.
+const partySimulator = new PartySimulatorStack(app, 'Galaxy-dev-PartySimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 4k. The party-account stack (add-party-account task 8.3; design › §9): the
+// customer/party/billing-account reference registry — API router + SQS
+// consumer + scheduled sync entry, the commands queue + DLQ, the sweep
+// schedule, the DSQL-migration custom resource and the additive Cedar
+// policies (the five named policies + the D9 publish binding). The M2M
+// publisher client is CONSUMED from ComponentIdentities (ADR-0004/D9);
+// PARTY_SYSTEM_BASE_URL is the PartySimulator API endpoint (D10). Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub →
+// PartySimulator → PartyAccount.
+new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004/D9: the dedicated party-account M2M publisher client id,
+  // consumed from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID +
+  // the partyAccountPublishBinding interpolation).
+  m2mClientId: componentIdentities.partyAccountClientId,
+  // TM-PA-01: the product-ordering M2M client id — the named-Client permit
+  // pin for readPartyData (name/partyResolveReferenceClient) + audience.
+  productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // D10: the source-of-truth base URL the sync pulls from (fixed — no SSRF
+  // surface; swapping the simulator for a live system is a config change).
+  partySimulatorApiUrl: partySimulator.apiEndpoint,
+});
+
+// 4l. The model-registry stack (add-model-registry task 6.2; design › §10/§11):
+// the bring-your-own-model registry — API router Lambda (handler-side auth),
+// the DSQL-migration custom resource and the additive modelRegistryPublishBinding
+// Cedar policy in the EXISTING policy store. The five Cedar ACTIONS + the
+// any-authenticated readModelRegistry permit live in the Identity stack (task
+// 6.1); the admin mutations ride the delivered adminFullAccess blanket. The M2M
+// publisher client is CONSUMED from ComponentIdentities (ADR-0004). Least
+// privilege (T-9): the registry stores secret REFERENCES only — GetSecretValue
+// is scoped to the model-secret prefix + the M2M client-secret path, and there
+// is NO events:PutEvents grant (HTTP publish with the M2M bearer token). Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub → ModelRegistry.
+new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // ADR-0004: the dedicated model-registry M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // modelRegistryPublishBinding interpolation).
+  m2mClientId: componentIdentities.modelRegistryClientId,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the party-account stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+});
+
+// 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10)
+// is constructed AFTER the integration-hub stack below: the D16 seam flip
+// (add-integration-hub task 10.3, resolving board red-flag m-0345) wires its
+// `hubApiUrl` prop from this app's IntegrationHub `apiEndpoint` — a one-way
+// cross-stack reference (InventorySync → IntegrationHub; the hub's
+// receiver-secret grants are deterministic ARNs per board m-0751, so the edge
+// cannot close a CFN cycle).
+
+// 4j. The integration-hub stack (add-integration-hub task 7.2; design › §8):
+// the system registry + generic connector hub — HTTP API (authorizer seam
+// unset — handler-side auth) with F-07 per-route throttling, the router
+// Lambda, the health + delivery sweepers (two 1-minute Scheduler rules), the
+// DSQL migration custom resource, the DynamoDB correlation + rate-limit
+// tables and the OpenAPI S3 bucket. The `hub_caller` seed lives in the
+// standalone HubSeed stack below (board m-0744 → m-0745 arbitration: the seed
+// references InventorySync outputs while task 10.3's seam flip references
+// this stack's API output from InventorySync — keeping the seed here would
+// form a CFN stack cycle). Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → … → IntegrationHub → InventorySync →
+// HubSeed (IntegrationHubStub deploys after IntegrationHub).
+//
+// The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
+// below once the hub stack exists: it consumes this stack's API endpoint as
+// `hubApiEndpoint` (the stub signs its callbacks to the hub receiver), so the
+// deploy order is IntegrationHub → IntegrationHubStub.
+const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // The seam's M2M audience gate (design › D11): the CALLER components' M2M
+  // client ids. The first caller is inventory-sync, whose dedicated client is
+  // registered by change/add-inventory-sync in ComponentIdentities (merged —
+  // D16 coordination point resolved); add further caller ids as they onboard.
+  hubAudienceClientIds: componentIdentities.inventorySyncClientId,
+  // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
+  // receiver-secret grants are deterministic ARN strings built inside the
+  // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
+  // references to the InventorySync secret export — so task 10.3's seam flip
+  // (InventorySync GALAXY_HUB_URL from this stack's apiUrl output) cannot
+  // close the two stacks into a CFN cycle.
+});
+
+// 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
+// the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
+// intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
+// (Scheduler rate(1 minute), ADR-0015 plain Lambda), the DSQL-migration +
+// assignment-seed custom resource and its three additive Cedar policies. The
+// dedicated M2M publisher client is CONSUMED from ComponentIdentities
+// (ADR-0004); the submitter client id is the same ComponentIdentities
+// `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
+// The standalone HubSeed stack's `hub_caller` seed consumes this stack's API
+// endpoint (the caller callback URL) + receiver-secret ARN as cross-stack
+// references (add-integration-hub D16; design › §8.1/§8.2) — CFN orders
+// InventorySync → HubSeed accordingly. IntegrationHub no longer references
+// this stack at all (board m-0749 RR-01 → m-0751: its receiver-secret grants
+// are deterministic ARNs), so task 10.3's seam flip (InventorySync
+// GALAXY_HUB_URL from IntegrationHub's apiUrl output) stays one-way.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
+// IntegrationHub → InventorySync → HubSeed.
+const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated inventory-sync M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // inventorySyncPublishBinding interpolation).
+  m2mClientId: componentIdentities.inventorySyncClientId,
+  // The submitter system client id (audience + inventorySubmitUpdate pin) — the
+  // same ComponentIdentities `inventory-sync` entry for this change (the future
+  // orchestration M2M client arrives with change 6; board m-0329).
+  submitterClientId: componentIdentities.inventorySyncClientId,
+  // D16 seam flip (add-integration-hub task 10.3; resolves board red-flag
+  // m-0345): GALAXY_HUB_SEAM='http' + GALAXY_HUB_URL = this app's
+  // IntegrationHub ApiUrl output — the dispatch adapter's fixed outbound
+  // target (one-way edge; the hub's grants are deterministic ARNs, m-0751).
+  hubApiUrl: integrationHub.apiEndpoint,
+});
+
+// 4j-ter. The hub seed stack (add-integration-hub task 7.2 remainder, D16;
+// board m-0744 red-flag → m-0745 factory arbitration): the `hub_caller` seed
+// custom resource, moved OUT of the IntegrationHub stack into its own stack
+// that depends on BOTH IntegrationHub (its migrations CR creates the
+// `hub_caller` table — the stack-level dependency below orders them) and
+// InventorySync (the caller callback URL + receiver-secret ARN, cross-stack
+// references). The seed stays idempotent (upsert). Deploy order:
+// IntegrationHub → InventorySync → HubSeed.
+const hubSeed = new HubSeedStack(app, 'Galaxy-dev-HubSeed', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  // The first caller's M2M client id (ComponentIdentities — the same id the
+  // hub folds into its audience gate) + the InventorySync cross-stack
+  // references (callback URL + receiver-secret ARN).
+  hubCallerClientId: componentIdentities.inventorySyncClientId,
+  hubCallerCallbackUrl: inventorySync.callbackUrl,
+  hubCallerReceiverSecretArn: inventorySync.callbackHmacSecretArn,
+});
+// The `hub_caller` table is created by the IntegrationHub stack's migrations
+// custom resource; the stack-level dependency orders HubSeed after
+// IntegrationHub (the cross-stack replacement for the in-stack
+// seedResource → migrationResource dependency the seed carried before the
+// m-0745 move).
+hubSeed.addStackDependency(
+  integrationHub,
+  'HubSeed seeds the hub_caller row created by IntegrationHub migrations',
+);
+
+// 4j-bis. The integration-hub STUB stack (add-integration-hub task 7.3;
+// design D15, ADR-0008 pattern 3 — test-scoped): a minimal contract-conformant
+// vendor-like target (`services/integration-hub-stub`, backend task 6.1) so the
+// real-AWS integration suite and the demo run before the change-8 simulators
+// land. It consumes the hub's API endpoint (the stub signs its callbacks to
+// `${hubApiEndpoint}/callbacks/integration-hub-stub`); its registry callback
+// secret lives in the hub-managed namespace, so no cross-component IAM grants.
+// Retired or absorbed when the change-8 Cosmos/OSO simulators land. Deploy
+// order: IntegrationHub → IntegrationHubStub.
+new IntegrationHubStubStack(app, 'Galaxy-dev-IntegrationHubStub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  hubApiEndpoint: integrationHub.apiEndpoint,
+});
+
+// 4j. The inventory-simulator stack (add-inventory-sync task 8.3; design › §9,
+// ADR-0008 shape): the inventory source-of-truth stand-in — its own HTTP API +
+// router Lambda, the `/_sim/inventory` control API (authorizer seam unset —
+// handler-side admin JWT), the `inventory-simulator-state` run-state table and
+// the two scoped secrets (its API key + the hub-managed registry callback
+// secret — TM-IS-01). The simulator has NO M2M client (a target, not a client)
+// and publishes no hub events. Independent of InventorySync. Deploy order:
+// Foundation → Identity → ComponentIdentities → EventHub → … →
+// InventorySimulator.
+new InventorySimulatorStack(app, 'Galaxy-dev-InventorySimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 5. Acknowledged suppressions. design.md §Nag predicted exactly one
+// (AwsSolutions-APIG4), but aws-cdk-lib 2.278 + cdk-nag 3.1 produce three
+// findings; each is acknowledged below with a written reason. See the
+// deploy-report / handoff for the deviation note.
+
+// 5a. APIG4 — the health probe is intentionally unauthenticated (design.md §Nag).
+cdk.Validations.of(baseline.healthApi).acknowledge({
+  id: 'AwsSolutions-APIG4',
+  reason:
+    'Health probe is intentionally unauthenticated for the add-platform-baseline change ' +
+    '(recorded proposal assumption); no data, no side effects; exposure revisited in add-identity-access.',
+});
+
+// 5b. IAM4 — CDK's generated Lambda execution role attaches the AWS-managed
+// AWSLambdaBasicExecutionRole policy (CloudWatch Logs write only), the standard
+// minimal Lambda role. The design assumed scoped inline policies; a custom
+// inline-policy role is out of scope for the baseline.
+cdk.Validations.of(baseline.healthFunction).acknowledge({
+  id: 'AwsSolutions-IAM4',
+  reason:
+    'CDK-generated Lambda execution role uses the AWS-managed AWSLambdaBasicExecutionRole ' +
+    'policy (CloudWatch Logs write only), the standard minimal Lambda role; a custom ' +
+    'inline-policy role is out of scope for the baseline.',
+});
+
+// 5c. L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5), but
+// AwsSolutions-L1 compares against the latest runtime known to aws-cdk-lib
+// 2.278 (python3.15), which Galaxy does not target.
+cdk.Validations.of(baseline.healthFunction).acknowledge({
+  id: 'AwsSolutions-L1',
+  reason:
+    'Galaxy standardizes on Python 3.13 (AGENTS.md section 5); AwsSolutions-L1 compares ' +
+    'against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy does ' +
+    'not target.',
+});

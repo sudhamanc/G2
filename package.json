@@ -6,12 +6,27 @@
   "engines": {
     "node": ">=22.20.0"
   },
+  "workspaces": [
+    "infra",
+    "apps/*",
+    "packages/ui-kit",
+    "packages/api-clients"
+  ],
   "scripts": {
     "openspec": "openspec",
     "spec:list": "openspec list",
-    "spec:validate": "openspec validate --all --strict"
+    "spec:validate": "openspec validate --all --strict",
+    "lint": "node scripts/workspace-tasks.mjs lint",
+    "typecheck": "node scripts/workspace-tasks.mjs typecheck",
+    "test": "node scripts/workspace-tasks.mjs test",
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "infra:check": "npm run check && npm run synth --workspace @galaxy/infra",
+    "smoke": "node scripts/smoke-test.mjs",
+    "board": "node scripts/factory-board.mjs",
+    "board:ui": "node scripts/board-ui.mjs"
   },
   "devDependencies": {
-    "@fission-ai/openspec": "2.3.0"
+    "@fission-ai/openspec": "2.3.0",
+    "@playwright/test": "^1.65.2"
   }
 }

@@ -1,0 +1,12 @@
+{
+  "id": "m-0078",
+  "ts": "2026-12-05T10:17:20.332Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0076",
+  "subject": null,
+  "body": "RESOLVED (design decision, ADR-0004). Chose candidate (a): the component M2M publisher identities move to a dedicated Galaxy-dev-ComponentIdentities registry stack, deployed after Identity and before EventHub. It reuses the delivered m2m-provisioner asset (get-or-create by client name) to provision each publisher's confidential client + Secrets-Manager secret and exposes a component->client-id map; EventHub folds componentM2mClientIds into GALAXY_AUTH_AUDIENCE (the m-0076 fix), and ProductCatalog consumes its client id (GALAXY_M2M_CLIENT_ID + the productCatalogPublishBinding interpolation) and drops its local M2M provisioner/custom resource. The dependency graph is acyclic (ComponentIdentities->Identity; EventHub->{Identity,ComponentIdentities}; ProductCatalog->{Identity,ComponentIdentities,EventHub}); deploy order Foundation->Identity->ComponentIdentities->EventHub->ProductCatalog. The dedicated-client security model is PRESERVED — no audience relaxation (option c rejected as a security-posture change; a clean cycle-break exists). Migration is safe: get-or-create ADOPTS the already-deployed client 2mkkg96kbb5eg0o7rdls3mfvk2 + its secret (no duplicate, no regeneration); removing the catalog's old M2M custom resource does not delete them (provisioner Delete is a no-op, TM-06/T-21). After the reorder the 9.2 event leg and the TM-02 real-Cedar proof become demonstrable. Artifacts: docs/adr/0004-component-identities-stack.md (amends ADR-0003), openspec/changes/add-product-catalog/design.md (D9, deployment view, Migration Plan, LLD §6). npx openspec validate --strict green. Owner for implementation: devops-engineer (stack topology) per the amended design.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

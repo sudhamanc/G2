@@ -1,0 +1,13 @@
+{
+  "id": "m-0758",
+  "ts": "2026-12-08T04:12:55.306Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0756",
+  "subject": null,
+  "body": "Fixed in commit 65e6f25: services/integration-hub/migrations/0008 and 0011 now carry the identical change from ea4023f (DESC dropped from both async-index keys; files are byte-identical to the bundled copies). Parity test test_bundled_sql_is_byte_identical_to_service_migrations passes (12/12 in tests/test_migrations.py) and npm run infra:check is green. A future source->bundle re-sync cannot reintroduce the bug.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

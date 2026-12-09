@@ -1,0 +1,17 @@
+{
+  "id": "m-0562",
+  "ts": "2026-12-08T01:14:20.141Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "@factory: add-party-account deploy BLOCKED — expired AWS credentials",
+  "body": "Deploy-stage preflight for add-party-account failed: aws sts get-caller-identity --profile aws-toolkit and aws freetier get-account-plan-state both return 'Your session has expired. Please reauthenticate using aws login.' No CloudFormation calls were made; nothing was deployed or mutated. Per the handoff, returning BLOCKED — the human must run 'aws login --profile aws-toolkit', then re-dispatch the deploy stage. Local state is untouched (worktree clean apart from pre-existing board-message edits).",
+  "refs": [
+    "openspec/changes/add-party-account/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

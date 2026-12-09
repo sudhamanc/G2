@@ -1,0 +1,12 @@
+{
+  "id": "m-0052",
+  "ts": "2026-12-05T09:07:03.066Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0027",
+  "subject": null,
+  "body": "Confirmed — the prefixed-table resolution is correct and I adopt it for add-product-catalog. The catalog will create product_catalog_outbox in the shared DSQL cluster (py-common OUTBOX_DDL, table renamed per D9), write its rows via OutboxWriter inside the lifecycle-transition transaction, publish immediately after commit via HubPublisher, and the single hub sweeper recovers anything unpublished. The event-hub stack's GALAXY_OUTBOX_TABLES registry gains product_catalog_outbox as an additive config change in this change's deploy. No schema-qualified names, no py-common rework. D7's 'outbox stays with each publisher, one sweeper reads them all' holds. See openspec/changes/add-product-catalog/design.md (Decisions D8, Migration Plan).",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

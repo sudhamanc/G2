@@ -1,0 +1,172 @@
+"""The service-catalog Lambda entry point — a single path-dispatching router.
+
+The stack wires every contract route of ``galaxy-dev-service-catalog`` (base path
+``/tmf-api/serviceCatalogManagement/v5``) to **one** Lambda whose handler is
+``service_catalog.router.handler``. Dispatch matches the first path segment that
+names a resource family, then the method and the remaining segments:
+
+| Route                                                    | Handler module            |
+|----------------------------------------------------------|---------------------------|
+| ``GET/POST /serviceSpecification``                       | ``spec_handlers``         |
+| ``GET/PATCH/DELETE /serviceSpecification/{id}``          | ``spec_handlers``         |
+| ``PUT/DELETE /serviceSpecification/{id}/fulfillmentPatternRef`` | ``spec_handlers``  |
+| ``GET/POST /fulfillmentPattern``                         | ``pattern_handlers``      |
+| ``GET/PATCH/DELETE /fulfillmentPattern/{id}``            | ``pattern_handlers``      |
+| ``POST /fulfillmentPattern/{id}/dryRun``                 | ``pattern_handlers``      |
+| ``GET/POST /decompositionRule``                          | ``rule_handlers``         |
+| ``GET/PATCH/DELETE /decompositionRule/{id}``             | ``rule_handlers``         |
+| ``POST /decompositionEvaluation``                        | ``rule_handlers``         |
+| anything else                                            | TMF-shaped 404            |
+
+Authentication is required-by-default in every per-route ``tmf_handler`` (a known
+route always authenticates before any work); only an unmatched route is answered
+here (404 — it addresses no protected data). **TM-SC-2:** the raw request body is
+bounded here (64 KB; 256 KB for fulfillment-pattern create/patch) before dispatch.
+A non-UUID id is a 404 (decided in the handlers). The correlation id is validated
+by the handler factory (invalid values are replaced, never echoed).
+"""
+
+from __future__ import annotations
+
+import base64
+import importlib
+import json
+from collections.abc import Callable
+from typing import Any
+
+from galaxy_common.observability import new_correlation_id, resolve_correlation_id
+from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
+
+from service_catalog.config import MAX_BODY_BYTES, MAX_PATTERN_BODY_BYTES
+
+__all__ = ["handler"]
+
+type _Handler = Callable[[dict[str, Any], Any], dict[str, Any]]
+
+_SPEC = "service_catalog.spec_handlers"
+_PATTERN = "service_catalog.pattern_handlers"
+_RULE = "service_catalog.rule_handlers"
+
+#: ``resource → [(rest-segment count, trailing segment, methods, module, attribute)]``
+_ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
+    "serviceSpecification": [
+        (0, None, frozenset({"GET"}), _SPEC, "list_handler"),
+        (0, None, frozenset({"POST"}), _SPEC, "create_handler"),
+        (1, None, frozenset({"GET", "PATCH", "DELETE"}), _SPEC, "item_handler"),
+        (
+            2,
+            "fulfillmentPatternRef",
+            frozenset({"PUT", "DELETE"}),
+            _SPEC,
+            "pattern_ref_handler",
+        ),
+    ],
+    "fulfillmentPattern": [
+        (0, None, frozenset({"GET"}), _PATTERN, "list_handler"),
+        (0, None, frozenset({"POST"}), _PATTERN, "create_handler"),
+        (1, None, frozenset({"GET", "PATCH", "DELETE"}), _PATTERN, "item_handler"),
+        (2, "dryRun", frozenset({"POST"}), _PATTERN, "dry_run_handler"),
+    ],
+    "decompositionRule": [
+        (0, None, frozenset({"GET"}), _RULE, "list_handler"),
+        (0, None, frozenset({"POST"}), _RULE, "create_handler"),
+        (1, None, frozenset({"GET", "PATCH", "DELETE"}), _RULE, "item_handler"),
+    ],
+    "decompositionEvaluation": [
+        (0, None, frozenset({"POST"}), _RULE, "evaluation_handler"),
+    ],
+}
+
+
+def _http(event: Any) -> dict[str, Any]:
+    context = event.get("requestContext") if isinstance(event, dict) else None
+    http = context.get("http") if isinstance(context, dict) else None
+    return http if isinstance(http, dict) else {}
+
+
+def _lowered_headers(event: Any) -> dict[str, str]:
+    raw = event.get("headers") if isinstance(event, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k).lower(): str(v) for k, v in raw.items()}
+
+
+def _match(path: str, method: str) -> tuple[str, int, str, str] | None:
+    """``(resource, rest-segment count, module, attribute)`` or ``None``."""
+    segments = [s for s in path.split("/") if s]
+    for index, segment in enumerate(segments):
+        if segment not in _ROUTES:
+            continue
+        rest = segments[index + 1 :]
+        for count, trailing, methods, module, attribute in _ROUTES[segment]:
+            if len(rest) != count or method not in methods:
+                continue
+            if trailing is not None and rest[1] != trailing:
+                continue
+            return segment, count, module, attribute
+        return None
+    return None
+
+
+def _body_size(event: dict[str, Any]) -> int:
+    body = event.get("body")
+    if not isinstance(body, str):
+        return 0
+    if event.get("isBase64Encoded"):
+        try:
+            return len(base64.b64decode(body, validate=False))
+        except ValueError:
+            return len(body)
+    return len(body.encode("utf-8"))
+
+
+def _body_limit(resource: str, depth: int, method: str) -> int:
+    # Only pattern create (collection POST) and pattern PATCH carry a DSL document.
+    if resource == "fulfillmentPattern" and depth <= 1 and method in ("POST", "PATCH"):
+        return MAX_PATTERN_BODY_BYTES
+    return MAX_BODY_BYTES
+
+
+def _proxy_response(
+    status: int, body: dict[str, Any], correlation_id: str
+) -> dict[str, Any]:
+    return {
+        "statusCode": status,
+        "body": json.dumps(body),
+        "headers": {
+            "content-type": "application/json",
+            "x-correlation-id": correlation_id,
+        },
+    }
+
+
+def _error(exc: TmfApiError, headers: dict[str, str]) -> dict[str, Any]:
+    status, body = tmf_error_response(exc)
+    return _proxy_response(
+        status, body, resolve_correlation_id(headers) or new_correlation_id()
+    )
+
+
+def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Lambda entry point: bound the body, select the per-route handler, delegate."""
+    headers = _lowered_headers(event)
+    http = _http(event)
+    method = str(http.get("method", "")).upper()
+    path = http.get("path") if isinstance(http.get("path"), str) else ""
+
+    matched = _match(str(path), method)
+    if matched is None:
+        return _error(TmfApiError(TmfErrorKind.NOT_FOUND), headers)
+    resource, depth, module, attribute = matched
+
+    if _body_size(event) > _body_limit(resource, depth, method):
+        return _error(
+            TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message="The request body exceeds the size limit for this route",
+            ),
+            headers,
+        )
+    route_handler: _Handler = getattr(importlib.import_module(module), attribute)
+    return route_handler(event, context)

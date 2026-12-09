@@ -1,0 +1,2022 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Party Account Management API
+  summary: >
+    Read-only TMF629 Customer / TMF632 PartyRole / TMF666 Account reference
+    registry projected from the systems of record, plus the order party-context
+    resolution, party-interaction recording and reference-sync operations.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `party-account` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-PartyAccount` stack. It is the platform's
+    **customer/party/account reference registry**: every order names a
+    customer, parties and a billing account, and every downstream view
+    (billing activation, project attribution, PM visibility) resolves those
+    references here.
+
+    - **Read-only reference projection (ADR-0010).** Galaxy does **not** own
+      or author party data — it holds references to the systems of record. The
+      three TMF resources (`customer`, `partyRole`, `account`) are **list/get
+      only** — there is no create, patch or delete. Every reference carries its
+      system-of-record identifier (`externalId[].owner`), the external id
+      (`externalId[].id`) and a `lastSyncedAt` timestamp, so staleness is
+      detectable. All data enters through the projection sync (scheduled sweep
+      + on-demand refresh); a reference absent from a later source listing is
+      never dropped (last-known-good survives a failed sync).
+    - **TMF630 conventions:** `id` / `href` / `@type` / `@baseType` /
+      `@schemaLocation` identity fields, `offset` / `limit` paging with
+      `X-Total-Count` and `X-Result-Count` response headers, `fields=`
+      attribute selection, collection filtering, the TMF `Error` schema for
+      failures, an `Idempotency-Key` header on the commands, and an
+      `X-Correlation-Id` header on every request and response.
+    - **Resource shapes (verified against the published TMF v5 OAS).**
+      `customer` follows the TMF629 v5 `Customer` schema (a specialization of
+      the TMF632 `PartyRole` base); `partyRole` follows the TMF632 v5
+      `PartyRole` schema (the published API exposes `individual` /
+      `organization` as concrete subtypes of this base — Galaxy projects the
+      generic base because the spec and the events name `partyRole`);
+      `account` follows the TMF666 v5 `Account` schema (the published API
+      exposes `billingAccount` / `partyAccount` / `settlementAccount` /
+      `financialAccount` as specializations of this base — Galaxy projects the
+      generic base for billing-account references). Each resource is a focused
+      read-only projection subset of the full TMF resource: the fields the
+      systems of record populate and the registry stores.
+    - **Order party-context resolution (Galaxy extension).** A resolution
+      operation accepts an order's `relatedParty` entries and `billingAccount`
+      reference over sync REST and an async channel sharing one idempotent
+      handler, and returns the resolved references plus an explicit list of
+      unresolvable references with a reason each. It is a **pure read** — it
+      writes nothing, so "leaves no partial context behind" is structural.
+      Enforcement at order acceptance (rejecting an order with an unresolvable
+      billing account) is `product-ordering`' obligation, not this component's.
+    - **Party interactions (Galaxy extension).** Interactions relevant to order
+      handling (a site-access appointment request, a clarification query) are
+      recorded against a party and linkable to an order, over sync and async
+      entries with `Idempotency-Key` idempotency, retrievable per party and per
+      order. Recording is restricted to admin and order-operations callers.
+    - **Reference sync (Galaxy extension).** An on-demand refresh is
+      triggerable over sync and async entries sharing one idempotent handler
+      (admin-gated); every sync run is recorded with its trigger, scope,
+      status, reason and counts, so a failed run is observable and the next
+      schedule retries.
+    - **PM visibility scoping.** A customer-project-manager caller sees only
+      assigned customers' references: collections are decided once and then
+      **row-filtered** on the assigned customer keys; direct item requests —
+      **including the single-reference lookup `resolveReferenceByExternalId`** —
+      are decided per item with the item's customer in the policy context; a
+      direct request for an unassigned customer's reference is rejected with a
+      TMF `403` carrying no item data. Batch resolution
+      (`resolvePartyContext`) row-filters a user principal to the assigned
+      customers. Assignment management stays with the delivered `identity-access`
+      capability.
+    - **Events.** A sync that introduces a new party role publishes
+      `PartyRoleCreateEvent`; a sync that changes an existing party role's
+      attributes publishes `PartyRoleAttributeValueChangeEvent` — contracted in
+      `contracts/asyncapi/party-account.yaml`. Customer and account reference
+      changes publish **no** hub event (the spec requires it; they are
+      observable through `lastSyncedAt` and the sync-run record).
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references: a
+      Cognito-issued JWT access token (RS256), from the authorization-code +
+      PKCE flow for users or the client-credentials grant for machine clients.
+
+    Authentication is enforced platform-wide: every operation requires a valid
+    access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. **Reads** of the party
+    collections/records — **and the single-reference lookup**
+    (`resolveReferenceByExternalId`) — require the `readPartyData` authorization
+    (fail closed — an unavailable policy service yields a TMF-shaped `503`,
+    never access) with PM customer-scoping: a direct request for an unassigned
+    customer's reference is a TMF-shaped `403` carrying no item data; admins and
+    the order-intake M2M client pass. **Interaction recording** requires
+    `recordPartyInteraction` (admin, order-operations). **The sync trigger**
+    requires `triggerReferenceSync` (admin). **Order party-context resolution**
+    (`resolvePartyContext`) and the interaction/sync-run reads are
+    authentication-only, but resolution **row-filters a user principal to their
+    assigned customers** (a reference outside the caller's assigned scope is
+    reported `unresolvable`, indistinguishable from an unknown id).
+
+    **Async entries (not HTTP operations):** resolution, interaction recording
+    and the refresh trigger are each available over the platform's asynchronous
+    channel — a standard SQS queue + DLQ whose event-source consumer runs the
+    **same** idempotent handler as the sync REST entry. A duplicate submission
+    on either entry with the same `Idempotency-Key` returns the original result.
+servers:
+  - url: /
+    description: >
+      Base of the deployed party-account HTTP API (`galaxy-dev-party-account`
+      execute-api endpoint, stack output). This component serves **four base
+      paths** from the one API: the three TMF base paths
+      (`/tmf-api/customerManagement/v5`, `/tmf-api/partyManagement/v5`,
+      `/tmf-api/accountManagement/v5`) and the clearly-marked Galaxy-extension
+      base path (`/galaxy/party-account/v1`). Every path below is therefore
+      written in full.
+security:
+  - cognitoBearer: []
+tags:
+  - name: customer
+    description: >
+      TMF629 v5 customer references — read-only projections of the customers
+      held in the registered systems of record.
+  - name: partyRole
+    description: >
+      TMF632 v5 party-role references — read-only projections of the party
+      roles held in the registered systems of record.
+  - name: account
+    description: >
+      TMF666 v5 account (billing-account) references — read-only projections of
+      the accounts held in the registered systems of record.
+  - name: resolution
+    description: >
+      **Galaxy extension.** Order party-context resolution and single-reference
+      lookup by external identifier. Pure reads; never invent a reference.
+  - name: interaction
+    description: >
+      **Galaxy extension.** Party-interaction recording and retrieval, gated to
+      admin and order-operations callers.
+  - name: syncRun
+    description: >
+      **Galaxy extension.** On-demand reference-sync trigger (admin-gated) and
+      the sync-run records (the failure-isolation ledger).
+paths:
+  /tmf-api/customerManagement/v5/customer:
+    get:
+      operationId: listCustomer
+      summary: List customer references
+      description: >
+        Returns the projected customer references (TMF629 v5 `customer`),
+        read-only. Every reference identifies its system of record through
+        `externalId` (`owner` = the system-of-record identifier, `id` = the
+        external id) and reports its `lastSyncedAt` timestamp. Supports
+        `offset` / `limit` paging with `X-Total-Count` / `X-Result-Count`
+        headers, `fields=` attribute selection, and filtering by `externalId`
+        and `name`.
+
+        **PM scoping:** a customer-project-manager caller receives only the
+        references of assigned customers (the handler row-filters on the
+        assigned customer keys); an admin sees all. A PM filtering by an
+        **unassigned** customer's `externalId` is rejected with a TMF `403`.
+      tags: [customer]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CustomerFields"
+        - $ref: "#/components/parameters/CustomerExternalIdFilter"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: >
+            A page of customer references. `X-Total-Count` is the total number
+            of references matching the query (after PM row-filtering);
+            `X-Result-Count` is the number in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Customer"
+              examples:
+                page:
+                  summary: Two projected customers
+                  value:
+                    - id: "c1a2b3d4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/customerManagement/v5/customer/c1a2b3d4-0000-4000-8000-000000000001"
+                      "@type": "Customer"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "party-simulator"
+                          externalIdentifierType: "Customer"
+                          id: "ext-cust-9"
+                      name: "Acme Enterprises"
+                      description: "Enterprise customer — demo seed"
+                      status: "active"
+                      lastSyncedAt: "2026-12-06T18:00:00Z"
+                    - id: "c1a2b3d4-0000-4000-8000-000000000002"
+                      href: "/tmf-api/customerManagement/v5/customer/c1a2b3d4-0000-4000-8000-000000000002"
+                      "@type": "Customer"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "party-simulator"
+                          externalIdentifierType: "Customer"
+                          id: "customer-b"
+                      name: "Globex Corporation"
+                      status: "active"
+                      lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/customerManagement/v5/customer/{id}:
+    get:
+      operationId: getCustomer
+      summary: Read one customer reference
+      description: >
+        Returns the customer reference with the given platform id, read-only.
+        An unknown id is a TMF `404`. **PM scoping:** a direct request for an
+        unassigned customer's reference is rejected with a TMF `403` carrying no
+        item data (the per-item policy decision names the item's customer).
+      tags: [customer]
+      parameters:
+        - $ref: "#/components/parameters/CustomerId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/CustomerFields"
+      responses:
+        "200":
+          description: The customer reference.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+              examples:
+                customer:
+                  summary: A projected customer
+                  value:
+                    id: "c1a2b3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/customerManagement/v5/customer/c1a2b3d4-0000-4000-8000-000000000001"
+                    "@type": "Customer"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "party-simulator"
+                        externalIdentifierType: "Customer"
+                        id: "ext-cust-9"
+                    name: "Acme Enterprises"
+                    description: "Enterprise customer — demo seed"
+                    status: "active"
+                    lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/partyManagement/v5/partyRole:
+    get:
+      operationId: listPartyRole
+      summary: List party-role references
+      description: >
+        Returns the projected party-role references (TMF632 v5 `partyRole`),
+        read-only. Every reference identifies its system of record through
+        `externalId` and reports its `lastSyncedAt` timestamp and the customer
+        it belongs to (`customerExternalId`). Supports `offset` / `limit`
+        paging with totals headers, `fields=` selection, and filtering by
+        `externalId`, `name` and `customerExternalId`.
+
+        **PM scoping:** a customer-project-manager caller receives only the
+        references whose `customerExternalId` is an assigned customer (the
+        handler row-filters); an admin sees all. A PM filtering by an
+        **unassigned** `customerExternalId` is rejected with a TMF `403`.
+      tags: [partyRole]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PartyRoleFields"
+        - $ref: "#/components/parameters/PartyRoleExternalIdFilter"
+        - $ref: "#/components/parameters/NameFilter"
+        - $ref: "#/components/parameters/OwningCustomerFilter"
+      responses:
+        "200":
+          description: >
+            A page of party-role references. `X-Total-Count` is the total
+            number matching the query (after PM row-filtering);
+            `X-Result-Count` is the number in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PartyRole"
+              examples:
+                page:
+                  summary: Two projected party roles
+                  value:
+                    - id: "p3a2b3d4-0000-4000-8000-000000000003"
+                      href: "/tmf-api/partyManagement/v5/partyRole/p3a2b3d4-0000-4000-8000-000000000003"
+                      "@type": "PartyRole"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "party-simulator"
+                          externalIdentifierType: "PartyRole"
+                          id: "ext-party-3"
+                      name: "Site Contact — Acme HQ"
+                      role: "siteContact"
+                      customerExternalId: "ext-cust-9"
+                      status: "active"
+                      lastSyncedAt: "2026-12-06T18:00:00Z"
+                    - id: "p3a2b3d4-0000-4000-8000-000000000004"
+                      href: "/tmf-api/partyManagement/v5/partyRole/p3a2b3d4-0000-4000-8000-000000000004"
+                      "@type": "PartyRole"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "party-simulator"
+                          externalIdentifierType: "PartyRole"
+                          id: "party-billing-acme"
+                      name: "Acme Billing Contact"
+                      role: "billingContact"
+                      customerExternalId: "ext-cust-9"
+                      status: "active"
+                      lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/partyManagement/v5/partyRole/{id}:
+    get:
+      operationId: getPartyRole
+      summary: Read one party-role reference
+      description: >
+        Returns the party-role reference with the given platform id, read-only.
+        An unknown id is a TMF `404`. **PM scoping:** a direct request for an
+        unassigned customer's party role is rejected with a TMF `403` carrying
+        no item data.
+      tags: [partyRole]
+      parameters:
+        - $ref: "#/components/parameters/PartyRoleId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/PartyRoleFields"
+      responses:
+        "200":
+          description: The party-role reference.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartyRole"
+              examples:
+                partyRole:
+                  summary: A projected party role
+                  value:
+                    id: "p3a2b3d4-0000-4000-8000-000000000003"
+                    href: "/tmf-api/partyManagement/v5/partyRole/p3a2b3d4-0000-4000-8000-000000000003"
+                    "@type": "PartyRole"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "party-simulator"
+                        externalIdentifierType: "PartyRole"
+                        id: "ext-party-3"
+                    name: "Site Contact — Acme HQ"
+                    role: "siteContact"
+                    customerExternalId: "ext-cust-9"
+                    characteristic:
+                      - "@type": "StringCharacteristic"
+                        name: "email"
+                        value: "site-contact@acme.example"
+                    status: "active"
+                    lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/accountManagement/v5/account:
+    get:
+      operationId: listAccount
+      summary: List account (billing-account) references
+      description: >
+        Returns the projected account references (TMF666 v5 `account`, used for
+        billing accounts), read-only. Every reference identifies its system of
+        record through `externalId` and reports its `lastSyncedAt` timestamp and
+        the customer it belongs to (`customerExternalId`). Supports
+        `offset` / `limit` paging with totals headers, `fields=` selection, and
+        filtering by `externalId`, `name` and `customerExternalId`.
+
+        **PM scoping:** a customer-project-manager caller receives only the
+        references whose `customerExternalId` is an assigned customer (the
+        handler row-filters); an admin sees all. A PM filtering by an
+        **unassigned** `customerExternalId` is rejected with a TMF `403`.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AccountFields"
+        - $ref: "#/components/parameters/AccountExternalIdFilter"
+        - $ref: "#/components/parameters/NameFilter"
+        - $ref: "#/components/parameters/OwningCustomerFilter"
+      responses:
+        "200":
+          description: >
+            A page of account references. `X-Total-Count` is the total number
+            matching the query (after PM row-filtering); `X-Result-Count` is the
+            number in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Account"
+              examples:
+                page:
+                  summary: One projected billing account
+                  value:
+                    - id: "a77b3d4-0000-4000-8000-000000000077"
+                      href: "/tmf-api/accountManagement/v5/account/a77b3d4-0000-4000-8000-000000000077"
+                      "@type": "Account"
+                      externalId:
+                        - "@type": "ExternalIdentifier"
+                          owner: "party-simulator"
+                          externalIdentifierType: "Account"
+                          id: "ba-77"
+                      name: "Acme Enterprises — Billing"
+                      accountType: "billing"
+                      state: "active"
+                      customerExternalId: "ext-cust-9"
+                      lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/accountManagement/v5/account/{id}:
+    get:
+      operationId: getAccount
+      summary: Read one account reference
+      description: >
+        Returns the account reference with the given platform id, read-only. An
+        unknown id is a TMF `404`. **PM scoping:** a direct request for an
+        unassigned customer's account is rejected with a TMF `403` carrying no
+        item data.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/AccountFields"
+      responses:
+        "200":
+          description: The account reference.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+              examples:
+                account:
+                  summary: A projected billing account
+                  value:
+                    id: "a77b3d4-0000-4000-8000-000000000077"
+                    href: "/tmf-api/accountManagement/v5/account/a77b3d4-0000-4000-8000-000000000077"
+                    "@type": "Account"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "party-simulator"
+                        externalIdentifierType: "Account"
+                        id: "ba-77"
+                    name: "Acme Enterprises — Billing"
+                    accountType: "billing"
+                    state: "active"
+                    customerExternalId: "ext-cust-9"
+                    lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /galaxy/party-account/v1/reference/{resourceType}/{externalId}:
+    get:
+      operationId: resolveReferenceByExternalId
+      summary: Resolve one reference by its system-of-record external id
+      description: >
+        **Galaxy extension.** Resolves a single reference by the external id it
+        carries in its system of record — the "resolve a customer / party role /
+        account by external identifier" operation. Returns the reference
+        (including its id, name and the identifier of the system of record) or a
+        TMF `404` **naming the id** when the external id exists in no registered
+        system of record. If the same external id is projected under more than
+        one system of record — a state the design allows, the projection's
+        unique key being `(system_of_record, external_id)` — the reference is
+        **ambiguous** and the operation returns a TMF `409`
+        (`reason: StateConflict`); no row is ever picked arbitrarily.
+        **No reference is ever invented.**
+
+        **Authorization:** this returns the **full** resource (including a
+        party role's `characteristic[]`), so it is **not** authentication-only —
+        it makes the same per-item `readPartyData` decision as the direct-item
+        `getCustomer` / `getPartyRole` / `getAccount` reads (the item's customer
+        is named in the policy context). A customer-project-manager caller is
+        scoped to assigned customers: a request for an unassigned customer's
+        reference is rejected with a TMF `403` carrying **no item data**. Admins
+        and the order-intake M2M client pass.
+      tags: [resolution]
+      parameters:
+        - $ref: "#/components/parameters/ResourceType"
+        - $ref: "#/components/parameters/ExternalIdPath"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: >
+            The resolved reference, in the shape of the requested resource type
+            (`Customer`, `PartyRole` or `Account`).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Customer"
+                  - $ref: "#/components/schemas/PartyRole"
+                  - $ref: "#/components/schemas/Account"
+              examples:
+                customer:
+                  summary: A customer resolved by external id
+                  value:
+                    id: "c1a2b3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/customerManagement/v5/customer/c1a2b3d4-0000-4000-8000-000000000001"
+                    "@type": "Customer"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "party-simulator"
+                        externalIdentifierType: "Customer"
+                        id: "ext-cust-9"
+                    name: "Acme Enterprises"
+                    status: "active"
+                    lastSyncedAt: "2026-12-06T18:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: >
+            The external id exists in no registered system of record. TMF-shaped
+            `404` whose `message` names the id; no reference is invented.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                unknownExternalId:
+                  summary: Unknown external id
+                  value:
+                    code: "404"
+                    reason: NotFound
+                    message: "No reference with external id 'ba-999' in any registered system of record"
+                    status: "404"
+        "409":
+          description: >
+            The external id is **ambiguous**: it is projected under more than
+            one system of record (the projection's unique key is
+            `(system_of_record, external_id)`, so this state is allowed). The
+            reference is reported ambiguous rather than picking a row
+            arbitrarily — mirroring `resolvePartyContext`'s `ambiguous`
+            outcome. No reference is invented.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                ambiguousExternalId:
+                  summary: External id ambiguous across systems of record
+                  value:
+                    code: "409"
+                    reason: StateConflict
+                    message: "Multiple partyRoles with external id 'r-a' exist across systems of record — the reference is ambiguous"
+                    status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /galaxy/party-account/v1/resolvePartyContext:
+    post:
+      operationId: resolvePartyContext
+      summary: Resolve an order's party context
+      description: >
+        **Galaxy extension.** Resolves an order's party context: given the
+        order's `relatedParty` entries and `billingAccount` reference, returns
+        the resolved references plus an explicit list of unresolvable references
+        with a reason each. **It is a pure read** — it writes nothing, so no
+        partial context is ever left behind, and **no reference is ever
+        invented**. Enforcement at order acceptance (rejecting an order with an
+        unresolvable billing account) is `product-ordering`' obligation, not
+        this component's.
+
+        Available over sync REST and the async SQS channel sharing one
+        idempotent handler; the `Idempotency-Key` header is **required** — a
+        duplicate submission with the same key returns the original result and
+        performs no second resolution. Authentication-only (no customer-scoping
+        decision), but on the sync REST path a **user principal** (customer
+        project manager) has its resolution **row-filtered to the assigned
+        customers**: a reference outside the caller's assigned scope is reported
+        `unresolvable` (`reason: notFound`), indistinguishable from an unknown
+        id, so no cross-customer name or existence is disclosed. Admins and the
+        order-intake M2M path are not row-filtered. A malformed reference fails
+        validation with a TMF `400` naming the offending reference and produces
+        no result.
+      tags: [resolution]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartyContextResolutionRequest"
+            examples:
+              orderContext:
+                summary: An order's related parties and billing account
+                value:
+                  relatedParty:
+                    - role: "customer"
+                      externalId: "ext-cust-9"
+                      name: "Acme Enterprises"
+                    - role: "siteContact"
+                      externalId: "ext-party-3"
+                      name: "Site Contact — Acme HQ"
+                  billingAccount:
+                    externalId: "ba-77"
+                    name: "Acme Enterprises — Billing"
+      responses:
+        "200":
+          description: >
+            The resolution result: the resolved references (each with its
+            system of record and `lastSyncedAt`) and the explicit unresolvable
+            list (each with a reason). Atomic — either the whole result is
+            returned or nothing is.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartyContextResolutionResult"
+              examples:
+                partial:
+                  summary: One resolvable billing account, one unresolvable party
+                  value:
+                    resolved:
+                      - "@type": "Account"
+                        id: "a77b3d4-0000-4000-8000-000000000077"
+                        externalId: "ba-77"
+                        systemOfRecord: "party-simulator"
+                        name: "Acme Enterprises — Billing"
+                        lastSyncedAt: "2026-12-06T18:00:00Z"
+                    unresolvable:
+                      - reference:
+                          role: "siteContact"
+                          externalId: "ext-party-missing"
+                        reason: "notFound"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /galaxy/party-account/v1/partyInteraction:
+    get:
+      operationId: listPartyInteraction
+      summary: List party interactions
+      description: >
+        **Galaxy extension.** Returns the recorded party interactions,
+        retrievable **per party** (`partyExternalId`) and **per order**
+        (`orderId`). Supports `offset` / `limit` paging with totals headers and
+        `fields=` selection. Authentication-only (interactions are operational
+        records, not customer-scoped party data); flagged for the security
+        reviewer.
+      tags: [interaction]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/InteractionFields"
+        - $ref: "#/components/parameters/PartyExternalIdFilter"
+        - $ref: "#/components/parameters/OrderIdFilter"
+      responses:
+        "200":
+          description: A page of party interactions.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PartyInteraction"
+              examples:
+                page:
+                  summary: One recorded interaction
+                  value:
+                    - id: "i9f8e7d6-0000-4000-8000-000000000001"
+                      href: "/galaxy/party-account/v1/partyInteraction/i9f8e7d6-0000-4000-8000-000000000001"
+                      "@type": "PartyInteraction"
+                      partyExternalId: "ext-party-3"
+                      orderId: "po-5"
+                      type: "query"
+                      timestamp: "2026-12-06T17:30:00Z"
+                      content: "Clarification requested on the site-access window."
+                      recordedBy: "order-ops-user"
+                      createdAt: "2026-12-06T17:31:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createPartyInteraction
+      summary: Record a party interaction
+      description: >
+        **Galaxy extension.** Records an interaction with a party relevant to
+        order handling (for example a site-access appointment request or a
+        clarification query), optionally linked to an order. Available over sync
+        REST and the async SQS channel sharing one idempotent handler; the
+        `Idempotency-Key` header is **required** — a duplicate submission with
+        the same key returns the original result and records exactly one
+        interaction.
+
+        **Authorization:** restricted to **admin and order-operations** callers
+        (`recordPartyInteraction`, fail closed). A caller without the
+        permission is rejected with a TMF `403` and no interaction is recorded.
+        An invalid payload (missing party reference, unknown interaction type)
+        is rejected with a TMF `400` and nothing is recorded.
+      tags: [interaction]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartyInteractionCreate"
+            examples:
+              query:
+                summary: A clarification query linked to an order
+                value:
+                  partyExternalId: "ext-party-3"
+                  orderId: "po-5"
+                  type: "query"
+                  content: "Clarification requested on the site-access window."
+      responses:
+        "201":
+          description: >
+            The recorded interaction. A duplicate submission (same
+            `Idempotency-Key`) returns the **original** result — same status and
+            body — and records no second interaction.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartyInteraction"
+              examples:
+                recorded:
+                  summary: The recorded interaction
+                  value:
+                    id: "i9f8e7d6-0000-4000-8000-000000000001"
+                    href: "/galaxy/party-account/v1/partyInteraction/i9f8e7d6-0000-4000-8000-000000000001"
+                    "@type": "PartyInteraction"
+                    partyExternalId: "ext-party-3"
+                    orderId: "po-5"
+                    type: "query"
+                    timestamp: "2026-12-06T17:30:00Z"
+                    content: "Clarification requested on the site-access window."
+                    recordedBy: "order-ops-user"
+                    createdAt: "2026-12-06T17:31:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /galaxy/party-account/v1/syncRun:
+    get:
+      operationId: listSyncRun
+      summary: List reference-sync run records
+      description: >
+        **Galaxy extension.** Returns the sync-run records — the
+        failure-isolation ledger. Every sync run (scheduled sweep or on-demand
+        refresh) records its trigger, scope, status, reason and counts, so a
+        failed run is observable and the next schedule retries. Supports
+        `offset` / `limit` paging with totals headers, `fields=` selection, and
+        filtering by `trigger` and `status`. Authentication-only.
+      tags: [syncRun]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/SyncRunFields"
+        - $ref: "#/components/parameters/SyncRunTriggerFilter"
+        - $ref: "#/components/parameters/SyncRunStatusFilter"
+      responses:
+        "200":
+          description: A page of sync-run records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SyncRun"
+              examples:
+                page:
+                  summary: A failed and a completed run
+                  value:
+                    - id: "s1d2c3b4-0000-4000-8000-000000000001"
+                      href: "/galaxy/party-account/v1/syncRun/s1d2c3b4-0000-4000-8000-000000000001"
+                      "@type": "SyncRun"
+                      trigger: "scheduled"
+                      scope: "all"
+                      status: "failed"
+                      reason: "SourceOfTruthUnavailable"
+                      counts:
+                        customersUpserted: 0
+                        partyRolesUpserted: 0
+                        accountsUpserted: 0
+                        eventsPublished: 0
+                      startedAt: "2026-12-06T18:05:00Z"
+                      finishedAt: "2026-12-06T18:05:02Z"
+                    - id: "s1d2c3b4-0000-4000-8000-000000000002"
+                      href: "/galaxy/party-account/v1/syncRun/s1d2c3b4-0000-4000-8000-000000000002"
+                      "@type": "SyncRun"
+                      trigger: "onDemand"
+                      scope: "ext-cust-9"
+                      status: "completed"
+                      counts:
+                        customersUpserted: 1
+                        partyRolesUpserted: 2
+                        accountsUpserted: 1
+                        eventsPublished: 1
+                      startedAt: "2026-12-06T18:10:00Z"
+                      finishedAt: "2026-12-06T18:10:01Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: triggerSyncRun
+      summary: Trigger an on-demand reference sync
+      description: >
+        **Galaxy extension.** Triggers an on-demand refresh of the projection
+        from the systems of record, scoped to one customer (`scope` = the
+        customer's external id) or all customers (`scope` = `"all"`). The sync
+        runs **synchronously within the request** and the response is the
+        sync-run record, so "subsequent lookups return the new name" holds when
+        the trigger returns. Available over sync REST and the async SQS channel
+        sharing one idempotent handler; the `Idempotency-Key` header is
+        **required** — a duplicate submission with the same key returns the
+        original result and performs exactly one sync run.
+
+        **Authorization:** admin only (`triggerReferenceSync`, fail closed). A
+        non-admin caller is rejected with a TMF `403` and no sync run is
+        started. **Failure isolation:** if the system of record is unavailable,
+        the last-known-good references are left intact, the sync-run record
+        reports the failure with its reason, and the next scheduled run retries.
+      tags: [syncRun]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncRunTrigger"
+            examples:
+              oneCustomer:
+                summary: Refresh one customer
+                value:
+                  scope: "ext-cust-9"
+              allCustomers:
+                summary: Refresh all customers
+                value:
+                  scope: "all"
+      responses:
+        "200":
+          description: >
+            The sync-run record for the triggered run (`status` `completed` or
+            `failed`). A duplicate submission (same `Idempotency-Key`) returns
+            the **original** record and starts no second run.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncRun"
+              examples:
+                completed:
+                  summary: The refresh completed
+                  value:
+                    id: "s1d2c3b4-0000-4000-8000-000000000002"
+                    href: "/galaxy/party-account/v1/syncRun/s1d2c3b4-0000-4000-8000-000000000002"
+                    "@type": "SyncRun"
+                    trigger: "onDemand"
+                    scope: "ext-cust-9"
+                    status: "completed"
+                    counts:
+                      customersUpserted: 1
+                      partyRolesUpserted: 2
+                      accountsUpserted: 1
+                      eventsPublished: 1
+                    startedAt: "2026-12-06T18:10:00Z"
+                    finishedAt: "2026-12-06T18:10:01Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /galaxy/party-account/v1/syncRun/{id}:
+    get:
+      operationId: getSyncRun
+      summary: Read one sync-run record
+      description: >
+        **Galaxy extension.** Returns the sync-run record with the given id —
+        the failure-isolation ledger entry for one sync run. An unknown id is a
+        TMF `404`. Authentication-only.
+      tags: [syncRun]
+      parameters:
+        - $ref: "#/components/parameters/SyncRunId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/SyncRunFields"
+      responses:
+        "200":
+          description: The sync-run record.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncRun"
+              examples:
+                failed:
+                  summary: A failed run reporting its reason
+                  value:
+                    id: "s1d2c3b4-0000-4000-8000-000000000001"
+                    href: "/galaxy/party-account/v1/syncRun/s1d2c3b4-0000-4000-8000-000000000001"
+                    "@type": "SyncRun"
+                    trigger: "scheduled"
+                    scope: "all"
+                    status: "failed"
+                    reason: "SourceOfTruthUnavailable"
+                    counts:
+                      customersUpserted: 0
+                      partyRolesUpserted: 0
+                      accountsUpserted: 0
+                      eventsPublished: 0
+                    startedAt: "2026-12-06T18:05:00Z"
+                    finishedAt: "2026-12-06T18:05:02Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant. The token's `aud`
+        claim — or, when absent (as for client-credentials tokens, which cannot
+        carry `aud`), its `client_id` claim — must be one of the registered
+        platform clients. User tokens carry the user's roles in the
+        `cognito:groups` claim; machine tokens have no `cognito:groups`.
+
+        This is the **standard security scheme** every Galaxy component contract
+        references. Requests with a missing, expired, malformed or tampered token
+        are rejected with a TMF-shaped `401` whose `code` and `reason` are
+        non-empty.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent — or when present but not
+        matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the
+        rejected value is never echoed); the bound is a substitution rule, not a
+        rejection, so no `maxLength` is declared. The same value is returned in
+        the `X-Correlation-Id` response header, carried through logs and audit
+        entries, and set as the event's `correlationid` extension on any sync
+        this request causes.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated
+        principal, so two callers presenting the same key value get independent
+        records. A failed command does not consume its key. The gateway hashes
+        the key, so no length bound is enforced; none is declared.
+      schema:
+        type: string
+        minLength: 1
+    CustomerId:
+      name: id
+      in: path
+      required: true
+      description: The customer reference's platform id.
+      schema:
+        type: string
+        minLength: 1
+    PartyRoleId:
+      name: id
+      in: path
+      required: true
+      description: The party-role reference's platform id.
+      schema:
+        type: string
+        minLength: 1
+    AccountId:
+      name: id
+      in: path
+      required: true
+      description: The account reference's platform id.
+      schema:
+        type: string
+        minLength: 1
+    SyncRunId:
+      name: id
+      in: path
+      required: true
+      description: The sync-run record id.
+      schema:
+        type: string
+        minLength: 1
+    ResourceType:
+      name: resourceType
+      in: path
+      required: true
+      description: The reference type to resolve.
+      schema:
+        type: string
+        enum: [customer, partyRole, account]
+    ExternalIdPath:
+      name: externalId
+      in: path
+      required: true
+      description: >
+        The reference's external identifier as registered in its system of
+        record. An id that exists in no registered system of record is a TMF
+        `404` naming the id.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    CustomerFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,name`. The allow-list is every
+        attribute of the `Customer` schema (including the `externalId` members);
+        an unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    PartyRoleFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,name`. The allow-list is every
+        attribute of the `PartyRole` schema (including the `externalId` and
+        `characteristic` members); an unknown attribute is rejected with a TMF
+        `400`.
+      schema:
+        type: string
+    AccountFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,name`. The allow-list is every
+        attribute of the `Account` schema (including the `externalId` members);
+        an unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    InteractionFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,type`. The allow-list is every
+        attribute of the `PartyInteraction` schema; an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
+    SyncRunFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,status`. The allow-list is every
+        attribute of the `SyncRun` schema (including the `counts` members); an
+        unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    CustomerExternalIdFilter:
+      name: externalId
+      in: query
+      required: false
+      description: >
+        Filter the customer collection by the customer's system-of-record
+        external id (exact match). A PM filtering by an **unassigned** customer's
+        external id is rejected with a TMF `403`.
+      schema:
+        type: string
+        minLength: 1
+    PartyRoleExternalIdFilter:
+      name: externalId
+      in: query
+      required: false
+      description: >
+        Filter the party-role collection by the party role's system-of-record
+        external id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    AccountExternalIdFilter:
+      name: externalId
+      in: query
+      required: false
+      description: >
+        Filter the account collection by the account's system-of-record external
+        id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    NameFilter:
+      name: name
+      in: query
+      required: false
+      description: Filter the collection by name (exact match).
+      schema:
+        type: string
+        minLength: 1
+    OwningCustomerFilter:
+      name: customerExternalId
+      in: query
+      required: false
+      description: >
+        Filter by the customer the reference belongs to (the customer's
+        system-of-record external id). A PM filtering by an **unassigned**
+        customer is rejected with a TMF `403`.
+      schema:
+        type: string
+        minLength: 1
+    PartyExternalIdFilter:
+      name: partyExternalId
+      in: query
+      required: false
+      description: Filter the interactions by the party's external id.
+      schema:
+        type: string
+        minLength: 1
+    OrderIdFilter:
+      name: orderId
+      in: query
+      required: false
+      description: Filter the interactions by the linked order reference.
+      schema:
+        type: string
+        minLength: 1
+    SyncRunTriggerFilter:
+      name: trigger
+      in: query
+      required: false
+      description: Filter the sync-run records by trigger.
+      schema:
+        type: string
+        enum: [scheduled, onDemand]
+    SyncRunStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Filter the sync-run records by status.
+      schema:
+        type: string
+        enum: [running, completed, failed]
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: The URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (for example a missing required field, an
+        unknown `fields=` attribute, a malformed party reference in a resolution
+        request, an unknown interaction type, or a command submitted without its
+        required `Idempotency-Key` header — reason `MissingIdempotencyKey`, per
+        AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`; the
+        error message names the offending field or reference. Nothing is stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "relatedParty[1].externalId is required"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason` (reasons: `MissingToken`,
+        `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`);
+        no protected data is returned and nothing is created.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for
+        example a customer-project-manager requesting an unassigned customer's
+        reference, a caller without the order-operations role recording an
+        interaction, or a non-admin triggering a sync). TMF-shaped `403` with
+        non-empty `code` and `reason`; nothing is changed and **no item data is
+        returned**. The denial is audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: >
+        The referenced resource does not exist. TMF-shaped `404` with non-empty
+        `code` and `reason`; the message names the missing id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    InternalServerError:
+      description: >
+        An unexpected failure. TMF-shaped `500` with non-empty `code` and
+        `reason`; the response carries no internal detail.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Internal error
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        A downstream dependency is unavailable and the operation fails closed —
+        the policy service (`PolicyServiceUnavailable`), the systems of record
+        during a sync (`SourceOfTruthUnavailable`), or exhausted OCC retries
+        (`ServiceUnavailable`). TMF-shaped `503` with non-empty `code` and
+        `reason`; no partial result is returned and the sender can retry.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            policyUnavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "The policy service is unavailable"
+                status: "503"
+            sourceOfTruthUnavailable:
+              summary: System of record unavailable during a sync
+              value:
+                code: "503"
+                reason: SourceOfTruthUnavailable
+                message: "The system of record is unavailable"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present
+        and non-empty; `message`, `status`, `referenceError` and `@type` carry
+        detail.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    ExternalIdentifier:
+      type: object
+      description: >
+        The TMF630 `ExternalIdentifier` — an identification of an entity owned
+        by or originating in a software system different from the current one.
+        For a projected reference, `owner` is the **system-of-record
+        identifier** and `id` is the reference's external id in that system.
+      required:
+        - id
+      properties:
+        "@type":
+          type: string
+          description: "Always `ExternalIdentifier`."
+        owner:
+          type: string
+          description: >
+            The system-of-record identifier (for example `party-simulator`).
+            This is how every reference identifies its system of record.
+        externalIdentifierType:
+          type: string
+          description: >
+            The nature of the entity within the system (for example `Customer`,
+            `PartyRole`, `Account`).
+        id:
+          type: string
+          description: The reference's external id within that system.
+    Characteristic:
+      type: object
+      description: >
+        A TMF630 characteristic (a name/value pair). Party-role attributes are
+        carried as characteristics; the projection stores them opaquely and
+        never filters on them.
+      properties:
+        "@type":
+          type: string
+          description: >
+            The characteristic subtype (for example `StringCharacteristic`,
+            `IntegerCharacteristic`).
+        name:
+          type: string
+          description: The characteristic name.
+        valueType:
+          type: string
+          description: The characteristic value type.
+        value:
+          description: The characteristic value (any JSON type).
+    Customer:
+      type: object
+      description: >
+        A TMF629 v5 customer reference (a read-only projection). The shape
+        follows the published TMF629 v5 `Customer` schema (a specialization of
+        the TMF632 `PartyRole` base), narrowed to the fields the systems of
+        record populate and the registry stores. `lastSyncedAt` is a **Galaxy
+        extension** field (staleness detection).
+      required:
+        - id
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: The platform id (the projection's UUID).
+        href:
+          type: string
+          description: The URI of this reference.
+        "@type":
+          type: string
+          const: Customer
+          description: "Always `Customer`."
+        "@baseType":
+          type: string
+          description: The super-class entity name when sub-classing.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema defining additional attributes.
+        externalId:
+          type: array
+          description: >
+            The system-of-record identifier(s). The entry owned by the system of
+            record carries `owner` = the system-of-record identifier and `id` =
+            the external id.
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        name:
+          type: string
+          description: The customer name.
+        description:
+          type: string
+          description: A description of the customer.
+        status:
+          type: string
+          description: The customer status as reported by the system of record.
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: >
+            **Galaxy extension.** When the projection last synced this reference
+            — staleness is detectable from this timestamp.
+    PartyRole:
+      type: object
+      description: >
+        A TMF632 v5 party-role reference (a read-only projection). The shape
+        follows the published TMF632 v5 `PartyRole` schema (the base the
+        published `individual` / `organization` resources specialize), narrowed
+        to the projected fields. `customerExternalId` and `lastSyncedAt` are
+        **Galaxy extension** fields (the customer attribution is the PM-scoping
+        key; the timestamp is staleness detection).
+      required:
+        - id
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: The platform id (the projection's UUID).
+        href:
+          type: string
+          description: The URI of this reference.
+        "@type":
+          type: string
+          const: PartyRole
+          description: "Always `PartyRole`."
+        "@baseType":
+          type: string
+          description: The super-class entity name when sub-classing.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema defining additional attributes.
+        externalId:
+          type: array
+          description: The system-of-record identifier(s) (see `Customer`).
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        name:
+          type: string
+          description: The party-role name.
+        description:
+          type: string
+          description: A description of the party role.
+        role:
+          type: string
+          description: >
+            The role played by the engaged party in this context (TMF632 v5
+            `role`).
+        customerExternalId:
+          type: string
+          description: >
+            **Galaxy extension.** The system-of-record external id of the
+            customer this party role belongs to — the PM-scoping key.
+        characteristic:
+          type: array
+          description: >
+            The party role's characteristics (TMF632) — the projected
+            attributes. Stored opaquely; never filtered on.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        status:
+          type: string
+          description: The party-role status as reported by the system of record.
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: >
+            **Galaxy extension.** When the projection last synced this reference.
+    Account:
+      type: object
+      description: >
+        A TMF666 v5 account reference (a read-only projection, used for billing
+        accounts). The shape follows the published TMF666 v5 `Account` schema
+        (the base the published `billingAccount` / `partyAccount` /
+        `settlementAccount` / `financialAccount` resources specialize), narrowed
+        to the projected fields. `customerExternalId` and `lastSyncedAt` are
+        **Galaxy extension** fields.
+      required:
+        - id
+        - "@type"
+      properties:
+        id:
+          type: string
+          description: The platform id (the projection's UUID).
+        href:
+          type: string
+          description: The URI of this reference.
+        "@type":
+          type: string
+          const: Account
+          description: "Always `Account`."
+        "@baseType":
+          type: string
+          description: The super-class entity name when sub-classing.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema defining additional attributes.
+        externalId:
+          type: array
+          description: The system-of-record identifier(s) (see `Customer`).
+          items:
+            $ref: "#/components/schemas/ExternalIdentifier"
+        name:
+          type: string
+          description: The account name.
+        description:
+          type: string
+          description: A description of the account.
+        accountType:
+          type: string
+          description: >
+            The account categorization (TMF666 v5 `accountType`; for example
+            `billing`).
+        state:
+          type: string
+          description: The account state as reported by the system of record.
+        customerExternalId:
+          type: string
+          description: >
+            **Galaxy extension.** The system-of-record external id of the
+            customer this account belongs to — the PM-scoping key.
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: >
+            **Galaxy extension.** When the projection last synced this reference.
+    PartyContextReference:
+      type: object
+      description: >
+        A party reference carried by an order's party context, identified by its
+        system-of-record external id.
+      required:
+        - externalId
+      properties:
+        role:
+          type: string
+          description: >
+            The role the party plays in the order context (for example
+            `customer`, `siteContact`, `billingContact`).
+        externalId:
+          type: string
+          minLength: 1
+          description: The system-of-record external id to resolve.
+        name:
+          type: string
+          description: An optional name, for disambiguation and logging.
+    PartyContextResolutionRequest:
+      type: object
+      description: >
+        An order's party context to resolve: its `relatedParty` entries and its
+        `billingAccount` reference. Closed — an unknown key is rejected with a
+        TMF `400`.
+      additionalProperties: false
+      properties:
+        relatedParty:
+          type: array
+          description: The order's related-party references.
+          items:
+            $ref: "#/components/schemas/PartyContextReference"
+        billingAccount:
+          allOf:
+            - $ref: "#/components/schemas/PartyContextReference"
+          description: The order's billing-account reference.
+    ResolvedReference:
+      type: object
+      description: >
+        A resolved reference in the resolution result: the reference's identity,
+        its system of record and its last-synced timestamp.
+      required:
+        - "@type"
+        - id
+        - externalId
+        - systemOfRecord
+        - name
+      properties:
+        "@type":
+          type: string
+          enum: [Customer, PartyRole, Account]
+          description: The resolved reference's type.
+        id:
+          type: string
+          description: The platform id.
+        externalId:
+          type: string
+          description: The system-of-record external id.
+        systemOfRecord:
+          type: string
+          description: The system-of-record identifier.
+        name:
+          type: string
+          description: The registered name.
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: When the projection last synced this reference.
+    UnresolvableReference:
+      type: object
+      description: >
+        A reference that could not be resolved, with the reference as submitted
+        and the reason. **No reference is invented** for an unresolvable entry.
+      required:
+        - reference
+        - reason
+      properties:
+        reference:
+          $ref: "#/components/schemas/PartyContextReference"
+        reason:
+          type: string
+          enum: [notFound, ambiguous]
+          description: >
+            Why the reference could not be resolved: `notFound` (the external id
+            exists in no registered system of record) or `ambiguous` (the
+            external id matches more than one registered system of record).
+    PartyContextResolutionResult:
+      type: object
+      description: >
+        The resolution result: the resolved references plus the explicit
+        unresolvable list. Atomic — the whole result is returned or nothing is.
+      required:
+        - resolved
+        - unresolvable
+      properties:
+        resolved:
+          type: array
+          description: The resolved references.
+          items:
+            $ref: "#/components/schemas/ResolvedReference"
+        unresolvable:
+          type: array
+          description: The unresolvable references, each with a reason.
+          items:
+            $ref: "#/components/schemas/UnresolvableReference"
+    PartyInteraction:
+      type: object
+      description: >
+        A recorded party interaction — an interaction with a party relevant to
+        order handling, optionally linked to an order.
+      required:
+        - id
+        - "@type"
+        - partyExternalId
+        - type
+        - timestamp
+        - content
+      properties:
+        id:
+          type: string
+          description: The platform id.
+        href:
+          type: string
+          description: The URI of this interaction.
+        "@type":
+          type: string
+          description: "Always `PartyInteraction`."
+        "@baseType":
+          type: string
+          description: The super-class entity name when sub-classing.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema defining additional attributes.
+        partyExternalId:
+          type: string
+          description: >
+            The system-of-record external id of the party this interaction is
+            against.
+        orderId:
+          type: string
+          description: The optional order reference this interaction is linked to.
+        type:
+          type: string
+          enum:
+            - query
+            - appointmentRequest
+            - note
+            - call
+            - email
+            - meeting
+            - other
+          description: The interaction type.
+        timestamp:
+          type: string
+          format: date-time
+          description: When the interaction occurred (or was recorded).
+        content:
+          type: string
+          description: >
+            The interaction content. Stored as provided (showcase scope); never
+            logged in full.
+        recordedBy:
+          type: string
+          description: The principal that recorded the interaction.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the interaction was recorded.
+    PartyInteractionCreate:
+      type: object
+      description: >
+        The payload to record a party interaction. Closed — an unknown key is
+        rejected with a TMF `400`.
+      additionalProperties: false
+      required:
+        - partyExternalId
+        - type
+        - content
+      properties:
+        partyExternalId:
+          type: string
+          minLength: 1
+          description: The system-of-record external id of the party.
+        orderId:
+          type: string
+          description: The optional order reference to link.
+        type:
+          type: string
+          enum:
+            - query
+            - appointmentRequest
+            - note
+            - call
+            - email
+            - meeting
+            - other
+          description: The interaction type.
+        timestamp:
+          type: string
+          format: date-time
+          description: >
+            When the interaction occurred. When absent, the recording time is
+            used.
+        content:
+          type: string
+          minLength: 1
+          description: The interaction content.
+    SyncRunCounts:
+      type: object
+      description: The counts a sync run produced (never payloads).
+      properties:
+        customersUpserted:
+          type: integer
+          description: Customers upserted by the run.
+        partyRolesUpserted:
+          type: integer
+          description: Party roles upserted by the run.
+        accountsUpserted:
+          type: integer
+          description: Accounts upserted by the run.
+        eventsPublished:
+          type: integer
+          description: Party-role events the run wrote to the outbox.
+    SyncRun:
+      type: object
+      description: >
+        A sync-run record — the failure-isolation ledger. Every sync run records
+        its trigger, scope, status, reason and counts, so a failed run is
+        observable and the next schedule retries.
+      required:
+        - id
+        - "@type"
+        - trigger
+        - scope
+        - status
+        - startedAt
+      properties:
+        id:
+          type: string
+          description: The platform id.
+        href:
+          type: string
+          description: The URI of this record.
+        "@type":
+          type: string
+          description: "Always `SyncRun`."
+        "@baseType":
+          type: string
+          description: The super-class entity name when sub-classing.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema defining additional attributes.
+        trigger:
+          type: string
+          enum: [scheduled, onDemand]
+          description: What triggered the run.
+        scope:
+          type: string
+          description: >
+            The run's scope — `"all"` or a customer's system-of-record external
+            id.
+        status:
+          type: string
+          enum: [running, completed, failed]
+          description: The run's status.
+        reason:
+          type: string
+          description: >
+            The failure reason (for example `SourceOfTruthUnavailable`) when the
+            run failed.
+        counts:
+          $ref: "#/components/schemas/SyncRunCounts"
+        correlationId:
+          type: string
+          description: The correlation id of the run (the acting request's).
+        startedAt:
+          type: string
+          format: date-time
+          description: When the run started.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When the run finished.
+    SyncRunTrigger:
+      type: object
+      description: >
+        The payload to trigger an on-demand reference sync. Closed payload
+        (T-9): unknown properties are rejected — the handler-side Pydantic
+        model is `extra="forbid"`.
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          description: >
+            `"all"` (the default) or a customer's system-of-record external id
+            to scope the refresh to one customer.
+          default: "all"

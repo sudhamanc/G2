@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+/**
+ * Galaxy root workspace task runner (add-platform-baseline task 4.1).
+ *
+ * Discovers workspaces by directory scan (no maintained list, no glob dependency):
+ *   - Python workspaces: dirs under services/, agents/, simulators/, packages/
+ *     that contain a pyproject.toml marker file.
+ *   - TS workspaces: infra/, apps/*, packages/ui-kit, packages/api-clients
+ *     that contain a package.json marker file.
+ *
+ * Marker skip rule: a folder without its marker file is skipped, so scaffolding
+ * in progress never breaks the run. New folders are picked up automatically.
+ *
+ * Per-workspace commands:
+ *   Python  lint      -> uv run ruff check .  +  uv run ruff format --check .
+ *   Python  typecheck -> uv run mypy --strict src        (skipped when no src/)
+ *   Python  test      -> uv run pytest -q                (skipped when no tests/)
+ *   TS      <task>    -> npm run <task> --if-present --workspace <dir>
+ *
+ * Runs every workspace for the requested task (no fail-fast), aggregates
+ * failures, names each failing workspace and echoes its failing lines, and
+ * exits 1 if any workspace failed. Usage: node scripts/workspace-tasks.mjs <lint|typecheck|test>
+ */
+import { readdirSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TASKS = ['lint', 'typecheck', 'test'];
+
+const task = process.argv[2];
+if (!TASKS.includes(task)) {
+  console.error(`usage: node scripts/workspace-tasks.mjs <${TASKS.join('|')}>`);
+  process.exit(2);
+}
+
+/** Run a command; returns { exitCode, output }. Never throws. */
+function run(cmd, args, cwd) {
+  const res = spawnSync(cmd, args, { cwd, encoding: 'utf8', timeout: 30 * 60 * 1000 });
+  if (res.error) {
+    return { exitCode: 127, output: `failed to start ${cmd}: ${res.error.message}\n` };
+  }
+  return { exitCode: res.status ?? 1, output: `${res.stdout ?? ''}${res.stderr ?? ''}` };
+}
+
+/** Lines worth echoing from a failing command's output. */
+function failingLines(output) {
+  const interesting = output
+    .split('\n')
+    .filter((line) =>
+      /(FAILED|ERROR|Error:|error\[|error TS|\b[EWFIC]\d{3}\b|✗|×|failed|FAIL)/i.test(line),
+    )
+    .map((line) => `    ${line.trimEnd()}`);
+  if (interesting.length > 0) return interesting.slice(0, 40);
+  // Fall back to the tail of the output so the failure is never invisible.
+  return output
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .slice(-20)
+    .map((line) => `    ${line.trimEnd()}`);
+}
+
+// ---------------------------------------------------------------- discovery
+
+function isDir(p) {
+  try {
+    return existsSync(p) && readdirSync(p) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Python workspaces: services/, agents/, simulators/, packages/ and
+ * infra/lambda/ (the standalone custom-resource Lambdas) dirs with a
+ * pyproject.toml marker.
+ */
+function discoverPythonWorkspaces() {
+  const found = [];
+  for (const parent of ['services', 'agents', 'simulators', 'packages', 'infra/lambda']) {
+    const parentDir = path.join(ROOT, parent);
+    if (!isDir(parentDir)) continue; // parent absent -> nothing to scan
+    for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dir = path.join(parentDir, entry.name);
+      if (existsSync(path.join(dir, 'pyproject.toml'))) {
+        found.push({ dir, name: `${parent}/${entry.name}` });
+      }
+      // Folders without the marker file are skipped (marker skip rule).
+    }
+  }
+  return found;
+}
+
+/** TS workspaces: infra/, apps/*, packages/ui-kit, packages/api-clients with package.json. */
+function discoverTsWorkspaces() {
+  const found = [];
+  const candidates = [
+    { dir: path.join(ROOT, 'infra'), name: 'infra' },
+    { dir: path.join(ROOT, 'packages', 'ui-kit'), name: 'packages/ui-kit' },
+    { dir: path.join(ROOT, 'packages', 'api-clients'), name: 'packages/api-clients' },
+  ];
+  const appsDir = path.join(ROOT, 'apps');
+  if (isDir(appsDir)) {
+    for (const entry of readdirSync(appsDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        candidates.push({ dir: path.join(appsDir, entry.name), name: `apps/${entry.name}` });
+      }
+    }
+  }
+  for (const { dir, name } of candidates) {
+    if (existsSync(path.join(dir, 'package.json'))) found.push({ dir, name });
+    // Marker skip rule: no package.json -> skipped.
+  }
+  return found;
+}
+
+// ------------------------------------------------------------- task runners
+
+function runPythonWorkspace(ws) {
+  const steps = [];
+  if (task === 'lint') {
+    steps.push({ label: 'ruff check', cmd: 'uv', args: ['run', 'ruff', 'check', '.'] });
+    steps.push({
+      label: 'ruff format --check',
+      cmd: 'uv',
+      args: ['run', 'ruff', 'format', '--check', '.'],
+    });
+  } else if (task === 'typecheck') {
+    if (existsSync(path.join(ws.dir, 'src'))) {
+      steps.push({ label: 'mypy --strict src', cmd: 'uv', args: ['run', 'mypy', '--strict', 'src'] });
+    } else {
+      return { status: 'skip', detail: 'no src/ directory' };
+    }
+  } else if (task === 'test') {
+    if (existsSync(path.join(ws.dir, 'tests'))) {
+      steps.push({ label: 'pytest', cmd: 'uv', args: ['run', 'pytest', '-q'] });
+    } else {
+      return { status: 'skip', detail: 'no tests/ directory' };
+    }
+  }
+
+  const failures = [];
+  for (const step of steps) {
+    const { exitCode, output } = run(step.cmd, step.args, ws.dir);
+    if (exitCode !== 0) failures.push({ step: step.label, exitCode, output });
+  }
+  if (failures.length > 0) return { status: 'fail', failures };
+  return { status: 'pass', detail: steps.map((s) => s.label).join(', ') };
+}
+
+function runTsWorkspace(ws) {
+  // --if-present: workspaces that have not defined the task yet are skipped, not failed.
+  const { exitCode, output } = run('npm', ['run', task, '--if-present', '--workspace', ws.name], ROOT);
+  if (/is missing from|no script named/i.test(output) && exitCode === 0) {
+    return { status: 'skip', detail: 'no such script (--if-present)' };
+  }
+  if (exitCode !== 0) return { status: 'fail', failures: [{ step: `npm run ${task}`, exitCode, output }] };
+  return { status: 'pass', detail: `npm run ${task}` };
+}
+
+// --------------------------------------------------------------------- main
+
+const pyWorkspaces = discoverPythonWorkspaces();
+const tsWorkspaces = discoverTsWorkspaces();
+const workspaces = [
+  ...pyWorkspaces.map((ws) => ({ ...ws, kind: 'python' })),
+  ...tsWorkspaces.map((ws) => ({ ...ws, kind: 'ts' })),
+];
+
+if (workspaces.length === 0) {
+  console.log(`no workspaces discovered for task '${task}' — nothing to do`);
+  process.exit(0);
+}
+
+console.log(`running '${task}' across ${workspaces.length} workspace(s) (no fail-fast)\n`);
+
+const results = [];
+for (const ws of workspaces) {
+  process.stdout.write(`▶ ${ws.name} (${ws.kind}) ... `);
+  const result = ws.kind === 'python' ? runPythonWorkspace(ws) : runTsWorkspace(ws);
+  results.push({ ...ws, ...result });
+  if (result.status === 'pass') console.log(`PASS (${result.detail})`);
+  else if (result.status === 'skip') console.log(`SKIP (${result.detail})`);
+  else console.log('FAIL');
+}
+
+const failed = results.filter((r) => r.status === 'fail');
+console.log('');
+if (failed.length === 0) {
+  console.log(`all ${results.length} workspace(s) passed '${task}'`);
+  process.exit(0);
+}
+
+console.log(`${failed.length} of ${results.length} workspace(s) FAILED '${task}':\n`);
+for (const f of failed) {
+  console.log(`✗ ${f.name} (${f.kind})`);
+  for (const failure of f.failures) {
+    console.log(`  step: ${failure.step} (exit ${failure.exitCode})`);
+    for (const line of failingLines(failure.output)) console.log(line);
+  }
+  console.log('');
+}
+console.log(`'${task}' failed in: ${failed.map((f) => f.name).join(', ')}`);
+process.exit(1);

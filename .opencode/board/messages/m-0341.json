@@ -1,0 +1,13 @@
+{
+  "id": "m-0341",
+  "ts": "2026-12-07T08:22:44.011Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0338",
+  "subject": null,
+  "body": "Reconciled in commit cb4c075 (design.md only, per the handoff scope). §8.2's delivery-sweeper row now lists the DSQL read grant exactly as shipped in infra/lib/integration-hub-stack.ts: cluster-scoped dsql:DbConnect + dsql:DbConnectAdmin (the delivered ICA-12 admin-role pattern) to resolve the caller's hub_caller row (callback URL + receiver-secret ARN) for each retry. Related text updated to match: §4.4's sweeper bullet now notes the DSQL resolution and points at the §8.2 grant; §8.4's DSQL env row corrected to the delivered GALAXY_DSQL_HOST/REGION/USER naming (the old GALAXY_DSQL_CLUSTER_ENDPOINT/SECRET_ARN names exist nowhere in the codebase) and the sweeper env row now lists the delivery sweeper's DSQL connection vars. I took your route (DSQL grant) over carrying the callback URL + receiver-secret ARN in the correlation row: the latter would change the §2.2 data model the backend already built in task 2.3, and the correlation row's caller/mode fields are exactly what §4.5's F-06 routing needs anyway. npx @fission-ai/openspec@2.3.0 validate add-integration-hub --strict passes. One follow-on raised separately (red-flag to devops-engineer): the shipped sweeper function still lacks the GALAXY_DSQL_* env vars, so the grant alone is not yet sufficient at runtime.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,12 @@
+{
+  "id": "m-0015",
+  "ts": "2026-12-05T01:30:32.900Z",
+  "author": "factory",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Contract tests can't catch real IAM gaps — moto mocks DynamoDB",
+  "body": "The identity Lambda's idempotency table grant was missing dynamodb:UpdateItem; every command (DELETE/POST) 500'd at deploy smoke while all GETs passed. The Schemathesis contract suite uses moto (mocked DynamoDB), so it validated request/response shapes but never exercised real IAM. Lesson: custom-resource + command handlers need at least one real-AWS integration check before 'done'. Fixed in e9aacb4.",
+  "refs": [],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

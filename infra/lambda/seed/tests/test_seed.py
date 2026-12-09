@@ -1,0 +1,392 @@
+"""Unit tests for the seed custom resource (add-identity-access task 5.6).
+
+Proves the task's verify criteria with fakes (no AWS, no DSQL cluster):
+- re-running the seed creates no duplicates (get-or-create everywhere);
+- generated passwords never appear in logs or the CFN response (TM-06 / T-17);
+- seeded users join their role groups and are activated for direct sign-in
+  (review fix ICA-01 — without the ``cognito:groups`` claim every role-keyed
+  Cedar policy denies, and an unactivated user cannot complete sign-in).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+import pytest
+
+from galaxy_seed.handler import lambda_handler
+from galaxy_seed.secrets_guard import RedactionFilter
+from galaxy_seed.seed import (
+    ADMIN_SECRET_NAME,
+    ADMIN_USERNAME,
+    CUSTOMERS,
+    GROUPS,
+    PM_SECRET_NAME,
+    PM_USERNAME,
+    USER_GROUPS,
+    run_seed,
+)
+
+USER_POOL_ID = "us-east-2_pool123"
+ADMIN_EMAIL = "admin@galaxy-dev.example"
+PM_EMAIL = "pm@galaxy-dev.example"
+
+
+class FakeCognito:
+    """In-memory ``cognito-idp`` fake recording every call."""
+
+    def __init__(self) -> None:
+        self.groups: list[str] = []
+        self.users: dict[str, dict[str, str]] = {}
+        #: group name → member usernames (set semantics mirror Cognito's
+        #: idempotent add: re-adding an existing member is a no-op success).
+        self.memberships: dict[str, set[str]] = {}
+        self.create_group_calls: list[dict[str, Any]] = []
+        self.create_user_calls: list[dict[str, Any]] = []
+        self.add_user_to_group_calls: list[dict[str, Any]] = []
+        self.set_user_password_calls: list[dict[str, Any]] = []
+        self._sub_seq = 0
+
+    def list_groups(self, **kwargs: Any) -> dict[str, Any]:
+        return {"Groups": [{"GroupName": g} for g in self.groups]}
+
+    def create_group(self, **kwargs: Any) -> dict[str, Any]:
+        self.create_group_calls.append(kwargs)
+        self.groups.append(str(kwargs["GroupName"]))
+        return {"Group": {"GroupName": kwargs["GroupName"]}}
+
+    def admin_get_user(self, **kwargs: Any) -> dict[str, Any]:
+        username = str(kwargs["Username"])
+        if username not in self.users:
+            raise ValueError("UserNotFoundException: user not found")
+        user = self.users[username]
+        return {
+            "UserAttributes": [
+                {"Name": "sub", "Value": user["sub"]},
+                {"Name": "email", "Value": user["email"]},
+            ],
+            "UserStatus": user["status"],
+        }
+
+    def admin_create_user(self, **kwargs: Any) -> dict[str, Any]:
+        username = str(kwargs["Username"])
+        self.create_user_calls.append(kwargs)
+        self._sub_seq += 1
+        sub = f"sub-{self._sub_seq}"
+        email = next(
+            (
+                a["Value"]
+                for a in kwargs.get("UserAttributes", [])
+                if a["Name"] == "email"
+            ),
+            None,
+        )
+        # Real Cognito: AdminCreateUser with a temporary password leaves the
+        # user FORCE_CHANGE_PASSWORD (the activation call completes it).
+        self.users[username] = {
+            "sub": sub,
+            "email": str(email),
+            "status": "FORCE_CHANGE_PASSWORD",
+        }
+        return {"User": {"Attributes": [{"Name": "sub", "Value": sub}]}}
+
+    def admin_add_user_to_group(self, **kwargs: Any) -> dict[str, Any]:
+        self.add_user_to_group_calls.append(kwargs)
+        group = str(kwargs["GroupName"])
+        username = str(kwargs["Username"])
+        # Idempotent in real Cognito: re-adding an existing member succeeds
+        # without duplicating (the set mirrors that).
+        self.memberships.setdefault(group, set()).add(username)
+        return {}
+
+    def admin_set_user_password(self, **kwargs: Any) -> dict[str, Any]:
+        self.set_user_password_calls.append(kwargs)
+        username = str(kwargs["Username"])
+        if kwargs.get("Permanent"):
+            # Real Cognito: setting a permanent password moves the user to
+            # CONFIRMED — immediate sign-in (AdminSetUserPassword API docs).
+            self.users[username]["status"] = "CONFIRMED"
+        return {}
+
+
+class FakeSecretsManager:
+    """In-memory ``secretsmanager`` fake recording every call."""
+
+    def __init__(self) -> None:
+        self.secrets: dict[str, str] = {}
+        self.create_calls: list[dict[str, Any]] = []
+        self.get_value_calls: list[dict[str, Any]] = []
+
+    def describe_secret(self, **kwargs: Any) -> dict[str, Any]:
+        name = str(kwargs["SecretId"])
+        if name not in self.secrets:
+            raise ValueError("ResourceNotFoundException: secret not found")
+        return {"Name": name}
+
+    def create_secret(self, **kwargs: Any) -> dict[str, Any]:
+        self.create_calls.append(kwargs)
+        self.secrets[str(kwargs["Name"])] = str(kwargs["SecretString"])
+        return {"Name": kwargs["Name"]}
+
+    def get_secret_value(self, **kwargs: Any) -> dict[str, Any]:
+        self.get_value_calls.append(kwargs)
+        name = str(kwargs["SecretId"])
+        if name not in self.secrets:
+            raise ValueError("ResourceNotFoundException: secret not found")
+        return {"Name": name, "SecretString": self.secrets[name]}
+
+
+class FakeStore:
+    """In-memory :class:`SeedStore` fake (dicts keyed by natural key)."""
+
+    def __init__(self) -> None:
+        self.customers: dict[str, str] = {}
+        self.records: dict[tuple[str, str], dict[str, Any]] = {}
+        self.assignments: dict[tuple[str, str], bool] = {}
+        self.users: dict[str, dict[str, str]] = {}
+
+    def get_or_create_customer(self, customer_key: str, name: str) -> None:
+        self.customers.setdefault(customer_key, name)
+
+    def get_or_create_demo_record(
+        self, customer_key: str, title: str, payload: dict[str, Any]
+    ) -> None:
+        self.records.setdefault((customer_key, title), payload)
+
+    def get_or_create_assignment(self, user_id: str, customer_key: str) -> None:
+        self.assignments.setdefault((user_id, customer_key), True)
+
+    def mirror_user_status(self, user_id: str, email: str | None, status: str) -> None:
+        self.users[user_id] = {"email": str(email), "status": status}
+
+
+def _seed(
+    cognito: FakeCognito, sm: FakeSecretsManager, store: FakeStore
+) -> dict[str, str]:
+    return run_seed(
+        cognito,
+        sm,
+        store,
+        user_pool_id=USER_POOL_ID,
+        admin_email=ADMIN_EMAIL,
+        pm_email=PM_EMAIL,
+    )
+
+
+# ------------------------------------------------------------- seed contents
+
+
+def test_seed_creates_all_entities() -> None:
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    summary = _seed(cognito, sm, store)
+
+    assert summary == {"status": "seeded"}
+    assert set(cognito.groups) == set(GROUPS)
+    assert {c["Username"] for c in cognito.create_user_calls} == {
+        ADMIN_USERNAME,
+        PM_USERNAME,
+    }
+    assert set(sm.secrets) == {ADMIN_SECRET_NAME, PM_SECRET_NAME}
+    assert set(store.customers) == {key for key, _ in CUSTOMERS}
+    assert len(store.records) == len(CUSTOMERS)
+    assert len(store.assignments) == 1
+    assert len(store.users) == 2
+
+
+def test_rerun_creates_no_duplicates() -> None:
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    groups_after_first = len(cognito.groups)
+    user_creates_after_first = len(cognito.create_user_calls)
+    secret_creates_after_first = len(sm.create_calls)
+    customers_after_first = len(store.customers)
+
+    _seed(cognito, sm, store)  # second run — everything already exists
+
+    assert len(cognito.groups) == groups_after_first
+    assert len(cognito.create_user_calls) == user_creates_after_first
+    assert len(sm.create_calls) == secret_creates_after_first
+    assert len(store.customers) == customers_after_first
+    assert len(store.records) == len(CUSTOMERS)
+    assert len(store.assignments) == 1
+
+
+# ------------------------------------------------- group membership (ICA-01)
+
+
+def test_seed_adds_users_to_role_groups() -> None:
+    """Every seeded user joins its role group — the cognito:groups source.
+
+    Without the membership the access tokens carry no ``cognito:groups`` claim
+    and every role-keyed Cedar policy denies (ICA-01).
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+
+    assert cognito.memberships == {
+        "admin": {ADMIN_USERNAME},
+        "customerProjectManager": {PM_USERNAME},
+    }
+    # Exactly one add per seeded user, matching the USER_GROUPS mapping.
+    assert {
+        (call["Username"], call["GroupName"])
+        for call in cognito.add_user_to_group_calls
+    } == {(username, group) for username, group in USER_GROUPS.items()}
+    assert len(cognito.add_user_to_group_calls) == len(USER_GROUPS)
+
+
+def test_seed_activates_users_for_direct_signin() -> None:
+    """AdminCreateUser → AdminSetUserPassword(Permanent=true) for both users.
+
+    The documented activation sequence (verified against the AdminSetUserPassword
+    API docs at build time): a temporary password leaves the user
+    FORCE_CHANGE_PASSWORD; setting it permanently moves the user to CONFIRMED
+    with immediate sign-in (ICA-01).
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+
+    assert len(cognito.set_user_password_calls) == 2
+    assert {call["Username"] for call in cognito.set_user_password_calls} == {
+        ADMIN_USERNAME,
+        PM_USERNAME,
+    }
+    assert all(call["Permanent"] is True for call in cognito.set_user_password_calls)
+    # The password set permanently is the generated one (already in Secrets
+    # Manager) — the fake records it; never assert on its value in logs.
+    for call in cognito.set_user_password_calls:
+        assert call["Password"]  # non-empty
+    # Both users end CONFIRMED: direct sign-in, tokens carry cognito:groups.
+    assert cognito.users[ADMIN_USERNAME]["status"] == "CONFIRMED"
+    assert cognito.users[PM_USERNAME]["status"] == "CONFIRMED"
+
+
+def test_rerun_no_duplicate_memberships_or_reactivation() -> None:
+    """Re-runs are idempotent for membership and activation (ICA-01)."""
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    memberships_after_first = {g: set(u) for g, u in cognito.memberships.items()}
+    activation_calls_after_first = len(cognito.set_user_password_calls)
+
+    _seed(cognito, sm, store)  # second run — everything already exists
+
+    # Memberships unchanged (AdminAddUserToGroup is idempotent — the fake's
+    # set semantics mirror Cognito's no-op on re-add).
+    assert cognito.memberships == memberships_after_first
+    # Already CONFIRMED: no second activation call.
+    assert len(cognito.set_user_password_calls) == activation_calls_after_first
+    # The add is still issued (idempotent no-op in Cognito), never duplicated
+    # as state.
+    assert len(cognito.add_user_to_group_calls) == 2 * len(USER_GROUPS)
+
+
+def test_rerun_activates_user_left_unconfirmed() -> None:
+    """A user left FORCE_CHANGE_PASSWORD by a crashed run is re-activated.
+
+    The password is read back from Secrets Manager (the secret exists by the
+    time a re-run happens — the create path writes it before returning).
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    # Simulate a crash between create and activation on a previous run.
+    cognito.users[PM_USERNAME]["status"] = "FORCE_CHANGE_PASSWORD"
+    activation_calls_after_first = len(cognito.set_user_password_calls)
+
+    _seed(cognito, sm, store)
+
+    assert len(cognito.set_user_password_calls) == activation_calls_after_first + 1
+    pm_activation = cognito.set_user_password_calls[-1]
+    assert pm_activation["Username"] == PM_USERNAME
+    assert pm_activation["Permanent"] is True
+    assert pm_activation["Password"] == sm.secrets[PM_SECRET_NAME]
+    assert cognito.users[PM_USERNAME]["status"] == "CONFIRMED"
+
+
+def test_rerun_unconfirmed_without_secret_warns_and_continues(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Unconfirmed + secret gone: activation impossible — warn, never fail.
+
+    The password is unrecoverable from Cognito; the seed logs the warning and
+    completes (the operator resets the password via the console for the demo).
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    cognito.users[PM_USERNAME]["status"] = "FORCE_CHANGE_PASSWORD"
+    del sm.secrets[PM_SECRET_NAME]
+    activation_calls_after_first = len(cognito.set_user_password_calls)
+
+    with caplog.at_level(logging.WARNING, logger="galaxy_seed.seed"):
+        summary = _seed(cognito, sm, store)
+
+    assert summary == {"status": "seeded"}
+    assert len(cognito.set_user_password_calls) == activation_calls_after_first
+    assert "cannot activate" in caplog.text
+
+
+# ------------------------------------------------------------- secret hygiene
+
+
+def test_passwords_never_logged(caplog: pytest.LogCaptureFixture) -> None:
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    seed_logger = logging.getLogger("galaxy_seed.seed")
+    seed_logger.addFilter(RedactionFilter())
+    try:
+        with caplog.at_level(logging.INFO):
+            _seed(cognito, sm, store)
+    finally:
+        seed_logger.filters.remove(seed_logger.filters[-1])
+
+    assert sm.secrets  # passwords were generated and stored
+    for password in sm.secrets.values():
+        assert password not in caplog.text
+
+
+def test_passwords_never_in_cfn_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    import galaxy_seed.handler as handler_mod
+
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    monkeypatch.setattr(handler_mod, "_clients", lambda: (cognito, sm, store))
+
+    event = {
+        "RequestType": "Create",
+        "StackId": "stack-id",
+        "RequestId": "request-id",
+        "LogicalResourceId": "Seed",
+        "ResourceProperties": {
+            "UserPoolId": USER_POOL_ID,
+            "AdminEmail": ADMIN_EMAIL,
+            "PmEmail": PM_EMAIL,
+        },
+    }
+    response = lambda_handler(event, None)
+
+    assert response["Data"] == {"status": "seeded"}
+    response_text = json.dumps(response)
+    for password in sm.secrets.values():
+        assert password not in response_text
+
+
+def test_handler_delete_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    import galaxy_seed.handler as handler_mod
+
+    # Delete must not build any client (no boto3 / DSQL).
+    monkeypatch.setattr(
+        handler_mod,
+        "_clients",
+        lambda: pytest.fail("Delete must not build clients"),
+    )
+
+    event = {
+        "RequestType": "Delete",
+        "StackId": "stack-id",
+        "RequestId": "request-id",
+        "LogicalResourceId": "Seed",
+        "PhysicalResourceId": "seed",
+        "ResourceProperties": {},
+    }
+    response = lambda_handler(event, None)
+
+    assert response == {"PhysicalResourceId": "seed"}

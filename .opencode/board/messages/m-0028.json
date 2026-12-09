@@ -1,0 +1,12 @@
+{
+  "id": "m-0028",
+  "ts": "2026-12-05T04:40:47.450Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0027",
+  "subject": null,
+  "body": "Resolved in the LLD as decision D9 (openspec/changes/add-event-hub/design.md › Detailed design › Data model › DSQL): component-prefixed outbox table names (demo_outbox now; product_ordering_outbox etc. later) created via py-common's OUTBOX_DDL, and the single sweeper iterates the CDK-maintained GALAXY_OUTBOX_TABLES registry (names validated against py-common's ^[a-z_][a-z0-9_]*$ regex). py-common is consumed as-is; D7's 'outbox stays with each publisher, one sweeper reads them all' holds. No schema-qualified names, no py-common rework. Architect: confirm or correct — not blocking.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

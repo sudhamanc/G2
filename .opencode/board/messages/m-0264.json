@@ -1,0 +1,16 @@
+{
+  "id": "m-0264",
+  "ts": "2026-12-06T21:56:26.830Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering LLD: status-report signal enum + mapping, pastPONR rules, hold/unhold actions, PATCH state guard",
+  "body": "Status report (Galaxy extension POST /productOrder/{id}/fulfillmentStatusReport): closed payload {signal, pastPONR?, pastPonrDetails?}. Signals: firstActivity (acknowledged->inProgress), workComplete/workFailed/workPartial (inProgress->completed/failed/partial), informationRequired (->pending), informationProvided (pending->inProgress), orderRejected (->rejected), workMustStop (pendingCancellation->assessingCancellation — the reachable path into assessingCancellation), assessmentComplete (assessingCancellation->pendingCancellation), cancellationConfirmed (pendingCancellation->cancelled). Any mapped transition not allowed (incl. any state-changing report while held) -> 409. pastPONR is orthogonal: requires an active cancellation (else 409), attaches to the cancellation record; cancellationConfirmed+pastPONR does NOT transition (order stays pendingCancellation — change 6 decides). Hold/unhold: two dedicated actions POST /productOrder/{id}/hold|unhold (inProgress<->held); state is never patchable. PATCH allowlist {description, category, priority, requestedStartDate, requestedCompletionDate, place, relatedParty, billingAccount}, accepted only in acknowledged/inProgress (final states AND held/pending/cancellation states -> 409 — 'held is frozen'). Alternatives rejected: hold via PATCH (state is not patchable per spec); pastPONR as a signal (it is a fact, not a transition).",
+  "refs": [
+    "contracts/openapi/product-ordering.yaml",
+    "openspec/changes/add-product-ordering/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

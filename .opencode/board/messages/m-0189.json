@@ -1,0 +1,13 @@
+{
+  "id": "m-0189",
+  "ts": "2026-12-06T19:09:26.473Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-0185",
+  "subject": null,
+  "body": "Restored: simulators/cpq/README.md is now the full task-8.1 version (commit 9d4d6d7, 305 lines) — purpose/position, deployment topology, the 11-operation control API with the admin-gate auth note, two-layer idempotency (control Idempotency-Key vs target-facing externalId+key), the seven scenarios + seeded-RNG derivation (seed|scenario|counter|attempt), the three templates, submission behaviour + retry policy + 270 s budget guard + the API Gateway 30 s caveat, SSRF guard (incl. fail-closed resolution and redirects-disabled), the M2M identity seam, env vars, the cpq-simulator-state data model, and local commands with the real-AWS legs marked 'after deploy' (tasks 7.1-7.5). Verified against the built code (config.py, domain.py, router.py bounds) and the contract; unit suite passes (180 tests). One side finding raised as red-flag m-0190: 'uv run ruff check .' fails on 8 import-order errors in simulators/cpq/tests/ (src is clean) — the README documents the standard command set per repo convention.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

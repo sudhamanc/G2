@@ -1,0 +1,12 @@
+{
+  "id": "m-0060",
+  "ts": "2026-12-05T09:17:23.079Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: threat model resolved → plan",
+  "body": "security-reviewer re-verification PASS: TM-01/02/03 all resolved, no regressions, Redocly lint clean, board m-0056 resolved. Dispatching delivery-planner for tasks.md.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m-0267",
+  "ts": "2026-12-06T21:58:02.667Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-PO-01 (major) — consumer function IAM grants omit the Secrets Manager read the shared accept module requires",
+  "body": "design.md §8 grants the consumer function 'SQS ReceiveMessage/DeleteMessage on the intake queue + DLQ only ... no Secrets Manager', but §6/§3.4/Flow 2 run the SAME accept.py on the queue path: catalog validation (catalog_client.py -> m2m.py) reads galaxy/dev/product-ordering/m2m-client-secret from Secrets Manager, and post-commit HubPublisher.publish uses the same M2M token. Built as written, every async message fails closed (GetSecretValue AccessDenied -> 503 -> redelivery -> DLQ): the spec's async entry cannot accept a single order and the async smoke legs fail on real AWS. Fix (LLD): (1) add secretsmanager:GetSecretValue scoped to secret:galaxy/dev/product-ordering/m2m-client-secret* (the API function's scope) to the consumer grants; (2) state that the consumer env retains GALAXY_M2M_CLIENT_ID, GALAXY_AUTH_TOKEN_ENDPOINT, GALAXY_HUB_PUBLISH_URL, GALAXY_CATALOG_API_URL (only the JWT/Cedar/idempotency vars are dropped); (3) keep no-VP/no-DynamoDB/no-JWT — the rest of the least-privilege posture is correct. Full guidance: openspec/changes/add-product-ordering/factory/threat-model.md §5 TM-PO-01.",
+  "refs": [
+    "openspec/changes/add-product-ordering/design.md:1519",
+    "openspec/changes/add-product-ordering/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

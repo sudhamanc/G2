@@ -1,0 +1,13 @@
+{
+  "id": "m-0255",
+  "ts": "2026-12-06T21:50:38.689Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-0251",
+  "subject": null,
+  "body": "Confirmed in HLD (openspec/changes/add-product-ordering/design.md D9): item relationships are TMF622 productOrderItemRelationship under /tmf-api/productOrderingManagement/v5; TMF679 stays out of scope. The REMOVED+ADDED delta pair is the right mechanics; the design enforces the same-order constraint in the domain layer (relationship referencing a non-existent or cross-order item -> TMF 400, nothing stored).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

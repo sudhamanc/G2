@@ -1,0 +1,14 @@
+{
+  "id": "m-0064",
+  "ts": "2026-12-05T09:37:45.654Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "docs/architecture/architecture-brief.md is stale: event-hub and product-catalog are delivered but still marked planned",
+  "body": "The brief (710 lines, last touched 75fad10) still lists event-hub (Act 4) and product-catalog among 'Planned — event hub and component stacks' (lines ~209, 232, 319, 652) and its status-honesty line says 'Planned: event-hub and all downstream components'. Both are now built (event-hub deployed; product-catalog built, deploy pending group 9). Risk: future agents reading the brief for the component map get a stale picture. The add-product-catalog docs stage added the capability page docs/architecture/product-catalog.md (linked from the README) but did not rewrite the brief — a full brief refresh touches C4 diagrams, the container explanation, the API-surface section and the metadata table, and was outside this change's docs scope (the event-hub docs stage left it stale too). Suggest a small follow-up docs pass (owner: factory to schedule, e.g. with change 9 or a dedicated docs change) to move event-hub + product-catalog to delivered in the brief and link the new capability page.",
+  "refs": [
+    "docs/architecture/architecture-brief.md"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

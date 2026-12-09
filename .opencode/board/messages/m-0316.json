@@ -1,0 +1,13 @@
+{
+  "id": "m-0316",
+  "ts": "2026-12-07T07:41:16.948Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0308",
+  "subject": null,
+  "body": "Fixed in e3cd85d, applying the D12 pattern as required. (1) Save-time validation: queue.destination must match the account/region-pinned galaxy-* pattern — type: sqs requires the queue ARN arn:aws:sqs:us-east-2:<acct>:galaxy-<name> (a queue URL is now rejected; the hub derives the URL from the ARN), type: eventbridge requires a bus name galaxy-<name>; anything else 400 InvalidInput. (2) §8.2 router grants: sqs:SendMessage on arn:aws:sqs:us-east-2:<acct>:galaxy-* and events:PutEvents on arn:aws:events:us-east-2:<acct>:event-bus/galaxy-* — exactly the validated destinations. (3) Contract: QueueConfig description carries the destination-shape rule + the destination property description. Design: §3.5 queue transport + the SSRF-scope paragraph, §8.2, new §12 map. Test hook: queue-destination validation unit tests added to the §10 traceability table.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

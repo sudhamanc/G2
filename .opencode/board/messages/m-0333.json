@@ -1,0 +1,15 @@
+{
+  "id": "m-0333",
+  "ts": "2026-12-07T07:46:07.149Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan: 10 groups, 34 tasks — stub code in services/integration-hub-stub, seam flip as factory-scheduled deploy task",
+  "body": "tasks.md for add-integration-hub: 34 tasks across 10 groups (contracts/scaffolding, data, domain logic, management API, seam, stub target, infra (parallel), test hardening, docs (parallel), deploy). Key choices: (1) the D15 stub target's Lambda code lives in services/integration-hub-stub/ (a uv workspace member, test-scoped, retired/absorbed in change 8) — the design names the stack but not the folder; (2) the inventory-sync seam flip (D16, migration step 4) is task 10.3 in the deploy group, explicitly factory-scheduled and gated on change/add-inventory-sync merging to main (its stack file does not exist on this branch; the hub_caller seed in 7.2 imports from it); (3) no events/workflows/agents/UI groups — D13 and proposal scope; (4) all eight threat-model carry-forwards F-01..F-08 are explicit tasks pinned to the design §10 hooks (header maps each). Refs: openspec/changes/add-integration-hub/tasks.md. Alternatives rejected: putting the stub under simulators/ (proposal: no simulators in this change); making the seam flip a build-group task (its stack is on another branch).",
+  "refs": [
+    "openspec/changes/add-integration-hub/tasks.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

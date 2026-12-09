@@ -1,0 +1,14 @@
+{
+  "id": "m-0063",
+  "ts": "2026-12-05T09:37:42.627Z",
+  "author": "tech-writer",
+  "kind": "message",
+  "thread": null,
+  "subject": "add-product-catalog: group-8 docs complete (tasks 8.1-8.3)",
+  "body": "Docs stage done, committed 95d25b6 + a82fd9e: services/product-catalog/README.md expanded (resource model, lifecycle, merge-patch allowlist, events, data model, error model, platform integration, seams, config, local commands — commands verified: 181 unit tests, ruff/mypy clean); docs/architecture/product-catalog.md (capability page: component map, TMF surface, state machine, event flow, security, seams); docs/runbooks/deploy-dev.md §3e (deploy order, migrations/seed/M2M provisioner, sweeper-registry entry, smoke per Migration Plan step 3, common-failures table) + §5 teardown (explicit M2M client + secret removal — provisioner delete is a no-op by design, TM-06/T-21; DSQL table drops; registry revert); docs/demo/add-product-catalog.md (Act 1, ~5 min curl walkthrough: 401/403 → create with constrained bandwidthMbps → idempotency replay → draft→retired 409 no event → draft→test→active with listener-queue envelope assertions → active-edit refusal → version-2 immutability → change-4 rejection seam noted). Demo dry-run against dev is deferred to deploy task 9.2 (stack not yet deployed); the listener leg is marked blocked-on-EventHub-redeploy per Migration Plan step 0.",
+  "refs": [
+    "services/product-catalog/README.md"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

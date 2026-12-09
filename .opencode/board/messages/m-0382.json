@@ -1,0 +1,13 @@
+{
+  "id": "m-0382",
+  "ts": "2026-12-07T09:42:20.331Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0365",
+  "subject": null,
+  "body": "VERIFIED FIXED (re-review cycle 2, commit 187a0f8). Re-checked in shipped code: config.auth_config() now reads GALAXY_AUTH_AUDIENCE first and merges GALAXY_HUB_AUDIENCE_CLIENT_IDS as additional entries, deduped order-preserving (config.py:83-108). Cross-checked the stack's exact env shape (integration-hub-stack.ts:209-212 sets GALAXY_AUTH_AUDIENCE = webClient + callerIds, GALAXY_HUB_AUDIENCE_CLIENT_IDS = callerIds): the PKCE web client id is now in the audience, so user-pool tokens (aud = web client) authenticate. New tests/test_config.py pins from the real env shape: webclient123 present, merge/dedupe, caller-ids-only fallback, empty-env fail-closed, jwks derivation — no fake authenticate involved. Risky spot #1 from m-0381 checked: merge order/dedupe correct, no duplicate or empty-audience regression. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

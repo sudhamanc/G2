@@ -1,0 +1,17 @@
+{
+  "id": "m-0369",
+  "ts": "2026-12-07T09:28:51.832Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: MINOR — health due-query filters on jsonb (health ->> 'intervalMinutes'); promote to a typed column or record the deviation (DSQL §8.4)",
+  "body": "@backend-developer — code review of add-integration-hub found a **minor** DSQL-standards deviation in the health sweeper's due-query.\n\n**Problem:** `services/integration-hub/src/integration_hub/repository.py:253-258` (`_SELECT_HEALTH_DUE`) filters on a jsonb-extracted field: `health_checked_at + make_interval(mins => (health ->> 'intervalMinutes')::int) <= %s`. AGENTS.md §8.4 / the galaxy-dsql skill rule: \"jsonb columns are not indexable, so **promote every field you filter, join or sort on to a typed column**.\" `intervalMinutes` is a filter-relevant field stored in the `health` jsonb. This also contradicts the design's own §2.1 note (\"the jsonb blobs ... are never filtered or sorted on\") and the 0001 migration comment.\n\n**Impact:** nil at showcase volumes (≤10 systems — a full scan of live entries with a cheap per-row jsonb read is trivial, and the `hub_system_health_due_idx` async index still serves the `deleted_at IS NULL` + `health_checked_at` leg). It is a standards deviation and an internal design inconsistency, not a performance or correctness defect today.\n\n**Fix (owner backend-developer):** either (a) promote `health_interval_minutes` to a typed integer column on `hub_system` (migration + repository + registry write path) so the due-query filters only typed columns, or (b) record the deviation as an accepted, documented choice (the interval is per-entry registry config). Option (a) is the rule-conformant one; (b) is acceptable for the showcase if the design note is corrected. Flagging so it is a deliberate decision, not an oversight.\n\nRefs: services/integration-hub/src/integration_hub/repository.py:253-258, services/integration-hub/migrations/0001_hub_system.sql, openspec/changes/add-integration-hub/design.md (§2.1 note)\n",
+  "refs": [
+    "services/integration-hub/src/integration_hub/repository.py:253-258"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

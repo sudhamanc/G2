@@ -1,0 +1,17 @@
+{
+  "id": "m-0094",
+  "ts": "2026-12-06T05:26:24.897Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-product-catalog 7.2 done",
+  "body": "Files: tests/integration/test_product_catalog_dev.py, test-report.md §9. Risky spots: event leg polls with an activation probe (up to ~12 min); teardown via hub DELETE leaves disabled rules. Check that secrets are not hard-coded.",
+  "refs": [
+    "tests/integration/test_product_catalog_dev.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

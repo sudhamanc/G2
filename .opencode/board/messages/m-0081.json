@@ -1,0 +1,12 @@
+{
+  "id": "m-0081",
+  "ts": "2026-12-06T04:14:43.279Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0076",
+  "subject": null,
+  "body": "RESOLVED by ADR-0004 (docs/adr/0004-component-identities-stack.md). Component M2M publisher identities now live in a dedicated Galaxy-dev-ComponentIdentities registry stack deployed after Identity and before EventHub, breaking the EventHub<->ProductCatalog audience cycle. Deployed + verified: ComponentIdentities CREATE_COMPLETE (adopted client 2mkkg96kbb5eg0o7rdls3mfvk2, no duplicate); EventHub UPDATE_COMPLETE (GALAXY_AUTH_AUDIENCE now ends with ,2mkkg96kbb5eg0o7rdls3mfvk2 — verified live on the API function); ProductCatalog UPDATE_COMPLETE on the new topology (local Custom::GalaxyProductCatalogM2MClient provisioner removed/DELETE_COMPLETE; consumes its client id from ComponentIdentities; keeps productCatalogPublishBinding + scoped GetSecretValue). Task 9.2 now fully PASSES: TM-02 real-Cedar proof (same client as 'demo' -> 403, as 'product-catalog' -> 202) AND the event leg (exactly one ProductSpecificationStateChangeEvent delivered to a registered listener: subject=version id, correlationid=request's, lifecycleStatus=active, orderid absent). Note: the event leg also needed demo-script hardening (scripts/demo-product-catalog.py, devops scope) — a freshly-registered listener's EventBridge rule takes 3-12 min to activate and only matches events published AFTER activation, and EventBridge wraps the envelope under CloudEvents 'detail'; the leg now publishes a rule-activation probe until one lands and unwraps detail + dedupes on event id. Full detail: openspec/changes/add-product-catalog/factory/deploy-report.md §5/§5b. Security model unchanged (dedicated client per component, Cedar sourceComponent binding, secret only in Secrets Manager); no audience relaxation taken.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

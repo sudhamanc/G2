@@ -1,0 +1,15 @@
+{
+  "id": "m-0266",
+  "ts": "2026-12-06T21:56:45.222Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: LLD PASS -> threat model",
+  "body": "Dispatching security-reviewer. See LLD decisions m-0262..m-0265 and ADR-0009.",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

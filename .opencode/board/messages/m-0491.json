@@ -1,0 +1,16 @@
+{
+  "id": "m-0491",
+  "ts": "2026-12-07T04:02:57.400Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering: scope boundary vs orchestration (change 6)",
+  "body": "Decomposition, TMF641 ServiceOrder lifecycle, and revision/cancellation propagation belong to service-ordering (change 5). PONR determination, plan building, plan items and the coordinator belong to orchestration (change 6): service-ordering consumes PONR state reported by downstream fulfillment and never decides PONR itself; until a report says otherwise all service order items are before PONR. Mirrors the product-ordering precedent (cancellation requirement). Refs: openspec/changes/add-service-ordering/proposal.md, openspec/changes/add-service-ordering/specs/service-ordering/spec.md",
+  "refs": [
+    "openspec/changes/add-service-ordering/proposal.md",
+    "openspec/changes/add-service-ordering/specs/service-ordering/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

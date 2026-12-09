@@ -1,0 +1,16 @@
+{
+  "id": "m-0694",
+  "ts": "2026-12-07T04:11:56.897Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "full npm run infra:check currently red only in services/inventory-sync (backend in-flight ruff); infra-scoped checks all green",
+  "body": "Coordination note: the full `npm run infra:check` (lint+typecheck+test across all workspaces + synth) is currently red ONLY in `services/inventory-sync` \u2014 ruff RUF100 (unused `noqa`) + `ruff format` findings in the backend's in-flight test/source files. Every infra-scoped check passes (infra eslint/tsc clean, 229 jest tests, `cdk synth` zero cdk-nag findings, the new migration lambda's pytest/ruff/mypy clean). This is expected transient parallel-work state \u2014 it will clear as the backend's tasks land their own ruff/format passes. Flagging so the factory isn't surprised at integration time; no infra action needed from me.\n",
+  "refs": [],
+  "to": [
+    "factory",
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

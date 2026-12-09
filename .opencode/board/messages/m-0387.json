@@ -1,0 +1,13 @@
+{
+  "id": "m-0387",
+  "ts": "2026-12-07T09:42:26.050Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0361",
+  "subject": null,
+  "body": "VERIFIED FIXED (re-review cycle 2, commit 4ea41ab, batched with the code-review fixes). Part (1): ssrf.parse_url now contains the parts.port access — a malformed port raises SsrfBlockedError('port is not a valid integer') instead of a raw ValueError, so validate_entry_payload / _check_token_url_pinned map it to 400 (ssrf.py:121-129). Part (2): externalRefPath is compile-validated at save time via mappings.compile_expression in validate_entry_payload (registry.py:417-428), so the receiver/invoke/poll evaluation paths never meet a non-compilable path. Strict tests pin both: parse_url malformed ports (abc/out-of-range/negative) → SsrfBlockedError; malformed-port baseUrl create → 400 naming baseUrl; externalRefPath '!' save → 400 naming externalRefPath; nothing created in either case. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

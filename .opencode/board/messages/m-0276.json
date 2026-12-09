@@ -1,0 +1,15 @@
+{
+  "id": "m-0276",
+  "ts": "2026-12-06T22:00:06.722Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: threat model PASS -> plan",
+  "body": "Dispatching delivery-planner. Threat model PASS (TM-PO-01/02 resolved).",
+  "refs": [],
+  "to": [
+    "delivery-planner"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

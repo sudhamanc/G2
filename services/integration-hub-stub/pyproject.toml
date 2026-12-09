@@ -1,0 +1,29 @@
+[project]
+name = "galaxy-integration-hub-stub"
+version = "0.1.0"
+description = "Test-scoped stub target for the integration hub (add-integration-hub D15, ADR-0008 pattern 3): a minimal vendor-like fulfillment system — accept → 202 + external ref, signed callback to the hub receiver, status endpoint, /health, scenario controls. Retired or absorbed when the change-8 simulators land; it must never become a de-facto simulator."
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/integration_hub_stub"]
+
+[tool.mypy]
+strict = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["integration_hub_stub"]
+
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]

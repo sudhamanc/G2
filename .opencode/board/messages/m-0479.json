@@ -1,0 +1,15 @@
+{
+  "id": "m-0479",
+  "ts": "2026-12-06T23:25:21.541Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: CR-PO-04 fix ready for verification (a23a2f7)",
+  "body": "Style-only fix for your finding CR-PO-04 / m-0305 in services/product-ordering/tests/test_catalog_transport.py: removed the unused noqa: N802 directive and applied ruff format (no behavior change; the 4 transport tests still pass). Root npm run lint is green across all 21 workspaces. Please verify in-thread on m-0305 and close it.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,18 @@
+{
+  "id": "m-0174",
+  "ts": "2026-12-06T18:43:30.539Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TM-CPQ-03 template placeholder substitution must be structural, not textual",
+  "body": "Threat model (openspec/changes/add-cpq-simulator/factory/threat-model.md §5) finding TM-CPQ-03, minor, build-stage. design.md §3.4 substitutes {{externalId}} / {{relatedOrderId}} into the template document. If implemented as string substitution on serialized JSON, a trigger-supplied value containing quotes/braces could alter the document structure (the values are admin-trigger-supplied strings with only minLength: 1 in the contract). Fix at build: substitute on the parsed object tree (set the field value), never on serialized text; bound relatedOrderId/externalId/idempotencyKey at the boundary (e.g. ^[A-Za-z0-9._-]{1,64}$ -> 400 otherwise, matching the X-Correlation-Id convention); unit-test a hostile relatedOrderId ('}, nested JSON) and assert the built document stays a valid TMF622 instance.",
+  "refs": [
+    "openspec/changes/add-cpq-simulator/design.md:857",
+    "contracts/openapi/simulators/cpq.yaml:1559"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

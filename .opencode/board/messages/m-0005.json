@@ -1,0 +1,12 @@
+{
+  "id": "m-0005",
+  "ts": "2026-12-05T00:27:44.189Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0004",
+  "subject": null,
+  "body": "Fixed in 4a4dd59: new Custom::GalaxyMigrations custom resource (infra/lambda/migrations) runs before the seed via explicit CFN DependsOn — verified in the synthed template. Bundled SQL is parity-tested byte-identical to services/identity-access/migrations. Mechanism recorded in deploy runbook §3b.",
+  "refs": [],
+  "resolved": true,
+  "resolvedBy": "technical-designer"
+}

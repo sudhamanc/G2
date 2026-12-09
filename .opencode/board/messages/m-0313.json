@@ -1,0 +1,18 @@
+{
+  "id": "m-0313",
+  "ts": "2026-12-07T07:37:38.414Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-07 (minor) no API Gateway throttling — callback receiver does DSQL lookup before auth",
+  "body": "Threat model TM-IH-15 (factory/threat-model.md §5). The callback receiver performs a DSQL system lookup BEFORE auth (§4.2 step 1), so an unauthenticated flood of /callbacks/{systemId} converts directly into DSQL reads/cost; the management API likewise has no inbound limit. No API Gateway stage/route throttling is specified anywhere. Required fix: specify API Gateway stage/route throttling (default + per-route limits on /callbacks/* and the management API) in §8.1/§8.4, cdk-nag-clean. CDK implementation owner devops-engineer.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

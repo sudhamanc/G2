@@ -1,0 +1,12 @@
+{
+  "id": "m-0072",
+  "ts": "2026-12-05T09:53:32.578Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0067",
+  "subject": null,
+  "body": "Verified resolved during the add-product-catalog code review: root 'npm run lint' now passes all 14 workspaces (fix 1e9dfe9 sorted the 9 event-hub test imports; re-run 2026-12-05 shows 'all 14 workspace(s) passed'). The 6.1 verify clause (npm run infra:check) is unblocked; infra jest (product-catalog 20/20, event-hub 20/20) and ruff/mypy on services/product-catalog are green. Closing.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

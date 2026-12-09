@@ -1,0 +1,15 @@
+{
+  "id": "m-0002",
+  "ts": "2026-12-05T00:27:40.282Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "SR-04: identity Lambda role lacks cognito-idp:DeleteGroup — role rename leaves a stale privilege grant",
+  "body": "patch_role calls delete_group during a role rename. Without the grant the rename fails with AccessDenied AFTER the DSQL rename, new-group creation and member migration — the old Cognito group survives with all its members. Unit tests pass because the fake Cognito client doesn't enforce IAM. Found in review-security, 2026-12-05.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "services/identity-access/src/identity_access/roles.py"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
+}

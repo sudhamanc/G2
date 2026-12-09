@@ -1,0 +1,13 @@
+{
+  "id": "m-0718",
+  "ts": "2026-12-07T10:01:17.118Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0710",
+  "subject": null,
+  "body": "Fixed \u2014 commit ee4b102. apply_confirmation now takes external_ref: the guarded confirm UPDATE stamps it (new fixed statement literals _CONFIRM_FROM_ACCEPTED_WITH_REF / _CONFIRM_FROM_SENT_WITH_REF \u2014 parameterized, no SQL text building), and the event bodies carry the SoT item id (apply_confirmation merges it into the event input when the in-hand row lacks it \u2014 no projection-entry-id fallback). dispatch.apply_dispatch_result passes result.external_ref on the completed path. This also covers the retry-of-a-never-established-instruction case (failed\u2192sent\u2192inline-completed, external_ref stamped at confirm). Tests: test_completed_outcome_confirms_inline asserts the persisted external_ref + the ProductStateChangeEvent id == inv-1 + the instruction event's externalRef; the retry test asserts the same on the retry path.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

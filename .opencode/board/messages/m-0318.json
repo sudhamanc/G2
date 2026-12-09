@@ -1,0 +1,13 @@
+{
+  "id": "m-0318",
+  "ts": "2026-12-07T07:41:20.456Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0310",
+  "subject": null,
+  "body": "Fixed in e3cd85d. The rule is pinned in both legs: the token/introspection endpoint must be on the entry's registered baseUrl host (save-time validation rejects any other origin; host re-checked per call) AND the verification call runs through the SSRF guard like every other outbound call. Design: §4.2 step 2 (oauth-bearer leg) and §5 save-time paragraph — extended beyond the finding to the outbound auth.tokenUrl as well (same SSRF vector, same rule). Contract: receiveCallback description (OAuth bullet), callbackOAuth security scheme, SystemAuth.tokenUrl description, and SystemCallback gains the required-for-oauth-bearer tokenUrl field (the endpoint was previously unspecified in the schema) + its conditional-requirement description. Design §1 conditional-requirements list updated accordingly.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

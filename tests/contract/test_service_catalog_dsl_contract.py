@@ -1,0 +1,390 @@
+"""DSL and event contract tests (task 7.2 of add-service-catalog).
+
+Two contract-sync rules, proven mechanically:
+
+1. **The DSL library covers the OpenAPI step contract.** The normative JSON
+   Schema of the DSL is the ``Step``/``FulfillmentPattern`` component set in
+   ``contracts/openapi/service-catalog.yaml`` (design › Versioning). This
+   module asserts ``galaxy_fulfillment_dsl``'s ``model_json_schema()`` is a
+   **superset** of the contract's ``Step``/``FulfillmentPattern`` required and
+   enum sets — every step kind the contract discriminates on exists in the
+   model, every contract-required field of every kind is required (or at
+   least present) in the model, and every contract enum value is accepted.
+
+2. **The published envelopes validate against the AsyncAPI contract.** Every
+   envelope ``service_catalog.events`` builds (the three state-change types)
+   validates against the message payload schemas of
+   ``contracts/asyncapi/service-catalog.yaml`` (with the platform
+   ``TmfEventPayload`` resolved from ``contracts/asyncapi/event-hub.yaml``),
+   and carries the documented envelope invariants (``source``, ``type``,
+   ``subject``, ``correlationid``, **no** ``orderid``, ``data.eventId`` ==
+   ``id``).
+
+Each rule has a **mutation check**: the comparison is factored into a helper,
+and the mutation test feeds it a deliberately broken input (a dropped step
+kind, a dropped required field, a dropped envelope field) and asserts the
+helper rejects it — so the tests fail when a step kind or envelope field is
+dropped, which is the point of a drift test.
+
+Run with the contract suite (jsonschema_rs ships with schemathesis)::
+
+    uv run --with schemathesis pytest tests/contract/test_service_catalog_dsl_contract.py -q
+"""
+
+from __future__ import annotations
+
+import copy
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# jsonschema_rs ships with schemathesis (the contract suite's dependency);
+# the envelope validation uses it.
+pytest.importorskip(
+    "jsonschema_rs",
+    reason="drift test needs jsonschema_rs: uv run --with schemathesis pytest tests/contract",
+)
+
+from galaxy_common.events import build_envelope
+from galaxy_fulfillment_dsl.models import (
+    STEP_KINDS,
+    FulfillmentPattern,
+)
+from jsonschema_rs import Draft202012Validator
+from service_catalog import events as sc_events
+
+OPENAPI_PATH = ROOT / "contracts" / "openapi" / "service-catalog.yaml"
+ASYNCAPI_PATH = ROOT / "contracts" / "asyncapi" / "service-catalog.yaml"
+EVENT_HUB_ASYNC_PATH = ROOT / "contracts" / "asyncapi" / "event-hub.yaml"
+
+
+def _load(path: Path) -> dict[str, Any]:
+    return yaml.safe_load(path.read_text())
+
+
+@pytest.fixture(scope="module")
+def openapi_doc() -> dict[str, Any]:
+    return _load(OPENAPI_PATH)
+
+
+@pytest.fixture(scope="module")
+def asyncapi_doc() -> dict[str, Any]:
+    return _load(ASYNCAPI_PATH)
+
+
+# ===========================================================================
+# 1. The DSL model schema covers the OpenAPI Step/FulfillmentPattern contract
+# ===========================================================================
+
+#: OpenAPI step branches keyed by kind (the discriminator mapping).
+_KIND_BRANCHES = {
+    "callSystem": "CallSystemStep",
+    "waitForEvent": "WaitForEventStep",
+    "fanOut": "FanOutStep",
+    "manualTask": "ManualTaskStep",
+    "approval": "ApprovalStep",
+    "timer": "TimerStep",
+    "compensation": "CompensationStep",
+}
+
+
+def _openapi_step_branches(openapi_doc: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """``{kind: merged-branch-schema}`` — the ``allOf`` composition resolved."""
+    schemas = openapi_doc["components"]["schemas"]
+    step = schemas["Step"]
+    mapping = step["discriminator"]["mapping"]
+    branches: dict[str, dict[str, Any]] = {}
+    for kind, ref in mapping.items():
+        name = ref.rsplit("/", 1)[-1]
+        branch = schemas[name]
+        merged: dict[str, Any] = {"required": [], "properties": {}}
+        for part in branch["allOf"]:
+            if "$ref" in part:
+                part = schemas[part["$ref"].rsplit("/", 1)[-1]]
+            merged["required"].extend(part.get("required", []))
+            merged["properties"].update(part.get("properties", {}))
+        branches[kind] = merged
+    return branches
+
+
+def _model_step_defs() -> dict[str, dict[str, Any]]:
+    """The ``$defs`` of ``FulfillmentPattern.model_json_schema()``."""
+    schema = FulfillmentPattern.model_json_schema()
+    return dict(schema.get("$defs", {}))
+
+
+def _model_required_and_enums(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """``{model-name: {required: set, enums: {prop: set(values)}}}``."""
+    out: dict[str, dict[str, Any]] = {}
+    for name, definition in defs.items():
+        if definition.get("type") != "object":
+            continue
+        required = set(definition.get("required", []))
+        enums: dict[str, set[Any]] = {}
+        for prop, prop_schema in definition.get("properties", {}).items():
+            if "enum" in prop_schema:
+                enums[prop] = set(prop_schema["enum"])
+        out[name] = {"required": required, "enums": enums, "properties": set(definition.get("properties", {}))}
+    return out
+
+
+def _check_dsl_covers_openapi(
+    openapi_doc: dict[str, Any],
+    model_defs: dict[str, dict[str, Any]],
+) -> None:
+    """The superset assertion, factored out so the mutation tests can feed it
+    a broken ``model_defs`` and prove the check actually fails."""
+    branches = _openapi_step_branches(openapi_doc)
+    models = _model_required_and_enums(model_defs)
+
+    # (a) Every contract step kind has a model, and the kind sets are equal.
+    assert set(branches) == set(STEP_KINDS), (
+        f"step kinds drifted: contract {sorted(branches)} vs model {sorted(STEP_KINDS)}"
+    )
+    for kind, branch_name in _KIND_BRANCHES.items():
+        assert branch_name in models, f"the model has no {branch_name}"
+
+    # (b) Every contract-required field of every kind is present in the model
+    #     (required in the model, or an accepted optional).
+    for kind, branch in branches.items():
+        model = models[_KIND_BRANCHES[kind]]
+        missing = set(branch["required"]) - model["properties"]
+        assert not missing, (
+            f"{_KIND_BRANCHES[kind]} is missing contract-required fields {sorted(missing)}"
+        )
+        # The common StepBase fields are required in both.
+        for field in ("id", "kind", "retryPolicy", "timeout"):
+            assert field in branch["required"], f"contract lost StepBase.{field}"
+            assert field in model["required"], (
+                f"{_KIND_BRANCHES[kind]} no longer requires {field}"
+            )
+
+    # (c) Every contract enum value is accepted by the model.
+    for kind, branch in branches.items():
+        model = models[_KIND_BRANCHES[kind]]
+        for prop, prop_schema in branch["properties"].items():
+            if "enum" not in prop_schema:
+                continue
+            contract_values = set(prop_schema["enum"])
+            model_values = model["enums"].get(prop)
+            assert model_values is not None, (
+                f"{_KIND_BRANCHES[kind]}.{prop} lost its enum in the model"
+            )
+            assert contract_values <= model_values, (
+                f"{_KIND_BRANCHES[kind]}.{prop}: the model dropped contract values "
+                f"{sorted(contract_values - model_values)}"
+            )
+
+    # (d) The retry policy and the dslVersion enum match the contract.
+    retry = openapi_doc["components"]["schemas"]["RetryPolicy"]
+    assert "RetryPolicy" in models, "the model has no RetryPolicy"
+    assert set(retry["required"]) <= models["RetryPolicy"]["required"], (
+        "RetryPolicy required fields drifted"
+    )
+    pattern_schema = openapi_doc["components"]["schemas"]["FulfillmentPattern"]
+    dsl_enum = set(pattern_schema["properties"]["dslVersion"]["enum"])
+    assert dsl_enum == {"1.0"}
+    assert FulfillmentPattern.model_fields["dslVersion"].annotation is not None
+
+
+def test_dsl_model_schema_covers_the_openapi_step_contract(openapi_doc: dict[str, Any]) -> None:
+    """``galaxy_fulfillment_dsl``'s model schema is a superset of the contract's
+    ``Step``/``FulfillmentPattern`` required and enum sets: every step kind,
+    every kind-specific required field and every enum value the contract
+    discriminates on exists in the model (req: fulfillment-patterns › Step
+    kinds carry the fields their kind requires)."""
+    _check_dsl_covers_openapi(openapi_doc, _model_step_defs())
+
+
+def test_mutation_dropping_a_step_kind_breaks_the_dsl_contract_check(
+    openapi_doc: dict[str, Any],
+) -> None:
+    """Mutation check: if a step kind is dropped from the model, the coverage
+    check must fail (the contract still discriminates on it)."""
+    defs = _model_step_defs()
+    mutated = copy.deepcopy(defs)
+    del mutated["TimerStep"]  # the contract still has a timer step
+    with pytest.raises(AssertionError):
+        _check_dsl_covers_openapi(openapi_doc, mutated)
+
+
+def test_mutation_dropping_a_required_field_breaks_the_dsl_contract_check(
+    openapi_doc: dict[str, Any],
+) -> None:
+    """Mutation check: if a kind-specific required field is dropped from the
+    model, the coverage check must fail."""
+    defs = _model_step_defs()
+    mutated = copy.deepcopy(defs)
+    # The contract requires `operation` on a callSystem step.
+    mutated["CallSystemStep"]["required"] = [
+        f for f in mutated["CallSystemStep"].get("required", []) if f != "operation"
+    ]
+    mutated["CallSystemStep"]["properties"].pop("operation", None)
+    with pytest.raises(AssertionError):
+        _check_dsl_covers_openapi(openapi_doc, mutated)
+
+
+def test_mutation_dropping_an_enum_value_breaks_the_dsl_contract_check(
+    openapi_doc: dict[str, Any],
+) -> None:
+    """Mutation check: if the model drops an enum value the contract allows
+    (e.g. the ``poll`` completion mode), the coverage check must fail."""
+    defs = _model_step_defs()
+    mutated = copy.deepcopy(defs)
+    call = mutated["CallSystemStep"]
+    call["properties"]["completionMode"]["enum"] = ["sync", "callback"]  # no poll
+    with pytest.raises(AssertionError):
+        _check_dsl_covers_openapi(openapi_doc, mutated)
+
+
+# ===========================================================================
+# 2. The published envelopes validate against the AsyncAPI contract
+# ===========================================================================
+
+
+def _asyncapi_validator(asyncapi_doc: dict[str, Any], event_hub_doc: dict[str, Any], message: str):
+    """A validator for one AsyncAPI message payload with its ``$ref``s resolved
+    (the platform ``TmfEventPayload`` from event-hub.yaml and the concrete
+    ``<Resource>StateChange`` body from the same document)."""
+    payload = copy.deepcopy(
+        asyncapi_doc["components"]["messages"][message]["payload"]
+    )
+    schemas = asyncapi_doc["components"]["schemas"]
+    all_of = payload["properties"]["data"]["allOf"]
+    resolved = []
+    for part in all_of:
+        if "$ref" in part:
+            ref = part["$ref"]
+            if ref.startswith("./event-hub.yaml"):
+                resolved.append(
+                    copy.deepcopy(event_hub_doc["components"]["schemas"]["TmfEventPayload"])
+                )
+            else:
+                resolved.append(copy.deepcopy(schemas[ref.rsplit("/", 1)[-1]]))
+        else:
+            # The concrete ``event`` body is a nested local $ref; resolve it too.
+            event_ref = part.get("properties", {}).get("event", {}).get("$ref")
+            if event_ref:
+                part = copy.deepcopy(part)
+                part["properties"]["event"] = copy.deepcopy(
+                    schemas[event_ref.rsplit("/", 1)[-1]]
+                )
+            resolved.append(part)
+    payload["properties"]["data"] = {"allOf": resolved}
+    return Draft202012Validator(payload)
+
+
+def _spec_doc(spec_id: str = "5a1c2d3e-0000-4000-8000-000000000001") -> dict[str, Any]:
+    """A repository-shaped service specification doc (the sink's input)."""
+    return {
+        "id": spec_id,
+        "name": "Managed SD-WAN Site",
+        "version_number": 1,
+        "family_name": "Managed SD-WAN Site",
+        "service_role": "CFS",
+        "lifecycle_status": "active",
+    }
+
+
+def _rule_doc(rule_id: str = "8c1c2d3e-0000-4000-8000-000000000001") -> dict[str, Any]:
+    return {
+        "id": rule_id,
+        "product_spec_id": "6b1c2d3e-0000-4000-8000-000000000001",
+        "version_number": 1,
+        "lifecycle_status": "active",
+    }
+
+
+def _pattern_doc(pattern_id: str = "7f1c2d3e-0000-4000-8000-000000000001") -> dict[str, Any]:
+    return {
+        "id": pattern_id,
+        "spec_id": "5a1c2d3e-0000-4000-8000-000000000001",
+        "version_number": 1,
+        "lifecycle_status": "published",
+    }
+
+
+_EVENT_BUILDERS = {
+    "ServiceSpecificationStateChangeEvent": lambda: sc_events.spec_event(_spec_doc()),
+    "DecompositionRuleStateChangeEvent": lambda: sc_events.rule_event(_rule_doc()),
+    "FulfillmentPatternStateChangeEvent": lambda: sc_events.pattern_event(_pattern_doc()),
+}
+
+
+@pytest.mark.parametrize("event_type", sorted(_EVENT_BUILDERS))
+def test_published_envelope_validates_against_the_asyncapi_contract(
+    event_type: str,
+    asyncapi_doc: dict[str, Any],
+) -> None:
+    """Every envelope ``service_catalog.events`` builds validates against the
+    AsyncAPI message payload schema and carries the documented invariants
+    (req: service-catalog › Catalog changes are published as events;
+    fulfillment-patterns › Pattern changes are published as events)."""
+    event_hub_doc = _load(EVENT_HUB_ASYNC_PATH)
+    spec = _EVENT_BUILDERS[event_type]()
+    assert spec.component == "service-catalog"
+    assert spec.order_id is None, "no event name contains Order"
+    envelope = build_envelope(spec, correlation_id="corr-1")
+
+    validator = _asyncapi_validator(asyncapi_doc, event_hub_doc, event_type)
+    errors = list(validator.iter_errors(envelope))
+    assert not errors, f"{event_type} violates the AsyncAPI schema: {errors}"
+
+    # The documented envelope invariants.
+    assert envelope["specversion"] == "1.0"
+    assert envelope["source"] == "urn:galaxy:service-catalog"
+    assert envelope["type"] == f"galaxy.service-catalog.{event_type}"
+    assert envelope["subject"] == spec.subject
+    assert envelope["datacontenttype"] == "application/json"
+    assert envelope["correlationid"] == "corr-1"
+    assert "orderid" not in envelope
+    assert envelope["data"]["eventId"] == envelope["id"]
+    assert envelope["data"]["correlationId"] == "corr-1"
+    assert envelope["data"]["eventType"] == event_type
+
+
+def test_mutation_dropping_an_envelope_field_breaks_validation(
+    asyncapi_doc: dict[str, Any],
+) -> None:
+    """Mutation check: an envelope missing a required field (``correlationid``)
+    must fail AsyncAPI validation — the drift test detects a dropped field."""
+    event_hub_doc = _load(EVENT_HUB_ASYNC_PATH)
+    spec = sc_events.spec_event(_spec_doc())
+    envelope = build_envelope(spec, correlation_id="corr-1")
+    mutated = copy.deepcopy(envelope)
+    del mutated["correlationid"]
+    validator = _asyncapi_validator(
+        asyncapi_doc, event_hub_doc, "ServiceSpecificationStateChangeEvent"
+    )
+    errors = list(validator.iter_errors(mutated))
+    assert errors, "the AsyncAPI schema no longer requires correlationid"
+
+
+def test_mutation_wrong_source_breaks_validation(asyncapi_doc: dict[str, Any]) -> None:
+    """Mutation check: an envelope from the wrong component (spoofed source)
+    must fail the ``const`` on ``source``."""
+    event_hub_doc = _load(EVENT_HUB_ASYNC_PATH)
+    spec = sc_events.spec_event(_spec_doc())
+    envelope = build_envelope(spec, correlation_id="corr-1")
+    mutated = copy.deepcopy(envelope)
+    mutated["source"] = "urn:galaxy:product-catalog"
+    validator = _asyncapi_validator(
+        asyncapi_doc, event_hub_doc, "ServiceSpecificationStateChangeEvent"
+    )
+    errors = list(validator.iter_errors(mutated))
+    assert errors, "the AsyncAPI schema no longer pins the source"
+
+
+def test_event_specs_are_order_free_and_subject_is_the_version_id() -> None:
+    """The three EventSpec builders carry ``order_id=None`` (no ``orderid``
+    extension) and the resource **version** id as subject."""
+    for builder in _EVENT_BUILDERS.values():
+        spec = builder()
+        assert spec.order_id is None
+        assert spec.subject
+        uuid.UUID(spec.subject)  # the subject is a version id

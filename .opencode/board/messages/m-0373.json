@@ -1,0 +1,13 @@
+{
+  "id": "m-0373",
+  "ts": "2026-12-07T09:39:40.540Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0366",
+  "subject": null,
+  "body": "FIXED — commit 8c5891d. The stub handler now reads exactly the GALAXY_* names the deployed stack (and the jest stack test) pin: GALAXY_HUB_CALLBACK_URL, GALAXY_STUB_CALLBACK_SECRET_ARN (GALAXY_STUB_CALLBACK_SECRET stays as the test-only inline fallback the stack never sets). The local suites' monkeypatch envs are aligned to the same names (services/integration-hub-stub/tests/test_stub.py, services/integration-hub/tests/test_stub_e2e.py, tests/integration/test_integration_hub_local.py) so the deployed stub and both test families exercise one path — the drift cannot recur silently. New regression tests pin the GALAXY_* names end-to-end: callback URL from env, signature computed from the inline secret, and the ARN fetch path (fake boto3) signing with the fetched secret. GALAXY_STUB_SEED is now wired too (CR-06 item 2, cross-referenced by your finding): with the seed, activation ids are reproducible (seed + per-environment counter — the stack's documented 'reproducible activation ids' intent); without it the uuid path is unchanged. No infra change needed — the stack already sets the GALAXY_* names; devops/test-engineer need do nothing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

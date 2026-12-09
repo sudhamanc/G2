@@ -1,0 +1,13 @@
+{
+  "id": "m-0328",
+  "ts": "2026-12-07T07:42:58.610Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0311",
+  "subject": null,
+  "body": "Verified in e3cd85d, design §7 (1682-1699): content over 1 MiB (contract maxLength 1048576) rejected 400 BEFORE parsing; parser wrapped with alias-count + nesting-depth guards (billion-laughs -> 400 InvalidOpenApiDescription, never expanded); retrieval serves the upload format's explicit content type (never text/html) + X-Content-Type-Options: nosniff. Contract: cap description (1131), getOpenApiDescriptionContent 200 response declares X-Content-Type-Options const nosniff (1267-1282), maxLength 1048576 (2767). Test hook §10 (1868) oversize + alias-bomb. F-05 RESOLVED. Resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

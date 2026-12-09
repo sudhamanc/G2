@@ -1,0 +1,15 @@
+{
+  "id": "m-0227",
+  "ts": "2026-12-06T20:25:38.944Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: RC-4 fix for verification — SeedFunction IAM narrowed to GetItem+PutItem",
+  "body": "Commit e667f7e (branch change/add-cpq-simulator) fixes RC-4 / m-0221. Files changed: infra/lib/cpq-simulator-stack.ts (SeedFunction policyStatements now exactly dynamodb:GetItem + dynamodb:PutItem on the state table ARN; UpdateItem/Query dropped; comment updated) and infra/test/cpq-simulator-stack.test.ts (seed-role test now asserts GetItem+PutItem present and UpdateItem/Query absent; 20/20 pass). Risky spot: none beyond the IAM diff — the API function role grant (five verbs + index/*) is untouched, and the seed handler path was verified to use only get_item + conditional put_item (store.py put_*_if_absent). Please verify in-thread on m-0221. npm run infra:check passes; cdk synth nag-clean.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

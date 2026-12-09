@@ -1,0 +1,280 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Event Hub — Platform Event Envelope
+  version: 1.0.0
+  description: |
+    The **single platform event contract** for Galaxy 2.0. Every event that
+    crosses the event backbone — from any component, to any consumer — is a
+    CloudEvents 1.0 JSON envelope defined here. Component AsyncAPI contracts
+    (product-ordering, orchestration, …) reference this envelope and add only
+    their concrete `data.event` resource bodies; they never redefine the
+    envelope.
+
+    **Envelope invariants** (enforced at the hub boundary —
+    `POST /tmf-api/event/v4/publish`, see `contracts/openapi/event-hub.yaml`
+    and ADR-0001; a violation is rejected with a TMF-shaped `400` naming the
+    missing field and is never delivered):
+
+    - `type` = `galaxy.<component>.<TmfEventType>`;
+    - `source` = `urn:galaxy:<component>` (the publishing component);
+    - `subject` = the affected resource id;
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is **required on every envelope** and is
+      preserved end to end: publisher → bus → delivery queue → consumer logs;
+    - the `orderid` extension is **required only on order-scoped events** —
+      operationalized deterministically: the TMF event name (the last segment
+      of `type`) contains `Order` (e.g. `ProductOrderStateChangeEvent`,
+      `CancelProductOrderCreateEvent`). Non-order events (e.g. a catalog
+      change) omit `orderid` and are accepted;
+    - `data` carries the TMF event payload: `eventId` / `eventTime` /
+      `eventType` / `correlationId` / `event`; the envelope `id` equals
+      `data.eventId` (one id, so consumers deduplicate on it).
+
+    **Transport.** The bus is the Amazon EventBridge custom bus `galaxy-events`
+    (us-east-2) — the TMF688 hub. The only write path is the hub-boundary
+    publish endpoint. Delivery: each registered listener (TMF688 `POST /hub`)
+    provisions its own SQS delivery queue + dead-letter queue
+    (`maxReceiveCount` 5) and an EventBridge rule whose pattern is derived
+    from the registration query; queues are provisioned at registration time,
+    so there is no static per-consumer channel here. A consumer reads from its
+    queue the EventBridge event JSON (`version`, `id`, `detail-type`, `source`,
+    `time`, `region`, `resources`, `detail`) whose **`detail` is exactly the
+    envelope defined below** — delivered unchanged. Consumers are idempotent:
+    they deduplicate on `data.eventId` (a redrive, a sweeper republish or a
+    queue redelivery must not apply an effect twice).
+
+    The hub produces no events of its own in this change (design decision D3);
+    it carries other components' TMF events unchanged.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub. Events are written only through the hub-boundary
+      publish endpoint (M2M-authenticated); matching listeners receive them
+      through their per-registration SQS delivery queues (see the channel
+      description).
+channels:
+  galaxyEvents:
+    address: galaxy-events
+    title: Galaxy custom event bus
+    description: |
+      Every platform event flows through this bus as the CloudEvents 1.0
+      envelope defined in `components/schemas/CloudEventsEnvelope`.
+
+      **What a consumer actually reads.** EventBridge delivers the matched
+      event to the consumer's SQS queue as the EventBridge event JSON:
+
+      ```json
+      {
+        "version": "0",
+        "id": "<eventbridge-event-id>",
+        "detail-type": "galaxy.<component>.<TmfEventType>",
+        "source": "urn:galaxy:<component>",
+        "account": "<account>",
+        "time": "<iso-8601>",
+        "region": "us-east-2",
+        "resources": ["<subject>"],
+        "detail": { "<the CloudEvents envelope — unchanged>" }
+      }
+      ```
+
+      The `detail` member is the envelope below, byte-for-byte as published:
+      `detail.correlationid` and `detail.orderid` (order-scoped events) reach
+      the consumer, and `detail.data.eventId` is the deduplication key.
+    messages:
+      PlatformEventEnvelope:
+        $ref: "#/components/messages/PlatformEventEnvelope"
+operations:
+  publishPlatformEvent:
+    action: send
+    channel:
+      $ref: "#/channels/galaxyEvents"
+    title: Publish a platform event envelope
+    summary: A component publishes one platform event to the bus
+    description: |
+      Called by the publishing component (via the `py-common` outbox → hub
+      publish path, `galaxy_common.events.HubPublisher`) or by the outbox
+      sweeper's shared publish code path. The hub validates the envelope at
+      the boundary (ADR-0001) and only then performs `PutEvents`; a
+      malformed envelope is rejected with a TMF-shaped `400` naming the
+      missing field and is never delivered.
+    messages:
+      - $ref: "#/components/messages/PlatformEventEnvelope"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified), from the
+        client-credentials grant for machine publishers (the same standard
+        scheme the Galaxy REST contracts reference — see
+        `contracts/openapi/identity-access.yaml`). The hub-boundary publish
+        endpoint is machine-to-machine only: a Cedar policy grants
+        `publishEvent` to `Client` principals.
+  messages:
+    PlatformEventEnvelope:
+      name: PlatformEventEnvelope
+      title: Galaxy platform event (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One platform event: the CloudEvents 1.0 envelope carrying a TMF event
+        payload. The envelope `id` equals `data.eventId`; consumers deduplicate
+        on it.
+      payload:
+        $ref: "#/components/schemas/CloudEventsEnvelope"
+      examples:
+        - name: productOrderStateChange
+          summary: Order-scoped event — carries correlationid and orderid
+          payload:
+            specversion: "1.0"
+            id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+            source: "urn:galaxy:product-ordering"
+            type: "galaxy.product-ordering.ProductOrderStateChangeEvent"
+            subject: "po-1"
+            datacontenttype: "application/json"
+            correlationid: "corr-abc-123"
+            orderid: "po-1"
+            data:
+              eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              eventTime: "2026-12-04T10:00:00Z"
+              eventType: "ProductOrderStateChangeEvent"
+              correlationId: "corr-abc-123"
+              event:
+                productOrder:
+                  id: "po-1"
+                  state: "inProgress"
+        - name: productSpecificationLifecycleChange
+          summary: Non-order event — correlationid present, orderid omitted (accepted)
+          payload:
+            specversion: "1.0"
+            id: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+            source: "urn:galaxy:product-catalog"
+            type: "galaxy.product-catalog.ProductSpecificationLifecycleChangeEvent"
+            subject: "ps-42"
+            datacontenttype: "application/json"
+            correlationid: "corr-xyz-789"
+            data:
+              eventId: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              eventTime: "2026-12-04T10:05:00Z"
+              eventType: "ProductSpecificationLifecycleChangeEvent"
+              correlationId: "corr-xyz-789"
+              event:
+                productSpecification:
+                  id: "ps-42"
+                  lifecycleStatus: "active"
+  schemas:
+    CloudEventsEnvelope:
+      $id: https://galaxy.example/schemas/cloudevents-envelope
+      type: object
+      description: |
+        The CloudEvents 1.0 JSON envelope — the platform event contract. Kept
+        structurally identical to the `EventEnvelope` schema in
+        `contracts/openapi/event-hub.yaml` (the publish request body); if one
+        changes, both change.
+      required:
+        - specversion
+        - id
+        - source
+        - type
+        - subject
+        - datacontenttype
+        - data
+        - correlationid
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+          description: The CloudEvents specification version.
+        id:
+          type: string
+          format: uuid
+          description: >
+            The event id; equals `data.eventId` (one id, so consumers dedupe
+            on it). Also the outbox row id and the natural idempotency key of
+            the publish command.
+        source:
+          type: string
+          pattern: "^urn:galaxy:[a-z0-9-]+$"
+          description: The publishing component (`urn:galaxy:<component>`).
+        type:
+          type: string
+          pattern: "^galaxy\\.[a-z0-9-]+\\.[A-Za-z][A-Za-z0-9]*Event$"
+          description: "The event type: `galaxy.<component>.<TmfEventType>`."
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The affected resource id (at most 512 characters).
+        datacontenttype:
+          type: string
+          const: application/json
+          description: The media type of `data`.
+        time:
+          type: string
+          format: date-time
+          description: >
+            Optional event timestamp; the payload `eventTime` is authoritative.
+        correlationid:
+          type: string
+          minLength: 1
+          description: >
+            CloudEvents extension; **required on every envelope**. Preserved
+            end to end (publisher → bus → queue → consumer logs) so a trace of
+            one request/order can follow events across components.
+        orderid:
+          type: string
+          minLength: 1
+          description: >
+            CloudEvents extension; **required only on order-scoped events**
+            (the TMF event name — the last segment of `type` — contains
+            `Order`). Omitted on non-order events; their absence is not an
+            error there.
+        data:
+          $ref: "#/components/schemas/TmfEventPayload"
+    TmfEventPayload:
+      $id: https://galaxy.example/schemas/tmf-event-payload
+      type: object
+      description: >
+        The TMF event payload carried in the envelope `data` (TMF688 event
+        shape). Component contracts refine `event` with their concrete
+        resource bodies.
+      required:
+        - eventId
+        - eventTime
+        - eventType
+        - correlationId
+        - event
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Equals the envelope `id`; the consumer deduplication key.
+        eventTime:
+          type: string
+          format: date-time
+          description: Time of the event occurrence.
+        eventType:
+          type: string
+          description: >
+            The TMF event name (e.g. `ProductOrderStateChangeEvent`); the last
+            segment of the envelope `type`.
+        correlationId:
+          type: string
+          description: Equals the `correlationid` extension.
+        event:
+          type: object
+          description: >
+            The TMF event body: `{ "<resourceName>": { ...resource or changed
+            fields } }` — e.g.
+            `{ "productOrder": { "id": "po-1", "state": "inProgress" } }`.
+          additionalProperties: true

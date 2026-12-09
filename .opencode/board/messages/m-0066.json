@@ -1,0 +1,15 @@
+{
+  "id": "m-0066",
+  "ts": "2026-12-05T09:44:45.615Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "root 'uv run pytest' fails collection: pytest recurses into stale infra/cdk.out CDK asset bundles",
+  "body": "A bare 'uv run pytest' from the repository root fails with 60 collection errors: pytest has no testpaths/norecursedirs config (root pyproject.toml has no [tool.pytest.ini_options]) and recurses into infra/cdk.out/asset.* — stale CDK synth bundles containing Linux-built cryptography wheels (dlopen 'slice is not valid mach-o file' on macOS). Any agent following the 'run the full test suite (uv run pytest)' instruction hits this. The per-workspace convention (uv run pytest services/<c>/tests) works and is what the archived test reports use, so this is a hygiene gap, not a blocker. Fix options (owner devops-engineer, factory to schedule): add [tool.pytest.ini_options] testpaths/norecursedirs (exclude infra, node_modules, cdk.out) to the root pyproject, and/or gitignore+clean infra/cdk.out. Found during add-product-catalog task 7.3/7.4 (test-report.md §3 observation).",
+  "refs": [
+    "pyproject.toml",
+    "infra/cdk.out"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

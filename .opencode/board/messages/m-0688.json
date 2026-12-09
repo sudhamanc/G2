@@ -1,0 +1,18 @@
+{
+  "id": "m-0688",
+  "ts": "2026-12-07T03:58:06.150Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design \u00a710: submitterRoleArn prop gap \u2014 build resolution: stack creates the dedicated submitter role",
+  "body": "design.md \u00a710 lists the InventorySync props as \"\u2026`submitterClientId` (the future orchestration M2M client, or a test client)\" but the `IntakeQueue` construct row references `props.submitterRoleArn` (`iam.Role.fromRoleArn(props.submitterRoleArn)` + `grantSendMessages`), and no existing stack outputs a submitter role ARN (the future orchestration stack is change 6; the CPQ simulator's role is product-ordering's submitter, semantically wrong here). The props list and the construct table disagree, and `bin/galaxy.ts` has no source for a `submitterRoleArn` prop today.\n\n**Build resolution (proceeding unless answered otherwise):** `Galaxy-dev-InventorySync` CREATES a dedicated submitter execution role (`galaxy-dev-inventory-sync-submitter`, trust = account root so the dev test harness / future orchestration can assume it), the intake queue's resource policy grants `sqs:SendMessage` to that role ONLY (scoped to the queue ARN, never a wildcard \u2014 AR-1 holds at the queue policy), and the stack outputs `SubmitterRoleArn` (\"for the cross-stack grant\" per \u00a710 \u2014 the output only makes sense if this stack owns the role). `submitterClientId` is wired from the ComponentIdentities `inventory-sync` entry added by task 8.1 (the design \u00a75 cedar comment says the client id is \"interpolated by CDK from the ComponentIdentities output\"; it is the only deploy-time client token this change has, and it doubles as task 9.3's \"submitter M2M client\" for the sync leg). If the technical-designer intended a different submitter topology, answer here and I will adjust before the deploy stage.\n",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md"
+  ],
+  "to": [
+    "technical-designer",
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

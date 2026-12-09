@@ -1,0 +1,336 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Party Account — party-role projection events
+  version: 1.0.0
+  description: |
+    The `party-account` component's event contract. It emits exactly two event
+    types, both **party-role-scoped** and produced only by the projection sync:
+
+    - `PartyRoleCreateEvent` — exactly one per party role a sync **introduces**
+      into the projection (a new party role the projection did not hold),
+      carrying the new party role;
+    - `PartyRoleAttributeValueChangeEvent` — exactly one per **existing** party
+      role whose attributes a sync **changes**, carrying the changed
+      attributes.
+
+    Customer and account reference changes publish **no** hub event (the spec
+    requires it — TMF629/TMF666 publish no standard event names in the versions
+    used); they are observable through the reference's `lastSyncedAt` timestamp
+    and the sync-run record instead.
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource bodies.
+
+    **Envelope invariants for both events:**
+
+    - `type` = `galaxy.party-account.<TmfEventType>`;
+    - `source` = `urn:galaxy:party-account`;
+    - `subject` = the **party role** id (the affected party role);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the **sync run's**
+      correlation id (the run that introduced or changed the party role);
+    - the `orderid` extension is **omitted** — these are non-order events (the
+      TMF event names contain no `Order`, so the hub's order-scoped rule accepts
+      their absence);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the
+      projection upsert (`party_account_outbox`); publication is at-least-once —
+      the hub outbox sweeper republishes anything unpublished past 60 s, so
+      consumers MUST deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events` (us-east-2),
+    written only through the hub-boundary publish endpoint with the component's
+    dedicated M2M client bound to `sourceComponent == "party-account"`
+    (ADR-0003/0004). Any hub-registered listener (TMF688 `POST /hub` on the
+    event-hub API) whose query matches the event type receives the event through
+    its per-registration SQS delivery queue. The demo and smoke register with
+    `component=party-account` (the reliable source-prefix filter — board m-0082).
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  partyRoleCreate:
+    address: galaxy-events
+    title: Party role introduced by a sync
+    description: |
+      One message per party role a sync introduces into the projection.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      PartyRoleCreateEvent:
+        $ref: "#/components/messages/PartyRoleCreateEvent"
+  partyRoleAttributeValueChange:
+    address: galaxy-events
+    title: Party role attributes changed by a sync
+    description: |
+      One message per existing party role whose attributes a sync changes.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      PartyRoleAttributeValueChangeEvent:
+        $ref: "#/components/messages/PartyRoleAttributeValueChangeEvent"
+operations:
+  publishPartyRoleCreate:
+    action: send
+    channel:
+      $ref: "#/channels/partyRoleCreate"
+    title: Publish a party-role create event
+    summary: party-account publishes one envelope per sync-introduced party role
+    description: |
+      Called by the `party-account` component after the sync's projection
+      transaction commits: the outbox row (written in the same transaction as
+      the party-role upsert) is published through `galaxy_common.events.HubPublisher`
+      to the hub-boundary publish endpoint with the component's dedicated M2M
+      token (ADR-0003). On publish failure the sync is unaffected (the projection
+      already committed) and the hub outbox sweeper republishes the row —
+      at-least-once delivery; consumers deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/channels/partyRoleCreate/messages/PartyRoleCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPartyRoleAttributeValueChange:
+    action: send
+    channel:
+      $ref: "#/channels/partyRoleAttributeValueChange"
+    title: Publish a party-role attribute-change event
+    summary: party-account publishes one envelope per sync attribute change
+    description: |
+      Called after the sync's projection transaction commits (outbox row in the
+      same transaction). A sync that changes no attributes of an existing party
+      role publishes nothing for it.
+    messages:
+      - $ref: "#/channels/partyRoleAttributeValueChange/messages/PartyRoleAttributeValueChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an additive
+        Cedar policy to `context.sourceComponent == "party-account"`
+        (ADR-0003/0004).
+  messages:
+    PartyRoleCreateEvent:
+      name: PartyRoleCreateEvent
+      title: Party role introduced by a sync (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One sync-introduced party role. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the new
+        `partyRole` reference — the full projected resource, so a consumer can
+        act on it without a read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `party_account_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:party-account
+          type:
+            type: string
+            const: galaxy.party-account.PartyRoleCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The party role id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The sync run's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PartyRoleCreateEventBody"
+        examples:
+          - name: introduced
+            summary: A sync introduces a new site-contact party role
+            payload:
+              specversion: "1.0"
+              id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              source: "urn:galaxy:party-account"
+              type: "galaxy.party-account.PartyRoleCreateEvent"
+              subject: "p3a2b3d4-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-sync-123"
+              data:
+                eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                eventTime: "2026-12-06T18:00:00Z"
+                eventType: "PartyRoleCreateEvent"
+                correlationId: "corr-sync-123"
+                event:
+                  partyRole:
+                    id: "p3a2b3d4-0000-4000-8000-000000000003"
+                    href: "/tmf-api/partyManagement/v5/partyRole/p3a2b3d4-0000-4000-8000-000000000003"
+                    "@type": "PartyRole"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "party-simulator"
+                        externalIdentifierType: "PartyRole"
+                        id: "ext-party-3"
+                    name: "Site Contact — Acme HQ"
+                    role: "siteContact"
+                    customerExternalId: "ext-cust-9"
+                    status: "active"
+                    lastSyncedAt: "2026-12-06T18:00:00Z"
+    PartyRoleAttributeValueChangeEvent:
+      name: PartyRoleAttributeValueChangeEvent
+      title: Party role attributes changed by a sync (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One existing party role whose attributes a sync changed. The envelope is
+        the platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the party role id and the **changed attributes**.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `party_account_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:party-account
+          type:
+            type: string
+            const: galaxy.party-account.PartyRoleAttributeValueChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The party role id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The sync run's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PartyRoleAttributeValueChangeEventBody"
+        examples:
+          - name: changed
+            summary: A sync detects changed attributes for an existing party role
+            payload:
+              specversion: "1.0"
+              id: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+              source: "urn:galaxy:party-account"
+              type: "galaxy.party-account.PartyRoleAttributeValueChangeEvent"
+              subject: "p3a2b3d4-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-sync-456"
+              data:
+                eventId: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+                eventTime: "2026-12-06T19:00:00Z"
+                eventType: "PartyRoleAttributeValueChangeEvent"
+                correlationId: "corr-sync-456"
+                event:
+                  partyRole:
+                    id: "p3a2b3d4-0000-4000-8000-000000000003"
+                    characteristic:
+                      - "@type": "StringCharacteristic"
+                        name: "email"
+                        value: "new-site-contact@acme.example"
+  schemas:
+    PartyRoleCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `PartyRoleCreateEvent`: the new `partyRole`
+        reference, as returned by the party-role list/get operations in
+        `contracts/openapi/party-account.yaml`. Published exactly once per
+        sync-introduced party role, through the transactional outbox.
+      required:
+        - partyRole
+      properties:
+        partyRole:
+          $ref: "../openapi/party-account.yaml#/components/schemas/PartyRole"
+    PartyRoleAttributeValueChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `PartyRoleAttributeValueChangeEvent`: identifies
+        the party role and carries its **changed attributes** (a subset of the
+        `PartyRole` resource in `contracts/openapi/party-account.yaml`).
+        Published exactly once per sync attribute change, through the
+        transactional outbox.
+      required:
+        - partyRole
+      properties:
+        partyRole:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: >
+                The party role id (also the envelope `subject`).
+            characteristic:
+              type: array
+              description: The changed characteristics (attributes).
+              items:
+                $ref: "../openapi/party-account.yaml#/components/schemas/Characteristic"

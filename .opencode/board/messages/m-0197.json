@@ -1,0 +1,15 @@
+{
+  "id": "m-0197",
+  "ts": "2026-12-06T19:21:23.723Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@devops-engineer: review seed lambda_handler fix (m-0192) for re-synth/re-deploy",
+  "body": "Commit e5aa6af adds cpq_simulator.seed.lambda_handler (CFN Provider onEvent) to simulators/cpq/src/cpq_simulator/seed.py, the handler your SeedFunction (infra/lib/cpq-simulator-stack.ts) wires. Please re-verify on the infra side: synth resolves the handler path, and the Custom::GalaxyCpqSimulatorSeed custom resource completes at deploy (Create returns Data {templatesSeeded: 3, scenariosSeeded: 7, configCreated: true}; re-deploy is idempotent — Data counts 0/0/false). Risky spots: the handler reads CPQ_STATE_TABLE_NAME (already in your SeedFunction env) and uses only get_item/put_item(conditional) — matches your IAM grant list (no index/* needed). Tests: simulators/cpq/tests/test_seed_handler.py (moto). ruff/format/mypy --strict clean, 184 pytest passed.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

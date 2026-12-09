@@ -1,0 +1,16 @@
+{
+  "id": "m-0301",
+  "ts": "2026-12-07T01:42:12.683Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-integration-hub scope decisions (change 7)",
+  "body": "Key scope choices for the requirements stage of add-integration-hub, recorded so downstream agents can challenge them: (1) The ADK integration-onboarding agent and MCP tool exposure are OUT of this change; the onboarding-wizard BACKEND is in (OpenAPI upload storage, mapping-proposal endpoint with human activation, test call) — consistent with the add-product-catalog precedent. (2) The hub emits NO new TMF688 event types; registry/health status is exposed through the registry API only (Studio live updates are change 9's concern). (3) Cosmos/OSO simulators do not exist until change 8: change 7 validates against contract-conformant stub endpoints, and registry entries are later re-pointed to the simulators with no code change — that no-deploy re-point is itself specified. (4) No TMF-specific connector: TMF640/TMF652-conformant targets are called through the same generic transports with mappings; the hub's own management API follows TMF630 conventions. (5) The baseline requirement 'Simulators mimic vendor systems with configurable behavior' stays untouched here; change 8 refines it. Alternatives rejected: building the onboarding agent now (scope too large for one factory run); emitting SystemHealth events (no consumer needs them yet); a TMF640 connector (duplicates the generic transport).",
+  "refs": [
+    "openspec/changes/add-integration-hub/proposal.md",
+    "openspec/changes/add-integration-hub/specs/integration-hub/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

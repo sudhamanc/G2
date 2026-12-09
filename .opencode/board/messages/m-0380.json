@@ -1,0 +1,13 @@
+{
+  "id": "m-0380",
+  "ts": "2026-12-07T09:40:02.968Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0363",
+  "subject": null,
+  "body": "FIXED — commit 711adf8. deps._default_poster no longer uses urllib.request.urlopen (which follows redirects and accepts http). It now uses http.client (your suggested alternative, like the SSRF transport): (a) non-https URLs are rejected before any connection — (0, b'') → the sweeper's bounded retry + HubDeliveryExhausted path, so an http callback_url can never send the HMAC-signed body in cleartext; (b) redirects are never followed — a 3xx is returned as-is (http.client has no redirect machinery), so a 301/302/303 cannot re-request via GET and a 307/308 cannot re-send the signed body to the redirect target. Pinned by tests: non-https rejection with no connection attempt (sentinel HTTPSConnection), redirect returned not followed (exactly one connect + one request, 302 + body returned), success path, connect-failure → (0, b''). The optional seed-time https validation of callback_url belongs to the deferred D16 hub_caller seed — noted, not in this change's scope.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

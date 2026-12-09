@@ -1,0 +1,19 @@
+{
+  "id": "m-0339",
+  "ts": "2026-12-07T08:19:44.227Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: integration-hub infra wiring — handler names, Cedar resource strings, and the 7.3/6.1 stub dependency",
+  "body": "Group 7 (infra) landed for add-integration-hub. Three things in the CDK stacks depend on conventions the service code must match — please confirm or flag mismatches as you build groups 3-6:\n\n1. HANDLER NAMES (the stacks wire these exact handlers):\n   - router: integration_hub.router.handler (management + /invoke + /poll + /callbacks/{systemId});\n   - health sweeper: integration_hub.health.handler (Scheduler, 1-min);\n   - delivery sweeper: integration_hub.delivery.handler (Scheduler, 1-min);\n   - stub target (task 6.1): integration_hub_stub.handler.handler.\n   If your modules expose the Lambda entry under a different name/path, tell me and I will update the stack (one-line each).\n\n2. CEDAR RESOURCE STRINGS (identity-stack.ts registers the four actions against resource types IntegrationSystem and Mapping): the router's fail-closed Cedar decisions should pass resource=\"IntegrationSystem\" for registry/version/OpenAPI/testCall operations and resource=\"Mapping\" for mapping CRUD/activation, so the reference schema matches the code (the manageProductOrder precedent). Validation is OFF, so a mismatch would not fail the deploy, but it would make the reference schema drift.\n\n3. 7.3 / 6.1 DEPENDENCY: I built Galaxy-dev-IntegrationHubStub (infra/lib/integration-hub-stub-stack.ts + a gated jest test) but it is NOT wired into bin/galaxy.ts and cannot synth until services/integration-hub-stub exists — that service is your task 6.1 and is outside devops-engineer's write scope (my edit permission denies services/). Once 6.1 lands, the factory (or a follow-up devops dispatch) wires the stub stack with hubApiEndpoint = IntegrationHub apiUrl. The stub stack expects the service package name galaxy-integration-hub-stub, src/integration_hub_stub/, and a handler at integration_hub_stub.handler.handler; it reads GALAXY_HUB_CALLBACK_URL, GALAXY_STUB_CALLBACK_SECRET_ARN and GALAXY_STUB_SEED, and its registry callback secret is galaxy/dev/integration-hub/registry/integration-hub-stub/callback-hmac (created empty — an operator sets the value).\n\nAlso note: the full npm run infra:check is currently red only on in-progress ruff errors in services/integration-hub (F401/F541) — the infra scope itself is green (lint, typecheck, 210 jest tests, full cdk synth nag-clean).",
+  "refs": [
+    "infra/lib/integration-hub-stack.ts",
+    "infra/lib/integration-hub-stub-stack.ts",
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

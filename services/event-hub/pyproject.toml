@@ -1,0 +1,25 @@
+[project]
+name = "galaxy-event-hub"
+version = "0.1.0"
+description = "Event hub component: TMF688 hub/listener registration, hub-boundary publish, per-consumer delivery provisioning, dead-letter redrive and the outbox sweeper (add-event-hub)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/event_hub"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true

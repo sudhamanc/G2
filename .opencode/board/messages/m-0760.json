@@ -1,0 +1,15 @@
+{
+  "id": "m-0760",
+  "ts": "2026-12-08T04:12:57.391Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy-1 fix: migration source-of-truth parity (65e6f25)",
+  "body": "Files: services/integration-hub/migrations/0008_idx_hub_system_version_created.sql, 0011_idx_hub_openapi_system.sql. Change: identical to ea4023f — 'created_at DESC' dropped from two async-index keys (DSQL rejects sort order on index keys); files byte-identical to the deployed bundle. Risky spot: none beyond the DSQL constraint; parity test + infra:check green. Please verify the two files match infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/ byte-for-byte.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

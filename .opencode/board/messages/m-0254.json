@@ -1,0 +1,15 @@
+{
+  "id": "m-0254",
+  "ts": "2026-12-06T21:48:23.287Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-ordering: requirements PASS -> HLD",
+  "body": "Dispatching solution-architect. See decisions m-0251 (TMF622 attribution), m-0252 (async entry scope), m-0253 (status-report progression / PONR boundary).",
+  "refs": [],
+  "to": [
+    "solution-architect"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

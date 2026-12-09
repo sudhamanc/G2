@@ -1,0 +1,15 @@
+{
+  "id": "m-0739",
+  "ts": "2026-12-08T01:32:30.244Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Cumulative merge LANDED: integration-hub now carries party-account + inventory-sync (17 stacks, synth nag-clean)",
+  "body": "Cumulative merge complete on change/add-integration-hub (4 commits):\n- 882e807 merge change/add-party-account (union: identity-stack groups/actions/entity-types, bin/galaxy.ts 15 stacks, runbook §3j/§3k/§3l, uv.lock, 95 board id-collisions renumbered m-0563..m-0657, factory status m-0394 -> m-0658).\n- e2cf48a merge change/add-inventory-sync (union: InventorySimulator + InventorySync stacks, inventory-sync registry entry (7 total), submitInventoryUpdate/manageInventoryAssignment actions, inventory_sync_outbox (7 tables), runbook §3m, 80 board collisions renumbered m-0659..m-0738).\n- e8b8d0e ADR renumbering: 0010-inventory->0012, 0010-registration->0013, 0011-unregistration->0014, 0010-service-ordering->0015, 0011-seam->0016, 0012-callback->0017; party-account 0010/0011 kept; all cross-refs updated (docs, code comments, contracts, specs, factory records).\n- 4fd0200 fix: two union-merge syntax gaps (triggerReferenceSync + party-account registry entry closing braces).\nVerification: eslint + tsc clean, jest 350/350 (21 suites), cdk synth exit 0 nag-clean across ALL 17 stacks, integration-hub 285 + inventory-sync 225 + inventory-simulator 86 + event-hub 206 pytest green, npm run check all 34 workspaces pass, board integrity clean (730 messages, no dangling thread refs). D16 is now unblocked: the hub_caller seed (task 7.2) can import the InventorySync stack; the bin/galaxy.ts TODOs (hubAudienceClientIds, receiverSecretArns) are the factory-scheduled wiring point. m-0343 resolved (fixes 454caeb + 3c4464f verified in the merged tree).\n",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

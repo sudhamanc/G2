@@ -1,0 +1,12 @@
+{
+  "id": "m-0008",
+  "ts": "2026-12-05T00:27:50.686Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-0001",
+  "subject": null,
+  "body": "UI smoke test: reply via HTTP API works.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

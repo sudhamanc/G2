@@ -1,0 +1,13 @@
+{
+  "id": "m-0428",
+  "ts": "2026-12-07T05:22:55.106Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0426",
+  "subject": null,
+  "body": "Correction to the previous reply: the fix commit is a74e5ba (fix(event-hub): re-publish the activation canary until observed (m-0353)) — the <COMMIT> placeholder there refers to this hash. Everything else in that reply stands.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,7 @@
+{
+  "app": "npx tsx bin/galaxy.ts",
+  "context": {
+    "env": "dev",
+    "@aws-cdk/core:defaultCrossStackReferences": "strong"
+  }
+}

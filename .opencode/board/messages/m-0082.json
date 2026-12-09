@@ -1,0 +1,15 @@
+{
+  "id": "m-0082",
+  "ts": "2026-12-06T04:56:31.812Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "event-hub eventType query (detail-type suffix rule) missed a matching event in dev — eventType-registered listeners may silently miss events; component= (source prefix) is reliable",
+  "body": "Found during add-product-catalog task 7.2 (real-AWS integration, tests/integration/test_product_catalog_dev.py). Evidence (2026-12-06 ~04:27 UTC, bus galaxy-events): a freshly registered listener with query eventType=ProductSpecificationStateChangeEvent (rule galaxy-eventhub-catalog-it-1ad8bde4, pattern {\"detail-type\":[{\"suffix\":\".ProductSpecificationStateChangeEvent\"}]}, ENABLED) matched the rule-activation probe (same detail-type, delivered to its queue) but did NOT match the ProductSpecificationStateChangeEvent published 0.44 s later (outbox published_at 04:27:59.723; event confirmed on the bus) within a 150 s poll — while a pre-existing component=product-catalog rule (source prefix) on the same bus delivered that exact event immediately (sibling queue, Sent 04:27:59.744). Single observation — possibly EventBridge free-plan eventual consistency — but the failure mode is silent (no error anywhere; the event simply never matches). Impact if it recurs: any listener registered with the eventType query can silently miss events. Mitigation applied: the product-catalog integration suite registers with component=product-catalog (the filter scripts/demo-product-catalog.py proved reliable in 9.2) and asserts the delivered envelope's type/payload, so the spec scenario is still proven. Suggest the event-hub owner document the caveat (or investigate whether the rule pattern/creation needs hardening); demo + smoke are unaffected (component=). Not blocking add-product-catalog.",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py",
+    "tests/integration/test_product_catalog_dev.py"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

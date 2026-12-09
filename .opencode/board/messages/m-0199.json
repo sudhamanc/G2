@@ -1,0 +1,19 @@
+{
+  "id": "m-0199",
+  "ts": "2026-12-06T20:01:40.391Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CPQ-2 (minor) — schema-valid denormalized failureRate answers 500 (decimal underflow)",
+  "body": "Contract conformance defect found by the 7.1 Schemathesis suite (scenario 26). PUT /config with a schema-valid failureRate (number 0-100), e.g. 2.2250738585072014e-308 (a denormalized double), answers 500 InternalServerError: store._ddb_value converts the float via Decimal(str(v)), and boto3's DYNAMODB_CONTEXT.create_decimal raises decimal.Underflow (DynamoDB numbers cannot represent exponents below ~1e-128). Contained (the previous config stays in effect — the write fails atomically), but a 500 on valid input is a robustness defect. Fix options: bound failureRate to a storable precision at the boundary (400 otherwise), or round/clamp before Decimal conversion. Repro: uv run --with schemathesis pytest tests/contract/test_cpq_simulator_contract.py -q (PUT /config generated case). Severity minor. Full detail in factory/test-report.md.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/store.py",
+    "simulators/cpq/src/cpq_simulator/router.py",
+    "tests/contract/test_cpq_simulator_contract.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

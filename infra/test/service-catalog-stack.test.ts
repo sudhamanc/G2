@@ -1,0 +1,379 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { ServiceCatalogStack } from '../lib/service-catalog-stack';
+
+/**
+ * Service-catalog stack tests (add-service-catalog tasks 6.2 + 6.3).
+ * Mirrors product-catalog-stack.test.ts: one synth in `beforeAll`, then asserts
+ * the throttle/authorizer seam, env, the IAM grant lists (least privilege),
+ * the Cedar policy texts (with client-id interpolation), the group + role seed,
+ * the outputs and migration-bundle byte parity.
+ */
+
+let cachedTemplate: Template | undefined;
+let cachedOutdir = '';
+
+const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
+const PRODUCT_CATALOG_ENDPOINT = 'https://pc-api.example.com';
+
+function synth(): Template {
+  if (cachedTemplate) {
+    return cachedTemplate;
+  }
+  cachedOutdir = fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-service-catalog-test-'));
+  const app = new cdk.App({ outdir: cachedOutdir });
+  cdk.Tags.of(app).add('project', 'galaxy');
+  cdk.Tags.of(app).add('env', 'dev');
+  const stack = new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog', {
+    env: { account: '123456789012', region: 'us-east-2' },
+    dsqlClusterEndpoint: 'cluster-endpoint.example',
+    dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
+    idempotencyTableName: 'galaxy-idempotency',
+    policyStoreId: 'policy-store-id-1234',
+    policyStoreArn:
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    userPoolId: 'user-pool-id-1234',
+    webClientClientId: 'web-client-id-1234',
+    hubPublishUrl: HUB_PUBLISH_URL,
+    m2mClientId: 'service-m2m-id-5678',
+    productCatalogApiEndpoint: PRODUCT_CATALOG_ENDPOINT,
+    // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
+    // client id joins the audience (additive).
+    serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
+  });
+  cachedTemplate = Template.fromStack(stack);
+  return cachedTemplate;
+}
+
+beforeAll(() => {
+  synth();
+}, 300_000);
+
+function functionIdsByHandler(handlers: string[]): string[] {
+  const functions = synth().findResources('AWS::Lambda::Function');
+  return Object.entries(functions)
+    .filter(([, f]) => handlers.includes((f.Properties as { Handler?: string }).Handler ?? ''))
+    .map(([id]) => id);
+}
+
+function propsOfHandler(handler: string): {
+  MemorySize?: number;
+  Timeout?: number;
+  Environment?: { Variables?: Record<string, unknown> };
+} {
+  const ids = functionIdsByHandler([handler]);
+  expect(ids).toHaveLength(1);
+  return synth().findResources('AWS::Lambda::Function')[ids[0]].Properties as never;
+}
+
+function envOfHandler(handler: string): Record<string, unknown> {
+  return propsOfHandler(handler).Environment?.Variables ?? {};
+}
+
+function cedarPolicies(): Array<{ name: string; statementJson: string }> {
+  const policies = synth().findResources('AWS::VerifiedPermissions::Policy');
+  return Object.values(policies).map((p) => ({
+    name: (p.Properties as { Name?: string }).Name ?? '',
+    statementJson: JSON.stringify(
+      (p.Properties as { Definition?: { Static?: { Statement?: unknown } } }).Definition?.Static
+        ?.Statement ?? '',
+    ),
+  }));
+}
+
+function iamPolicyDocs(): Array<{ doc: string; statements: Array<{ Action: unknown; Resource: unknown }> }> {
+  const policies = synth().findResources('AWS::IAM::Policy');
+  return Object.values(policies).map((p) => {
+    const document = (p.Properties as { PolicyDocument: { Statement: never[] } }).PolicyDocument;
+    return { doc: JSON.stringify(document), statements: document.Statement };
+  });
+}
+
+const API_HANDLER = 'service_catalog.router.handler';
+const MIGRATION_HANDLER = 'galaxy_service_catalog_migrations.handler.lambda_handler';
+const ROLE_SEED_HANDLER = 'galaxy_service_catalog_seed.handler.lambda_handler';
+const CONTENT_SEED_HANDLER = 'service_catalog.seed.lambda_handler';
+
+describe('ServiceCatalogStack — HTTP API (6.2)', () => {
+  test('API is named galaxy-dev-service-catalog', () => {
+    synth().hasResourceProperties('AWS::ApiGatewayV2::Api', { Name: 'galaxy-dev-service-catalog' });
+  });
+
+  test('stage throttle is explicit: rateLimit 100, burstLimit 50', () => {
+    synth().hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      DefaultRouteSettings: { ThrottlingRateLimit: 100, ThrottlingBurstLimit: 50 },
+    });
+  });
+
+  test('authorizer seam unset and no function URLs', () => {
+    expect(synth().findResources('AWS::ApiGatewayV2::Authorizer')).toEqual({});
+    expect(synth().findResources('AWS::Lambda::Url')).toEqual({});
+  });
+
+  test('one proxy route ANY /tmf-api/serviceCatalogManagement/v5/{proxy+}', () => {
+    const routes = Object.values(synth().findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => (r.Properties as { RouteKey?: string }).RouteKey,
+    );
+    expect(routes).toEqual(['ANY /tmf-api/serviceCatalogManagement/v5/{proxy+}']);
+  });
+});
+
+describe('ServiceCatalogStack — Lambda configuration (6.2)', () => {
+  test('router Lambda is 512 MB / 30 s on python3.13 arm64', () => {
+    const props = propsOfHandler(API_HANDLER) as { MemorySize?: number; Timeout?: number };
+    expect(props.MemorySize).toBe(512);
+    expect(props.Timeout).toBe(30);
+    const fn = Object.values(synth().findResources('AWS::Lambda::Function')).find(
+      (f) => (f.Properties as { Handler?: string }).Handler === API_HANDLER,
+    )!.Properties as { Runtime?: string; Architectures?: string[] };
+    expect(fn.Runtime).toBe('python3.13');
+    expect(fn.Architectures).toEqual(['arm64']);
+  });
+
+  test('router env per the design Configuration table; FORCE_FAIL never set; no secrets', () => {
+    const env = envOfHandler(API_HANDLER);
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
+    expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
+    expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
+    // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
+    // client id joins the audience (additive) — service-ordering reads/
+    // evaluates the catalog with its own dedicated M2M token.
+    expect(env.GALAXY_AUTH_AUDIENCE).toBe(
+      'web-client-id-1234,service-m2m-id-5678,service-ordering-m2m-id-9012',
+    );
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('service-m2m-id-5678');
+    expect(String(env.GALAXY_AUTH_TOKEN_ENDPOINT)).toContain('amazoncognito.com/oauth2/token');
+    expect(env.GALAXY_PRODUCT_CATALOG_URL).toBe(
+      `${PRODUCT_CATALOG_ENDPOINT}/tmf-api/productCatalogManagement/v5`,
+    );
+    // The client's timeouts are code constants (connect 1 s / read 3 s); no env var.
+    expect(env.GALAXY_PRODUCT_CATALOG_TIMEOUT_SECONDS).toBeUndefined();
+    expect(env.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
+    expect(env.GALAXY_KNOWN_SYSTEMS).toBe('cosmos,oso,nrm,cpq');
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+    expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
+  });
+
+  test('migration and seed Lambdas connect as the admin DSQL role', () => {
+    for (const handler of [MIGRATION_HANDLER, ROLE_SEED_HANDLER, CONTENT_SEED_HANDLER]) {
+      expect(envOfHandler(handler).GALAXY_DSQL_USER).toBe('admin');
+    }
+  });
+
+  test('log groups retain 14 days', () => {
+    const groups = Object.values(synth().findResources('AWS::Logs::LogGroup'));
+    expect(groups.length).toBeGreaterThanOrEqual(4);
+    for (const g of groups) {
+      expect((g.Properties as { RetentionInDays?: number }).RetentionInDays).toBe(14);
+    }
+  });
+});
+
+describe('ServiceCatalogStack — bundled code (follow-up m-0130)', () => {
+  test('router and content-seed share an asset that bundles the DSL lib and the DSQL connector', () => {
+    const fns = synth().findResources('AWS::Lambda::Function');
+    const assetDirs = new Set<string>();
+    for (const handler of [API_HANDLER, CONTENT_SEED_HANDLER]) {
+      const id = functionIdsByHandler([handler])[0];
+      const key = JSON.stringify(
+        (fns[id].Properties as { Code: { S3Key: unknown } }).Code.S3Key,
+      );
+      const hash = /([0-9a-f]{64})\.zip/.exec(key)?.[1];
+      expect(hash).toBeDefined();
+      assetDirs.add(`asset.${hash}`);
+    }
+    expect(assetDirs.size).toBe(1);
+    const dir = path.join(cachedOutdir, [...assetDirs][0]);
+    for (const mod of [
+      'service_catalog',
+      'galaxy_fulfillment_dsl',
+      'galaxy_common',
+      'aurora_dsql_psycopg',
+      'psycopg',
+      'pydantic',
+    ]) {
+      expect(fs.existsSync(path.join(dir, mod))).toBe(true);
+    }
+    expect(fs.existsSync(path.join(dir, 'service_catalog', 'seed.py'))).toBe(true);
+  });
+});
+
+describe('ServiceCatalogStack — IAM grants (6.2, least privilege)', () => {
+  test('API role grants ALL FIVE idempotency verbs on the shared table', () => {
+    const idem = iamPolicyDocs().find(({ doc }) => doc.includes('dynamodb:GetItem'));
+    expect(idem).toBeDefined();
+    expect(idem!.doc).toContain('table/galaxy-idempotency');
+    for (const verb of ['GetItem', 'PutItem', 'UpdateItem', 'ConditionCheckItem', 'DeleteItem']) {
+      expect(idem!.doc).toContain(`dynamodb:${verb}`);
+    }
+  });
+
+  test('IsAuthorized on the policy-store ARN', () => {
+    const vp = iamPolicyDocs().find(({ doc }) => doc.includes('verifiedpermissions:IsAuthorized'));
+    expect(vp).toBeDefined();
+    expect(vp!.doc).toContain(
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    );
+  });
+
+  test('GetSecretValue only on the service-catalog secret path', () => {
+    const matches = iamPolicyDocs().filter(({ doc }) => doc.includes('secretsmanager:'));
+    expect(matches).toHaveLength(1);
+    expect(matches[0].doc).toContain('secret:galaxy/dev/service-catalog/m2m-client-secret*');
+    expect(matches[0].doc).not.toContain('product-catalog');
+    expect(matches[0].doc).toContain('secretsmanager:GetSecretValue');
+    expect(matches[0].doc).not.toContain('secretsmanager:Create');
+  });
+
+  test('DSQL connect + admin on the cluster ARN', () => {
+    const dsql = iamPolicyDocs().filter(({ doc }) => doc.includes('dsql:DbConnectAdmin'));
+    // router + migration + role seed + content seed
+    expect(dsql).toHaveLength(4);
+    for (const d of dsql) {
+      expect(d.doc).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+    }
+  });
+
+  test('no SQS / PutEvents / blanket wildcard grants in any stack-owned role', () => {
+    for (const { doc, statements } of iamPolicyDocs()) {
+      expect(doc).not.toContain('sqs:');
+      expect(doc).not.toContain('events:PutEvents');
+      expect(doc).not.toContain('"*"');
+      for (const s of statements) {
+        const resources = JSON.stringify(s.Resource);
+        // The only trailing wildcard allowed is the Secrets Manager path suffix
+        // and the Provider framework's invoke grant (`:*` on a Lambda ARN).
+        if (resources.includes('*') && !resources.includes('secret:galaxy/dev/service-catalog')) {
+          expect(JSON.stringify(s.Action)).toContain('lambda:InvokeFunction');
+        }
+      }
+    }
+  });
+
+  test('seed/migration roles carry DSQL only (no VP, DynamoDB, secrets)', () => {
+    const docs = iamPolicyDocs().filter(
+      ({ doc }) =>
+        doc.includes('dsql:DbConnectAdmin') && !doc.includes('verifiedpermissions:IsAuthorized'),
+    );
+    expect(docs).toHaveLength(3);
+    for (const d of docs) {
+      expect(d.doc).not.toContain('dynamodb:');
+      expect(d.doc).not.toContain('secretsmanager:');
+    }
+  });
+});
+
+describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)', () => {
+  test('serviceDesigner policy permits manageServiceCatalog, guarded on User', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/serviceDesignerManageServiceCatalog');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('GalaxyIdentity::Action::\\"manageServiceCatalog\\"');
+    expect(policy!.statementJson).toContain('roles.contains(\\"serviceDesigner\\")');
+    expect(policy!.statementJson).toContain('principal is User');
+  });
+
+  test('catalogManager is NOT granted manageServiceCatalog', () => {
+    for (const p of cedarPolicies()) {
+      expect(p.statementJson).not.toContain('catalogManager');
+    }
+  });
+
+  test('publish binding pins the registry client id to sourceComponent "service-catalog"', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/serviceCatalogPublishBinding');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('Client::\\"service-m2m-id-5678\\"');
+    expect(policy!.statementJson).toContain('publishEvent');
+    expect(policy!.statementJson).toContain('sourceComponent == \\"service-catalog\\"');
+    expect(policy!.statementJson).not.toContain('principal is Client');
+  });
+
+  test('exactly two policies, both with the name/ prefix', () => {
+    const names = cedarPolicies().map((p) => p.name);
+    expect(names).toHaveLength(2);
+    for (const n of names) expect(n).toMatch(/^name\//);
+  });
+
+  test('serviceDesigner Cognito group is declared', () => {
+    synth().hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'serviceDesigner' });
+  });
+
+  test('role seed CR exists, depends on migrations; its handler seeds serviceDesigner', () => {
+    const seeds = synth().findResources('Custom::GalaxyServiceCatalogRoleSeed');
+    const migrations = Object.keys(synth().findResources('Custom::GalaxyServiceCatalogMigrations'));
+    expect(Object.keys(seeds)).toHaveLength(1);
+    const dependsOn = (Object.values(seeds)[0].DependsOn ?? []) as string[];
+    expect(dependsOn).toContain(migrations[0]);
+    const handlerSrc = fs.readFileSync(
+      path.join(
+        __dirname,
+        '..',
+        'lambda',
+        'service-catalog-seed',
+        'src',
+        'galaxy_service_catalog_seed',
+        'handler.py',
+      ),
+      'utf8',
+    );
+    expect(handlerSrc).toContain('"serviceDesigner"');
+    expect(handlerSrc).toContain('ON CONFLICT (name) DO NOTHING');
+    expect(handlerSrc).not.toContain('catalogManager');
+  });
+
+  test('content seed CR depends on migrations', () => {
+    const seeds = synth().findResources('Custom::GalaxyServiceCatalogContentSeed');
+    const migrations = Object.keys(synth().findResources('Custom::GalaxyServiceCatalogMigrations'));
+    expect(Object.keys(seeds)).toHaveLength(1);
+    expect((Object.values(seeds)[0].DependsOn ?? []) as string[]).toContain(migrations[0]);
+  });
+});
+
+describe('ServiceCatalogStack — outputs (6.2)', () => {
+  test('ApiEndpoint and M2MClientId', () => {
+    const outputs = (synth().toJSON().Outputs ?? {}) as Record<string, { Value?: unknown }>;
+    expect(Object.keys(outputs).sort()).toEqual(['ApiEndpoint', 'M2MClientId']);
+    expect(outputs.M2MClientId.Value).toBe('service-m2m-id-5678');
+  });
+});
+
+describe('ServiceCatalogStack — migration bundle parity (6.2)', () => {
+  const root = path.join(__dirname, '..', '..');
+  const bundled = path.join(
+    __dirname,
+    '..',
+    'lambda',
+    'service-catalog-migrations',
+    'src',
+    'galaxy_service_catalog_migrations',
+    'sql',
+  );
+
+  function sqlFiles(dir: string): Map<string, Buffer> {
+    const files = new Map<string, Buffer>();
+    for (const name of fs.readdirSync(dir)) {
+      if (name.endsWith('.sql')) files.set(name, fs.readFileSync(path.join(dir, name)));
+    }
+    return files;
+  }
+
+  test('bundled sql is byte-identical to services/service-catalog/{migrations,outbox}', () => {
+    const source = new Map<string, Buffer>([
+      ...sqlFiles(path.join(root, 'services', 'service-catalog', 'migrations')),
+      ...sqlFiles(path.join(root, 'services', 'service-catalog', 'outbox')),
+    ]);
+    const copy = sqlFiles(bundled);
+    expect(source.size).toBeGreaterThan(0);
+    expect([...copy.keys()].sort()).toEqual([...source.keys()].sort());
+    for (const [name, content] of source) {
+      expect(copy.get(name)!.equals(content)).toBe(true);
+    }
+  });
+});

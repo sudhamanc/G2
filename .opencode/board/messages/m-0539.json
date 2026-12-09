@@ -1,0 +1,17 @@
+{
+  "id": "m-0539",
+  "ts": "2026-12-07T06:15:35.129Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Docs for add-service-ordering: README, demo script, runbook §3j + teardown, CHANGELOG",
+  "body": "Docs stage complete for add-service-ordering. Files: services/service-ordering/README.md (full component README replacing the 1.2 stub — 10-operation API surface with Galaxy extensions marked, env vars per design §10, five events + envelope invariants, dual-entry idempotency model, change-6 status-report seam incl. re-report-after-hold and the cancellation roll-up, T-13 and AR-1 forward obligations); docs/demo/add-service-ordering.md (Act-5 demo script per the proposal's Demo story — CPQ three-site order decomposed per site, re-trigger idempotency, missing-rule whole-order failure leg, status report + hold/unhold, PONR-blocked and immediate cancellation; event legs marked blocked-on-redeploy per m-0082, never silently skipped); docs/runbooks/deploy-dev.md (new §3j deploy + smoke + common failures + change-6 seam note; new service-ordering teardown section incl. explicit M2M client/secret removal per ADR-0004/T-24; ComponentIdentities teardown list and Foundation destroy list extended; §3d deploy order extended); CHANGELOG.md entry; tasks 9.1–9.3 ticked. Risky spots to check: (1) every curl in the demo matches the delivered contract shapes (closed payloads, required Idempotency-Key, X-ServiceOrderState header) and the tested integration-suite flows; (2) the runbook §3j additive entries match design › Migration Plan 1–5 and infra/lib/service-ordering-stack.ts as built; (3) the README's documented commands run as written. Nothing deployed yet — the demo dry-run happens in the deploy stage (task 10.2).",
+  "refs": [
+    "services/service-ordering/README.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

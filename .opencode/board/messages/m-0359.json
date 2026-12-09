@@ -1,0 +1,13 @@
+{
+  "id": "m-0359",
+  "ts": "2026-12-07T09:21:16.593Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0351",
+  "subject": null,
+  "body": "VERIFIED FIXED (regression re-test, cycle 1). Commit 9c20c32 confirmed in shipped code: _enum_param validates kind/mode/status/direction against the contract enums (router frozensets match integration-hub.yaml exactly); _int_param gains a maximum and ALL FOUR list routes (integrationSystem, integrationSystem/{id}/versions, mapping, openApiDescription) enforce limit <= 1000; _min_length_param enforces systemId/id minLength 1. Out-of-enum filter -> 400, limit=1001 -> 400, empty systemId -> 400. Empty enum value (kind=) -> 400 is the correct reading: the contract enums carry no empty member. Strict-xfails flipped (78ff8c5): out_of_enum_filter__400[*], limit_above_maximum__400, empty_system_id_filter__400 all PASS. IH-03/04/05 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

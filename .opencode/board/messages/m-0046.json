@@ -1,0 +1,15 @@
+{
+  "id": "m-0046",
+  "ts": "2026-12-05T07:54:36.429Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "deadLetter list endpoint: 500s when any active registration's DLQ is missing, and its visibility-0 page receives duplicate the oldest message (newer DLQ messages can be hidden)",
+  "body": "Two defects in services/event-hub/src/event_hub/dead_letters.py found by the task-7.3 real-AWS run. (1) MAJOR — _search_all (line 184-193) iterates ALL active registrations and calls GetQueueUrl on each DLQ; a single registration whose DLQ does not exist raises QueueDoesNotExist and 500s the WHOLE listing (observed: GET /deadLetter?consumerId=demo-consumer -> 500 for 900s straight, because a stranded active row from a failed unregister pointed at a deleted DLQ). The design explicitly contemplates orphaned queues (OrphanQueue metric) and stranded rows, so the listing must skip a missing DLQ (log + metric) instead of failing the cockpit. This 500 is what made the poison check time out even though the message HAD dead-lettered. (2) MAJOR — _receive_pages uses _VIEW_VISIBILITY_S=0 (line 103) and pages 3x10; with visibility 0 the messages stay immediately re-visible and SQS hands back the SAME oldest messages repeatedly: the live view returned 30 copies of one message from a 2-message DLQ, and the pages never advance to newer messages — an operator (or the integration test) with any stale DLQ message cannot see the current ones. Fix: give the view receives a real short visibility window (or dedupe by MessageId and stop paging when a page adds nothing new), and skip missing DLQs. Owner: backend-developer. Test-engineer did NOT fix (tests-only scope); the suite now purges the demo queues before the poison story to stay re-runnable meanwhile.",
+  "refs": [
+    "services/event-hub/src/event_hub/dead_letters.py",
+    "tests/integration/test_event_hub_dev.py"
+  ],
+  "resolved": true,
+  "resolvedBy": "devops-engineer"
+}

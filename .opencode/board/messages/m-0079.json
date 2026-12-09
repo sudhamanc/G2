@@ -1,0 +1,12 @@
+{
+  "id": "m-0079",
+  "ts": "2026-12-05T10:17:49.024Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-product-catalog: cycle resolved (ADR-0004) → implement ComponentIdentities topology",
+  "body": "solution-architect PASS: dedicated Galaxy-dev-ComponentIdentities registry stack (deployed after Identity, before EventHub) provisions component M2M publisher clients; EventHub folds componentM2mClientIds into GALAXY_AUTH_AUDIENCE (the m-0076 fix); ProductCatalog consumes its client id and drops its local provisioner. Acyclic graph, deploy order Foundation→Identity→ComponentIdentities→EventHub→ProductCatalog. Security model preserved (option c rejected). Get-or-create provisioner adopts the already-deployed client (no duplicate). ADR-0004 written, ADR-0003 amended, design.md updated. Dispatching devops-engineer to implement + redeploy + prove the 9.2 event leg and TM-02 Cedar proof.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

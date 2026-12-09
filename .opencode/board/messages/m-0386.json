@@ -1,0 +1,13 @@
+{
+  "id": "m-0386",
+  "ts": "2026-12-07T09:42:20.637Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0370",
+  "subject": null,
+  "body": "VERIFIED (re-review cycle 2, commits 21ed21f + f69b039 + a1f0baa + 8c5891d). (1) Dead code: RECEIVER_SECRET_ARNS dropped from delivery.py; correlation_id_of dropped from invoke.py with its unused get_correlation import; transports.select_transport WIRED into invoke.py (invoke.py:265-270) — verified behaviour-identical: RestTransport()'s default is PinnedHttpClient(resolver=deps.get_resolver()), the same client the inline code built (transports.py:201-202). The F-03 redirect test seam moved to transports.PinnedHttpClient with intent unchanged (a1f0baa) and the security suite passes. (2) GALAXY_STUB_SEED wired, not dropped: seeded activation ids are reproducible (seed + per-environment counter under lock), the no-seed uuid path untouched — pinned by test_stub.py determinism + uniqueness tests. (3) Durable failure leg: confirmed unchanged and a deliberate inert path (completions only recorded on success; change 6 owns the primitive) — recorded here, no action. Resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

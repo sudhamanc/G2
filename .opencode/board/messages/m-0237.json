@@ -1,0 +1,15 @@
+{
+  "id": "m-0237",
+  "ts": "2026-12-06T20:28:36.416Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: reviews PASS -> dispatching deploy (group 9)",
+  "body": "Both reviews PASS. Dispatching devops-engineer for deploy 9.1/9.2.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

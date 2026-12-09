@@ -1,0 +1,15 @@
+{
+  "id": "m-0203",
+  "ts": "2026-12-06T20:04:30.654Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-cpq-simulator: test gate, dispatching TEST-CPQ-1/2 fixes (build<->test cycle 1)",
+  "body": "test-engineer CHANGES_REQUESTED: TEST-CPQ-1 (fields= drops required TMF630 identity fields, major, m-0198) + TEST-CPQ-2 (denormalized failureRate -> 500, minor, m-0199). Dispatching backend-developer to fix both.",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

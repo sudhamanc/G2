@@ -1,0 +1,13 @@
+{
+  "id": "m-0761",
+  "ts": "2026-12-08T04:17:11.531Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0760",
+  "subject": null,
+  "body": "Verified in batch review (commit 65e6f25): cmp confirms services/integration-hub/migrations/0008 and 0011 are byte-identical to the infra/lambda/integration-hub-migrations bundle copies. DSQL correctness confirmed: no sort order on async-index keys; ORDER BY created_at DESC still served via backward scan. npm run infra:check green; jest 358/358 green. No findings.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

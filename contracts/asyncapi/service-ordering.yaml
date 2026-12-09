@@ -1,0 +1,942 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Service Ordering — service-order lifecycle and decomposition events
+  version: 1.0.0
+  description: |
+    The `service-ordering` component's event contract. It emits exactly five
+    event types — four **service-order-scoped** TMF641 events and one
+    component event:
+
+    - `ServiceOrderCreateEvent` — exactly one per created service order
+      (either entry: the sync decomposition command or the async
+      hub-delivered `ProductOrderCreateEvent`), carrying the created
+      `ServiceOrder` resource;
+    - `ServiceOrderStateChangeEvent` — exactly one per service-order state
+      change (progression, hold, cancellation states, terminal states); zero
+      for rejected transitions;
+    - `CancelServiceOrderCreateEvent` — exactly one per accepted
+      service-order cancellation;
+    - `CancelServiceOrderStateChangeEvent` — one per cancellation state
+      change (including reaching `done`, the service order's `cancelled`);
+    - `DecompositionFailedEvent` — exactly one per whole-order decomposition
+      failure (a **component event** — no TMF641 event covers it; board
+      m-0326).
+
+    It also **consumes** the delivered product-ordering events on its
+    hub-registered delivery channel (query `component=product-ordering`):
+    `ProductOrderCreateEvent` (the decomposition trigger — acceptance and
+    revisions), `CancelProductOrderCreateEvent` (the cancellation-propagation
+    trigger) and the two product-order state-change events (received,
+    deduped and logged — no spec behavior depends on them in this change).
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource bodies.
+
+    **Envelope invariants for the five produced events:**
+
+    - `type` = `galaxy.service-ordering.<TmfEventType>`;
+    - `source` = `urn:galaxy:service-ordering`;
+    - `subject` = the **service order** id for the four TMF641 events; the
+      **product order** id for `DecompositionFailedEvent` (no service order
+      exists on failure — m-0326);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the acting
+      request's correlation id (the `X-Correlation-Id` of the request that
+      caused the event) or, on the async entry, the trigger event's
+      `correlationid` — preserved end to end;
+    - the `orderid` extension is present and equals the **product order** id
+      — the root order, so a trace of one order follows events across
+      components (product-ordering events and service-ordering events share
+      the same `orderid`; required on the four order-named events per the
+      hub's deterministic rule, carried on `DecompositionFailedEvent` too);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the state
+      change (`service_ordering_outbox`); publication is at-least-once — the
+      hub outbox sweeper republishes anything unpublished past 60 s, so
+      consumers MUST deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events` (us-east-2),
+    written only through the hub-boundary publish endpoint with a dedicated M2M
+    client bound to `sourceComponent == "service-ordering"` (ADR-0003/0004).
+    Any hub-registered listener (TMF688 `POST /hub` on the event-hub API) whose
+    query matches the event type receives the event through its
+    per-registration SQS delivery queue. The planned consumers are the
+    change-9 Studio ops cockpit (fallout view) and the Project Portal
+    projections; the component's own consumer leg is the hub-delivered
+    product-ordering channel (see the consumed channels below).
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  serviceOrderCreate:
+    address: galaxy-events
+    title: Service order creation
+    description: |
+      One message per created service order (either entry). Consumers read
+      the EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      ServiceOrderCreateEvent:
+        $ref: "#/components/messages/ServiceOrderCreateEvent"
+  serviceOrderStateChange:
+    address: galaxy-events
+    title: Service order state changes
+    description: |
+      One message per service-order state change. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      ServiceOrderStateChangeEvent:
+        $ref: "#/components/messages/ServiceOrderStateChangeEvent"
+  cancelServiceOrderCreate:
+    address: galaxy-events
+    title: Service-order cancellation acceptance
+    description: |
+      One message per accepted service-order cancellation. Consumers read
+      the EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      CancelServiceOrderCreateEvent:
+        $ref: "#/components/messages/CancelServiceOrderCreateEvent"
+  cancelServiceOrderStateChange:
+    address: galaxy-events
+    title: Service-order cancellation state changes
+    description: |
+      One message per cancellation state change (including reaching `done`,
+      the service order's `cancelled`). Consumers read the EventBridge event
+      JSON whose `detail` is exactly the CloudEvents envelope below and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      CancelServiceOrderStateChangeEvent:
+        $ref: "#/components/messages/CancelServiceOrderStateChangeEvent"
+  decompositionFailed:
+    address: galaxy-events
+    title: Whole-order decomposition failures
+    description: |
+      One message per whole-order decomposition failure (a component event —
+      no TMF641 event covers it). The envelope `subject` and `orderid` are
+      the **product order** id (no service order exists on failure).
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      DecompositionFailedEvent:
+        $ref: "#/components/messages/DecompositionFailedEvent"
+  productOrderCreate:
+    address: galaxy-events
+    title: Product order acceptance (consumed)
+    description: |
+      **Consumed by service-ordering** — the decomposition trigger. The
+      component's hub-registered delivery channel (query
+      `component=product-ordering`) delivers every product-ordering event;
+      the consumer branches on `detail.type`. `ProductOrderCreateEvent`
+      (acceptance **and** revisions) triggers the decomposition path; the
+      consumer reads the current product order from product-ordering (the
+      event is a trigger, not a data source — ADR-0015) and deduplicates on
+      `detail.data.eventId`. The message contract is the product-ordering
+      contract's (referenced, not redefined).
+    messages:
+      ProductOrderCreateEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderCreateEvent"
+  productOrderStateChange:
+    address: galaxy-events
+    title: Product order state changes (consumed, no behavior)
+    description: |
+      **Consumed by service-ordering — no behavior in this change.** The
+      delivery channel matches these events too; the consumer dedupes on
+      `detail.data.eventId` and logs them (available for audit; change 6 may
+      consume them). No spec behavior depends on them here.
+    messages:
+      ProductOrderStateChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderStateChangeEvent"
+  cancelProductOrderCreate:
+    address: galaxy-events
+    title: Product-order cancellation acceptance (consumed)
+    description: |
+      **Consumed by service-ordering** — the cancellation-propagation
+      trigger. The consumer loads the product order's service orders and
+      propagates cancellation (PONR-aware: items past PONR are reported,
+      never silently cancelled). Deduplicates on `detail.data.eventId`.
+    messages:
+      CancelProductOrderCreateEvent:
+        $ref: "./product-ordering.yaml#/components/messages/CancelProductOrderCreateEvent"
+  cancelProductOrderStateChange:
+    address: galaxy-events
+    title: Product-order cancellation state changes (consumed, no behavior)
+    description: |
+      **Consumed by service-ordering — no behavior in this change.** The
+      delivery channel matches these events too; the consumer dedupes on
+      `detail.data.eventId` and logs them. No spec behavior depends on them
+      here (the cancellation trigger is the create event).
+    messages:
+      CancelProductOrderStateChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/CancelProductOrderStateChangeEvent"
+operations:
+  publishServiceOrderCreate:
+    action: send
+    channel:
+      $ref: "#/channels/serviceOrderCreate"
+    title: Publish a service order create event
+    summary: service-ordering publishes one envelope per created service order
+    description: |
+      Called by the `service-ordering` component after the decomposition
+      transaction commits: the outbox row (written in the same transaction)
+      is published through `galaxy_common.events.HubPublisher` to the
+      hub-boundary publish endpoint with the component's dedicated M2M token
+      (ADR-0003). On publish failure the API response is unaffected (the
+      service order already committed) and the hub outbox sweeper
+      republishes the row — at-least-once delivery; consumers deduplicate on
+      `data.eventId`.
+    messages:
+      - $ref: "#/channels/serviceOrderCreate/messages/ServiceOrderCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishServiceOrderStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/serviceOrderStateChange"
+    title: Publish a service order state-change event
+    summary: service-ordering publishes one envelope per service-order state change
+    description: |
+      Called after the state-change transaction commits (outbox row in the
+      same transaction). A rejected transition publishes nothing.
+    messages:
+      - $ref: "#/channels/serviceOrderStateChange/messages/ServiceOrderStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishCancelServiceOrderCreate:
+    action: send
+    channel:
+      $ref: "#/channels/cancelServiceOrderCreate"
+    title: Publish a service-order cancellation create event
+    summary: service-ordering publishes one envelope per accepted cancellation
+    description: |
+      Called after the cancellation-acceptance transaction commits (outbox
+      row in the same transaction). A rejected cancellation (final-state
+      service order, active cancellation) publishes nothing; a cancellation
+      blocked by work past PONR is reported on the cancellation record, not
+      published as an accepted cancellation.
+    messages:
+      - $ref: "#/channels/cancelServiceOrderCreate/messages/CancelServiceOrderCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishCancelServiceOrderStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/cancelServiceOrderStateChange"
+    title: Publish a service-order cancellation state-change event
+    summary: service-ordering publishes one envelope per cancellation state change
+    description: |
+      Called after each cancellation state-change transaction commits (outbox
+      row in the same transaction).
+    messages:
+      - $ref: "#/channels/cancelServiceOrderStateChange/messages/CancelServiceOrderStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishDecompositionFailed:
+    action: send
+    channel:
+      $ref: "#/channels/decompositionFailed"
+    title: Publish a decomposition-failed event
+    summary: service-ordering publishes one envelope per whole-order decomposition failure
+    description: |
+      Called after the failure transaction commits (outbox row in the same
+      transaction: the `failed` run row + the failure report + this event).
+      Exactly one per failed decomposition — a duplicate trigger resolves to
+      the original run and publishes nothing further.
+    messages:
+      - $ref: "#/channels/decompositionFailed/messages/DecompositionFailedEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  consumeProductOrderCreate:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderCreate"
+    title: Consume the product-order acceptance event
+    summary: service-ordering decomposes from the hub-delivered acceptance event
+    description: |
+      The component's delivery-queue consumer (SQS event source over the
+      hub-registered channel, query `component=product-ordering`) receives
+      the EventBridge event JSON whose `detail` is the CloudEvents envelope.
+      The consumer deduplicates on `detail.data.eventId` (the platform dedupe
+      table), resolves the trigger to the product order id, reads the
+      **current** order from product-ordering (the event is a trigger, not a
+      data source — ADR-0015) and runs the same idempotent decomposition
+      module as the sync REST entry.
+    messages:
+      - $ref: "#/channels/productOrderCreate/messages/ProductOrderCreateEvent"
+  consumeCancelProductOrderCreate:
+    action: receive
+    channel:
+      $ref: "#/channels/cancelProductOrderCreate"
+    title: Consume the product-order cancellation event
+    summary: service-ordering propagates cancellation from the hub-delivered cancellation event
+    description: |
+      The consumer deduplicates on `detail.data.eventId`, loads the product
+      order's service orders and propagates cancellation (PONR-aware).
+      Cancellation propagation is naturally idempotent (a redelivered event
+      finds terminal states and transitions nothing).
+    messages:
+      - $ref: "#/channels/cancelProductOrderCreate/messages/CancelProductOrderCreateEvent"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an
+        additive Cedar policy to `context.sourceComponent == "service-ordering"`
+        (ADR-0003/0004).
+  messages:
+    ServiceOrderCreateEvent:
+      name: ServiceOrderCreateEvent
+      title: Service order creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created service order (either entry). The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the created `ServiceOrder` resource — the full
+        resource, so the change-9 projections can consume it without a
+        read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `service_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:service-ordering
+          type:
+            type: string
+            const: galaxy.service-ordering.ServiceOrderCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The service order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the decomposition
+              command's `X-Correlation-Id`) or, on the async entry, the
+              trigger event's `correlationid` — preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The **product order** id (the root order — required on
+              order-named events per the hub's deterministic rule; carried so
+              a trace of one order follows events across components).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ServiceOrderCreateEventBody"
+        examples:
+          - name: created
+            summary: A three-site order decomposed over the sync entry
+            payload:
+              specversion: "1.0"
+              id: "6c8a0e5f-2e7b-4f1a-9d3c-8e9f0a1b2c3d"
+              source: "urn:galaxy:service-ordering"
+              type: "galaxy.service-ordering.ServiceOrderCreateEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "6c8a0e5f-2e7b-4f1a-9d3c-8e9f0a1b2c3d"
+                eventTime: "2026-12-06T18:02:00Z"
+                eventType: "ServiceOrderCreateEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  serviceOrder:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceOrderingManagement/v5/serviceOrder/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "ServiceOrder"
+                    state: "acknowledged"
+                    category: "enterprise"
+                    orderDate: "2026-12-06T18:02:00Z"
+                    relatedEntity:
+                      - role: "productOrder"
+                        "@type": "ProductOrderRef"
+                        id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    serviceOrderItem:
+                      - id: "item-1"
+                        action: "add"
+                        state: "acknowledged"
+                        service:
+                          "@type": "Service"
+                          serviceSpecification:
+                            id: "5a1c2d3e-0000-4000-8000-000000000001"
+                            name: "CFS_SDWAN_SITE"
+                            "@type": "ServiceSpecificationRef"
+                          place:
+                            - id: "site-a"
+                              name: "Site A"
+                              "@type": "GeographicSiteRef"
+                          serviceCharacteristic:
+                            - name: "bandwidthMbps"
+                              valueType: "integer"
+                              value: 500
+                        productOrderItemId: "1"
+                        decompositionRuleVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                        decompositionRuleVersionNumber: 1
+                        lastAppliedRevisionId: null
+                        pastPONR: false
+                        pastPonrDetails: null
+    ServiceOrderStateChangeEvent:
+      name: ServiceOrderStateChangeEvent
+      title: Service order state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One service-order state change. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        identifying fields plus the new state (a subset of the `ServiceOrder`
+        resource in `contracts/openapi/service-ordering.yaml`).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `service_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:service-ordering
+          type:
+            type: string
+            const: galaxy.service-ordering.ServiceOrderStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The service order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the request that caused the
+              state change), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The **product order** id (the root order).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ServiceOrderStateChangeEventBody"
+        examples:
+          - name: progression
+            summary: acknowledged → inProgress, published with the acting request's correlation id
+            payload:
+              specversion: "1.0"
+              id: "6c8a0e5f-2e7b-4f1a-9d3c-8e9f0a1b2c3d"
+              source: "urn:galaxy:service-ordering"
+              type: "galaxy.service-ordering.ServiceOrderStateChangeEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "6c8a0e5f-2e7b-4f1a-9d3c-8e9f0a1b2c3d"
+                eventTime: "2026-12-06T18:10:00Z"
+                eventType: "ServiceOrderStateChangeEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  serviceOrder:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    state: "inProgress"
+    CancelServiceOrderCreateEvent:
+      name: CancelServiceOrderCreateEvent
+      title: Service-order cancellation acceptance (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One accepted service-order cancellation. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
+        carries the cancellation resource's identifying fields. The envelope
+        `subject` is the **service order** id; `orderid` is the product order
+        id.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `service_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:service-ordering
+          type:
+            type: string
+            const: galaxy.service-ordering.CancelServiceOrderCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The service order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the cancellation command's
+              `X-Correlation-Id`) or, on the event-driven path, the trigger
+              event's `correlationid` — preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The **product order** id (the root order).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CancelServiceOrderCreateEventBody"
+        examples:
+          - name: accepted
+            summary: A cancellation accepted on an in-progress service order
+            payload:
+              specversion: "1.0"
+              id: "7d9b1f6a-3f8c-4a2b-8e4d-9f0a1b2c3d4e"
+              source: "urn:galaxy:service-ordering"
+              type: "galaxy.service-ordering.CancelServiceOrderCreateEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-def-456"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "7d9b1f6a-3f8c-4a2b-8e4d-9f0a1b2c3d4e"
+                eventTime: "2026-12-06T19:00:00Z"
+                eventType: "CancelServiceOrderCreateEvent"
+                correlationId: "corr-def-456"
+                event:
+                  cancelServiceOrder:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    state: "accepted"
+                    serviceOrder:
+                      id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    creationDate: "2026-12-06T19:00:00Z"
+    CancelServiceOrderStateChangeEvent:
+      name: CancelServiceOrderStateChangeEvent
+      title: Service-order cancellation state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One cancellation state change (including reaching `done`, the service
+        order's `cancelled`). The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        cancellation resource's identifying fields plus its new state.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `service_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:service-ordering
+          type:
+            type: string
+            const: galaxy.service-ordering.CancelServiceOrderStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The service order id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the request that caused the
+              cancellation state change), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The **product order** id (the root order).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CancelServiceOrderStateChangeEventBody"
+        examples:
+          - name: cancelled
+            summary: The cancellation reached done — the service order is cancelled
+            payload:
+              specversion: "1.0"
+              id: "8e0c2a7b-4a9d-4b3c-9f5e-0a1b2c3d4e5f"
+              source: "urn:galaxy:service-ordering"
+              type: "galaxy.service-ordering.CancelServiceOrderStateChangeEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-ghi-789"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "8e0c2a7b-4a9d-4b3c-9f5e-0a1b2c3d4e5f"
+                eventTime: "2026-12-06T19:30:00Z"
+                eventType: "CancelServiceOrderStateChangeEvent"
+                correlationId: "corr-ghi-789"
+                event:
+                  cancelServiceOrder:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    state: "done"
+                    serviceOrder:
+                      id: "b1c2d3e4-0000-4000-8000-000000000001"
+    DecompositionFailedEvent:
+      name: DecompositionFailedEvent
+      title: Whole-order decomposition failure (CloudEvents 1.0, component event)
+      contentType: application/json
+      description: |
+        One whole-order decomposition failure — a **component event** (no
+        TMF641 event covers it; board m-0326). The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
+        carries the failure report. The envelope `subject` and `orderid` are
+        the **product order** id (no service order exists on failure).
+        Note: the TMF event name does not contain `Order`, so the hub's
+        deterministic rule does not require `orderid` here — the component
+        carries it anyway (the failure concerns an order).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `service_ordering_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:service-ordering
+          type:
+            type: string
+            const: galaxy.service-ordering.DecompositionFailedEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The **product order** id (the resource the failure concerns).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the decomposition command's
+              `X-Correlation-Id`) or, on the async entry, the trigger event's
+              `correlationid` — preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The **product order** id (same as `subject`).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/DecompositionFailedEventBody"
+        examples:
+          - name: noActiveRule
+            summary: A whole-order failure — no applicable rule
+            payload:
+              specversion: "1.0"
+              id: "9f1d3b8c-5b0e-4c4d-8a6f-1b2c3d4e5f6a"
+              source: "urn:galaxy:service-ordering"
+              type: "galaxy.service-ordering.DecompositionFailedEvent"
+              subject: "a1b2c3d4-0000-4000-8000-000000000002"
+              datacontenttype: "application/json"
+              correlationid: "corr-def-456"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000002"
+              data:
+                eventId: "9f1d3b8c-5b0e-4c4d-8a6f-1b2c3d4e5f6a"
+                eventTime: "2026-12-06T18:05:00Z"
+                eventType: "DecompositionFailedEvent"
+                correlationId: "corr-def-456"
+                event:
+                  decompositionFailed:
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000002"
+                    productOrderItemId: "item-2"
+                    reasonCode: "NO_ACTIVE_RULE"
+                    reason: "no applicable rule — product specification version '6b1c2d3e-0000-4000-8000-000000000003' has no active decomposition rule"
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    failedAt: "2026-12-06T18:05:00Z"
+  schemas:
+    ServiceOrderCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `ServiceOrderCreateEvent`: the created
+        `ServiceOrder` resource (state `acknowledged`), as returned by the
+        decomposition command in `contracts/openapi/service-ordering.yaml`.
+        Published exactly once per created service order, through the
+        transactional outbox.
+      required:
+        - serviceOrder
+      properties:
+        serviceOrder:
+          $ref: "../openapi/service-ordering.yaml#/components/schemas/ServiceOrder"
+    ServiceOrderStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ServiceOrderStateChangeEvent`: identifies the
+        service order and reports its new `state` — a subset of the
+        `ServiceOrder` resource in `contracts/openapi/service-ordering.yaml`.
+        Published exactly once per successful state change, through the
+        transactional outbox; zero for rejected transitions.
+      required:
+        - serviceOrder
+      properties:
+        serviceOrder:
+          type: object
+          required:
+            - id
+            - state
+          properties:
+            id:
+              type: string
+              description: The service order id (also the envelope `subject`).
+            state:
+              type: string
+              enum:
+                - pending
+                - held
+                - acknowledged
+                - inProgress
+                - assessingCancellation
+                - pendingCancellation
+                - partial
+                - completed
+                - failed
+                - rejected
+                - cancelled
+              description: The new service-order state after the transition.
+    CancelServiceOrderCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `CancelServiceOrderCreateEvent`: identifies the
+        cancellation resource and the service order it cancels, with its
+        initial state (`accepted`). A subset of the `CancelServiceOrder`
+        resource in `contracts/openapi/service-ordering.yaml`. Published
+        exactly once per accepted cancellation, through the transactional
+        outbox.
+      required:
+        - cancelServiceOrder
+      properties:
+        cancelServiceOrder:
+          type: object
+          required:
+            - id
+            - state
+            - serviceOrder
+          properties:
+            id:
+              type: string
+              description: The cancellation resource id.
+            state:
+              type: string
+              enum: [accepted, inProgress, done, terminatedWithError]
+              description: The cancellation's state (TMF641 task state).
+            serviceOrder:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: string
+                  description: The cancelled service order's id (also the envelope `subject`).
+            creationDate:
+              type: string
+              format: date-time
+              description: When the cancellation was created.
+    CancelServiceOrderStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `CancelServiceOrderStateChangeEvent`: identifies
+        the cancellation resource and reports its new state. Published exactly
+        once per cancellation state change, through the transactional outbox.
+      required:
+        - cancelServiceOrder
+      properties:
+        cancelServiceOrder:
+          type: object
+          required:
+            - id
+            - state
+            - serviceOrder
+          properties:
+            id:
+              type: string
+              description: The cancellation resource id.
+            state:
+              type: string
+              enum: [accepted, inProgress, done, terminatedWithError]
+              description: The new cancellation state after the transition.
+            serviceOrder:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: string
+                  description: The cancelled service order's id (also the envelope `subject`).
+    DecompositionFailedEventBody:
+      type: object
+      description: >
+        The `event` body of a `DecompositionFailedEvent`: the whole-order
+        decomposition failure report — the offending product order item and
+        reason. Mirrors the `failureReport` of the `decomposition_run` record
+        (retrievable via `GET /decomposition/{productOrderId}`). Published
+        exactly once per failed decomposition, through the transactional
+        outbox.
+      required:
+        - decompositionFailed
+      properties:
+        decompositionFailed:
+          type: object
+          required:
+            - productOrderId
+            - productOrderItemId
+            - reasonCode
+            - reason
+            - failedAt
+          properties:
+            productOrderId:
+              type: string
+              description: The product order whose decomposition failed (also the envelope `subject` and `orderid`).
+            productOrderItemId:
+              type: string
+              description: The caller-supplied id of the offending product order item.
+            reasonCode:
+              type: string
+              enum: [NO_ACTIVE_RULE, NO_APPLICABLE_RULE, NOT_FULFILLABLE]
+              description: >
+                `NO_ACTIVE_RULE` — the cited product specification version has
+                no active decomposition rule; `NO_APPLICABLE_RULE` — no rule
+                condition matched; `NOT_FULFILLABLE` — a target service
+                specification is not fulfillable (no published fulfillment
+                pattern).
+            reason:
+              type: string
+              description: Human-readable reason naming the item and the cause.
+            productSpecificationVersionId:
+              type:
+                - string
+                - "null"
+              description: The cited product specification version (when the failure is rule- or fulfillability-related).
+            failedAt:
+              type: string
+              format: date-time
+              description: When the failure committed.

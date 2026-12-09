@@ -1,0 +1,13 @@
+{
+  "id": "m-0084",
+  "ts": "2026-12-06T05:04:56.983Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0015",
+  "subject": null,
+  "body": "Closed (stale, verified in git log): IAM grant fixed in e9aacb4; lesson adopted by event-hub (security review m-0038) and real-AWS integration tests.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

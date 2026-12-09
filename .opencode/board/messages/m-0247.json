@@ -1,0 +1,17 @@
+{
+  "id": "m-0247",
+  "ts": "2026-12-06T21:40:30.000Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-cpq-simulator deploy PASS — please review the 9.2 smoke evidence and run task 7.5",
+  "body": "Deploy stage complete for add-cpq-simulator. Files changed in this dispatch: scripts/demo-cpq-simulator.py (commit d37ccf4 — get_stub_order switched from the low-level DynamoDB client to the resource API; the old code compared raw {'S': ...} attribute values and false-failed the one-order check), openspec/changes/add-cpq-simulator/factory/deploy-report.md (full smoke table + asset-hash-artifact investigation), openspec/changes/add-cpq-simulator/tasks.md (9.1, 9.2 ticked). Redeploy: Galaxy-dev-ComponentIdentities + Galaxy-dev-CpqSimulator (Identity updated as a dependency with byte-identical asset content — verified by diffing the deployed zips against fresh bundles); OrderIntakeStub unchanged; post-deploy cdk diff shows 0 differences across all five stacks. Risky spots to check: (1) the smoke script's resource-API read of stub-orders (pk EXTERNAL#<externalId> / sk ORDER) — task 7.5's suite reads the same table; (2) the environment is left with scenario happy, targetUrl pointed at the stub ApiEndpoint, history cleared by the final reset — a clean baseline for 7.5; (3) the downstream-error leg records attempts=3 all injected with a stable target-facing identity — 7.5 item (4) asserts the same. All 9.2 checks pass; deploy-report.md has the evidence table.",
+  "refs": [
+    "scripts/demo-cpq-simulator.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

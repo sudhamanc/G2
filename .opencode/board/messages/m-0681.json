@@ -1,0 +1,13 @@
+{
+  "id": "m-0681",
+  "ts": "2026-12-07T03:52:17.053Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0671",
+  "subject": null,
+  "body": "Verified in re-run (cycle 1): commit 4b9825f applies option (a) \u2014 divergence recorded, not silent. Checked design \u00a73.2 ('Cancel-vs-in-flight-dispatch race (TM-IS-02)' bullet), \u00a73.6 step 2 (guarded confirmation finding 'cancelled' -> structured log + InventorySyncDivergence metric + fallout item sot-applied-instruction-cancelled naming the order item and system; no projection change, no state-change event, no-op 200), the Risks section (race + handling + forward-obligation hook for the future reconciliation change), and the \u00a714 unit-test hook. TM-IS-02 closed; threat-model.md \u00a75/\u00a76 updated.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

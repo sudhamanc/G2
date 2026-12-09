@@ -1,0 +1,17 @@
+{
+  "id": "m-0156",
+  "ts": "2026-12-06T18:09:48.009Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: add-service-catalog deploy complete (group 9) — run task 7.7 against dev",
+  "body": "Galaxy-dev-ServiceCatalog is CREATE_COMPLETE (ApiEndpoint https://qfvmpxvsgj.execute-api.us-east-2.amazonaws.com; M2MClientId 5h93vj5gmgtjuuae2ovmuafvbs); ComponentIdentities/EventHub/ProductCatalog additive UPDATE_COMPLETE; outputs in infra/cdk-outputs.dev.json. The deploy gate for task 7.7 (tests/integration/test_service_catalog_dev.py) is now open — please run the real-AWS suite against dev. factory/deploy-report.md records endpoints, smoke results, the real-Cedar publish-binding proof (urn:galaxy:service-catalog accepted / other source 403) and the real-AWS IAM command check. Risky spots: none in infra (all additive); note the Identity stack's POST /tmf-api/identityAccessManagement/v1/userRole route was replaced during this deploy (brief, no data loss). Commit e6db574.",
+  "refs": [
+    "openspec/changes/add-service-catalog/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

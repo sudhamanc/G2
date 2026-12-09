@@ -1,0 +1,76 @@
+[project]
+name = "galaxy-workspace"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+  "services/*",
+  "agents/*",
+  "simulators/*",
+  "packages/py-common",
+  "packages/fulfillment-dsl",
+  "tests/stubs/order-intake",
+]
+
+[dependency-groups]
+dev = [
+  "ruff",
+  "mypy",
+  "pytest",
+  "pytest-cov",
+  "hypothesis",
+  # cloud verification tests (tests/integration, tests/security): real AWS
+  # calls; botocore[crt] provides the login-credential provider the
+  # aws-toolkit profile needs.
+  "boto3",
+  "botocore[crt]",
+  # D4 (fix-event-hub-followups): the workspace members the suites import,
+  # so a bare root `uv run pytest` can collect every test tree. Their own
+  # deps (psycopg, pydantic, aws-lambda-powertools, pyjwt[crypto], ...)
+  # arrive transitively via galaxy-common. Per-workspace runs keep their
+  # own environments and are unaffected.
+  "galaxy-common",
+  "galaxy-fulfillment-dsl",
+  "galaxy-event-hub",
+  "galaxy-health",
+  "galaxy-identity-access",
+  "galaxy-product-catalog",
+  "galaxy-product-ordering",
+  "galaxy-sample-handler",
+  "galaxy-service-catalog",
+  "galaxy-cpq-simulator",
+  "galaxy-stub-order-intake",
+  # third-party test deps the suites import directly but no member pulls in:
+  # pyyaml (tests/contract/*_wsgi.py, envelope-drift tests) and moto
+  # (tests/security/*). schemathesis stays ephemeral (`uv run --with
+  # schemathesis pytest ...`; pytest.importorskip skips, never errors).
+  "pyyaml",
+  "moto",
+]
+
+# uv workspace sources for the D4 dev-group members (design › Repo test
+# hygiene — D4): the members resolve from this workspace, not PyPI.
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+galaxy-fulfillment-dsl = { workspace = true }
+galaxy-event-hub = { workspace = true }
+galaxy-health = { workspace = true }
+galaxy-identity-access = { workspace = true }
+galaxy-product-catalog = { workspace = true }
+galaxy-product-ordering = { workspace = true }
+galaxy-sample-handler = { workspace = true }
+galaxy-service-catalog = { workspace = true }
+galaxy-cpq-simulator = { workspace = true }
+galaxy-stub-order-intake = { workspace = true }
+
+# Bare `uv run pytest` from the repo root (board m-0098): collect only the
+# service/package/test trees; never recurse into infra (CDK app + its own
+# Lambda packages with their own venvs/pytest configs) or build output.
+[tool.pytest.ini_options]
+testpaths = ["services", "packages", "tests"]
+norecursedirs = ["infra", "node_modules", "cdk.out", ".venv", "dist", "build", ".git", ".hypothesis", "*.egg-info"]

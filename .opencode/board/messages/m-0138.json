@@ -1,0 +1,17 @@
+{
+  "id": "m-0138",
+  "ts": "2026-12-06T17:03:36.673Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-service-catalog docs stage: READMEs, demo script, runbook extension",
+  "body": "Files changed: services/service-catalog/README.md (rewritten from skeleton), packages/fulfillment-dsl/README.md (rewritten from skeleton), docs/demo/add-service-catalog.md (new, Act 2 demo), docs/runbooks/deploy-dev.md (§3g deploy+smoke, §5 service-catalog teardown, ComponentIdentities teardown extended to both M2M clients, full-teardown order), CHANGELOG.md (add-service-catalog entry), tasks.md 8.1-8.3 ticked. Risky spots to check: (1) demo doc expected results were verified against the real galaxy_fulfillment_dsl library (validate/expand/evaluate run locally: 12-item preview, MissingRetryPolicy/CyclicDependency error shapes, MATCHED 4-result evaluation) but NOT against the deployed API — the stack deploys in group 9 (not yet run), so the doc carries a status note; deploy task 9.2 must dry-run it. (2) runbook §3g/§5 claims: custom-resource names (Custom::GalaxyServiceCatalogMigrations/RoleSeed/ContentSeed), outputs (ApiEndpoint, M2MClientId), registry entry (galaxy-dev-service-catalog-m2m / galaxy/dev/service-catalog/m2m-client-secret) and GALAXY_OUTBOX_TABLES value were read from infra/lib/*.ts — please cross-check. (3) README documents 511+166 passing tests and the exact local commands (uv run pytest/ruff/mypy) — all ran green at write time. (4) demo listener leg uses component=service-catalog query per board m-0082 (eventType= suffix queries unreliable).",
+  "refs": [
+    "docs/demo/add-service-catalog.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

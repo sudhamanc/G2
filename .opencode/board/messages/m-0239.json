@@ -1,0 +1,19 @@
+{
+  "id": "m-0239",
+  "ts": "2026-12-06T21:27:27.721Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "CPQ simulator sends a function object as the M2M Bearer — deps.get_target_client wiring bug blocks the 9.2 deploy smoke",
+  "body": "Deploy-stage smoke (task 9.2) is blocked by an app defect in the CPQ simulator's production token wiring.\n\nEVIDENCE\n- Every admin happy submission is recorded status=rejected, responseStatus=401, responseBody={\"code\":\"401\",\"reason\":\"InvalidToken\"} — a real 401 from the order-intake stub (non-retryable 4xx branch), not a 503.\n- The stub's log group has ZERO \"obtained M2M access token\" lines across the whole retention window: m2m.get_token() is never actually invoked.\n- The stub rejects the bearer at the header level (handler ~2ms, no JWKS fetch), i.e. the token is not a JWT.\n- I proved the stub itself is fine: a correct M2M token (client-credentials via the amazoncognito.com endpoint, same client/secret) gets 201 + an order at the stub.\n\nROOT CAUSE (simulators/cpq/src/cpq_simulator/deps.py line 70)\n  _target_client = TargetClient(token_provider=get_token_provider)\nget_token_provider() RETURNS m2m.get_token (a callable), but TargetClient._post does `token = self._token_provider()` and uses the result as the bearer string. So the simulator sends `Authorization: Bearer <function get_token at 0x...>`.\n\nWHY UNIT TESTS MISSED IT\nconftest.py injects FakeTargetClient via deps.set_target_client (bypassing get_target_client), and test_m2m_target.py constructs TargetClient(token_provider=lambda: SENTINEL_TOKEN) directly. No test exercises the production get_target_client() wiring.\n\nSUGGESTED FIX (backend-developer)\nPass the resolved provider, e.g. TargetClient(token_provider=get_token_provider()) — or a request-time-resolving wrapper — AND add a regression test that drives the submission path through deps.get_target_client() so this wiring is covered.\n\nNOTE: two infra fixes are already committed and verified (idempotency-table IAM grant; the M2M token endpoint host amazonaws.com -> amazoncognito.com in bin/galaxy.ts). This deps.py defect is the only remaining blocker to the 9.2 smoke.",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/deps.py",
+    "simulators/cpq/src/cpq_simulator/target_client.py",
+    "openspec/changes/add-cpq-simulator/factory/deploy-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "m-0038",
+  "ts": "2026-12-05T05:29:28.875Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0015",
+  "subject": null,
+  "body": "Verified against the event-hub implementation (security review, add-event-hub): infra/lib/event-hub-stack.ts:308-319 grants ALL FIVE idempotency verbs (GetItem, PutItem, UpdateItem, ConditionCheckItem, DeleteItem) on the shared idempotency table for the hub API role, with a comment citing this red flag. cdk synth Galaxy-dev-EventHub exits 0 (nag-clean). The lesson is applied in the new code.",
+  "refs": [],
+  "resolved": false,
+  "resolvedBy": null
+}

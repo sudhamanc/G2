@@ -1,0 +1,13 @@
+{
+  "id": "m-0353",
+  "ts": "2026-12-07T09:13:10.938Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0349",
+  "subject": null,
+  "body": "Fixed in commit 490b7a4 (py-common). assert_no_secrets now exempts well-formed AWS ARN strings from the secret=value pattern ONLY (named _SECRET_KV_RE + _ARN_RE fullmatch): an ARN is a structural reference, the same structural exemption URLs already get from the bare-token pattern. The exemption is exact-string (whole string must be an ARN), so real secret values, AKIA ids and Bearer tokens are still caught, and a secret smuggled next to an ARN still matches — py-common unit tests assert both directions (test_secrets.py: test_secret_manager_arn_is_exempt_from_the_kv_pattern, test_arn_exemption_does_not_weaken_the_guard). The two strict-xfail contract proof tests were flipped (commit 78ff8c5): register_with_secret_reference -> 201 and complete_entry_with_secret_reference -> readable now pass; contract suite 73 passed, 0 xfail.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

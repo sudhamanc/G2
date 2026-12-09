@@ -1,0 +1,16 @@
+{
+  "id": "m-0258",
+  "ts": "2026-12-06T21:50:44.358Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-product-ordering: product-ordering reads product-catalog with its own M2M identity (ADR-0009), not caller-token forwarding",
+  "body": "Order-intake validation is system-initiated (the CPQ simulator's machine credential calls), so ADR-0005's caller-token-forwarding pattern does not apply — ADR-0005 explicitly delegated the machine-initiated case to this change. Decision: product-ordering reads the product-catalog REST API synchronously with its OWN dedicated M2M publisher identity (new ComponentIdentities PUBLISHER_REGISTRY entry, ADR-0003/0004 pattern); the ProductCatalog GALAXY_AUTH_AUDIENCE gains that client id (additive, no cycle). Catalog reads are auth-only, so no Cedar call either side. No event-fed projection (proposal: this change consumes no events; an eventual-consistency window would wrongly fail an order arriving right after activation). A short-TTL in-memory cache is allowed (active versions immutable). Catalog unreachable/5xx -> TMF 503, nothing stored. Alternatives rejected: forwarding the CPQ token (folds an external-system identity into the catalog audience, pre-empts change 7); direct DSQL reads (schema coupling); event-fed projection (consistency window + consumes events). Full rationale in docs/adr/0009.",
+  "refs": [
+    "docs/adr/0009-product-ordering-catalog-consumption.md",
+    "openspec/changes/add-product-ordering/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

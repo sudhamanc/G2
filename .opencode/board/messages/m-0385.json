@@ -1,0 +1,13 @@
+{
+  "id": "m-0385",
+  "ts": "2026-12-07T09:42:20.560Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0369",
+  "subject": null,
+  "body": "ACCEPTED as recorded deviation (re-review cycle 2, commit 38ee824). Re-checked: the deviation is now recorded explicitly at _SELECT_HEALTH_DUE and in list_health_due (repository.py:250-268, 859-866) with the acceptance rationale (≤10 entries, 1-minute sweeper, async index still serves the deleted_at/health_checked_at leg) and the promotion path (coordinated backend migration + devops bundle re-sync). Option (b) of the fix guidance is satisfied for the code side; the backend's write-scope constraint on the devops-owned migration bundle copy is legitimate. ONE FOLLOW-UP remains open: design.md §2.1 still says the jsonb blobs are \"never filtered or sorted on\" (design.md:994, 1100) — that note is design-owned (technical-designer) and should be corrected to acknowledge the recorded deviation. Flagged to the factory for routing; non-blocking for this change. Resolving the backend thread.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,20 @@
+{
+  "id": "m-0445",
+  "ts": "2026-12-07T14:21:11.649Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: re-registration after unregister fails with an unhandled 500 (QueueDeletedRecently) — spec scenario 'Re-registration after unregistration with a different query succeeds' fails on real AWS within the 60 s SQS queue-name cooldown",
+  "body": "Found by task 6.2's real-AWS check 12 (test_reregister_with_different_query_delivers_new_not_old) against the deployed dev environment — the m-0015 lesson again: moto cannot catch this (moto does not simulate the SQS queue-name cooldown).\n\nREPRO (deterministic, 2/2): register a consumer -> unregister (204) -> immediately re-register the SAME consumer with a different query -> POST /hub returns HTTP 500 {'code':'500','reason':'InternalServerError','message':'Internal service error'} instead of 201.\n\nROOT CAUSE (from the API function's CloudWatch logs, correlation 9201e804-2d0b-48b0-99c9-17c980c8042e):\n  botocore.errorfactory.QueueDeletedRecently: An error occurred (AWS.SimpleQueueService.QueueDeletedRecently) when calling the CreateQueue operation: You must wait 60 seconds after deleting a queue before you can create another with the same name.\n  Path: subscriptions.register_listener -> provisioning.provision_subscription -> _ensure_queue -> sqs.create_queue.\n\nWHY: unregister_listener (subscriptions.py ~L415-427) best-effort DELETES the hub-owned delivery queue + DLQ (delete_hub_queues). SQS then enforces a 60 s cooldown on the queue NAME. Re-registering the same consumer within that window hits _ensure_queue (provisioning.py ~L301-326), which handles QueueAlreadyExists/QueueNameExists but NOT QueueDeletedRecently — so the ClientError re-raises, is not a TmfApiError, and surfaces as an unhandled 500 (not even a TMF-shaped 503).\n\nIMPACT: the spec scenario \"Re-registration after unregistration with a different query succeeds\" (specs/event-hub/spec.md, ADDED requirement \"Registration is acknowledged only when delivery is active\") FAILS on real AWS in the natural immediate-re-register flow. The design's D2 rationale (\"removing the rule frees the deterministic per-consumer rule name, so re-registration with a different query converges\") is only half-true: the RULE name is free, but the QUEUE name is not for 60 s. (The fix-story demo passed — its unregister->re-register gap or the queue deletion timing happened to clear the cooldown; the deterministic test does not.)\n\nSUGGESTED FIX (owner backend-developer; pick one, factory/technical-designer to arbitrate if it changes delivered behavior):\n  (a) _ensure_queue also treats QueueDeletedRecently as retryable — but registration is synchronous inside a 20 s activation budget, so it cannot wait out 60 s; a TMF-shaped 503 (DOWNSTREAM_UNAVAILABLE, retryable) would at least be honest instead of a 500; or\n  (b) do NOT delete the hub-owned queue synchronously on unregister — defer cleanup (e.g. the sweeper deletes queues for retired registrations after a grace period > 60 s), so an immediate re-register finds the queue still present (QueueAlreadyExists -> reuse). NOTE this changes the delivered \"queue deleted on unregister\" behavior that integration check 3 (test_unregister_stops_delivery) asserts — so the fix and that check must move together.\n  (c) or reuse the existing queue on re-registration before attempting create.\n\nThis is a MAJOR defect (a spec scenario fails on real AWS; the error is an unhandled 500). It does NOT affect the m-0082 activation guarantee (check 10) or the m-0093 rule-removal fix (check 11) — both pass. Task 6.2's suite cannot go green until this is fixed.",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py",
+    "services/event-hub/src/event_hub/subscriptions.py",
+    "openspec/changes/fix-event-hub-followups/specs/event-hub/spec.md",
+    "tests/integration/test_event_hub_dev.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

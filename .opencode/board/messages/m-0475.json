@@ -1,0 +1,22 @@
+{
+  "id": "m-0475",
+  "ts": "2026-12-06T23:23:36.297Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-PO-07 (nit) — cross-module use of private helpers orders._authorize / orders._validation_error",
+  "body": "Code review of add-product-ordering (verdict PASS; nit). accept.py, cancellation.py, reports.py and relationships.py all call orders._authorize(...) and orders._validation_error(...) — underscore-private helpers reached from four other modules. They are de-facto shared API (the authorize call is THE fail-closed Cedar gate, design D12). Suggested fix: promote them to public names (e.g. authorize_command / validation_error) or move both into a small shared module (e.g. authz.py or errors.py) and update the call sites; keep behavior identical. Purely maintainability — the private prefix currently misleads readers about who may call them.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/orders.py:234",
+    "services/product-ordering/src/product_ordering/orders.py:425",
+    "services/product-ordering/src/product_ordering/accept.py:211",
+    "services/product-ordering/src/product_ordering/cancellation.py:107",
+    "services/product-ordering/src/product_ordering/reports.py:96",
+    "services/product-ordering/src/product_ordering/relationships.py:137"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

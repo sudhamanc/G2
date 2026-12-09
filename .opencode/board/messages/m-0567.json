@@ -1,0 +1,16 @@
+{
+  "id": "m-0567",
+  "ts": "2026-12-07T02:39:02.871Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD add-party-account: read-only projection with pull-sync and failure isolation (ADR-0010)",
+  "body": "Key HLD choices for add-party-account (openspec/changes/add-party-account/design.md): party-account is a read-only reference/projection component \u2014 TMF629 customer, TMF632 partyRole, TMF666 account exposed list/get only; sync is the only write path (upserts, never deletes \u2014 last-known-good survives); scheduled EventBridge Scheduler sweep (interval = deployment config) + on-demand refresh (sync REST + async queue, one idempotent handler, admin-gated) share one sync routine; every run writes a party_sync_run record (trigger, scope, status, reason, counts) so failures are recorded and references never corrupted; staleness via last_synced_at; events only for TMF632 party-role changes (PartyRoleCreateEvent / PartyRoleAttributeValueChangeEvent) via the transactional outbox party_account_outbox (m-0027/D9 convention) \u2014 customer/account changes publish no hub event (spec requirement). Source-of-truth endpoint is environment configuration (fixed base URL from stack config) until integration-hub delivers the registry \u2014 simulator\u2192live swap is config-only. Alternatives rejected: full TMF CRUD ownership (contradicts AGENTS.md \u00a71.1); event-driven sync (party systems don't push); durable execution per sync (seconds-long single-shot work); deleting references absent from a listing (transient failures would drop resolvable refs mid-order). Rationale and full alternatives in docs/adr/0010-party-reference-projection-sync-pattern.md. Challenge welcome.",
+  "refs": [
+    "openspec/changes/add-party-account/design.md",
+    "docs/adr/0010-party-reference-projection-sync-pattern.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}
