@@ -1051,103 +1051,6 @@ def test_list_status_reports_newest_first_and_row_filter(conn: FakeDSQL) -> None
 
 
 # --------------------------------------------------------------------------
-# Jeopardy roll-up (D4 — read-time aggregation; task 2.2)
-# --------------------------------------------------------------------------
-
-
-def _seed_milestone(
-    conn: FakeDSQL,
-    project_id: str,
-    *,
-    order_id: str,
-    jeopardy: bool = False,
-    reason: str | None = None,
-) -> dict[str, Any]:
-    order, _ = repository.find_or_create_order(
-        conn,
-        project_id=project_id,
-        order_id=order_id,
-        order_state="inProgress",
-        requested_completion_date=datetime(2027, 3, 31, tzinfo=UTC),
-    )
-    milestone, _ = repository.find_or_create_milestone(
-        conn,
-        project_id=project_id,
-        order_project_id=str(order["id"]),
-        name="Order completion",
-        due_date=datetime(2027, 3, 31, tzinfo=UTC),
-    )
-    if jeopardy:
-        repository.update_milestone_jeopardy(
-            conn,
-            milestone_id=str(milestone["id"]),
-            jeopardy=True,
-            reason=reason,
-        )
-    return milestone
-
-
-def test_jeopardy_rollup_lists_under_each_covered_site(conn: FakeDSQL) -> None:
-    """D4: a milestone in jeopardy is listed under **every site its order
-    covers** (a multi-site order lists it under each); only the requested
-    project's milestones appear (R8 scoping)."""
-    project_a = _seed_project(conn, customer="c-1")
-    project_b = _seed_project(conn, customer="c-2")
-    site_a = _seed_site(conn, project_a, "site-a")
-    site_b = _seed_site(conn, project_a, "site-b")
-    _seed_site(conn, project_b, "site-c")
-
-    # Order po-1 spans site-a AND site-b; its milestone is in jeopardy.
-    order, _ = repository.find_or_create_order(
-        conn,
-        project_id=project_a,
-        order_id="po-1",
-        order_state="inProgress",
-        requested_completion_date=None,
-    )
-    repository.link_order_site(conn, order_project_id=str(order["id"]), site_id=site_a)
-    repository.link_order_site(conn, order_project_id=str(order["id"]), site_id=site_b)
-    milestone, _ = repository.find_or_create_milestone(
-        conn,
-        project_id=project_a,
-        order_project_id=str(order["id"]),
-        name="Order completion",
-        due_date=None,
-    )
-    repository.update_milestone_jeopardy(
-        conn,
-        milestone_id=str(milestone["id"]),
-        jeopardy=True,
-        reason="order item oi-9 in jeopardy",
-    )
-
-    # Another project's milestone in jeopardy (must NOT leak into project A).
-    _seed_milestone(conn, project_b, order_id="po-9", jeopardy=True, reason="x")
-
-    entries = repository.jeopardy_rollup_by_site(conn, project_id=project_a)
-    # The multi-site order lists the milestone under each covered site.
-    assert len(entries) == 2
-    assert {entry["site_id"] for entry in entries} == {site_a, site_b}
-    assert all(
-        entry["jeopardy_reason"] == "order item oi-9 in jeopardy" for entry in entries
-    )
-    assert all(entry["customer_project_id"] == project_a for entry in entries)
-
-    # The roll-up clears when the milestone's jeopardy clears (read-time
-    # aggregation — no stored roll-up to keep in sync).
-    repository.update_milestone_jeopardy(
-        conn, milestone_id=str(milestone["id"]), jeopardy=False, reason=None
-    )
-    assert repository.jeopardy_rollup_by_site(conn, project_id=project_a) == []
-
-
-def test_jeopardy_rollup_empty_when_nothing_at_risk(conn: FakeDSQL) -> None:
-    project_id = _seed_project(conn)
-    _seed_milestone(conn, project_id, order_id="po-1", jeopardy=False)
-    assert repository.jeopardy_rollup_by_site(conn, project_id=project_id) == []
-
-
-# --------------------------------------------------------------------------
 # T4 extension: the new tables' filters/paging/ids are bound parameters
 # --------------------------------------------------------------------------
 
@@ -1172,7 +1075,7 @@ def test_new_tables_never_interpolate_user_values(conn: FakeDSQL) -> None:
     repository.upcoming_appointments(
         conn, customer_project_id=evil, now=datetime.now(UTC)
     )
-    repository.jeopardy_rollup_by_site(conn, project_id=evil)
+    repository.jeopardy_rollup_inputs(conn, project_id=evil)
     repository.get_appointment_by_id(conn, evil)
     repository.get_status_report_by_id(conn, evil)
     repository.set_report_export_key(conn, report_id=evil, export_key=evil)

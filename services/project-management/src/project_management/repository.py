@@ -59,7 +59,6 @@ __all__ = [
     "insert_task",
     "item_states_for_order",
     "item_states_for_site",
-    "jeopardy_rollup_by_site",
     "jeopardy_rollup_inputs",
     "link_order_site",
     "list_appointments",
@@ -1520,10 +1519,6 @@ def list_status_reports(
 #: showcase scale is dozens of rows per project; R11 bounds the read).
 _BOUNDED_READ_LIMIT = 1000
 
-_SELECT_JEOPARDY_MILESTONES = (
-    _SELECT_MILESTONE + " WHERE customer_project_id = %s AND jeopardy = %s"
-)
-
 
 def _order_site_rows(
     conn: Executor, milestone_rows: Sequence[dict[str, Any]]
@@ -1589,29 +1584,6 @@ def report_projection_rows(
         "ra_item_rows": ra_item_rows,
         "appointment_rows": appointment_rows,
     }
-
-
-def jeopardy_rollup_by_site(conn: Executor, *, project_id: str) -> list[dict[str, Any]]:
-    """The jeopardy roll-up (D4): every milestone of the **requested project
-    only** (R8 — the scoping decision happens before any aggregation query)
-    in jeopardy, each listed under **every site its underlying order covers**
-    (a multi-site order lists the milestone under each covered site). The
-    join through ``project_order_site`` is two parameterized reads, no join
-    (the #6 pattern). Entries clear automatically when the milestone's
-    jeopardy clears — the aggregation reads current state (no stored roll-up).
-    Returns one entry per (milestone, covered site): the milestone columns
-    plus ``site_id``."""
-    rows = _rows_of(conn.execute(_SELECT_JEOPARDY_MILESTONES, (project_id, True)))
-    entries: list[dict[str, Any]] = []
-    for row in rows:
-        milestone = _row_to_dict(_MILESTONE_COLUMNS, row)
-        site_ids = site_ids_for_order(conn, str(milestone["order_project_id"]))
-        if site_ids:
-            for site_id in site_ids:
-                entries.append({**milestone, "site_id": site_id})
-        else:
-            entries.append({**milestone, "site_id": None})
-    return entries
 
 
 # --------------------------------------------------------------------------
