@@ -35,3 +35,8 @@ Group 1 (contracts + scaffolding) complete: 1.1 contract lint + security details
 - Artifacts: services/project-management/src/project_management/models.py, packages/api-clients/**
 - Issues: none
 - Decision: groups 2 (data) + 7 (infra) dispatched in parallel; groups 3-6 follow sequentially on the backend.
+## 7. build · devops-engineer · PASS · 2026-12-09T07:18:32Z
+Task 7.1 complete (commit e5fb68a): additive command queue + DLQ (R1 — no sqs:SendMessage grant anywhere, party-account T-12 pattern), command consumer function + least-privilege role, documents bucket, router's only-new S3 grant on project-reports/*, env per design §8. Jest 39/39 assert queue policy + role/env split + outputs; full infra suite 471/471, lint/typecheck clean, cdk synth nag-clean.
+- Artifacts: infra/lib/project-management-stack.ts, infra/test/project-management-stack.test.ts, tasks.md (7.1 ticked)
+- Issues: build-1 (minor, test-engineer): repo-wide infra:check fails on backend's in-progress repository.py (ruff) + pre-existing packages/agent-tracing ruff errors — outside task scope; re-run once groups 2-6 land
+- Decision: Group 7 done. Backend groups 2-3 still running. Minor challenge m-0928 (five-verb idempotency grant vs design §7 three) routed to technical-designer; review-request m-0929 to test-engineer. Continue hygiene track; await backend groups 2-3.
