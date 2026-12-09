@@ -57,6 +57,13 @@ async function discoverRoots() {
   return roots;
 }
 
+async function lastCommitTs(root) {
+  try {
+    const { stdout } = await execFileP('git', ['log', '-1', '--format=%cI'], { cwd: root });
+    return stdout.trim();
+  } catch { return ''; }
+}
+
 // ---------------------------------------------------------------- board data
 
 async function loadBoard() {
@@ -127,7 +134,7 @@ async function loadKanban() {
     if (!changes.has(id)) {
       changes.set(id, {
         id, title: '', column: 'queued', stage: '', agent: '', status: '', ts: '',
-        wt: '', path: '', archived: false, factoryLast: null, entries: [],
+        wt: '', path: '', root: '', archived: false, factoryLast: null, derived: false, entries: [],
       });
     }
     return changes.get(id);
@@ -146,6 +153,7 @@ async function loadKanban() {
       const curTs = card.ts || '';
       if (canonical || cardTs >= curTs) {
         card.wt = label;
+        card.root = root;
         card.path = path.join(root, 'openspec', 'changes', id, 'factory', 'log.md');
         if (last) { card.stage = last.stage; card.agent = last.agent; card.status = last.status; card.ts = last.ts; }
         card.entries = entries;
@@ -191,6 +199,7 @@ async function loadKanban() {
     } catch { /* no board dir */ }
   }
 
+  const SELF_HEAL_MIN = 60; // a log this many minutes behind real activity counts as stale
   for (const card of changes.values()) {
     if (card.archived) { card.column = 'done'; card.status = 'archived'; continue; }
     const s = (card.status || '').toUpperCase();
@@ -201,6 +210,25 @@ async function loadKanban() {
     else card.column = 'in-progress';
     const fm = boardByChange.get(card.id);
     if (fm && fm.author === 'factory') card.factoryLast = { ts: fm.ts, subject: fm.subject, kind: fm.kind };
+
+    // Self-heal: when the factory log is missing or far behind real activity
+    // (board messages + git commits), derive the card from that activity so a
+    // stale/absent log never renders as the true state. `factory-log.mjs check`
+    // flags the same gap so the factory can write the missing entry.
+    const commitTs = card.root ? await lastCommitTs(card.root) : '';
+    // Self-heal ONLY a change that really exists (has an openspec/changes dir,
+    // so card.root is set) with real git activity landing and a log that is
+    // missing or behind that git. A board message alone is dialogue, not work,
+    // and a planned change has no worktree — neither may mark a card derived.
+    const logStale = !card.ts || (commitTs && (Date.parse(commitTs) - Date.parse(card.ts)) / 60000 > SELF_HEAL_MIN);
+    if (card.root && commitTs && logStale && card.wt === 'change/' + card.id) {
+      card.column = 'in-progress';
+      card.agent = (fm && fm.author) ? fm.author : (card.agent || 'factory');
+      card.status = 'DERIVED';
+      card.stage = card.stage || 'active';
+      card.ts = commitTs;
+      card.derived = true;
+    }
   }
 
   return { cards: [...changes.values()] };
@@ -307,7 +335,7 @@ const PAGE = `<!doctype html>
   .card .meta { font-size:11px; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
   .badge { font-size:10px; padding:1px 7px; border-radius:9px; color:#fff; white-space:nowrap; }
   .b-pass{background:var(--green)} .b-blocked{background:var(--red)} .b-changes{background:var(--amber)}
-  .b-fail{background:var(--red)} .b-other{background:var(--muted)}
+  .b-fail{background:var(--red)} .b-other{background:var(--muted)} .b-derived{background:var(--blue,#3b82f6)}
   .agent { color:var(--blue); font-weight:600; }
   .card .factory { font-size:10px; color:var(--purple); margin-top:4px; }
   .card.done { opacity:.75; }
@@ -502,6 +530,7 @@ function badgeClass(s) {
   if (s.startsWith('BLOCKED')) return 'b-blocked';
   if (s.startsWith('CHANGES_REQUESTED')) return 'b-changes';
   if (s.startsWith('FAIL')) return 'b-fail';
+  if (s === 'DERIVED') return 'b-derived';
   return 'b-other';
 }
 
