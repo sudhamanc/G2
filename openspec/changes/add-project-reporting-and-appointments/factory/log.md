@@ -50,3 +50,8 @@ Build groups 4-6 complete (tasks 4.1-4.4, 5.1, 6.1): 9 appointment/jeopardy-summ
 - Artifacts: services/project-management/src/project_management/{router,reads,appointments,reports,events,commands,command_consumer}.py + tests, tasks.md (4.1-4.4,5.1,6.1 ticked)
 - Issues: none
 - Decision: Build done. Next: test stage (group 8: 8.1 contract, 8.2 security, 8.4 traceability; 8.3 real-AWS after deploy). Then full threat model + security review (fast-track), deploy, docs, archive (after #6 archives). Review-request m-0933 to test-engineer; R1 build side closed m-0932.
+## 10. test · test-engineer · PASS · 2026-12-09T08:03:11Z
+Build group 8 (test hardening) complete — tasks 8.1/8.2/8.4 done, 8.3 deferred to deploy per handoff. Contract tests cover the 9 new operations (Schemathesis + explicit error shapes); security tests carry R1-R13 through the real router + command consumer; traceability matrix maps all 24 delta scenarios (21 new/changed + 3 restated) to passing tests. Coverage 94% on project_management (threshold 80%); pip-audit clean incl. fpdf2 2.9.0 pin; npm audit's 22 findings pre-existing at branch base, dev/build tooling only, justified (red-flag m-0941). No production defects. Commits 989c5f2, e7ba507, d4d7002.
+- Artifacts: factory/test-report.md, tests/contract/test_project_management_contract.py, tests/security/test_project_reporting_security.py, tasks.md (8.1,8.2,8.4 ticked)
+- Issues: m-0941 (npm audit 22 pre-existing dev-tool findings, justified)
+- Decision: Test PASS. Next: review stage (fast-track) — dispatch code-reviewer (mode code) + security-reviewer (full STRIDE threat model + security code review, verify every threat-sketch row with file:line) in parallel. Then deploy, task 8.3, docs, archive (after #6).
