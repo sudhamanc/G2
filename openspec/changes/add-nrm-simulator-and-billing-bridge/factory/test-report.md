@@ -4,16 +4,16 @@
 **+ post-deploy real-AWS leg (task 9.3, run 2026-12-08 after deploy task 10.1)**
 **Date:** 2026-12-08 · **Change:** `add-nrm-simulator-and-billing-bridge`
 
-> **Task 9.3 (real-AWS leg) verdict: BLOCKED — AWS credentials expired mid-cycle.** Both deploy
-> defects are now **fixed + deployed**: BB-DEV-1 (IntegrationHub audience gate, c684ffe) and
-> BB-DEV-2 (product-catalog audience gate, d63c0a8) — the billing-bridge M2M client reads the
-> registry (200) **and** product-catalog (200; a probe now returns 404-not-found, not 401
-> InvalidAudience). The post-BB-DEV-2 re-run got **5 passed** (was 3) — submits now return 201 —
-> but **8 legs failed on a test-harness bug** (`_get_instruction` returned `_call`'s 3-tuple into a
-> 2-tuple unpack), now **fixed** (12624cf). The re-run that would confirm all legs green is
-> **blocked: the `aws-toolkit` credentials expired** (`ExpiredToken`), so the suite's Secrets
-> Manager / DSQL fixtures cannot run. Human must run `aws login --profile aws-toolkit`; task 9.3
-> stays unticked until the re-run is green. Full detail in §10.
+> **Task 9.3 (real-AWS leg) verdict: CHANGES_REQUESTED — a confirmation-path defect remains,
+> BB-DEV-3 (major).** Both audience gates are fixed + deployed (BB-DEV-1 c684ffe, BB-DEV-2
+> d63c0a8) and the harness bug is fixed (12624cf). The confirming re-run got **7 passed, 6 failed,
+> 1 skipped** (51:58): the happy-path leg is the skip (m-0082 rule-activation latency, not a
+> billing-bridge defect) and the down-scenario leg passes, but **all 6 legs that require a charge
+> to reach `confirmed` are stuck in `sent`** — the charge is created (`externalChargeRef` set) yet
+> never confirms within 540 s (ample for the rate(1 min) sweeper + 120 s confirmation deadline),
+> with `lastError: seam-error: hub seam call failed: TimeoutError`. This is a real defect in the
+> async confirmation path (hub `/invoke`//`poll` seam / poll resolution), **not** a test-harness or
+> timing issue. Task **9.3 is NOT ticked**. Full detail in §10 (BB-DEV-3 §10.8).
 
 ---
 
@@ -457,16 +457,16 @@ NRM simulator are non-agent components). No `agents/<agent>/evals/` artifacts ar
 committed leg-by-leg) · **Run:** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest
 tests/integration/test_billing_bridge_dev.py -q` against the deployed dev environment.
 
-### 10.1 Verdict for 9.3 — BLOCKED (AWS credentials expired; harness bug fixed)
+### 10.1 Verdict for 9.3 — CHANGES_REQUESTED (confirmation-path defect, BB-DEV-3)
 
-The 9.3 suite is **written and committed** (14 tests covering every task-9.3 leg). Both deploy
-defects are **fixed + deployed**: BB-DEV-1 (IntegrationHub audience gate, §10.4, c684ffe) and
-BB-DEV-2 (product-catalog audience gate, §10.6, d63c0a8). The post-BB-DEV-2 re-run got **5 passed**
-(submits now return 201) but **8 legs failed on a test-harness bug** — `_get_instruction` returned
-`_call`'s 3-tuple into a 2-tuple unpack — now **fixed** (12624cf). The confirming re-run is
-**blocked: the `aws-toolkit` credentials expired** (`ExpiredToken`), so the Secrets Manager / DSQL
-fixtures cannot run. Task **9.3 is NOT ticked** — it goes green once credentials are refreshed
-(`aws login --profile aws-toolkit`) and the suite re-runs green. See §10.7.
+The 9.3 suite is **written and committed** (14 tests covering every task-9.3 leg). Both audience
+gates are **fixed + deployed** (BB-DEV-1 §10.4 c684ffe; BB-DEV-2 §10.6 d63c0a8) and the harness
+bug is fixed (12624cf). The confirming re-run (§10.8) got **7 passed, 6 failed, 1 skipped**: the
+happy-path leg is the skip (m-0082 rule-activation latency — not a billing-bridge defect) and the
+down-scenario leg passes, but **all 6 legs requiring a charge to reach `confirmed` are stuck in
+`sent`** — a real defect in the async confirmation path (**BB-DEV-3, §10.8**), not a test-harness
+or timing issue. Task **9.3 is NOT ticked** — it goes green once BB-DEV-3 is resolved and the suite
+re-runs.
 
 ### 10.2 DEPLOY-1 seed (the handoff's DEPLOY-1 NOTE)
 
@@ -558,7 +558,12 @@ then re-deploy `Galaxy-dev-IntegrationHub`. No code change to billing-bridge or 
 
 **Board:** red-flag **m-0857** posted to devops-engineer with the full repro.
 
-### 10.5 Traceability — task 9.3 legs → tests
+### 10.5 Traceability — task 9.3 legs → tests *(prior run, post-BB-DEV-1-fix; superseded by §10.8)*
+
+> The results below are from the **pre-confirming** run (BB-DEV-2 still open). The authoritative
+> current result is **§10.8**: 7 passed, 6 failed (BB-DEV-3, stuck in `sent`), 1 skipped (happy-path
+> m-0082). Per-leg current state: the 6 confirmation legs FAILED (BB-DEV-3), happy-path SKIPPED
+> (m-0082), and the auth + non-billable + async-dup + down + non-operator-retry legs PASSED.
 
 | Task 9.3 leg | Test | Result (dev re-run 2026-12-08, post-BB-DEV-1-fix) |
 |---|---|---|
@@ -661,3 +666,70 @@ latency, which is not a billing-bridge defect). Task **9.3 remains unticked** un
 green.
 
 **Board:** status posted; BB-DEV-2 thread (m-0865/m-0868) answered with the re-run result.
+
+### 10.8 Confirming re-run (fresh credentials) — 7 passed, 6 failed, 1 skipped; defect BB-DEV-3
+
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_DEFAULT_REGION=us-east-2 uv run pytest
+tests/integration/test_billing_bridge_dev.py -q` against dev (2026-12-09, after the human
+re-authenticated and both audience gates + the harness fix were in place). **51:58.**
+
+**7 passed:** the 3 auth legs (401/401/403), the non-billable leg (no dispatch), the async-dup
+leg, the **down-scenario leg** (reaches `failed` + fallout — the failure path works), and one more
+leg that asserts before the confirmation wait.
+
+**1 skipped:** `test_happy_path_lifecycle_projection_charge_and_events` — the rule-activation
+probe (m-0082 EventBridge listener-activation latency; probe publish confirmed 202 earlier). **Not
+a billing-bridge defect.**
+
+**6 failed — all the same signature (BB-DEV-3):** every leg that requires a charge-start to reach
+`confirmed` is **stuck in `sent`** and times out after 540 s:
+`test_reject_scenario_raises_fallout_and_operator_retry_confirms`,
+`test_cancel_before_dispatch_cancels_without_a_call`, `test_cancel_after_dispatch_is_past_ponr`,
+`test_charge_stop_after_confirmation_stops_the_charge`,
+`test_slow_scenario_retries_with_same_key_one_confirmed_change`,
+`test_late_confirmation_scenario_polling_fallback_applied_once`.
+
+The captured instruction state at timeout (e.g. the slow + late-confirmation legs):
+`state: 'sent'`, `attempts: 4`, `externalChargeRef: 'ch-…'` (**the charge WAS created at NRM**),
+`lastError: 'seam-error: hub seam call failed: TimeoutError'`, `sentAt` set, never advancing to
+`confirmed`/`failed`.
+
+### 10.9 BB-DEV-3 — charge-start never reaches `confirmed` in dev (major, confirmation path)
+
+**Scenario blocked:** every task-9.3 leg whose assertion requires a confirmed charge (reject→retry,
+cancel-after-PONR, charge-stop, slow, late-confirmation) — 6 legs. The happy-path leg is blocked
+too (it skips on m-0082 before it could assert, and its submit would hit the same path).
+
+**What is ruled OUT (so this is not papered over or misattributed):**
+- **Not the harness.** The `_get_instruction` 3-tuple/2-tuple `ValueError` is fixed (12624cf); the
+  legs now reach `_wait_for_instruction_state` and poll correctly.
+- **Not a test timeout.** The billing-bridge sweeper runs **rate(1 minute)**
+  (`infra/lib/billing-bridge-stack.ts:605-607`), `GALAXY_BILLING_CONFIRMATION_TIMEOUT=PT2M`
+  (120 s, line 312), `MAX_ATTEMPTS=5` (line 308). 540 s ≈ **9 sweeper cycles** — ample. The
+  instruction was still `sent` at the 540 s mark.
+- **Not the audience gates.** BB-DEV-1 + BB-DEV-2 are fixed; the registry + catalog reads return
+  200/404 (not 401); the dispatch succeeds and NRM **creates the charge** (`externalChargeRef` set).
+- **Not the failure path.** The `down` leg reaches `failed` + fallout correctly.
+
+**Observed vs expected.** Expected: charge-start → `sent` → (sweeper poll of the hub `/poll` status
+read, or the signed callback) → `confirmed`. Observed: the instruction stays `sent`; the sweeper's
+re-dispatch records `seam-error: hub seam call failed: TimeoutError` (attempts 4/5) and the poll
+never resolves the confirmation. The NRM simulator stores the charge **`active`** so the hub `/poll`
+status read (`GET /v1/charges/{id}`) is supposed to resolve it
+(`simulators/nrm/src/nrm_simulator/apply.py:210-227`), and the bridge maps a `confirmed` poll to the
+guarded confirmation (`services/billing-bridge/src/billing_bridge/sweeper.py:104-123`,
+`hub_adapter.py:323-349`).
+
+**Suspected area (needs runtime confirmation — CloudWatch logs of billing-bridge API + sweeper,
+integration-hub router, and the NRM simulator):** the async confirmation seam is not completing —
+either the hub `/invoke`//`poll` calls time out (the 10 s `DEFAULT_HUB_TIMEOUT_S`
+`hub_adapter.py:70`), the hub `/poll` status mapping does not resolve an `active` charge to
+`confirmed`, or the signed-callback delivery (NRM → hub callback receiver → bridge) is not landing.
+The initial dispatch succeeds but the sweeper's repeat `/invoke` and the `/poll` do not, which
+points at the hub seam / poll path rather than NRM charge creation.
+
+**Owner:** backend-developer (billing-bridge dispatch/confirmation/poll + the NRM simulator
+confirmation), to investigate the confirmation seam with CloudWatch logs; escalate to devops-engineer
+if the root cause is the integration-hub `/invoke`//`poll` wiring or the seam-timeout budget.
+
+**Board:** red-flag posted to backend-developer; the BB-DEV-2 thread (m-0865) and a status updated.
