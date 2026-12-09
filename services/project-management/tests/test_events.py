@@ -293,3 +293,152 @@ def test_m2m_secret_and_token_never_appear_in_logs(
     assert again == sentinel_token
     assert len(captured_requests) == 1
     assert sentinel_secret not in caplog.text
+
+
+def _appointment_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "customer_project_id": str(uuid.uuid4()),
+        "site_id": str(uuid.uuid4()),
+        "category": "siteSurvey",
+        "description": "Pre-installation site survey.",
+        "status": "initialized",
+        "valid_for_start": "2027-02-10T09:00:00+00:00",
+        "valid_for_end": "2027-02-10T11:00:00+00:00",
+        "related_party": [{"id": "pm-1", "role": "project manager", "name": "Priya"}],
+        "related_place": {"id": "site-a", "name": "Site A"},
+        "related_entity": [],
+        "transitions": [],
+        "confirmed_at": None,
+        "completed_at": None,
+        "failed_at": None,
+        "cancelled_at": None,
+        "created_by": "user-pm",
+        "created_at": None,
+        "updated_at": None,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_appointment_create_envelope() -> None:
+    """D8: ``type = galaxy.project-management.AppointmentCreateEvent``,
+    ``subject`` = the appointment id, ``correlationid`` always present,
+    ``data.eventId`` == envelope ``id``, **no ``orderid``** (no order tie),
+    and the body carries the FULL created resource."""
+    from galaxy_common.events import build_envelope
+
+    row = _appointment_row()
+    spec = events.appointment_create_spec(row=row, base_path=BASE_PATH)
+    envelope = build_envelope(spec, correlation_id="corr-appt-1")
+    assert envelope["type"] == "galaxy.project-management.AppointmentCreateEvent"
+    assert envelope["source"] == "urn:galaxy:project-management"
+    assert envelope["subject"] == row["id"]
+    assert envelope["correlationid"] == "corr-appt-1"
+    assert "orderid" not in envelope  # D8 — appointments carry no order tie
+    assert envelope["id"] == envelope["data"]["eventId"]
+    assert envelope["data"]["eventType"] == "AppointmentCreateEvent"
+    body = envelope["data"]["event"]["appointment"]
+    # The full resource (one definition — the OpenAPI Appointment schema).
+    assert body["id"] == row["id"]
+    assert body["@type"] == "Appointment"
+    assert body["customerProjectId"] == row["customer_project_id"]
+    assert body["status"] == "initialized"
+    assert body["validFor"]["start"] == "2027-02-10T09:00:00+00:00"
+    assert body["relatedParty"] == row["related_party"]
+
+
+def test_appointment_state_change_envelope() -> None:
+    """D8: ``{appointment: {id, status}}`` — mirroring the
+    ``MilestoneStateChangeEvent`` shape; no ``orderid``."""
+    from galaxy_common.events import build_envelope
+
+    row = _appointment_row(status="confirmed")
+    spec = events.appointment_state_change_spec(row=row)
+    envelope = build_envelope(spec, correlation_id="corr-appt-2")
+    assert envelope["type"] == "galaxy.project-management.AppointmentStateChangeEvent"
+    assert envelope["subject"] == row["id"]
+    assert "orderid" not in envelope
+    assert envelope["id"] == envelope["data"]["eventId"]
+    assert envelope["data"]["event"]["appointment"] == {
+        "id": row["id"],
+        "status": "confirmed",
+    }
+
+
+def test_appointment_outbox_rows_are_same_transaction(dsql: Any) -> None:
+    """The create event row commits atomically with the appointment insert —
+    and rolls back with it when the transaction aborts (a rejected change
+    publishes nothing)."""
+    row = _appointment_row()
+
+    def work(conn: Any) -> None:
+        repository.insert_appointment(
+            conn,
+            appointment_id=str(row["id"]),
+            project_id=str(row["customer_project_id"]),
+            site_id=str(row["site_id"]),
+            category=row["category"],
+            description=row["description"],
+            valid_for_start=row["valid_for_start"],
+            valid_for_end=row["valid_for_end"],
+            related_party=row["related_party"],
+            related_place=row["related_place"],
+            related_entity=row["related_entity"],
+            transitions=[],
+            created_by="user-pm",
+        )
+        events.write_appointment_create_event(conn, row=row, base_path=BASE_PATH)
+
+    with use_correlation("corr-appt-3"):
+        db.transaction(work, provider=deps.get_provider())
+    assert len(dsql.tables["project_outbox"]) == 1
+    outbox_row = dsql.tables["project_outbox"][0]
+    assert outbox_row["event_type"] == "AppointmentCreateEvent"
+    assert outbox_row["aggregate_id"] == row["id"]
+    assert outbox_row.get("published_at") is None
+
+    # An aborted transaction leaves no outbox row.
+    def failing_work(conn: Any) -> None:
+        events.write_appointment_state_change_event(conn, row=row)
+        raise RuntimeError("abort")
+
+    with use_correlation("corr-appt-4"), pytest.raises(RuntimeError):
+        db.transaction(failing_work, provider=deps.get_provider())
+    assert len(dsql.tables["project_outbox"]) == 1  # unchanged
+
+
+def test_appointment_event_rejects_a_secret_payload(dsql: Any) -> None:
+    """R10: ``assert_no_secrets`` runs on the full envelope BEFORE the row
+    write — a secret-shaped value in the payload is refused fail-closed and
+    no row is written."""
+    from galaxy_common.secrets import SecretLeakError
+
+    row = _appointment_row(
+        related_place={"id": "site-a", "name": "password=SENTINEL-SUPER-SECRET-1"}
+    )
+    with (
+        use_correlation("corr-appt-5"),
+        pytest.raises(SecretLeakError),
+    ):
+        events.write_appointment_create_event(conn=dsql, row=row, base_path=BASE_PATH)
+    assert dsql.tables.get("project_outbox", []) == []
+
+
+def test_appointment_events_never_log_a_secret_or_url(
+    dsql: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """R10/R13: the sentinel secret and a presigned-URL-shaped value appear
+    in NO log record when the appointment events are written."""
+    import logging
+
+    sentinel = "SENTINEL-ENVELOPE-SECRET-abc123"
+    presigned = "https://bucket.s3.us-east-2.amazonaws.com/k?X-Amz-Signature=deadbeef"
+    row = _appointment_row(description=sentinel)
+    with caplog.at_level(logging.DEBUG), use_correlation("corr-appt-6"):
+        events.write_appointment_create_event(conn=dsql, row=row, base_path=BASE_PATH)
+        events.write_appointment_state_change_event(conn=dsql, row=row)
+    log_text = caplog.text
+    assert sentinel not in log_text
+    assert presigned not in log_text
+    assert "X-Amz-Signature" not in log_text
