@@ -18,11 +18,85 @@ CPQ, Cosmos, OSO, NRM and the inventories — each exposing its own vendor-style
 OpenAPI with configurable latency, failure rates, callback delays and scripted
 scenarios. The platform can **onboard a live system during a demo through
 configuration alone**: register its endpoint in the integration hub, upload its
-OpenAPI, let an agent propose mappings, test the call — no code deploy.
+OpenAPI, let an agent propose mappings, test the call — no code deploy (the
+full story is in
+[Configure workflows and integrations without code](#configure-workflows-and-integrations-without-code)).
 
 > Read [`AGENTS.md`](AGENTS.md) first: it is the single source of truth for the
 > architecture (§2), the OpenSpec workflow (§3), the software factory (§4), the
 > tech stack (§5) and the engineering standards (§8).
+
+---
+
+## Configure workflows and integrations without code
+
+Galaxy's core design bet: **changing what the business does is configuration,
+not code.** New products, revised fulfillment workflows and newly onboarded
+external systems are all **data** — catalog entries, fulfillment patterns,
+registry entries and mappings — edited through APIs at runtime. The one
+exception: a genuinely **new connector or system type** needs a new transport
+plug-in, which is code.
+
+| To do this… | You change… | You do NOT touch… |
+|---|---|---|
+| Sell a new product | Catalog data: product spec + decomposition rule + a fulfillment pattern | Service code |
+| Change how a service is fulfilled | A new version of its fulfillment pattern (draft → test → published) | Deployed code |
+| Onboard a live fulfillment/billing system | Registry entry + mappings (endpoint, auth, secret reference, policies) | Code or deploy |
+| Switch a simulator to the real system | The registry entry's endpoint URL | Code or deploy |
+| Add a brand-new system *type* | A new connector transport (plug-in) | — this one is code |
+
+### New products and workflows are catalog data
+
+- **Decomposition rules** map a product spec and its characteristics to the
+  CFS/RFS service specs needed to fulfill it — versioned, one active version
+  per product spec, deterministic (same input, same result).
+- **Fulfillment patterns** are versioned, data-defined workflow templates
+  attached to a service spec: a dependency graph of steps — call system, wait
+  for event, per-site fan-out, manual task, approval, timer, compensation —
+  where every step carries a retry policy, a timeout and a point-of-no-return
+  (PONR) flag.
+- Patterns move **draft → test → published**, and a version can only be
+  published after a **dry run** previews its plan (fan-out expanded per site,
+  PONR markers, jeopardy timers) with no side effects. Published versions are
+  immutable, and in-flight plans keep running on the version they were built
+  from.
+- At runtime, decomposition + patterns expand into the **orchestration plan**
+  (plan items + dependency graph) that the plan coordinator executes — one
+  durable execution per plan item. **Changing a workflow means publishing a new
+  pattern version, not redeploying code.** Amendments and cancellations work
+  the same way at runtime: the coordinator diffs revisions against the plan —
+  items before PONR get a control callback (cancel or amend in place), items
+  past PONR get follow-on items, or the amendment is rejected with a report.
+
+### Onboard a live system with no deploy
+
+```mermaid
+flowchart LR
+  REG["Register system<br/>(endpoint, auth, secret ref,<br/>timeouts, retry, rate limit, health check)"]
+  OPENAPI["Upload its<br/>OpenAPI"]
+  MAP["Agent proposes<br/>JSONata mappings<br/>(human activates)"]
+  TEST["Test call"]
+  BIND["Bind to a<br/>pattern step"]
+  RUN["Run an order"]
+  REG --> OPENAPI --> MAP --> TEST --> BIND --> RUN
+```
+
+Every step is configuration through the integration hub API. Switching a
+registry entry from a simulator URL to the live URL is an endpoint update —
+**no code deploy** — and every registry change is versioned and audited.
+Outbound calls stay behind the SSRF guard (https only, registered hosts only).
+Agent-proposed mappings are stored as `proposed` and only used after a human
+activates them.
+
+### What's delivered vs planned
+
+The configure-without-code machinery — catalogs, decomposition rules,
+fulfillment patterns with dry-run, and the hub's registry, connectors and
+mappings — is **delivered and deployed** (see
+[What's delivered today](#whats-delivered-today)). The orchestration runtime
+that consumes patterns (plan coordinator, plan-item executions, amendments)
+and Galaxy Studio's visual pattern designer are **planned** per the
+[roadmaps](docs/roadmap/order-walking-skeleton.md).
 
 ---
 
@@ -116,9 +190,13 @@ flowchart LR
 7. **Status for UIs comes from event-fed projections**, never from querying
    executions.
 8. **New products need catalog data and patterns, not code** — unless a new
-   system type needs a new connector.
+   system type needs a new connector (see
+   [Configure workflows and integrations without code](#configure-workflows-and-integrations-without-code)).
 
 ### Integration framework — live onboarding
+
+The hub's mechanics; the end-to-end no-deploy story is in
+[Configure workflows and integrations without code](#configure-workflows-and-integrations-without-code).
 
 - **System registry:** endpoint, auth type (API key, OAuth2 client
   credentials, basic), secret reference, timeouts, retry policy, rate limit and
