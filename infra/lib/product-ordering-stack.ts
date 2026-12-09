@@ -110,6 +110,14 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
    * validation. Additive.
    */
   readonly serviceOrderingM2mClientId: string;
+  /**
+   * The project-management M2M client id (ComponentIdentities
+   * PUBLISHER_REGISTRY, add-project-management-core; PM-DEFECT-2 / board
+   * m-0913) — part of `GALAXY_AUTH_AUDIENCE` so the PM event-fed consumer's
+   * product-order READ tokens (its own dedicated M2M identity, the
+   * service-ordering precedent) pass audience validation. Additive.
+   */
+  readonly projectManagementM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF622 v5). */
@@ -253,8 +261,11 @@ export class ProductOrderingStack extends cdk.Stack {
         // service-ordering M2M client id (add-service-ordering task 7.1;
         // D3/ADR-0015 — service-ordering reads product orders with its OWN
         // dedicated M2M token, so its client id must pass audience
-        // validation). Additive.
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId}`,
+        // validation) + the project-management M2M client id
+        // (add-project-management-core; PM-DEFECT-2 / board m-0913 — the PM
+        // event-fed consumer reads product orders with its OWN dedicated M2M
+        // token, the service-ordering precedent). Additive.
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId},${props.projectManagementM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,

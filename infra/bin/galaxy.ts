@@ -254,6 +254,12 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
   // its OWN dedicated M2M token (forward-caller-token), so its client id must
   // pass audience validation. Additive.
   serviceOrderingM2mClientId: componentIdentities.serviceOrderingClientId,
+  // add-project-management-core (PM-DEFECT-2 / board m-0913): the
+  // project-management M2M client id joins the audience — the PM event-fed
+  // consumer reads product orders with its OWN dedicated M2M token (the
+  // service-ordering precedent), so its client id must pass audience
+  // validation. Additive.
+  projectManagementM2mClientId: componentIdentities.projectManagementClientId,
 });
 
 // 4j. The service-ordering stack (add-service-ordering task 7.2; design › §8):
