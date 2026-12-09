@@ -599,19 +599,6 @@ def _get_template(request: TmfRequest, template_id: str) -> TmfResponse:
 # ---------------------------------------------------------------------------
 
 
-def _request_correlation_id() -> str:
-    """The validated correlation id for the current request (SEC-CPQ-01).
-
-    The ``tmf_handler`` factory resolves and validates the inbound
-    ``X-Correlation-Id`` (``^[A-Za-z0-9._-]{1,64}$``, else generated) and
-    activates it via ``use_correlation`` before the handler runs, so the
-    request-scope value — never the raw header — is what outbound calls,
-    SQS message attributes and EventBridge details carry.
-    """
-    ctx = get_correlation()
-    return ctx.correlation_id if ctx else ""
-
-
 def _create_submission(request: TmfRequest) -> TmfResponse:
     _require_admin()
     store = deps.get_store()
@@ -740,6 +727,21 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
     policy = RetryPolicy.from_dict(config_item.get("retryPolicy") or {})
     sleep = deps.get_sleep()
 
+    # The correlation id tmf_handler resolved for THIS request: it validates
+    # the inbound X-Correlation-Id (TM-02) or generates one, and activates it
+    # as the request's correlation context before dispatch. Reading the raw
+    # header instead defaulted to "" when the header was absent — and SQS
+    # rejects a message attribute with an empty String value
+    # (InvalidParameterValue), which failed the async channel. Use the active
+    # context so the channel carries the SAME id the request logs carry (a
+    # fresh new_correlation_id() here would not match the request's id).
+    _correlation = get_correlation()
+    correlation_id = (
+        _correlation.correlation_id
+        if _correlation is not None
+        else new_correlation_id()
+    )
+
     if channel_mode == "async":
         outcome = _run_async(
             store=store,
@@ -749,7 +751,7 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
             counter=counter,
             order=order,
             identity=identity,
-            correlation_id=_request_correlation_id(),
+            correlation_id=correlation_id,
             latency=latency,
             failure_rate=failure_rate,
             sleep=sleep,
@@ -764,7 +766,7 @@ def _create_submission(request: TmfRequest) -> TmfResponse:
             counter=counter,
             order=order,
             identity=identity,
-            correlation_id=_request_correlation_id(),
+            correlation_id=correlation_id,
             latency=latency,
             failure_rate=failure_rate,
             policy=policy,

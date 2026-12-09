@@ -283,3 +283,88 @@ edge.
 cd infra && npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit
 ```
 (Plus the additive-entry reverts if a full teardown is wanted. Human approval gate.)
+
+## R9. Surgical redeploy — CPQ simulator async-channel fix (73fd545), verification
+
+**Context.** The async-channel ClientError (`InvalidParameterValue` — SQS rejects empty
+String attribute values) was root-caused and fixed in commit 73fd545: the simulator's async
+path read the raw `X-Correlation-Id` header (empty when absent) instead of the active
+correlation context (`get_correlation()`). The deployed CPQ simulator function still ran
+the pre-fix code. This worktree is behind the cumulative deployed state, so the fix was
+applied as a **surgical `update-function-code`** — no stack/template change, no full
+`cdk deploy`.
+
+### Bundle rebuild
+
+- Fresh bundle rebuilt from the current tree (commit 73fd545), replicating `UvLocalBundling`
+  (`infra/lib/constructs/galaxy-python-function.ts`): `uv export --frozen --no-emit-project
+  --no-hashes --no-dev` → manylinux `aarch64-unknown-linux-gnu` wheels (`--python-version
+  3.13 --only-binary :all:`) → service `src/` + both uv workspace library sources
+  (`packages/py-common/src`, `packages/fulfillment-dsl/src`), `__pycache__` excluded.
+- **32,232,844 bytes / 3,425 files**; `unzip -t` integrity OK; the fixed
+  `cpq_simulator/router.py` verified inside the bundle (`get_correlation` present, no
+  raw-header fallback); `galaxy_common`, `jwt`, `galaxy_fulfillment_dsl` present.
+- The stale `.deployed-cpq/` directory (pre-fix `cpq.zip` / `cpq_diag.zip` — the deployed
+  function's prior CodeSize 32,589,124 matched `cpq_diag.zip`, confirming the old code was
+  live) was removed after the update.
+
+### update-function-code
+
+`aws lambda update-function-code --function-name
+Galaxy-dev-CpqSimulator-CpqSimulatorApiFunction88D-kQBuDeHEcGx4 --zip-file fileb://…`
+(approval-gated; pre-approved for this run):
+
+| Field | Before | After |
+|---|---|---|
+| LastUpdateStatus | Successful | **Successful** |
+| CodeSize | 32,589,124 | **32,232,844** |
+| CodeSha256 | `hrsOwH4oBMMHRKf4Cowbbdyr6DV+aJSRFKNBJ5Fftnc=` | **`VOffU1whanqSwFTBlGRqIUTg00JuO7079+qezDRaTeE=`** |
+
+The deployed CodeSha256 matches the uploaded zip exactly.
+
+### Async leg — the assigned fix is verified working; the leg still fails on a test-side expectation
+
+`test_so_dev__async_channel__service_orders_created_create_event`:
+
+- **The ClientError is gone.** The async submission now completes: `status: completed`,
+  `responseStatus: 200`, `responseBody: {accepted: true, channel: sqs, messageId: …}` —
+  SQS accepted the message with a non-empty correlation id (the pre-fix code failed here
+  with `InvalidParameterValue`). The 73fd545 fix is confirmed deployed and effective.
+- **The leg still fails** at `async submission carried no orderId` — a **test-side
+  expectation defect**, not an infra or simulator defect: the test requires `rec["orderId"]`
+  on the async submission record, but the simulator's async channel is fire-and-forget by
+  design (design §5.3 — "one delivery, acceptance recorded"; `_run_async` returns
+  `orderId: None`; the spec scenario records the submission "with the asynchronous channel
+  marker and the acceptance result" — no order id). The CPQ simulator's own suite
+  (`tests/integration/test_cpq_simulator_dev.py`) asserts the AsyncAcceptance shape without
+  an orderId. The product order id is only known after the order-intake stub consumes the
+  message; the test must obtain it another way (e.g. poll product-ordering by
+  `externalId it-async-<run_id>`, or wait for the ProductOrderCreateEvent and read the id
+  from it). Raised on the board for test-engineer (red-flag).
+
+### Full suite — 20/22
+
+`GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_service_ordering_dev.py -q`
+→ **2 failed, 20 passed** (474.89 s):
+
+1. `test_so_dev__async_channel__…` — the test-side orderId expectation above (fix verified
+   working; the leg is blocked on the test fix).
+2. `test_so_dev__sync_trigger__traceable_per_site_service_order_create_event` — **flaky**:
+   failed in the full run at the final event-count assertion ("expected exactly one create
+   event, got 0", 150 s poll) but **passed on isolated re-run** (43.87 s). Not a regression
+   from this update — the update touches only the CPQ simulator's correlation-id handling,
+   and the sync path plus all 20 other legs (including every happy_order-dependent leg)
+   passed.
+
+### Drift note
+
+The deployed function's code now intentionally differs from the CDK template's asset hash
+(this worktree is behind the cumulative state). The next full `cdk deploy` of
+`Galaxy-dev-CpqSimulator` from a worktree containing 73fd545 will re-point the template at
+the fixed asset and converge — no action needed.
+
+### Idle cost / rollback
+
+No new resources; no hourly/idle cost introduced. Rollback = re-upload the previous bundle
+(pre-fix CodeSha256 `hrsOwH4oBMMHRKf4Cowbbdyr6DV+aJSRFKNBJ5Fftnc=`) or a full stack
+redeploy. Cleanup command unchanged (R8).

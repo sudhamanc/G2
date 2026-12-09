@@ -336,6 +336,20 @@ def _http_request(
         raise IntegrationError(f"could not reach {url}: {exc.reason}") from exc
 
 
+def _header(headers: dict[str, str], name: str) -> str | None:
+    """Case-insensitive response-header lookup.
+
+    HTTP header names are case-insensitive (RFC 9110 §5.1), but
+    ``dict(resp.headers)`` from :func:`_http_request` is a plain case-sensitive
+    dict and the gateway may normalise a header's case (the collection leg
+    already needs the same fallback for ``X-Total-Count``)."""
+    target = name.lower()
+    for key, value in headers.items():
+        if key.lower() == target:
+            return value
+    return None
+
+
 def _call(
     base: str,
     method: str,
@@ -461,18 +475,21 @@ def _delete_service_orders(product_order_ids: list[str], service_order_ids: list
 # Helpers — catalog seeding (design §12)
 # ---------------------------------------------------------------------------
 
+# NOTE: no ``cardinality`` — the service-catalog contract's ServiceCharacteristic
+# is ``additionalProperties: false`` over {name, valueType, required,
+# constraints} and rejects ``cardinality`` (the product catalog allows it, but
+# these constants are shared with the service-spec seed, which must not carry
+# it). Matches the proven test_service_catalog_dev.py constant.
 _BANDWIDTH_CHARACTERISTIC: dict[str, Any] = {
     "name": "bandwidthMbps",
     "valueType": "integer",
     "required": True,
-    "cardinality": {"min": 1, "max": 1},
     "constraints": {"minValue": 10, "maxValue": 100000},
 }
 _OTT_CHARACTERISTIC: dict[str, Any] = {
     "name": "ottSecurity",
     "valueType": "boolean",
     "required": True,
-    "cardinality": {"min": 1, "max": 1},
 }
 
 
@@ -999,6 +1016,9 @@ def _publish_probe(cfg: dict[str, str], m2m_token: str, probe_subject: str) -> N
         "subject": probe_subject,
         "datacontenttype": "application/json",
         "correlationid": probe_correlation,
+        # The hub requires ``orderid`` on every order-scoped event (the TMF
+        # event name contains "Order"); the probe is a ServiceOrderStateChangeEvent.
+        "orderid": str(uuid.uuid4()),
         "data": {
             "eventId": probe_id,
             "eventTime": datetime.now(UTC).isoformat(),
@@ -1230,6 +1250,43 @@ def _service_orders_for(
             f"GET /serviceOrder?productOrderId returned HTTP {status}"
         )
     return body
+
+
+def _wait_for_order_by_external_id(
+    cfg: dict[str, str],
+    admin_token: str,
+    external_id: str,
+    *,
+    timeout_s: int = ASYNC_SETTLE_S,
+) -> str | None:
+    """Poll the product-ordering collection (newest first) until an order
+    carrying ``external_id`` appears; return its id (None on timeout).
+
+    The simulator's async channel is **fire-and-forget** by design (design
+    §5.3: one delivery, the acceptance recorded — the submission record never
+    carries an ``orderId``). The product order id only exists after the
+    order-intake consumer creates it, so the async leg obtains it by the
+    external identifier the intake stores with the order (the same natural
+    key the product-ordering async legs key on)."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        status, orders, _ = po_call(
+            cfg,
+            "GET",
+            "/productOrder?limit=100&fields=id,externalId",
+            token=admin_token,
+        )
+        if status == 200 and isinstance(orders, list):
+            for order in orders:
+                if not isinstance(order, dict):
+                    continue
+                for entry in order.get("externalId") or []:
+                    if not isinstance(entry, dict):
+                        continue
+                    if external_id in (entry.get("id"), entry.get("externalId")):
+                        return str(order["id"])
+        time.sleep(ASYNC_POLL_INTERVAL_S)
+    return None
 
 
 def _wait_for_service_order(
@@ -1508,8 +1565,15 @@ def test_so_dev__async_channel__service_orders_created_create_event(
     """The simulator's async submission → product-ordering intake → the
     ProductOrderCreateEvent on the bus → the service-ordering consumer
     decomposes: the service orders are created and a ServiceOrderCreateEvent
-    reaches the listener."""
+    reaches the listener.
+
+    The async channel is fire-and-forget (design §5.3): the submission record
+    carries only the channel marker + acceptance, never an ``orderId``. The
+    product order id is obtained by the external identifier the intake stores
+    with the order (mirroring the product-ordering async-leg pattern), then
+    the leg waits for the decomposition and asserts the create event."""
     cfg = so_config
+    external_id = f"it-async-{run_id}"
     _drain_queue(aws, listener["queue_url"])
     status, rec, _ = sim_call(
         cfg,
@@ -1517,16 +1581,20 @@ def test_so_dev__async_channel__service_orders_created_create_event(
         "/submissions",
         token=admin_token,
         idempotency_key=str(uuid.uuid4()),
-        body={"channel": "async", "externalId": f"it-async-{run_id}"},
+        body={"channel": "async", "externalId": external_id},
     )
     if status != 201 or not isinstance(rec, dict):
         raise IntegrationError(
             f"async submission returned HTTP {status}: {rec!r}"
         )
-    order_id = rec.get("orderId")
+    # The async channel records acceptance only — no orderId (fire-and-forget).
+    # Resolve the created product order by its external identifier.
+    order_id = _wait_for_order_by_external_id(cfg, admin_token, external_id)
     if not order_id:
-        raise IntegrationError(f"async submission carried no orderId: {rec!r}")
-    order_id = str(order_id)
+        raise IntegrationError(
+            f"no product order with externalId {external_id} appeared within "
+            f"{ASYNC_SETTLE_S}s — the async channel never reached intake: {rec!r}"
+        )
     product_order_ids.append(order_id)
 
     so = _wait_for_service_order(cfg, admin_token, order_id)
@@ -1774,12 +1842,19 @@ def test_so_dev__non_fulfillable_target__400_naming_spec(
     service orders are stored."""
     cfg = so_config
     # A product spec + a rule whose CFS target has NO published pattern (an
-    # active spec without a pattern is not fulfillable).
+    # active spec without a pattern is not fulfillable). The CFS and RFS
+    # targets must be **distinct** specs (the service catalog rejects a rule
+    # that targets the same specification more than once); the RFS target is
+    # given a published pattern so the CFS is the only non-fulfillable target
+    # and the failure message deterministically names it.
     spec = _seed_product_spec(cfg, admin_token, f"IT SO nonfulfillable {run_id}")
-    bare_spec = _seed_service_spec(
+    bare_cfs = _seed_service_spec(
         cfg, admin_token, f"IT SO bare CFS {run_id}", "CFS", pattern=False
     )
-    _seed_rule(cfg, admin_token, spec, bare_spec, bare_spec)
+    fulfillable_rfs = _seed_service_spec(
+        cfg, admin_token, f"IT SO RFS {run_id}", "RFS", pattern=True
+    )
+    _seed_rule(cfg, admin_token, spec, bare_cfs, fulfillable_rfs)
     order_id = _create_order(
         cfg,
         admin_token,
@@ -1791,7 +1866,7 @@ def test_so_dev__non_fulfillable_target__400_naming_spec(
     st, body, _ = _decompose(cfg, admin_token, order_id)
     assert st == 400, f"expected 400, got HTTP {st}: {tmf_error_detail(body)}"
     message = str((body or {}).get("message", ""))
-    assert bare_spec in message, "the message names the non-fulfillable spec"
+    assert bare_cfs in message, "the message names the non-fulfillable spec"
     assert "not fulfillable" in message.lower()
     assert _service_orders_for(cfg, admin_token, order_id) == []
     run = _get_run(cfg, admin_token, order_id)
@@ -2143,8 +2218,10 @@ def test_so_dev__immediate_cancel__acknowledged_to_cancelled_events(
         },
     )
     assert st == 201, f"cancel returned HTTP {st}: {tmf_error_detail(body)}"
-    assert headers.get("X-ServiceOrderState") == "cancelled", headers
-    assert headers.get("Location"), "201 carries the cancellation Location"
+    # The contract requires X-ServiceOrderState on the 201; the gateway may
+    # normalise the header's case, so look it up case-insensitively.
+    assert _header(headers, "X-ServiceOrderState") == "cancelled", headers
+    assert _header(headers, "Location"), "201 carries the cancellation Location"
 
     status, read, _ = so_call(cfg, "GET", f"/serviceOrder/{so_id}", token=admin_token)
     assert status == 200 and read["state"] == "cancelled"
@@ -2428,16 +2505,18 @@ def test_so_dev__held_order__frozen_until_resumed(
 # ===========================================================================
 
 
-def _api_function_name(aws_clients: dict[str, Any]) -> str:
-    """Resolve the deployed service-ordering API function name."""
+def _function_name(aws_clients: dict[str, Any], substring: str) -> str:
+    """Resolve a deployed function name by a unique substring of its name."""
     resp = aws_clients["lambda"].list_functions()
     names = [
         f["FunctionName"]
         for f in resp.get("Functions", [])
-        if "ServiceOrderingApiFuncti" in f["FunctionName"]
+        if substring in f["FunctionName"]
     ]
     if not names:
-        raise IntegrationError("could not resolve the service-ordering API function name")
+        raise IntegrationError(
+            f"could not resolve a function whose name contains {substring!r}"
+        )
     return names[0]
 
 
@@ -2445,6 +2524,7 @@ def test_so_dev__catalog_unavailable__503_retry_one_set(
     so_config: dict[str, str],
     aws: dict[str, Any],
     admin_token: str,
+    seeded: dict[str, str],
     product_order_ids: list[str],
     service_order_ids: list[str],
     run_id: str,
@@ -2452,38 +2532,64 @@ def test_so_dev__catalog_unavailable__503_retry_one_set(
     """With ``GALAXY_SERVICE_CATALOG_API_URL`` pointed at an unreachable host
     the decomposition fails 503 ``DependencyUnavailable`` storing nothing;
     after restore, the retry creates exactly one set. The override is restored
-    in a ``finally`` (devops m-0322: ensure restore even on failure)."""
+    in a ``finally`` (devops m-0322: ensure restore even on failure).
+
+    The override is applied **before** the order is created, on **both** the
+    API function and the consumer function (the consumer serves the deploy-time
+    async auto-trigger and retains the catalog URL). The auto-trigger decomposes
+    every accepted product order, and the catalog **evaluation is not cached**
+    (only spec reads are), so with the override already in force the auto-trigger
+    — like the sync trigger below — fails at ``evaluate`` with 503 and stores no
+    run row. The order cites the seeded product spec (an active rule over
+    fulfillable CFS/RFS targets) so the post-restore retry can actually succeed;
+    a ruleless spec would make the auto-trigger record a permanent
+    ``NO_ACTIVE_RULE`` failed run that the ``decomposition_run
+    UNIQUE(product_order_id)`` guard then resolves the retry to (a 400), which is
+    not this scenario."""
     cfg = so_config
     lam = aws["lambda"]
-    fn = _api_function_name(aws)
-    cfg_api = lam.get_function_configuration(FunctionName=fn)
-    orig_vars = dict(cfg_api["Environment"]["Variables"])
-    orig_catalog_url = orig_vars["GALAXY_SERVICE_CATALOG_API_URL"]
+    # The deploy-time async auto-trigger is served by the **consumer** function,
+    # not the API function, and the consumer RETAINS GALAXY_SERVICE_CATALOG_API_URL
+    # (design › §8 env split). Both must be overridden, or the auto-trigger still
+    # reaches the real catalog and stores a service order before the sync leg runs.
+    api_fn = _function_name(aws, "ServiceOrderingApiFuncti")
+    consumer_fn = _function_name(aws, "ServiceOrderingConsumer")
+    cfg_api = lam.get_function_configuration(FunctionName=api_fn)
+    cfg_consumer = lam.get_function_configuration(FunctionName=consumer_fn)
+    orig_vars_api = dict(cfg_api["Environment"]["Variables"])
+    orig_vars_consumer = dict(cfg_consumer["Environment"]["Variables"])
+    broken_url = "https://catalog-unavailable.invalid/tmf-api/serviceCatalogManagement/v5"
 
-    # A dedicated fresh active product spec so the function's spec cache is
-    # cold for it (the 60 s TTL cache is keyed by spec id).
-    fresh_spec = _seed_product_spec(cfg, admin_token, f"IT SO unavail {run_id}")
-    order_id = _create_order(
-        cfg,
-        admin_token,
-        fresh_spec,
-        run_id,
-        external_id=f"it-unavail-{run_id}",
-        product_order_ids=product_order_ids,
-    )
+    def _set_catalog_url(url: str | None) -> None:
+        # ``url`` overrides the catalog URL on both functions; ``None`` restores
+        # each function's own original env (its own original catalog URL).
+        for fn, orig_vars in ((api_fn, orig_vars_api), (consumer_fn, orig_vars_consumer)):
+            variables = (
+                orig_vars
+                if url is None
+                else {**orig_vars, "GALAXY_SERVICE_CATALOG_API_URL": url}
+            )
+            lam.update_function_configuration(
+                FunctionName=fn,
+                Environment={"Variables": variables},
+            )
+            lam.get_waiter("function_updated").wait(FunctionName=fn)
+        time.sleep(20)  # let the new config propagate to warm environments
 
     try:
-        lam.update_function_configuration(
-            FunctionName=fn,
-            Environment={
-                "Variables": {
-                    **orig_vars,
-                    "GALAXY_SERVICE_CATALOG_API_URL": "https://catalog-unavailable.invalid/tmf-api/serviceCatalogManagement/v5",
-                }
-            },
+        _set_catalog_url(broken_url)
+
+        # Create the order citing the seeded (rule-bearing) product spec. The
+        # async auto-trigger fires on creation and meets the unreachable
+        # catalog at ``evaluate`` → 503, redelivers, stores nothing.
+        order_id = _create_order(
+            cfg,
+            admin_token,
+            seeded["product_spec"],
+            run_id,
+            external_id=f"it-unavail-{run_id}",
+            product_order_ids=product_order_ids,
         )
-        lam.get_waiter("function_updated").wait(FunctionName=fn)
-        time.sleep(20)  # let the new config propagate to warm environments
 
         st, body, _ = _decompose(cfg, admin_token, order_id)
         assert st == 503, f"expected 503, got HTTP {st}: {tmf_error_detail(body)}"
@@ -2493,16 +2599,11 @@ def test_so_dev__catalog_unavailable__503_retry_one_set(
         assert _service_orders_for(cfg, admin_token, order_id) == []
         assert _get_run(cfg, admin_token, order_id) is None
     finally:
-        lam.update_function_configuration(
-            FunctionName=fn,
-            Environment={
-                "Variables": {**orig_vars, "GALAXY_SERVICE_CATALOG_API_URL": orig_catalog_url}
-            },
-        )
-        lam.get_waiter("function_updated").wait(FunctionName=fn)
-        time.sleep(20)
+        _set_catalog_url(None)
 
-    # Retry after the catalog is readable again → exactly one set.
+    # Retry after the catalog is readable again → exactly one set. (A redelivered
+    # async auto-trigger may have created it first; the shared idempotent handler
+    # resolves either way to the same single set with a 201.)
     st, body, _ = _decompose(cfg, admin_token, order_id)
     assert st == 201, f"retry returned HTTP {st}: {tmf_error_detail(body)}"
     service_order_ids.append(str(body["id"]))

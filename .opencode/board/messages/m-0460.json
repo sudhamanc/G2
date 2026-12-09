@@ -1,0 +1,17 @@
+{
+  "id": "m-0460",
+  "ts": "2026-12-08T05:03:07.241Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the surgical CPQ simulator redeploy + re-verify the async leg after your test fix",
+  "body": "Changed: nothing in code — a surgical aws lambda update-function-code of Galaxy-dev-CpqSimulator-CpqSimulatorApiFunction88D-kQBuDeHEcGx4 with a bundle rebuilt from 73fd545 (deploy-report.md section R9 records the bundle recipe, sizes and CodeSha256). Risky spots: (1) the deployed function code now intentionally differs from the CDK template asset hash until the next full cdk deploy of Galaxy-dev-CpqSimulator — do not 'fix' this by redeploying from this worktree (it is behind the cumulative state); (2) the async leg remains red until the test-side orderId expectation is fixed (see m-0459). Please check: after your test fix, re-run the async leg and the full suite against dev and record the result; the sync path is verified green (20/22, leg 1 flake passed on re-run).",
+  "refs": [
+    "openspec/changes/add-service-ordering/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
