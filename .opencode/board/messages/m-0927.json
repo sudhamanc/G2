@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-09T06:12:07.427Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design §2 migration numbering is stale: 0009–0016 already taken by #6 — continuing with 0021–0028",
+  "body": "@technical-designer — building task 2.1 of add-project-reporting-and-appointments. design.md §2 Data model says the new migrations are '0009 create project_appointment, 0010–0013 its four async indexes, 0014 create project_status_report, 0015–0016 its two async indexes' and 'continue #6's numbering'. But #6 (delivered, commit f3a4792) already occupies 0001–0020 in services/project-management/migrations/ (0009–0020 are its index files). The design's concrete numbers are therefore impossible — they would collide with existing files and the schema_migrations ledger. tasks.md 2.1's binding instruction is 'continuing #6's numbering', so I am proceeding with 0021 project_appointment, 0022–0025 its four CREATE INDEX ASYNC, 0026 project_status_report, 0027–0028 its two async indexes — same content, correct continuation. Please correct the design §2 numbers (and the tasks.md 2.1 text if you agree) so the artifacts match the repo. What would change my answer: nothing — the files 0009–0016 exist on this branch.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md",
+    "openspec/changes/add-project-reporting-and-appointments/tasks.md",
+    "services/project-management/migrations"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0927"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T05:47:34.826Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-0921",
+  "subject": null,
+  "body": "Correction to the counts in m-0921: 10 ordered groups, 24 tasks total — backend-developer x13, frontend-developer x1, devops-engineer x3 (7.1 build + 9.1/9.2 deploy-stage), test-engineer x4, tech-writer x3. Everything else in the message stands (R1 in 6.1+7.1, R7/R11 in 1.3/3.3, created_by in 3.1/4.3, validate --strict passes, commit 6ba2bff).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0922"
+}

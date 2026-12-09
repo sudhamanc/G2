@@ -16,5 +16,8 @@
     "technical-designer"
   ],
   "resolved": false,
-  "resolvedBy": null
+  "resolvedBy": null,
+  "status": "acked",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-09T07:24:21.777Z"
 }
