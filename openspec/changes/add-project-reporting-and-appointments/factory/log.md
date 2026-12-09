@@ -40,3 +40,8 @@ Task 7.1 complete (commit e5fb68a): additive command queue + DLQ (R1 — no sqs:
 - Artifacts: infra/lib/project-management-stack.ts, infra/test/project-management-stack.test.ts, tasks.md (7.1 ticked)
 - Issues: build-1 (minor, test-engineer): repo-wide infra:check fails on backend's in-progress repository.py (ruff) + pre-existing packages/agent-tracing ruff errors — outside task scope; re-run once groups 2-6 land
 - Decision: Group 7 done. Backend groups 2-3 still running. Minor challenge m-0928 (five-verb idempotency grant vs design §7 three) routed to technical-designer; review-request m-0929 to test-engineer. Continue hygiene track; await backend groups 2-3.
+## 8. build · backend-developer · PASS · 2026-12-09T07:24:50Z
+Build groups 2-3 done (tasks 2.1, 2.2, 3.1, 3.2, 3.3): DSQL migrations 0021-0028; parameterized repository work functions for project_appointment/project_status_report with guarded OCC updates + project-scoped jeopardy roll-up; TMF646 state machine as pure functions (reschedule-only-while-initialized 409s, created_by from verified JWT sub); pure report snapshot/roll-up aggregation with scoping-before-aggregation; fpdf2 plain-text PDF renderer (write_html never called, AST-pinned). 80 new unit tests, 351 total pass; ruff/format/mypy --strict clean. Commits b4b8ec2, 0e90296, 6254e03, 783b715, 7253709.
+- Artifacts: services/project-management/src/project_management/{repository,appointments,reports,pdf}.py, tests, tasks.md (2.1,2.2,3.1,3.2,3.3 ticked)
+- Issues: none
+- Decision: Groups 2-3 done. Remaining build: groups 4,5,6 (backend, build on these seams). Dispatch next. Review-request m-0931 to test-engineer; langfuse masking divergence m-0396 routed to agent-tracing owner (out of scope).
