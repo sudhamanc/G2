@@ -144,3 +144,8 @@ BB-DEV-3 design alignment (closes m-0879): design.md D5a item 1 + §4.3 startcha
 - Artifacts: (pending — factory/test-report.md update on completion)
 - Issues: none
 - Decision: on green → redeploy the simulator (payload fix) + fix the contract test (m-0883), then archive billing-bridge (BB-DEV-3 resolved + 9.3 green).
+## 32. test · test-engineer · CHANGES_REQUESTED · 2026-12-09T13:35:55Z
+9.3 real-AWS re-run: BB-DEV-3 confirmation path RESOLVED (poll fallback confirms; 12/14 legs green). One major remains: BB-DEV-4 — operator-retry gate 403s every caller (kebab order-operations vs camel orderOperations Cognito group + empty orderOperations group + admin excluded by handler gate), blocking 'Operator retries a failed instruction'. Fixed 2 harness bugs + m-0883 contract envelope; happy-path event leg errors on m-0082 (free-plan rule-activation latency, env not defect).
+- Artifacts: factory/test-report.md, tests/integration/test_billing_bridge_dev.py, tests/contract/test_nrm_simulator_contract.py (f07fbb8)
+- Issues: BB-DEV-4 (major, backend-developer): operator-retry gate 403s all callers
+- Decision: Factory decision: accept admin on the retry gate (D10 human-vs-machine intent + adminFullAccess convention) + fix kebab/camel mismatch; no user seeding. Dispatched backend-developer. After fix: re-run 9.3.
