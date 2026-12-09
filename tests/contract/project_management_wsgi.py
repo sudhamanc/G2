@@ -33,6 +33,9 @@ The harness runs a *healthy admin* configuration by default:
 - the product-order and party-account clients and the event-dedupe table are
   fakes (the router handlers never reach them — the consumer does; they are
   wired so the security suite can drive the consumer through the same fakes);
+- the S3 client is a fake (``_FakeS3`` — records the report export's
+  ``PutObject`` and presign; ``DOCUMENTS_BUCKET_NAME`` points at a
+  contract-private bucket name; add-project-reporting-and-appointments);
 - the Secrets Manager seam is a sentinel fake (never reached — the publisher
   is faked, so the M2M token path is not exercised here; it is covered by
   ``services/project-management/tests/test_m2m.py`` and the security suite);
@@ -94,6 +97,10 @@ os.environ.setdefault(
 # The consumer's dedupe table (consumer.py fails fast at import when it is
 # missing — S-3); the harness's fake dedupe table is keyed by this name.
 os.environ.setdefault("EVENT_DEDUPE_TABLE_NAME", "galaxy-event-dedupe")
+# The report export's documents bucket (add-project-reporting-and-appointments
+# — the router role's grant is scoped to its ``project-reports/*`` prefix; the
+# presigned URL is signed with the fake S3 below, never a real bucket).
+os.environ.setdefault("DOCUMENTS_BUCKET_NAME", "galaxy-dev-documents-contract")
 # The fail-closed toggle must never be set in a healthy configuration.
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
@@ -289,6 +296,38 @@ class _FakeDynamoResource:
 
     def Table(self, name: str) -> _FakeDedupeTable:
         return self.tables.setdefault(name, _FakeDedupeTable())
+
+
+class _FakeS3:
+    """The S3 seam fake for the report export (add-project-reporting-and-
+    appointments): records the ``PutObject`` and the presign call — no AWS, no
+    real bucket. The presigned URL it returns is a deterministic stand-in (the
+    contract tests assert its shape and TTL, never fetch it)."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.presigns: list[dict[str, Any]] = []
+
+    def put_object(
+        self, *, Bucket: str, Key: str, Body: bytes, ContentType: str
+    ) -> None:
+        self.objects[Key] = Body
+
+    def generate_presigned_url(
+        self,
+        method: str,
+        Params: dict[str, Any] | None = None,
+        ExpiresIn: int | None = None,
+    ) -> str:
+        assert method == "get_object"
+        params = Params or {}
+        self.presigns.append(
+            {"method": method, "params": params, "expires_in": ExpiresIn}
+        )
+        return (
+            f"https://{params.get('Bucket')}.s3.us-east-2.amazonaws.com/"
+            f"{params.get('Key')}?X-Amz-Expires={ExpiresIn}"
+        )
 
 
 def _seed(conn: Any) -> None:
@@ -538,13 +577,14 @@ _publisher: _FakePublisher | None = None
 _order_client: _FakeOrderClient | None = None
 _party_client: _FakePartyClient | None = None
 _dedupe: _FakeDynamoResource | None = None
+_s3: _FakeS3 | None = None
 _conn: Any = None
 _caller: Caller = ADMIN_CALLER
 
 
 def _install_fakes() -> None:
     """Wire the in-memory DSQL, policy client, publisher and clients."""
-    global _policy, _publisher, _order_client, _party_client, _dedupe, _conn
+    global _policy, _publisher, _order_client, _party_client, _dedupe, _s3, _conn
     conn = _fakedb.FakeDSQL()
     _seed(conn)
     deps.set_provider(_fakedb.FakeDSQLProvider(conn))
@@ -558,6 +598,8 @@ def _install_fakes() -> None:
     deps.set_party_client(_party_client)
     _dedupe = _FakeDynamoResource()
     deps.set_dedupe_client(_dedupe)
+    _s3 = _FakeS3()
+    deps.set_s3(_s3)
     _conn = conn
 
 
@@ -623,6 +665,12 @@ def dedupe_client() -> _FakeDynamoResource:
     """The fake event-dedupe DynamoDB resource."""
     assert _dedupe is not None
     return _dedupe
+
+
+def s3() -> _FakeS3:
+    """The fake S3 client (the report export's PutObject/presign seam)."""
+    assert _s3 is not None
+    return _s3
 
 
 def dsql() -> Any:
