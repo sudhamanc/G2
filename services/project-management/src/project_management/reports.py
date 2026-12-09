@@ -28,14 +28,41 @@ The row shapes are the repository's snake_case projection rows; the output
 is the contract's typed read model (:class:`StatusReportSnapshot` /
 :class:`JeopardySummary`) — the Portal (#22–23) and the future
 project-status agent (#13) consume it.
+
+The command handlers (task 4.4) sit at the bottom of this module:
+``generate_status_report`` (one transaction: bounded project-scoped reads →
+immutable instance insert) and ``export_status_report`` (render via the 3.3
+renderer → server-generated S3 key → presigned URL, 15-minute TTL). Both
+are the **one domain service** the REST router and the async command
+consumer (:mod:`project_management.commands`) share (D6).
 """
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from galaxy_common import (
+    IdempotencySpec,
+    TmfApiError,
+    TmfErrorKind,
+    TmfRequest,
+    TmfResponse,
+    db,
+    tmf_handler,
+)
+from galaxy_common.auth import current_caller
+from pydantic import ValidationError
+
+from project_management import deps, domain, events, pdf, reads, repository
+from project_management.config import (
+    BASE_PATH,
+    auth_config,
+    documents_bucket_name,
+    report_download_ttl_seconds,
+)
 from project_management.models import (
     JeopardyMilestone,
     JeopardySiteGroup,
@@ -45,6 +72,8 @@ from project_management.models import (
     SnapshotRaItem,
     SnapshotSite,
     SnapshotUpcomingAppointment,
+    StatusReportCreate,
+    StatusReportExportResult,
     StatusReportSnapshot,
     TimePeriod,
 )
@@ -54,6 +83,10 @@ __all__ = [
     "UPCOMING_APPOINTMENT_STATUSES",
     "aggregate_jeopardy",
     "build_snapshot",
+    "export_status_report",
+    "export_status_report_handler",
+    "generate_status_report",
+    "generate_status_report_handler",
     "select_open_ra_items",
     "select_upcoming_appointments",
 ]
@@ -272,3 +305,188 @@ def build_snapshot(
             project_id=project_id, appointment_rows=appointment_rows, now=now
         ),
     )
+
+
+# --------------------------------------------------------------------------
+# Command handlers (task 4.4 — design D5/Flow 4; D6 shared core)
+# --------------------------------------------------------------------------
+
+#: The S3 key prefix of the exported reports (design §6 — the key is
+#: server-generated from UUID-validated ids; a caller cannot influence it,
+#: R6).
+_EXPORT_KEY_PREFIX = "project-reports"
+
+
+def _actor() -> str:
+    """The authenticated principal's verified ``sub`` — ``created_by`` (R3:
+    server-side, never from a payload). Fail closed: a missing principal is
+    a 401."""
+    caller = current_caller()
+    if caller is None:
+        raise TmfApiError(
+            TmfErrorKind.AUTHENTICATION,
+            reason="MissingToken",
+            message="An authenticated principal is required",
+        )
+    return caller.subject
+
+
+def _validation_error(exc: ValidationError) -> TmfApiError:
+    errors = exc.errors()
+    first: Any = errors[0] if errors else {}
+    location = ".".join(str(part) for part in first.get("loc", ()))
+    return domain.invalid_input(
+        f"{location or 'body'}: {first.get('msg', 'invalid request')}"
+    )
+
+
+def generate_status_report(request: TmfRequest) -> TmfResponse:
+    """``POST /tmf-api/projectManagement/v5/statusReport`` — generate an
+    immutable report instance (D5).
+
+    One transaction: bounded reads of the project's **own** projections
+    (scoped to the requested project before any aggregation, R8) → insert
+    the immutable instance row (``snapshot`` jsonb + ``generated_at``).
+    Regenerating produces a **new** instance and never mutates an old one.
+    The per-item ``readProjectData`` decision precedes any read (R8)."""
+    if request.json is None:
+        raise domain.invalid_input("a statusReport body is required")
+    try:
+        body = StatusReportCreate.model_validate(request.json)
+    except ValidationError as exc:
+        raise _validation_error(exc) from exc
+    project_id = body.customerProjectId
+
+    project = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    if project is None:
+        raise domain.not_found("customer project", project_id)
+    # The scoping decision happens BEFORE any aggregation query (R8).
+    reads.authorize_item(project_id, str(project["customer_external_id"]))
+
+    report_id = str(uuid.uuid4())
+    actor = _actor()
+
+    def work(conn: Any) -> dict[str, Any]:
+        now = datetime.now(UTC)
+        rows = repository.report_projection_rows(conn, project_id=project_id, now=now)
+        snapshot = build_snapshot(
+            project_id=project_id,
+            project_row=rows["project_row"],
+            site_rows=rows["site_rows"],
+            milestone_rows=rows["milestone_rows"],
+            order_site_rows=rows["order_site_rows"],
+            ra_item_rows=rows["ra_item_rows"],
+            appointment_rows=rows["appointment_rows"],
+            now=now,
+        )
+        return repository.insert_status_report(
+            conn,
+            report_id=report_id,
+            project_id=project_id,
+            generated_at=now,
+            snapshot=snapshot.model_dump(mode="json"),
+            created_by=actor,
+        )
+
+    row = db.transaction(work, provider=deps.get_provider())
+    resource = events.status_report_to_resource(row, BASE_PATH)
+    return TmfResponse(
+        201, resource, headers={"Location": f"{BASE_PATH}/statusReport/{report_id}"}
+    )
+
+
+def export_status_report(request: TmfRequest) -> TmfResponse:
+    """``POST /tmf-api/projectManagement/v5/statusReport/{id}/export`` —
+    render the recorded instance's snapshot to a PDF and offer a presigned
+    download (D5, ADR-0019).
+
+    The key is **server-generated** from UUID-validated ids
+    (``project-reports/{projectId}/{reportId}.pdf`` — R6); the presigned GET
+    URL (15-minute TTL, single object) is generated **only after** the
+    per-item ``readProjectData`` decision and appears **only in the response
+    body** — structured logs carry the report id, never the URL (R5).
+    Re-export is effect-free via the conditional ``export_key`` set. A
+    render failure propagates as :class:`~project_management.pdf.PdfRenderError`
+    — the handler factory contains it as a TMF 500 with no internal detail
+    (§9); an S3 failure maps via ``map_exception`` (throttling → 503, else
+    the contained 500)."""
+    report_id = str(reads.uuid_or_404(reads.path_id(request, "statusReport")))
+    row = db.transaction(
+        lambda conn: repository.get_status_report_by_id(conn, report_id),
+        provider=deps.get_provider(),
+    )
+    if row is None:
+        raise domain.not_found("status report", report_id)
+
+    def work(conn: Any) -> str | None:
+        return reads._project_customer(conn, str(row["customer_project_id"]))
+
+    customer = db.transaction(work, provider=deps.get_provider())
+    if customer is None:
+        raise domain.not_found("customer project", str(row["customer_project_id"]))
+    # The decision precedes the render and the presign (R5).
+    reads.authorize_item(report_id, customer)
+
+    # R6: both ids are UUID-validated BEFORE the key is constructed — a
+    # crafted id can never influence the object key.
+    try:
+        project_uuid = uuid.UUID(str(row["customer_project_id"]))
+        report_uuid = uuid.UUID(report_id)
+    except ValueError:
+        # Server-side data inconsistency (a non-UUID id in the row) — a
+        # contained 500, never a key built from unvalidated input.
+        raise RuntimeError("report export ids must be UUIDs") from None
+    export_key = f"{_EXPORT_KEY_PREFIX}/{project_uuid}/{report_uuid}.pdf"
+
+    snapshot = StatusReportSnapshot.model_validate(row["snapshot"])
+    pdf_bytes = pdf.render_status_report(snapshot)
+
+    bucket = documents_bucket_name()
+    s3 = deps.get_s3()
+    s3.put_object(
+        Bucket=bucket, Key=export_key, Body=pdf_bytes, ContentType="application/pdf"
+    )
+    ttl = report_download_ttl_seconds()
+    download_url = s3.generate_presigned_url(
+        "get_object", Params={"Bucket": bucket, "Key": export_key}, ExpiresIn=ttl
+    )
+    expires_at = datetime.now(UTC) + timedelta(seconds=ttl)
+
+    # The conditional export-key set — effect-free by construction (the
+    # first export sets the key; a re-export matches the same
+    # server-generated key; a different key never overwrites).
+    def set_key(conn: Any) -> bool:
+        return repository.set_report_export_key(
+            conn, report_id=report_id, export_key=export_key
+        )
+
+    db.transaction(set_key, provider=deps.get_provider())
+
+    # R5: the URL appears only in the response body — the structured log
+    # carries the report id, never the URL.
+    result = StatusReportExportResult(
+        reportId=report_id,
+        format="application/pdf",
+        downloadUrl=download_url,
+        expiresAt=expires_at,
+    )
+    return TmfResponse(200, result.model_dump(mode="json"))
+
+
+# --------------------------------------------------------------------------
+# tmf_handler wiring (auth required-by-default; generation carries the
+# gateway — export is effect-free and carries none)
+# --------------------------------------------------------------------------
+
+generate_status_report_handler = tmf_handler(
+    generate_status_report,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="statusReport.generate",
+    auth=auth_config(),
+)
+export_status_report_handler = tmf_handler(
+    export_status_report, handler_name="statusReport.export", auth=auth_config()
+)

@@ -22,8 +22,10 @@ from galaxy_common.auth import AuthConfig
 __all__ = [
     "BASE_PATH",
     "auth_config",
+    "documents_bucket_name",
     "party_account_base_url",
     "product_ordering_base_url",
+    "report_download_ttl_seconds",
 ]
 
 #: The base path of the deployed project-management HTTP API (contract ›
@@ -63,3 +65,20 @@ def party_account_base_url() -> str:
     ``/galaxy/party-account/v1/reference/customer/{externalId}``
     (``resolveReferenceByExternalId``, §3 step 2)."""
     return os.environ.get("PARTY_ACCOUNT_BASE_URL", "")
+
+
+def documents_bucket_name() -> str:
+    """The shared documents bucket for the report export (design §8 — the
+    stack's documents-bucket output; the router role's grant is scoped to
+    its ``project-reports/*`` prefix)."""
+    return os.environ.get("DOCUMENTS_BUCKET_NAME", "")
+
+
+def report_download_ttl_seconds() -> int:
+    """The presigned download URL TTL (design §8 — default 900 s = 15 min;
+    R5: short-lived, single-object)."""
+    raw = os.environ.get("REPORT_DOWNLOAD_TTL_SECONDS", "900")
+    try:
+        return int(raw)
+    except ValueError:
+        return 900
