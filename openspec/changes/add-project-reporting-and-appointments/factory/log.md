@@ -55,3 +55,8 @@ Build group 8 (test hardening) complete — tasks 8.1/8.2/8.4 done, 8.3 deferred
 - Artifacts: factory/test-report.md, tests/contract/test_project_management_contract.py, tests/security/test_project_reporting_security.py, tasks.md (8.1,8.2,8.4 ticked)
 - Issues: m-0941 (npm audit 22 pre-existing dev-tool findings, justified)
 - Decision: Test PASS. Next: review stage (fast-track) — dispatch code-reviewer (mode code) + security-reviewer (full STRIDE threat model + security code review, verify every threat-sketch row with file:line) in parallel. Then deploy, task 8.3, docs, archive (after #6).
+## 11. review-security · security-reviewer · PASS · 2026-12-09T08:25:01Z
+Full post-build security gate complete. Every row of the pre-build lean threat sketch (R1-R13) verified against the delivered implementation with file:line evidence in factory/review-security.md — including R1 (command-queue producer trust: CDK makes NO sqs:SendMessage grant, consumer fails closed on malformed envelopes/principals/unknown commands, trust invariant pinned by tests, Cedar on every async message). Standard checks clean: authn on all 25 routes, parameterized SQL only, no eval/exec, secrets grep clean, pip-audit clean, npm audit --omit=dev 0 vulnerabilities, cdk synth + cdk-nag clean with documented suppressions. No findings.
+- Artifacts: factory/review-security.md
+- Issues: none
+- Decision: Security review PASS. Awaiting code-reviewer (parallel). Once both PASS: deploy stage (9.1, 9.2), then task 8.3 real-AWS, docs, archive (after #6).
