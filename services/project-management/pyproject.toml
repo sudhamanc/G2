@@ -7,7 +7,9 @@ requires-python = ">=3.13"
 # to convert the lost race on the partial unique index / unique constraints to the
 # transaction-boundary rollback + bounded retry (same reason as party-account's
 # declaration).
-dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+# fpdf2 is the report-PDF renderer (design §7 / ADR-0019): pure Python, no native
+# dependencies, Lambda-bundle friendly. Plain-text APIs only in pdf.py (threat R7).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4", "fpdf2>=2.9.0,<3"]
 
 [build-system]
 requires = ["hatchling"]
