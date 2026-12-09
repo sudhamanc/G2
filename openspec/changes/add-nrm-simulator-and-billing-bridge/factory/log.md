@@ -120,3 +120,27 @@ BB-DEV-1 + BB-DEV-2 both fixed + deployed, gates confirmed open (registry 200, c
 ## 27. DEFERRED · factory · 2026-12-09T04:07Z
 User decision: DEFER the billing-bridge + keep the chain moving. BB-DEV-3 (the async confirmation path — charge-start instructions stuck in sent, lastError seam-error hub seam call failed TimeoutError) is a real defect but isolated to the billing track; the billing-bridge is on its 5th test cycle (over the 3-cycle limit). The billing-bridge stacks ARE deployed (BillingBridge + NrmSimulator CREATE_COMPLETE; the audience gates BB-DEV-1/2 fixed); BB-DEV-3 is a runtime confirmation-path defect, not a deployment blocker. DEFERRED for a focused BB-DEV-3 diagnosis (CloudWatch logs across billing-bridge + integration-hub + NRM simulator) LATER. The project-management deploy proceeds (it folds in the billing-bridge shared-stack entries, which are deployed).
 - Decision: billing-bridge DEFERRED (BB-DEV-3). Revisit with a focused diagnosis after the agents/portal/studio tracks progress. Do NOT archive the billing-bridge until BB-DEV-3 is resolved + 9.3 is green.
+
+## 28. build · devops-engineer · PASS · 2026-12-09T05:58Z
+BB-DEV-3 confirmation-seam config fix: added the startcharge-status poll responseMapping (jsonata `$string(status)`; active/stopped→completed, rejected/failed→failed, else pending) + wired the simulator callbackUrl to the hub /callbacks/nrm-simulator receiver. Live-verified end-to-end: POST /invoke → accepted, POST /poll → confirmed. Registry entry PATCHed to v2; registration script now self-healing/idempotent.
+- Artifacts: scripts/register-nrm-simulator.py
+- Issues: build-1 — design's literal `string(status)` parses but fails at evaluation in jsonata-python → board m-0879 (technical-designer)
+- Decision: callback payload fix + design alignment follow; simulator redeploy held until the 9.3 re-run finishes.
+
+## 29. build · backend-developer · PASS · 2026-12-09T06:01Z
+BB-DEV-3 callback payload fix (D5a item 3): the NRM simulator's charge-start callback now POSTs the vendor charge resource ({chargeId, status:'active', activatedAt, …}) with chargeId at the payload root, so the hub receiver's $.chargeId extraction + startcharge-resp validation succeed instead of 400 MissingExternalRef. 81 simulator tests green (ruff + mypy --strict clean).
+- Artifacts: simulators/nrm/src/nrm_simulator/apply.py
+- Issues: build-1 (minor) — tests/contract/test_nrm_simulator_contract.py pins the old envelope → board m-0883 (test-engineer)
+- Decision: redeploy the simulator after the 9.3 re-run; fix the contract test.
+
+## 30. lld · technical-designer · PASS · 2026-12-09T06:03Z
+BB-DEV-3 design alignment (closes m-0879): design.md D5a item 1 + §4.3 startcharge-status row now carry the evaluated `$string(status)` form, with a note that jsonata-python requires the $-prefixed built-in call form. Value table unchanged; hub contract carries no literal so untouched.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/design.md
+- Issues: none
+- Decision: BB-DEV-3 fully specified + fixed; awaiting the 9.3 re-run.
+
+## 31. test · test-engineer · IN-PROGRESS · 2026-12-09T06:15Z
+9.3 re-run in flight against dev — verifying the 6 previously-stuck charge-start legs now reach confirmed via the poll path. Callback 400s during the run are expected (payload fix not yet redeployed) and treated as blocked-pending-redeploy, not regressions.
+- Artifacts: (pending — factory/test-report.md update on completion)
+- Issues: none
+- Decision: on green → redeploy the simulator (payload fix) + fix the contract test (m-0883), then archive billing-bridge (BB-DEV-3 resolved + 9.3 green).
