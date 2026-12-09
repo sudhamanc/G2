@@ -6,6 +6,7 @@ reads."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -625,3 +626,351 @@ def test_invalid_filter_and_paging_are_400(
     as_caller(ADMIN)
     response = _get(handler, path, query)
     assert response["statusCode"] == 400, f"{query} should be a 400"
+
+
+# --------------------------------------------------------------------------
+# appointment reads (add-project-reporting-and-appointments — task 4.2)
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def seeded_appointments(dsql: Any, seeded: Any) -> dict[str, Any]:
+    """Two appointments on the seeded project — one at ``site-a``, one at a
+    second site — plus a report instance."""
+    project = seeded["project"]
+    site = seeded["site"]
+
+    def work(conn: Any) -> dict[str, Any]:
+        site_b, _ = repository.find_or_create_site(
+            conn,
+            project_id=str(project["id"]),
+            site_code="site-b",
+            site_name="Site B",
+            place_ref={"code": "site-b"},
+        )
+        repository.insert_appointment(
+            conn,
+            appointment_id=str(uuid.uuid4()),
+            project_id=str(project["id"]),
+            site_id=str(site["id"]),
+            category="siteSurvey",
+            description=None,
+            valid_for_start=datetime(2027, 2, 10, 9, tzinfo=UTC),
+            valid_for_end=datetime(2027, 2, 10, 11, tzinfo=UTC),
+            related_party=[],
+            related_place={"id": "site-a", "name": "Site A"},
+            related_entity=[],
+            transitions=[],
+            created_by="user-pm",
+        )
+        repository.insert_appointment(
+            conn,
+            appointment_id=str(uuid.uuid4()),
+            project_id=str(project["id"]),
+            site_id=str(site_b["id"]),
+            category="handover",
+            description=None,
+            valid_for_start=datetime(2027, 2, 12, 9, tzinfo=UTC),
+            valid_for_end=datetime(2027, 2, 12, 11, tzinfo=UTC),
+            related_party=[],
+            related_place={},
+            related_entity=[],
+            transitions=[],
+            created_by="user-pm",
+        )
+        report = repository.insert_status_report(
+            conn,
+            report_id=str(uuid.uuid4()),
+            project_id=str(project["id"]),
+            generated_at=datetime(2026, 12, 9, 12, tzinfo=UTC),
+            snapshot={"project": {"id": str(project["id"])}},
+            created_by="user-pm",
+        )
+        return {"site_b": site_b, "report": report}
+
+    seeded.update(db.transaction(work, provider=deps.get_provider()))
+    return seeded
+
+
+def test_appointments_are_listed_per_project_and_site_with_paging(
+    as_caller: Any, vp: Any, dsql: Any, seeded_appointments: Any, publisher: Any
+) -> None:
+    """The spec scenario: headers match the result set; the ``siteId``
+    filter returns only the ``site-a`` appointment."""
+    import json
+
+    as_caller(ADMIN)
+    response = _get(
+        reads.list_appointment_handler,
+        f"{BASE_PATH}/appointment",
+        "offset=0&limit=10",
+    )
+    assert response["statusCode"] == 200
+    headers = {k.lower(): v for k, v in response["headers"].items()}
+    body = json.loads(response["body"])
+    assert headers["x-total-count"] == "2"
+    assert headers["x-result-count"] == str(len(body))
+    assert len(body) == 2
+    assert all(item["@type"] == "Appointment" for item in body)
+
+    site_a = str(seeded_appointments["site"]["id"])
+    filtered = _get(
+        reads.list_appointment_handler,
+        f"{BASE_PATH}/appointment",
+        f"customerProjectId={seeded_appointments['project']['id']}&siteId={site_a}",
+    )
+    filtered_body = json.loads(filtered["body"])
+    assert len(filtered_body) == 1
+    assert filtered_body[0]["siteId"] == site_a
+    assert filtered_body[0]["category"] == "siteSurvey"
+
+
+def test_appointment_list_invalid_status_filter_is_400(
+    as_caller: Any, vp: Any, dsql: Any, seeded_appointments: Any
+) -> None:
+    as_caller(ADMIN)
+    response = _get(
+        reads.list_appointment_handler,
+        f"{BASE_PATH}/appointment",
+        "status=bogus",
+    )
+    assert response["statusCode"] == 400
+
+
+def test_appointment_list_unknown_fields_attribute_is_400(
+    as_caller: Any, vp: Any, dsql: Any, seeded_appointments: Any
+) -> None:
+    as_caller(ADMIN)
+    response = _get(
+        reads.list_appointment_handler, f"{BASE_PATH}/appointment", "fields=nope"
+    )
+    assert response["statusCode"] == 400
+    assert "nope" in json.loads(response["body"])["message"]
+
+
+def test_appointment_list_for_unassigned_customer_filter_is_403(
+    as_caller: Any, vp: Any, dsql: Any, seeded_appointments: Any
+) -> None:
+    """ICA-09: a PM filtering by an unassigned customer's project is a 403
+    (no data)."""
+    as_caller(PM)
+    response = _get(
+        reads.list_appointment_handler,
+        f"{BASE_PATH}/appointment",
+        f"customerProjectId={seeded_appointments['other']['id']}",
+    )
+    assert response["statusCode"] == 403
+
+
+def test_appointment_get_by_id_and_404(
+    as_caller: Any, vp: Any, dsql: Any, seeded_appointments: Any
+) -> None:
+    import json
+
+    as_caller(ADMIN)
+    listed = json.loads(
+        _get(reads.list_appointment_handler, f"{BASE_PATH}/appointment")["body"]
+    )
+    appointment_id = listed[0]["id"]
+    response = _get(
+        reads.get_appointment_handler, f"{BASE_PATH}/appointment/{appointment_id}"
+    )
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"])["id"] == appointment_id
+
+    missing = _get(
+        reads.get_appointment_handler, f"{BASE_PATH}/appointment/{uuid.uuid4()}"
+    )
+    assert missing["statusCode"] == 404
+    malformed = _get(
+        reads.get_appointment_handler, f"{BASE_PATH}/appointment/not-a-uuid"
+    )
+    assert malformed["statusCode"] == 404
+
+
+def test_appointment_of_unassigned_customer_is_refused(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """The spec scenario: a PM not assigned to the appointment's customer
+    gets a clean TMF 403 with no appointment data."""
+    project_id = str(uuid.uuid4())
+    appointment_id = str(uuid.uuid4())
+
+    def work(conn: Any) -> None:
+        repository.insert_manual_project(
+            conn,
+            project_id=project_id,
+            customer_external_id=UNASSIGNED_CUSTOMER,
+            name="Other",
+            description=None,
+        )
+        repository.insert_appointment(
+            conn,
+            appointment_id=appointment_id,
+            project_id=project_id,
+            site_id=None,
+            category=None,
+            description=None,
+            valid_for_start=datetime(2027, 2, 10, 9, tzinfo=UTC),
+            valid_for_end=datetime(2027, 2, 10, 11, tzinfo=UTC),
+            related_party=[],
+            related_place={},
+            related_entity=[],
+            transitions=[],
+            created_by="user-pm",
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+    as_caller(PM)
+    response = _get(
+        reads.get_appointment_handler, f"{BASE_PATH}/appointment/{appointment_id}"
+    )
+    assert response["statusCode"] == 403
+    assert appointment_id not in response["body"]
+
+
+# --------------------------------------------------------------------------
+# jeopardy summary reads (D4 — task 4.2)
+# --------------------------------------------------------------------------
+
+
+def test_jeopardy_summary_lists_milestones_in_jeopardy_with_reasons(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any
+) -> None:
+    """The spec scenario: the seeded jeopardy milestone appears under its
+    site with the reason; it clears on recovery; empty when nothing at risk."""
+    import json
+
+    as_caller(ADMIN)
+    project_id = str(seeded["project"]["id"])
+
+    def milestone_row(conn: Any) -> dict[str, Any]:
+        rows = repository.list_milestones(conn, customer_project_id=project_id)[1]
+        return rows[0]
+
+    row = db.transaction(milestone_row, provider=deps.get_provider())
+    milestone_id = str(row["id"])
+
+    # Nothing at risk yet — the summary is empty.
+    empty = _get(
+        reads.get_jeopardy_summary_handler,
+        f"{BASE_PATH}/customerProject/{project_id}/jeopardySummary",
+    )
+    assert empty["statusCode"] == 200
+    assert json.loads(empty["body"])["bySite"] == []
+
+    def put_jeopardy(conn: Any) -> None:
+        repository.update_milestone_jeopardy(
+            conn,
+            milestone_id=milestone_id,
+            jeopardy=True,
+            reason="order item oi-1 in jeopardy",
+        )
+
+    db.transaction(put_jeopardy, provider=deps.get_provider())
+    response = _get(
+        reads.get_jeopardy_summary_handler,
+        f"{BASE_PATH}/customerProject/{project_id}/jeopardySummary",
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert body["customerProjectId"] == project_id
+    assert len(body["bySite"]) == 1
+    group = body["bySite"][0]
+    assert group["siteCode"] == "site-a"
+    assert group["milestones"][0]["id"] == milestone_id
+    assert group["milestones"][0]["jeopardyReason"] == "order item oi-1 in jeopardy"
+
+    # Recovery clears the entry (read-time aggregation).
+    def clear_jeopardy(conn: Any) -> None:
+        repository.update_milestone_jeopardy(
+            conn, milestone_id=milestone_id, jeopardy=False, reason=None
+        )
+
+    db.transaction(clear_jeopardy, provider=deps.get_provider())
+    cleared = _get(
+        reads.get_jeopardy_summary_handler,
+        f"{BASE_PATH}/customerProject/{project_id}/jeopardySummary",
+    )
+    assert json.loads(cleared["body"])["bySite"] == []
+
+
+def test_jeopardy_summary_for_unassigned_customer_is_403(
+    as_caller: Any, vp: Any, dsql: Any, seeded: Any
+) -> None:
+    as_caller(PM)
+    response = _get(
+        reads.get_jeopardy_summary_handler,
+        f"{BASE_PATH}/customerProject/{seeded['other']['id']}/jeopardySummary",
+    )
+    assert response["statusCode"] == 403
+
+
+# --------------------------------------------------------------------------
+# status report reads (task 4.2)
+# --------------------------------------------------------------------------
+
+
+def test_status_report_list_is_newest_first_and_get_by_id(
+    as_caller: Any, vp: Any, dsql: Any, seeded_appointments: Any
+) -> None:
+    import json
+
+    as_caller(ADMIN)
+    project_id = str(seeded_appointments["project"]["id"])
+    response = _get(
+        reads.list_status_report_handler,
+        f"{BASE_PATH}/statusReport",
+        f"customerProjectId={project_id}",
+    )
+    assert response["statusCode"] == 200
+    headers = {k.lower(): v for k, v in response["headers"].items()}
+    body = json.loads(response["body"])
+    assert headers["x-total-count"] == "1"
+    assert headers["x-result-count"] == "1"
+    assert body[0]["@type"] == "StatusReport"
+    assert body[0]["customerProjectId"] == project_id
+
+    report_id = str(seeded_appointments["report"]["id"])
+    fetched = _get(
+        reads.get_status_report_handler, f"{BASE_PATH}/statusReport/{report_id}"
+    )
+    assert fetched["statusCode"] == 200
+    assert json.loads(fetched["body"])["id"] == report_id
+
+    missing = _get(
+        reads.get_status_report_handler, f"{BASE_PATH}/statusReport/{uuid.uuid4()}"
+    )
+    assert missing["statusCode"] == 404
+
+
+def test_status_report_of_unassigned_customer_is_refused(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    project_id = str(uuid.uuid4())
+    report_id = str(uuid.uuid4())
+
+    def work(conn: Any) -> None:
+        repository.insert_manual_project(
+            conn,
+            project_id=project_id,
+            customer_external_id=UNASSIGNED_CUSTOMER,
+            name="Other",
+            description=None,
+        )
+        repository.insert_status_report(
+            conn,
+            report_id=report_id,
+            project_id=project_id,
+            generated_at=datetime(2026, 12, 9, 12, tzinfo=UTC),
+            snapshot={"project": {"id": project_id}},
+            created_by="user-pm",
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+    as_caller(PM)
+    response = _get(
+        reads.get_status_report_handler, f"{BASE_PATH}/statusReport/{report_id}"
+    )
+    assert response["statusCode"] == 403
+    assert report_id not in response["body"]

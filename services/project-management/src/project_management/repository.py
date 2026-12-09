@@ -60,6 +60,7 @@ __all__ = [
     "item_states_for_order",
     "item_states_for_site",
     "jeopardy_rollup_by_site",
+    "jeopardy_rollup_inputs",
     "link_order_site",
     "list_appointments",
     "list_milestones",
@@ -72,6 +73,7 @@ __all__ = [
     "order_ids_for_site",
     "order_rows_for_site",
     "patch_appointment",
+    "report_projection_rows",
     "set_order_item_jeopardy",
     "set_report_export_key",
     "site_ids_for_order",
@@ -1514,10 +1516,79 @@ def list_status_reports(
 # jeopardy roll-up (D4 — read-time aggregation; task 2.2)
 # --------------------------------------------------------------------------
 
+#: The bounded-read limit for the report/roll-up projection reads (the
+#: showcase scale is dozens of rows per project; R11 bounds the read).
+_BOUNDED_READ_LIMIT = 1000
 
 _SELECT_JEOPARDY_MILESTONES = (
     _SELECT_MILESTONE + " WHERE customer_project_id = %s AND jeopardy = %s"
 )
+
+
+def _order_site_rows(
+    conn: Executor, milestone_rows: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The order→covered-site rows (``project_order_site``) of the given
+    milestones' orders (the D4 grouping input — one parameterized read per
+    distinct order)."""
+    order_site_rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for milestone in milestone_rows:
+        order_project_id = str(milestone["order_project_id"])
+        if order_project_id in seen:
+            continue
+        seen.add(order_project_id)
+        for site_id in site_ids_for_order(conn, order_project_id):
+            order_site_rows.append(
+                {"order_project_id": order_project_id, "site_id": site_id}
+            )
+    return order_site_rows
+
+
+def jeopardy_rollup_inputs(
+    conn: Executor, *, project_id: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The scoped inputs of the D4 jeopardy roll-up (the 3.2 aggregation):
+    the project's **in-jeopardy** milestone rows, the order→covered-site
+    rows and the project's site rows. Scoped to the requested project only
+    (R8 — the caller's scoping decision precedes the query)."""
+    _, milestone_rows = list_milestones(
+        conn, customer_project_id=project_id, jeopardy=True, limit=_BOUNDED_READ_LIMIT
+    )
+    _, site_rows = list_sites(
+        conn, customer_project_id=project_id, limit=_BOUNDED_READ_LIMIT
+    )
+    return milestone_rows, _order_site_rows(conn, milestone_rows), site_rows
+
+
+def report_projection_rows(
+    conn: Executor, *, project_id: str, now: datetime
+) -> dict[str, Any]:
+    """The bounded, project-scoped projection reads of the report snapshot
+    (D5 / Flow 4): the project row, sites, milestones, the order→covered-
+    site rows, the RAID items and the upcoming appointments. Every read is
+    scoped to the requested project (R8)."""
+    project_row = get_project_by_id(conn, project_id)
+    _, site_rows = list_sites(
+        conn, customer_project_id=project_id, limit=_BOUNDED_READ_LIMIT
+    )
+    _, milestone_rows = list_milestones(
+        conn, customer_project_id=project_id, limit=_BOUNDED_READ_LIMIT
+    )
+    _, ra_item_rows = list_ra_items(
+        conn, customer_project_id=project_id, limit=_BOUNDED_READ_LIMIT
+    )
+    appointment_rows = upcoming_appointments(
+        conn, customer_project_id=project_id, now=now, limit=_BOUNDED_READ_LIMIT
+    )
+    return {
+        "project_row": project_row,
+        "site_rows": site_rows,
+        "milestone_rows": milestone_rows,
+        "order_site_rows": _order_site_rows(conn, milestone_rows),
+        "ra_item_rows": ra_item_rows,
+        "appointment_rows": appointment_rows,
+    }
 
 
 def jeopardy_rollup_by_site(conn: Executor, *, project_id: str) -> list[dict[str, Any]]:
