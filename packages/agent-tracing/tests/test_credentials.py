@@ -10,6 +10,7 @@ from typing import Any
 import boto3
 import pytest
 from botocore.exceptions import ClientError
+
 from galaxy_agent_tracing.config import TracingConfig
 from galaxy_agent_tracing.credentials import resolve_credentials
 

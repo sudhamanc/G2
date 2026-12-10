@@ -3,6 +3,7 @@
 import logging
 
 import pytest
+
 from galaxy_agent_tracing.config import TracingConfig
 
 ENV_KEYS = (
