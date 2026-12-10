@@ -149,3 +149,8 @@ BB-DEV-3 design alignment (closes m-0879): design.md D5a item 1 + §4.3 startcha
 - Artifacts: factory/test-report.md, tests/integration/test_billing_bridge_dev.py, tests/contract/test_nrm_simulator_contract.py (f07fbb8)
 - Issues: BB-DEV-4 (major, backend-developer): operator-retry gate 403s all callers
 - Decision: Factory decision: accept admin on the retry gate (D10 human-vs-machine intent + adminFullAccess convention) + fix kebab/camel mismatch; no user seeding. Dispatched backend-developer. After fix: re-run 9.3.
+## 33. build · backend-developer · PASS · 2026-12-10T14:49:39Z
+BB-DEV-4 fixed (ff93ac3): _require_operator now accepts admin (factory decision — adminFullAccess convention, D10 human-vs-machine intent) and matches the order-operations group in camel or kebab spelling. Shipped as code-only Lambda update (full cdk deploy failed safely on ComponentIdentities branch drift — red-flag m-0893). Operator-retry scenario passes against dev (446s, no double-bill). Unit 191, security 71, ruff/mypy --strict green.
+- Artifacts: services/billing-bridge/src/billing_bridge/instructions.py, tests/principals.py, tests/test_instructions.py (ff93ac3)
+- Issues: m-0893 (major, devops): ComponentIdentities branch drift must be resolved before #4 archive
+- Decision: Next: re-run 9.3 real-AWS after fix; resolve m-0893 drift; then NRM-sim redeploy + contract-test fix -> archive.
