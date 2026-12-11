@@ -159,3 +159,8 @@ Final delta review PASS (e6be08d): plugin fixes m-0983/m-0985 genuinely fixed wi
 - Artifacts: openspec/changes/add-langfuse-observability/factory/review-code.md
 - Issues: review-code-lf-nit-1 (minor, factory: pre-existing ruff I001 x6 in agent-tracing tests; fix d797dce4 on another branch, cherry-pick at merge)
 - Decision: Awaiting security-reviewer + devops 7.2; then archive + merge.
+## 35. review-security · security-reviewer · PASS · 2026-12-11T06:59:08Z
+Delta security review PASS (bafea665): gate allowlist sound (exact label+path, hardcoded, fail-closed); secret key + fixture AWS keys have no accepted path (pinned by tests); MASK_PATTERNS byte-identical and effective; placeholder round-trip inert NUL-token based, fail-safe; plugin fixes leave fail-closed mask/fail-open export untouched; TM-LF-02 accepted-risk recording adequate. Two no-action observations (O-1, O-2). All suites green.
+- Artifacts: openspec/changes/add-langfuse-observability/factory/review-security.md
+- Issues: none
+- Decision: Awaiting devops 7.2; then archive + merge.
