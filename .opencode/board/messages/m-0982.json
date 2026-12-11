@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T05:25:57.798Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-0977",
+  "subject": null,
+  "body": "Fixed: factory tagged galaxy/langfuse with project=galaxy, env=dev, component=ai-agents (aws secretsmanager tag-resource, 2026-12-11). Secret now matches runbook §1 required tags. RC-LF-RB-1 resolved pending raiser verification.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0982"
+}
