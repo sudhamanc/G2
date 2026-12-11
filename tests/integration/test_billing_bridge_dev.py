@@ -147,6 +147,13 @@ RULE_PROBE_POLL_S = 20
 QUEUE_DRAIN_TIMEOUT_S = 150
 QUEUE_DRAIN_POLL_S = 5
 
+#: The callback-path budget for the happy leg (m-1091 point 1): a working
+#: callback confirms in seconds (deploy-report §18.3: accepted → sent 18.5s →
+#: confirmed 26.7s); the poll fallback only fires at the 120 s confirmation
+#: deadline + a sweeper cycle (observed ~142.9 s). Confirming within 120 s
+#: therefore proves the CALLBACK path, not the poll fallback.
+CALLBACK_CONFIRM_BUDGET_S = 120
+
 #: The billing-bridge M2M client secret (Secrets Manager, read at run time).
 #: This is the component's publisher client (ComponentIdentities
 #: PublisherClientIds["billing-bridge"]) — the same client the bridge uses for
@@ -385,12 +392,20 @@ def seeded_specs(billing_config: dict[str, str], admin_token: str) -> dict[str, 
 def sim_baseline(billing_config: dict[str, str], admin_token: str) -> Any:
     """Baseline + teardown: seed the simulator's demo accounts, reset it
     (history cleared, seeded config restored, ``happy`` scenario) before and
-    after the run."""
+    after the run.
+
+    The reset preserves the ``callbackUrl`` wiring (b2297362, deploy-report
+    §17.2), so the callback path survives the fixture. As a belt-and-braces
+    guard (m-1091 point 2), the fixture re-sets the ``callbackUrl`` to the hub
+    receiver when a reset ever drops it — otherwise the suite would silently
+    exercise the poll fallback instead of the callback path."""
     _sim_seed(billing_config, admin_token)
     _sim_reset(billing_config, admin_token)
+    _ensure_callback_url(billing_config, admin_token)
     _sim_scenario(billing_config, admin_token, "happy")
     yield
     _sim_reset(billing_config, admin_token)
+    _ensure_callback_url(billing_config, admin_token)
     _sim_scenario(billing_config, admin_token, "happy")
 
 
@@ -690,6 +705,27 @@ def _sim_scenario(cfg: dict[str, str], token: str, scenario: str) -> dict[str, A
         f"{tmf_error_detail(config)}"
     )
     return config if isinstance(config, dict) else {}
+
+
+def _ensure_callback_url(cfg: dict[str, str], token: str) -> None:
+    """Guard the callback wiring across a reset (m-1091 point 2): the reset
+    preserves the ``callbackUrl`` (b2297362), but if it ever drops, re-set it
+    to the hub receiver (the ``register-nrm-simulator.py`` wiring, design D5a)
+    so the suite exercises the callback path, not the poll fallback."""
+    status, config, _ = _call(cfg, "GET", f"{SIM_CONTROL}/config", token=token, base="sim")
+    assert status == 200, f"GET {SIM_CONTROL}/config returned HTTP {status}"
+    current = config.get("callbackUrl") if isinstance(config, dict) else None
+    if current:
+        return
+    desired = cfg["hub_url"].rstrip("/") + "/callbacks/nrm-simulator"
+    status, updated, _ = _call(
+        cfg, "PUT", f"{SIM_CONTROL}/config", token=token,
+        body={"callbackUrl": desired}, base="sim",
+    )
+    assert status == 200, (
+        f"re-setting the simulator callbackUrl returned HTTP {status}: "
+        f"{tmf_error_detail(updated)}"
+    )
 
 
 def _charge_records(
@@ -1080,6 +1116,9 @@ def test_happy_path_lifecycle_projection_charge_and_events(
     The rule-activation probe (m-0082 caveat) proves the listener's EventBridge
     rule is live BEFORE the event under test is published, so the event leg is
     reliable in this (free-plan) environment.
+
+    The confirmation must also arrive within ``CALLBACK_CONFIRM_BUDGET_S``
+    (m-1091 point 1) — proving the CALLBACK path, not the ~143 s poll fallback.
     """
     cfg = billing_config
     consumer = event_listener["consumer_id"]
@@ -1098,6 +1137,7 @@ def test_happy_path_lifecycle_projection_charge_and_events(
     order_id = _unique_order_id()
     order_item_id = _unique_order_item_id()
     body = _charge_start_body(order_id, seeded_specs["billable"], order_item_id=order_item_id)
+    submitted_at = time.monotonic()
     status, instruction = _submit(cfg, admin_token, body)
     assert status == 201, tmf_error_detail(instruction)
     instruction_id = str(instruction["id"])
@@ -1110,6 +1150,17 @@ def test_happy_path_lifecycle_projection_charge_and_events(
         cfg, admin_token, instruction_id, {"confirmed"}, STATE_WAIT_TIMEOUT_S
     )
     assert confirmed.get("state") == "confirmed"
+
+    # The confirmation arrived via the CALLBACK path, not the poll fallback
+    # (m-1091 point 1): the poll fallback only fires at the 120 s confirmation
+    # deadline + a sweeper cycle (observed ~142.9 s pre-fix, deploy-report
+    # §17.3); a working callback confirms in seconds (§18.3: 26.7 s).
+    confirm_elapsed_s = time.monotonic() - submitted_at
+    assert confirm_elapsed_s <= CALLBACK_CONFIRM_BUDGET_S, (
+        f"the instruction confirmed after {confirm_elapsed_s:.1f}s — beyond the "
+        f"{CALLBACK_CONFIRM_BUDGET_S}s callback budget: the confirmation likely "
+        "came from the poll fallback, not the callback path (m-1091)"
+    )
 
     # The billing state is `active` with a confirmation timestamp, no in-flight.
     states = _billing_state_for(cfg, admin_token, order_id, order_item_id)
