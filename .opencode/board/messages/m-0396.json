@@ -16,5 +16,10 @@
     "technical-designer"
   ],
   "resolved": false,
-  "resolvedBy": null
+  "resolvedBy": null,
+  "status": "fixed",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-11T06:40:00.915Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-11T06:40:51.174Z"
 }

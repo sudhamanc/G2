@@ -7,9 +7,15 @@
  * (esbuild) that supports all of those constructs, so it cannot catch this
  * class of failure; this test imports every plugin module the way opencode
  * does — plain `node`, type stripping only — and fails if any module does
- * not load or the entry does not export a Plugin with `setup`.
+ * not load or the entry does not export a Plugin with `setup`. A canary
+ * test proves the loader path is genuinely strip-only (so the smoke tests
+ * cannot pass vacuously), and a second leg runs the entry's setup() under
+ * the disable switch to prove the plugin initializes, not just parses.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -38,5 +44,47 @@ describe("strip-only load (m-0983: opencode's TS loader is strip-only)", () => {
       timeout: 60_000,
     });
     expect(stdout).toContain("LOADED");
+  });
+  it("the loader path is genuinely strip-only (a parameter property is rejected)", () => {
+    // Canary: if this ever stops failing, the environment changed (e.g. a
+    // transforming loader) and the smoke tests above/below would be vacuous.
+    const dir = mkdtempSync(join(tmpdir(), "galaxy-strip-canary-"));
+    const file = join(dir, "canary.ts");
+    writeFileSync(file, "class A { constructor(private readonly x: number) {} }\nconsole.log('NO_REJECTION');\n");
+    try {
+      const proc = spawnSync(process.execPath, [file], { encoding: "utf8" });
+      expect(proc.status).not.toBe(0);
+      expect(proc.stderr).toContain("ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the plugin entry initializes under strip-only (setup returns a cleanup)", async () => {
+    // The disable switch is checked first, so this exercises the real
+    // module graph + Plugin.define + setup's entry path without
+    // credentials or network — the same init opencode performs at load.
+    const pluginDir = fileURLToPath(new URL("..", import.meta.url));
+    const script = [
+      `const base = ${JSON.stringify(pluginDir)};`,
+      'process.env.GALAXY_FACTORY_TRACING_DISABLED = "1";',
+      'const mod = await import("file://" + base + "/index.ts");',
+      "const cleanup = await mod.default.setup({",
+      "  options: {},",
+      "  tool: { hook: async () => ({ dispose: async () => {} }) },",
+      "  session: { hook: async () => ({ dispose: async () => {} }), context: async () => [] },",
+      "  event: { subscribe: async function* () {} },",
+      "});",
+      'if (typeof cleanup !== "function") { console.error("SETUP_FAILED"); process.exit(1); }',
+      "await cleanup();",
+      'console.log("STRIP_ONLY_SETUP_OK");',
+    ].join("\n");
+    const proc = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: pluginDir,
+      encoding: "utf8",
+    });
+    expect(proc.stderr ?? "").not.toContain("ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX");
+    expect(proc.status).toBe(0);
+    expect(proc.stdout ?? "").toContain("STRIP_ONLY_SETUP_OK");
   });
 });

@@ -18,8 +18,12 @@
   "stage": "test",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-0984"
+  "id": "m-0984",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-11T06:40:00.831Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-11T06:40:36.425Z"
 }
