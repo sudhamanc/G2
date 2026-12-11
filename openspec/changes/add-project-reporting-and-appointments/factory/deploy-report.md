@@ -3,7 +3,7 @@
 **Date:** 2026-12-11 · **Agent:** devops-engineer · **Mode:** deploy · **Env:** dev (account 203407759531, region us-east-2, profile aws-toolkit)
 **Tasks:** 9.1 (deploy) + 9.2 (smoke). Task 8.3 (real-AWS suite) deliberately NOT run — separate test stage.
 
-**Verdict: CHANGES_REQUESTED** — the deploy (9.1) is live and verified; the smoke (9.2) passed 11 of 12 legs but the report-export leg found a real defect in the delivered code (**PM-DEFECT-3**, major, backend-developer): the presigned download URL is unfetchable on real AWS. Details in §5/§6.
+**Verdict: PASS** (updated 2026-12-11 after the PM-DEFECT-3 fix) — the deploy (9.1) is live and verified; the smoke (9.2) now passes **12 of 12 legs**. The one defect found in the first smoke run (**PM-DEFECT-3**, major — the report-export presigned download URL was unfetchable on real AWS) was fixed by backend-developer (`ca97ac5`), redeployed, and the export leg re-run → **HTTP 200 `application/pdf` with `%PDF` bytes**. Task 9.2 is ticked. Details in §5/§6/§12.
 
 ---
 
@@ -102,18 +102,18 @@ reason, at}` — the consumer branches on the payload, not the event name).
 | 8 | Generate status report | `POST /statusReport` `{customerProjectId}` + Idempotency-Key | 201 + snapshot | **201** id `e7f037e4-…`; snapshot sections `project, sites, milestones, jeopardySummary, openRaItems, upcomingAppointments` | ✅ PASS |
 | 9 | Snapshot has jeopardy roll-up | `GET /statusReport/{id}` | snapshot mentions jeopardy | jeopardy roll-up present in snapshot | ✅ PASS |
 | 10 | Export offer | `POST /statusReport/{id}/export` + Idempotency-Key | 200 + presigned `downloadUrl` (15-min TTL) | **200** `downloadUrl` + `expiresAt` (+15 min) | ✅ PASS |
-| 11 | **Presigned URL fetches PDF** | `GET <downloadUrl>` | 200 `application/pdf`, `%PDF` bytes | **400** `AuthorizationQueryParametersError` — "region 'us-east-2' is wrong; expecting 'us-east-1'" | ❌ **FAIL — PM-DEFECT-3** |
+| 11 | **Presigned URL fetches PDF** | `GET <downloadUrl>` | 200 `application/pdf`, `%PDF` bytes | **200** `application/pdf`, 1408 bytes, magic `%PDF` (after PM-DEFECT-3 fix `ca97ac5` + redeploy; was 400 before) | ✅ **PASS** |
 | 12a | Unauthenticated GET /appointment | no token | 401 TMF | **401** `{"code":"401","reason":"MissingToken","status":401}` | ✅ PASS |
 | 12b | Unauthenticated POST /statusReport | no token | 401 TMF | **401** `MissingToken` | ✅ PASS |
 | 12c | Unassigned PM POST /appointment | `galaxy-pm-unassigned` (customerProjectManager, no assignment) | 403 TMF, no item data | **403** `{"code":"403","reason":"Forbidden","status":403}` — no item data | ✅ PASS |
 | 12d | Unassigned PM POST /statusReport | `galaxy-pm-unassigned` | 403 TMF, no item data | **403** `Forbidden` — no item data | ✅ PASS |
 
-**11 of 12 legs PASS.** The single failure is leg 11 (PM-DEFECT-3, §6). The unassigned-PM test user
+**12 of 12 legs PASS** (after the PM-DEFECT-3 fix + redeploy — §12). The unassigned-PM test user
 `galaxy-pm-unassigned` (group `customerProjectManager`, no `identity_customer_assignment` rows) was
 created for the 403 legs; its password is stored at `galaxy/dev/identity/pm-unassigned-user-password`
 (the delivered admin/pm-password pattern) for task 8.3 reuse.
 
-## 6. Defect PM-DEFECT-3 (major, backend-developer) — report-export presigned URL unfetchable
+## 6. Defect PM-DEFECT-3 (major, backend-developer) — report-export presigned URL unfetchable — **RESOLVED (ca97ac5)**
 
 - **Symptom:** `POST /statusReport/{id}/export` returns a presigned `downloadUrl`, but fetching it
   fails with **HTTP 400** `AuthorizationQueryParametersError`: *"Error parsing the X-Amz-Credential
@@ -134,6 +134,11 @@ created for the 403 legs; its password is stored at `galaxy/dev/identity/pm-unas
   m-0015 lesson again: moto/fakes cannot catch endpoint/region/presign issues — only the real-AWS smoke can.
 - **Owner:** backend-developer. **Severity:** major (the export leg of the new feature is broken on real
   AWS; generate/list/get and the export *offer* work, but the document download does not).
+- **Resolution (2026-12-11):** fixed by backend-developer in **`ca97ac5`** — `deps.get_s3()` now passes an
+  explicit regional `endpoint_url=f"https://s3.{region}.amazonaws.com"` + `region_name` (region via the new
+  `config.aws_region()`), so the presigned URL signs against the regional host. Unit 428 / security 48 /
+  ruff / mypy green (backend-developer). Redeployed + export leg re-run → **HTTP 200 `application/pdf`,
+  1408 bytes, `%PDF` magic** (§12). Board m-0970 verified + closed by devops (raiser-closes).
 
 ## 7. Commits this stage
 
@@ -168,8 +173,8 @@ were in-place updates (no new resources). Free-plan compliant (AGENTS.md §5/§7
 
 ## 10. Issues raised (board)
 
-- **PM-DEFECT-3** (major, backend-developer) — report-export presigned URL unfetchable (§6). Posted for
-  backend-developer; blocks task 9.2's "presigned URL fetches PDF bytes" clause.
+- **PM-DEFECT-3** (major, backend-developer) — report-export presigned URL unfetchable (§6). **RESOLVED**
+  (`ca97ac5` + redeploy + export leg re-run → HTTP 200 PDF bytes, §12); board m-0970 verified + closed.
 - **Migration-CR static-properties gap** (minor, factory/technical-designer) — additive migrations on an
   existing stack are not auto-applied (CR properties `{}`); applied manually this deploy (§3 note).
 - **Shared-stack drift / branch hygiene** (minor→major, factory) — a parallel worktree redeployed
@@ -180,6 +185,32 @@ were in-place updates (no new resources). Free-plan compliant (AGENTS.md §5/§7
 
 ## 11. Next
 
-1. backend-developer fixes PM-DEFECT-3 (`deps.py` S3 `endpoint_url`) → redeploy `Galaxy-dev-ProjectManagement` → re-run the export leg (leg 11) → tick task 9.2.
-2. Then task 8.3 (real-AWS integration suite) — separate test-engineer dispatch.
-3. Factory: address the shared-stack drift / branch-hygiene issue (§10) so parallel worktrees do not redeploy shared stacks from stale branches.
+1. ~~backend-developer fixes PM-DEFECT-3 → redeploy → re-run the export leg → tick task 9.2.~~ **DONE (§12).**
+2. Then task 8.3 (real-AWS integration suite) — separate test-engineer dispatch (the seeded project
+   `b9cd4af8-…` + the `galaxy-pm-unassigned` user are in place for it).
+3. Factory: address the shared-stack drift / branch-hygiene issue (§10, board m-0971) so parallel
+   worktrees do not redeploy shared stacks from stale branches; consider the migration-CR hash property.
+
+## 12. PM-DEFECT-3 fix redeploy + export-leg re-run (2026-12-11)
+
+- **Fix:** backend-developer `ca97ac5` — `deps.get_s3()` passes an explicit regional
+  `endpoint_url=f"https://s3.{region}.amazonaws.com"` + `region_name` (region via the new
+  `config.aws_region()`), so the presigned export URL signs against the regional host. Unit 428 /
+  security 48 / ruff / mypy green. Board m-0970 answered (m-0972) + marked `fixed`.
+- **Redeploy method:** `cdk diff Galaxy-dev-ProjectManagement` first — **all 9 dependency stacks
+  "no differences"; only ProjectManagement changed** (exactly 3 Lambda `Code.S3Key` updates: the API
+  router, the event consumer, and the command consumer — the three that bundle `services/project-management`;
+  no env/IAM/other changes). A code-only `update-function-code` was considered but rejected as **not
+  clean**: the service asset is built by `GalaxyPythonFunction`'s `uv` local bundling (uv export +
+  manylinux wheels + src/workspace-lib copy, Docker fallback), which is error-prone to reproduce by hand
+  and would leave CFN drift. With the diff verified clean (dependency stacks are no-ops), the canonical
+  `cdk deploy Galaxy-dev-ProjectManagement --require-approval never --profile aws-toolkit` was used —
+  the chain deploy was a no-op for all 9 dependency stacks ("(no changes)") and updated only the PM stack.
+  Stack → **UPDATE_COMPLETE**; the API function's `LastModified` confirms the new code is live.
+- **Export-leg re-run (smoke leg 11, the gate):** generate a fresh report for the seeded project
+  `b9cd4af8-…` (customer-a, milestone in jeopardy) → `POST /statusReport` **201** (id `fedeb1d1-…`,
+  snapshot sections `project, sites, milestones, jeopardySummary, openRaItems, upcomingAppointments`) →
+  `POST /statusReport/{id}/export` **200** + presigned `downloadUrl` → `GET <downloadUrl>` →
+  **HTTP 200, `Content-Type: application/pdf`, 1408 bytes, magic `%PDF`**. **PASS** (was 400 before the fix).
+- **Other legs unaffected (re-run):** lifecycle 6/6 PASS, security 4/4 PASS (unauth 401 ×2, unassigned-PM
+  403 ×2), jeopardy roll-up 200 with `bySite`. **Full smoke: 12/12 legs PASS.** Task 9.2 ticked.
