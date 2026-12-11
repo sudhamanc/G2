@@ -92,3 +92,99 @@ issues:
     detail: SEC-LF-02 — runs.ts onTaskDispatch fallback never wired in index.ts execute.before (dead path; design › Run and stage detection item 1); functional, fail-safe direction. Board m-0405.
 next: factory
 ```
+
+---
+
+# Delta security review (post-entry-12): secret-scan gate + masking placeholder protection + plugin fixes
+
+Mode: `code` (re-review of the delta since the last security PASS — factory log
+entry 12, commit `277ec00`). Reviewed commits: `5f70ba1`/`7b64e06` (secret-scan
+gate + accepted-risk allowlist + `tests/security/test_secret_scan_gate.py`),
+`48616e5`/`5ff3b19` (`packages/agent-tracing` masking placeholder protection),
+`cb29a24`/`515b380`/`c15b2e0`/`687458d` (plugin load/`spanContext`/dispatch
+fixes), `1e4dc1e` (design › Accepted-risk allowlist + § Risks TM-LF-02),
+`bb474b7` (specs/ai-agents public-vs-secret-key clarification). The SEC-LF-01/02
+fixes (`62d2a4a`) are also in this delta and were re-confirmed present and
+effective (handoff.ts `IDENTIFIER_RE`, index.ts `onTaskDispatch` wiring). Board
+at start: `threads --open --to security-reviewer` → none.
+
+## Verdict: **PASS** — no blocker or major finding; two observations listed below,
+both "no action" (not findings, no board message). Every exit criterion verified.
+
+## 1. Exit-criteria verification
+
+| # | Exit criterion | Verified | Evidence |
+|---|---|---|---|
+| 1 | Gate allowlist cannot be abused to mask real secret leakage (exact-path + exact-value constraints hold; fail-closed otherwise) | **Yes** | `_match_allowlist` (secret_scan_gate.py:361-388) requires an **exact** match of BOTH `entry.label` AND `entry.field_path` (`!=` → `continue`, never a prefix/subtree match); for `exact_value_required` entries the matched text must **equal** the known secret value for the base label (`matched_text != known` → `continue`). The allowlist is a hardcoded module tuple (`ACCEPTED_RISK_ALLOWLIST`, :140-152) — not env/file/input-readable, so it cannot be widened at runtime; the only way to change it is a code change (this review). Anything unrecognised returns `None` → stays a hit → exit 1 (fail-closed). Pinned by 13 passing tests incl. the negative paths: different pk-lf- value at the allowlisted path fails (`test_gate__different_pk_value_at_allowlisted_path__fails`), a different rule's match at the path fails (`test_gate__other_mask_rule_at_allowlisted_path__fails_fail_closed`), unrecognised label/path → `None` (`test_match_allowlist__unrecognised_label__none`). |
+| 2 | The secret key and the fixture AWS keys have no accepted path | **Yes** | The allowlist contains only `langfuse-public-key` / `mask-pattern:langfuse-public-key` entries. The secret key's label is `langfuse-secret-key` and the fixture keys' labels are `fixture-aws-key[i]` — neither is in the allowlist, so `_match_allowlist` returns `None` for them at ANY path. Pinned: `test_gate__secret_key_at_allowlisted_path__fails_no_accepted_path` and `test_gate__fixture_aws_key_anywhere__fails` (both assert `accepted_risks == []` and a hit). The publicKey value is still scanned **everywhere** (known-secret scan is not path-gated); only the one SDK-scope path is accepted, any other occurrence fails (`test_gate__public_key_in_user_data__fails`, `test_gate__public_key_at_a_different_metadata_path__fails`). |
+| 3 | MASK_PATTERNS unchanged and still effective | **Yes** | `git diff 277ec00..HEAD` on masking.py touches only the placeholder regex/token, `_protect/_restore_placeholders`, `mask_text`, and the `fullmatch` call — the `MASK_PATTERNS` tuple is byte-identical (10 rules; `grep -c "MaskPattern("` = 11 both sides incl. the class def). Effectiveness re-confirmed: `test_masking.py` 26 pass; live probe — unwrapped `sk-lf-…` and `AKIA…` are masked, a bare inert token matches **no** rule. The gate imports the real list (`from galaxy_agent_tracing import masking`, never redefines) and refuses to run without it (`MASK_PATTERNS` empty → exit 2, fail-closed). |
+| 4 | Placeholder protection cannot smuggle secrets past masking (round-trip inert-token based, cannot collide with pattern output) | **Yes** | Round-trip is NUL-delimited inert tokens (`\x00N\x00`, masking.py:44,161-185; TS `masking.ts:115-130` identical charset + `?? ""` fail-safe). Probe: **no** MASK_PATTERN matches a bare token; every replacement is a `[REDACTED…]` string containing no NUL, so a pattern can never forge or consume-then-misplace a token; out-of-range/forged token restores to **empty** (fail-safe, never raises, never leaks). Embedded placeholder survives masking intact; whole-value passthrough unchanged; unwrapped secrets still masked. The only passthrough is the `[secret:NAME]` **form** itself — see Observation O-2 for the (theoretical, non-exploitable) wrapped-value boundary. |
+| 5 | Plugin fixes do not weaken fail-closed masking or fail-open export | **Yes** | `masking.ts` has **no diff** in this delta → the fail-closed mask wrapper (sentinel, never the input) and its wiring are untouched; index.ts mask wiring (lines 142-144) still connects `mask` directly into `LangfuseSpanProcessor`, deliberately **outside** the blanket `guard()`. The diff to index.ts/runs.ts is only: explicit `.ts` import extensions (strip-only loader), `spanContext()` replacing the non-existent `context()` (m-0983 — fixes a runtime break, fail-safe direction), parameter-property removal (strip-only compatibility), and the `onTaskDispatch` call for `subagent`/`task` (SEC-LF-02) placed **inside** the existing `guard()` (index.ts:176-185). `guard()` itself is unchanged → fail-open export semantics unchanged. Plugin suite 101/101 pass incl. the strip-only load smoke tests and disable-precedence. |
+| 6 | TM-LF-02 accepted-risk recording is adequate | **Yes** | design.md § Risks records both the TM-LF-02 residual (regex masking is defense-in-depth; lines 136-153) and the specific public-key accepted risk (lines 154-163) with the unmaskable-instrumentation-scope + public-identifier rationale; § Test design hooks › Accepted-risk allowlist (lines 1145-1194) pins the exact-path/exact-value semantics and the fail-closed consequences; the go-live checklist carries the scan results. The gate prints each accepted-risk record with its justification (human line + `--json` `acceptedRisk`) for the checklist. The spec clarification (bb474b7) correctly distinguishes the authenticating secret key (MUST NOT appear) from the public identifier (excluded). This matches the threat-model re-run's adequacy judgment for the TM-LF-02 residual; the public key is a narrower, better-justified instance of the same reasoning. |
+
+## 2. Observations (no action, no board message)
+
+- **O-1 — mask-pattern check reports at most one match per rule per string**
+  (`rule.pattern.search`, not `finditer`, secret_scan_gate.py:436-437). This is
+  **not** an abuse vector: for any non-allowlisted field the first match is a
+  hit → the gate fails (the safe outcome) regardless of later matches; and the
+  single allowlisted field is the SDK-v5 leaf attribute `metadata.scope.attributes.public_key`
+  holding exactly the publicKey, where only an exact-publicKey pattern-1 match is
+  accepted — a second distinct match cannot realistically coexist there. Defense-in-depth
+  nicety only (report all matches per rule); no finding.
+- **O-2 — the placeholder NAME charset `[A-Za-z0-9_.-]+` also matches secret-value
+  shapes**, so a value wrapped as `[secret:sk-lf-…]` / `[secret:AKIA…]` would pass
+  masking unmasked (probe-confirmed). This is **by design and not a practical
+  smuggling vector**: `[secret:NAME]` is opencode's redaction output where NAME is a
+  secret *name* (env-var id), and opencode's substitution contract replaces the value
+  with the name before it reaches the trace — the masking layer only preserves the form,
+  never creates it from a value. A wrapped-value leak would require an attacker who
+  already knows the secret value, and the trace is a weak secondary channel (it goes to
+  Langfuse, not the attacker). The behaviour is identical on the TS half (same charset,
+  already assessed leak-free in cycle 1) and the design records "no security downside:
+  protecting the placeholder STRING does not expose any value." Noted for completeness;
+  no action (a name-shaped NAME charset would be a defense-in-depth tightening, not a fix).
+
+## 3. Checks performed (AGENTS.md §8.6 / review checklist)
+
+- **Secrets:** `git grep -nE "(api[_-]?key|secret|password|token)\s*[:=]"` over the
+  delta files → only pattern-list comments, no secret literals. No real-looking
+  `pk-lf-`/`sk-lf-`/`AKIA` literals committed outside test fakes (the only AKIA hits
+  repo-wide are the AWS-docs example key `AKIAIOSFODNN7EXAMPLE` in other changes' test
+  files). The gate's fixture AWS keys (`AKIAABCDEFGHIJKLMNOP`,
+  `wJalrXUtnFEMI/…EXAMPLEKEY`) are deliberate non-real scan targets. The gate never
+  prints a secret value: hits/records carry a stable label + observation id + field path,
+  and every snippet goes through `_safe_snippet` (all known values → `[REDACTED]`, 80-char
+  cap). Secrets load from Secrets Manager (or a local `--secret-file`) into memory only;
+  the Basic-auth header is built in-memory and never logged; error paths print
+  `type(exc).__name__` only.
+- **Access / IAM:** no inbound API surface, no routes, no CDK diff; the gate runs with
+  the developer profile (same privilege as the plugin) to read the secret — no new grant.
+- **Input handling:** no SQL, no `eval`/`exec`; the gate `json.loads` only the secret and
+  trace files (local/trusted), and the handoff parser is line-based and bounded with the
+  new `IDENTIFIER_RE` gate.
+- **Fail-closed / fail-open:** gate exits 2 (refuses to run) if MASK_PATTERNS is not
+  importable; masking raises on internal error (batch dropped); plugin self-disables and
+  `guard()` swallows hook errors except the mask callback. Unchanged by the delta.
+- **Dependencies:** no dependency change in this delta (plugin `package.json`/lockfile and
+  `packages/agent-tracing` deps untouched); the cycle-1 audit record stands.
+- **Frontend / agents:** N/A — no UI change; no new tools or agent-visible capability.
+
+## 4. Board
+
+- Start: `threads --open --to security-reviewer` → none. No langfuse thread is addressed
+  to security-reviewer (m-0975/m-0988/m-1018 are review-requests to code-reviewer;
+  m-0977 to devops-engineer; m-1005 to factory; m-1021 to test-engineer).
+- No findings → no board message posted (observations O-1/O-2 are "no action").
+
+```handoff
+status: PASS
+change: add-langfuse-observability
+stage: review-security
+agent: security-reviewer
+summary: Delta since the last security PASS (entry 12, 277ec00) reviewed: the secret-scan gate's accepted-risk allowlist is sound — exact label AND exact field path, exact-value for the mask-pattern entry, hardcoded (not runtime-widenable), fail-closed on anything unrecognised; the secret key and fixture AWS keys have no accepted path (tests pin this); the publicKey is still scanned everywhere and only the one SDK-scope leaf path is accepted. MASK_PATTERNS is byte-identical (10 rules) and still effective. The placeholder protect/restore round-trip is inert NUL-token based — no pattern matches a token, replacements carry no NUL, and every failure mode is fail-safe (empty/lost placeholder, never a leak); the wrapped-value passthrough is the opencode redaction FORM (name, not value) and not a practical smuggling vector. Plugin fixes (strip-only imports, spanContext, onTaskDispatch inside guard) leave the fail-closed mask and fail-open export untouched. TM-LF-02 accepted-risk recording is adequate (design § Risks + § Test design hooks + go-live checklist + gate output with justification). All suites green (gate 13, masking 26, plugin 101); no secret literals committed. Two no-action observations (O-1 first-match-only, O-2 permissive placeholder charset) — neither an abuse vector.
+artifacts:
+  - openspec/changes/add-langfuse-observability/factory/review-security.md
+issues: []
+next: factory
+```
