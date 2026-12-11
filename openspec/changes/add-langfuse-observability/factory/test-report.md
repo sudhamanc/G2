@@ -1,13 +1,18 @@
 # Test report: add-langfuse-observability
 
-Verdict: **PASS (local portions — tasks 5.1 + 5.2)** · live-trace legs 4.1/4.2 **pending-AWS** (blocked on task 1.3 `galaxy/langfuse` secret + `aws-toolkit` login, expired)
-Run: 2026-12-07T08:02Z · git 23c40df (branch `change/add-langfuse-observability`)
+Verdict: **FAIL — live-trace legs (4.1/4.2) cannot go green: 3 open defects block them** — plugin fails to LOAD under opencode's strip-only TS loader (m-0983, agent-developer), plugin handoff DETECTION broken against opencode 2.4.5 (m-0985, agent-developer), and the secret-scan gate HITs on the Langfuse public key, whose gate semantics need a decision (m-0984, technical-designer). The local surface (5.1 + 5.2) remains green. See §8.
+Run: 2026-12-11T05:45Z · git 6f244a7 (branch `change/add-langfuse-observability`, merged integrate/g2-publish @ 8416785+)
+Previous run: 2026-12-07T08:02Z · git 23c40df — local portions (5.1 + 5.2) PASS; live legs were pending-AWS then.
 
-Scope of this run: the LOCAL portions of the test tasks only — 5.1 (21-scenario traceability matrix + vitest hook verification + both suites green + coverage) and 5.2 (dependency audits). The live-trace legs (4.1 langfuse-skill self-audit, 4.2 secret-scan build gate) were NOT attempted per the dispatch and are recorded as pending-AWS below.
+Scope of this run: the LIVE-trace legs — 4.1 (langfuse-skill self-audit on both halves) and 4.2 (mandatory secret-scan build gate) — now unblocked (task 1.3 secret exists; aws-toolkit login valid). The local surface (§1–§7) is the 2026-12-07 record, unchanged and re-verified green in this run (§8.4).
+
+> **Parallel-session note:** a second test-engineer session was active on the same tasks (4.1/4.2) in this worktree during this run. It raised m-0983 (plugin load failure) and m-0984 (public-key gate semantics) and built the canonical secret-scan gate (`tests/security/secret_scan_gate.py`); this session raised m-0985 (handoff detection), built the live runner, and wrote this reconciled report. The two runs are consistent (same public-key finding; same zero-factory-trace outcome). The factory should treat 4.1/4.2 as one workstream and reconcile the two handoffs.
 
 ## 1. Traceability matrix (21 scenarios)
 
 Legend: ✅ = passing automated test (local); 🟡 = verified at foundation level (reference example + stub runners; per-agent adoption is a forward obligation of future agent changes, design › Migration Plan step 3); ⏳ = pending-AWS (needs real traces: task 1.3 secret + aws-toolkit login).
+
+> **Live-leg update (2026-12-11, §8):** scenario 8's gate has now RUN — result HIT (m-0984, gate-semantics decision); scenarios 14/16 live Langfuse-project checks are BLOCKED on the plugin defects (m-0983 load + m-0985 handoff detection); scenario 18's live credential-resolution check is now ✅ (verified in the live run); scenario 20's live unreachable-platform leg was not exercised (platform reachable; unit coverage stands).
 
 ### ai-agents (7 requirements, 13 scenarios) — `packages/agent-tracing` (pytest)
 
@@ -20,8 +25,8 @@ Legend: ✅ = passing automated test (local); 🟡 = verified at foundation leve
 | 5 | Traces carry correlation, session and user attribution | Execution attributed to the acting user | `test_propagate_attributes_set_user_session_tags_metadata` (`user_id`); `test_example_emits_trace_shaped_result_offline` (`user_id == "u-1"`) | ✅ |
 | 6 | Supervisor routing appears nested, without duplicate nodes | Copilot routes to the order-intake agent | `tests/test_adk_scope.py::test_run_agent_wraps_run_async_and_records_final_output` — asserts **exactly one** observation per request (no dispatch span of its own → no duplicate sibling nodes); nesting itself is ADK `sub_agents`/`Workflow` auto-nesting | 🟡 foundation-level (no real copilot/order-intake agents exist yet; per-agent adoption is a forward obligation — design › Migration Plan step 3; live check in 4.1) |
 | 7 | Traces exclude secrets and sensitive data | Tool call carrying a credential reference is masked | `tests/test_masking.py::test_pattern_5_keyword_embedded_secret_string`; `test_placeholder_passthrough`; `test_correlation_order_user_ids_never_masked`; plugin side: `tests/masking.test.ts` "pattern 5", "[secret:NAME] survives masking intact" | ✅ |
-| 8 | Traces exclude secrets and sensitive data | Trace scan finds no secret values | Task **4.2 secret-scan build gate** over fetched traces (the scan itself is the test) | ⏳ pending-AWS (4.2; local proxy: the 21 masking unit tests prove every pattern redacts the value) |
-| 9 | Observability credentials resolve at runtime from the secret store | Agent resolves credentials at startup | `tests/test_credentials.py::test_success_moto`; `tests/test_setup.py::test_default_client_factory_passes_credentials_explicitly` (explicit credentials, never `LANGFUSE_*` env); `tests/test_config.py::test_allowed_hosts_is_never_env_readable`; secret is out-of-band (task 1.3) — no key in repo/committed config by construction | ✅ |
+| 8 | Traces exclude secrets and sensitive data | Trace scan finds no secret values | Task **4.2 secret-scan build gate** over fetched traces (the scan itself is the test) | ❌ **gate RAN (2026-12-11) — HIT**: live publicKey found in the Python-half trace metadata (`scope.attributes.public_key`); m-0984 (§8). Gate tooling: `tests/security/secret_scan_gate.py` |
+| 9 | Observability credentials resolve at runtime from the secret store | Agent resolves credentials at startup | `tests/test_credentials.py::test_success_moto`; `tests/test_setup.py::test_default_client_factory_passes_credentials_explicitly` (explicit credentials, never `LANGFUSE_*` env); `tests/test_config.py::test_allowed_hosts_is_never_env_readable`; secret is out-of-band (task 1.3) — no key in repo/committed config by construction | ✅ (live-verified 2026-12-11: the live run resolved the real secret and exported) |
 | 10 | Tracing fails open | Platform unreachable does not break the agent | `tests/test_setup.py::test_flush_and_shutdown_idempotent_and_catch_everything`; `test_client_factory_failure_never_raises`; `test_unexpected_failure_never_raises` (export failures never escape; Langfuse export is async best-effort); plugin side: `tests/index.test.ts` fail-open suite (12 new tests, §2) | ✅ |
 | 11 | Tracing fails open | Credential resolution failure disables tracing for the run | `tests/test_setup.py::test_credential_failure_yields_disabled_handle` (WARNING + disabled handle, requests complete); `tests/test_credentials.py` (all 12 failure cases → `None` + one value-free WARNING, never raises); plugin side: `tests/index.test.ts` "unresolvable credentials → disabled for the session" | ✅ |
 | 12 | One shared tracing foundation for all agents | New agent is traceable without tracing code | `tests/test_example_integration.py::test_example_contains_no_tracing_code_beyond_adoption_calls` (sync-runner guard passes over the example source; no masking/export code of its own); `test_example_emits_trace_shaped_result_offline` | ✅ |
@@ -31,16 +36,16 @@ Legend: ✅ = passing automated test (local); 🟡 = verified at foundation leve
 
 | # | Requirement | Scenario | Test(s) | Result |
 |---|---|---|---|---|
-| 14 | Factory runs emit subagent traces | A factory run with two subagents produces one tagged trace | `tests/runs.test.ts` "opens one segment per (change, stage) with a deterministic trace id", "sets the factory tags and metadata on the segment root" (`source=factory`/`change=`/`stage=`/`environment=`), "names the agent observation by role and nests it under the segment root"; `tests/index.test.ts` happy path (segment + role-named agent observation wired through the real `setup`) | ✅ local; live Langfuse project check ⏳ (4.1) |
+| 14 | Factory runs emit subagent traces | A factory run with two subagents produces one tagged trace | `tests/runs.test.ts` "opens one segment per (change, stage) with a deterministic trace id", "sets the factory tags and metadata on the segment root" (`source=factory`/`change=`/`stage=`/`environment=`), "names the agent observation by role and nests it under the segment root"; `tests/index.test.ts` happy path (segment + role-named agent observation wired through the real `setup`) | ❌ **live check FAILED (2026-12-11)**: a real opencode v2.4.5 factory dispatch produced **no trace** — handoff detection broken against the installed opencode (m-0983 load + m-0985 detection, §8). Unit suite green; live leg blocked on the fix |
 | 15 | Factory runs emit subagent traces | Subagents are individually identifiable | `tests/runs.test.ts` "suffixes a repeat dispatch of the same role with #2, #3" | ✅ |
-| 16 | Factory traces carry run correlation | Trace found from the factory log | `tests/runs.test.ts` "opens one segment per (change, stage) with a deterministic trace id" (`traceId = createTraceId("galaxy-factory:<change>:<stage>")` — recomputable from a factory-log entry) + change/stage tags; "two stages → two segment traces" | ✅ local; live filter check ⏳ (4.1) |
+| 16 | Factory traces carry run correlation | Trace found from the factory log | `tests/runs.test.ts` "opens one segment per (change, stage) with a deterministic trace id" (`traceId = createTraceId("galaxy-factory:<change>:<stage>")` — recomputable from a factory-log entry) + change/stage tags; "two stages → two segment traces" | ❌ live filter check BLOCKED (no trace emitted — m-0983 + m-0985, §8); the deterministic trace id itself was recomputed successfully (`fc4dbd9b685d576c6db6fb7317914ee3`) |
 | 17 | Factory traces exclude secret values | Secret used by a subagent is traced as a placeholder | `tests/masking.test.ts` "[secret:NAME] survives masking intact", "protects an embedded placeholder inside tool output JSON (pattern 5 would otherwise redact it)", "a placeholder embedded next to a secret still redacts the secret" | ✅ (see m-0396: Python half passes placeholders through whole-value only — cosmetic, leak-free, tracked on the board) |
-| 18 | Plugin credentials resolve at startup from the secret store | Plugin starts with resolvable credentials | `tests/credentials.test.ts` "resolves valid credentials (success scenario)", "never logs credential values on success", host-pin tests; `tests/index.test.ts` mask-wiring test (explicit publicKey/secretKey/baseUrl into `LangfuseSpanProcessor`, never env) | ✅ local; "no file contains the credentials" live check ⏳ (4.1; in-memory-only by construction) |
+| 18 | Plugin credentials resolve at startup from the secret store | Plugin starts with resolvable credentials | `tests/credentials.test.ts` "resolves valid credentials (success scenario)", "never logs credential values on success", host-pin tests; `tests/index.test.ts` mask-wiring test (explicit publicKey/secretKey/baseUrl into `LangfuseSpanProcessor`, never env) | ✅ **live-verified (2026-12-11)**: the real factory run resolved `galaxy/langfuse` with no WARNING, initialized the SDK, and registered hooks (§8.2) |
 | 19 | Plugin credentials resolve at startup from the secret store | Unresolvable credentials disable tracing | `tests/credentials.test.ts` (missing secret, AccessDenied, malformed JSON, non-https, disallowed host → null + one value-free WARNING, never raises); `tests/index.test.ts` "unresolvable credentials → disabled for the session; factory unaffected" | ✅ (also verified by agent-developer against real opencode v2.4.5 — m-0397) |
-| 20 | Plugin fails open | Platform unreachable during a factory run | `tests/index.test.ts` fail-open suite (NEW, 12 tests): dependency-import failure → warning + self-disable; SDK init failure → warning + self-disable; hook-registration failure degrades but setup returns a working cleanup; throwing event handler and throwing hook body are both swallowed and logged locally; `tests/runs.test.ts` "ends every open observation and is idempotent" (shutdown) | ✅ local; live unreachable-platform run ⏳ (4.1) |
+| 20 | Plugin fails open | Platform unreachable during a factory run | `tests/index.test.ts` fail-open suite (NEW, 12 tests): dependency-import failure → warning + self-disable; SDK init failure → warning + self-disable; hook-registration failure degrades but setup returns a working cleanup; throwing event handler and throwing hook body are both swallowed and logged locally; `tests/runs.test.ts` "ends every open observation and is idempotent" (shutdown) | ✅ local; live unreachable-platform leg not exercised in the 2026-12-11 run (platform reachable); the live run did confirm a plugin-internal error (handoff WARNING) left the factory run unaffected (exit 0) |
 | 21 | Tracing is disableable by configuration | Disabled configuration produces no traces | `tests/index.test.ts` disable-precedence suite (NEW): `GALAXY_FACTORY_TRACING_DISABLED=1` → no-op, zero credential work, no hooks, no subscription; `enabled=false` plugin option → same; `enabled=true` does not disable | ✅ (also verified by agent-developer against real opencode — m-0397) |
 
-**Coverage: 21/21 scenarios mapped.** 19 ✅ locally passing, 2 🟡 foundation-level (scenarios 4, 6 — real component agents do not exist yet; per-agent adoption is a forward obligation), 1 ⏳ pending-AWS (scenario 8 — the 4.2 scan gate is itself the test).
+**Coverage: 21/21 scenarios mapped.** 2026-12-07 local run: 19 ✅, 2 🟡 foundation-level (scenarios 4, 6), 1 ⏳ (scenario 8). 2026-12-11 live run: scenario 8 ❌ (gate HIT — m-0984), scenarios 14/16 ❌/blocked live (m-0983 + m-0985), scenario 18 ✅ live.
 
 ## 2. Suites
 
@@ -79,15 +84,9 @@ Notes: `credentials.ts` sits marginally under 80% per-file — the uncovered lin
 - Exploitability in this context: `cross-spawn` findings are Windows-only (factory runs on macOS/Linux); `tar` findings require extracting an untrusted archive (the plugin extracts none); `minimatch`/`glob` findings require untrusted glob patterns (none are supplied).
 - The fix belongs upstream (opencode project). Action: re-run `npm audit --omit=dev` when opencode ships a newer `@opencode/plugin` and the pin is bumped (forward obligation, agent-developer).
 
-## 5. Pending-AWS legs (NOT run — blocked, per dispatch)
+## 5. Pending-AWS legs — RESOLVED 2026-12-11 (see §8)
 
-| Task | What it needs | Status |
-|---|---|---|
-| 4.1 langfuse-skill self-audit on both halves (emit real traces from the 2.6 example + a real factory run, fetch with `@langfuse/cli`, audit against freshly-fetched best practices, fix gaps, re-run until clean) | task 1.3 `galaxy/langfuse` secret (devops) + valid `aws-toolkit` login (**expired**) | ⏳ pending-AWS |
-| 4.2 mandatory secret-scan build gate over the 4.1 traces, both halves (a hit fails the gate and blocks stage sign-off) | 4.1 output + the same secret/login | ⏳ pending-AWS |
-| Live legs of scenarios 8, 14, 16, 18, 20, 21 (real Langfuse project) | same | ⏳ pending-AWS |
-
-Unblocking: devops completes task 1.3 (create `galaxy/langfuse` out-of-band) and the human runs `aws login --profile aws-toolkit`; then re-dispatch 4.1/4.2 to test-engineer. The local test surface (masking, fail-open, disable, state machine, credentials contracts) is already green, so 4.1/4.2 are expected to be verification-only unless the live audit finds export-shape gaps.
+The 2026-12-07 run left 4.1/4.2 pending-AWS (task 1.3 secret + expired aws-toolkit login). Both are now unblocked and were executed: the secret exists (`galaxy/langfuse`, three fields, `baseUrl=https://us.cloud.langfuse.com`) and the login is valid. Results and the defects they found are in §8. The live legs of scenarios 14/16/20 remain blocked on defects m-0983 + m-0985 (plugin load + handoff detection).
 
 ## 6. Defects
 
@@ -100,3 +99,82 @@ Cross-references (already on the board, not re-raised):
 ## 7. Agent evals
 
 No ADK eval sets exist for this change (no component agents were built or modified — the change adds the tracing foundation and the factory plugin only). The reference adoption example (`packages/agent-tracing-example`) is covered by the offline integration test instead. N/A.
+
+## 8. Live-trace legs (tasks 4.1 + 4.2) — 2026-12-11 run
+
+Environment: Langfuse Cloud US (`https://us.cloud.langfuse.com`), secret `galaxy/langfuse` (Secrets Manager us-east-2, `aws-toolkit` profile), opencode **v2.4.5**, `langfuse` Python SDK **5.3.0**, `@langfuse/otel`/`@langfuse/tracing` **6.2.0**. Fetched payloads live outside the repo (`$TMPDIR/opencode/langfuse-audit/`) — fetched traces are internal/confidential (TM-LF-02); nothing fetched is committed.
+
+**Docs-first:** the best-practices page was fetched fresh at run time (`https://langfuse.com/docs/observability/best-practices.md`); the masking page was re-fetched for the scope-attribute finding (`https://langfuse.com/docs/observability/features/masking.md`).
+
+**Defects found (all open, all block 4.1/4.2):**
+
+| Board thread | Defect | Owner | Blocks |
+|---|---|---|---|
+| **m-0983** (red-flag) | Plugin **fails to load** under opencode's strip-only TS loader — TS parameter properties (`index.ts` L295/L316) → `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`; zero `source=factory` traces ever | agent-developer | factory half of 4.1/4.2 |
+| **m-0985** (red-flag) | Plugin **handoff detection broken** against opencode 2.4.5 — dispatch tool is `subagent` not `task` (fallback dead) + child first message is preambled (`parseHandoff` start-of-message requirement fails); emits zero traces **even when the plugin loads** | agent-developer | factory half of 4.1/4.2 (together with m-0983) |
+| **m-0984** (challenge) | Secret-scan gate **HITs on the Langfuse public key** (`scope.attributes.public_key`) — an unavoidable SDK instrumentation-scope attribute that `mask_otel_spans` cannot reach; the gate as worded ("key pair") can never pass on the Python half. Needs a gate-semantics decision | technical-designer (spec wording may also need product-analyst) | 4.2 sign-off |
+
+### 8.1 Python half — real trace emitted, fetched, audited
+
+- **Emitted:** new test tooling `packages/agent-tracing/tests/live/run_example_live.py` runs the reference adoption example through the REAL path (`build_handle()` → `setup_tracing()` → real credential resolution from Secrets Manager → real Langfuse client → real export). Trace id `f1c4ed89e4463f78294aee5fe85a3203` — deterministic, `create_trace_id(seed="corr-selfaudit-python-001")`, recomputable.
+- **Fetched:** `@langfuse/cli api observations list --trace-id … --fields core,basic,io,metadata,trace_context,usage,metrics,model --all --json` → 1 observation.
+- **Audit vs the freshly-fetched best-practices doc:**
+
+| Best-practices criterion | Result |
+|---|---|
+| Trace scope: one self-contained unit of work | ✅ one agent turn = one trace |
+| Correct observation types | ✅ SPAN (stub runner — no LLM calls; the ADK instrumentor supplies GENERATIONs for real agents) |
+| Correct nesting, no dangling observations | ✅ single root, no children |
+| No aggregated whole-loop generation | ✅ n/a (no generations in the stub example) |
+| Names: stable, verb-first, no dynamic values | ✅ `order-intake:chat` — spec-pinned `<agent>:<operation>` shape; the order id rides metadata, not the name |
+| Root input/output meaningful (user message / response) | ⚠️ minor observation: input is `{"user_message": "…"}` (single-key JSON wrapper); best practice prefers the bare user message. The shape is spec-pinned (the integration test asserts it) — owner/factory judgment, non-blocking |
+| Metadata for request context | ✅ `correlation_id`, `order_id`, `model_profile` |
+| Model/tokens/cost on generations | ⚠️ expected-absent (stub runner, no LLM calls; noted in the demo doc) |
+| Tags: small set of independent labels | ✅ `source=product-agent` / `agent=order-intake` / `environment=dev` (spec-pinned scheme) |
+| Environment set | ✅ `dev` |
+| User id / session id | ✅ `u-selfaudit` / `sess-selfaudit-001` |
+| No noisy observations | ✅ single clean observation |
+| **No secret values in payloads (spec MUST NOT + 4.2 gate)** | ❌ **the live Langfuse publicKey appears in trace metadata as `scope.attributes.public_key` — m-0984 (gate-semantics decision)** |
+
+- **The public-key finding (m-0984, in discussion — not a settled defect):** the Langfuse Python SDK v5.3.0 hardcodes the public key as an OTel **instrumentation-scope** attribute (`langfuse/_client/resource_manager.py` L148/L274: `get_tracer(..., attributes={"public_key": public_key})`); the backend surfaces scope attributes as `scope.attributes.*` observation metadata. `mask_otel_spans` **cannot** reach instrumentation scope (documented: "The hook can only change span attributes. It cannot change … instrumentation scope"; `langfuse/types.py` `OtelSpanData` docstring). So **every** trace from **any** Langfuse Python SDK v5 user carries it — inherent, not a galaxy defect. The public key is a public identifier (cannot authenticate alone; the secret key is required), but the gate wording ("key pair") and the ai-agents spec ("Credentials … MUST NOT be … in trace payloads") read as covering it → the gate HITs and, as worded, can never pass on the Python half. **The secretKey was NOT found anywhere** in the payload (clean). Resolution is a board decision (m-0984): either narrow the gate's hard known-value scan to the secret key + fixtures and record the public key as an explicit accepted-risk entry (alongside the TM-LF-02 residual), or — if the public key must be treated as a secret — fix it upstream in the Langfuse SDK (out of this change's control) or via a custom `span_exporter` that strips the scope attribute before export. Spec-wording clarification may also need product-analyst.
+
+### 8.2 Plugin half — real factory run: NO traces (m-0983 load failure + m-0985 handoff detection)
+
+- **Run:** a real opencode v2.4.5 factory dispatch in this worktree (`opencode run --standalone --print-logs --auto`, AWS_PROFILE=aws-toolkit) instructing the primary agent to dispatch one `subagent`-tool child whose prompt begins with a valid `FACTORY HANDOFF` block (`change: add-langfuse-observability`, `stage: test`, `role: test-engineer`), the child reading README.md and replying `HANDOFF-OK`.
+- **Two distinct plugin defects, both blocking:**
+  1. **Load failure (m-0983, raised by the parallel session):** under the opencode **background service** (the factory's real execution environment), the plugin **fails to load** — its TS parameter properties (`index.ts` L295/L316) are rejected by Node's strip-only TS loader (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`). Confirmed in `~/.local/share/opencode/log/opencode.log` across three worktrees and runs 3d341530/7bb72565 (2026-12-09→11); zero `source=factory` traces ever. The vitest suite cannot catch this (it compiles TS with a real transformer).
+  2. **Handoff detection (m-0985, this session):** in **this** `--standalone` run the plugin **did load and run** (log: "loading plugin … galaxy-factory-tracing", zero "failed to load"; the plugin's own WARNING was emitted and it processed the child session) — yet emitted **no trace**: `[galaxy-factory-tracing] WARNING no parseable FACTORY HANDOFF for child session ses_d9c6e5e7cffeiSP58g21a0gfat; not traced`. Two root causes, both design assumptions invalidated by the installed opencode 2.4.5: (a) the dispatch tool is named **`subagent`**, not `task` (opencode DB: 489 `subagent` tool parts, **0** `task`; hook event shape confirmed against `@opencode/plugin` 2.4.5 types) → `index.ts`'s `event.tool === "task"` fallback gate never fires; (b) opencode prepends `"You are a subagent spawned by another session.\n"` to every child session's first user message (DB: the child's first message is preamble + handoff; 400/478 stored handoff messages carry the preamble) → `parseHandoff`'s start-of-message requirement never matches. **Both paths fail on every real dispatch → zero factory traces even after the m-0983 load fix.**
+- **What worked live (verified in this run):** plugin auto-discovery; **credential resolution from `galaxy/langfuse` with no WARNING** (scenario 18 live-verified); Langfuse SDK init; hook registration; event subscription; fail-open (the run completed, exit 0 — the plugin's local WARNING did not affect the factory run).
+- **Net effect:** the factory half of 4.1/4.2 cannot be satisfied until **both** m-0983 and m-0985 are fixed (load + detection). Scenarios 14/16 live legs stay blocked.
+
+### 8.3 Secret-scan build gate (task 4.2) — built, run, HIT on the Python half
+
+Canonical gate tooling (committed): **`tests/security/secret_scan_gate.py`** — a repeatable command (run from the repo root):
+
+```sh
+# LIVE — fetch traces from the Langfuse project and scan them:
+AWS_PROFILE=aws-toolkit uv run --package galaxy-agent-tracing \
+    python tests/security/secret_scan_gate.py [--trace-id <id> ...]
+# OFFLINE — scan previously fetched observation JSON files:
+uv run --package galaxy-agent-tracing python tests/security/secret_scan_gate.py --trace-file a.json b.json
+```
+
+Two checks, a hit on either FAILS the gate (exit 1) and blocks stage sign-off: (1) **known-secret-value scan** — the Langfuse key pair (read from `galaxy/langfuse` at runtime, never committed) + the fixture AWS keys must appear nowhere; (2) **MASK_PATTERNS pattern-gap check** — the shared masking list (`galaxy_agent_tracing.masking.MASK_PATTERNS`, the artifact both halves mirror) run over each payload (`[secret:NAME]` placeholders excluded). Secret values are never printed (hits report a stable label + observation id + field path + a redacted snippet). Exit codes: 0 clean / 1 hit / 2 could-not-run.
+
+Results (this run):
+
+| Half | Gate result | Detail |
+|---|---|---|
+| python | **HIT — gate failed** | `secret_scan_gate.py --trace-id f1c4ed89e4463f78294aee5fe85a3203` → 2 hits, both the **public key** at `metadata.scope.attributes.public_key` (known-secret `langfuse-public-key` + mask-pattern `langfuse-public-key`); **secretKey absent (clean)**; fixture AWS keys absent. Resolution is the m-0984 decision (the public key is an unavoidable SDK scope attribute). |
+| plugin | **BLOCKED — no traces to scan** | happy path broken (m-0983 + m-0985, §8.2); re-run the gate after the fixes. The deterministic trace id to fetch is `fc4dbd9b685d576c6db6fb7317914ee3` (`createTraceId("galaxy-factory:add-langfuse-observability:test")`). |
+
+**Go-live checklist:** the gate must be **CLEAN on both halves** before sign-off (design › Test design hooks; threat-model TM-LF-02). Current state: python **HIT** (m-0984 decision pending), plugin **blocked** (m-0983 + m-0985). Recorded here for task 7.2 (deploy report) to carry onto the go-live checklist alongside the key-rotation gate.
+
+### 8.4 Regression re-verification (this run)
+
+| Suite | Result |
+|---|---|
+| agent-tracing pytest | **82 passed** (coverage 97% lines — threshold 80% met) |
+| factory plugin vitest | **81 passed** (6 files) |
+
+Note: the workspace `.venv` was corrupted by the worktree move (stale shebangs, partial pytest/moto installs) and was recreated with `uv sync --all-packages` before this run; no repo files were affected (`.venv` is gitignored).
