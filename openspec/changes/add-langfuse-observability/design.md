@@ -858,6 +858,25 @@ try/catch**: if dependencies are missing or the SDK fails to initialize, the
 plugin logs a warning and disables itself — a broken plugin directory can
 never break opencode startup (fail-open).
 
+**Strip-only TypeScript constraints (m-0983, live-run findings).** opencode
+loads this plugin through Node's strip-only TypeScript loader (the
+background-service plugin loader), which strips types without transforming.
+Two consequences, both pinned in the shipped code:
+
+- **Explicit `.ts` import extensions (strip-only ESM):** every relative ESM
+  import carries its file extension (`import { … } from "./runs.ts"`);
+  extensionless specifiers fail with `ERR_MODULE_NOT_FOUND` under strip-only
+  loading. `tsconfig.json` sets `allowImportingTsExtensions` (with `noEmit`).
+  Transformer-based loaders (opencode standalone, vitest) accept explicit
+  extensions too, so this is compatible with every loader.
+- **Explicit field declarations, no parameter properties:** the strip-only
+  loader rejects TS parameter properties with
+  `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` — every class uses explicit field
+  declarations + constructor assignment, and no enums, namespaces or
+  decorators. A load smoke test with a canary leg proves the loader path
+  genuinely rejects parameter properties, so the smoke tests cannot pass
+  vacuously.
+
 **Hook surface (validated against opencode 2.4.5 docs + the installed
 binary).** The plugin uses:
 
@@ -872,17 +891,18 @@ binary).** The plugin uses:
 | `ctx.session.get/list/context` | session introspection: parentage, agent id, first message (handoff parse) |
 | `ctx.storage` | not needed (state is in-memory per process; fail-open) |
 
-Event types: the installed binary exposes `session.created`, `session.idle`,
-`session.error`, `session.deleted`, `session.execution.{started,succeeded,failed,interrupted}`,
-`session.step.{started,ended,failed}`, `session.tool.{called,success,failed}`,
-`session.usage.{recorded,updated}` and `message.part.updated` among its
-published types (verified by inspection of opencode v2.4.5; the docs'
-`V2EventEncoded` schema is the build-time authority). The plugin subscribes to
-the candidate list; unknown type names are ignored with a server-log warning
-(docs), so over-subscribing is safe. **Build-time verification task:** run
-opencode with the plugin, log every event received during a real factory
-dispatch, and pin the exact working subset in `index.ts` (HLD open question —
-resolved here as far as the installed version allows).
+Event types: the docs' `V2EventEncoded` schema is the build-time authority.
+**Build-time verification (done — the pinned subset, m-0983/m-0985 fix
+cycle):** against the installed opencode v2.4.5 / `@opencode/client` 2.4.5
+types, the V2 event union has **no `session.error` and no
+`message.part.updated`** (both are V1-schema names), and
+`session.usage.recorded` is a durable event **not** in the subscribable
+V2Event union. The working subset pinned in `index.ts` is therefore:
+`session.created` (child-session detection via `parentID`), `session.idle`,
+`session.execution.failed` and `session.deleted` (end the subagent's agent
+observation) and `session.usage.updated` (best-effort token metadata).
+Over-subscribing is safe (unknown type names are ignored with a server-log
+warning), but the subscription is pinned to what actually fires in V2.
 
 **Run and stage detection (`handoff.ts`, `runs.ts`).** The authoritative
 change-id/stage source is the **FACTORY HANDOFF block** (AGENTS.md §4.3), not
@@ -891,10 +911,26 @@ the factory log: every subagent prompt begins with it and carries `change:`,
 
 1. `session.created` with a `parentID` (child session = dispatched subagent)
    → `ctx.session.context({ sessionID })` → parse the first user message with
-   the handoff regex (`^FACTORY HANDOFF\nchange: (.+)\nstage: (.+)\n...`) →
-   `(change, stage, role)`. Fallback when the context read fails: the
-   `task` tool's `execute.before` input (the handoff text is the task prompt)
-   recorded per pending dispatch.
+   the handoff parser (`handoff.ts`) → `(change, stage, role)`. The parser is
+   a line-based generalisation of the design regex
+   (`^FACTORY HANDOFF\nchange: (.+)\nstage: (.+)\n...`), built for what
+   opencode 2.4.5 actually puts in a child session's first message (m-0985):
+   the block must start the message, but the known subagent preamble
+   `You are a subagent spawned by another session.` is tolerated as exactly
+   one bounded leading line (anything else before the header rejects); the
+   header is the contiguous run of `key: value` lines after it — parsing
+   stops at the first blank or non-key line, so prose later in the prompt can
+   never contribute a field; `change`, `stage` and `role` are all required
+   (`role` from `role:` or the §4.3 return block's `agent:`); and all three
+   are validated against an identifier shape (`^[A-Za-z0-9._-]{1,64}$`,
+   SEC-LF-01) because they flow into span names and trace tags the SDK mask
+   does not cover — a mismatch rejects the whole block (that dispatch is
+   untraced, fail-safe, rather than a spec-violating generic name). Fallback
+   when the context read fails: the subagent-dispatch tool's
+   `execute.before` input (the handoff text is the task prompt) recorded per
+   dispatch — opencode 2.4.5 names the dispatch tool **`subagent`** (not
+   `task`; m-0985), and the plugin matches both `subagent` and `task` for
+   forward/backward compatibility.
 2. **Stage-segment trace:** key `(change, stage)`. On first sight, open the
    root span `factory-stage:<change>:<stage>` with
    `traceId = await createTraceId("galaxy-factory:<change>:<stage>")` (deterministic
@@ -903,20 +939,23 @@ the factory log: every subagent prompt begins with it and carries `change:`,
    (`spanId: "0123456789abcdef"`, `traceFlags: 1` — the documented pattern for
    a predetermined trace id). Trace attributes: tags
    `["source=factory", "change=<id>", "stage=<stage>", "environment=<env>"]`,
-   metadata `{change, stage, worktree, startedAt}`. A run spanning several
+   metadata `{change, stage, startedAt}`. A run spanning several
    stages produces one trace per stage segment; filtering by the `change` tag
    shows them together (spec scenarios 1 and 2 of factory-observability).
 3. **Subagent agent observations:** `asType: "agent"`, name = the handoff
    `role:` (e.g. `backend-developer`) — never a generic shared name. A second
    dispatch of the same role within one segment gets `#2`, `#3`… (spec:
    "distinguishable … not two identically named siblings"). Nested under the
-   stage-segment root. Held in a `Map<sessionID, LangfuseSpan>`; ended (with
+   stage-segment root. Held in a `Map<sessionID, observation>` behind the
+   `runs.ts` `Observation` seam — Langfuse is never imported in `runs.ts`
+   (the observation factory and `createTraceId` are injected by `index.ts`,
+   so the state machine is pure and vitest-testable with fakes); ended (with
    the subagent's final handoff summary as output, when parseable) on
-   `session.idle` / `session.error` / `session.deleted`.
+   `session.idle` / `session.execution.failed` / `session.deleted`.
 4. **Tool calls:** `execute.before`/`execute.after` with a `sessionID` map to
    that session's agent observation → `asType: "tool"` observations named by
-   tool id, input/output masked. Tool calls in the factory root session nest
-   under a `factory` agent observation in the current segment.
+   the tool and paired by tool call id, input/output masked. Tool calls in the
+   factory root session nest under a `factory` agent observation in the current segment.
    **Size cap (TM-LF-02 fix, board m-0371):** every observation input/output
    the plugin records (tool input/output, subagent handoff-summary output)
    passes through `truncateForObservation(value, MAX_TOOL_OBSERVATION_CHARS)`
@@ -927,12 +966,24 @@ the factory log: every subagent prompt begins with it and carries `change:`,
    observations: masking (the pattern list) then runs on the truncated value.
 5. **Model calls:** `session.hook("context")` starts a generation observation
    (`asType: "generation"`, name `<role>:model-call`, `model` from the event)
-   under the session's agent observation; `http.response` (same `sessionID`,
-   FIFO pairing per session — the agent loop is sequential) ends it; dangling
-   generations end on `session.idle`/`error`. Token usage from
-   `session.usage.{recorded,updated}` events is attached as generation
+   under the session's agent observation; `http.response` (same `sessionID`;
+   only `kind: "primary"` pairs — the agent loop is sequential, FIFO per
+   session) ends it; dangling generations end on `session.idle`/`error`.
+   Token usage from `session.usage.updated` events is attached as generation
    metadata (best-effort; if the event shape drifts, tracing degrades, never
-   breaks — fail-open).
+   breaks — fail-open). (`session.usage.recorded` is not in the subscribable
+   V2 event union — § Hook surface.)
+
+**Explicit observation parenting (`spanContext()`, m-0983 live-run finding).**
+Child observations (agent, tool, generation) are parented explicitly via
+`parentSpanContext: parent.spanContext()` rather than OTel context
+propagation — this works for every observation type (the Langfuse
+Agent/Tool/Generation observation classes lack `.startObservation`). The
+accessor is the OTel `Span.spanContext()` method (`@opentelemetry/api`
+1.9.1, `build/src/trace/span.d.ts`): there is **no `context()` method** — an
+early build called `otelSpan.context()` and threw `is not a function` on
+every child observation (the test fakes mirrored the wrong assumption; they
+are now pinned to the real shape).
 
 **Secrets.** opencode's secret mechanism already substitutes values in tool
 output as `[secret:NAME]` (the placeholder the spec requires); the plugin's
