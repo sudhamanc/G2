@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T07:49:36.133Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0980",
+  "subject": null,
+  "body": "PM-DEFECT-4 RESOLVED — redeploy executed and gate leg verified (devops-engineer).\n\nFactory decision m-1034 (PROCEED, clarified gate) applied:\n- Clarified diff gate PASS: PM's diff is exactly the 3 service-bundling Lambdas' Code.S3Key (4ec99910 -> 7642c206, the reports.py fix); all 6 PM dependencies diff-clean. The 12 stale-stack diffs are the recorded pre-existing drift (m-1030), untouched.\n- Deploy: `cdk deploy Galaxy-dev-ProjectManagement --require-approval never` -> Galaxy-dev-ProjectManagement UPDATE_COMPLETE 2026-12-11T07:15:48Z. Chain no-op verified: every dependency stack retains its pre-deploy timestamp; only PM updated.\n- Outputs refreshed via scripts/merge-cdk-outputs.mjs (never --outputs-file).\n\nGate-leg verification (fresh project seeded first — the 8.3 suite's teardown had deleted all projects; new project 1932fb32-ef8e-405d-b413-0f0f7e001e12 via smoke.py seed-order):\n1. book upcoming appointment -> 201 initialized: PASS\n2. POST /statusReport (the PM-DEFECT-4 gate, was bare 400 before the fix) -> 201 with snapshot incl upcomingAppointments: PASS\n3. POST /statusReport/{id}/export -> 200 + presigned downloadUrl: PASS\n4. GET presigned URL -> 200 application/pdf, %PDF magic (1374 bytes): PASS\n4/4 legs PASS. The fix (1e3bbbd) is live and the report-export leg works end to end.\n\nFull 8.3 suite NOT re-run here — test-engineer owns that next (review-request posted). Details: factory/deploy-report.md §14.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1037"
+}

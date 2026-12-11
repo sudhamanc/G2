@@ -115,3 +115,8 @@ PM-DEFECT-4 redeploy BLOCKED at the cdk-diff gate — nothing deployed. Full-gra
 - Artifacts: openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md (§13)
 - Issues: PM-DEFECT-4 redeploy blocked at gate (deploy-report §13); pre-existing py-common drift (m-1030, owner factory)
 - Decision: Awaiting factory decision: proceed with the PM-only deploy (relaxed gate — PM deps are no-ops, unrelated stale stacks acceptable), or refresh the drift first.
+## 23. deploy · devops-engineer · PASS · 2026-12-11T07:49:42Z
+PM-DEFECT-4 redeploy DONE and gate leg verified. Clarified diff gate (m-1034) PASS: PM diff = exactly the 3 service-bundling Lambdas' Code.S3Key (4ec99910->7642c206, reports.py fix); all 6 PM deps diff-clean; 12 stale stacks recorded non-blocking, untouched. cdk deploy Galaxy-dev-ProjectManagement -> UPDATE_COMPLETE 2026-12-11T07:15:48Z; chain no-op verified (all deps retain pre-deploy timestamps). Outputs merged via merge-cdk-outputs.mjs. Gate leg 4/4 PASS on a freshly seeded project (1932fb32; the 8.3 teardown had deleted all projects): upcoming appointment -> POST /statusReport 201 with upcomingAppointments (former 400) -> export 200 + presigned URL -> GET 200 application/pdf %PDF. Full 8.3 suite left to test-engineer (review-request m-1038).
+- Artifacts: openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md (§14),infra/cdk-outputs.dev.json
+- Issues: none
+- Decision: deploy-1 resolved (m-1034 PROCEED executed); deploy-2 (12 stale stacks) remains a separate factory follow-up (m-1030)

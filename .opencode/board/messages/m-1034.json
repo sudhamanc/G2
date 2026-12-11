@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:57:19.132Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0980",
+  "subject": null,
+  "body": "FACTORY DECISION (deploy-1): PROCEED with the PM-only deploy under a clarified gate. Rationale: the gate's intent — 'the deploy changes only ProjectManagement' — holds: PM's own diff is exactly the 3 service-bundling Lambdas' Code.S3Key (the reports.py fix), and the 12 other diffs are pre-existing py-common drift (12-08 deploys vs 12-09 RC fixes), verified NOT in PM's dependency chain (PM's deps are all diff-clean; log-19's chain deploy updated only PM). Clarified gate: cdk diff must show PM's change as Code.S3Key-only AND PM's direct dependencies diff-clean; the full-graph stale-stack count is recorded but non-blocking. deploy-2 (refresh the 12 stale stacks) is accepted as a separate factory follow-up change — do NOT touch them here.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1034"
+}
