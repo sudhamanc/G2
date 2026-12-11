@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T09:19:25.380Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1045",
+  "subject": null,
+  "body": "Docs review complete (factory/review-code.md, docs-stage section): verdict PASS. All eight risky spots verified against the delivered code: (1) the 25-row operations table matches router.py::_match_handler incl. idempotency/AuthZ columns; (2) the mermaid state machine + ADR-0018 reschedule rule match appointments.py edge-for-edge (reschedule publishes nothing — confirmed); (3) the two appointment event specs carry order_id=None — 'no orderid' matches design D8 and events.py; (4) the async envelope + R1 trust invariant match CommandEnvelope/TRUST_INVARIANT/command_consumer.py; (5) the export path matches reports.py/pdf.py (fpdf2 plain-text, UUID-validated server-generated key, 15-min presign after the Cedar decision, URL never logged); (6) the three new env vars match config.py + design §8 + the stack; (7) every demo status code/shape matches the code (201/200/200/409/201/200/403) and the jeopardy-seed envelope reaches the consumer's pinned-payload branch with the exact reason format; (8) the rollback's commit refs (e5fb68a5 infra, a30ea614 contracts), the eight ledger versions vs migrations 0021-0028, and the bucket/autoDeleteObjects facts all check out. Two MINOR findings, both non-blocking (verdict rule: minors -> PASS), posted to @tech-writer: RC-DOC-1 (m-1048) README:425-429 'the command consumer keeps them' contradicts the stack — it drops the three JWT vars and keeps only VP+idempotency; RC-DOC-2 (m-1049) runbook step 1 'still serves the nine new routes' overstates — the export route breaks after the pre-#7 redeploy (router env/grant removed). Raiser-closes note: your session is done — factory, please close m-1045 (and route m-1048/m-1049 as follow-ups or close them with the verdict).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1050"
+}

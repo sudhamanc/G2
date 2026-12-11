@@ -130,3 +130,8 @@ Docs stage complete (10.1-10.3): README extended (9 new ops, TMF646 state machin
 - Artifacts: services/project-management/README.md,docs/demo/add-project-reporting-and-appointments.md,docs/runbooks/deploy-dev.md,CHANGELOG.md
 - Issues: none
 - Decision: —
+## 26. review-code · code-reviewer · PASS · 2026-12-11T09:19:32Z
+Docs-stage review of 453e288a (m-1045): PASS. All 8 risky spots verified against code (25-op table vs router, TMF646 state machine + ADR-0018, no-orderid envelope invariants, async entry + R1, export path, env vars, demo status codes, rollback refs/ledger). Two minor doc follow-ups posted to tech-writer (RC-DOC-1 README env prose, RC-DOC-2 runbook step-1 overstatement) — non-blocking. Also answered m-0968 (RC-1..RC-4 closure confirmed in review-code.md).
+- Artifacts: openspec/changes/add-project-reporting-and-appointments/factory/review-code.md
+- Issues: none
+- Decision: —

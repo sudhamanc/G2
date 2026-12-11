@@ -131,3 +131,118 @@ Either way, add a test that pins the cross-entry behaviour (e.g. set `AWS_LAMBDA
 - **Design §2 `generated_at DESC` index:** delivered as an ascending `(customer_project_id, generated_at)` index served via backward scan (m-0756) — correct; tracked by m-0926.
 - **Idempotency verbs on the consumer role:** all five verbs granted (m-0928 handled build-side; design §7 wording correction is technical-designer's).
 - **`command_consumer` Powertools dimension warnings:** the per-message `add_dimension("outcome", ...)` pattern matches #6's `consumer.py` — pre-existing platform pattern, not a new defect.
+
+---
+
+## Docs-stage review (2026-12-11, commit 453e288a, board m-1045): verdict PASS
+
+Scope: the docs-only commit 453e288a — `services/project-management/README.md`,
+`docs/demo/add-project-reporting-and-appointments.md`,
+`docs/runbooks/deploy-dev.md` (§3o note + §5 #7 rollback + #6 teardown list),
+`CHANGELOG.md`, tasks 10.1–10.3. Every documented claim checked against the
+delivered code and the design.
+
+### Risky spots from m-1045 — verified
+
+1. **README operations table vs the router:** the 16 + 9 = 25 rows match
+   `router.py::_match_handler` exactly (including `GET
+   /customerProject/{id}/jeopardySummary` and `POST /statusReport/{id}/export`);
+   the idempotency and AuthZ columns match the `tmf_handler` wiring
+   (`IdempotencySpec(required=True)` on the five commands; export effect-free
+   with none; `readProjectData` for generate/export, `manageProjectData` for
+   appointment commands). "Nine command payloads are closed" is correct
+   (#6's six + #7's three). The 425 unit-test count matches the test report.
+2. **TMF646 state machine + ADR-0018 vs `appointments.py`:** the mermaid
+   diagram matches `_APPOINTMENT_TRANSITIONS` edge-for-edge; the reschedule
+   rule (`validFor`/`relatedPlace`/`relatedParty` only while `initialized`,
+   409 `StateConflict` on `confirmed`, terminal states reject any patch)
+   matches `plan_appointment_patch` incl. the reschedule-before-transition
+   ordering; "reschedule records no transition and publishes no event" matches
+   the code path (no transition entry, no outbox row).
+3. **Event envelope invariants vs `events.py`:** `appointment_create_spec` and
+   `appointment_state_change_spec` both carry `order_id=None` — the README's
+   "no `orderid`" claim matches design D8 and the code; create event carries
+   the full resource via the shared `appointment_to_resource` (one definition);
+   subject = appointment id; rejected/reschedule paths publish nothing (outbox
+   written only inside the successful transaction).
+4. **Async command entry + R1 vs `commands.py`/`command_consumer.py`:** the
+   envelope shape matches `CommandEnvelope` (command/payload/idempotencyKey/
+   correlationId/principal{sub,roles}, closed model); the R1 trust invariant
+   text matches `TRUST_INVARIANT`; fail-closed permanent rejects, the same
+   Cedar decision per message (no shortcut), entry-independent idempotency
+   record (RC-1), permanent-vs-transient classification and DLQ-after-5 all
+   match; batch 10 + `ReportBatchItemFailures` match the stack's ESM config.
+5. **Export path vs `reports.py`/`pdf.py`:** fpdf2 plain-text-only rendering
+   (no `write_html`), control-character sanitisation, server-generated key
+   `project-reports/{projectId}/{reportId}.pdf` with both ids UUID-validated
+   before construction, 15-min (default 900 s) single-object presigned URL
+   generated only after the Cedar decision, URL in the response body only —
+   all match; the conditional `export_key` set matches the effect-free
+   re-export claim.
+6. **Env vars vs `config.py` + design §8:** the three new variables
+   (`COMMAND_QUEUE_URL`, `DOCUMENTS_BUCKET_NAME`, `REPORT_DOWNLOAD_TTL_SECONDS`
+   default 900) match design §8 and the stack; the "API function only" scoping
+   in the table matches the stack's per-function env. One prose inaccuracy —
+   finding RC-DOC-1 below.
+7. **Demo script vs deployed behaviour:** every status code/shape matches the
+   code (`201` create with `status: initialized`; `200` reschedule; `200`
+   confirm with the timestamped transition; `409` `StateConflict` with the
+   window unchanged; `201` report with the six snapshot sections; `200` export
+   with `format: application/pdf` + 15-min `expiresAt`; `403` on both for the
+   unassigned PM). The jeopardy-seed envelope reaches the consumer's jeopardy
+   branch (non-product-ordering type → pinned-payload validation), and the
+   expected reason string matches `domain.milestone_jeopardy`'s
+   `order item {id} in jeopardy` format. The dry-run claim against dev is
+   consistent with the task-8.3 suite.
+8. **Runbook rollback vs design › Migration Plan:** the four steps map 1:1 to
+   the design's rollback sentence; commit refs verified — `e5fb68a5` is the
+   infra commit (queue/DLQ/ESM/consumer/bucket + router env/grants, touching
+   exactly the two stack files the checkout command restores) and `a30ea614`
+   is the contracts+design commit (the note about design.md riding along is
+   accurate); the eight ledger versions match migrations `0021`–`0028`
+   filename-for-filename; the bucket name and `autoDeleteObjects` match
+   `infra/lib/project-management-stack.ts`; the #6 teardown DROP TABLE list
+   now includes both new tables (children-first order correct). One
+   overstatement — finding RC-DOC-2 below.
+
+### Findings
+
+- **RC-DOC-1 — minor — `services/project-management/README.md:425-429`** —
+  "The event consumer's env drops **only** the JWT/Cedar/idempotency vars (…)
+  — the **command consumer keeps them**" is inaccurate: the command consumer
+  drops the three JWT vars (`GALAXY_AUTH_ISSUER`/`GALAXY_AUTH_JWKS_URL`/
+  `GALAXY_AUTH_AUDIENCE` — `infra/lib/project-management-stack.ts:701-702`;
+  the queue path verifies no JWT, the acting context is rebuilt from the
+  envelope `principal`) and retains only `GALAXY_VP_POLICY_STORE_ID` +
+  `IDEMPOTENCY_TABLE_NAME` (plus the hub/M2M/token-endpoint vars). The
+  README's own config table correctly marks the JWT vars "API function only",
+  so the prose contradicts the table. Fix: reword to "the command consumer
+  drops only the three JWT vars and keeps the Cedar policy-store and
+  idempotency vars". Owner: tech-writer. Board: posted to @tech-writer.
+- **RC-DOC-2 — minor — `docs/runbooks/deploy-dev.md` §5 #7 rollback step 1** —
+  "The API router still serves the nine new routes after this step"
+  overstates: redeploying the pre-#7 template also removes the router's
+  `DOCUMENTS_BUCKET_NAME`/`REPORT_DOWNLOAD_TTL_SECONDS` env and the
+  `project-reports/*` grant (both added by `e5fb68a5`), so the still-served
+  export route fails at runtime (empty bucket name → contained 500) until the
+  #7 service commits are reverted or the env restored. The step's closing
+  sentence already gives the full-revert path; add one sentence noting the
+  export path stops working after step 1 so a rollback executor is not
+  surprised. Owner: tech-writer. Board: posted to @tech-writer.
+
+Both findings are minor (doc accuracy, no behaviour impact) — per the verdict
+rules they do not block: **PASS**, listed for follow-up.
+
+### Done well
+
+- The README's state-machine mermaid, envelope-invariant and export-security
+  sections are precise and traceable to the code (no drift found in any of
+  the ~40 spot-checked claims).
+- The demo doc is honest about provenance (dry-run vs task-8.3 vs deploy
+  smoke) and about the one deliberate mapping from the proposal's story
+  (`galaxy-pm-unassigned`); the jeopardy-seed leg reproduces the test suite's
+  forward-seam hook exactly.
+- The runbook rollback is genuinely executable: verified commit refs, ledger
+  versions and bucket facts read from the repo, not from memory; the
+  migration-CR caveat (§3o) is a real operational trap documented at the
+  right place.
