@@ -1,38 +1,48 @@
 # `services/project-management` — the project-management component (customer-project core)
 
 The Galaxy **customer-project core** (change `add-project-management-core`,
-roadmap change 6 of the full-platform roadmap): a TMF630-conformant
-**`customerProject`** resource — a Galaxy-custom resource grouping a
-customer's orders, sites, milestones, RAID items and tasks — fed
-**automatically by product-ordering events**. An accepted order (TMF622)
-creates or joins the customer's project, registers the order's sites from its
-`place[]` and derives a milestone from its requested completion date; order
-state changes move the per-site roll-up and the milestone; the PM raises risks
-and tasks against a project or a site; every read and write is scoped to the
-caller's assigned customers through the platform policy service. The five
+roadmap change 6 of the full-platform roadmap, extended by change
+`add-project-reporting-and-appointments`, roadmap change 7): a
+TMF630-conformant **`customerProject`** resource — a Galaxy-custom resource
+grouping a customer's orders, sites, milestones, RAID items, tasks,
+**appointments (TMF646)** and **status reports** — fed **automatically by
+product-ordering events**. An accepted order (TMF622) creates or joins the
+customer's project, registers the order's sites from its `place[]` and derives
+a milestone from its requested completion date; order state changes move the
+per-site roll-up and the milestone; the PM raises risks and tasks against a
+project or a site, books site-visit appointments and generates exportable
+status reports; every read and write is scoped to the caller's assigned
+customers through the platform policy service. The seven
 `galaxy.project-management.*` events are the live-update feed the Project
 Portal (roadmap #20–23) builds on.
 
-This component is **two plain event-driven Lambdas** (an API router and an SQS
-event-source consumer) plus the shared event-hub outbox sweeper — no durable
-executions, no callbacks, no scheduled sweep of its own (design D11). It
-**references but does not own** customer data (party-account), order data
-(product-ordering) and the PM-to-customer assignments (identity-access).
+This component is **three plain event-driven Lambdas** (an API router, an SQS
+event-source consumer for the order-feed projection, and an SQS command
+consumer for the async command entry) plus the shared event-hub outbox sweeper
+— no durable executions, no callbacks, no scheduled sweep of its own (design
+D11; #7 design D9). It **references but does not own** customer data
+(party-account), order data (product-ordering) and the PM-to-customer
+assignments (identity-access).
 
 Contracts: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
 (the API) and [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-(the five events + the consumed channels). Spec delta:
-[`openspec/changes/add-project-management-core/specs/project-management/spec.md`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md).
-Design: [`openspec/changes/add-project-management-core/design.md`](../../openspec/changes/add-project-management-core/design.md).
+(the seven events + the consumed channels). Spec deltas:
+[`openspec/changes/add-project-management-core/specs/project-management/spec.md`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
+and
+[`openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md).
+Designs: [`openspec/changes/add-project-management-core/design.md`](../../openspec/changes/add-project-management-core/design.md)
+and [`openspec/changes/add-project-reporting-and-appointments/design.md`](../../openspec/changes/add-project-reporting-and-appointments/design.md).
 
-## Resources — the 16-operation API surface
+## Resources — the 25-operation API surface
 
-Five resources under `/tmf-api/projectManagement/v5`, dispatched by the single
-Lambda entry point `project_management.router.handler` (an unknown route gets
-a TMF-shaped 404). **`customerProject` is a Galaxy-custom TMF630 resource**
-(design D1 — there is no published TMF schema for a customer project; TMF701
-process-flow and TMF697 work-order shapes are referenced for the task view,
-but the resource follows the TMF630 conventions).
+Five resources plus the appointment and status-report resources under
+`/tmf-api/projectManagement/v5`, dispatched by the single Lambda entry point
+`project_management.router.handler` (an unknown route gets a TMF-shaped 404).
+**`customerProject` is a Galaxy-custom TMF630 resource** (design D1 — there is
+no published TMF schema for a customer project; TMF701 process-flow and TMF697
+work-order shapes are referenced for the task view, but the resource follows
+the TMF630 conventions). **`appointment` is the published TMF646 v4 resource**
+(change #7); `statusReport` is a Galaxy-custom resource (change #7).
 
 | Operation | Method + path | Idempotency-Key | AuthZ |
 |---|---|---|---|
@@ -53,31 +63,181 @@ but the resource follows the TMF630 conventions).
 | `createProjectTask` | `POST /projectTask` (closed payload) | **required** | `manageProjectData` |
 | `patchProjectTask` | `PATCH /projectTask/{id}` (merge-patch; patchable `title`/`description`/`owner`/`dueDate`/`status`) | **required** | `manageProjectData` |
 
-**The #7 boundary is hard:** this API exposes **no appointment (TMF646)
-resource and no exportable-report resource** — exactly the 16 contracted
-operations, nothing "for later". Appointments and exportable status reports
-are roadmap #7 (`add-project-reporting-and-appointments`).
+The nine operations added by change #7 (`add-project-reporting-and-appointments`):
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `listAppointment` | `GET /appointment` (`offset`/`limit`, `fields=`, filters `customerProjectId`/`siteId`/`status`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `getAppointment` | `GET /appointment/{id}` | n/a (read) | `readProjectData` per item |
+| `createAppointment` | `POST /appointment` (closed payload; `status` **not** settable — always created `initialized`) | **required** | `manageProjectData` |
+| `patchAppointment` | `PATCH /appointment/{id}` (merge-patch; patchable `category`/`description`/`validFor`/`relatedParty`/`relatedPlace`/`relatedEntity`/`status`) | **required** | `manageProjectData` |
+| `getJeopardySummary` | `GET /customerProject/{id}/jeopardySummary` (read-time roll-up — not a resource) | n/a (read) | `readProjectData` per item |
+| `listStatusReport` | `GET /statusReport` (filter `customerProjectId`, newest first) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `generateStatusReport` | `POST /statusReport` (closed payload `{customerProjectId}`) | **required** | `readProjectData` per item |
+| `getStatusReport` | `GET /statusReport/{id}` | n/a (read) | `readProjectData` per item |
+| `exportStatusReport` | `POST /statusReport/{id}/export` (effect-free re-export — re-renders the same stored snapshot) | n/a | `readProjectData` per item |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
 selection against a per-resource allow-list (unknown attribute → 400),
 `application/merge-patch+json`, the TMF `Error` schema on every failure, and
 `X-Correlation-Id` (a substitution rule — a malformed value is replaced, never
-rejected). The six command payloads are **closed**
+rejected). The nine command payloads are **closed**
 (`additionalProperties: false` — an unknown or non-patchable key
-(`id`/`customerExternalId`/`externalId`/`source`) is rejected with a TMF 400
-naming it). Commands require `Idempotency-Key` (missing → 400
-`MissingIdempotencyKey`; a replay returns the original status + body; a failed
-command does not consume its key).
+(`id`/`customerExternalId`/`externalId`/`source`/`customerProjectId`/`siteId`
+depending on the resource) is rejected with a TMF 400 naming it). Commands
+require `Idempotency-Key` (missing → 400 `MissingIdempotencyKey`; a replay
+returns the original status + body; a failed command does not consume its key).
 
 Resource states: `customerProject` `active | closed`; `milestone`
 `pending | achieved` (plus a `jeopardy` flag + reason); `raItem`
-`open → inProgress → closed`; `projectTask` `open → inProgress → completed` —
-the terminal statuses reject any further transition with a TMF `409`
-(`StateConflict`, resource unchanged). Every RAID/task transition appends a
-server-side `{from, to, at, by}` entry to the row's `transitions` log — the
-actor is built from the authenticated principal, never accepted from the
-payload.
+`open → inProgress → closed`; `projectTask` `open → inProgress → completed`;
+`appointment` — the TMF646 lifecycle (below) — the terminal statuses reject any
+further transition with a TMF `409` (`StateConflict`, resource unchanged).
+Every RAID/task/appointment transition appends a server-side
+`{from, to, at, by}` entry to the row's `transitions` log — the actor is built
+from the authenticated principal, never accepted from the payload.
+
+## Appointments — the TMF646 lifecycle (change #7)
+
+An `appointment` is booked against a customer project and optionally one of its
+sites (`customerProjectId` required, `siteId` nullable — both **readOnly /
+non-patchable**; a PATCH naming either is a 400). It carries the TMF646 v4
+shape: `category`, `description`, a required `validFor` time period
+(`end > start`), `relatedParty[]` (participants `{id, role, name?}` — names are
+display strings, never secrets), `relatedPlace`, `relatedEntity[]` (opaque
+references, stored as-is) and the TMF646 `status` enum
+`initialized | confirmed | cancelled | completed | failed`. An appointment is
+**always created `initialized`** (`status` is not settable on create).
+
+**The state machine (validated inside the DSQL transaction, with
+whole-transaction OCC retry):**
+
+```mermaid
+stateDiagram-v2
+    [*] --> initialized: POST /appointment
+    initialized --> confirmed: PATCH status
+    confirmed --> completed: PATCH status
+    confirmed --> failed: PATCH status
+    initialized --> cancelled: PATCH status
+    confirmed --> cancelled: PATCH status
+    completed --> [*]
+    failed --> [*]
+    cancelled --> [*]
+```
+
+- **The ADR-0018 reschedule rule:** the reschedule fields (`validFor`,
+  `relatedPlace`, `relatedParty`) are patchable **only while `initialized`**;
+  on `confirmed` a reschedule is refused with a 409 `StateConflict` — the
+  window is fixed and a change requires cancel-and-rebook. (TMF646 does not
+  forbid patching a confirmed appointment; this is a Galaxy behavior decision
+  for a testable state machine.) A reschedule records **no** transition and
+  publishes **no** event.
+- Terminal states (`completed`, `failed`, `cancelled`) reject **any** further
+  patch with 409; a disallowed transition (e.g. `initialized → completed`
+  directly) is also a 409. A rejected change commits nothing and publishes
+  nothing.
+- Every accepted transition appends `{from, to, at, by}` to `transitions` and
+  sets the matching timestamp column (`confirmed_at` / `completed_at` /
+  `failed_at` / `cancelled_at`).
+- `created_by` is derived from the verified JWT `sub`, never from the request
+  body (threat-model R3).
+
+## Jeopardy roll-up and status reports (change #7)
+
+**Jeopardy roll-up** — a **read-time aggregation** over the milestone jeopardy
+delivered by #6 (design D4): no new table, no new event.
+`GET /customerProject/{id}/jeopardySummary` lists every milestone in jeopardy
+with its reason, grouped by the site(s) its underlying order covers — an order
+spanning several sites lists the milestone under each covered site. Entries
+clear automatically when the milestone's jeopardy clears (the aggregation reads
+current state). Response shape:
+`{customerProjectId, bySite: [{siteId, siteCode, siteName, milestones: [{id,
+name, jeopardyReason, dueDate}]}]}`.
+
+**Status reports** — an on-demand, recorded, exportable report per project
+(design D5, ADR-0019):
+
+- `POST /statusReport {customerProjectId}` (Idempotency-Key required) reads
+  the live projections in one transaction and inserts an **immutable report
+  instance** (`project_status_report`: `snapshot` jsonb + `generated_at` +
+  `created_by`). The snapshot sections: `project`, `sites[]` (per-site
+  progress), `milestones[]`, `jeopardySummary` (the roll-up above),
+  `openRaItems[]` and `upcomingAppointments[]` (non-terminal, window not yet
+  ended, ordered by window start). **Regenerating produces a new instance and
+  never mutates an old one.**
+- `GET /statusReport` (filter `customerProjectId`, newest first) and
+  `GET /statusReport/{id}` retrieve recorded instances.
+- `POST /statusReport/{id}/export` renders the stored snapshot to a PDF and
+  returns a `StatusReportExportResult` `{reportId, format:
+  "application/pdf", downloadUrl, expiresAt}`.
+
+**The export path (security-relevant):**
+
+- **Renderer:** **fpdf2** (pure Python, no native dependencies — ADR-0019),
+  rendered with **plain-text APIs only (`cell`/`multi_cell`) — never
+  `write_html`** and never template/markup interpretation of untrusted
+  strings; control characters are stripped/rejected and every free-text field
+  carries a Pydantic length cap (threat-model R7/R11). A render failure is a
+  contained 500 with no internal detail.
+- **Server-generated S3 keys:** the PDF is stored in the shared documents
+  bucket under the **server-generated key
+  `project-reports/{projectId}/{reportId}.pdf`** — both ids are UUID-validated
+  **before** the key is constructed, so a caller cannot influence the key
+  (threat-model R6). No caller-supplied URL is ever fetched (no SSRF surface).
+- **Presigned URLs:** the download is a presigned GET URL with a **15-minute
+  TTL** (`REPORT_DOWNLOAD_TTL_SECONDS`, default 900), **single-object scope**,
+  generated **only after** the Cedar decision. The URL is a bearer credential:
+  it appears **only in the response body — never in logs** (structured logs
+  carry the report id, never the URL; threat-model R5).
+- **Effect-free re-export:** re-exporting re-renders the same stored snapshot;
+  the only write is the idempotent conditional `export_key` set
+  (`UPDATE … WHERE id = %s AND (export_key IS NULL OR export_key = %s)`).
+
+## Async command entry (change #7, design D6)
+
+Every inbound command of this change (appointment create/patch, report
+generation) is accepted **both** synchronously (REST) **and** asynchronously
+through the SQS command queue `project-management-commands` (+ DLQ,
+`maxReceiveCount` 5, event-source mapping, batch 10,
+`ReportBatchItemFailures`). The consumer
+(`project_management.command_consumer.handler` → `commands.py`) invokes the
+**same** command handlers the REST router uses — one domain service, one
+result — through the **shared** principal-scoped `IdempotencyGateway` (the
+record key is entry-independent, so a sync and an async submission of the same
+command share one idempotency record).
+
+**Message envelope** (closed Pydantic model — an absent/malformed field is a
+permanent reject):
+
+```json
+{
+  "command": "createAppointment | patchAppointment | generateStatusReport",
+  "payload": { "...": "the same body the REST operation takes" },
+  "idempotencyKey": "caller-supplied key",
+  "correlationId": "propagated end to end",
+  "principal": { "sub": "<cognito sub>", "roles": ["customerProjectManager"] }
+}
+```
+
+**The R1 trust invariant (stated in `commands.py` and pinned with a test):**
+the envelope `principal` is an **assertion by a trusted producer** —
+`sqs:SendMessage` on the command queue and DLQ is restricted to trusted
+internal principals in CDK (queue policy; no user-facing or cross-service
+write). Given that restriction the consumer may rebuild the acting context
+from `principal`; without it the assertion would be an impersonation vector.
+The consumer **fails closed**: an absent/malformed `principal`, an unknown
+`command` or an invalid envelope is a **permanent reject** (logged + acked,
+never executed), and it makes the **same Cedar decision the REST path makes on
+every message** (threat-model R9 — no internal-command shortcut).
+
+**Error classification (layered):** **permanent** failures (400/403/404/409-class
+outcomes — including a stale command's rejected transition) are logged + acked,
+never retried into a double effect; **transient** failures (DSQL/OCC
+exhaustion, policy service unavailable, S3 failure) raise → SQS redelivery →
+DLQ after 5 attempts. There is **no response queue** — the result is
+observable through the authorized API, and the consumer logs the structured
+outcome (`outcome=processed|duplicate|rejected-permanent|failed-transient`).
 
 ## PM scoping (design › §5)
 
@@ -149,7 +309,7 @@ find-or-create / re-derive logic, not an idempotency gateway.
 
 ## Events (design › §1; `contracts/asyncapi/project-management.yaml`)
 
-Five event types, written through the transactional outbox (`project_outbox`,
+Seven event types, written through the transactional outbox (`project_outbox`,
 the row committed in the **same DSQL transaction** as the change) and published
 post-commit through the hub boundary with the component's dedicated M2M client
 bound to `sourceComponent == "project-management"` (named-Client publish
@@ -162,17 +322,26 @@ binding — it can never forge another component's events):
 | `galaxy.project-management.MilestoneStateChangeEvent` | consumer | a milestone's state or jeopardy changed (raise / clear / achieved) |
 | `galaxy.project-management.RaItemStateChangeEvent` | write handlers | a RAID item status transition |
 | `galaxy.project-management.ProjectTaskStateChangeEvent` | write handlers | a task status transition |
+| `galaxy.project-management.AppointmentCreateEvent` | write handlers + command consumer (change #7) | an appointment is booked — carries the **full created `Appointment` resource** (referenced from the OpenAPI schema — one definition, no drift) |
+| `galaxy.project-management.AppointmentStateChangeEvent` | write handlers + command consumer (change #7) | an appointment's status transition is accepted — carries `{appointment: {id, status}}` (mirrors the `MilestoneStateChangeEvent` shape) |
 
 Envelope invariants: `source = urn:galaxy:project-management`, `subject` = the
-resource id, `correlationid` always (the acting request's correlation id, or on
-the event-fed path the trigger event's), `orderid` where an order tie exists
-(project created from / milestone derived from an order), `data.eventId` ==
+resource id (for the appointment events, **the appointment id**),
+`correlationid` always (the acting request's correlation id, or on the
+event-fed path the trigger event's), `orderid` where an order tie exists
+(project created from / milestone derived from an order) — **the two
+appointment events carry no `orderid`**: neither event name contains `Order`
+and appointments carry no order tie, so the hub's deterministic order-scope
+rule does not require the extension (change #7 design D8). `data.eventId` ==
 envelope `id` (consumers dedupe on it). Publication is **at-least-once** — the
 EventHub sweeper republishes anything unpublished past 60 s
 (`GALAXY_OUTBOX_TABLES` includes `project_outbox`). A **rejected change
-publishes nothing** (400/403/409 paths emit no event); a read emits nothing.
-Publish failure is absorbed post-commit (recovered by the sweeper — not an API
-error).
+publishes nothing** (400/403/409 paths emit no event — the outbox row is
+written only inside the successful transaction); a **reschedule** (no state
+change) and every read emit nothing. `assert_no_secrets` runs on every outbox
+envelope before the row write (participant names are display strings, never
+secrets; no presigned URL or credential rides any payload). Publish failure is
+absorbed post-commit (recovered by the sweeper — not an API error).
 
 ## Forward seams (delivered, inert until their producers/consumers land)
 
@@ -185,12 +354,13 @@ error).
   Until then no such events exist and the consumer leg is **inert**; the test
   suite seeds the signal directly (the roll-up logic is delivered and
   unit-tested).
-- **Project Portal (roadmap #20–23):** consumes the five events (the live
+- **Project Portal (roadmap #20–23):** consumes the seven events (the live
   AppSync-Events feed) and this contract as the generated-client source for
-  `packages/api-clients`. No Portal screens ship here.
+  `packages/api-clients`. No Portal screens ship here (the appointment/report
+  screens are roadmap #22–23).
 - **project-status agent (roadmap #13):** wraps this API as its MCP tool
   surface through AgentCore Gateway. The contract is kept strictly
-  TMF630-conformant (the custom resource clearly marked) so it doubles as the
+  TMF630-conformant (the custom resources clearly marked) so it doubles as the
   tool surface without rework; until the agent lands, everything these APIs
   return is **untrusted tool output** for any future agent — prompt-injection
   safe, no side effects without the `identity-access` permission model.
@@ -207,9 +377,31 @@ site_code)` — the D6 dedup key), `project_order` (unique `order_id`),
 `order_project_id` — one milestone per order, D7), `project_ra_item`,
 `project_task` (typed `status` CHECK columns; append-only `transitions` jsonb
 log, D9); plus `outbox/0001..0002` — `project_outbox`, derived
-statement-for-statement from py-common's `OUTBOX_DDL` (parity test). No new
-platform tables: command idempotency uses the shared `galaxy-idempotency`
-table; consumer dedupe uses the platform event-dedupe table.
+statement-for-statement from py-common's `OUTBOX_DDL` (parity test).
+
+Change #7 adds two tables (migrations `0021`–`0028`, continuing the numbering;
+plain `REFERENCES` FKs without CASCADE):
+
+- **`project_appointment`** — one row per booked appointment. Typed columns
+  for everything filtered or sorted: `customer_project_id` (NOT NULL FK),
+  `site_id` (nullable FK), `status` (CHECK over the TMF646 enum),
+  `valid_for_start` / `valid_for_end` `timestamptz` (the
+  upcoming-appointment query sorts on `valid_for_start`; CHECK
+  `valid_for_end > valid_for_start`), plus the transition timestamp columns
+  (`confirmed_at` / `completed_at` / `failed_at` / `cancelled_at`) and
+  `created_by`. The TMF646 opaque parts — `related_party`, `related_place`,
+  `related_entity` — and the append-only `transitions` jsonb log are `jsonb`,
+  never filtered on. Four async indexes (project, site, status, window start).
+- **`project_status_report`** — one row per generation; **insert-only** (the
+  instance is immutable; the only write path is the idempotent `export_key`
+  set on export). Typed `customer_project_id` FK, `generated_at timestamptz`
+  (indexed desc for "latest report" and the newest-first list), `snapshot`
+  `jsonb` (the immutable report body — never filtered on), `export_key` text,
+  `created_by`. Two async indexes.
+
+No new platform tables: command idempotency (sync **and** async) uses the
+shared `galaxy-idempotency` table; consumer dedupe uses the platform
+event-dedupe table.
 
 ## Configuration (design › §8)
 
@@ -225,16 +417,21 @@ table; consumer dedupe uses the platform event-dedupe table.
 | `PARTY_ACCOUNT_BASE_URL` | PartyAccount `ApiEndpoint` output | the customer-reference resolution base URL for `resolveReferenceByExternalId` (fixed — no SSRF; **consumer only**) |
 | `GALAXY_M2M_CLIENT_ID` | ComponentIdentities output | the dedicated publisher client (consumed, not provisioned; ADR-0004) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | Identity output | client-credentials token exchange |
+| `COMMAND_QUEUE_URL` | this stack (change #7) | the command consumer's ESM source (**command consumer function only**) |
+| `DOCUMENTS_BUCKET_NAME` | this stack (documents bucket output, change #7) | report PDF storage + presign (**API function only**) |
+| `REPORT_DOWNLOAD_TTL_SECONDS` | this stack, default `900` (change #7) | the presigned URL TTL (**API function only**) |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
 
-The consumer's env drops **only** the JWT/Cedar/idempotency vars
+The event consumer's env drops **only** the JWT/Cedar/idempotency vars
 (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`,
-`GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`). Secrets:
+`GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`) — the **command
+consumer keeps them** (it makes the same Cedar decision and uses the shared
+idempotency gateway on every message). Secrets:
 `galaxy/dev/project-management/m2m-client-secret` (Secrets Manager only — read
-at run time by `m2m.py` from **both** functions with `GetSecretValue` scoped to
-the secret path; no secret values in config, logs, responses or step results;
-`assert_no_secrets` on every outbox envelope before the row write). Feature
-flags: none.
+at run time by `m2m.py` from **all three** functions with `GetSecretValue`
+scoped to the secret path; no secret values in config, logs, responses or step
+results; `assert_no_secrets` on every outbox envelope before the row write).
+No new secret and no SSM parameter ships with change #7. Feature flags: none.
 
 ## Run and test locally
 
@@ -247,7 +444,7 @@ uv sync --all-packages
 From this directory:
 
 ```bash
-uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 239
+uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 425
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
@@ -265,13 +462,15 @@ GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management
 ```
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3o, §5).
-Demo notes: `docs/demo/add-project-management-core.md`.
+Demo notes: `docs/demo/add-project-management-core.md` and
+`docs/demo/add-project-reporting-and-appointments.md`.
 
 ## Links
 
-- Spec delta: [`specs/project-management`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md)
+- Spec delta (#6 core): [`specs/project-management`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
+- Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)
-- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md)
+- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md)

@@ -125,3 +125,8 @@ Task 8.3 cycle-2 re-test: the full real-AWS integration suite (tests/integration
 - Artifacts: tests/integration/test_project_management_dev.py,openspec/changes/add-project-reporting-and-appointments/factory/test-report.md,openspec/changes/add-project-reporting-and-appointments/tasks.md
 - Issues: none
 - Decision: Next: docs (tech-writer 10.1-10.3, review-request m-1040 posted), then review-code / review-security / archive.
+## 25. docs · tech-writer · PASS · 2026-12-11T09:11:50Z
+Docs stage complete (10.1-10.3): README extended (9 new ops, TMF646 state machine + ADR-0018, two events + no-orderid invariants, async command entry + R1 trust invariant, report export path, 3 new env vars); demo script written + dry-run against dev (book/reschedule/confirm/refused-409/report/export-PDF/unassigned-403 all verified live); runbook §5 #7 rollback + §3o extension note; CHANGELOG entry; tasks 10.1-10.3 ticked. Board: answered m-1040, review-request m-1045 to code-reviewer.
+- Artifacts: services/project-management/README.md,docs/demo/add-project-reporting-and-appointments.md,docs/runbooks/deploy-dev.md,CHANGELOG.md
+- Issues: none
+- Decision: —
