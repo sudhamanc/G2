@@ -15,8 +15,10 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-0977"
+  "id": "m-0977",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-11T06:59:37.507Z"
 }
