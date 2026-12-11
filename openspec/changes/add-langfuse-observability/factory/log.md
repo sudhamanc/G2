@@ -69,3 +69,18 @@ Three minor review findings fixed (62d2a4a): SEC-LF-01 parseHandoff validates ch
 ## 16. review-code verification · code-reviewer · PASS · 2026-12-07T14:15Z
 Verification re-review of the three plugin fixes (62d2a4a) confirms SEC-LF-01 (identifier-shape validation, fail-safe rejection, boundary tests) + SEC-LF-02/RC-1 (onTaskDispatch wired, discriminating test) genuinely fixed; all three risky spots cleared; vitest 81/81, tsc clean. Verification appended to review-code.md (106cb39); threads m-0404/m-0405/m-0408 verified+resolved, m-0414 answered (7c0138a). RC-3..RC-6 nits remain for follow-up.
 - Decision: langfuse local surface fully complete (build, test-local, review, docs all PASS). Remaining stages 4.1/4.2 (live-trace test) + 1.3/7.x (secret + deploy) are AWS-blocked. Awaiting aws-toolkit login.
+## 17. build · devops-engineer · PASS · 2026-12-11T05:24:12Z
+Task 7.1 delivered: docs/runbooks/langfuse-secret-rotation.md carries the five-step TM-LF-04 rotation procedure verbatim (401 verification live-tested) plus the TM-LF-05 exact-ARN grant procedure; task ticked (d2fba14); review request m-0419 to code-reviewer.
+- Artifacts: docs/runbooks/langfuse-secret-rotation.md
+- Issues: none
+- Decision: Secret creation (1.3) retrying with fixed tag syntax; then dispatch 7.2 + 4.1/4.2.
+## 18. review-code · code-reviewer · PASS · 2026-12-11T05:24:23Z
+Task 7.1 runbook review (m-0975, d2fba14): PASS. All four risky spots cleared — five-step TM-LF-04 procedure verbatim in order; TM-LF-05 exact-ARN grant section matches design; commands executable (step-4 endpoint re-verified 401 unauthenticated); no secret values (placeholders only). One minor finding RC-LF-RB-1 (m-0977, devops-engineer): live secret untagged vs runbook §1/design tags. Verification reply posted in-thread (m-0978); raiser closes m-0975.
+- Artifacts: none
+- Issues: none
+- Decision: —
+## 19. build · devops-engineer · PASS · 2026-12-11T05:24:57Z
+Task 1.3 complete: galaxy/langfuse secret exists in Secrets Manager (us-east-2) with fields publicKey/secretKey/baseUrl (baseUrl=https://us.cloud.langfuse.com), tags per spec; key pair live-verified against Langfuse API (HTTP 200). Values never entered the repo. 6.2 checkbox ticked (AGENTS.md edits applied by factory, docs done).
+- Artifacts: docs/runbooks/langfuse-secret-rotation.md
+- Issues: none
+- Decision: Dispatch test-engineer 4.1/4.2 (live-trace audit + secret-scan gate); 7.2 follows after 4.2 results exist.
