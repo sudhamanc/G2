@@ -151,6 +151,16 @@ See proposal.md — Why. Current state and constraints that shape the approach:
   by Secrets Manager + the rotation gate (TM-LF-04) regardless of what
   traces contain. Recorded here for human visibility at go-live; the
   go-live checklist includes the scan results.
+- **[TM-LF-02 accepted risk, board m-0984] The Langfuse public key at the SDK
+  instrumentation-scope attribute.** The Langfuse Python SDK v5 embeds the
+  PUBLIC key as `scope.attributes.public_key` on every trace; it is
+  unmaskable (instrumentation scope is out of `mask_otel_spans`' reach) and is
+  a public identifier (cannot authenticate alone). The secret-scan gate
+  accepts this one artifact at the exact field path
+  `metadata.scope.attributes.public_key` (location-scoped allowlist, § Test
+  design hooks › Accepted-risk allowlist) and still fails on the secret key,
+  the fixture AWS keys, and any other occurrence of the public key. Recorded
+  here for human visibility at go-live alongside the scan results.
 
 ## Migration Plan
 
@@ -737,7 +747,9 @@ def galaxy_mask_otel_spans(
     """For every span in params.spans, for every string attribute value:
     apply MASK_PATTERNS in order. For `langfuse.*.metadata.*` keys (JSON-
     encoded in SDK v5): json.loads → mask recursively → json.dumps.
-    Values already in `[secret:NAME]` placeholder form pass through.
+    Values already in `[secret:NAME]` placeholder form pass through — the
+    placeholder form survives ANYWHERE in the value (see "Placeholder handling"
+    below), not only when the whole value is a placeholder.
     Return MaskOtelSpansResult(span_patches=...) with sparse patches, or
     None when nothing matched. Synchronous, deterministic, no I/O.
     On internal error: RAISE (fail-closed) — the SDK then drops the batch,
@@ -771,6 +783,30 @@ else) — `mask_otel_spans` sees raw attributes, so there is no need to
 distinguish input/output from metadata; masking everything is both simpler and
 safer. Order ids, correlation ids and user ids are NOT masked (they are the
 correlation contract and are not secret).
+
+**Placeholder handling — the contract is "the `[secret:NAME]` form survives
+ANYWHERE in the value" (board m-0396, decision 2026-12-11).** The two halves
+must agree on this, or they drift (the § Risks "two implementations of one
+contract" risk). The plugin's `mask` wrapper protects placeholders anywhere in
+a value (protect/restore via inert tokens), so a placeholder embedded in raw
+tool input/output JSON — e.g. `{"output":"… [secret:LANGFUSE_SECRET_KEY] …"}` —
+survives intact. The Python `mask_text` currently passes a placeholder through
+only when it is the WHOLE value (anchored `_PLACEHOLDER_RE.match`), so an
+embedded placeholder is mangled by pattern 5 into `[secret:[REDACTED]` — the
+reference NAME is lost. This is **cosmetic and leak-free** (opencode's secret
+mechanism already substituted the real value before it reached the trace, so no
+secret value appears either way; the factory-observability placeholder-form
+scenario is about FACTORY traces, which come from the plugin and are correct),
+but it diverges from the contract and from the ai-agents intent "only the
+secret reference name (placeholder form) is visible". **Decision:** pin the
+contract to the plugin's "anywhere" behaviour (it matches the scenario intent
+and eliminates the drift) and align Python `mask_text` to protect embedded
+placeholders (protect/restore, or a non-anchored placeholder guard). This is a
+**non-blocking backend-developer follow-up** in `packages/agent-tracing`
+(production tracing code, outside technical-designer's edit scope); the factory
+may instead record the whole-value-only reading as an accepted cosmetic
+divergence, but the contract above is the target. No security downside:
+protecting the placeholder STRING does not expose any value.
 
 **Fail-open and disable switch.** `setup_tracing` never raises; every failure
 path returns a disabled handle with one WARNING (no values, no stack traces
@@ -1105,6 +1141,63 @@ pattern-gap check (a match indicates a masking gap to fix, not necessarily a
 leak). **A hit fails the build gate and blocks stage sign-off** — the scan
 result (clean/hit, per half) is recorded in the factory test report and is
 part of the go-live checklist (see § Risks › TM-LF-02 residual).
+
+**Accepted-risk allowlist (board m-0984, decision 2026-12-11) — the Langfuse
+public key at the SDK instrumentation-scope attribute.** The Langfuse Python
+SDK v5 attaches the PUBLIC key as an OTel **instrumentation-scope** attribute
+unconditionally (`langfuse/_client/resource_manager.py`:
+`get_tracer(..., attributes={"public_key": …})`); the `mask_otel_spans` hook
+**cannot** reach instrumentation scope (documented: "The hook can only change
+span attributes. It cannot change … instrumentation scope"), and the backend
+surfaces scope attributes as `metadata.scope.attributes.public_key` on every
+observation. So **every** trace from **any** SDK-v5 user carries the public key
+— inherent, not a galaxy defect. The public key is a **public identifier**, not
+a secret: it cannot authenticate alone (Langfuse Basic auth requires
+`publicKey:secretKey`), it is displayed in the Langfuse UI, and Langfuse names
+it "public". Treating it as a secret would be treating a username as a
+password; and the only "fix" (a custom `span_exporter` stripping the scope
+attribute) would add a new custom component to the export path — new
+fail-open/fail-closed surface against § Fail-open — to hide a non-secret
+identifier, and would have to be mirrored and re-verified on the TS half too.
+
+**Decision: option (a) — narrow the hard known-value gate, keep defence in
+depth.** The gate gains an **accepted-risk allowlist**: a hit is downgraded
+from a failure to an accepted-risk *record* only when it matches an allowlist
+entry on BOTH the label AND the exact field path. The single entry:
+
+| label | accepted field path | justification |
+|---|---|---|
+| `langfuse-public-key` (and `mask-pattern:langfuse-public-key`) | `metadata.scope.attributes.public_key` | SDK-v5 instrumentation-scope attribute, unmaskable, public identifier (cannot authenticate alone); decision m-0984, TM-LF-02 |
+
+Consequences — the gate tool `tests/security/secret_scan_gate.py` is changed
+accordingly (**test scope; owned by test-engineer**, since technical-designer's
+edit scope is `openspec/changes/**`, `contracts/**`, `docs/architecture/**` and
+cannot touch `tests/**`):
+
+- The known-secret scan still scans for the **publicKey value** everywhere; a
+  hit at the allowlisted path is recorded as accepted, **any other occurrence
+  still FAILS** (a pasted key pair in a prompt / tool input/output is maskable
+  and stays covered). Defence in depth is preserved, not removed.
+- The mask-pattern check's pattern 1 (`pk-lf-…`) match at the allowlisted path
+  is accepted **only when the matched text equals the known publicKey** (a
+  *different* `pk-lf-` value at that path is not accepted — still fails).
+- The secret key (`sk-lf-`) and the fixture AWS keys have **no** accepted path:
+  any occurrence fails the gate, as before.
+- Accepted-risk records are printed in the gate output (human line + `--json`
+  `acceptedRisk` array, each carrying the justification) for the go-live
+  checklist but do **not** fail the gate (exit 0 when there are no unaccepted
+  hits). The gate stays **fail-closed on anything it does not recognise**.
+
+This keeps the spec's absolute MUST NOT enforced where it can be (the secret
+key, and every non-scope-attribute occurrence of any scanned value), and
+records the one unavoidable, benign, non-secret artifact as an explicit
+accepted risk alongside the TM-LF-02 residual (§ Risks). **Spec wording:** the
+ai-agents requirement "Credentials (key pair and endpoint) MUST NOT be … in
+trace payloads" literally covers the public key, so the factory routes a minor
+clarification to product-analyst (public key = public identifier, excluded;
+secret key = the credential that must never appear) — flagged in the handoff,
+not edited here. The scenario "Trace scan finds no secret values" is
+satisfiable as written (the scanned set is the authenticating secrets).
 
 Fail-open verification: point `baseUrl` at an unreachable host **with the
 matching `allowed_hosts` test override** (the config seam — host pinning
