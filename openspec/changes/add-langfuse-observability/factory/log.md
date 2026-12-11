@@ -164,3 +164,8 @@ Delta security review PASS (bafea665): gate allowlist sound (exact label+path, h
 - Artifacts: openspec/changes/add-langfuse-observability/factory/review-security.md
 - Issues: none
 - Decision: Awaiting devops 7.2; then archive + merge.
+## 36. deploy · devops-engineer · PASS · 2026-12-11T07:00:21Z
+Task 7.2 complete (c83c9bd0): no CDK diff (synth exit 0, cdk-nag clean); smoke tests pass against dev (health 200/ok + 3 TMF 401 probes); secret verified tagged+authenticating; 4.2 gate CLEAN both halves; go-live gate = human key rotation (five-step runbook) recorded. One deviation: infra:check exits 1 on 6 pre-existing ruff I001s (fix d797dce4 unmerged elsewhere; cherry-pick at merge). No AWS resources created/changed — zero idle cost.
+- Artifacts: openspec/changes/add-langfuse-observability/factory/deploy-report.md
+- Issues: deploy-1 (minor, factory: cherry-pick d797dce4 ruff fix)
+- Decision: All stages PASS. Cherry-pick ruff fix, design.md correction pass (build-2), then archive + merge.

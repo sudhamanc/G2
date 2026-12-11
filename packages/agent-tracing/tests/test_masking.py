@@ -8,15 +8,16 @@ raise path.
 import json
 
 import pytest
-from galaxy_agent_tracing.masking import (
-    MASK_PATTERNS,
-    galaxy_mask_otel_spans,
-    mask_text,
-)
 from langfuse.types import (
     MaskOtelSpansParams,
     OtelSpanData,
     OtelSpanIdentifier,
+)
+
+from galaxy_agent_tracing.masking import (
+    MASK_PATTERNS,
+    galaxy_mask_otel_spans,
+    mask_text,
 )
 
 TRACE_ID = "a" * 32
