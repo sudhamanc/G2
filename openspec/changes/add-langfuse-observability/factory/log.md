@@ -169,3 +169,8 @@ Task 7.2 complete (c83c9bd0): no CDK diff (synth exit 0, cdk-nag clean); smoke t
 - Artifacts: openspec/changes/add-langfuse-observability/factory/deploy-report.md
 - Issues: deploy-1 (minor, factory: cherry-pick d797dce4 ruff fix)
 - Decision: All stages PASS. Cherry-pick ruff fix, design.md correction pass (build-2), then archive + merge.
+## 37. lld · technical-designer · PASS · 2026-12-11T07:07:10Z
+Archive-prep correction pass (9e441b4): design.md Factory plugin section now describes the plugin as shipped (subagent+task tool gate, preamble-tolerant parsing with SEC-LF-01 validation, .ts import extensions, explicit field declarations, spanContext parenting, pinned V2 event subset). Only the plugin section changed; validate --strict passes; m-1036 posted.
+- Artifacts: openspec/changes/add-langfuse-observability/design.md
+- Issues: none
+- Decision: All stages PASS, all 23 tasks ticked. Proceeding to archive + merge into main.
