@@ -14,8 +14,10 @@
   "stage": "test",
   "severity": "minor",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-0941"
+  "id": "m-0941",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-11T06:56:18.883Z"
 }

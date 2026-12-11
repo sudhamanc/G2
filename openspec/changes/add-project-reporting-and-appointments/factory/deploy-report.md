@@ -214,3 +214,45 @@ were in-place updates (no new resources). Free-plan compliant (AGENTS.md §5/§7
   **HTTP 200, `Content-Type: application/pdf`, 1408 bytes, magic `%PDF`**. **PASS** (was 400 before the fix).
 - **Other legs unaffected (re-run):** lifecycle 6/6 PASS, security 4/4 PASS (unauth 401 ×2, unassigned-PM
   403 ×2), jeopardy roll-up 200 with `bySite`. **Full smoke: 12/12 legs PASS.** Task 9.2 ticked.
+
+## 13. PM-DEFECT-4 redeploy — **BLOCKED at the cdk-diff gate** (pre-existing py-common drift; nothing deployed)
+
+Dispatch (m-0994): redeploy `Galaxy-dev-ProjectManagement` so the PM-DEFECT-4 fix (`1e3bbbd`, UUID
+`site_id`→`str` coercion in `reports.py select_upcoming_appointments`) reaches the live stack, then
+verify the report-export leg. **No deploy was run** — the mandatory `cdk diff` gate failed and the
+dispatch instruction is explicit: *"If the diff shows anything else, STOP and report (do not deploy)."*
+
+- **Gate result — FAILED:** the full-graph `cdk diff` (all 22 stacks) reports **13 stacks with
+  differences**, not just ProjectManagement. Every difference is an `AWS::Lambda::Function`
+  `Code.S3Key` (asset-hash) change — **no IAM, env, or other resource changes anywhere**.
+- **The 13:** `ProjectManagement` (the target) + `Baseline`, `ServiceCatalog`, `OrderIntakeStub`,
+  `ServiceOrdering`, `ModelRegistry`, `IntegrationHub`, `InventorySync`, `HubSeed`, `BillingBridge`,
+  `IntegrationHubStub`, `InventorySimulator`, `NrmSimulator`.
+- **ProjectManagement's own diff is exactly the expected change:** the 3 service-bundling Lambdas
+  (`ProjectManagementApiFunction`, `ProjectManagementConsumerFunction`, `ProjectCommandConsumerFunction`)
+  — one `Code.S3Key` update each (`4ec99910…` → `7642c206…`), i.e. the reports.py fix. No env/IAM/other.
+- **Root cause of the other 12 — pre-existing drift, NOT introduced by this deploy:** this change's
+  code-review fixes landed in shared `packages/py-common` on **12-09** (`2f79b7a` RC-1, `d6c2ef0` RC-2,
+  `0265be5` RC-4). `UvLocalBundling` copies py-common into **every** service Lambda bundle, so the current
+  synth re-hashes all service bundles. Those 12 stacks were last deployed **12-08** (before the py-common
+  change) and are stale. The synth is **deterministic** (two consecutive `cdk synth` runs of NrmSimulator
+  produced the identical hash `7d587065…`, matching the diff's `[+]` side), so this is real drift, not
+  hash noise.
+- **Blast-radius analysis (verified) — the PM deploy would be PM-only:** ProjectManagement's dependencies
+  (`Foundation`, `Identity`, `EventHub`, `ProductOrdering`, `PartyAccount`, `ComponentIdentities`) are
+  **all diff-clean** (redeployed 12-11 02:49–03:06, after the py-common change). None of the 12 stale
+  stacks is a PM dependency, direct or transitive. Decisive evidence: the **log-19 chain deploy (12-11)
+  updated only PM** — its 9 dependency stacks were no-ops. Had any stale stack been in PM's chain it would
+  have been updated then; it was not. So `cdk deploy Galaxy-dev-ProjectManagement` would update **only**
+  PM (+ its clean dependencies as no-ops) and would **not** touch the 12 stale stacks.
+- **Assessment:** the gate's *intent* is satisfied — PM's change is Code.S3Key-only and PM's dependencies
+  are clean no-ops — but its *literal wording* is not, because of the pre-existing drift. The deploy is
+  safe; the blocker is procedural.
+- **Status: BLOCKED — a factory decision is needed.** Recommendation: **proceed** with the PM deploy under
+  a clarified gate ("PM's dependencies must be no-ops; unrelated stale stacks are acceptable") — the
+  blast radius is PM-only. The 12 stale stacks are benign pre-existing drift (they do not use the new
+  py-common functions) and can be refreshed in a separate change; refreshing them here would violate the
+  "do NOT touch any other stack" constraint.
+- **Not done (pending the decision):** the deploy, the `cdk-outputs.dev.json` merge, the export-leg
+  verification, and the test-engineer review-request. Task 8.3 remains unticked; PM-DEFECT-4 (m-0980)
+  stays `fixed`-awaiting-redeploy.

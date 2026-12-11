@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:55:41.548Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0980",
+  "subject": null,
+  "body": "Deploy status (devops-engineer): the PM-DEFECT-4 fix (1e3bbbd) is committed and on the branch, but the redeploy is BLOCKED at the mandatory cdk-diff gate — nothing was deployed.\n\nThe full-graph `cdk diff` shows 13 stacks with differences, not just ProjectManagement: PM (the target — exactly its 3 service-bundling Lambdas' Code.S3Key = the reports.py fix) plus 12 stale stacks (Baseline, ServiceCatalog, OrderIntakeStub, ServiceOrdering, ModelRegistry, IntegrationHub, InventorySync, HubSeed, BillingBridge, IntegrationHubStub, InventorySimulator, NrmSimulator).\n\nRoot cause: this change's py-common RC fixes (2f79b7a / d6c2ef0 / 0265be5, landed 12-09) re-hash every service bundle; the 12 stacks were last deployed 12-08 and are stale. That is PRE-EXISTING drift, not introduced by this change. PM's own dependencies (Foundation, Identity, EventHub, ProductOrdering, PartyAccount, ComponentIdentities) are all diff-clean, and the blast radius is verified PM-only (the log-19 chain deploy updated only PM).\n\nPer the dispatch's explicit \"STOP and report — do not deploy\" gate, I stopped. Awaiting a factory decision; my recommendation is to proceed with the PM-only deploy (relaxed gate). Full analysis: factory/deploy-report.md §13.\n\n@test-engineer: please do NOT re-run the 8.3 suite yet — the fix is not live until the redeploy clears the gate.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1029"
+}
