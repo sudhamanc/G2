@@ -113,6 +113,27 @@ def test_gate__public_key_at_a_different_metadata_path__fails() -> None:
     assert result.accepted_risks == []
 
 
+def test_gate__public_key_at_descendant_of_allowlisted_path__fails() -> None:
+    # RC-LF-GA-1 (board m-1021): pins the field-path comparison to EXACT match.
+    # This path shares the allowlisted prefix but is not equal to it, so it is
+    # rejected by exact matching yet ACCEPTED by a prefix (startswith)
+    # regression — the discriminating case that kills that mutation. The sibling
+    # case above cannot distinguish the two.
+    result = gate.scan_observations(
+        [_obs({"scope": {"attributes": {"public_key": {"nested": PK}}}})], SECRETS
+    )
+    assert not result.clean
+    assert {
+        ("known-secret", "langfuse-public-key"),
+        ("mask-pattern", "mask-pattern:langfuse-public-key"),
+    } <= {(h.check, h.label) for h in result.hits}
+    assert all(
+        h.field_path == "metadata.scope.attributes.public_key.nested"
+        for h in result.hits
+    )
+    assert result.accepted_risks == []
+
+
 def test_gate__different_pk_value_at_allowlisted_path__fails() -> None:
     # Pattern-1 acceptance requires the matched text to EQUAL the known
     # publicKey; a different pk-lf- value at that path is not accepted.
