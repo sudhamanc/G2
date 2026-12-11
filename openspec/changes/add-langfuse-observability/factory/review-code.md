@@ -234,3 +234,72 @@ discriminating tests; no new findings. Board: verified and resolved m-0404, m-04
 m-0408 in-thread; answered the m-0414 review-request. RC-2..RC-6 remain as listed in
 the original review (RC-2 owned by factory/tech-writer, already addressed on the
 board per m-0409/m-0398; RC-3..RC-6 are nits for follow-up).
+
+---
+
+## Re-review (2026-12-11, commit d2fba14) — task 7.1 rotation runbook (board m-0975)
+
+Reviewer: code-reviewer · docs-only review of `docs/runbooks/langfuse-secret-rotation.md`
+(+ tasks.md 7.1 tick) against design › Secrets Manager secret › Rotation / Grants,
+threat-model TM-LF-04/TM-LF-05, and the security reviewer's carry-forward notes
+(factory/review-security.md).
+
+### Verdict: **PASS** (one minor finding, posted to the board; no blockers, no majors)
+
+### The four risky spots from m-0975
+
+1. **Five-step TM-LF-04 procedure verbatim and in order — ✅.** Runbook §2 steps
+   1–5 match design › Rotation (1)–(5) exactly: human creates new key pair →
+   `put-secret-value` → **delete the old chat-shared pair** → verify old keys
+   rejected (401) → record completion in the factory log. The design's rationale
+   ("creating a new pair without deleting the old one leaves the chat-exposed keys
+   valid and the exposure persists silently") is carried into the runbook's
+   "Why this exact order" section, and step 4 additionally proves the **new** pair
+   works (200) — an addition consistent with the design's intent, not a deviation.
+2. **TM-LF-05 exact-ARN grant section — ✅.** Runbook §3 matches design › Grants
+   point-for-point: import by name via `Secret.fromSecretNameV2` in the
+   agent/foundation stack (no new secret resource), `grantRead` on the fully
+   resolved ARN (suffix included), never a hand-written `galaxy/langfuse-*`
+   wildcard, `GetSecretValue` to AgentCore execution role(s) only, refresh-on-
+   recreate with a loud deploy-time failure, and the plugin's no-IAM-change note
+   deferred to the plugin README. The code snippet's API shape
+   (`fromSecretNameV2(scope, id, secretName)`) is correct.
+3. **Commands executable as written — ✅.** All `aws secretsmanager` invocations
+   use valid flags (`create-secret` with `--tags`, `get-secret-value --query
+   'SecretString' --output text`, `put-secret-value` with shell-variable JSON).
+   The step-4 curl endpoint was independently re-checked by me unauthenticated:
+   `GET https://us.cloud.langfuse.com/api/public/projects` → **401** (endpoint
+   exists, path and Basic-auth shape correct); devops live-tested invalid pair →
+   401 per the review request. The `ResourceExistsException` note in §1 is
+   accurate.
+4. **No secret values in the runbook — ✅.** Grep for real key material
+   (`pk-lf-…`/`sk-lf-…` with ≥8 chars) → zero hits; all 7 occurrences are
+   `<NEW_…>`/`<OLD_…>` placeholders. The commit diff touches only the runbook and
+   the tasks.md tick.
+
+### Security carry-forward (review-security.md)
+
+- TM-LF-05 was recorded as a forward obligation owned by devops at the first
+  agent stack; this runbook discharges the documentation half of that obligation
+  correctly. The grant itself remains forward (no CDK in this change) — unchanged.
+- SEC-LF-01/02 are code fixes already verified in the 62d2a4a re-review above;
+  nothing in the runbook touches them.
+
+### Finding
+
+| Id | Severity | Owner | Location | Finding |
+|---|---|---|---|---|
+| RC-LF-RB-1 | **minor** | devops-engineer | live secret `galaxy/langfuse` vs runbook §1 | The runbook's creation command (and design › Grants) require tags `project=galaxy, env=dev, component=ai-agents`, but the **live secret carries no tags** (`describe-secret` → `Tags: null`, checked 2026-12-11, name/shape only — no values read). AGENTS.md §7 requires every resource tagged. Fix: one-time `aws secretsmanager tag-resource --secret-id galaxy/langfuse --tags …` (or note it in §1 as a post-creation step); no runbook text change strictly required, but the runbook should not imply the live secret already matches. Board: posted to devops-engineer. |
+
+Nit (no board message): step 2's `export LF_PK='…'` leaves the new key values in
+the operator's shell history; `read -rs LF_PK` (or `--secret-string file://` with
+a wiped temp file) would be cleaner. The keys are rotated-on-use and the runbook
+already says "never into a committed file", so this is hygiene, not a defect.
+
+### What was done well
+
+The runbook explains *why* the order matters (the silent-exposure trap), gives
+both failure branches in step 4 with concrete recovery actions, and the
+troubleshooting table maps every failure mode to a fix — including the
+ARn-suffix redeploy case. The "CDK must not own the secret string" rule and the
+human-vs-devops responsibility split are stated up front.
