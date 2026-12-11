@@ -218,3 +218,115 @@ printed) → `GET https://k7ya8kysg5.execute-api.us-east-2.amazonaws.com/tmf-api
 productCatalogManagement/v5/productSpecification?limit=1` → **HTTP 200**
 (`X-Total-Count: 85`). Was `401 InvalidAudience`. Full 9.3 suite re-run left to
 the test-engineer. Commit `d63c0a8`.
+
+## 13. NRM-sim redeploy (callback payload fix) — 2026-12-11 — STOP at the diff gate (BLOCKED)
+
+**Dispatch:** redeploy `Galaxy-dev-NrmSimulator` carrying the apply.py callback
+payload fix (log entry 29, commit `4db1b448` — charge-start callback body is the
+vendor charge resource so the hub receiver's `$.chargeId` extraction succeeds),
+then verify the callback path end-to-end so the 9.3 re-run can proceed.
+
+**Preflight: PASS.** Caller `203407759531` (AccountFullAccessRole), FREE plan
+ACTIVE ($196.78 credits), `CDKToolkit` bootstrap CREATE_COMPLETE in us-east-2,
+`cdk synth` nag-clean.
+
+### 13.1 Diff gate: FAIL — STOP, nothing deployed
+
+Full-graph `cdk diff` shows **20 stacks with differences** (all `[~]` updates;
+0 additions / deletions / replacements). The blocking fact: **Galaxy-dev-Identity
+— NrmSimulator's only dependency — shows a difference and is NOT one of the known
+12 stale py-common-drift stacks** (m-1030 / m-1034).
+
+**Dependency chain (read from the synthesized templates' cross-stack imports):**
+
+| Stack | imports from | diff? |
+|---|---|---|
+| Galaxy-dev-NrmSimulator | **Identity** (2 exports: UserPool, WebClient refs) | Code.S3Key ×1 (target) |
+| Galaxy-dev-Identity | **Foundation** (3 exports) | Code.S3Key ×5 |
+| Galaxy-dev-Foundation | — | CLEAN |
+
+So `cdk deploy Galaxy-dev-NrmSimulator` would deploy **Foundation (clean, no-op)
+→ Identity (has diff → UPDATE) → NrmSimulator (target)** — i.e. it would change
+**two** stacks, not one.
+
+**Gate analysis:**
+- NrmSimulator's own diff: **Code.S3Key only** (`18edd0b8…` → `0bd788ba…`) = the
+  apply.py callback payload fix (`4db1b448`). ✓ exactly as expected.
+- Identity's diff: **Code.S3Key only** across its 5 Lambdas (M2MProvisioner,
+  Migration, Seed, OrderOperationsSeed, Identity). No template / policy change.
+- Identity is **not** in the known 12 (m-1030: Baseline, ServiceCatalog,
+  OrderIntakeStub, ServiceOrdering, ModelRegistry, IntegrationHub, InventorySync,
+  HubSeed, BillingBridge, IntegrationHubStub, InventorySimulator, NrmSimulator).
+- Per the dispatch gate ("if it is anything else, STOP and report") **and** the
+  m-1034 precedent ("the target's direct dependencies diff-clean"), the gate is
+  **not satisfied**. **STOPPED — nothing deployed.**
+
+### 13.2 Root cause of the Identity drift (direction: this branch is BEHIND live)
+
+- The billing-bridge branch (merged with g2-publish at `a6338ac`) does **not**
+  carry the py-common RC fixes. Verified: `2f79b7aa` (RC-1 entry-independent
+  idempotency record key), `d6c2ef0` (RC-2), `0265be53` (RC-4 `peek_duplicate`)
+  are **not ancestors** of billing-bridge HEAD; `GALAXY_IDEMPOTENCY_KEY_PREFIX`
+  and `resolve_correlation_value` are absent from this branch's py-common. They
+  exist only on the project-reporting branch.
+- The live Identity stack was **redeployed 2026-12-11T02:49Z** (UPDATE_COMPLETE
+  02:50) — after those RC fixes — carrying the **newer** py-common. (The
+  project-reporting change's log records it "restored additively" the Identity VP
+  Cedar entries a parallel stale-branch redeploy had lost.)
+- Hence the deployed Identity bundles carry newer py-common while this branch's
+  synth produces older bundles → Code.S3Key diff.
+
+### 13.3 Impact assessment (why this is likely benign — for the factory's call)
+
+- The py-common RC additions are **project-management-specific** (RC-1 record key
+  for the REST-router/async-consumer D6 seam; RC-4 `peek_duplicate`;
+  `resolve_correlation_value` for async command envelopes). **Identity does not
+  call any of them.**
+- `infra/lib/identity-stack.ts` and `services/identity-access/src/**` are
+  **byte-identical** between this branch and project-reporting (verified by
+  `diff`). So redeploying Identity from this branch would **not** change the Cedar
+  schema, the PolicyStore, or any seeded policy — the "restored additively" Cedar
+  entries are safe.
+- The only change would be rolling the 5 Identity Lambda bundles back to the older
+  py-common — behaviorally inert for Identity. Residual risk: idempotency records
+  written under the new `galaxy-idempotency#…` key prefix on Identity would be
+  orphaned by the rollback (they expire with the 24 h retention) — acceptable for a
+  showcase, and Identity's idempotency surface is minimal.
+
+### 13.4 Full-graph diff record (20 stacks)
+
+- **Known 12 (m-1030), 11 present:** Baseline, ServiceCatalog, OrderIntakeStub,
+  ServiceOrdering, ModelRegistry, InventorySync, HubSeed, BillingBridge,
+  IntegrationHubStub, InventorySimulator, NrmSimulator. (IntegrationHub is
+  diff-clean here.)
+- **Not in the known 12 (9):** **Identity** (the blocker — NrmSimulator's
+  dependency), ComponentIdentities, EventHub, ProductCatalog, CpqSimulator,
+  ProductOrdering, PartySimulator, PartyAccount, ProjectManagement.
+- **ProjectManagement shows REVERSE drift:** the live stack carries a
+  DocumentsBucket + project-reports S3 grant + `DOCUMENTS_BUCKET_NAME` /
+  `REPORT_DOWNLOAD_TTL_SECONDS` env + `CommandQueueUrl` / `DocumentsBucketName`
+  outputs that this branch's code lacks. Deploying PM from this branch would
+  REMOVE those features. PM is **not** in NrmSimulator's dependency chain, so this
+  deploy would not touch it — but it is a live-stack-vs-branch divergence the
+  factory should track.
+- The other 8 (ComponentIdentities, EventHub, ProductCatalog, CpqSimulator,
+  ProductOrdering, PartySimulator, PartyAccount) are Code.S3Key-only drifts, not
+  in NrmSimulator's dependency chain, untouched by this deploy.
+
+### 13.5 Options for the factory (recommendation: A)
+
+- **A. Approve the NrmSimulator + Identity deploy** (relaxed gate). The Identity
+  change is a benign py-common rollback (Cedar untouched; Identity doesn't use the
+  new functions). Fastest path to unblock the 9.3 re-run. Risk: low.
+- **B. Land the py-common RC fixes on billing-bridge first** (merge/cherry-pick
+  `2f79b7aa` / `d6c2ef0` / `0265be53` from project-reporting) so Identity is
+  diff-clean, then deploy NrmSimulator (+ Identity, now clean). Cleaner, but a
+  code change owned by backend-developer that re-hashes every bundle.
+- **C. Refresh Identity from project-reporting** (a branch carrying the newer
+  py-common) before deploying NrmSimulator. Touches Identity (out of this
+  dispatch's scope).
+- **D. Defer** the NrmSimulator redeploy until the global py-common drift is
+  resolved (the m-1034 "deploy-2" refresh change). Blocks the 9.3 re-run.
+
+**Not done (pending the factory decision):** the deploy, the callback-path
+verification, and the 9.3 re-run review-request.

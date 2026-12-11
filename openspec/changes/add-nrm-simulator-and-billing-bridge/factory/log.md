@@ -154,3 +154,8 @@ BB-DEV-4 fixed (ff93ac3): _require_operator now accepts admin (factory decision 
 - Artifacts: services/billing-bridge/src/billing_bridge/instructions.py, tests/principals.py, tests/test_instructions.py (ff93ac3)
 - Issues: m-0893 (major, devops): ComponentIdentities branch drift must be resolved before #4 archive
 - Decision: Next: re-run 9.3 real-AWS after fix; resolve m-0893 drift; then NRM-sim redeploy + contract-test fix -> archive.
+## 34. deploy · devops-engineer · BLOCKED · 2026-12-11T09:17:52Z
+NRM-sim redeploy STOPPED at the cdk-diff gate — nothing deployed. NrmSimulator's own diff is Code.S3Key-only (the apply.py payload fix 4db1b448), but its ONLY dependency Galaxy-dev-Identity shows a non-known-12 diff, so the deploy would change two stacks (Foundation clean no-op -> Identity UPDATE -> NrmSimulator). Root cause: billing-bridge lacks the py-common RC fixes (2f79b7aa/d6c2ef0/0265be53 not ancestors of HEAD); live Identity was redeployed 12-11T02:49Z from project-reporting with newer py-common. Likely benign (RC additions are PM-specific, Identity calls none; identity-stack.ts + identity-access src byte-identical so Cedar untouched). Options A-D in deploy-report §13; recommend A (approve NrmSimulator+Identity deploy). Also flagged ProjectManagement reverse drift. Board m-1046. 9.3 re-run held.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: deploy-1
+- Decision: awaiting factory arbitration on the Identity dependency diff (m-1046)
