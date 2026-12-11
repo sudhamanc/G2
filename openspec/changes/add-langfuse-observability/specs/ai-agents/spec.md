@@ -66,7 +66,7 @@ Traces MUST NOT contain secret values, credentials or tokens. Where a tool input
 
 ### Requirement: Observability credentials resolve at runtime from the secret store
 
-The agent runtime SHALL resolve observability platform credentials (key pair and endpoint) at runtime from the platform secret store. Credentials MUST NOT be stored in code, in committed configuration, or in trace payloads, and agent configuration MUST contain no observability credential.
+The agent runtime SHALL resolve observability platform credentials (key pair and endpoint) at runtime from the platform secret store. The secret key is the authenticating credential and MUST NOT appear in trace payloads; the public key is a public identifier that cannot authenticate on its own and is excluded from that prohibition. Neither key MUST be stored in code or committed configuration, and agent configuration MUST contain no observability credential.
 
 #### Scenario: Agent resolves credentials at startup
 
