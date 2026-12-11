@@ -408,9 +408,9 @@ event-dedupe table.
 | Variable | Set by | Purpose |
 |---|---|---|
 | `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | Foundation outputs | DSQL connection; user `admin` (ICA-12) |
-| `GALAXY_VP_POLICY_STORE_ID` | Identity output | Cedar policy store (**API function only**) |
+| `GALAXY_VP_POLICY_STORE_ID` | Identity output | Cedar policy store (**API + command consumer**) |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | Identity outputs | JWT verification; audience = PKCE web client + the M2M client (**API function only**) |
-| `IDEMPOTENCY_TABLE_NAME` | Foundation output | shared idempotency table (**API function only**) |
+| `IDEMPOTENCY_TABLE_NAME` | Foundation output | shared idempotency table (**API + command consumer**) |
 | `EVENT_DEDUPE_TABLE_NAME` | EventHub output | consumer event-dedupe table (**consumer function only**) |
 | `GALAXY_HUB_PUBLISH_URL` | EventHub output | hub-boundary publish endpoint (API + consumer) |
 | `PRODUCT_ORDERING_BASE_URL` | ProductOrdering output | the order-context read base URL (fixed — no SSRF; API + consumer) |
@@ -424,9 +424,13 @@ event-dedupe table.
 
 The event consumer's env drops **only** the JWT/Cedar/idempotency vars
 (`GALAXY_AUTH_ISSUER`, `GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE`,
-`GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`) — the **command
-consumer keeps them** (it makes the same Cedar decision and uses the shared
-idempotency gateway on every message). Secrets:
+`GALAXY_VP_POLICY_STORE_ID`, `IDEMPOTENCY_TABLE_NAME`). The **command
+consumer** drops only the three JWT vars (`GALAXY_AUTH_ISSUER`,
+`GALAXY_AUTH_JWKS_URL`, `GALAXY_AUTH_AUDIENCE` — the queue path verifies no
+JWT; the acting context is rebuilt from the envelope's `principal` by a
+trusted producer) and keeps `GALAXY_VP_POLICY_STORE_ID` and
+`IDEMPOTENCY_TABLE_NAME` (it makes the same Cedar decision and uses the
+shared idempotency gateway on every message). Secrets:
 `galaxy/dev/project-management/m2m-client-secret` (Secrets Manager only — read
 at run time by `m2m.py` from **all three** functions with `GetSecretValue`
 scoped to the secret path; no secret values in config, logs, responses or step

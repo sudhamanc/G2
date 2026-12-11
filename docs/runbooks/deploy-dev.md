@@ -2773,8 +2773,14 @@ It must report **no changes** (idempotent re-deployment).
      The API router still serves the nine new routes after this step — they
      are additive **service code**, not stack resources, and the design's
      rollback does not require removing them (no existing behavior changes).
-     To remove the API surface too, revert the #7 service commits and
-     redeploy the stack.
+     **One route stops working after this step:** the pre-#7 template also
+     removes the router's `DOCUMENTS_BUCKET_NAME` /
+     `REPORT_DOWNLOAD_TTL_SECONDS` env and the `project-reports/*` S3 grant,
+     so `POST /statusReport/{id}/export` fails at runtime (empty bucket name
+     -> contained 500) until the #7 service commits are reverted or the env
+     is restored. The other eight routes are unaffected (report generation
+     does not touch the bucket). To remove the API surface too, revert the
+     #7 service commits and redeploy the stack.
 
   2. **Drop the two new DSQL tables.** They are DDL applied by the migration
      custom resource (migrations `0021`–`0028`), not CFN resources — they
