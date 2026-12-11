@@ -21,7 +21,7 @@
 
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 
-import { logWarn } from "./log";
+import { logWarn } from "./log.ts";
 
 export interface LangfuseCredentials {
   /** Must start with `pk-lf-`. */

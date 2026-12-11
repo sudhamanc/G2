@@ -30,7 +30,7 @@
  */
 import { Plugin } from "@opencode/plugin";
 
-import { logError, logInfo, logWarn } from "./log";
+import { logError, logInfo, logWarn } from "./log.ts";
 
 const PLUGIN_ID = "galaxy-factory-tracing";
 
@@ -92,9 +92,9 @@ export default Plugin.define({
     try {
       const [{ resolveCredentials }, { mask }, { createRunTracer }, otel, tracing, sdkNode] =
         await Promise.all([
-          import("./credentials"),
-          import("./masking"),
-          import("./runs"),
+          import("./credentials.ts"),
+          import("./masking.ts"),
+          import("./runs.ts"),
           import("@langfuse/otel"),
           import("@langfuse/tracing"),
           import("@opentelemetry/sdk-node"),
@@ -280,9 +280,9 @@ type StartObservationFn = (
 ) => LangfuseObsLike;
 
 interface PluginDeps {
-  resolveCredentials: (typeof import("./credentials"))["resolveCredentials"];
-  mask: (typeof import("./masking"))["mask"];
-  createRunTracer: (typeof import("./runs"))["createRunTracer"];
+  resolveCredentials: (typeof import("./credentials.ts"))["resolveCredentials"];
+  mask: (typeof import("./masking.ts"))["mask"];
+  createRunTracer: (typeof import("./runs.ts"))["createRunTracer"];
   LangfuseSpanProcessor: new (params: Record<string, unknown>) => unknown;
   startObservation: StartObservationFn;
   createTraceId: (seed?: string) => Promise<string>;
