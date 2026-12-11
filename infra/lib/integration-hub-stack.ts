@@ -101,7 +101,10 @@ const REGISTRY_SECRET_NAMESPACE = 'galaxy/dev/integration-hub/registry/';
  * grants). Future callers append their own deterministic namespace pattern
  * here — never a cross-stack reference.
  */
-const RECEIVER_SECRET_NAMESPACE = 'galaxy/dev/inventory-sync/callback-hmac';
+const RECEIVER_SECRET_NAMESPACES = [
+  'galaxy/dev/inventory-sync/callback-hmac',
+  'galaxy/dev/billing-bridge/callback-hmac',
+] as const;
 
 export class IntegrationHubStack extends cdk.Stack {
   /**
@@ -306,9 +309,9 @@ export class IntegrationHubStack extends cdk.Stack {
         // suffix Secrets Manager appends.
         new iam.PolicyStatement({
           actions: ['secretsmanager:GetSecretValue'],
-          resources: [
-            `arn:aws:secretsmanager:${region}:${account}:secret:${RECEIVER_SECRET_NAMESPACE}-*`,
-          ],
+          resources: RECEIVER_SECRET_NAMESPACES.map(
+            (ns) => `arn:aws:secretsmanager:${region}:${account}:secret:${ns}-*`,
+          ),
         }),
       ],
     });
@@ -441,9 +444,9 @@ export class IntegrationHubStack extends cdk.Stack {
         // reference; see the router's grant for the cycle rationale).
         new iam.PolicyStatement({
           actions: ['secretsmanager:GetSecretValue'],
-          resources: [
-            `arn:aws:secretsmanager:${region}:${account}:secret:${RECEIVER_SECRET_NAMESPACE}-*`,
-          ],
+          resources: RECEIVER_SECRET_NAMESPACES.map(
+            (ns) => `arn:aws:secretsmanager:${region}:${account}:secret:${ns}-*`,
+          ),
         }),
       ],
     });
