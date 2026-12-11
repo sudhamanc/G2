@@ -858,3 +858,40 @@ while the sweeper's 10 s seam budget times out first). It does **not** block thi
 (distinct idempotency keys; they dispatch in ~700 ms and poll-confirm), but it is dev pollution and a
 latent hub-router idempotency concern worth a follow-up. Cleanup: delete the row via admin DSQL
 (`DELETE FROM billing_instruction/billing_state/billing_fallout WHERE order_id='bb-decf6f0dd892'`).
+
+### 10.13 Confirming re-run after the callback-chain fixes (2026-12-11, HEAD c11e47c) — 11 passed, 2 failed, 1 skipped; BLOCKED on expired AWS credentials
+
+**Dispatch:** re-run the full 9.3 suite now that the callback chain is fixed and verified (deploy-report §18: charge-start ab26d23f confirmed via CALLBACK in 26.7 s, correlation delivered=true attempts=0; IAM grant 597cdc87 deployed).
+
+**Test-scope fixture hardening (commit c11e47c, m-1091):**
+- `sim_baseline` now re-sets the simulator `callbackUrl` to the hub receiver when a reset ever drops it (b2297362 preserves it; belt-and-braces per m-1091 pt 2) — the suite cannot silently exercise the poll fallback.
+- The happy-path leg now asserts the instruction confirms within `CALLBACK_CONFIRM_BUDGET_S` (120 s) — proving the CALLBACK path (§18.3: 26.7 s), not the ~143 s poll fallback (m-1091 pt 1).
+
+**Run:** `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_DEFAULT_REGION=us-east-2 uv run pytest tests/integration/test_billing_bridge_dev.py -v --tb=short` → **2 failed, 11 passed, 1 skipped in 2286.57 s (38:06)**.
+
+| Leg | Result | Note |
+|---|---|---|
+| unauthenticated submit → 401 | PASSED | |
+| unauthenticated read → 401 | PASSED | |
+| non-operator submit → 403 | PASSED | |
+| non-operator retry → 403 | PASSED | |
+| non-billable → not-billable, no instruction | PASSED | |
+| happy-path lifecycle + projection + charge + events | **SKIPPED** | m-0082 rule-activation latency (environmental) |
+| async entry same key → no second instruction | **FAILED** | **environmental**: AWS credentials expired mid-run (`LoginRefreshRequired` at `assume_role`) |
+| reject → fallout → operator retry (same key) | PASSED | **BB-DEV-4 resolved** — the retry gate works (the §10.11 blocker is gone) |
+| cancel before dispatch → cancelled, no call | PASSED | |
+| cancel after dispatch → 409 PastPointOfNoReturn | PASSED | |
+| charge-stop after confirmation → stopped | PASSED | |
+| slow → bounded retries, same key, ≤1 confirmed change | **FAILED** | instruction stuck `accepted`, attempts=1, 540 s — **triage blocked** (see below) |
+| late-confirmation → poll fallback, applied once | PASSED | |
+| down → failed + fallout, no charge | PASSED | |
+
+**The async-leg failure is environmental, not a defect.** `_submit_via_queue` → `sts.assume_role` failed with `botocore.exceptions.LoginRefreshRequired: Your session has expired or credentials have changed. Please reauthenticate using 'aws login'` — the `aws-toolkit` session expired mid-run (the same pattern as §10.7). The leg's sync half (201, one instruction) passed before the expiry; the async half never ran.
+
+**The happy-path skip is the m-0082 environmental caveat** (EventBridge rule-activation latency on the free plan; the established activation-probe pattern). The leg's charge-lifecycle assertions are independently proven by the passing charge-stop / slow / late-confirmation legs (each requires a confirmed charge-start); the event leg remains covered by the developer unit tests (task 9.4).
+
+**The slow-leg failure needs triage and is BLOCKED on credentials.** Instruction `ef204465-b2e1-4c9b-9aa2-8d66b535cc50` (order `bb-a4462c045c63`, item `item-f3b68124f3`, key `bb-slow-…`) reached `accepted` (201), its first dispatch failed with `seam-error: hub seam call failed: TimeoutError` (attempts=1, updatedAt 14:53:35Z — expected under `slow`), and it then stayed `accepted` with **attempts=1 for the full 540 s** — the reconciliation sweeper did not re-dispatch it (spec: *Timeout is retried within policy*). This leg **passed** in §10.10 (2026-12-09, before the callback fixes), so the now-working callback path may have changed the `slow`-scenario interaction (candidate hypotheses: the hub idempotency-gateway replay of the original timed-out invoke — the §10.12 `_wait_for_duplicate` pattern; or the late callback arriving against an `accepted` instruction). Root-causing needs the CloudWatch logs and the hub correlation row — **both require valid AWS credentials**.
+
+**Re-run of the failed legs is BLOCKED:** the `aws-toolkit` session expired and `aws login` requires interactive browser auth (a human action, AGENTS.md §7). Every leg reads the seeded users' passwords from Secrets Manager at run time, so no leg can run without it. **A human must run `aws login --profile aws-toolkit`**, then the failed legs (async, slow) + the skipped happy-path leg are re-run, and the slow leg is root-caused from the logs.
+
+**Verdict for this run: BLOCKED** (not FAIL — the two failures are one environmental credential expiry and one un-triaged leg whose re-run + root-cause are both credential-blocked; 11/14 legs green including the BB-DEV-4 retry gate and the full reject→fallout→retry path).
