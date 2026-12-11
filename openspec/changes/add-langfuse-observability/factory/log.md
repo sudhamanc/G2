@@ -119,3 +119,8 @@ lld-2 complete (bb474b7): ai-agents credential requirement now distinguishes sec
 - Artifacts: openspec/changes/add-langfuse-observability/specs/ai-agents/spec.md
 - Issues: none
 - Decision: Awaiting agent-developer plugin fixes (m-0983/m-0985) and backend-developer lld-3; then re-test 4.1/4.2.
+## 27. build · agent-developer · PASS · 2026-12-11T06:45:01Z
+m-0983 (strip-only load: explicit field declarations, .ts import extensions, spanContext) + m-0985 (subagent tool gate + bounded preamble tolerance) fixed and LIVE-verified: real dispatch emitted trace fc4dbd9b with source=factory tags and role-named AGENT observation. Discriminating tests in 687458d; 101 vitest green, tsc strict clean. m-0983/m-0985 answered+fixed (m-1001/m-1002); review-request m-1006 to test-engineer.
+- Artifacts: .opencode/plugins/galaxy-factory-tracing/tests/load-smoke.test.ts
+- Issues: build-1 (factory, m-1005 permission gap — FIXED: allow rule added), build-2 (technical-designer, design.md archive-prep correction pass)
+- Decision: Fix m-1005; await backend-developer lld-3, then re-dispatch test-engineer for 4.1/4.2 re-run (lld-1 gate allowlist + verify m-0983/m-0985/m-0984).

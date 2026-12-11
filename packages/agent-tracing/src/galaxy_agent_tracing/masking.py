@@ -30,9 +30,18 @@ from langfuse.types import (
     OtelSpanPatch,
 )
 
-# ``[secret:NAME]`` placeholder form passes through untouched (design › Masking;
-# opencode's secret mechanism already substitutes values in tool output).
-_PLACEHOLDER_RE = re.compile(r"^\[secret:[A-Za-z0-9_-]+\]$")
+# ``[secret:NAME]`` placeholder form passes through untouched (design › Masking
+# › "Placeholder handling": the form survives ANYWHERE in a value; opencode's
+# secret mechanism already substitutes values in tool output). Non-anchored and
+# mirrored verbatim from the plugin's ``PLACEHOLDER_RE`` (masking.ts) — the
+# character class includes ``.`` for parity. Whole-value passthrough uses
+# ``fullmatch``; embedded placeholders are protected via inert tokens.
+_PLACEHOLDER_RE = re.compile(r"\[secret:[A-Za-z0-9_.-]+\]")
+
+# Inert token standing in for a placeholder while patterns run (mirrors the
+# plugin's ``placeholderToken``). Masking patterns cannot match these: they
+# contain no keyword, ``:=`` or 40-char base64-alphabet run.
+_TOKEN_RE = re.compile(r"\x00(\d+)\x00")
 
 # ``langfuse.*.metadata.*`` keys hold JSON-encoded values in SDK v5 (masking
 # docs): decode, mask recursively, re-encode.
@@ -149,22 +158,53 @@ MASK_PATTERNS: tuple[MaskPattern, ...] = (
 )
 
 
+def _protect_placeholders(value: str) -> tuple[str, list[str]]:
+    """Replace every ``[secret:NAME]`` placeholder with an inert token.
+
+    Mirrors the plugin's ``protectPlaceholders`` (masking.ts): placeholders
+    ANYWHERE in the value survive the pattern pass, so pattern 5 (keyword
+    secret) cannot mangle ``[secret:LONG_NAME]`` into ``[secret:[REDACTED]``.
+    """
+    placeholders: list[str] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        placeholders.append(match.group(0))
+        return f"\x00{len(placeholders) - 1}\x00"
+
+    return _PLACEHOLDER_RE.sub(_replace, value), placeholders
+
+
+def _restore_placeholders(text: str, placeholders: list[str]) -> str:
+    """Swap inert tokens back to their placeholders (mirrors the plugin's
+    ``restorePlaceholders``; an out-of-range token restores to empty)."""
+
+    def _replace(match: re.Match[str]) -> str:
+        index = int(match.group(1))
+        return placeholders[index] if index < len(placeholders) else ""
+
+    return _TOKEN_RE.sub(_replace, text)
+
+
 def mask_text(value: str, *, mask_pii: bool = True) -> str:
     """Apply MASK_PATTERNS 1–10 in order to one string (no I/O, deterministic).
 
-    ``[secret:NAME]`` placeholder strings pass through. Pattern 8 is skipped
-    for strings containing ``://``; patterns 9–10 only run when ``mask_pii``.
+    ``[secret:NAME]`` placeholders pass through — ANYWHERE in the value, not
+    only when the whole value is a placeholder (design › Masking › "Placeholder
+    handling"; protect/restore via inert tokens, mirroring the plugin). Pattern
+    8 is skipped for strings containing ``://``; patterns 9–10 only run when
+    ``mask_pii``.
     """
-    if _PLACEHOLDER_RE.match(value):
+    if _PLACEHOLDER_RE.fullmatch(value):
         return value
-    masked = value
+    protected, placeholders = _protect_placeholders(value)
+    masked = protected
     for rule in MASK_PATTERNS:
         if rule.pii_only and not mask_pii:
             continue
         if rule.skip_for_urls and "://" in masked:
             continue
         masked = rule.pattern.sub(rule.replacement, masked)
-    return masked
+    return _restore_placeholders(masked, placeholders)
 
 
 def _mask_json_value(value: Any, *, mask_pii: bool) -> Any:
@@ -211,7 +251,7 @@ def galaxy_mask_otel_spans(
         for key, value in span.attributes.items():
             if not isinstance(value, str):
                 continue
-            if _PLACEHOLDER_RE.match(value):
+            if _PLACEHOLDER_RE.fullmatch(value):
                 continue
             if _METADATA_KEY_RE.match(key):
                 masked = _mask_metadata_value(value, mask_pii=mask_pii)
