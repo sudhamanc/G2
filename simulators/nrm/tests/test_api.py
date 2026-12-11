@@ -565,6 +565,24 @@ def test_callback_signature_shape(store: Any) -> None:
     assert signature == expected
 
 
+def test_callback_default_timestamp_is_epoch_seconds(store: Any) -> None:
+    """deploy-2 (m-1063): the DEFAULT timestamp is **Unix epoch seconds** —
+    the hub's callback receiver parses ``X-Galaxy-Timestamp`` as ``int()`` and
+    applies its 5-minute replay window; an ISO 8601 value is rejected 401
+    ``InvalidSignature`` (the run-2 evidence: the callback never confirmed)."""
+    import time
+
+    from nrm_simulator import callback
+
+    before = int(time.time())
+    timestamp, _signature = callback.sign_callback(body="{}", secret="s3cret")
+    after = int(time.time())
+    assert timestamp.isdigit(), (
+        f"the default timestamp must be a decimal-integer epoch string, got {timestamp!r}"
+    )
+    assert before <= int(timestamp) <= after
+
+
 def test_config_write_validates_callback_url(store: Any, as_caller: Any) -> None:
     """TM-IS-03: the url_guard at config-write — a private/loopback URL is
     rejected with a TMF 400 and the previous config stays in effect."""

@@ -91,6 +91,11 @@ def test_send_signed_callback_success_carries_the_signature() -> None:
     headers = _headers(request)
     assert headers.get("x-galaxy-signature"), "the signature header is set"
     assert headers.get("x-galaxy-timestamp"), "the timestamp header is set"
+    # deploy-2 (m-1063): the timestamp is Unix epoch seconds — the hub
+    # receiver parses it as int() (an ISO value is rejected 401).
+    assert headers["x-galaxy-timestamp"].isdigit(), (
+        "the timestamp header must be a decimal-integer epoch string"
+    )
     assert request.method == "POST"
     # The signature is over "<timestamp>.<body>" with the secret.
     import hashlib
