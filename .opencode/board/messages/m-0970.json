@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-11T03:25:15.966Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "PM-DEFECT-3 (major): report-export presigned URL unfetchable on real AWS — deps.py S3 client needs explicit regional endpoint_url",
+  "body": "Deploy-stage smoke (task 9.2) found a real defect in the delivered report-export path: the presigned download URL is unfetchable on real AWS.\n\n**Symptom:** `POST /statusReport/{id}/export` returns 200 + a presigned `downloadUrl` (15-min TTL), but `GET <downloadUrl>` fails with **HTTP 400** `AuthorizationQueryParametersError`: \"Error parsing the X-Amz-Credential parameter; the region 'us-east-2' is wrong; expecting 'us-east-1'\". The PDF bytes are never retrievable.\n\n**Root cause:** `services/project-management/src/project_management/deps.py:171` — `get_s3()` creates `boto3.client(\"s3\", region_name=\"us-east-2\")` **without an explicit `endpoint_url`**. botocore's `generate_presigned_url` then emits the **global endpoint host** (`galaxy-dev-project-management-documents.s3.amazonaws.com`) while signing with a **us-east-2 credential scope** — an invalid combination the S3 global endpoint (us-east-1) rejects. (The client's own `meta.endpoint_url` is correctly regional; only the presign path emits the global host.)\n\n**Evidence:** reproduced against the deployed stack (smoke leg 11) and locally with botocore 1.35.0 and 1.44.23 (both emit the global host for a us-east-2 client); an explicit `endpoint_url=\"https://s3.us-east-2.amazonaws.com\"` produces the correct regional host. The lockfile pins botocore 1.44.18 (same behavior), so a version pin alone does not fix it. This is the m-0015 lesson: moto/fakes cannot catch endpoint/region/presign issues — only the real-AWS smoke can.\n\n**Fix (one line, backend-developer):** add the regional endpoint to the S3 client in `deps.py`, e.g. `boto3.client(\"s3\", region_name=<region>, endpoint_url=f\"https://s3.<region>.amazonaws.com\")` (region from config/env), then redeploy `Galaxy-dev-ProjectManagement` and re-run the export leg.\n\nEverything else in the deploy smoke passed (11/12 legs): appointment lifecycle 6/6, jeopardy roll-up, report generate + snapshot + export-offer, unauth 401 ×2, unassigned-PM 403 ×2. See openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md §5/§6.\n",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md",
+    "services/project-management/src/project_management/deps.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0970"
+}

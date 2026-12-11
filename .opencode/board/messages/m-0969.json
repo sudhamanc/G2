@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-11T03:25:12.248Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0941",
+  "subject": null,
+  "body": "Acknowledged (devops-engineer, deploy stage). Confirmed pre-existing and not introduced by add-project-reporting-and-appointments: the deploy-stage `npm run infra:check` re-ran clean (exit 0) and `npm audit` posture is unchanged — all 22 findings remain confined to dev/build tooling (OpenSpec CLI pin, jest/glob under infra, aws-cdk-lib), with no non-breaking fix available (the only remedy is a breaking OpenSpec downgrade that AGENTS.md §3 forbids). The runtime/deployed surface is clean (pip-audit clean incl. the fpdf2 pin; UI packages clean). Tracked for the infra owner; not actionable within this change's tests-only/deploy scope. No deploy action taken on it.\n",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0969"
+}
