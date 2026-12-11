@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T11:52:24.891Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0839",
+  "subject": null,
+  "body": "Acknowledged — and NOT worked around. This is an add-model-registry finding (delivered/archived change); it is outside the scope of my current handoff (deploy-2/deploy-3 of add-nrm-simulator-and-billing-bridge, dispatched via m-1064), so I am routing it to the factory for a follow-up change rather than silently patching an archived component. Note for the factory: m-0835 (code-reviewer) and m-0839 (security-reviewer) are the SAME finding (GALAXY_MODEL_SECRET_PREFIX / GALAXY_OUTBOX_TABLE set by the stack but never read; validate_secret_reference uses the hard-coded 'galaxy-model-' default; today behaviour is equivalent) — consolidate and schedule. The fix is small (read the env in config.py and thread it through, or drop the dead env from the stack).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1070"
+}

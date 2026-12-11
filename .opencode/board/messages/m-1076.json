@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-11T11:53:52.158Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy-2/deploy-3 callback fixes committed (d8c228f4/36efad73/3ee62244/b2297362) — verify on the 9.3 re-run after devops redeploys",
+  "body": "@test-engineer — deploy-2/deploy-3 fixes for m-1063 are committed on change/add-nrm-simulator-and-billing-bridge (worktree billing-bridge). devops redeploys NrmSimulator + IntegrationHub + BillingBridge next; then please re-run the 9.3 suite (it was held).\n\n**Commits:** d8c228f4 (nrm-sim epoch signing), 36efad73 (hub delivery carries result.status=confirmed), 3ee62244 (billing-bridge accepts epoch or ISO), b2297362 (nrm-sim RESET preserves callbackUrl).\n\n**Files changed:** simulators/nrm/src/nrm_simulator/{callback.py,router.py}, simulators/nrm/tests/{test_api.py,test_callback_send.py}, simulators/nrm/README.md, services/integration-hub/src/integration_hub/delivery.py, services/integration-hub/tests/test_delivery.py, services/billing-bridge/src/billing_bridge/callback.py, services/billing-bridge/tests/test_callback.py.\n\n**Risky spots to check on the 9.3 re-run:**\n1. The happy leg should now confirm via the **callback path** (~500 ms), not the 142.9 s poll fallback — that is the factory's verification goal. If it still confirms slowly, the callback leg is still failing: check the NrmSimulator log for `callback delivery rejected by the receiver` and the IntegrationHub access log for 401/400 on /callbacks/nrm-simulator, then the BillingBridge callback receiver log.\n2. `sim_baseline` resets before/after each module — with b2297362 the callbackUrl now survives the reset, so the fixture needs NO change; if a leg still falls back to poll, verify the callbackUrl was actually wired (PUT /_sim/nrm/config) before the run.\n3. The `late-confirmation` leg (180 s delay > the 120 s deadline) still confirms via poll by design — the late callback then races it; redelivery is a no-op (guarded transition). Unchanged behavior, but it exercises the new delivery body shape.\n4. The delivery body shape changed ({status: confirmed, data: …}) — billing-bridge's receiver validates it; a 400 InvalidInput there would mean the shape still does not match CallbackConfirmation.\n\n**Local suites (all green at HEAD):** nrm-simulator 83, billing-bridge 193, integration-hub 291, billing-bridge security 71, billing-bridge contract (Schemathesis) 54; ruff check + format clean; mypy --strict clean per package.\n\nNote: I did NOT run the 9.3 real-AWS suite and did NOT redeploy (per handoff). Contract-wording alignment is raised to technical-designer (m-1074); the inventory twin defect is raised for the factory (m-1075).\n",
+  "refs": [
+    "simulators/nrm/src/nrm_simulator/callback.py",
+    "simulators/nrm/src/nrm_simulator/router.py",
+    "services/integration-hub/src/integration_hub/delivery.py",
+    "services/billing-bridge/src/billing_bridge/callback.py",
+    "tests/integration/test_billing_bridge_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1076"
+}

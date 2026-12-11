@@ -174,3 +174,8 @@ NRM-sim redeploy EXECUTED per m-1061 (gate waived): chain deploy Foundation(no-o
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: deploy-2,deploy-3
 - Decision: awaiting backend-developer: investigate deploy-2 (callback path did not confirm) + deploy-3 (reset wipes callbackUrl); 9.3 re-run held; review-request to test-engineer deferred until resolved
+## 38. build · backend-developer · PASS · 2026-12-11T11:54:35Z
+deploy-2/deploy-3 root-caused + fixed (m-1063): the charge-start callback chain had THREE mismatches — simulator signed ISO timestamps vs the hub receiver's epoch-seconds parse (the observed 401, CloudWatch-confirmed), hub delivery signed epoch vs billing-bridge's ISO-only parse, and the delivery body carried no result.status. Fixed: d8c228f4 (nrm-sim epoch signing), 36efad73 (hub delivery carries status=confirmed), 3ee62244 (billing-bridge accepts epoch or ISO), b2297362 (RESET preserves callbackUrl — deploy-3; 9.3 fixture needs no change). Local suites green (nrm 83, billing-bridge 193, hub 291, security 71, contract 54); ruff + mypy --strict clean. No redeploy / no 9.3 run (per handoff). Contract wording raised to technical-designer (m-1074); inventory twin defect raised (m-1075); review-request to test-engineer (m-1076).
+- Artifacts: simulators/nrm/src/nrm_simulator/callback.py,simulators/nrm/src/nrm_simulator/router.py,services/integration-hub/src/integration_hub/delivery.py,services/billing-bridge/src/billing_bridge/callback.py
+- Issues: none
+- Decision: —

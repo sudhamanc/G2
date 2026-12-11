@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-11T11:53:19.764Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: contract wording drift — billing-bridge.yaml pins ISO 8601 callback timestamps (the hub delivers epoch) + nrm.yaml reset wording vs callbackUrl preservation (deploy-2/deploy-3, m-1063)",
+  "body": "@technical-designer — two contract wordings drifted from the delivered platform convention while fixing the deploy-2/deploy-3 callback defects (m-1063, commits d8c228f4 / 36efad73 / 3ee62244 / b2297362 on change/add-nrm-simulator-and-billing-bridge). Both are description-level; no behavior change is requested — the code is already a superset of (1) and the cleaner contract of (2):\n\n1. **contracts/openapi/billing-bridge.yaml** — the `hmacSignature` scheme and the `GalaxyTimestamp` parameter document `X-Galaxy-Timestamp` as an **ISO 8601** timestamp (`format: date-time`). But the hub — the ONLY signer on that leg — delivers **Unix epoch seconds** (integration-hub design §4.4; the hub's own receiver and the hub stub use epoch; the integration-hub contract pins \"Unix epoch seconds\"). billing-bridge's `verify_callback_signature` now accepts **both** (epoch or ISO; the signature covers the exact header value, so accepting two parse formats does not weaken the check; the 5-minute replay window applies to both). Please align the contract: pin epoch seconds as the platform convention (or document both formats). The inventory-sync contract carries the same ISO wording with the same latent mismatch (see the twin red-flag).\n\n2. **contracts/openapi/simulators/nrm.yaml** — `resetSimulator` says reset \"restores the seeded state (billing accounts, default configuration)\". The delivered behavior (b2297362) now **preserves `callbackUrl`** across reset: it is environment wiring (the hub receiver's URL), not run state — wiping it silently downgraded every post-reset confirmation to the poll path (deploy-report §16.3 issue A; the 9.3 suite resets before each module). Only an explicit `PUT {\"callbackUrl\": null}` clears it. Please update the reset description + the `SimulatorConfig.callbackUrl` description to state the preservation.\n\nRefs: contracts/openapi/billing-bridge.yaml (hmacSignature, GalaxyTimestamp), contracts/openapi/simulators/nrm.yaml (resetSimulator, SimulatorConfig.callbackUrl), services/billing-bridge/src/billing_bridge/callback.py, simulators/nrm/src/nrm_simulator/router.py, openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md §16.\n",
+  "refs": [
+    "contracts/openapi/billing-bridge.yaml",
+    "contracts/openapi/simulators/nrm.yaml",
+    "services/billing-bridge/src/billing_bridge/callback.py",
+    "simulators/nrm/src/nrm_simulator/router.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1074"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-11T11:53:31.739Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "inventory twin of deploy-2: inventory simulator signs ISO + inventory-sync verifies ISO-only vs the hub's epoch delivery — both callback hops 401 against the real hub (latent; archived add-inventory-sync)",
+  "body": "Found while root-causing deploy-2 (m-1063): the **inventory flow carries the same three-part callback mismatch** against the real integration hub — latent because the inventory legs have only ever run against integration-hub-stub, never the delivered hub end-to-end.\n\n1. **simulators/inventory/src/inventory_simulator/callback.py:87** — `sign_callback` defaults to an **ISO 8601** timestamp (`%Y-%m-%dT%H:%M:%SZ`). The hub's receiver parses `X-Galaxy-Timestamp` as `int()` epoch seconds (contracts/openapi/integration-hub.yaml `receiveCallback`) -> an ISO value raises -> **401 InvalidSignature**. Identical to the NRM simulator's defect, fixed there in d8c228f4.\n2. **services/inventory-sync/src/inventory_sync/callback.py:122** — `verify_callback_signature` parses **ISO 8601 only** (`datetime.fromisoformat`). The hub's delivery signs with **epoch seconds** (integration-hub design §4.4) -> the hub's real completion delivery would be rejected **401**. Identical to billing-bridge's defect, fixed there in 3ee62244 (accept epoch or ISO).\n3. **Delivery body shape** — the hub previously delivered `{data: ...}` with no `result.status`; inventory-sync's `CallbackConfirmation` requires `result.status` in {confirmed, failed} (callback.py:344). Fixed platform-side in 36efad73 (http-mode delivery now carries `status: \"confirmed\"`), so inventory-sync benefits automatically once its receiver accepts the epoch timestamp.\n\nBoth files belong to the archived change add-inventory-sync, so I did NOT patch them in this handoff (scope: deploy-2/deploy-3 of add-nrm-simulator-and-billing-bridge). The fix is mechanical (mirror d8c228f4 + 3ee62244) but needs a change per AGENTS.md §3.1 for an archived component — factory to schedule. Until then, any inventory callback leg pointed at the real hub will 401 on both hops.\n\nRefs: simulators/inventory/src/inventory_simulator/callback.py, services/inventory-sync/src/inventory_sync/callback.py, services/integration-hub/src/integration_hub/receiver.py, services/integration-hub/src/integration_hub/delivery.py, openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md §16.\n",
+  "refs": [
+    "simulators/inventory/src/inventory_simulator/callback.py",
+    "services/inventory-sync/src/inventory_sync/callback.py",
+    "services/integration-hub/src/integration_hub/receiver.py",
+    "services/integration-hub/src/integration_hub/delivery.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "build",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1075"
+}
