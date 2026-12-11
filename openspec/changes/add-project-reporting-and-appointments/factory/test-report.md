@@ -1,8 +1,8 @@
 # Test report: add-project-reporting-and-appointments
 
-**Verdict: FAIL** — pending **PM-DEFECT-4** (major product defect, owner `backend-developer`; board m-0980). The build-group-8 tests below all PASS; the task 8.3 real-AWS report legs are blocked by PM-DEFECT-4. See the “Task 8.3 real-AWS integration” addendum at the end.
-**Run:** 2026-12-11T05:36:05Z · `bd19055` · branch `change/add-project-reporting-and-appointments`
-**Stage:** test (task 8.3 real-AWS integration — after deploy 9.1/9.2)
+**Verdict: PASS** — PM-DEFECT-4 fixed (1e3bbbd), redeployed and verified; the full task-8.3 real-AWS suite is green **29/29**. The two cycle-1 addenda below (BLOCKED/FAIL) are historical; the authoritative final record is “Task 8.3 cycle-2 re-test” at the end.
+**Run:** 2026-12-11T08:27:23Z · branch `change/add-project-reporting-and-appointments`
+**Stage:** test (task 8.3 real-AWS integration — cycle-2 re-test after the PM-DEFECT-4 fix + redeploy)
 **Agent:** test-engineer
 
 This change extends the delivered `services/project-management` component with the TMF646
@@ -458,3 +458,79 @@ report-assembly type mismatches with the exact field.
   flakiness was observed in this run (the event leg passed).
 - Teardown cleaned the seeded rows (the module teardown deletes the customer-a/b projection rows,
   appointments, reports and outbox rows).
+
+
+---
+
+## Task 8.3 cycle-2 re-test (final) — real-AWS suite GREEN 29/29
+
+**Verdict: PASS** · Run: 2026-12-11T08:27:23Z · branch `change/add-project-reporting-and-appointments`
+**Agent:** test-engineer · scope: task-8.3 real-AWS integration suite re-run after the PM-DEFECT-4 fix
+(backend-developer `1e3bbbd`) was redeployed (devops, deploy-report §14, gate leg 4/4 PASS, board m-1038).
+This section **supersedes the two cycle-1 addenda above** (which recorded the pre-fix BLOCKED/FAIL state).
+
+**Run command:**
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2 uv run pytest tests/integration/test_project_management_dev.py -v -rs -p no:cacheprovider`
+
+### Result: 29 / 29 legs PASS (355 s)
+
+| Suite | Passed | Failed | Skipped | Duration |
+|---|---|---|---|---|
+| `tests/integration/test_project_management_dev.py` (8.3 real-AWS, dev) | **29** | 0 | 0 | 355 s |
+
+The **4 cycle-1 PM-DEFECT-4 report legs now pass**: `report_reflects_current_state_and_is_retrievable`,
+`report_includes_jeopardy_rollup_and_upcoming_appointment`, `report_export_is_a_document_download`,
+`scoping_unassigned_pm_refused_403_no_data`. All 14 #6 base legs and the remaining #7 legs (appointment
+lifecycle/cancel/list/duplicate, the D6 async command channel, the appointment event leg, the jeopardy
+roll-up, the 401/403 scoping legs) pass.
+
+### PM-DEFECT-4 — verified fixed and closed
+
+The fix (`reports.py select_upcoming_appointments` now coerces `siteId=str(row['site_id']) if row.get('site_id')
+else None`, commit `1e3bbbd`, with pinning unit tests in `tests/test_reports.py`) is deployed and confirmed
+end-to-end: `POST /statusReport` returns `201` with the snapshot including `upcomingAppointments` for a project
+with an upcoming appointment (devops gate leg 4/4; the suite's report legs agree). Board red-flag **m-0980**
+(raised by test-engineer) is **verified and closed** by the raiser. The duplicate m-0974 was closed in cycle 1.
+
+### Test-side change in this cycle (tests only — no production code touched)
+
+The export leg's **R5 log-hygiene scan** (`_assert_presigned_url_absent_from_logs`) hardcoded the log group as
+`/aws/lambda/<fn>`, but the deployed PM functions use a **CDK-created log group** (`LoggingConfig.LogGroup`,
+e.g. `Galaxy-dev-ProjectManagement-ProjectManagementApiFunctionLogGroup…`). The scan now resolves the group from
+the function configuration and falls back to the default. With the fix the R5 scan runs against the correct group
+and passes (the presigned-URL signature is absent from the router logs). This is a test-infrastructure correction,
+not a production change.
+
+### Note — transient→DLQ leg (timing-constrained end-to-end assertion)
+
+`async_transient_failure_redelivers_to_dlq` passed in the final run. Its end-to-end dead-letter assertion is
+timing-constrained by design: five receives at the queue's 300 s visibility timeout take ~20 min, beyond the
+`DLQ_POLL_TIMEOUT_S=420` poll window, so the leg polls the DLQ for a bounded window and asserts the message is
+still being redelivered otherwise. The **core D6/R12 behaviour is always asserted** and passing: the
+`maxReceiveCount=5` redrive policy to the command DLQ, and the transient classification pinned by a direct
+consumer invocation (`batchItemFailures` non-empty). The leg's outcome can therefore vary run-to-run (it skipped
+in the two cycle-1 runs and passed here); this is a test-budget limitation, not a product defect, and the
+redrive/classification guarantees hold regardless.
+
+### Traceability — 21/21 spec-delta scenarios now have a passing real-AWS leg
+
+The cycle-1 matrix above (scenarios 1–21) is now **fully green** on the deployed stack: scenarios 16–21
+(report reflect / jeopardy+upcoming / recorded+retrievable / export / unassigned report / unassigned appointment)
+were the PM-DEFECT-4 blockers and all pass. Combined with the build-stage contract/security/unit matrix (also
+green), **every scenario in the change has at least one passing automated test.**
+
+### Coverage & dependency audits — unchanged
+
+Task 8.3 touches no dependency manifest. `project_management` combined coverage 94% (≥80% ✅); `pip-audit` clean
+(incl. the `fpdf2` pin); `npm audit` 22 pre-existing dev/build-tooling findings, unchanged and tracked as board
+m-0941.
+
+### Defects (task 8.3) — none open
+
+PM-DEFECT-4 is fixed, redeployed and verified (closed). No new defects. The only test-side change was the
+export-leg log-group resolution fix above.
+
+### Handoff
+
+Task 8.3 is ticked. Next stage: **docs** (tech-writer, tasks 10.1–10.3 — review-request m-1040 posted), then
+review-code / review-security / archive per the factory sequence.

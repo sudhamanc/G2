@@ -3665,7 +3665,16 @@ def _assert_presigned_url_absent_from_logs(
         fn_name = _router_function_name(aws)
     except IntegrationError as exc:
         pytest.skip(f"log-hygiene check skipped: {exc}")
-    log_group = f"/aws/lambda/{fn_name}"
+    # The deployed stacks give the PM functions a CDK-created log group
+    # (LoggingConfig.LogGroup), not the default /aws/lambda/<fn> — resolve the
+    # group from the function configuration and fall back to the default.
+    try:
+        fn_cfg = aws["lambda"].get_function_configuration(FunctionName=fn_name)
+    except Exception:  # noqa: BLE001 — best-effort; fall back to the default
+        fn_cfg = {}
+    log_group = (fn_cfg.get("LoggingConfig") or {}).get(
+        "LogGroup"
+    ) or f"/aws/lambda/{fn_name}"
     start_ms = int(since.timestamp() * 1000) - 60_000  # 1-min lead for clock skew
     # CloudWatch log delivery can lag; poll for up to two minutes. A match means
     # the credential was logged (an R5 violation); an empty result **after** the
