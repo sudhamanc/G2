@@ -358,3 +358,44 @@ Deployed Identity (9ab4421f…) was rebuilt 2026-12-11T02:49Z from project-repor
 ### 14.5 What remains / recommendation
 
 The merge was necessary but not sufficient. The Identity diff is a bundling/caching artifact, not source drift (identity-access src + identity-stack.ts + py-common are now byte-identical to project-reporting). To clear it, the Identity bundles must be forced to rebuild against the current py-common (invalidate the CDK asset cache / make the asset hash depend on py-common), then re-synth + re-diff. This is a devops/bundling task. Recommend the factory approve a one-off cache-invalidation + re-synth + re-diff before the deploy, or route the bundling fix first.
+
+---
+
+## 15. NRM-sim redeploy — cache-invalidation attempt (m-1059 option A) — 2026-12-11 — STOP at the diff gate a 3rd time (BLOCKED): the diff is langfuse, NOT py-common
+
+**Dispatch:** factory decision m-1059 (thread m-1058) approved option (A): one-off CDK asset-cache invalidation + re-synth + re-diff; deploy NrmSimulator-only if Identity goes diff-clean; else STOP.
+
+**Done:** deleted `infra/cdk.out` entirely (the 17 stale Dec-8 bundle zips + all staged assets) and ran a full `cdk synth` from scratch — every asset re-staged and re-bundled.
+
+### 15.1 Diff gate: FAIL a 3rd time — STOP, nothing deployed
+
+`cdk diff Galaxy-dev-Identity`: **still shows a diff** — Code.S3Key-only across all 5 Lambdas (M2MProvisioner 9ab4421f→518dd02f, Migration 4482aa54→bc2aa254, Seed 3380b195→a5df529b, OrderOpsSeed 676911bd→44cafc77, Identity 0fb245e9→16c6b807). Foundation diff-clean. The gate ("Identity must be diff-clean") is not met. Recorded; STOPPED per m-1059.
+
+### 15.2 Decisive finding: the rebuilt bundle carries the CORRECT py-common — the diff is langfuse, not py-common
+
+The invalidation worked: the rebuilt Identity bundle (518dd02f…) contains the py-common RC fix (`GALAXY_IDEMPOTENCY_KEY_PREFIX` present in `galaxy_common/idempotency.py`). I downloaded the LIVE M2MProvisioner bundle (9ab4421f…) from the CDK asset bucket (`cdk-hnb659fds-assets-203407759531-us-east-2`) and compared:
+
+- **`galaxy_common/` is byte-identical between live and rebuilt** (`diff -rq` → no differences). Both carry the RC fix.
+- The only content differences (excluding `galaxy_common/`) are **`galaxy_agent_tracing/masking.py`** (live 226 lines vs rebuilt 266 lines) plus two minor dependency artifacts (`bin/jp.py`, `jmespath-1.1.0.dist-info/RECORD`).
+
+The `masking.py` delta is the **langfuse-archive placeholder-protection improvement** that merge `05142ce4` also brought in (non-anchored `_PLACEHOLDER_RE`, inert-token `_TOKEN_RE`, `_protect_placeholders()`). Live Identity was rebuilt 2026-12-11T02:49Z from **project-reporting**, which carries the py-common fix but NOT this langfuse masking improvement.
+
+### 15.3 Correction to §14.2 / §14.4 — there is NO py-common rollback risk
+
+§14.2/§14.4 concluded the synth `518dd02f…` was a "stale OLD py-common" bundle and that deploying would roll back the live NEW py-common. **That diagnosis was wrong.** Verified directly: the rebuilt `518dd02f…` bundle's `galaxy_common/` is byte-identical to live `9ab4421f…` — both have the RC fix. There is no py-common rollback. The hash `518dd02f…` is stable across the py-common merge because the bundling fingerprint keys on the entry dir (py-common sits outside it — the option-B root cause, deferred to m-1030), but the rebuilt bundle's CONTENT is correct. The real live↔synth delta is the langfuse `masking.py`, not py-common.
+
+### 15.4 The gate's premise is disproven; cache invalidation cannot clear the diff
+
+m-1059 expected the rebuilt bundle to "match live 9ab4421f" on the assumption py-common was the only delta. It is not: py-common already matched (both have the fix), and the residual diff is the langfuse masking improvement present on the branch but absent from live (project-reporting). **No amount of cache invalidation makes Identity diff-clean** — the diff is a genuine source delta (langfuse), not a stale-cache artifact.
+
+### 15.5 NrmSimulator is READY
+
+The NrmSimulator bundle (0bd788ba…) carries the charge-start callback payload fix: the staged asset's `nrm_simulator/apply.py` is byte-identical to source at `4db1b448`. Its own diff is Code.S3Key-only (18edd0b8→0bd788ba). Foundation (its other dependency) is diff-clean. A single-stack `cdk deploy Galaxy-dev-NrmSimulator` deploys only the NrmSimulator stack — Identity/Foundation are already live and are not redeployed, so the langfuse delta stays as branch drift.
+
+### 15.6 Options for the factory (recommendation: A)
+
+- **A (recommended): deploy NrmSimulator-only.** The NRM-fix goal needs only NrmSimulator, and its bundle is ready. The Identity langfuse delta is unrelated to the NRM fix (agent-tracing masking, tracked under ADR-0016/0017 / m-1030) and is inert for the billing-bridge callback path. Live Identity is functional (has the py-common fix). This requires the factory to waive/clarify the m-1059 gate, whose premise (py-common rollback) is disproven.
+- **B: deploy Identity + NrmSimulator.** Pushes the langfuse masking improvement to live Identity — but that is a langfuse-observability change outside `add-nrm-simulator-and-billing-bridge` scope and would overwrite project-reporting's `masking.py`; needs an explicit decision that the langfuse improvement is wanted on Identity now.
+- **C: reconcile the branch first** (merge/rebase onto latest g2-publish/project-reporting so Identity matches live), then re-diff. Heaviest; delays the 9.3 re-run.
+
+Recommendation: **A** — deploy NrmSimulator-only; fold the Identity langfuse delta into m-1030 (stale-stacks refresh) together with the option-B bundling-hash fix. Awaiting factory decision.

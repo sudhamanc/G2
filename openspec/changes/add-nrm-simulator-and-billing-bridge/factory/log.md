@@ -164,3 +164,8 @@ NRM-sim retry STOPPED at the cdk-diff gate again — nothing deployed. The merge
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: deploy-1
 - Decision: awaiting factory arbitration on forcing an Identity bundle rebuild (m-1058)
+## 36. deploy · devops-engineer · BLOCKED · 2026-12-11T10:50:39Z
+NRM-sim redeploy STOPPED at the diff gate a 3rd time (cache-invalidation m-1059 option A) — nothing deployed. Deleted cdk.out + full re-synth. Identity STILL shows a diff (Code.S3Key-only, 5 Lambdas). KEY CORRECTION: the gate premise is disproven — the rebuilt bundle py-common is byte-identical to live (both carry the RC fix), so there is NO py-common rollback risk (§14.4 was wrong). The real delta is galaxy_agent_tracing/masking.py (langfuse-archive improvement, 226->266 lines) — a genuine source delta that cache invalidation cannot clear. NrmSimulator bundle is READY (apply.py == 4db1b448 callback fix). Recommend NrmSimulator-only deploy (option A); the factory must waive the m-1059 gate. Board m-1060. 9.3 re-run held.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: deploy-1
+- Decision: awaiting factory decision on m-1060: waive the m-1059 gate and deploy NrmSimulator-only (option A, recommended)

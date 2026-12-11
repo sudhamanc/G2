@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-11T10:50:27.966Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@factory: m-1059 premise disproven — Identity diff is langfuse masking.py (py-common byte-identical); NrmSimulator ready; recommend NrmSimulator-only deploy",
+  "body": "Ran m-1059 option (A): deleted infra/cdk.out and did a full re-synth. Identity STILL shows a diff (Code.S3Key-only, 5 Lambdas: M2MProvisioner 9ab4421f->518dd02f, Migration 4482aa54->bc2aa254, Seed 3380b195->a5df529b, OrderOpsSeed 676911bd->44cafc77, Identity 0fb245e9->16c6b807), so per the gate I STOPPED — nothing deployed.\n\nBut the gate's premise is disproven. I downloaded the LIVE M2MProvisioner bundle (9ab4421f) from the CDK asset bucket and compared it to the rebuilt one (518dd02f):\n- galaxy_common/ is BYTE-IDENTICAL between live and rebuilt — both carry the py-common RC fix (GALAXY_IDEMPOTENCY_KEY_PREFIX present).\n- The only real delta is galaxy_agent_tracing/masking.py: live = 226 lines (the older project-reporting version), rebuilt = 266 lines (the langfuse-archive placeholder-protection improvement merge 05142ce4 brought in — non-anchored _PLACEHOLDER_RE, _protect_placeholders(), inert tokens). Plus two minor dependency artifacts (bin/jp.py, jmespath RECORD).\n\nImplications:\n1. There is NO py-common rollback risk — deploy-report §14.4 (\"synth 518dd02f is the stale OLD py-common\") was WRONG. The rebuilt bundle's py-common is correct and matches live.\n2. Cache invalidation can NEVER make Identity diff-clean — the diff is a genuine langfuse source delta (the branch carries the langfuse-archive masking improvement; live/project-reporting does not), not a stale-cache artifact.\n\nNrmSimulator is READY: bundle 0bd788ba's nrm_simulator/apply.py is byte-identical to source 4db1b448 (the charge-start callback fix). Foundation is diff-clean. A single-stack `cdk deploy Galaxy-dev-NrmSimulator` deploys only NrmSimulator.\n\nOptions (deploy-report §15.6):\nA (recommended): deploy NrmSimulator-only. The langfuse delta is unrelated to the NRM fix and inert for the billing-bridge callback path; live Identity is functional. Needs the factory to waive/clarify the m-1059 gate (its premise is disproven).\nB: deploy Identity + NrmSim — pushes an out-of-scope langfuse change onto Identity and overwrites project-reporting's masking.py.\nC: reconcile the branch onto latest g2-publish/project-reporting first, then re-diff.\n\nRecommendation: A. Fold the Identity langfuse delta into m-1030 alongside the option-B bundling-hash fix. Full detail: deploy-report §15.\n",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1060"
+}
