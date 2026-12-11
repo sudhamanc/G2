@@ -100,3 +100,8 @@ PM-DEFECT-3 fix redeploy + task 9.2 closeout. backend-developer fixed ca97ac5 (d
 - Artifacts: factory/deploy-report.md (§6 resolution + §12), tasks.md (9.2 ticked), board m-0973
 - Issues: none open from this deploy (PM-DEFECT-3 closed; migration-CR gap + drift/branch-hygiene remain factory follow-ups, m-0971)
 - Decision: PASS. Deploy stage (9.1 + 9.2) complete. Next: task 8.3 (test-engineer), docs (tech-writer), archive (after factory addresses drift/branch-hygiene).
+## 20. test · test-engineer · CHANGES_REQUESTED · 2026-12-11T06:00:18Z
+Task 8.3 real-AWS suite finished (WIP completed: lint/format + a report-failure diagnostic, bd19055) and run against dev: 25/29 legs PASS. The 4 report legs are blocked by PM-DEFECT-4 (major product defect, owner backend-developer; board m-0980): reports.py select_upcoming_appointments passes a raw UUID site_id to the str-typed SnapshotUpcomingAppointment.siteId, so report generation returns a bare 400 InvalidInput for any project with an upcoming appointment. Proven via the suite diagnostic + a local repro; unit tests missed it (string site ids). Task 8.3 NOT ticked pending the fix.
+- Artifacts: tests/integration/test_project_management_dev.py,openspec/changes/add-project-reporting-and-appointments/factory/test-report.md,openspec/changes/add-project-reporting-and-appointments/tasks.md
+- Issues: PM-DEFECT-4 (major, backend-developer, board m-0980)
+- Decision: Dispatch backend-developer to fix PM-DEFECT-4 (reports.py select_upcoming_appointments: str()-wrap siteId + add a UUID-object unit test), then devops redeploys the PM Lambda; then re-run the 8.3 suite (regression) and tick task 8.3 if green.
