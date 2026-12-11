@@ -45,7 +45,7 @@ configuration stays in effect**.
 | `GET /_sim/nrm/config` \| `PUT /_sim/nrm/config` | the run configuration: `scenario`, `seed`, `latencyMs`, `failureRate`, `callbackDelayMs`, `callbackUrl` — changed **without redeployment**; mid-run switching takes effect for subsequent calls |
 | `GET /_sim/nrm/scenarios` | the five scripted scenarios |
 | `POST /_sim/nrm/seed` | (re)seed the demo billing accounts |
-| `POST /_sim/nrm/reset` | delete all run state, restore the seeded default config + accounts — the charge history then returns `X-Total-Count` 0 |
+| `POST /_sim/nrm/reset` | delete all run state, restore the seeded default config + accounts — the charge history then returns `X-Total-Count` 0. **`callbackUrl` is preserved** (it is environment wiring, not run state; only an explicit `PUT {"callbackUrl": null}` clears it) |
 | `GET /_sim/nrm/chargeRecords[/{id}]` | the **charge history** — paginated, totals headers, filters `kind` / `status` / `orderItemRef` (the "exactly one charge" assertions) |
 
 ## The five scripted scenarios
@@ -91,7 +91,9 @@ In callback mode (charge start) and under `late-confirmation`, after
 hub's callback receiver), signing `X-Galaxy-Signature` = HMAC-SHA256 over
 `"<timestamp>.<body>"` with the **registry entry's callback secret** in the
 hub-managed namespace `galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac`
-— exactly like a real system would. The simulator's role reads **only** this
+— exactly like a real system would. `X-Galaxy-Timestamp` is **Unix epoch
+seconds** (the format the hub's receiver parses and replay-windows). The
+simulator's role reads **only** this
 secret and its own API key — **never** the receiver secret
 `galaxy/dev/billing-bridge/callback-hmac` that authenticates confirmations to
 billing-bridge's callback route (TM-IS-01 split-secret topology).
