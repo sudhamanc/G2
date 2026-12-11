@@ -135,3 +135,68 @@ not recommended; they are inert without the ProjectManagement stack.)
 | 8734365 | fix(infra): cherry-pick 017cdd3 — party-account Cedar syntax (bare-type is-checks) |
 | 8268d25 | fix(infra): project-management Cedar policies — bare-type is-checks (017cdd3 lesson) |
 | (this commit) | deploy-report + tasks 9.1/9.2 ticked + board status |
+
+---
+
+## 9. Addendum — PM-DEFECT-2 fix (2026-12-09): product-ordering audience extension + DLQ redrive
+
+**Defect.** PM-DEFECT-2 (blocker, board **m-0915**). The product-ordering API's
+`GALAXY_AUTH_AUDIENCE` did not include the project-management M2M client
+(`68htmahb3d6dfbujf6g59b2792`), so the PM event-fed consumer's product-order
+read-back (its OWN M2M token, the service-ordering precedent) failed
+**401 `InvalidAudience`** → every projection event was classified transient →
+5 redeliveries → DLQ → the event-fed projection never materialized. Found by
+the task 8.3 real-AWS run (1 passed / 13 errored).
+
+**Fix (infra only; no service code touched; commit `793b4d7`).**
+- `infra/lib/product-ordering-stack.ts`: added a `projectManagementM2mClientId`
+  prop (consumed from ComponentIdentities `projectManagementClientId`, the same
+  pattern as `serviceOrderingM2mClientId`) and appended it to the API function's
+  `GALAXY_AUTH_AUDIENCE`.
+- `infra/bin/galaxy.ts`: wired `projectManagementM2mClientId:
+  componentIdentities.projectManagementClientId` into the ProductOrderingStack.
+- `npx cdk synth` nag-clean; `cdk diff` showed **only** `ProductOrderingApiFunction`
+  `GALAXY_AUTH_AUDIENCE` gaining the PM client `Fn::ImportValue` — no
+  replacements, no deletions.
+
+**Deploy.** `Galaxy-dev-ProductOrdering` redeployed → **UPDATE_COMPLETE**
+(~12:44Z). Deployed audience is now
+`1tcqhgke86atd82sm7vtdavg33,b3mvjfo0per8tkug354ivjl05,1prd7dumpke55abt59kosgcgal,68htmahb3d6dfbujf6g59b2792`
+(PM client present). Outputs refreshed via `scripts/merge-cdk-outputs.mjs`
+(endpoint unchanged).
+
+**Verify.**
+- PM M2M client-credentials token → `GET {PO_API}/productOrder/63732d4b-…` →
+  **HTTP 200** (was 401 `InvalidAudience`); party-account leg still 200.
+- DLQ redrive (2 messages back to `galaxy-eventhub-project-management`):
+  `a3fb51ae` (order `63732d4b`, customer-a) → **processed**; the current-run
+  event `96ad7846` (order `c79ffad5`, customer-a) failed `InvalidAudience` once
+  at 12:45:29 (warm container on the pre-update env) → redelivered 12:50:29 →
+  **processed**. **No new `InvalidAudience` errors** in the consumer log group.
+- DLQ = 0, queue visible = 0.
+
+**One remaining message — NOT a defect.** `a57bc254` (order `06ab4fa6`,
+externalId `cpq-tpl-ott-dia-3site-36`) references customer **`party-acme`**,
+which is not registered in party-account (`GET /reference/customer/party-acme`
+→ 404 NotFound; `customer-a` → 200). It is a stale customer reference in a
+throwaway test order from an older CPQ template (3site-36; the current
+3site-37/38 templates use `customer-a`). The consumer correctly cannot resolve
+it, so it will retry and DLQ — correct behavior for an unresolvable customer,
+not an infra regression. (Whether "customer not registered" should be a
+permanent/fail-fast classification instead of transient is a service-code
+concern, out of devops scope.) The test engineer may purge it; the re-run
+creates fresh customer-a orders, which process cleanly, and the customer-a
+project is already materialized by the drained events.
+
+**Idle-cost assessment.** None — the change is an environment-variable extension
+on an existing Lambda; no new resources and no hourly-charged service.
+
+**Design correction flag (owner technical-designer; design.md NOT edited here).**
+design.md Migration Plan step 3 (lines 246–248) says the PM client id "folds
+into the hub audience and `GALAXY_AUTH_AUDIENCE` automatically" — true for the
+**hub** audience (derived from `PUBLISHER_REGISTRY`) but **false** for the
+product-ordering API audience (an explicit prop list). The new prop makes it
+true for the PO API. Flagged for a design addendum.
+
+**Rollback.** Reverting commit `793b4d7` and redeploying `Galaxy-dev-ProductOrdering`
+restores the previous audience; the change is additive and inert if reverted.

@@ -1,19 +1,23 @@
 # Test report: add-project-management-core
 
-Verdict: **PASS** (handoff status: PASS) — regression after the fix batch. **PM-DEFECT-1
-(resolved)** and all 6 minors (RC-1/2/3, S-1/2/3, resolved) verified fixed with **no
-regression**: contract 59/59 (the ST108 failures on the 4 list ops are gone), unit 239/239,
-security 23/23, coverage 91% (>= 80%). The 3 disclosed backend-developer edits to test
-files are verified **sound** — they pin the fixes, no assertion weakened, no leg skipped
-(see "Regression re-test" below). The real-AWS integration leg (task 8.3) is
-**post-deploy** and was not run (noted for the factory below).
+**Current verdict: PASS (task 8.3 real-AWS leg + all suites green)** — the suite
+`tests/integration/test_project_management_dev.py` ran against the deployed dev stack and **all 14
+tests pass (24/24 spec-delta scenarios)**, after **PM-DEFECT-2** (the product-ordering audience
+gap, fixed by devops `793b4d7`) and the test-harness fixes (ListFunctions pagination + a setup
+purge of stale projection rows; plus a defensive psycopg `__version__` shim). A **corrupted dev
+test venv** (METADATA stripped from ~50/74 packages — external to this change) was found and
+**repaired** (`uv sync --all-packages --reinstall`); after the repair **unit 239 / contract 59 /
+security 23 are all green** and the cloud suite was re-confirmed. The change is **test-complete**;
+ready to archive.
 
+Run (task 8.3 real-AWS, PASS): 2026-12-09 · git `c9078fa`+harness fixes (branch `change/add-project-management-core`) · dev stack, `GALAXY_RUN_CLOUD_TESTS=1` · **14 passed / 0 failed (156.72s)**; re-confirmed post-venv-repair
+Run (task 8.3 real-AWS, first attempt): 2026-12-09 · git `4465936` · blocked by PM-DEFECT-2 (now fixed)
 Run (regression): 2026-12-08 · git `378b80d` (branch `change/add-project-management-core`)
 Run (initial test stage): 2026-12-08T09:54:58Z · git `184e54b`
 
 Scope: the **pre-deploy** test-hardening group (tasks 8.1, 8.2, 8.4) per the fast-track
-risk-based decision. Task 8.3 (real-AWS integration) runs **after** the deploy (task 9.1)
-and is deliberately **not** ticked here.
+risk-based decision, **plus task 8.3** (real-AWS integration), which ran after the deploy
+(task 9.1) and is now **ticked** — see "Real-AWS leg (task 8.3)" below.
 
 ---
 
@@ -51,7 +55,10 @@ live in `services/project-management/tests/`; contract tests in
 | 23 | " | Project creation publishes exactly one create event | `test_events.py::test_customer_project_create_envelope` (subject = project id, `orderid` = `po-1`); `test_projection.py::test_accepted_order_creates_project_with_sites_and_milestone` | PASS |
 | 24 | " | Rejected change publishes nothing | `test_writes.py::test_non_patchable_field_is_rejected` (`publisher.published == []`); `test_writes.py::test_create_for_unassigned_customer_is_refused_no_row` | PASS |
 
-**Result: 24/24 scenarios have >= 1 passing test.**
+**Result: 24/24 scenarios have >= 1 passing test** (pre-deploy suites: unit + contract +
+security). The **real-AWS leg (task 8.3)** re-proves all 24 scenarios against the deployed
+stack — **PASS, 14/14** (2026-12-09) after PM-DEFECT-2 (fixed) and three test-harness fixes.
+See "Real-AWS leg (task 8.3)" below.
 
 ---
 
@@ -101,6 +108,7 @@ Gaps filled this stage (the build left these uncovered):
 
 | Id | Severity | Status | Scenario / gate | Repro command | Expected | Observed | Suspected file | Owner |
 |---|---|---|---|---|---|---|---|---|
+| PM-DEFECT-2 | **blocker** | **FIXED** (devops commit `793b4d7`; re-run 14/14 green — see "Real-AWS leg (task 8.3)") | All 13 functional legs of task 8.3 (every spec-delta scenario that needs the event-fed projection: 1–4, 13–18, 22–23) | `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest tests/integration/test_project_management_dev.py -q` (or the manual repro: PM M2M token → `GET {PO_API}/productOrder/<id>` → was 401 InvalidAudience, now 200) | The PM consumer's order read-back with its own M2M token passes the product-ordering API audience gate, the projection materializes, and the suite passes | (was) 401 `InvalidAudience` — the PM M2M client `68htmahb3d6dfbujf6g59b2792` was absent from the PO API's `GALAXY_AUTH_AUDIENCE`; every projection event failed transient → DLQ; no project ever appeared. **Fixed:** `projectManagementM2mClientId` prop added + audience extended + ProductOrdering redeployed | `infra/lib/product-ordering-stack.ts` (audience prop list — `projectManagementM2mClientId` added); design.md Migration Plan step 3's "folds into GALAXY_AUTH_AUDIENCE automatically" claim was wrong for the PO API | devops-engineer |
 | PM-DEFECT-1 | **major** | **FIXED** (commit `7d76234`; regression-verified — contract 59/59, ST108 gone) | Contract conformance (TMF630 `fields=`); blocks the Schemathesis gate (DoD 8.7) | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` (or `curl '.../projectSite?fields=id'`) | A `fields=` selection returns a response conforming to the resource schema (the contract's `required` attributes survive — the product-ordering convention: "identity + required fields always survive the projection") | `fields=id` returns only `{id, href, @type}`, stripping the schema's `required` attributes (e.g. `ProjectSite` loses `customerProjectId, siteCode, siteName, rolledUpStatus`) -> Schemathesis `ST108` on 4 list ops; the contract is unsatisfiable as written | `services/project-management/src/project_management/reads.py` (`_IDENTITY_FIELDS = ("id","href","@type")` / `apply_fields`) **and/or** the `required` lists in `contracts/openapi/project-management.yaml` | backend-developer |
 
 **PM-DEFECT-1 detail.** The contract declares `fields=` as an enum of every attribute **and**
@@ -172,14 +180,124 @@ roadmap #13; the MCP/Gateway tool surface is a later change). No ADK eval sets t
 
 ---
 
-## Real-AWS leg (post-deploy — NOT run, NOT ticked)
+## Real-AWS leg (task 8.3) — RUN against dev 2026-12-09 · **PASS — 14/14 (24/24 scenarios)**
+
+The suite `tests/integration/test_project_management_dev.py` (14 tests, all 24 spec-delta
+scenarios) ran against the deployed dev stack with `GALAXY_RUN_CLOUD_TESTS=1`, secrets read
+from Secrets Manager at run time, credentials verified (account 203407759531).
+
+**Result: 14 passed / 0 failed (156.72s).** Teardown verified clean (0 customer-a/b projection
+rows remaining; delivery queue drained; DLQ purged of the one stale throwaway — see below).
+
+Getting there took three attempts; the first was blocked by a production defect (now fixed),
+the next two exposed **test-harness defects** (now fixed). Full history:
+
+### Attempt 1 — blocked by PM-DEFECT-2 (production, FIXED by devops `793b4d7`)
+
+**Result: 1 passed / 13 errors.** The setup leg passed; all 13 functional legs errored in the
+shared `project_a` fixture (no customer project appeared within 240s).
+
+**PM-DEFECT-2 (blocker, owner devops-engineer) — root cause.** The product-ordering API's
+`GALAXY_AUTH_AUDIENCE` did not include the project-management M2M client id
+(`68htmahb3d6dfbujf6g59b2792`). The consumer reads the current order back with its **own** M2M
+token (`order_client.py` — the service-ordering precedent), so the read answered **401
+`InvalidAudience`** → classified transient → 5 redeliveries → DLQ; the event-fed projection
+never materialized. Evidence: consumer logs (`product-order read failed` → `failed-transient`),
+the DLQ contents, and a manual token repro (PO read 401; party-account 200 and hub publish OK
+with the same token). `infra/lib/product-ordering-stack.ts` built the audience from an explicit
+prop list with no `projectManagementM2mClientId` prop; design.md Migration Plan step 3's
+"folds into `GALAXY_AUTH_AUDIENCE` automatically" claim is true for the **hub** audience
+(derived from `PUBLISHER_REGISTRY`) but was false for the product-ordering API audience.
+
+**Fix (devops-engineer, commit `793b4d7`, board m-0915/m-0916):** added a
+`projectManagementM2mClientId` prop to `ProductOrderingStack` (from the ComponentIdentities
+`projectManagementClientId` output) appended to the API function's `GALAXY_AUTH_AUDIENCE`;
+redeployed `Galaxy-dev-ProductOrdering` (UPDATE_COMPLETE). Verified: the PM M2M token now gets
+**HTTP 200** on the PO read-back (was 401); DLQ redriven, customer-a events processed, no new
+`InvalidAudience`. (The design-correction addendum is routed to technical-designer, board
+m-0917 — not a test blocker.)
+
+### Attempts 2–3 — test-harness defects (FIXED in the suite)
+
+With the audience fixed, the event path worked (the project materialized) but three
+**test-harness** defects surfaced. All are in `tests/integration/test_project_management_dev.py`
+(test code only — no production code touched):
+
+1. **`_consumer_function_name` missed the consumer (pagination).** `ListFunctions` is **not**
+   botocore-paginatable and returns 50/page with a `Marker`/`NextMarker` cursor; the dev account
+   carries ~90 functions, so the PM consumer sits beyond page 1 and a single `list_functions()`
+   call silently missed it (the first attempt used `get_paginator`, which raised
+   `OperationNotPageableError`). **Fix:** walk the `Marker`/`NextMarker` cursor manually.
+2. **The DSQL connector could not import in the local test venv (venv-metadata corruption).**
+   The dev `.venv` was **corrupted**: the `METADATA`/`RECORD`/`WHEEL` files had been stripped from
+   ~50 of 74 `dist-info` dirs (dirs modified ~Dec 9 03:44; `pydantic`'s were intact), so
+   `importlib.metadata.version()` — and therefore `psycopg.__version__` — returned `None`.
+   `psycopg-pool`'s `_compat` does `psycopg.__version__.split(...)` at import and crashed with
+   `'NoneType' object has no attribute 'split'`, breaking the `aurora_dsql_psycopg` import — and
+   therefore the admin DSQL connection the suite uses for its setup purge / teardown cleanup — so
+   **the cleanup never ran** and stale projection rows accumulated across runs (the event leg then
+   saw a pre-existing project that the run's order merely *joined*: zero fresh create events, and
+   a wrong milestone count). The deployed Lambdas bundle their own resolved deps and are
+   **unaffected**. **Fix:** the venv was **repaired** with `uv sync --all-packages --reinstall`
+   (metadata restored; `psycopg.__version__` correct again; unit/contract/security suites green),
+   plus a **defensive test-env shim** at the top of the suite that restores a parseable
+   `psycopg.__version__` before any connector import if the metadata is ever stripped again.
+   Verified: the DSQL connect succeeds and teardown leaves 0 rows.
+3. **Stale projection state broke the find-or-create assertions.** Even with the connector
+   fixed, a pre-existing customer-a project (left by the DLQ redrive / earlier runs) made the
+   run's order *join* it — suppressing the fresh `CustomerProjectCreateEvent` (event leg saw 0)
+   and inflating the milestone count. **Fix:** `order1` now purges any pre-existing
+   customer-a/b projection rows (the same idempotent delete the teardown uses) before submitting,
+   so the suite starts from a clean projection. Verified: teardown leaves 0 rows.
+
+### Observation — corrupted dev test venv (test-env; NOT a production defect; REPAIRED)
+
+The root cause of harness defect #2 was a **corrupted dev `.venv`**: the `METADATA`/`RECORD`/`WHEEL`
+files had been stripped from ~50 of 74 `dist-info` dirs (external to this change — the dirs were
+modified ~Dec 9 03:44; the unit suite was 239/239 green on 2026-12-08, before the corruption).
+Symptoms: `importlib.metadata.version()` returned `None` for most packages, so `psycopg.__version__`
+was `None` (breaking the `aurora_dsql_psycopg` import) **and** `moto` crashed building
+`LooseVersion(None)` in `is_responses_0_17_x()` (breaking every moto-backed unit/contract/security
+test). **Not** a production defect (the Lambdas bundle their own deps) and **not** a
+psycopg/psycopg-pool version incompatibility per se — a venv-metadata defect.
+
+**Repair (done this run):** `uv sync --all-packages --reinstall` restored the metadata; verified
+`importlib.metadata.version()` correct and **unit 239 / contract 59 / security 23 all green** after
+the repair. A defensive `psycopg.__version__` shim remains at the top of the cloud suite (a no-op on
+a healthy venv) in case the metadata is stripped again.
+
+**Flagged for the factory (board m-0919):** the corruption was external and could recur; the
+**service-ordering** dev suite (the cited cleanup precedent) uses the same `db.transaction` admin
+connection and the same moto-backed tests, so it is equally exposed. Recommend the factory track the
+venv health (or a `uv sync --reinstall` runbook step) so dev integration suites do not silently lose
+their DSQL cleanup / moto mocking. Not blocking this change (repaired + suites green).
+
+### Cleanup performed (handoff-permitted)
+
+The one stale throwaway DLQ message — `a57bc254` (order `06ab4fa6`, externalId
+`cpq-tpl-ott-dia-3site-36`, relatedParty `party-acme`, an unregistered customer) — retried and
+DLQ'd as expected; it was **purged** from `galaxy-eventhub-project-management-dlq` (DLQ now 0).
+The CPQ simulator templates `tpl-ott-dia-3site` / `tpl-ott-dia-revision` /
+`tpl-ott-dia-3site-invalid` still carry the `party-acme` **default** relatedParty (the suite
+re-points `tpl-ott-dia-3site` to customer-a during setup and restores the default in teardown);
+that is the templates' original seed state, not a regression.
+
+**Non-blocking observation (backend-developer, optional):** the consumer's transient-failure
+logs carry no underlying HTTP status/reason (`product-order read failed` WARNING has no status;
+the handler WARNING carries only `error_type=TmfApiError`) — diagnosing PM-DEFECT-2 required a
+manual repro. Consider logging the mapped status/reason on the transient path.
+
+---
+
+## Real-AWS leg (post-deploy — superseded by the section above)
 
 Task **8.3** (`tests/integration/test_project_management_dev.py` — the real-AWS integration
 suite: CPQ order -> project appears; second order joins; redelivery effect-free; per-site
 roll-up; cancellation; jeopardy seeding via the forward seam; scoping legs; the event leg)
 **runs after the deploy (task 9.1)** — it needs the deployed stack and real IAM (moto cannot
-catch IAM gaps). It is deliberately **not** run and **not** ticked in this pre-deploy stage.
-**Factory: dispatch task 8.3 after task 9.1/9.2 (deploy + smoke).**
+catch IAM gaps). It was run on 2026-12-09 (see the section above): **PASS — 14/14** after
+PM-DEFECT-2 (fixed), the test-harness fixes (pagination + setup purge + a defensive psycopg
+shim), and the dev-venv repair.
 
 ---
 
@@ -216,13 +334,20 @@ flake observed (no re-run needed).
 
 ## Verdict rationale
 
-- Every one of the 24 spec-delta scenarios has >= 1 passing test (unchanged by the fix batch).
-- All suites green: unit 239, security 23 (incl. real-Cedar), contract 59 (Schemathesis).
+- Every one of the 24 spec-delta scenarios has >= 1 passing test (pre-deploy: unit + contract +
+  security), **and all 24 are re-proven against the deployed dev stack by the real-AWS leg
+  (task 8.3): 14/14 passing.**
+- All suites green: unit 239, security 23 (incl. real-Cedar), contract 59 (Schemathesis),
+  **real-AWS integration 14 (task 8.3)** — re-confirmed after the dev-venv repair.
 - Coverage 91% (>= 80%) on `project_management`, error paths covered.
 - Dependency audits run (initial stage); every npm finding justified (dev/build tooling, no
-  non-breaking fix); pip-audit clean. The fix batch touched no dependency.
-- PM-DEFECT-1 (major) is fixed and regression-verified; no open blocker/major defect.
+  non-breaking fix); pip-audit clean.
+- PM-DEFECT-1 (major) fixed and regression-verified; **PM-DEFECT-2 (blocker, product-ordering
+  audience) fixed by devops `793b4d7` and re-verified (task 8.3 14/14)**; no open
+  blocker/major defect.
+- The corrupted dev test venv (external to this change) was repaired; the defensive psycopg shim
+  and the setup purge keep the cloud suite re-runnable.
 
 Per the verdict rules (PASS requires all suites green, coverage >= 80% and no open
-blocker/major defect), the test verdict is **PASS**. Remaining: the post-deploy real-AWS
-leg (task 8.3) after deploy (task 9.1/9.2).
+blocker/major defect), the test verdict is **PASS**. Task 8.3 (the post-deploy real-AWS leg)
+has run and passed; **the change is test-complete and ready to archive.**
