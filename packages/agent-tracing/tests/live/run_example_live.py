@@ -40,14 +40,18 @@ QUESTION = "what is the status of order po-1?"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Live-run the reference adoption example.")
+    parser = argparse.ArgumentParser(
+        description="Live-run the reference adoption example."
+    )
     parser.add_argument("--correlation-id", default="corr-selfaudit-python-001")
     parser.add_argument("--user-id", default="u-selfaudit")
     parser.add_argument("--session-id", default="sess-selfaudit-001")
     args = parser.parse_args()
 
     # Surface the foundation's fail-open WARNINGs (they carry no values).
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
+    )
 
     # The reference adoption: setup_tracing() with real credential resolution.
     handle = build_handle()
