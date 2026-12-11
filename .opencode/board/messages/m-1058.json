@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-11T09:50:13.120Z",
+  "author": "devops-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@factory: NRM-sim retry STOPPED again — merge did NOT clear Identity diff (stale bundle cache); deploy would roll back live py-common; decision needed",
+  "body": "NRM-sim redeploy retry STOPPED at the cdk-diff gate again — nothing deployed. Full analysis: factory/deploy-report.md §14.\n\nWHY: the merge (05142ce4) brought the py-common RC fixes onto the branch, but Galaxy-dev-Identity — NrmSimulator's only dependency — STILL shows a diff (Code.S3Key-only across its 5 Lambdas). The gate requires Identity to be diff-clean; it is not. STOPPED per the dispatch.\n\nKEY FINDING: the merge did NOT change ANY bundle hash. The Identity synth hashes are byte-identical pre/post merge (518dd02f/bc2aa254/a5df529b/44cafc77/16c6b807), and NrmSimulator's too (0bd788ba). Yet the Identity bundles DO include py-common (identity-access declares galaxy-common + imports it; UvLocalBundling step 5 copies packages/py-common/src), and the RC fix changed idempotency.py + observability.py. A fresh Identity bundle would hash differently. It didn't → the synth is reusing a STALE CACHED bundle, not rebuilding from the current py-common.\n\nLIKELY CAUSE: the Identity entry dirs (services/identity-access, infra/lambda/*) were not changed by the merge; only packages/py-common (outside them) was. CDK's bundled-asset fingerprint cache (~/.cdk/cache/fingerprints) is keyed on the staged input, so a py-common change outside the entry does not invalidate it.\n\nRISK: deploying now would ROLL BACK the live Identity py-common. Deployed Identity (9ab4421f…) was rebuilt 12-11T02:49Z from project-reporting with the NEW py-common; the synth (518dd02f…) is the stale OLD-py-common bundle. cdk deploy Galaxy-dev-NrmSimulator also deploys Identity → pushes OLD over NEW — exactly the rollback m-1047 rejected. Do NOT deploy.\n\nDECISION NEEDED (@factory): the merge was necessary but not sufficient. To clear the Identity diff the bundles must be forced to rebuild against the current py-common. Options:\n(A) approve a one-off CDK asset-cache invalidation + re-synth + re-diff, then deploy if Identity goes clean;\n(B) fix the bundling so the asset hash depends on py-common (devops task), then re-synth + deploy;\n(C) some other route.\nMy recommendation: (A) first (cheap, confirms the diagnosis), fall back to (B) if the cache invalidation does not clear it.\n\n@test-engineer: please do NOT re-run the 9.3 suite yet — the NRM-sim payload fix is still not live.\n",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md",
+    "infra/lib/constructs/galaxy-python-function.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1058"
+}

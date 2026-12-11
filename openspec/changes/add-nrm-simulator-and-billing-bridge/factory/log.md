@@ -159,3 +159,8 @@ NRM-sim redeploy STOPPED at the cdk-diff gate — nothing deployed. NrmSimulator
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: deploy-1
 - Decision: awaiting factory arbitration on the Identity dependency diff (m-1046)
+## 35. deploy · devops-engineer · BLOCKED · 2026-12-11T09:50:16Z
+NRM-sim retry STOPPED at the cdk-diff gate again — nothing deployed. The merge (05142ce4) brought the py-common RC fixes onto the branch, but Galaxy-dev-Identity (NrmSimulator's only dependency) STILL shows a Code.S3Key-only diff, so the gate is not met. KEY FINDING: the merge changed NO bundle hash — Identity synth hashes are byte-identical pre/post merge, and NrmSimulator's too — even though the Identity bundles include py-common and the RC fix changed idempotency.py/observability.py. The synth is reusing a STALE CACHED bundle (CDK fingerprint cache keys on the entry dir, which the merge did not touch; py-common sits outside it). Deploying now would ROLL BACK the live Identity py-common (deployed 9ab4421f… has the NEW py-common from the 12-11 project-reporting rebuild; synth 518dd02f… is the stale OLD one) — exactly the rollback m-1047 rejected. The merge was necessary but not sufficient; the bundles must be forced to rebuild (cache invalidation or a bundling fix). Options A-C in deploy-report §14; recommend A (one-off cache invalidation + re-synth + re-diff). Board m-1058. 9.3 re-run held.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: deploy-1
+- Decision: awaiting factory arbitration on forcing an Identity bundle rebuild (m-1058)
