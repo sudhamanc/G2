@@ -509,3 +509,60 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
     await (cleanup as () => Promise<void>)();
   });
 });
+describe("m-0985: opencode 2.4.5 real shapes (subagent tool name + preambled first message)", () => {
+  it("the subagent tool (opencode 2.4.5's dispatch name) records the handoff fallback", async () => {
+    const mocks = mockDeps();
+    // No messages for any session: the ONLY handoff source is the recorded
+    // dispatch — the fallback path that was dead while gated on `task`.
+    const { ctx, state } = makeCtx();
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    await state.toolHooks.get("execute.before")?.({
+      sessionID: "ses-root",
+      id: "call-subagent",
+      tool: "subagent",
+      input: { prompt: HANDOFF },
+    });
+    state.pushEvent({ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } });
+    await tick();
+
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+
+    await (cleanup as () => Promise<void>)();
+  });
+
+  it("a child first message carrying the opencode subagent preamble still traces", async () => {
+    const mocks = mockDeps();
+    // The real shape: opencode prepends the known preamble to the child's
+    // first user message (m-0985 root cause 2).
+    const preambled = `You are a subagent spawned by another session.\n${HANDOFF}`;
+    const { ctx } = makeCtx({
+      messages: { "ses-child": [{ type: "user", text: preambled }] },
+      events: [
+        { type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } },
+        { type: "session.idle", data: { sessionID: "ses-child" } },
+      ],
+    });
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+    const childObs = mocks.startObservation.mock.results[1]?.value as ReturnType<typeof makeFakeObs>;
+    expect(childObs.endCount).toBe(1); // ended on session.idle
+
+    await (cleanup as () => Promise<void>)();
+  });
+});
