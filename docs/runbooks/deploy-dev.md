@@ -1697,6 +1697,21 @@ GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management
   no change here. Until then the leg is inert (the test suite seeds the signal
   directly).
 
+**Additive extension — `add-project-reporting-and-appointments` (#7).** The
+same stack was extended additively (no new stack, no new secret): the command
+queue `project-management-commands` + DLQ + ESM and the command-consumer
+Lambda (async command entry), the documents bucket
+`galaxy-dev-project-management-documents` (report PDFs under
+`project-reports/`), the router env additions (`DOCUMENTS_BUCKET_NAME`,
+`REPORT_DOWNLOAD_TTL_SECONDS`) and its `project-reports/*` S3 grant, and
+migrations `0021`–`0028` (the `project_appointment` + `project_status_report`
+tables). **Migration-CR caveat (deploy-report §3):** the migration custom
+resource has static properties, so an UPDATE deploy does not re-invoke it —
+after an additive-migration deploy, invoke the deployed `MigrationFunction`
+directly (ledger-idempotent; a second invocation reports `applied: 0`).
+Rollback of these additions: §5 "add-project-reporting-and-appointments (#7)
+rollback".
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -2620,7 +2635,9 @@ It must report **no changes** (idempotent re-deployment).
   1. **DSQL tables created by the migration custom resource** —
       `project_customer_project`, `project_site`, `project_order`,
       `project_order_site`, `project_order_item`, `project_milestone`,
-      `project_ra_item`, `project_task` (and their async indexes) and
+      `project_ra_item`, `project_task`, `project_appointment` and
+      `project_status_report` (the last two added by
+      `add-project-reporting-and-appointments`; and their async indexes) and
       `project_outbox` are DDL applied by
       `Custom::GalaxyProjectManagementMigrations`, not CFN resources. If you
       are also destroying `Galaxy-dev-Foundation` (full teardown), the shared
@@ -2629,6 +2646,8 @@ It must report **no changes** (idempotent re-deployment).
 
       ```sql
       DROP TABLE IF EXISTS project_outbox;
+      DROP TABLE IF EXISTS project_status_report;
+      DROP TABLE IF EXISTS project_appointment;
       DROP TABLE IF EXISTS project_task;
       DROP TABLE IF EXISTS project_ra_item;
       DROP TABLE IF EXISTS project_milestone;
@@ -2722,6 +2741,100 @@ It must report **no changes** (idempotent re-deployment).
   entries above). To redeploy after a rollback, use the deploy order
   `Foundation → Identity → ComponentIdentities → EventHub → PartyAccount →
   ProductOrdering → ProjectManagement` (§3o).
+
+- **`add-project-reporting-and-appointments` (#7) rollback** — the additive
+  extension of the delivered ProjectManagement stack (change #7 design ›
+  Migration Plan › Rollback: *"undeploy the additive queue/ESM, drop the two
+  new tables and the S3 prefix, revert the contract additions. No existing
+  component's data or behavior changes."*). The four steps are independent;
+  run them in order for a full rollback.
+
+  1. **Undeploy the additive queue/ESM and stack additions.** The command
+     queue `project-management-commands` + DLQ + ESM, the command-consumer
+     Lambda + role, the documents bucket
+     `galaxy-dev-project-management-documents` and the router env/grant
+     additions (`DOCUMENTS_BUCKET_NAME`, `REPORT_DOWNLOAD_TTL_SECONDS`, the
+     `project-reports/*` S3 grant) are CFN resources of
+     `Galaxy-dev-ProjectManagement` introduced by commit `e5fb68a5`.
+     Redeploy the pre-#7 template — CFN deletes the queue, DLQ, ESM, consumer
+     and bucket (the bucket carries `autoDeleteObjects`, so the exported PDFs
+     go with it):
+
+     ```bash
+     cd infra
+     git checkout e5fb68a5^ -- lib/project-management-stack.ts \
+       test/project-management-stack.test.ts
+     npx cdk deploy Galaxy-dev-ProjectManagement --profile aws-toolkit
+     # restore the branch state afterwards:
+     git checkout HEAD -- lib/project-management-stack.ts \
+       test/project-management-stack.test.ts
+     ```
+
+     The API router still serves the nine new routes after this step — they
+     are additive **service code**, not stack resources, and the design's
+     rollback does not require removing them (no existing behavior changes).
+     **One route stops working after this step:** the pre-#7 template also
+     removes the router's `DOCUMENTS_BUCKET_NAME` /
+     `REPORT_DOWNLOAD_TTL_SECONDS` env and the `project-reports/*` S3 grant,
+     so `POST /statusReport/{id}/export` fails at runtime (empty bucket name
+     -> contained 500) until the #7 service commits are reverted or the env
+     is restored. The other eight routes are unaffected (report generation
+     does not touch the bucket). To remove the API surface too, revert the
+     #7 service commits and redeploy the stack.
+
+  2. **Drop the two new DSQL tables.** They are DDL applied by the migration
+     custom resource (migrations `0021`–`0028`), not CFN resources — they
+     survive every destroy. Drop them with any DSQL client (`admin` role),
+     children first:
+
+     ```sql
+     DROP TABLE IF EXISTS project_status_report;
+     DROP TABLE IF EXISTS project_appointment;
+     ```
+
+     Clear their ledger rows too, so a later re-deploy re-applies them if the
+     tables are wanted again:
+
+     ```sql
+     DELETE FROM schema_migrations WHERE version IN (
+       '0021_project_appointment',
+       '0022_idx_project_appointment_project',
+       '0023_idx_project_appointment_site',
+       '0024_idx_project_appointment_status',
+       '0025_idx_project_appointment_start',
+       '0026_project_status_report',
+       '0027_idx_project_status_report_project',
+       '0028_idx_project_status_report_generated');
+     ```
+
+  3. **Drop the S3 `project-reports/` prefix.** Moot if step 1 destroyed the
+     bucket (it went with the stack). If the bucket survived — e.g. you
+     removed only the queue/ESM by hand — empty the prefix:
+
+     ```bash
+     aws s3 rm s3://galaxy-dev-project-management-documents/project-reports/ \
+       --recursive --profile aws-toolkit --region us-east-2
+     ```
+
+  4. **Revert the contract additions.** The appointment / jeopardy-summary /
+     statusReport operations and the two event types were added to
+     `contracts/openapi/project-management.yaml` and
+     `contracts/asyncapi/project-management.yaml` in commit `a30ea614`.
+     Restore the 16-operation / five-event contracts:
+
+     ```bash
+     git checkout a30ea614^ -- contracts/openapi/project-management.yaml \
+       contracts/asyncapi/project-management.yaml
+     ```
+
+     (`a30ea614` also carries the change's design.md — the command above
+     restores **only** the two contract files; revert the whole commit only
+     if the design document should go too.)
+
+  **No existing component's data or behavior changes at any step:** the #6
+  tables, the delivery queue, the five events, the Cedar policies and the
+  outbox sweeper registry are untouched — the rollback only removes what #7
+  added.
 
 - **D16 inventory-sync seam flip (runbook; resolves board red-flag m-0345).**
   Once `Galaxy-dev-IntegrationHub` is deployed and the `hub_caller` seed is

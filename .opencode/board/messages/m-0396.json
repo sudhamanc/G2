@@ -15,6 +15,7 @@
     "backend-developer",
     "technical-designer"
   ],
+<<<<<<< HEAD
   "resolved": true,
   "resolvedBy": "agent-developer",
   "status": "closed",
@@ -25,4 +26,11 @@
   "verifiedBy": "agent-developer",
   "verifiedTs": "2026-12-11T06:44:04.632Z",
   "closedTs": "2026-12-11T06:44:04.694Z"
+=======
+  "resolved": false,
+  "resolvedBy": null,
+  "status": "acked",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-09T07:24:21.777Z"
+>>>>>>> change/add-project-reporting-and-appointments
 }

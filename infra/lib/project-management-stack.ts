@@ -2,12 +2,13 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
-import { CfnOutput, Duration, Tags, Validations } from 'aws-cdk-lib';
+import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
 import type { Construct } from 'constructs';
@@ -50,6 +51,16 @@ import type { Construct } from 'constructs';
  * publish URL, the order base URL and the M2M vars (the projection reads the
  * current order with the component's own M2M token and publishes post-
  * commit).
+ *
+ * **add-project-reporting-and-appointments (task 7.1) — additive:** the
+ * command queue + DLQ + ESM (D6 — the async command channel, R1 producer
+ * trust: NO `sqs:SendMessage` grant, the party-account T-12 pattern), the
+ * command consumer Lambda (`project_management.command_consumer.handler` —
+ * the same Cedar decision + IdempotencyGateway on every message, no S3
+ * grant), the documents bucket (D5 — report PDFs under `project-reports/`,
+ * the router role's ONLY new grant is PutObject/GetObject on that prefix)
+ * and the router env additions (`DOCUMENTS_BUCKET_NAME`,
+ * `REPORT_DOWNLOAD_TTL_SECONDS`). No new stack, no new secret.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -118,6 +129,21 @@ const DELIVERY_QUEUE_NAME = 'galaxy-eventhub-project-management';
  * `detail.type`. */
 const HUB_CALLBACK = 'sqs:project-management';
 const HUB_QUERY = 'component=product-ordering';
+/** The async command channel (add-project-reporting-and-appointments D6):
+ * the standard queue carrying the closed command envelopes
+ * (`command`/`payload`/`idempotencyKey`/`correlationId`/`principal`) to the
+ * command consumer. Producer trust is the R1 boundary — see the queue-policy
+ * comment at `ProjectCommandQueue`. */
+const COMMANDS_QUEUE_NAME = 'project-management-commands';
+/** The documents bucket (add-project-reporting-and-appointments D5/§8): the
+ * platform documents bucket — status-report PDFs live under the
+ * server-generated `project-reports/` prefix. No prior change provisioned a
+ * documents bucket, so this stack creates it (design › §8: "this stack
+ * (documents bucket output)"); later components consume it via the
+ * `DocumentsBucketName` output. */
+const DOCUMENTS_BUCKET = 'galaxy-dev-project-management-documents';
+/** The presigned-URL TTL default (design › §8, threat-model R5): 15 minutes. */
+const REPORT_DOWNLOAD_TTL_SECONDS = '900';
 
 export class ProjectManagementStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ProjectManagementStackProps) {
@@ -297,6 +323,36 @@ export class ProjectManagementStack extends cdk.Stack {
       },
     });
 
+    // ------------------------------------------------- documents bucket (D5)
+    // The platform documents bucket (add-project-reporting-and-appointments
+    // D5/§8): status-report PDFs under the server-generated
+    // `project-reports/{projectId}/{reportId}.pdf` prefix. SSE (AWS-managed
+    // key), public access blocked, versioning OFF (report keys are immutable
+    // per export). The router Lambda's execution role is the ONLY writer/
+    // reader, and only on the `project-reports/*` prefix (design › §7).
+    const documentsBucket = new s3.Bucket(this, 'DocumentsBucket', {
+      bucketName: DOCUMENTS_BUCKET,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      versioned: false,
+      removalPolicy: RemovalPolicy.DESTROY,
+      // Dev: destroy on stack delete (galaxy-aws-deploy skill).
+      autoDeleteObjects: true,
+    });
+
+    // SSL-only enforcement (AwsSolutions-S10 remediated, matching the
+    // integration-hub OpenAPI bucket): deny any non-TLS request. The router
+    // Lambda reads/writes over HTTPS, so this never blocks a legitimate call.
+    documentsBucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        principals: [new iam.AnyPrincipal()],
+        actions: ['s3:*'],
+        resources: [documentsBucket.bucketArn, `${documentsBucket.bucketArn}/*`],
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      }),
+    );
+
     // --------------------------------------------------------- project API (§4)
     // The authorizer seam is deliberately UNSET (design › §4: handler-side
     // RS256/JWKS auth via `tmf_handler(auth=AuthConfig(...))`, so the 401 log
@@ -342,6 +398,13 @@ export class ProjectManagementStack extends cdk.Stack {
         // (read at run time by m2m.py, never an env var).
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // add-project-reporting-and-appointments (design › §8): the documents
+        // bucket for the status-report PDFs + the presigned-URL TTL (default
+        // 900 s = 15 min, threat-model R5). The presigned GET is signed with
+        // the router role's credentials (the role needs GetObject on the
+        // object or the URL 403s — design › §7).
+        DOCUMENTS_BUCKET_NAME: DOCUMENTS_BUCKET,
+        REPORT_DOWNLOAD_TTL_SECONDS: REPORT_DOWNLOAD_TTL_SECONDS,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -385,6 +448,15 @@ export class ProjectManagementStack extends cdk.Stack {
           resources: [
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
+        }),
+        // add-project-reporting-and-appointments (design › §7, threat-model
+        // R5): the documents bucket's `project-reports/*` prefix ONLY —
+        // PutObject (the rendered PDF) + GetObject (the presigned GET is
+        // signed with this role's credentials). No other bucket or prefix is
+        // granted; everything else on the router role is #6's, unchanged.
+        new iam.PolicyStatement({
+          actions: ['s3:PutObject', 's3:GetObject'],
+          resources: [`${documentsBucket.bucketArn}/project-reports/*`],
         }),
         // NO SQS grant (design › §7 — the API function never touches the
         // queue) and NO events:PutEvents grant: publication goes through the
@@ -542,6 +614,163 @@ export class ProjectManagementStack extends cdk.Stack {
       reportBatchItemFailures: true,
     });
 
+    // ------------------------- command queue + DLQ + ESM (add-project-reporting-and-appointments D6)
+    // The async command channel: a standard SQS queue (+ DLQ, maxReceiveCount
+    // 5 — AGENTS.md §2.4) carrying the closed command envelopes
+    // (`command`/`payload`/`idempotencyKey`/`correlationId`/`principal`) to
+    // the command consumer, which runs the SAME command handlers the REST
+    // router uses (one domain service, one result).
+    const commandDlq = new sqs.Queue(this, 'ProjectCommandDlq', {
+      queueName: `${COMMANDS_QUEUE_NAME}-dlq`,
+      retentionPeriod: Duration.days(14),
+    });
+    const commandQueue = new sqs.Queue(this, 'ProjectCommandQueue', {
+      queueName: COMMANDS_QUEUE_NAME,
+      retentionPeriod: Duration.days(4),
+      // The ESM's visibility timeout must exceed the worst-case batch
+      // invocation: batch 10 × the command consumer's 60 s timeout = 600 s
+      // ceiling; 300 s covers the realistic case (the shared handlers are
+      // bounded) and a redelivered in-flight message is safe — the shared
+      // IdempotencyGateway is the complete redelivery guard (design › D6,
+      // threat-model R12).
+      visibilityTimeout: Duration.seconds(300),
+      deadLetterQueue: { queue: commandDlq, maxReceiveCount: 5 },
+    });
+
+    // Queue policy (R1 — threat-model; closes the CDK side of board challenge
+    // m-0919, the party-account T-12 precedent): NO `sqs:SendMessage` grant
+    // is made here — the queue is IAM-only and SendMessage is granted ONLY
+    // from scoped grants (never wildcarded), so no user-facing or
+    // cross-service principal can produce. No in-stack sender exists today:
+    // the trusted internal producers (product-ordering / order-operations
+    // backends) add their scoped grants when they land; the deploy/test
+    // tooling uses the deployer's credentials. The envelope `principal` is an
+    // assertion by a TRUSTED PRODUCER — this restriction is the CDK half of
+    // that trust invariant (the consumer half — fail-closed envelope parsing
+    // + the same Cedar decision on every message — is task 6.1). The queue
+    // policy (below) is the authorization boundary for the async entry.
+    // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request.
+    commandQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        principals: [new iam.AnyPrincipal()],
+        actions: ['sqs:*'],
+        resources: [commandQueue.queueArn],
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      }),
+    );
+
+    // The command consumer Lambda (design › D6/§7 —
+    // `project_management.command_consumer.handler`, the SQS event-source
+    // entry over the command queue). Env: the router's configuration MINUS
+    // the JWT vars (the queue path verifies no JWT — the acting context is
+    // rebuilt from the envelope's `principal` by a trusted producer), PLUS
+    // `COMMAND_QUEUE_URL` (design › §8). It RETAINS the DSQL/VP/idempotency
+    // vars (the same Cedar decision + the shared IdempotencyGateway run on
+    // every message) and the hub publish URL + M2M identity (post-commit
+    // publish of the appointment events, design › D8). No S3 grant (report
+    // GENERATION is sync-only, D9 — the async commands are the appointment
+    // commands + generateStatusReport, none of which touch the documents
+    // bucket).
+    const commandConsumerFunction = new GalaxyPythonFunction(this, 'ProjectCommandConsumerFunction', {
+      component: 'project-management',
+      entry: path.join(__dirname, '..', '..', 'services', 'project-management'),
+      handler: 'project_management.command_consumer.handler',
+      description: 'Galaxy project-management async command consumer (add-project-reporting-and-appointments)',
+      // Batch 10 × per-message work (the shared handlers are bounded, DSQL
+      // transactions): 60 s gives the batch headroom inside one invocation.
+      timeout: Duration.seconds(60),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        // The SAME Cedar decision as the REST path runs on every message
+        // (design › D6, threat-model R9 — no internal-command shortcut).
+        GALAXY_VP_POLICY_STORE_ID: props.policyStoreId,
+        // The shared principal-scoped IdempotencyGateway (design › D6, R12 —
+        // a redelivered or duplicated command returns the original result).
+        IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
+        // RETAINED (design › D8): the command handlers publish the appointment
+        // events post-commit through the hub publish boundary with the
+        // component's own M2M identity.
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        GALAXY_M2M_CLIENT_ID: props.m2mClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // The command queue's own URL (design › §8 — the ESM source).
+        COMMAND_QUEUE_URL: commandQueue.queueUrl,
+        // DROPPED (the queue path verifies no JWT): GALAXY_AUTH_ISSUER,
+        // GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE. No S3 vars (D9 —
+        // generation/export stay sync). GALAXY_POLICY_FORCE_FAIL is NEVER
+        // set here (test-only toggle).
+      },
+      policyStatements: [
+        // DSQL (design › §7 — the delivered ICA-12 pattern): the same cluster
+        // grants as the router (the command handlers run the projection's
+        // transactions).
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        // `ExecuteAPI:GalaxyIdentity` (design › §7): the SAME fail-closed
+        // Cedar decision the router makes (the resource is the policy store's
+        // ACTUAL ARN, never a hand-built string).
+        new iam.PolicyStatement({
+          actions: ['verifiedpermissions:IsAuthorized'],
+          resources: [props.policyStoreArn],
+        }),
+        // Powertools idempotency on the shared `galaxy-idempotency` table:
+        // ALL FIVE verbs (the m-0015 lesson — a missing verb 500s with
+        // AccessDenied at deploy smoke; the shared IdempotencyGateway uses
+        // ConditionCheckItem + DeleteItem too). Design › §7 lists three verbs;
+        // the five-verb grant is the delivered router pattern the shared
+        // gateway requires (board challenge m-0928 — minor, posted).
+        new iam.PolicyStatement({
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:ConditionCheckItem',
+            'dynamodb:DeleteItem',
+          ],
+          resources: [
+            `arn:aws:dynamodb:${region}:${account}:table/${props.idempotencyTableName}`,
+          ],
+        }),
+        // The dedicated M2M client secret — the SAME scoped grant as the
+        // router (design › §7): post-commit publish reads the M2M secret on
+        // the queue path too. The wildcard is confined to the
+        // project-management secret path (Secrets Manager ARNs carry a random
+        // suffix).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+        // NO S3 grant (D9 — the async commands never touch the documents
+        // bucket) and NO events:PutEvents grant: publication goes through the
+        // hub's HTTP publish boundary (ADR-0001), never direct IAM. SQS
+        // consume is granted below via grantConsumeMessages (queue + DLQ:
+        // ReceiveMessage/DeleteMessage/GetQueueAttributes/
+        // ChangeMessageVisibility — design › §7).
+      ],
+    });
+
+    // The command consumer's ESM grants: the consume verbs on the command
+    // queue + DLQ ONLY (design › §7 — least privilege).
+    commandQueue.grantConsumeMessages(commandConsumerFunction);
+    commandDlq.grantConsumeMessages(commandConsumerFunction);
+
+    // The event source mapping (design › D6: batch size 10,
+    // ReportBatchItemFailures — a permanent reject must not redeliver the
+    // whole batch; transient failures raise → redelivery → DLQ after 5).
+    new lambda.EventSourceMapping(this, 'ProjectCommandConsumerEsm', {
+      eventSourceArn: commandQueue.queueArn,
+      target: commandConsumerFunction,
+      batchSize: 10,
+      reportBatchItemFailures: true,
+    });
+
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'ApiEndpoint', {
       value: projectApi.api.apiEndpoint,
@@ -550,6 +779,17 @@ export class ProjectManagementStack extends cdk.Stack {
     new CfnOutput(this, 'DeliveryQueueUrl', {
       value: deliveryQueue.queueUrl,
       description: 'Project-management delivery queue URL (the hub bus-rule target)',
+    });
+    // add-project-reporting-and-appointments (design › §8, Migration Plan 4):
+    // the async command channel + the documents bucket (the deploy-stage
+    // smoke test 9.1 asserts both outputs).
+    new CfnOutput(this, 'CommandQueueUrl', {
+      value: commandQueue.queueUrl,
+      description: 'Project-management command queue URL (the async command channel, D6)',
+    });
+    new CfnOutput(this, 'DocumentsBucketName', {
+      value: documentsBucket.bucketName,
+      description: 'Galaxy documents bucket (status-report PDFs under project-reports/)',
     });
 
     // ---------------------------------------------------------- acknowledgments
@@ -581,6 +821,35 @@ export class ProjectManagementStack extends cdk.Stack {
         'queue, the surface EventBridge writes to (design › §3/§7).',
     });
 
+    // SQS4 — the command DLQ is internal too: only SQS's own redrive writes to
+    // it and only the command consumer's ESM reads from it; there is no
+    // external principal. SSL-only enforcement is applied to the command
+    // queue (the surface trusted producers write to).
+    Validations.of(commandDlq).acknowledge({
+      id: 'AwsSolutions-SQS4',
+      reason:
+        'The command DLQ is internal (only SQS redrive writes to it; no external principal ' +
+        'can reach it); SSL-only enforcement (aws:SecureTransport) is applied to the command ' +
+        'queue, the surface producers write to (add-project-reporting-and-appointments D6).',
+    });
+
+    // S1 — server access logs are off on the documents bucket. It holds
+    // status-report PDFs for a dev showcase; the design (add-project-
+    // reporting-and-appointments §7/§8) does not require access logs, and S3
+    // access logs must target a SEPARATE bucket, which would itself trip S1
+    // (a log bucket cannot log to itself) — so a second bucket + a suppression
+    // would be needed for no showcase value. SSL-only enforcement (S10) IS
+    // remediated above; public access is blocked (BLOCK_ALL).
+    Validations.of(documentsBucket).acknowledge({
+      id: 'AwsSolutions-S1',
+      reason:
+        'The documents bucket holds status-report PDFs for a dev showcase; the design does ' +
+        'not require server access logs. S3 access logs must target a separate bucket, which ' +
+        'would itself trip S1 (a log bucket cannot log to itself), so enabling them would add ' +
+        'a second bucket + a suppression for no showcase value. SSL-only enforcement ' +
+        '(AwsSolutions-S10) is remediated via a deny policy; public access is blocked.',
+    });
+
     // L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5); AwsSolutions-L1
     // compares against the latest runtime known to aws-cdk-lib 2.278
     // (python3.15), which Galaxy does not target.
@@ -595,23 +864,33 @@ export class ProjectManagementStack extends cdk.Stack {
       'The Lambda execution role uses the AWS-managed AWSLambdaBasicExecutionRole policy ' +
       '(CloudWatch Logs write only), the standard minimal Lambda role, plus scoped ' +
       'least-privilege inline statements (design › §7).';
-    // IAM5 — the API + consumer + hub-registration roles' secret grants use a
-    // trailing wildcard (Secrets Manager ARNs carry a random suffix), confined
-    // to the project-management secret path (design › §7).
+    // IAM5 — the API + consumer + command-consumer + hub-registration roles'
+    // secret grants use a trailing wildcard (Secrets Manager ARNs carry a
+    // random suffix), confined to the project-management secret path; the API
+    // role's documents-bucket grant uses the `project-reports/*` prefix
+    // wildcard (design › §7 — both confined, never account-wide).
     const iam5Reason =
       'Secrets Manager appends a random suffix to secret ARNs, so the secret-path grants ' +
-      'use a trailing wildcard; the wildcard is confined to the galaxy/dev/project- ' +
-      'management secret path (design › §7).';
+      'use a trailing wildcard confined to the galaxy/dev/project-management secret path, ' +
+      'and the documents-bucket grant uses the project-reports/* prefix wildcard ' +
+      '(add-project-reporting-and-appointments design › §7); neither is account-wide.';
 
-    for (const fn of [migrationFunction, hubRegistrationFunction, apiFunction, consumerFunction]) {
+    for (const fn of [
+      migrationFunction,
+      hubRegistrationFunction,
+      apiFunction,
+      consumerFunction,
+      commandConsumerFunction,
+    ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
       }
     }
     // IAM5 only where a wildcard grant exists (the API + consumer +
-    // hub-registration secret grants).
-    for (const fn of [apiFunction, consumerFunction, hubRegistrationFunction]) {
+    // command-consumer + hub-registration secret grants; the API role's
+    // project-reports/* prefix grant).
+    for (const fn of [apiFunction, consumerFunction, commandConsumerFunction, hubRegistrationFunction]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
       }

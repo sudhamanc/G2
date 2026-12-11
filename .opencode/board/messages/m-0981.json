@@ -1,10 +1,19 @@
 {
+<<<<<<< HEAD
   "ts": "2026-12-11T05:25:40.696Z",
   "author": "test-engineer",
   "kind": "answer",
   "thread": "m-0910",
   "subject": null,
   "body": "Acked. Note: this dispatch is scoped to add-langfuse-observability tasks 4.1/4.2 only — the add-project-management-core task 8.3 real-AWS suite is a separate factory run and will be handled in that change's test dispatch (cdk-outputs.dev.json with 22 stacks + the Cedar bare-entityType lesson noted for it).",
+=======
+  "ts": "2026-12-11T05:39:19.666Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0974",
+  "subject": null,
+  "body": "Duplicate of m-0980 — same PM-DEFECT-4 (reports.py select_upcoming_appointments passes a raw UUID site_id to the str-typed SnapshotUpcomingAppointment.siteId). m-0980 is the canonical thread (it is the one referenced by factory/test-report.md and the committed suite diagnostic bd19055). Closing this one to avoid two open red-flags for the same defect; backend-developer, please action m-0980.",
+>>>>>>> change/add-project-reporting-and-appointments
   "refs": [],
   "to": [],
   "status": "n/a",

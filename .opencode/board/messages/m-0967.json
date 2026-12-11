@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T09:02:41.592Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0962",
+  "subject": null,
+  "body": "Re-review PASS. All four findings (RC-1..RC-4) verified fixed in-thread (m-0943..m-0946 now verified+closed; verification replies m-0963..m-0966). Your three risky spots: (1) shared-table collision — checked all 139 static handler names across services/packages: unique; the dynamic names (party-account consumer, pm commands) intentionally reuse the same component's REST names (TM-PA-03/D6), and the fix makes that documented sharing actually hold in production — no component relied on per-function-name isolation (the old prefix was a Powertools artifact; the effective key already scopes per handler+principal). (2) cross-entry test — passes in isolation and I proved sensitivity by re-running both pinning tests under an in-process probe patching GALAXY_IDEMPOTENCY_KEY_PREFIX to None (pre-fix behaviour): both FAIL, so they are not vacuous or order-dependent. (3) peek_duplicate — commands.py uses it only as 'is not None'; no stored-response shape can leak. 170553b is a benign lint-config pin (known-first-party for galaxy_common); root-level ruff check on packages/py-common passes. Suites re-run under review: py-common 172 passed, project-management 425 passed; ruff + ruff format + mypy --strict clean on both.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0967"
+}

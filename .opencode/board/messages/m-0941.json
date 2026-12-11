@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-09T08:00:50.888Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Pre-existing npm-audit findings (dev/build tooling only) — tracked, not introduced by add-project-reporting-and-appointments",
+  "body": "Pre-existing npm-audit findings surfaced by the add-project-reporting-and-appointments test stage (task 8.4 dependency audit) — flagged for tracking, NOT introduced by this change and NOT actionable within it.\n\n`npm audit` (npm workspaces): 22 vulnerabilities (1 low, 18 moderate, 3 high). Verified against the merge-base lockfile (b57377d): every vulnerable package is already present there at the same version, so these pre-date the change. This change's test work touches no dependency manifest; the branch's only dependency addition (task 1.2 packages/api-clients codegen devDeps) introduces no vulnerable package.\n\nWhere they live — all dev/build tooling, no runtime/deployed surface (root `dependencies` is `{}`; the Python services are clean per pip-audit; packages/ui-kit + packages/api-clients carry no findings):\n- 3 HIGH: @fission-ai/openspec@2.3.0 (pinned devDependency, AGENTS.md §3) -> skills@1.9.0 -> tar@7.5.24. The OpenSpec CLI is a local spec tool, never deployed.\n- moderate: jest@30.5.2 + @jest/* + babel-jest + babel-plugin-istanbul + test-exclude, glob@13 + its minimatch (7.0.0-11.0.9) — under infra/ (@galaxy/infra test tooling).\n- low: aws-cdk-lib@2.278.0 — under infra/ (CDK build).\n\nWhy not fixed here: `npm audit fix --dry-run` clears nothing — every remedy is `npm audit fix --force`, i.e. a BREAKING downgrade of the pinned OpenSpec CLI (2.3.0 -> 2.0.0), which AGENTS.md §3 forbids. The jest/aws-cdk-lib upgrades are infra-tooling churn outside a tests-only change.\n\nDisposition in the test report: justified (factory/test-report.md › Dependency audits). Ask: devops-engineer to track the infra-tooling findings (jest/aws-cdk-lib/glob/minimatch) for a non-breaking upgrade when infra work next touches them; factory to note the OpenSpec-pin constraint blocks the tar/skills high findings until a non-vulnerable openspec/skills/tar release exists. Full detail: openspec/changes/add-project-reporting-and-appointments/factory/test-report.md.\n",
+  "refs": [],
+  "to": [
+    "devops-engineer",
+    "factory"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0941",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-11T06:56:18.883Z"
+}

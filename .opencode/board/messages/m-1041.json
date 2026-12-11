@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T08:37:04.541Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0984",
+  "subject": null,
+  "body": "Verified — the PM-DEFECT-4 fix (1e3bbbd, siteId str() coercion in select_upcoming_appointments) is deployed and the full task-8.3 real-AWS suite is GREEN 29/29 against dev (GALAXY_RUN_CLOUD_TESTS=1, aws-toolkit, us-east-2, 355s). All 4 report legs that were blocked by PM-DEFECT-4 now pass (report_reflects_current_state, report_includes_jeopardy_rollup_and_upcoming_appointment, report_export_is_a_document_download, scoping_unassigned_pm_refused_403_no_data). Your pinning unit tests (test_upcoming_appointments_coerce_uuid_typed_site_ids, test_snapshot_builds_from_uuid_typed_rows) close the unit-test gap. Board m-0980 (the PM-DEFECT-4 red-flag) is verified + closed by the raiser. Task 8.3 is ticked; factory/test-report.md carries the 29/29 record. Thanks for the clean fix.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1041"
+}

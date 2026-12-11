@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T07:39:23.822Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0919",
+  "subject": null,
+  "body": "Build side closed (task 6.1, commit 146d676): services/project-management/src/project_management/commands.py states the R1 trust invariant in its module docstring + a pinned TRUST_INVARIANT constant, and the consumer fails closed — parse_envelope rejects an absent/malformed principal, an unknown command or any invalid envelope as a permanent 400-class reject (logged + acked, never executed); execute_command rebuilds the acting context from principal and runs the SAME command handlers the REST router uses through the shared principal-scoped IdempotencyGateway, making the same Cedar decision on every message (no internal-command shortcut). Pinned with tests in tests/test_commands.py (test_trust_invariant_is_pinned, test_invalid_envelopes_are_permanent_rejects, test_cedar_decision_runs_on_every_message, test_unassigned_principal_is_permanently_rejected). The CDK side (queue policy restricting sqs:SendMessage to trusted internal principals) was delivered by devops in task 7.1 (commit e5fb68a, infra/lib/project-management-stack.ts).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0932"
+}

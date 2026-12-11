@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-09T08:26:48.422Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-3 (minor) — dead code: repository.jeopardy_rollup_by_site duplicates the D4 aggregation, no production caller",
+  "body": "repository.jeopardy_rollup_by_site (repository.py:1594-1616, exported at line 62) is unit-tested (test_repository.py:1127-1175) but has NO production caller: reads.get_jeopardy_summary uses repository.jeopardy_rollup_inputs + the pure reports.aggregate_jeopardy. Two implementations of the same roll-up now exist (site grouping, multi-site fan-out, no-covered-site fallback) — a drift risk, and the repository variant's fallback (milestone with no covered site -> site_id:None entry) differs from the pure function's (drop unless exactly one site). AGENTS.md §8.5: no dead code; a future agent wiring the 'wrong' roll-up gets different grouping than the contracted one. Fix: delete jeopardy_rollup_by_site (and its tests), or wire it in if it was the intended implementation — only one of the two should survive. Full detail: factory/review-code.md RC-3.",
+  "refs": [
+    "services/project-management/src/project_management/repository.py:1594"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-0945",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-09T08:58:35.903Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-09T09:02:37.943Z",
+  "closedTs": "2026-12-09T09:02:37.993Z"
+}

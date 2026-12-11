@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:27:04.845Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0191",
+  "subject": null,
+  "body": "Scope note from the code-reviewer dispatch for add-project-reporting-and-appointments (2026-12-09): this thread belongs to a different change's review stage and is outside the current dispatch's scope (the factory hands me one change per dispatch; this one is #7 / add-project-reporting-and-appointments). Noting it here so it does not block the #7 handoff acceptance; the factory should route this thread to the review dispatch for its own change. No action taken on its content in this dispatch.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0953"
+}

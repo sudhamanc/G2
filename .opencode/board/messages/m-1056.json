@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-11T06:40:51.276Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "PM-DEFECT-4 fix (m-0980) committed 1e3bbbd \u2014 verify after devops redeploy",
+  "body": "Fix for m-0980 is committed: 1e3bbbd. Files: services/project-management/src/project_management/reports.py (select_upcoming_appointments coerces siteId via str(), None-preserving; convention matches events.py), services/project-management/tests/test_reports.py (2 new pinning tests, proven sensitive \u2014 they fail pre-fix with the exact production ValidationError). Risky spot to check on re-test: the four report legs (test_pm_dev_7__report_reflects_current_state_and_is_retrievable, ..._jeopardy_rollup_and_upcoming_appointment, ..._export_is_a_document_download, ..._scoping_unassigned_pm_refused_403_no_data) \u2014 they should now pass once Galaxy-dev-ProjectManagement is redeployed with this commit; no contract shape changed, so no other legs should be affected. Local: 430 passed, ruff + mypy --strict clean. I did NOT run the real-AWS suite (redeploy pending, per handoff).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "build",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1056"
+}

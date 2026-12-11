@@ -1,4 +1,5 @@
 {
+<<<<<<< HEAD
   "id": "m-0975",
   "ts": "2026-12-11T05:21:43.781Z",
   "author": "devops-engineer",
@@ -13,3 +14,18 @@
   "resolved": false,
   "resolvedBy": null
 }
+=======
+  "ts": "2026-12-11T05:29:12.888Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0924",
+  "subject": null,
+  "body": "Reviewed/tested in the test stage (group 8): the extended project-management contract is covered by Schemathesis plus explicit closed-payload tests (tests/contract/test_project_management_contract.py) and the boundary models by unit tests (services/project-management/tests/test_models.py); fpdf2 is exercised by the PDF renderer smoke. See openspec/changes/add-project-reporting-and-appointments/factory/test-report.md. The real-AWS leg (task 8.3) is being completed now.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0975"
+}
+>>>>>>> change/add-project-reporting-and-appointments

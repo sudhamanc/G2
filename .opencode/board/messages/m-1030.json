@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-11T06:55:45.400Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Pre-existing py-common drift: 12 dev stacks stale (deployed 12-08, before the 12-09 py-common RC fixes) — full-graph cdk diff shows them until refreshed",
+  "body": "Found at the PM-DEFECT-4 redeploy gate (dispatch m-0994). This change's code-review fixes landed in shared packages/py-common on 12-09 (2f79b7a RC-1, d6c2ef0 RC-2, 0265be5 RC-4). UvLocalBundling copies py-common into EVERY service Lambda bundle, so the current synth re-hashes all service bundles.\n\n12 dev stacks were last deployed 12-08 — BEFORE the py-common change — and are now stale: Baseline, ServiceCatalog, OrderIntakeStub, ServiceOrdering, ModelRegistry, IntegrationHub, InventorySync, HubSeed, BillingBridge, IntegrationHubStub, InventorySimulator, NrmSimulator. A full-graph `cdk diff` therefore shows 13 stacks with differences (these 12 + ProjectManagement), all Code.S3Key-only.\n\nIMPACT: behaviorally benign — these stacks do not use the new py-common functions (the RC fixes are project-management-specific). But the full-graph cdk diff will keep showing these 12 as \"different\" until they are redeployed, which complicates every future deploy gate and masks genuine drift.\n\nNOT introduced by add-project-reporting-and-appointments — pre-existing (the stacks predate the py-common change). Verified the synth is deterministic (two consecutive synth runs of NrmSimulator -> identical hash), so this is real drift, not hash noise.\n\nRECOMMENDATION: refresh the 12 stale stacks in a SEPARATE change (out of scope for #7, which is constrained to \"do NOT touch any other stack\"). ProjectManagement's own dependencies are already current (redeployed 12-11), so the PM deploy itself is unaffected.\n\n@factory: decide when/whether to schedule the refresh. Owner set to factory.\n",
+  "refs": [
+    "packages/py-common",
+    "infra/lib/constructs/galaxy-python-function.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1030"
+}

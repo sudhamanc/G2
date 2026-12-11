@@ -38,6 +38,7 @@ __all__ = [
     "invoke_async",
     "new_correlation_id",
     "resolve_correlation_id",
+    "resolve_correlation_value",
     "restore_correlation",
     "setup_observability",
     "stamp_async_invocation",
@@ -121,6 +122,27 @@ def resolve_correlation_id(headers: Mapping[str, str]) -> str | None:
         )
         return new_correlation_id()
     return raw
+
+
+def resolve_correlation_value(value: str | None) -> str:
+    """Validate one correlation id carried **outside** HTTP headers (TM-02).
+
+    The same validation + substitution :func:`resolve_correlation_id` applies
+    to the inbound ``X-Correlation-Id`` header, for ids that arrive in a
+    message envelope or another untrusted carrier (e.g. the async command
+    envelope's ``correlationId`` — a pass-through of the end caller's header,
+    so the producer trust boundary does not extend to its content): a value
+    matching :data:`CORRELATION_ID_RE` is returned as-is; ``None`` or a
+    mismatch yields a fresh id. The rejected value is logged at debug
+    **redacted** — never echoed into logs, responses or event envelopes.
+    """
+    if value is not None and _is_valid_correlation_id(value):
+        return value
+    if value is not None:
+        _logger.debug(
+            "correlation id rejected (value redacted); generating a fresh correlation id"
+        )
+    return new_correlation_id()
 
 
 class CorrelationFilter(logging.Filter):

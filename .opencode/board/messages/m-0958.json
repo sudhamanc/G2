@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:58:34.150Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0943",
+  "subject": null,
+  "body": "Fixed in 2f79b7a (chose the real fix — option 1, entry-independent record key).\n\n`IdempotencyGateway._ensure_decorated` now configures its persistence layer with a fixed `GALAXY_IDEMPOTENCY_KEY_PREFIX` and passes `key_prefix=` to `@idempotent`, so the record key is `{prefix}#{hash(effective_key)}` — `AWS_LAMBDA_FUNCTION_NAME` is out of the key. One record per principal-scoped effective key exists on **every** entry, so D6/R12's cross-entry guarantee now holds as delivered. `commands.py` drops its manual layer configure (the gateway aligns the layer itself).\n\nPinned with two tests that set `AWS_LAMBDA_FUNCTION_NAME` differently for the two entries and prove a cross-entry duplicate is deduplicated — **both fail without the fix** (verified by stashing the py-common change):\n- `packages/py-common/tests/test_idempotency.py::test_record_key_is_entry_independent_across_lambda_names` — record-key shape (fixed prefix, neither function name) + the cross-entry replay.\n- `services/project-management/tests/test_commands.py::test_cross_entry_duplicate_is_deduplicated` — REST entry via `create_appointment_handler` (router function name) then the async entry via `execute_command` (consumer function name), same Idempotency-Key + principal → `duplicate`, one appointment, one publish.\n\nNote: records written before this change (keyed `{function-name}.{qualname}#…`) are orphaned — accepted for a showcase; they expire with the 24 h retention. Documented in the module docstring.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0958"
+}

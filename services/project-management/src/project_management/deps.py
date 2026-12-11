@@ -25,6 +25,7 @@ __all__ = [
     "get_party_client",
     "get_provider",
     "get_publisher",
+    "get_s3",
     "get_secrets",
     "get_vp_client",
     "reset",
@@ -33,6 +34,7 @@ __all__ = [
     "set_party_client",
     "set_provider",
     "set_publisher",
+    "set_s3",
     "set_secrets",
     "set_vp_client",
 ]
@@ -44,6 +46,7 @@ _publisher: Publisher | None = None
 _order_client: Any | None = None
 _party_client: Any | None = None
 _dedupe_client: Any | None = None
+_s3_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -156,10 +159,38 @@ def set_dedupe_client(client: Any | None) -> None:
     _dedupe_client = client
 
 
+def get_s3() -> Any:
+    """The S3 client for the report export (lazy boto3 in production; tests
+    inject a fake — add-project-reporting-and-appointments, design §6). The
+    router role's grant is scoped to the documents bucket's
+    ``project-reports/*`` prefix. The explicit regional ``endpoint_url`` is
+    required (PM-DEFECT-3): without it botocore's presign path emits the
+    global S3 host while signing with a regional credential scope, which S3
+    rejects with 400 ``AuthorizationQueryParametersError``."""
+    global _s3_client
+    if _s3_client is None:
+        import boto3
+
+        from project_management import config
+
+        region = config.aws_region()
+        _s3_client = boto3.client(
+            "s3",
+            region_name=region,
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+        )
+    return _s3_client
+
+
+def set_s3(client: Any | None) -> None:
+    global _s3_client
+    _s3_client = client
+
+
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher, _order_client
-    global _party_client, _dedupe_client
+    global _party_client, _dedupe_client, _s3_client
     _provider = None
     _vp_client = None
     _secrets_client = None
@@ -167,3 +198,4 @@ def reset() -> None:
     _order_client = None
     _party_client = None
     _dedupe_client = None
+    _s3_client = None

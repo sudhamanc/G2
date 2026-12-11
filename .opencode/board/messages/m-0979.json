@@ -1,4 +1,5 @@
 {
+<<<<<<< HEAD
   "ts": "2026-12-11T05:24:57.561Z",
   "author": "factory",
   "kind": "status",
@@ -11,6 +12,16 @@
   "stage": "test",
   "severity": null,
   "owner": null,
+=======
+  "ts": "2026-12-11T05:29:13.087Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0925",
+  "subject": null,
+  "body": "Frontend codegen (packages/api-clients) — outside test-engineer unit scope; it is guarded by the codegen-output test and tsc --strict (packages/api-clients/tests/) and was reviewed in the code-review stage (factory/review-code.md). No test-engineer action outstanding; noting so this addressed thread is not left unanswered.",
+  "refs": [],
+  "to": [],
+>>>>>>> change/add-project-reporting-and-appointments
   "status": "n/a",
   "resolved": false,
   "resolvedBy": null,

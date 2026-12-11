@@ -2,7 +2,7 @@
 router (design §4 — task 4.1).
 
 The project-management stack (``infra/lib/project-management-stack.ts``) wires
-the sixteen contract routes of ``galaxy-dev-project-management`` (the base
+the twenty-five contract routes of ``galaxy-dev-project-management`` (the base
 path ``/tmf-api/projectManagement/v5``) to **one** Lambda whose entry point is
 ``project_management.router.handler``. This module dispatches by base path
 then resource + method, to the per-route ``tmf_handler`` handlers; each
@@ -15,6 +15,7 @@ per-route handler then does its own full ``tmf_handler`` processing
 | ``POST /customerProject``                                 | ``createCustomerProject`` |
 | ``GET /customerProject/{id}``                             | ``getCustomerProject`` |
 | ``PATCH /customerProject/{id}``                           | ``patchCustomerProject`` |
+| ``GET /customerProject/{id}/jeopardySummary``             | ``getJeopardySummary`` |
 | ``GET /projectSite``                                      | ``listProjectSite`` |
 | ``GET /projectSite/{id}``                                 | ``getProjectSite`` |
 | ``GET /milestone``                                        | ``listMilestone`` |
@@ -27,11 +28,25 @@ per-route handler then does its own full ``tmf_handler`` processing
 | ``POST /projectTask``                                     | ``createProjectTask`` |
 | ``GET /projectTask/{id}``                                 | ``getProjectTask`` |
 | ``PATCH /projectTask/{id}``                               | ``patchProjectTask`` |
+| ``GET /appointment``                                      | ``listAppointment`` |
+| ``POST /appointment``                                     | ``createAppointment`` |
+| ``GET /appointment/{id}``                                 | ``getAppointment`` |
+| ``PATCH /appointment/{id}``                               | ``patchAppointment`` |
+| ``GET /statusReport``                                     | ``listStatusReport`` |
+| ``POST /statusReport``                                    | ``generateStatusReport`` |
+| ``GET /statusReport/{id}``                                | ``getStatusReport`` |
+| ``POST /statusReport/{id}/export``                        | ``exportStatusReport`` |
 | anything else                                             | TMF-shaped 404 |
 
-**The #7 boundary is hard (T12):** no appointment (TMF646) and no
-exportable-report resource ships — exactly the 16 contracted operations, no
-extra routes "for later".
+The nine add-project-reporting-and-appointments operations (the ``appointment``
+TMF646 resource, the jeopardy summary and the ``statusReport`` resource) are
+dispatched like the #6 sixteen — every known route authenticates (the same
+``AuthConfig``) and its per-route handler makes the Cedar decision (D7:
+collection reads → one ``readProjectData`` collection decision then the PM
+row-filter; direct-item ops → a per-item decision resolving the item's
+project ``customer_external_id``; commands → ``manageProjectData``; report
+generate/export → ``readProjectData``). Deny → 403 with **no item data**; VP
+unavailable → 503 ``PolicyServiceUnavailable`` — fail closed (R2/R9).
 
 **Correlation boundary (m-0139 lesson):** ``X-Correlation-Id`` is **not**
 bounded or rejected here — the delivered ``resolve_correlation_id``
@@ -54,7 +69,7 @@ from typing import Any
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from project_management import reads, writes
+from project_management import appointments, reads, reports, writes
 
 __all__ = ["handler"]
 
@@ -118,6 +133,8 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return reads.get_customer_project_handler
         if len(tail) == 1 and method == "PATCH":
             return writes.patch_customer_project_handler
+        if len(tail) == 2 and tail[1] == "jeopardySummary" and method == "GET":
+            return reads.get_jeopardy_summary_handler
         return None
     if resource == "projectSite":
         if not tail and method == "GET":
@@ -150,6 +167,26 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return reads.get_project_task_handler
         if len(tail) == 1 and method == "PATCH":
             return writes.patch_project_task_handler
+        return None
+    if resource == "appointment":
+        if not tail and method == "GET":
+            return reads.list_appointment_handler
+        if not tail and method == "POST":
+            return appointments.create_appointment_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_appointment_handler
+        if len(tail) == 1 and method == "PATCH":
+            return appointments.patch_appointment_handler
+        return None
+    if resource == "statusReport":
+        if not tail and method == "GET":
+            return reads.list_status_report_handler
+        if not tail and method == "POST":
+            return reports.generate_status_report_handler
+        if len(tail) == 1 and method == "GET":
+            return reads.get_status_report_handler
+        if len(tail) == 2 and tail[1] == "export" and method == "POST":
+            return reports.export_status_report_handler
         return None
     return None
 

@@ -1,13 +1,13 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Project Management — project, milestone, RAID and task events
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    The `project-management` component's event contract. It emits exactly five
-    event types and consumes the delivered product-ordering events plus the
-    orchestration jeopardy signal.
+    The `project-management` component's event contract. It emits exactly
+    seven event types and consumes the delivered product-ordering events plus
+    the orchestration jeopardy signal.
 
-    **Produced (five event types):**
+    **Produced (seven event types):**
 
     - `CustomerProjectCreateEvent` — exactly one per created customer project
       (the event-fed path when an accepted order creates or joins the
@@ -20,7 +20,12 @@ info:
       milestone id and its changed fields;
     - `RaItemStateChangeEvent` — exactly one per RAID item status transition;
     - `ProjectTaskStateChangeEvent` — exactly one per project-task status
-      transition.
+      transition;
+    - `AppointmentCreateEvent` — exactly one per booked appointment, carrying
+      the created `appointment` resource;
+    - `AppointmentStateChangeEvent` — exactly one per accepted appointment
+      status transition (confirmed / completed / failed / cancelled); a
+      reschedule (no state change) and a rejected patch publish nothing.
 
     **Consumed:** the component's hub-registered delivery channel (query
     `component=product-ordering`) delivers the product-ordering events; the
@@ -38,12 +43,12 @@ info:
     redefined here** — this contract adds only the concrete `data.event`
     resource bodies.
 
-    **Envelope invariants for the five produced events:**
+    **Envelope invariants for the seven produced events:**
 
     - `type` = `galaxy.project-management.<TmfEventType>`;
     - `source` = `urn:galaxy:project-management`;
-    - `subject` = the affected resource id (the project / milestone / RAID item
-      / task id);
+    - `subject` = the affected resource id (the project / milestone / RAID
+      item / task / appointment id);
     - `datacontenttype` = `application/json`;
     - the `correlationid` extension is present and equals the acting request's
       correlation id (the `X-Correlation-Id` of the request that caused the
@@ -54,7 +59,8 @@ info:
       milestone derived from, an order). None of the five TMF event names
       contains `Order`, so the hub's deterministic order-scope rule does not
       **require** `orderid` on them; it is carried where an order tie exists so
-      a trace of one order follows events across components;
+      a trace of one order follows events across components. Appointments carry
+      no order tie, so their two events never carry `orderid`;
     - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
     - the outbox row is written in the **same DSQL transaction** as the change
       (`project_outbox`); publication is at-least-once — the hub outbox sweeper
@@ -136,6 +142,29 @@ channels:
     messages:
       ProjectTaskStateChangeEvent:
         $ref: "#/components/messages/ProjectTaskStateChangeEvent"
+  appointmentCreate:
+    address: galaxy-events
+    title: Appointment creation
+    description: |
+      One message per booked appointment. Consumers read the EventBridge
+      event JSON whose `detail` is exactly the CloudEvents envelope below
+      (delivered unchanged, see `contracts/asyncapi/event-hub.yaml` ›
+      channels › galaxyEvents) and deduplicate on `detail.data.eventId`.
+    messages:
+      AppointmentCreateEvent:
+        $ref: "#/components/messages/AppointmentCreateEvent"
+  appointmentStateChange:
+    address: galaxy-events
+    title: Appointment state changes
+    description: |
+      One message per accepted appointment status transition (confirmed /
+      completed / failed / cancelled). A reschedule (no state change) and a
+      rejected patch publish nothing. Consumers read the EventBridge event
+      JSON whose `detail` is exactly the CloudEvents envelope below and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      AppointmentStateChangeEvent:
+        $ref: "#/components/messages/AppointmentStateChangeEvent"
   productOrderCreate:
     address: galaxy-events
     title: Product order acceptance (consumed)
@@ -268,6 +297,39 @@ operations:
       same transaction). A rejected transition publishes nothing.
     messages:
       - $ref: "#/channels/projectTaskStateChange/messages/ProjectTaskStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAppointmentCreate:
+    action: send
+    channel:
+      $ref: "#/channels/appointmentCreate"
+    title: Publish an appointment create event
+    summary: project-management publishes one envelope per booked appointment
+    description: |
+      Called by the `project-management` component after the booking
+      transaction commits: the outbox row (written in the same transaction
+      as the appointment insert) is published through
+      `galaxy_common.events.HubPublisher` to the hub-boundary publish
+      endpoint with the component's dedicated M2M token (ADR-0003). On
+      publish failure the API response is unaffected — the appointment
+      already committed — and the hub outbox sweeper republishes the row;
+      at-least-once delivery, consumers deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/channels/appointmentCreate/messages/AppointmentCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAppointmentStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/appointmentStateChange"
+    title: Publish an appointment state-change event
+    summary: project-management publishes one envelope per accepted appointment status transition
+    description: |
+      Called after the transition transaction commits (outbox row in the
+      same transaction). A reschedule (no state change) and a rejected patch
+      (state-machine violation, policy denial) publish nothing.
+    messages:
+      - $ref: "#/channels/appointmentStateChange/messages/AppointmentStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
   consumeProductOrderCreate:
@@ -739,6 +801,172 @@ components:
                   projectTask:
                     id: "f5a6b7c8-0000-4000-8000-000000000001"
                     status: "completed"
+    AppointmentCreateEvent:
+      name: AppointmentCreateEvent
+      title: Appointment creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One booked appointment. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        new `appointment` resource — the full resource, so a consumer (the
+        Project Portal projections, roadmap #22–23) can act on it without a
+        read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.AppointmentCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The appointment id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/AppointmentCreateEventBody"
+        examples:
+          - name: booked
+            summary: A site-visit appointment is booked
+            payload:
+              specversion: "1.0"
+              id: "8e2f4b7d-6a9c-4d3e-b5f0-1c2d3e4f5a6b"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.AppointmentCreateEvent"
+              subject: "a6b7c8d9-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-appt-303"
+              data:
+                eventId: "8e2f4b7d-6a9c-4d3e-b5f0-1c2d3e4f5a6b"
+                eventTime: "2026-12-09T10:00:00Z"
+                eventType: "AppointmentCreateEvent"
+                correlationId: "corr-appt-303"
+                event:
+                  appointment:
+                    id: "a6b7c8d9-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/appointment/a6b7c8d9-0000-4000-8000-000000000001"
+                    "@type": "Appointment"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                    category: "siteSurvey"
+                    status: "initialized"
+                    validFor:
+                      start: "2027-02-10T09:00:00Z"
+                      end: "2027-02-10T11:00:00Z"
+                    relatedParty:
+                      - id: "pm-1"
+                        role: "project manager"
+                        name: "Priya Manager"
+                    relatedPlace:
+                      id: "site-a"
+                      name: "Site A"
+    AppointmentStateChangeEvent:
+      name: AppointmentStateChangeEvent
+      title: Appointment state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One accepted appointment status transition. The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the appointment id and its new status.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.AppointmentStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The appointment id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/AppointmentStateChangeEventBody"
+        examples:
+          - name: confirmed
+            summary: The appointment is confirmed
+            payload:
+              specversion: "1.0"
+              id: "9f3a5c8e-7b0d-4e4f-a6c1-2d3e4f5a6b7c"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.AppointmentStateChangeEvent"
+              subject: "a6b7c8d9-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-appt-404"
+              data:
+                eventId: "9f3a5c8e-7b0d-4e4f-a6c1-2d3e4f5a6b7c"
+                eventTime: "2026-12-09T11:00:00Z"
+                eventType: "AppointmentStateChangeEvent"
+                correlationId: "corr-appt-404"
+                event:
+                  appointment:
+                    id: "a6b7c8d9-0000-4000-8000-000000000001"
+                    status: "confirmed"
     OrchestrationJeopardySignal:
       name: OrchestrationJeopardySignal
       title: Orchestration jeopardy signal (consumed — forward seam)
@@ -914,6 +1142,39 @@ components:
             status:
               type: string
               enum: [open, inProgress, completed]
+              description: The new status.
+    AppointmentCreateEventBody:
+      type: object
+      description: >
+        The `event` body of an `AppointmentCreateEvent`: the new
+        `appointment` resource, as returned by the appointment get/create
+        operations in `contracts/openapi/project-management.yaml`.
+      required:
+        - appointment
+      properties:
+        appointment:
+          $ref: "../openapi/project-management.yaml#/components/schemas/Appointment"
+    AppointmentStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of an `AppointmentStateChangeEvent`: identifies the
+        appointment and carries its new status (a subset of the `Appointment`
+        resource in `contracts/openapi/project-management.yaml`).
+      required:
+        - appointment
+      properties:
+        appointment:
+          type: object
+          required:
+            - id
+            - status
+          properties:
+            id:
+              type: string
+              description: The appointment id (also the envelope `subject`).
+            status:
+              type: string
+              enum: [initialized, confirmed, cancelled, completed, failed]
               description: The new status.
     OrchestrationJeopardySignalBody:
       type: object
