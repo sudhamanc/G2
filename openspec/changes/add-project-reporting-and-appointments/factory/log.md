@@ -105,3 +105,8 @@ Task 8.3 real-AWS suite finished (WIP completed: lint/format + a report-failure 
 - Artifacts: tests/integration/test_project_management_dev.py,openspec/changes/add-project-reporting-and-appointments/factory/test-report.md,openspec/changes/add-project-reporting-and-appointments/tasks.md
 - Issues: PM-DEFECT-4 (major, backend-developer, board m-0980)
 - Decision: Dispatch backend-developer to fix PM-DEFECT-4 (reports.py select_upcoming_appointments: str()-wrap siteId + add a UUID-object unit test), then devops redeploys the PM Lambda; then re-run the 8.3 suite (regression) and tick task 8.3 if green.
+## 21. build · backend-developer · PASS · 2026-12-11T06:41:10Z
+PM-DEFECT-4 (m-0980) fixed at commit 1e3bbbd: select_upcoming_appointments coerces UUID site_id to str (str() wrap, None-preserving, same convention as events.py); 2 pinning unit tests added (proven sensitive - fail pre-fix with the exact production ValidationError). Local suites green: 430 passed (428 baseline + 2), ruff check+format, mypy --strict. Board: m-0980 answered + marked fixed; review-request m-0984 to test-engineer. Real-AWS suite NOT run - devops redeploys next, then test-engineer re-runs 8.3.
+- Artifacts: services/project-management/src/project_management/reports.py,services/project-management/tests/test_reports.py
+- Issues: none
+- Decision: —
