@@ -41,9 +41,17 @@ interface SpanContextLike {
   traceFlags: number;
 }
 
-/** Structural view of the OTel span behind a Langfuse observation. */
+/**
+ * Structural view of the OTel span behind a Langfuse observation.
+ *
+ * Pinned against the installed @opentelemetry/api 1.9.1 `Span` interface
+ * (build/src/trace/span.d.ts): the span-context accessor is
+ * `spanContext(): SpanContext` — there is NO `context()` method (m-0983
+ * live-run finding: calling `context()` threw `is not a function` and
+ * broke every child observation).
+ */
 interface OtelSpanLike {
-  context(): SpanContextLike;
+  spanContext(): SpanContextLike;
   setAttribute(key: string, value: string | readonly string[]): void;
 }
 
@@ -322,7 +330,7 @@ class LangfuseObservationHandle {
   }
 
   spanContext(): SpanContextLike {
-    return this.obs.otelSpan.context();
+    return this.obs.otelSpan.spanContext();
   }
 }
 
