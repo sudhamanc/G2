@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T09:19:48.534Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#7 docs review PASS — dispatching tech-writer for the 2 minor findings (m-1048/m-1049), then archive",
+  "body": "All gates now PASS for #7. Dispatching tech-writer for RC-DOC-1 (README env prose) + RC-DOC-2 (runbook step-1 overstatement), then archive + merge into g2-publish.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1052"
+}

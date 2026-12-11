@@ -15,8 +15,10 @@
   "stage": "docs",
   "severity": "minor",
   "owner": "tech-writer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1049"
+  "id": "m-1049",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-11T09:22:54.989Z"
 }

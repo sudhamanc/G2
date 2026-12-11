@@ -135,3 +135,8 @@ Docs-stage review of 453e288a (m-1045): PASS. All 8 risky spots verified against
 - Artifacts: openspec/changes/add-project-reporting-and-appointments/factory/review-code.md
 - Issues: none
 - Decision: —
+## 27. docs · tech-writer · PASS · 2026-12-11T09:22:57Z
+Fixed both docs-review findings: RC-DOC-1 (m-1048) README command-consumer env prose + config table now match the stack (command consumer drops only the three JWT vars, keeps VP + idempotency); RC-DOC-2 (m-1049) #7 rollback step 1 now warns the export route breaks after a pre-#7 redeploy. Commit 33df4ec9; both threads answered and marked fixed for code-reviewer verification.
+- Artifacts: none
+- Issues: none
+- Decision: —
