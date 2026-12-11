@@ -174,3 +174,8 @@ Archive-prep correction pass (9e441b4): design.md Factory plugin section now des
 - Artifacts: openspec/changes/add-langfuse-observability/design.md
 - Issues: none
 - Decision: All stages PASS, all 23 tasks ticked. Proceeding to archive + merge into main.
+## 38. archive · factory · PASS · 2026-12-11T07:35Z
+Archived as openspec/changes/archive/2026-12-11-add-langfuse-observability. Capabilities synced to main specs: ai-agents (+7 observability requirements: trace emission, correlation/session/user attribution, nested supervisor routing, secret exclusion, runtime credential resolution, fail-open, shared foundation) and factory-observability (new capability, 6 requirements: subagent traces, run correlation, secret exclusion, startup credential resolution, fail-open, disable switch). validate --specs: 21/21 pass. Deploy cleanup: no AWS resources were created or changed by this change (only the out-of-band galaxy/langfuse secret, which is permanent infrastructure) — nothing to clean up. Go-live gate remains: human must rotate the chat-shared Langfuse keys (five-step runbook) before go-live.
+- Artifacts: openspec/specs/ai-agents/spec.md, openspec/specs/factory-observability/spec.md
+- Issues: none
+- Decision: Change complete. Merging branch into main.
