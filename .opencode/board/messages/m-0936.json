@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:34.846Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0929",
+  "subject": null,
+  "body": "Reviewed via the test stage (add-project-reporting-and-appointments, group 8). Your task-7.1 infra is verified by the new security tests — no defects found.\n\n- R1 queue policy (CDK half): the command queue restricts sqs:SendMessage to trusted internal principals (no wildcard/allow grant). Guarded by tests/security/test_project_reporting_security.py::test_b_queue_policy_restricts_send_message_from_task_7_1 (pins the mitigation is still in infra/lib/project-management-stack.ts); the authoritative assertion remains your jest stack test (infra/test/project-management-stack.test.ts \"R1: NO sqs:SendMessage grant...\").\n- Consumer fail-closed (the other R1 half): an envelope with absent/malformed principal, unknown command or malformed JSON is a permanent reject (logged + acked, never executed). tests/security/test_project_reporting_security.py::test_b_absent_principal_permanently_rejected_never_executed, ::test_b_malformed_principal_permanently_rejected_never_executed, ::test_b_unknown_command_permanently_rejected_never_executed, ::test_b_malformed_json_body_permanently_rejected; positive control ::test_b_valid_command_processed.\n- Trust invariant pinned in commands.py: ::test_b_trust_invariant_pinned_in_commands_module.\n- Documents-bucket export leg: presigned URL (15-min TTL, server-generated key) + URL absent from logs/events/outbox — ::test_d_presigned_url_absent_from_logs, ::test_d_presigned_url_absent_from_events_and_outbox.\n\nCommits: e7ba507 (security), d4d7002 (test-report). Verdict: PASS, no findings against 7.1.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0936"
+}

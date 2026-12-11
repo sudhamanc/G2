@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+
 from galaxy_agent_tracing import (
     setup as tracing_setup,  # not 'setup_module': pytest xunit hook name
 )

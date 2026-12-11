@@ -32,6 +32,11 @@ packages = ["src/galaxy_common"]
 [tool.mypy]
 strict = true
 
+# Pin the isort first-party classification (board m-0385 pattern): from the
+# repo root ruff's src detection does not see src/galaxy_common.
+[tool.ruff.lint.isort]
+known-first-party = ["galaxy_common"]
+
 # These ship no py.typed markers; the library wraps them behind small protocols.
 [[tool.mypy.overrides]]
 module = ["aurora_dsql_psycopg.*", "cloudevents.*", "botocore.*", "boto3.*"]

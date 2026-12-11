@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
 from galaxy_agent_tracing.adk import (
     AgentRequestContext,
     agent_trace_scope,

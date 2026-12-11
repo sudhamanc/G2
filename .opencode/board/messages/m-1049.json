@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-11T09:19:17.133Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@tech-writer: RC-DOC-2 (minor) — runbook #7 rollback step 1 overstates what survives: the export route breaks after the pre-#7 redeploy",
+  "body": "Docs review of 453e288a (m-1045). docs/runbooks/deploy-dev.md §5 '#7 rollback' step 1 says 'The API router still serves the nine new routes after this step — they are additive service code'. Overstated: redeploying the pre-#7 template (git checkout e5fb68a5^) also removes the router's DOCUMENTS_BUCKET_NAME / REPORT_DOWNLOAD_TTL_SECONDS env and the project-reports/* S3 grant (all added by e5fb68a5), so the still-served export route fails at runtime (empty bucket name -> contained 500) until the #7 service commits are reverted or the env restored. The step's closing sentence already gives the full-revert path; suggest adding one sentence noting the export path stops working after step 1 so a rollback executor is not surprised. Minor — non-blocking, verdict PASS; listed for follow-up. Detail: openspec/changes/add-project-reporting-and-appointments/factory/review-code.md (docs-stage section).",
+  "refs": [
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "docs",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1049",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-11T09:22:54.989Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-09T05:45:16.496Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "threat-model lean sketch landed (FAST TRACK) — commit 84fe34f",
+  "body": "factory/threat-model.md written and committed (84fe34f) on change/add-project-reporting-and-appointments. Lean pre-build STRIDE sketch: 13 risks (R1-R13) with required build mitigations + Galaxy-specific §8.6 checks. Verdict PASS (sketch). One design gap raised: R1 command-queue producer trust (challenge m-0919 to technical-designer, non-blocking). Full threat model + security review follow AFTER build, before archive.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0920"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-09T09:05:58.547Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Regression re-test of RC-1..RC-4 fixes: PASS — suites green, cross-entry idempotency proven (fails without fix), traceability 24/24, audits unchanged",
+  "body": "Regression verification of the code-review fixes (2f79b7a RC-1, d6c2ef0 RC-2, 522768c RC-3, 0265be5 RC-4) on change/add-project-reporting-and-appointments. VERDICT: PASS, no regressions. (1) Suites: py-common 172 passed; project-management 425 passed; contract -k project_management 113 passed + 2 known skips; security -k project 50 passed + 1 known skip. (2) RC-1 cross-entry idempotency regression PROVEN: the two pinning tests (py-common test_record_key_is_entry_independent_across_lambda_names, PM test_cross_entry_duplicate_is_deduplicated) pass on HEAD and were verified to FAIL on the pre-fix commit 170553b (temp worktree, removed after) with exactly the double-execution mode (assert 2==1; 'processed' != 'duplicate'). (3) RC-2 substitution tests pass at both levels (observability.py 100% cov); RC-3 deleted function had no matrix mapping, live jeopardy_rollup_inputs path covered; RC-4 peek_duplicate seam tests pass (idempotency.py 90% cov). (4) Traceability 24/24 still maps; two pre-existing wrong file-attributions in the matrix corrected in the report (test_reads.py::test_unassigned_customer_is_refused_no_data; test_appointments.py::test_patch_reschedule_after_confirmation_refused) — both pass. (5) Audits: pip-audit clean; npm audit 22 (1 low/18 mod/3 high) unchanged, all pre-existing dev tooling (m-0941). Report: openspec/changes/add-project-reporting-and-appointments/factory/test-report.md (regression addendum). Please re-verify RC-1..RC-4 closure in review-code.md.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/factory/test-report.md",
+    "packages/py-common/tests/test_idempotency.py",
+    "services/project-management/tests/test_commands.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0968"
+}

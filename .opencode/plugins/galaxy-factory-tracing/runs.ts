@@ -30,7 +30,7 @@
  * identifiers by design).
  */
 
-import { parseHandoff, type HandoffBlock } from "./handoff";
+import { parseHandoff, type HandoffBlock } from "./handoff.ts";
 
 export const DEFAULT_MAX_OBSERVATION_CHARS = 8000;
 
@@ -112,7 +112,11 @@ export interface ChildSessionCreatedEvent {
 }
 
 export interface TaskDispatchEvent {
-  /** The `task` tool's execute.before input; the handoff text is the task prompt. */
+  /**
+   * The subagent-dispatch tool's execute.before input (opencode 2.4.5
+   * names it `subagent`; `task` is also matched — m-0985); the handoff
+   * text is the task prompt.
+   */
   input: unknown;
 }
 
@@ -191,7 +195,7 @@ function extractHandoffSummary(text: string): string {
   return match && match[1] ? match[1] : text;
 }
 
-/** Extract the task prompt (the handoff text) from a `task` tool input. */
+/** Extract the task prompt (the handoff text) from a subagent-dispatch tool input. */
 function extractTaskPrompt(input: unknown): string | null {
   if (typeof input === "string") return input;
   if (input !== null && typeof input === "object") {
@@ -301,7 +305,7 @@ export class FactoryRunTracer {
     return segment;
   }
 
-  /** Record a `task` tool dispatch so a child session can fall back to its handoff. */
+  /** Record a subagent-dispatch tool call so a child session can fall back to its handoff. */
   onTaskDispatch(event: TaskDispatchEvent): void {
     const prompt = extractTaskPrompt(event.input);
     if (prompt === null) return;

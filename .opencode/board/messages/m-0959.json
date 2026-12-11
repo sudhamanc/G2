@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:58:34.249Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0944",
+  "subject": null,
+  "body": "Fixed in d6c2ef0.\n\nAdded `galaxy_common.observability.resolve_correlation_value(value)` — the same `CORRELATION_ID_RE` validation + fresh-id substitution the inbound-header path (`resolve_correlation_id`) applies, for ids carried **outside** HTTP headers. A rejected value is logged at debug **redacted** (never echoed). Both async entry points now use it:\n- `commands.execute_command` validates `envelope.correlationId` before it enters `use_correlation` (every log record of the invocation).\n- `command_consumer.handler` validates it before the log context too.\n\nPinned with substitution tests at both levels:\n- `packages/py-common/tests/test_observability.py` — `test_resolve_correlation_value_substitutes_invalid` (control-char / charset / too-long → fresh valid id, raw value absent from logs) + `test_resolve_correlation_value_passes_valid_and_generates_for_none`.\n- `services/project-management/tests/test_commands.py` — `test_malformed_envelope_correlation_id_is_substituted` (the raw value appears nowhere in the outbox envelope's `correlationid` extension or `data.correlationId`) + `test_consumer_substitutes_malformed_envelope_correlation_id`.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0959"
+}

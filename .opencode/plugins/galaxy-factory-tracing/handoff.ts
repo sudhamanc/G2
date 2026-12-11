@@ -5,12 +5,16 @@
  * source is the FACTORY HANDOFF block (AGENTS.md §4.3), not the factory
  * log — every subagent prompt begins with it and carries `change:`,
  * `stage:` and `role:` lines. Used on child-session first messages, with
- * the `task` tool's `execute.before` input (the handoff text is the task
- * prompt) as the recorded fallback (runs.ts).
+ * the subagent-dispatch tool's `execute.before` input (the handoff text
+ * is the task prompt; opencode 2.4.5 names it `subagent`, not `task` —
+ * m-0985) as the recorded fallback (runs.ts).
  *
  * The design's regex is `^FACTORY HANDOFF\nchange: (.+)\nstage: (.+)\n...`;
  * this is a line-based generalisation of it: the block must start the
- * message (leading whitespace tolerated), the header is the contiguous
+ * message (leading whitespace tolerated, and — m-0985 — the known
+ * opencode subagent preamble `You are a subagent spawned by another
+ * session.` tolerated as exactly one leading line, bounded so the block
+ * still starts the message after it), the header is the contiguous
  * run of `key: value` lines after it (parsing stops at the first blank or
  * non-key line, so prose later in the prompt can never contribute a
  * field), and `change`, `stage` and `role` are all required. `role` is
@@ -42,6 +46,14 @@ export interface HandoffBlock {
 
 const HANDOFF_HEADER = "FACTORY HANDOFF";
 
+/**
+ * m-0985: opencode 2.4.5 prepends this exact line to every child
+ * session's first user message. It is tolerated as a single leading line
+ * (followed by a line break) before the FACTORY HANDOFF header — bounded,
+ * so nothing else may precede the block.
+ */
+const SUBAGENT_PREAMBLE = "You are a subagent spawned by another session.";
+
 /** A header field line: `key: value`, key without spaces. */
 const FIELD_RE = /^([A-Za-z][\w-]*):\s*(.*)$/;
 
@@ -54,10 +66,20 @@ const IDENTIFIER_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 export function parseHandoff(text: string): HandoffBlock | null {
   // The block starts the message (leading whitespace tolerated).
-  const trimmed = text.replace(/^\s+/, "");
-  if (!trimmed.startsWith(HANDOFF_HEADER)) return null;
+  let candidate = text.replace(/^\s+/, "");
+  // m-0985: tolerate exactly the known opencode subagent preamble as one
+  // leading line (then a line break + optional whitespace). Anything else
+  // before the header — including extra text on the preamble's own line —
+  // still rejects, preserving the "the block starts the message" intent.
+  if (candidate.startsWith(SUBAGENT_PREAMBLE)) {
+    const rest = candidate.slice(SUBAGENT_PREAMBLE.length);
+    if (rest === "" || rest[0] === "\n" || rest[0] === "\r") {
+      candidate = rest.replace(/^\r?\n/, "").replace(/^\s+/, "");
+    }
+  }
+  if (!candidate.startsWith(HANDOFF_HEADER)) return null;
   // The header must be on its own line, not a longer word.
-  const afterHeader = trimmed.slice(HANDOFF_HEADER.length);
+  const afterHeader = candidate.slice(HANDOFF_HEADER.length);
   if (afterHeader.length > 0 && afterHeader[0] !== "\n" && afterHeader[0] !== "\r") return null;
 
   // Parse the contiguous header block of `key: value` lines. Drop the

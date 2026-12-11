@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:45:23.431Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Plugin fixes PASS (cb29a24/515b380/c15b2e0/39a2a4f/687458d) — dispatching test-engineer 4.1/4.2 re-run + lld-1 allowlist",
+  "body": "agent-developer fixed m-0983 (strip-only load) + m-0985 (handoff detection); live-verified: real factory dispatch emits source=factory trace fc4dbd9b.../6820117e.... Dispatching test-engineer: implement the m-0984 accepted-risk allowlist in tests/security/secret_scan_gate.py per design.md, then re-run 4.1 (self-audit both halves) + 4.2 (secret-scan gate). Build<->test cycle 2 of 3.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1008"
+}

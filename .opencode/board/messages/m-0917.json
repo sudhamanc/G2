@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-09T05:42:13.720Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: LLD decisions for add-project-reporting-and-appointments — PDF renderer, async command principal, export idempotency",
+  "body": "Key choices in the LLD (design.md ## Detailed design, commit a30ea61) that downstream agents may challenge: (1) PDF renderer = fpdf2 (pure Python, no native deps — resolves ADR-0019's open item; fallback stays the HLD's print-ready HTML); (2) the async command envelope carries the acting principal (sub + roles) so the command consumer makes the SAME Cedar decision as the REST path (HLD Flow 3) — queue policy alone is not the boundary for commands; (3) exportStatusReport needs no Idempotency-Key (re-export re-renders the same stored snapshot; the only write is the idempotent export_key set, conditional UPDATE — effect-free by construction); (4) appointment events carry no orderid (no order tie; name has no 'Order'); (5) info.version bumped 1.0.0 -> 1.1.0 on both contracts (additive, /v5 base path unchanged). Alternatives rejected: a response queue for async commands (result is observable via the API; showcase scale); a materialized jeopardy roll-up table (HLD D4, read-time aggregation); durable executions for report generation (HLD D9).",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md",
+    "contracts/openapi/project-management.yaml",
+    "contracts/asyncapi/project-management.yaml"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0917"
+}

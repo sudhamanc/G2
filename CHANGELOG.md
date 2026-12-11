@@ -3,6 +3,94 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-project-reporting-and-appointments (2026-12-11)
+
+### Added
+
+- **project-management** (§2.1 capability — roadmap #7, additive extension of
+  the delivered customer-project core; `services/project-management`,
+  `Galaxy-dev-ProjectManagement` extended additively — no new stack):
+  - **Appointments (TMF646 v4)** — a TMF630-conformant `appointment`
+    resource under `/tmf-api/projectManagement/v5` (list/get/create/patch),
+    booked against a customer project and optionally one of its sites, with
+    participants, place, category and a required time window. The TMF646
+    lifecycle (`initialized → confirmed → completed | failed`, cancellable
+    before completion) is validated **inside** the DSQL transaction with
+    whole-transaction OCC retry; every accepted transition appends a
+    server-side `{from, to, at, by}` entry and sets its timestamp column.
+    **ADR-0018:** rescheduling (`validFor`/`relatedPlace`/`relatedParty`) is
+    allowed **only while `initialized`** — on `confirmed` it is a clean 409
+    `StateConflict` (cancel-and-rebook is the intended path); terminal states
+    reject any patch. Commands are idempotent under `Idempotency-Key`;
+    `created_by` comes from the verified JWT `sub`, never the payload;
+    `customerProjectId`/`siteId` are non-patchable (mass-assignment 400).
+  - **Project jeopardy roll-up** — `GET /customerProject/{id}/jeopardySummary`:
+    a **read-time aggregation** over #6's milestone jeopardy (no new table, no
+    new event), grouping every milestone in jeopardy with its reason by the
+    site(s) its order covers (multi-site order → milestone under each covered
+    site); entries clear automatically on recovery.
+  - **Exportable status reports** — `POST /statusReport` (Idempotency-Key
+    required) records an **immutable snapshot instance** (project health,
+    per-site progress, milestones, jeopardy roll-up, open RAID, upcoming
+    appointments); regenerating produces a new instance, never a mutation.
+    `POST /statusReport/{id}/export` renders the stored snapshot with
+    **fpdf2 plain-text APIs only** (never `write_html` on untrusted strings;
+    Pydantic length caps on every free-text field) and returns a **presigned
+    GET URL (15-min TTL, single object, never logged)** for the PDF stored
+    under the **server-generated key `project-reports/{projectId}/{reportId}.pdf`**
+    (ids UUID-validated before key construction — no caller-influenced key, no
+    SSRF surface). Re-export is effect-free.
+  - **Async command entry (sync + async on every edge)** — the SQS command
+    queue `project-management-commands` (+ DLQ, `maxReceiveCount` 5, ESM,
+    batch 10, `ReportBatchItemFailures`) and a command-consumer Lambda
+    invoking the **same** handlers the REST router uses through the **shared**
+    principal-scoped idempotency gateway (entry-independent record key). The
+    closed envelope carries `command`/`payload`/`idempotencyKey`/
+    `correlationId`/`principal`; the **R1 trust invariant** (the envelope
+    `principal` is an assertion by a trusted producer — `sqs:SendMessage` is
+    CDK-restricted to trusted internal principals) is stated in `commands.py`
+    and pinned with a test; the consumer **fails closed** on malformed
+    envelopes and makes the **same Cedar decision on every message** (no
+    internal-command shortcut). Permanent outcomes are acked; transient
+    failures redeliver → DLQ after 5.
+  - **Events:** two new `galaxy.project-management.*` types —
+    `AppointmentCreateEvent` (full created resource) and
+    `AppointmentStateChangeEvent` (`{appointment: {id, status}}`) — through
+    the existing `project_outbox`, committed in the same DSQL transaction;
+    envelope invariants: `subject` = the appointment id, `correlationid`
+    always, **no `orderid`** (appointments carry no order tie),
+    `data.eventId` == envelope `id`; a rejected change or a reschedule
+    publishes nothing.
+  - **Scoping extended** to appointments and reports (no new Cedar actions):
+    collection row-filter + per-item `readProjectData`/`manageProjectData`
+    decisions; an unassigned PM gets a clean TMF 403 with **no data** on all
+    nine new operations; fail-closed 503 when the policy service is
+    unavailable.
+  - **Data:** two DSQL tables (`project_appointment`, `project_status_report`;
+    migrations `0021`–`0028`, typed filter/sort columns + `CREATE INDEX ASYNC`,
+    `jsonb` only for opaque payloads) — no existing table changes.
+  - Infrastructure: additive entries to `Galaxy-dev-ProjectManagement` —
+    command queue + DLQ + ESM, command-consumer Lambda + least-privilege role,
+    documents bucket `galaxy-dev-project-management-documents`
+    (`project-reports/` prefix, `autoDeleteObjects`), router env
+    (`DOCUMENTS_BUCKET_NAME`, `REPORT_DOWNLOAD_TTL_SECONDS` default 900) +
+    `project-reports/*` S3 grant. No new stack, no new secret, no VPC, no
+    hourly-charged service; idle cost ≈ $0.
+  - Docs: `services/project-management/README.md` (extended),
+    `docs/demo/add-project-reporting-and-appointments.md`,
+    `docs/runbooks/deploy-dev.md` (§3o #7 extension note, §5 #7 rollback).
+
+### Changed
+
+- **project-management** (planned baseline → delivered): the "Status reports
+  are generated from live data" requirement moves from planned baseline to
+  delivered, exportable behavior (snapshot incl. jeopardy roll-up + upcoming
+  appointments); the assigned-customer scoping requirement is extended to name
+  appointments and reports. The #6 README's "hard #7 boundary" is lifted — the
+  API surface is now 25 operations. Portal screens (#22–23) and the
+  project-status agent (#13) consume the delivered APIs/events/contract
+  without rework.
+
 ## add-project-management-core (2026-12-09)
 
 ### Added

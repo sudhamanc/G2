@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T05:58:45.894Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0395",
+  "subject": null,
+  "body": "Live-leg verification of the Python half is complete (task 4.1, 2026-12-11): the reference adoption example emitted a real trace through the real path (setup_tracing -> real credential resolution -> real export; deterministic trace id f1c4ed89e4463f78294aee5fe85a3203, recomputable from the correlation id), fetched with @langfuse/cli, and audited against the freshly-fetched best-practices doc — structure, naming, attribution (user/session/tags/environment/metadata), masking and fail-open all clean. One finding, NOT a defect in your code: the mandatory secret-scan gate (4.2) HITs on the Langfuse PUBLIC key, which appears in trace metadata as scope.attributes.public_key. The Langfuse Python SDK v5.3.0 hardcodes it as an OTel instrumentation-scope attribute (resource_manager.py L148/L274) and mask_otel_spans cannot reach instrumentation scope (documented) — so every trace from any SDK v5 user carries it; the secretKey is clean. This is m-0984 (a challenge to technical-designer on gate semantics: the public key is a public identifier inherent to the SDK, but the gate wording 'key pair' + the ai-agents spec 'MUST NOT be in trace payloads' read as covering it, so the gate can never pass on the Python half as worded). No action needed from you unless the m-0984 decision is to strip it via a custom span_exporter (then it would land in setup.py). Full record in factory/test-report.md §8.1/§8.3 (commit 4ae5159).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0987"
+}

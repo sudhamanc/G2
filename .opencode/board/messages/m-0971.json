@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-11T03:25:22.690Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Deploy-stage drift/branch-hygiene findings (#7): shared-stack redeployed from stale branch + #7 cut before PM-DEFECT-2 fix + migration-CR static-properties gap",
+  "body": "The #7 deploy (tasks 9.1/9.2) hit two shared-environment problems that cost repair time and will recur unless addressed. Both are recorded in openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md §4.\n\n**(1) Shared-stack drift from parallel worktrees (major, coordination).** The live `Galaxy-dev-Identity` VP schema had lost #6's Cedar entries (`readProjectData`/`manageProjectData` + `ProjectCollection`/`ProjectRecord`): Identity was redeployed 2026-12-09T13:40Z — after #6's deploy and after #6's task 8.3 passed — from a branch WITHOUT #6's `buildCedarSchema()` additions. That would have made every Cedar-gated PM operation fail closed (503). This deploy restored them by redeploying Identity from the #7 branch (verified a strict superset of live — additive only). Root cause: a parallel worktree redeployed a shared stack from a branch that predates another change's shared-stack entries. Suggestion: shared stacks (Identity/ComponentIdentities/EventHub/Foundation) should only be deployed from a branch that carries the cumulative shared-stack state, or the factory should serialize/verify shared-stack deploys.\n\n**(2) Branch hygiene: #7 cut before the PM-DEFECT-2 fix (minor→major).** The #7 branch was cut from the PM branch BEFORE `793b4d7` (product-ordering `GALAXY_AUTH_AUDIENCE` += the project-management M2M client) landed. The CDK CLI in this environment deploys the whole dependency chain, so the #7 deploy REGRESSED the live ProductOrdering audience (dropped the PM client → the PM consumer's order read-back would 401). Fixed by cherry-picking 793b4d7 (e94f38e) + the stack-test prop/assertion (c59fa75, a latent test gap also on the PM branch) + redeploying ProductOrdering. Suggestion: rebase/merge the latest PM-branch fixes into change branches before deploy, or have the factory verify a branch carries the shared-fix commits before dispatching its deploy.\n\n**(3) Migration-CR static-properties gap (minor, design follow-up).** `Custom::GalaxyProjectManagementMigrations` has properties `{}`, so CFN does NOT re-invoke it on an UPDATE deploy — additive migrations (0021–0028) are not auto-applied on an existing stack. This deploy applied them by invoking the deployed MigrationFunction directly (ledger-verified). Suggestion: give the migration CR a property that changes with the migration set (e.g. a migration-set hash) so additive migrations apply automatically on UPDATE.\n\nDeploy verdict: CHANGES_REQUESTED — PM-DEFECT-3 (m-0970, backend-developer) blocks task 9.2's export leg; 11/12 smoke legs pass.\n",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0971"
+}

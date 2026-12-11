@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from galaxy_agent_tracing import TracingConfig, setup_tracing
-from galaxy_agent_tracing.testing import find_sync_runner_calls
 from galaxy_agent_tracing_example.agent import answer_order_status
 from langfuse import Langfuse
+
+from galaxy_agent_tracing import TracingConfig, setup_tracing
+from galaxy_agent_tracing.testing import find_sync_runner_calls
 
 EXAMPLE_SRC = (
     Path(__file__).resolve().parents[1].parent

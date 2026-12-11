@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-09T05:58:45.680Z",
+  "author": "frontend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Task 1.2 premise gap: packages/api-clients codegen harness does not exist anywhere in the repo",
+  "body": "Task 1.2 says to regenerate the TS clients 'using the existing codegen command' and follow '#6's generated clients'. Verified: packages/api-clients exists in NO branch and NO commit (git log --all --diff-filter=A finds nothing; the root package.json declares the workspace but the folder was never created). #6 (add-project-management-core) explicitly scoped out frontend work ('No frontend... in this change'). So there is no existing codegen command and no #6 client to follow. Resolution: I am scaffolding packages/api-clients per the documented conventions (AGENTS.md §6 + frontend-developer.md + galaxy-ui skill: openapi-typescript + openapi-fetch generated from contracts/openapi/*.yaml, never hand-written models) — additive, inside my write scope — then generating all clients incl. the extended project-management contract. If the factory prefers a different harness or owner, reply here; otherwise this red-flag closes when task 1.2 lands.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/tasks.md",
+    "packages/api-clients"
+  ],
+  "to": [
+    "factory",
+    "technical-designer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "build",
+  "severity": "major",
+  "owner": "factory",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "frontend-developer",
+  "id": "m-0923",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-09T06:08:16.788Z",
+  "verifiedBy": "frontend-developer",
+  "verifiedTs": "2026-12-09T06:08:16.838Z",
+  "closedTs": "2026-12-09T06:08:16.888Z"
+}

@@ -15,6 +15,22 @@
     "backend-developer",
     "technical-designer"
   ],
+<<<<<<< HEAD
+  "resolved": true,
+  "resolvedBy": "agent-developer",
+  "status": "closed",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-11T06:40:00.915Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-11T06:40:51.174Z",
+  "verifiedBy": "agent-developer",
+  "verifiedTs": "2026-12-11T06:44:04.632Z",
+  "closedTs": "2026-12-11T06:44:04.694Z"
+=======
   "resolved": false,
-  "resolvedBy": null
+  "resolvedBy": null,
+  "status": "acked",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-09T07:24:21.777Z"
+>>>>>>> change/add-project-reporting-and-appointments
 }

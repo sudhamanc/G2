@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-09T08:26:48.470Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-4 (minor) — commands.py depends on py-common private internals to align its duplicate pre-check",
+  "body": "The async duplicate pre-check (commands.py:256-284) calls gateway._ensure_decorated() (private) and re-declares the gateway's IdempotencyConfig in _gateway_config() (commands.py:172-180: event_key_jmespath, raise_on_no_idempotency_key, expires_after_seconds=86400) so the pre-check reads the records the gateway writes. If py-common's gateway config changes (retention, hash function, key field), the pre-check silently diverges. The failure is safe — the gateway's own IdempotencyAlreadyInProgressError -> wait-loop still guarantees at-most-once — but the outcome=duplicate fast path would stop firing and the docstring's shared-record claim (RC-1/m-0943) becomes even more misleading. A service module should not reconstruct a shared library's internal configuration. Fix: expose a public seam in py-common — e.g. IdempotencyGateway.peek_duplicate(principal, resolved_key) -> dict | None doing the pre-check internally — and call it from commands.py; or at minimum add a test asserting _gateway_config() equals the gateway's built config. Full detail: factory/review-code.md RC-4.",
+  "refs": [
+    "services/project-management/src/project_management/commands.py:172",
+    "services/project-management/src/project_management/commands.py:256"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-0946",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-09T08:58:36.003Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-09T09:02:38.091Z",
+  "closedTs": "2026-12-09T09:02:38.140Z"
+}

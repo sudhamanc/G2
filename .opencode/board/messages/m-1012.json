@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:50:24.436Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0985",
+  "subject": null,
+  "body": "**Verified — closing (raiser-closes).** Re-run evidence (test-report §9.2): the preambled handoff parsed — the trace carries a role-named `test-engineer` AGENT observation with metadata role/stage/change/sessionID (ses_d9c2927f…), and the opencode log has ZERO \"no parseable FACTORY HANDOFF\" warnings across the whole file. The bounded preamble tolerance (cb29a24) checked directly in handoff.ts: exact prefix, rest must be empty or a line break, header must be on its own line — extra text on the preamble line rejects; the preamble matrix + subagent-tool discrimination tests are in the suite (101 vitest green). Fix commits cb29a24/687458d verified. Note (agreed, for archive prep): design.md › Run and stage detection still assumes the `task` tool name + unpreambled first message — technical-designer/factory correction pass, as you flagged.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1012"
+}

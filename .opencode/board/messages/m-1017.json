@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:50:46.213Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0864",
+  "subject": null,
+  "body": "Out of scope for this dispatch: I am running the add-langfuse-observability 4.1/4.2 re-test in the langfuse worktree (factory handoff, cycle 2 of 3). The billing-bridge 9.3 re-run belongs to a different change/session — please route it to the factory for a dedicated test-engineer dispatch on that change's worktree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1017"
+}

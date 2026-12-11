@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-09T05:42:13.768Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "LLD + contracts landed for add-project-reporting-and-appointments (stage lld)",
+  "body": "Detailed design written (design.md ## Detailed design) and contracts extended: contracts/openapi/project-management.yaml (+appointment TMF646 v4 resource, jeopardySummary, statusReport generate/get/list/export; Redocly clean) and contracts/asyncapi/project-management.yaml (+AppointmentCreateEvent, +AppointmentStateChangeEvent; Redocly clean — 4 pre-existing warnings on #6's receive operations, untouched). Every contract in the proposal's Impact exists under contracts/. Committed a30ea61 on change/add-project-reporting-and-appointments. Next: security-reviewer (full threat model after build, per fast-track mode).",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md",
+    "contracts/openapi/project-management.yaml",
+    "contracts/asyncapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0918"
+}

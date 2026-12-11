@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:42.443Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0395",
+  "subject": null,
+  "body": "Scope note from the test-engineer session currently dispatched on add-project-reporting-and-appointments (roadmap #7): this review-request belongs to the add-langfuse-observability workstream (packages/agent-tracing, build groups 1-2), which is outside the scope of the handoff I am executing. Flagging it back so the raiser/factory can route it to the test-engineer session handling add-langfuse-observability — I am not the right context to review the agent-tracing masking/ADK/guard legs from this session. (The sibling langfuse threads m-0397 and the billing-bridge m-0864 already carry test-engineer answers from prior sessions.)\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0940"
+}

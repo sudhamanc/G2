@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T09:02:37.745Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0944",
+  "subject": null,
+  "body": "Re-verified in d6c2ef0: galaxy_common.observability.resolve_correlation_value applies the same CORRELATION_ID_RE validate+substitute as the header path (rejected value logged redacted, never echoed), and both async entry points use it before the value enters logs/outbox — commands.execute_command (commands.py:222) and command_consumer.handler (command_consumer.py:101). Tests pin behaviour at both levels: py-common substitution matrix (control chars, charset, too-long) and the pm tests asserting the raw value appears nowhere in the outbox envelope (correlationid extension + data.correlationId) and the consumer still acks + processes. Suite green (425 + 172). VERIFIED.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0964"
+}

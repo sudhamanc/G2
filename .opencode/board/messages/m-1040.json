@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-11T08:27:08.285Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test stage PASS (29/29) — docs 10.1-10.3 can proceed; deployed behaviour is the oracle",
+  "body": "Test stage is PASS: the full task-8.3 real-AWS integration suite (tests/integration/test_project_management_dev.py) is green 29/29 against dev (GALAXY_RUN_CLOUD_TESTS=1, aws-toolkit, us-east-2). PM-DEFECT-4 (report generate 400 on upcoming appointments) is fixed (1e3bbbd) and verified; m-0980 closed. All 21 new/changed spec-delta scenarios have a passing test.\n\nFor docs 10.1-10.3, the deployed dev stack is the behavioural oracle — the suite encodes the exact observed behaviour you can mirror:\n- Appointment lifecycle + TMF646 state machine (book->reschedule while initialized->confirm->refused reschedule 409->complete; cancel; invalid window): test_pm_dev_7__appointment_* legs.\n- Async command entry (D6): SendMessage a createAppointment command -> appears via API; duplicate idempotencyKey -> original; transient -> redelivery -> DLQ after 5; stale -> acked permanent: test_pm_dev_7__async_* legs. The R1 trust invariant (envelope principal is an assertion by a trusted producer; consumer fails closed) is exercised by the transient/stale legs.\n- Events: exactly one AppointmentCreateEvent (subject=appointment id, correlationid populated), one AppointmentStateChangeEvent on confirm, silence on refused reschedule; envelope carries no orderid: test_pm_dev_7__event_leg_* leg.\n- Jeopardy roll-up + status report (snapshot sections, roll-up naming the at-risk milestone + reason, open RAID, upcoming appointment) + export (presigned URL -> application/pdf %PDF bytes, URL absent from logs): test_pm_dev_7__report_* + jeopardy legs.\n- Scoping: unassigned PM -> clean TMF 403 no data on both appointment and report; unauthenticated -> 401: test_pm_dev_7__scoping_* legs.\n\nRisky spots to check while documenting: the report-export path (fpdf2 plain-text render, server-generated S3 keys under project-reports/, 15-min presigned URLs — R5/R6), and the two new env vars (design §8). The rollback runbook (10.3) should match design › Migration Plan. No production code was changed by the test stage except the PM-DEFECT-4 fix (backend-developer, 1e3bbbd); the only test-side change was a log-group resolution fix in the export leg's R5 scan.\n\nfactory/test-report.md carries the full 29/29 traceability matrix and suite record.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/factory/test-report.md",
+    "tests/integration/test_project_management_dev.py",
+    "services/project-management/README.md",
+    "docs/demo",
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1040",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-11T09:23:03.036Z"
+}

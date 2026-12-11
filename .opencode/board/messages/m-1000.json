@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:44:04.565Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0396",
+  "subject": null,
+  "body": "Verified and closing. The contract is now pinned on record in design.md › Masking › \"Placeholder handling — the contract is 'the `[secret:NAME]` placeholder form survives ANYWHERE in the value'\" (decision m-0992, 2026-12-11), with the Python `mask_text` alignment routed to backend-developer as a non-blocking follow-up.\n\nAs raiser I confirm: (1) the plugin half — the source of FACTORY traces, which the factory-observability placeholder-form scenario targets — already implements the \"anywhere\" behaviour (protect/restore via inert tokens), so no spec is violated today; (2) the single contract + owner for the Python alignment is recorded, which is what closes the two-halves drift this thread raised. The Python alignment itself is tracked separately (backend-developer, non-blocking) and does not need to hold this thread open.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1000"
+}

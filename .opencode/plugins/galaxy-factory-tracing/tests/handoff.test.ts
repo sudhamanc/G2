@@ -104,3 +104,94 @@ Some prose mentioning change: evil and stage: deploy and role: hacker`;
     expect(parseHandoff(text)).toEqual({ change: "c", stage: "build", role: "r" });
   });
 });
+
+// m-0985: opencode 2.4.5 prepends this exact line to every child
+// session's first user message (the real shape the plugin sees in
+// production — the fixtures above use the unpreambled dispatch text).
+describe("parseHandoff — opencode subagent preamble (m-0985)", () => {
+  const PREAMBLE = "You are a subagent spawned by another session.";
+
+  it("parses a child first message carrying the known preamble (the real opencode shape)", () => {
+    expect(parseHandoff(`${PREAMBLE}\n${DISPATCH_HANDOFF}`)).toEqual({
+      change: "add-langfuse-observability",
+      stage: "build",
+      role: "agent-developer",
+    });
+  });
+
+  it("tolerates blank lines between the preamble and the header", () => {
+    expect(parseHandoff(`${PREAMBLE}\n\n  ${DISPATCH_HANDOFF}`)).toEqual({
+      change: "add-langfuse-observability",
+      stage: "build",
+      role: "agent-developer",
+    });
+  });
+
+  it("handles CRLF after the preamble", () => {
+    const text = `${PREAMBLE}\r\nFACTORY HANDOFF\r\nchange: c\r\nstage: build\r\nrole: r\r\n`;
+    expect(parseHandoff(text)).toEqual({ change: "c", stage: "build", role: "r" });
+  });
+
+  it("rejects extra text on the preamble's own line (bounded: the known line only)", () => {
+    expect(parseHandoff(`${PREAMBLE} FACTORY HANDOFF\nchange: c\nstage: build\nrole: r\n`)).toBeNull();
+    expect(
+      parseHandoff(`You are a subagent spawned by another session. Really.\n${DISPATCH_HANDOFF}`),
+    ).toBeNull();
+  });
+
+  it("rejects when the preamble is followed by non-handoff content", () => {
+    expect(parseHandoff(`${PREAMBLE}\nPlease run the tests.`)).toBeNull();
+  });
+
+  it("rejects the preamble alone", () => {
+    expect(parseHandoff(PREAMBLE)).toBeNull();
+    expect(parseHandoff(`${PREAMBLE}\n`)).toBeNull();
+  });
+});
+
+// m-0985: opencode 2.4.5 prepends the subagent preamble to every child
+// session's first user message, so the real production shape is
+// preamble + FACTORY HANDOFF block. These tests pin the real shapes —
+// the fixtures above use unpreambled prompts, which is exactly the
+// test-environment divergence that let the defect through.
+describe("parseHandoff — opencode 2.4.5 subagent preamble (m-0985)", () => {
+  const PREAMBLE = "You are a subagent spawned by another session.";
+
+  it("parses a preambled first message (the real opencode 2.4.5 shape)", () => {
+    const text = `${PREAMBLE}\n${DISPATCH_HANDOFF}`;
+    expect(parseHandoff(text)).toEqual({
+      change: "add-langfuse-observability",
+      stage: "build",
+      role: "agent-developer",
+    });
+  });
+
+  it("parses the preamble followed by blank line(s) before the header", () => {
+    expect(parseHandoff(`${PREAMBLE}\n\n\n${DISPATCH_HANDOFF}`)).toEqual({
+      change: "add-langfuse-observability",
+      stage: "build",
+      role: "agent-developer",
+    });
+  });
+
+  it("parses the preamble with CRLF line endings", () => {
+    const text = "FACTORY HANDOFF\r\nchange: c\r\nstage: build\r\nrole: r\r\n";
+    expect(parseHandoff(`${PREAMBLE}\r\n${text}`)).toEqual({ change: "c", stage: "build", role: "r" });
+  });
+
+  it("rejects extra text on the preamble's own line (bounded: only the known preamble)", () => {
+    // The preamble must be the whole line — appended prose means the block
+    // does not start the message after the known preamble.
+    expect(parseHandoff(`${PREAMBLE} Now please also read this.\n${DISPATCH_HANDOFF}`)).toBeNull();
+  });
+
+  it("rejects arbitrary prose before the header (only the known preamble is tolerated)", () => {
+    expect(parseHandoff(`Sure thing! Here is your task.\n${DISPATCH_HANDOFF}`)).toBeNull();
+    expect(parseHandoff(`You are a subagent spawned by another session. Extra.\n${DISPATCH_HANDOFF}`)).toBeNull();
+  });
+
+  it("the preamble alone (no handoff block after it) is not a handoff", () => {
+    expect(parseHandoff(PREAMBLE)).toBeNull();
+    expect(parseHandoff(`${PREAMBLE}\nJust do your best.`)).toBeNull();
+  });
+});

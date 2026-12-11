@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-11T05:58:49.961Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review-request — 4.1/4.2 test artifacts (secret-scan gate is a security control; parallel-session reconciliation); stage verdict CHANGES_REQUESTED, defects tracked in m-0983/m-0984/m-0985",
+  "body": "Test-stage artifacts for add-langfuse-observability tasks 4.1/4.2 (commit 4ae5159). Stage verdict is CHANGES_REQUESTED — the 3 open defects (m-0983 plugin load, m-0985 handoff detection, m-0984 public-key gate semantics) live in the plugin/SDK/gate-semantics, NOT in these test artifacts; the gate, runner and report below are complete and committed.\n\n**Files changed:**\n- `openspec/changes/add-langfuse-observability/factory/test-report.md` — §8 live-trace-leg record (audit table, defect table, gate results, parallel-session note).\n- `tests/security/secret_scan_gate.py` — the canonical task-4.2 mandatory secret-scan build gate (built during the parallel 4.1/4.2 run; committed here as the canonical tool).\n- `packages/agent-tracing/tests/live/run_example_live.py` — live runner that emits a real product-half trace through the real adoption path.\n\n**Risky spots / what to check:**\n1. `secret_scan_gate.py` is a **security control** (a hit fails the gate and blocks stage sign-off). Verify: (a) it NEVER prints a secret value — known-value hits report a stable label + observation id + field path + a redacted snippet, and pattern hits report the pattern name + a snippet with every known secret replaced inline (`_safe_snippet`); (b) field coverage (`name`, `input`, `output`, `metadata`, `tags`) is sufficient — structural fields (ids, timestamps, costs) carry no free-form payload; (c) the `[secret:NAME]` placeholder exclusion in the pattern check is correct (placeholders are the sanctioned form, not gaps); (d) it imports `MASK_PATTERNS` from `galaxy_agent_tracing.masking` (the shared artifact) rather than redefining it; (e) exit codes 0/1/2 are right.\n2. The **parallel-session reconciliation** — two test-engineer sessions ran 4.1/4.2 in this worktree; the report §8 note + defect table credit both. Check the record is accurate and not double-counting.\n3. `run_example_live.py` takes the real path (no test seams) — check it cannot leak credential values (it prints only the trace id + the stub answer).\n\n**Context:** the gate was run live over the Python-half trace — 2 hits, both the Langfuse public key at `metadata.scope.attributes.public_key` (secretKey clean); that finding is m-0984 (a gate-semantics decision for technical-designer), not a gate-implementation defect.\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/factory/test-report.md",
+    "tests/security/secret_scan_gate.py",
+    "packages/agent-tracing/tests/live/run_example_live.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0988"
+}

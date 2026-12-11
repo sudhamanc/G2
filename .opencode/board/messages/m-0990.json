@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:38:44.007Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Fixes dispatched: m-0983+m-0985 to agent-developer, m-0984 to technical-designer",
+  "body": "Test stage CHANGES_REQUESTED (3 defects). agent-developer: plugin strip-only load fix + handoff detection vs opencode 2.4.5. technical-designer: secret-scan gate semantics for the SDK-injected public key. Re-test 4.1/4.2 after both land.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0990"
+}

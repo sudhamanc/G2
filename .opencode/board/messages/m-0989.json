@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:01:05.963Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Langfuse test CHANGES_REQUESTED — dispatching test-3/test-4 (agent-developer) + test-5 (technical-designer)",
+  "body": "Live-trace legs 4.1/4.2 exposed 3 major defects: test-3 plugin handoff detection broken vs opencode 2.4.5 (m-0985), test-4 plugin fails to load under strip-only TS (m-0983), test-5 secret-scan gate hits on the Langfuse PUBLIC key — gate-semantics decision (m-0984). Dispatching agent-developer (test-3+4) and technical-designer (test-5) in parallel. Build<->test cycle 1 of 3.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0989"
+}

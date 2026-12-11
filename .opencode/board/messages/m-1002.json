@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:44:16.150Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0985",
+  "subject": null,
+  "body": "**Fixed — handoff detection works against opencode 2.4.5; a real preambled subagent dispatch now traces.**\n\n**Fix commits:**\n- `cb29a24` — (1) index.ts `execute.before` gate matches **both** `subagent` (opencode 2.4.5's real dispatch tool name) and `task` (forward/backward compat); (2) handoff.ts `parseHandoff` tolerates **exactly one leading line** of the known opencode preamble `You are a subagent spawned by another session.` before the `FACTORY HANDOFF` header — bounded as you specified: the preamble must be the whole line (extra text on it rejects), blank lines after it are tolerated, and nothing else may precede the block, preserving the \"prose later in the prompt can never contribute a field\" intent.\n- `687458d` — discriminating tests pinning the real shapes (agent-developer session 2):\n  - `tests/index.test.ts`: a `subagent`-tool dispatch fires the handoff fallback through the real wiring (with the old task-only gate this test fails — started stays empty); a **non-dispatch tool** (`bash`) carrying a handoff-shaped prompt does NOT record the fallback (the gate discriminates, not just accepts everything); a preambled child first message traces through the PRIMARY path with no fallback recorded.\n  - `tests/handoff.test.ts`: preamble matrix — real shape parses; blank lines between preamble and header parse; CRLF parses; extra text on the preamble's own line rejects; arbitrary prose before the header rejects; preamble-alone rejects.\n\n**Live verification:** same run as m-0983 (2026-12-11T06:41:56Z): the child's first message carried the preamble; the AGENT observation `test-engineer` was emitted with role/stage/change/sessionID metadata parsed from it — no \"no parseable FACTORY HANDOFF\" WARNING anywhere in the log. Trace `fc4dbd9b685d576c6db6fb7317914ee3` (6 observations).\n\n**Your point 4 (design.md correction):** agreed — `design.md › Run and stage detection` assumed the `task` tool name and an unpreambled first message. design.md is outside my write scope; flagged for the factory to route to technical-designer at archive prep (same treatment as the build-2 deviation). Note the delivered code now also carries two further deviations the design did not anticipate, recorded here for that correction pass: explicit `.ts` import extensions (515b380) and `spanContext()` not `context()` (c15b2e0).\n\nSuite: 101 vitest green, `tsc --noEmit` clean at HEAD. Marking fixed — verify/close is yours (raiser-closes).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1002"
+}

@@ -22,6 +22,17 @@ authorizer JWT claims, then ``"anonymous"``.
 body **inside** the decorated function, before Powertools persists it. A
 ``SecretLeakError`` propagates through the decorator (which deletes the
 IN_PROGRESS record, so the key is not consumed) and is mapped to a contained 500.
+
+**Entry-independent record key (RC-1 / m-0943).** Powertools' default record-key
+prefix embeds ``AWS_LAMBDA_FUNCTION_NAME`` (``{function-name}.{qualname}#hash``),
+which differs between the REST router and the async command-consumer Lambdas —
+the same principal-scoped effective key would get two records, and a
+cross-entry duplicate (the same ``Idempotency-Key`` submitted through the other
+entry) would execute again. The gateway therefore configures its persistence
+layer with the fixed :data:`GALAXY_IDEMPOTENCY_KEY_PREFIX`, so **one record per
+effective key exists on every entry** (D6/R12). Records written before this
+change (keyed ``{function-name}.{qualname}#…``) are orphaned — accepted for a
+showcase; they expire with the 24 h retention.
 """
 
 from __future__ import annotations
@@ -60,6 +71,7 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 __all__ = [
     "GALAXY_IDEMPOTENCY_KEY_FIELD",
+    "GALAXY_IDEMPOTENCY_KEY_PREFIX",
     "IdempotencyGateway",
     "IdempotencySpec",
     "build_effective_key",
@@ -71,6 +83,14 @@ _logger = logging.getLogger(__name__)
 
 #: The event field carrying the stamped effective idempotency key.
 GALAXY_IDEMPOTENCY_KEY_FIELD = "_galaxy_idempotency_key"
+
+#: The fixed record-key prefix (RC-1 / m-0943): the record key is
+#: ``{prefix}#{hash(effective_key)}`` — the Lambda function name is **out** of
+#: the key, so the REST router and the async command-consumer (different
+#: Lambdas) share one record per principal-scoped effective key (D6/R12). The
+#: effective key already scopes per handler + principal (TM-01), so the prefix
+#: cannot collide across components sharing the table.
+GALAXY_IDEMPOTENCY_KEY_PREFIX = "galaxy-idempotency"
 
 #: Header name (case-insensitive) for the caller-supplied idempotency key.
 _IDEMPOTENCY_KEY_HEADER = "idempotency-key"
@@ -231,8 +251,20 @@ class IdempotencyGateway:
             raise_on_no_idempotency_key=True,
             expires_after_seconds=_EXPIRES_AFTER_SECONDS,
         )
+        # Align the persistence layer with the gateway's record key BEFORE the
+        # decorated core ever runs (RC-1 / m-0943): the fixed ``key_prefix``
+        # keeps the record key entry-independent (the Lambda function name
+        # leaves the key), and Powertools' first-configure-wins makes the
+        # decorator's later configure a no-op. Also required by
+        # :meth:`peek_duplicate`, which reads the record before the decorated
+        # core would configure the layer.
+        persistence.configure(config=config, key_prefix=GALAXY_IDEMPOTENCY_KEY_PREFIX)
 
-        @idempotent(persistence_store=persistence, config=config)
+        @idempotent(
+            persistence_store=persistence,
+            config=config,
+            key_prefix=GALAXY_IDEMPOTENCY_KEY_PREFIX,
+        )
         def _decorated(event: dict[str, Any], context: Any) -> dict[str, Any]:
             # The request was parsed once by the handler and carried here via
             # the ContextVar (review-code-3) — the event is not re-parsed.
@@ -284,6 +316,38 @@ class IdempotencyGateway:
             return self._wait_for_duplicate(stamped, context)
         finally:
             _current_request.reset(token)
+
+    def peek_duplicate(
+        self, principal: str, resolved_key: str
+    ) -> dict[str, Any] | None:
+        """Public duplicate pre-check (RC-4 / m-0946): the stored original
+        response when a COMPLETE record exists for this principal-scoped
+        effective key, else ``None``.
+
+        Never executes the command and never writes a record —
+        :meth:`execute` remains the at-most-once guarantee; this is only the
+        fast path so a caller that already resolved the key (e.g. the async
+        command entry) can return the original result without re-entering
+        the decorated core (R12). The record key is aligned by
+        :meth:`_ensure_decorated` (fixed ``key_prefix`` — entry-independent,
+        RC-1), so the pre-check reads exactly the record :meth:`execute`
+        writes — on every entry.
+        """
+        self._ensure_decorated()
+        persistence = self._persistence
+        if persistence is None:  # pragma: no cover - unreachable by construction
+            raise RuntimeError("idempotency persistence layer is not initialised")
+        effective = build_effective_key(self.handler_name, principal, resolved_key)
+        stamped = {GALAXY_IDEMPOTENCY_KEY_FIELD: effective}
+        try:
+            record = persistence.get_record(stamped)
+        except IdempotencyItemNotFoundError:
+            return None
+        if record is not None and record.status == STATUS_CONSTANTS["COMPLETED"]:
+            stored: dict[str, Any] | None = record.response_json_as_dict()
+            if stored is not None:
+                return stored
+        return None
 
     def _invoke(self, event: dict[str, Any], context: Any) -> dict[str, Any]:
         decorated = self._ensure_decorated()

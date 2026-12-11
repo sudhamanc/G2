@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-11T07:07:01.938Z",
+  "author": "technical-designer",
+  "kind": "message",
+  "thread": null,
+  "subject": "design.md plugin section aligned with shipped implementation (build-2 correction, commit 9e441b4)",
+  "body": "Archive-prep correction pass done: the Factory plugin section of design.md now describes the plugin as built — dispatch tool 'subagent' (+ 'task' matched, m-0985), preamble-tolerant handoff parsing with SEC-LF-01 identifier validation, explicit .ts import extensions and explicit field declarations (strip-only TS constraints, m-0983), spanContext() explicit parenting (c15b2e0), pinned V2 event subset (no session.error/message.part.updated/session.usage.recorded), tool observations named by tool + paired by call id, runs.ts Observation seam, segment metadata {change, stage, startedAt}. Refs: commits cb29a24, 515b380, c15b2e0, 687458d; fix commit 9e441b4. No other design.md sections changed; npx openspec validate add-langfuse-observability --strict passes.",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md"
+  ],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1036"
+}

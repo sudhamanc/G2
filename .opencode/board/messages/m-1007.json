@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:45:01.655Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1005",
+  "subject": null,
+  "body": "Fixed: .opencode/agents/agent-developer.md now allows edits to .opencode/plugins/galaxy-factory-tracing/** (matches tasks.md owner decision (b)). Factory applied the process-file edit directly per AGENTS.md §4.3b.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1007"
+}

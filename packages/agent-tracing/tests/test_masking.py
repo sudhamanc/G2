@@ -8,15 +8,16 @@ raise path.
 import json
 
 import pytest
-from galaxy_agent_tracing.masking import (
-    MASK_PATTERNS,
-    galaxy_mask_otel_spans,
-    mask_text,
-)
 from langfuse.types import (
     MaskOtelSpansParams,
     OtelSpanData,
     OtelSpanIdentifier,
+)
+
+from galaxy_agent_tracing.masking import (
+    MASK_PATTERNS,
+    galaxy_mask_otel_spans,
+    mask_text,
 )
 
 TRACE_ID = "a" * 32
@@ -158,6 +159,45 @@ def test_placeholder_passthrough() -> None:
         galaxy_mask_otel_spans(params=_params({"input": "[secret:LANGFUSE_SECRET]"}))
         is None
     )
+
+
+def test_embedded_placeholder_survives_anywhere() -> None:
+    # design › Masking › "Placeholder handling" (board m-0396, decision
+    # 2026-12-11): the [secret:NAME] form survives ANYWHERE in a value, not
+    # only when the whole value is a placeholder — mirroring the plugin's
+    # protect/restore. Pattern 5 (keyword secret) would otherwise mangle the
+    # embedded placeholder into `[secret:[REDACTED]` (NAME lost).
+    text = '{"output": "used [secret:LANGFUSE_SECRET_KEY] to call"}'
+    assert mask_text(text) == text
+
+
+def test_embedded_placeholder_alongside_real_secret() -> None:
+    # Protecting the placeholder STRING exposes no value: real secrets in the
+    # same value are still masked; only the placeholder survives.
+    assert (
+        mask_text("password=hunter2secret [secret:NAME]")
+        == "password=[REDACTED] [secret:NAME]"
+    )
+
+
+def test_multiple_embedded_placeholders() -> None:
+    text = "[secret:A] and [secret:LONG_NAME] and [secret:B]"
+    assert mask_text(text) == text
+
+
+def test_placeholder_with_dot_in_name_passes_through() -> None:
+    # Parity with the plugin's PLACEHOLDER_RE character class
+    # ([A-Za-z0-9_.-] — dots allowed in the reference name).
+    assert mask_text("[secret:my.name_KEY]") == "[secret:my.name_KEY]"
+
+
+def test_embedded_placeholder_in_span_produces_no_patch() -> None:
+    # A value whose only "secret-shaped" content is an embedded placeholder
+    # is unchanged, so no span patch is produced.
+    result = galaxy_mask_otel_spans(
+        params=_params({"input": '{"output": "[secret:LANGFUSE_SECRET_KEY]"}'})
+    )
+    assert result is None
 
 
 def test_correlation_order_user_ids_never_masked() -> None:

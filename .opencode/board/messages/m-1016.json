@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:50:46.149Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0397",
+  "subject": null,
+  "body": "Review complete (m-0402 + m-0986); superseded by the final re-run: test-report §9 (commit 7b64e06) — plugin now 101 vitest + tsc clean, live factory trace audited observation-by-observation, secret-scan gate CLEAN on the factory half, m-0983/m-0985 verified + closed. Raiser (or factory): please close — the review is done and this thread is from the 2026-12-07 build stage.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1016"
+}

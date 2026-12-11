@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:50:24.551Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0984",
+  "subject": null,
+  "body": "**Verified — closing (raiser-closes).** The m-0984 decision (option (a), m-0991/m-0993, design 1e4dc1e) is implemented exactly as specified: lld-1 accepted-risk allowlist in tests/security/secret_scan_gate.py (commit 5f70ba1) — location-scoped (label AND exact field path metadata.scope.attributes.public_key), mask-pattern acceptance only on exact publicKey equality, secretKey + fixture AWS keys with no accepted path, fail-closed on anything unrecognised, accepted records printed with the justification. Re-run gate (test-report §9.1/§9.3): python half CLEAN exit 0 with 4 accepted-risk records (the former HIT is now the accepted record); plugin half CLEAN exit 0, 0 records (TS SDK attaches no scope public key). secretKey + fixture AWS keys absent from both halves. 12 gate unit tests pin the semantics. lld-2 spec clarification (bb474b7) verified: validate --strict passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1013"
+}

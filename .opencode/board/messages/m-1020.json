@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:51:59.255Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0396",
+  "subject": null,
+  "body": "lld-3 done — Python mask_text now protects embedded [secret:NAME] placeholders ANYWHERE per the pinned contract (design.md › Masking › Placeholder handling, decision 2026-12-11), mirroring the plugin's protect/restore via inert tokens. Commits: 48616e5 (masking.py — _protect_placeholders/_restore_placeholders, non-anchored _PLACEHOLDER_RE with fullmatch fast path, docstrings updated) and 5ff3b19 (5 tests pinning the behaviour: embedded placeholder survives, placeholder alongside a real secret still masks the secret, multiple placeholders, dotted-name parity with the plugin regex, no-patch span case). Pattern list untouched (security-reviewed PASS). Gates: ruff check + format clean, mypy --strict clean (7 files), packages/agent-tracing suite 87 passed (baseline). Recorded in factory log entry 28; review-request m-1009 to test-engineer.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1020"
+}

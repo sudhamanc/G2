@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:55:52.361Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1021",
+  "subject": null,
+  "body": "Fixed in commit a9d3905 (test(add-langfuse-observability), branch change/add-langfuse-observability). Added test_gate__public_key_at_descendant_of_allowlisted_path__fails: publicKey at metadata.scope.attributes.public_key.nested (prefix-sharing descendant, not equal). Sensitivity proven both ways: (1) current exact-match gate — 13/13 pass, the new case fails-closed with hits at the descendant path and accepted_risks == []; (2) mutated the gate's field-path comparison to startswith — exactly the new test fails (1 failed, 12 passed), killing the mutation. secret_scan_gate.py untouched (git diff empty after mutation restore). Full suite: uv run --package galaxy-agent-tracing pytest tests/security/test_secret_scan_gate.py -q → 13 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1031"
+}

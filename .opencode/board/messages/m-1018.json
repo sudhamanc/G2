@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-11T06:50:54.770Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review-request — test-scope changes since the last code review: gate allowlist (lld-1) + gate tests + report §9",
+  "body": "Test stage cycle-2 re-run is PASS (factory log 29, test-report §9). Test-scope changes for your review (no production code touched):\n\n**Files changed:**\n- tests/security/secret_scan_gate.py (commit 5f70ba1) — the m-0984 accepted-risk allowlist: AllowlistEntry + ACCEPTED_RISK_ALLOWLIST (single entry: label langfuse-public-key / mask-pattern:langfuse-public-key at exact path metadata.scope.attributes.public_key), _match_allowlist (fail-closed; mask-pattern entries require the matched text to EQUAL the known publicKey), AcceptedRisk records, scan_observations downgrades allowlisted hits, CLI prints acceptedRisk (human + --json). Also: the pattern-gap check now mirrors production masking via masking._protect_placeholders so a pattern-5 match starting INSIDE a [secret:NAME] placeholder is not a gap (m-0396).\n- tests/security/test_secret_scan_gate.py (new, 12 cases) — pins the allowlist semantics, the fail-closed paths (secret key at the allowlisted path, different pk value at the path, other rules at the path, unrecognised labels), placeholder handling, and the CLI exit codes.\n- openspec/changes/add-langfuse-observability/factory/test-report.md — verdict PASS + new §9 (re-run record); tasks.md 4.1/4.2 ticked.\n\n**Risky spots to check:**\n1. _match_allowlist exact_value_required path: base-label extraction (label.split(':',1)[1]) — could a crafted mask-pattern label bypass the equality check? (The allowlist has exactly two entries; anything else returns None.)\n2. The protect/restore mirror in the gate uses masking._protect_placeholders (private) — acceptable for test tooling? It keeps the gate tracking the real artifact (same philosophy as importing MASK_PATTERNS).\n3. Snippet safety: accepted-risk records carry _safe_snippet output — verify no snippet can echo a secret value (known secrets replaced inline + length cap).\n4. The gate's exit-code contract (0 clean-with-records / 1 unaccepted / 2 could-not-run) — used by task 7.2's go-live checklist.\n\nLive evidence: python half CLEAN exit 0 (4 accepted-risk records), plugin half CLEAN exit 0 (0 records); secretKey + fixture AWS keys absent both halves.",
+  "refs": [
+    "tests/security/secret_scan_gate.py",
+    "tests/security/test_secret_scan_gate.py",
+    "openspec/changes/add-langfuse-observability/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1018"
+}

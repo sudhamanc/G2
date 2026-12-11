@@ -14,5 +14,8 @@
     "code-reviewer"
   ],
   "resolved": false,
-  "resolvedBy": null
+  "resolvedBy": null,
+  "status": "acked",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-11T06:54:37.424Z"
 }

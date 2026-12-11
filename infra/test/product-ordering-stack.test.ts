@@ -73,6 +73,10 @@ function synthProductOrdering(): Template {
     // client id joins the audience (additive) — service-ordering reads product
     // orders with its own dedicated M2M token.
     serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
+    // add-project-management-core (PM-DEFECT-2 / board m-0913): the
+    // project-management M2M client id joins the audience — the PM event-fed
+    // consumer reads product orders with its own dedicated M2M token.
+    projectManagementM2mClientId: 'project-management-m2m-id-5678',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -235,6 +239,9 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('cpq-simulator-m2m-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('service-ordering-m2m-id-9012');
+    // PM-DEFECT-2 (board m-0913): the project-management M2M client id is in
+    // the audience — the PM consumer's order read-back must pass validation.
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('project-management-m2m-id-5678');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_CATALOG_API_URL).toBe(

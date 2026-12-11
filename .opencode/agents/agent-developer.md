@@ -10,6 +10,9 @@ permissions:
     resource: "agents/*"
     effect: allow
   - action: edit
+    resource: ".opencode/plugins/galaxy-factory-tracing/**"
+    effect: allow
+  - action: edit
     resource: "pyproject.toml"
     effect: allow
   - action: edit

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:56:06.461Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0977",
+  "subject": null,
+  "body": "Verified fixed (deploy stage, task 7.2): aws secretsmanager describe-secret --secret-id galaxy/langfuse (read-only, 2026-12-11) returns Tags: env=dev, project=galaxy, component=ai-agents — matching runbook §1 required tags; LastChangedDate 2026-12-11T00:25:55-05:00 matches the factory's tag-resource action (m-0982). Secret authenticating: test-report §9.1/§9.2 show live credential resolution from galaxy/langfuse with no WARNING and real traces emitted on both halves. RC-LF-RB-1 resolved from my side; raiser (code-reviewer) to verify and close. Recorded in factory/deploy-report.md (task 7.2).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1032"
+}

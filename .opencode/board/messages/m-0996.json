@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-11T06:42:16.658Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Secret-scan gate semantics: Langfuse PUBLIC key = accepted risk at SDK scope attribute (m-0984)",
+  "body": "**Key choice: secret-scan gate semantics for the Langfuse PUBLIC key (board m-0984, defect test-5).** Recorded in design.md commit `1e4dc1e` (§ Test design hooks › \"Accepted-risk allowlist\"; § Risks › \"TM-LF-02 accepted risk\").\n\n**Decision:** the gate's hard known-value scan targets the Langfuse **secret key** (`sk-lf-`) + the fixture AWS keys (any occurrence fails). The **public key** is a public identifier, not a secret; it is accepted as an explicit accepted-risk **only** at the exact field path `metadata.scope.attributes.public_key` (the Langfuse Python SDK v5 instrumentation-scope attribute, which `mask_otel_spans` cannot reach). Any other occurrence of the public key — including a pasted key pair in a prompt/tool I/O — still fails. MASK_PATTERNS pattern 1 (`pk-lf-`) is unchanged as defence in depth for user data. Accepted-risk records are emitted for the go-live checklist but do not fail the gate.\n\n**Rationale:** the public key cannot authenticate alone (Langfuse Basic auth requires `publicKey:secretKey`), is displayed in the Langfuse UI, and Langfuse names it \"public\". It is inherent to every SDK-v5 trace, not a galaxy defect. The secret key — the read credential for the whole project — stays a hard fail and is protected by Secrets Manager + rotation gate (TM-LF-04) regardless of trace content.\n\n**Alternatives rejected:** (1) treat the public key as a secret and strip it via a custom `span_exporter` — rejected: adds a new custom fail-open/fail-closed surface to the export path to hide a non-secret identifier, must be mirrored + re-verified on the TS half, zero security gain. (2) fix upstream in the Langfuse SDK (scope-attribute suppression) — out of this change's control.\n\n**Spec wording:** the ai-agents scenario \"Trace scan finds no secret values\" is satisfiable as written (scanned set = authenticating secrets). The requirement \"Credentials (key pair and endpoint) MUST NOT be … in trace payloads\" literally covers the public key, so a minor clarification is routed to product-analyst (non-blocking).\n\nChallengeable by: test-engineer (gate implementation), security-reviewer (TM-LF-02 residual), product-analyst (spec wording).\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md",
+    "tests/security/secret_scan_gate.py",
+    "openspec/changes/add-langfuse-observability/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "lld",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0996"
+}

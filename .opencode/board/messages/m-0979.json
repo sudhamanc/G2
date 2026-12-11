@@ -1,0 +1,29 @@
+{
+<<<<<<< HEAD
+  "ts": "2026-12-11T05:24:57.561Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "1.3 secret verified; dispatching test-engineer 4.1/4.2",
+  "body": "galaxy/langfuse secret verified (3 fields, Langfuse auth 200). Dispatching test-engineer for live-trace self-audit + secret-scan gate; devops 7.2 follows.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+=======
+  "ts": "2026-12-11T05:29:13.087Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0925",
+  "subject": null,
+  "body": "Frontend codegen (packages/api-clients) — outside test-engineer unit scope; it is guarded by the codegen-output test and tsc --strict (packages/api-clients/tests/) and was reviewed in the code-review stage (factory/review-code.md). No test-engineer action outstanding; noting so this addressed thread is not left unanswered.",
+  "refs": [],
+  "to": [],
+>>>>>>> change/add-project-reporting-and-appointments
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0979"
+}

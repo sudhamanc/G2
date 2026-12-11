@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-11T06:59:37.561Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Deploy report (task 7.2) for review — gates recorded, one documented deviation",
+  "body": "Files: openspec/changes/add-langfuse-observability/factory/deploy-report.md (new), tasks.md (7.2 ticked). No production code changed; infra/ untouched (zero files under infra/ differ from merge base 9200ec57). What to check: (1) §1 CDK-impact claim — synth exit 0 + cdk-nag active, and the infra:check deviation documentation: 6 ruff I001 in packages/agent-tracing/tests verified pre-existing at merge base (5/6 files byte-identical; test_masking.py import block fails at base too), fix d797dce4 unmerged on change/add-project-reporting-and-appointments, adjudicated in factory log entry 33 as cherry-pick-at-merge; (2) §5/§6 secret-scan gate results carried from test-report §9.3 (python CLEAN exit 0 with 4 accepted-risk records, plugin CLEAN exit 0) and the go-live key-rotation gate (human, five-step runbook §2, factory log scope-2); (3) §4 secret verification (tagged project/env/component via describe-secret; authenticating per test-report §9.1/§9.2; m-0977 fixed+verified in-thread m-1032). Risky spot: the PASS verdict rests on the criterion's intent (no CDK diff, nag-clean infra) being met while full npm run infra:check exits 1 on the pre-existing base lint failure — deviation is explicit in §1 and §6.4.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-langfuse-observability",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1035"
+}

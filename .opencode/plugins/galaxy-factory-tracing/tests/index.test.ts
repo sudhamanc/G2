@@ -135,8 +135,10 @@ function makeFakeObs() {
     end() {
       obs.endCount += 1;
     },
+    // Mirrors the real @opentelemetry/api Span shape (spanContext(), NOT
+    // context() — m-0983 live-run finding).
     otelSpan: {
-      context: () => ({ traceId: "trace-parent", spanId: "span-parent", traceFlags: 1 }),
+      spanContext: () => ({ traceId: "trace-parent", spanId: "span-parent", traceFlags: 1 }),
       setAttribute: (key: string, value: unknown) => obs.attributes.set(key, value),
     },
   };
@@ -499,6 +501,155 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
 
     // Traced via the fallback: the segment root AND the role-named agent
     // observation exist (without the wiring, started would be empty).
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+
+    await (cleanup as () => Promise<void>)();
+  });
+});
+describe("m-0985: opencode 2.4.5 real shapes (subagent tool name + preambled first message)", () => {
+  it("the subagent tool (opencode 2.4.5's dispatch name) records the handoff fallback", async () => {
+    const mocks = mockDeps();
+    // No messages for any session: the ONLY handoff source is the recorded
+    // dispatch — the fallback path that was dead while gated on `task`.
+    const { ctx, state } = makeCtx();
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    await state.toolHooks.get("execute.before")?.({
+      sessionID: "ses-root",
+      id: "call-subagent",
+      tool: "subagent",
+      input: { prompt: HANDOFF },
+    });
+    state.pushEvent({ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } });
+    await tick();
+
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+
+    await (cleanup as () => Promise<void>)();
+  });
+
+  it("a child first message carrying the opencode subagent preamble still traces", async () => {
+    const mocks = mockDeps();
+    // The real shape: opencode prepends the known preamble to the child's
+    // first user message (m-0985 root cause 2).
+    const preambled = `You are a subagent spawned by another session.\n${HANDOFF}`;
+    const { ctx } = makeCtx({
+      messages: { "ses-child": [{ type: "user", text: preambled }] },
+      events: [
+        { type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } },
+        { type: "session.idle", data: { sessionID: "ses-child" } },
+      ],
+    });
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+    const childObs = mocks.startObservation.mock.results[1]?.value as ReturnType<typeof makeFakeObs>;
+    expect(childObs.endCount).toBe(1); // ended on session.idle
+
+    await (cleanup as () => Promise<void>)();
+  });
+});
+
+// m-0985: pin the REAL opencode 2.4.5 shapes. The suite's earlier fixtures
+// used the `task` tool name and unpreambled first messages — the
+// test-environment divergence that let the defect through (the vitest
+// suite was green while every real dispatch went untraced).
+describe("m-0985: opencode 2.4.5 real shapes — subagent tool name + preambled first message", () => {
+  it("the subagent-tool dispatch (opencode 2.4.5's real dispatch tool) fires the handoff fallback", async () => {
+    const mocks = mockDeps();
+    // No messages for any session: readFirstMessage always fails (empty
+    // context), so the ONLY handoff source is the recorded dispatch.
+    const { ctx, state } = makeCtx();
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    // opencode 2.4.5 names the subagent-dispatch tool `subagent` (not
+    // `task`): execute.before records its input (onTaskDispatch).
+    await state.toolHooks.get("execute.before")?.({
+      sessionID: "ses-root",
+      id: "call-subagent",
+      tool: "subagent",
+      input: { prompt: HANDOFF },
+    });
+
+    // The child session is created afterwards; its first-message read
+    // fails → resolveHandoff falls back to the recorded dispatch.
+    state.pushEvent({ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } });
+    await tick();
+
+    // Traced via the fallback: the segment root AND the role-named agent
+    // observation exist (with the old `task`-only gate, started is empty).
+    const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
+    expect(segment).toBeDefined();
+    const child = mocks.started.find(
+      (s) => (s.options as { asType?: string }).asType === "agent" && s.name === "backend-developer",
+    );
+    expect(child).toBeDefined();
+
+    await (cleanup as () => Promise<void>)();
+  });
+
+  it("a non-dispatch tool does not record the handoff fallback (the gate discriminates)", async () => {
+    const mocks = mockDeps();
+    const { ctx, state } = makeCtx();
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    // A handoff-shaped prompt riding an unrelated tool must NOT be recorded
+    // as a dispatch handoff (the gate matches only the dispatch tool names).
+    await state.toolHooks.get("execute.before")?.({
+      sessionID: "ses-root",
+      id: "call-bash",
+      tool: "bash",
+      input: { prompt: HANDOFF },
+    });
+
+    state.pushEvent({ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } });
+    await tick();
+
+    // No handoff source → the child is not traced (fail-safe, per runs.ts).
+    expect(mocks.started).toHaveLength(0);
+    const logged = consoleError.mock.calls.map((call) => String(call[0])).join("\n");
+    expect(logged).toContain("no parseable FACTORY HANDOFF");
+
+    await (cleanup as () => Promise<void>)();
+  });
+
+  it("a preambled child first message parses through the primary path (the real first-message shape)", async () => {
+    const mocks = mockDeps();
+    // opencode 2.4.5 prepends the subagent preamble to the child's first
+    // user message; parseHandoff must locate the block after it.
+    const preambled = `You are a subagent spawned by another session.\n${HANDOFF}`;
+    const { ctx } = makeCtx({
+      messages: { "ses-child": [{ type: "user", text: preambled }] },
+      events: [{ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } }],
+    });
+    const plugin = await loadPlugin();
+    const cleanup = await plugin.setup(ctx as never);
+    await tick();
+
+    // Traced through the PRIMARY path — no dispatch fallback was recorded.
     const segment = mocks.started.find((s) => s.name === `factory-stage:${CHANGE}:build`);
     expect(segment).toBeDefined();
     const child = mocks.started.find(

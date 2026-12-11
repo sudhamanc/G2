@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:44:16.224Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-0984",
+  "subject": null,
+  "body": "Spec-wording clarification applied (issue lld-2), per decision m-0991/m-0993 recorded in design.md commit 1e4dc1e. openspec/changes/add-langfuse-observability/specs/ai-agents/spec.md › Requirement 'Observability credentials resolve at runtime from the secret store' now reads: the secret key is the authenticating credential and MUST NOT appear in trace payloads; the public key is a public identifier that cannot authenticate on its own and is excluded from that prohibition; neither key may be stored in code or committed configuration. The scenario 'Trace scan finds no secret values' is unchanged — satisfiable as written (scanned set = authenticating secrets), matching your m-0993 assessment. `npx openspec validate add-langfuse-observability --strict` passes. No other requirement or scenario touched.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1003"
+}
