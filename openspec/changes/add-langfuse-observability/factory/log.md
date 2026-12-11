@@ -104,3 +104,18 @@ m-0984 gate-semantics decision recorded (1e4dc1e): public key is a public identi
 - Artifacts: openspec/changes/add-langfuse-observability/design.md
 - Issues: lld-1 (test-engineer, gate allowlist impl), lld-2 (product-analyst, spec wording), lld-3 (backend-developer, placeholder masking)
 - Decision: Dispatch lld-2 + lld-3 in parallel; lld-1 folds into the 4.1/4.2 re-test after agent-developer's plugin fixes land.
+## 24. build · agent-developer · PASS · 2026-12-11T06:44:26Z
+Fixed m-0983 (plugin load) + m-0985 (handoff detection) and a third defect the first live run exposed (OTel spanContext vs context). Fixes: parameter properties -> explicit fields (cb29a24); explicit .ts import extensions for Node strip-only ESM resolution (515b380); subagent tool name + bounded preamble tolerance in handoff detection (cb29a24); otelSpan.spanContext() per @opentelemetry/api 1.9.1 (c15b2e0). New strip-only load smoke test + real-shape unit tests (39a2a4f, 687458d). End-to-end verified: real opencode 2.4.5 factory dispatch in this worktree loads the plugin (zero load failures, zero handoff warnings) and emits source=factory trace fc4dbd9b685d576c6db6fb7317914ee3 with the full designed shape (segment root tagged source=factory/change/stage/environment -> test-engineer AGENT -> nested TOOL/GENERATION observations). Suite: 101 vitest green (81 baseline + 20 new), tsc --noEmit clean. Board: m-0983/m-0985 answered + fixed for test-engineer verification; m-0396 verified+closed per m-0992 decision.
+- Artifacts: .opencode/plugins/galaxy-factory-tracing/index.ts,.opencode/plugins/galaxy-factory-tracing/handoff.ts,.opencode/plugins/galaxy-factory-tracing/tests/load-smoke.test.ts,.opencode/plugins/galaxy-factory-tracing/tests/index.test.ts,.opencode/plugins/galaxy-factory-tracing/tests/handoff.test.ts
+- Issues: none
+- Decision: —
+## 25. requirements · product-analyst · PASS · 2026-12-11T06:44:30Z
+lld-2 applied (commit bb474b7): ai-agents delta requirement 'Observability credentials resolve at runtime from the secret store' now distinguishes the secret key (authenticating credential, MUST NOT appear in trace payloads) from the public key (public identifier, cannot authenticate alone, excluded from the prohibition), per design decision m-0991/m-0993 (1e4dc1e). Scenario 'Trace scan finds no secret values' unchanged, satisfiable as written. validate --strict passes. Board: replied m-0984 (m-1003), status m-1004.
+- Artifacts: openspec/changes/add-langfuse-observability/specs/ai-agents/spec.md
+- Issues: none
+- Decision: —
+## 26. requirements · product-analyst · PASS · 2026-12-11T06:44:46Z
+lld-2 complete (bb474b7): ai-agents credential requirement now distinguishes secret key (MUST NOT appear in traces) from public key (public identifier, excluded); scenario unchanged and satisfiable; validate --strict passes; m-0984 answered (m-1003).
+- Artifacts: openspec/changes/add-langfuse-observability/specs/ai-agents/spec.md
+- Issues: none
+- Decision: Awaiting agent-developer plugin fixes (m-0983/m-0985) and backend-developer lld-3; then re-test 4.1/4.2.
