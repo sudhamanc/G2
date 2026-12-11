@@ -1573,6 +1573,130 @@ then run the real-AWS integration suite (task 9.3). The demo walkthrough is
   `galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac` (do not
   duplicate it).
 
+## 3o. Project-management stack — deploy (add-project-management-core)
+
+One new stack plus **four additive entries** (design › Migration Plan 2–4; all
+are config/registry additions — no existing behavior changes):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'project-management', clientName:
+   'galaxy-dev-project-management-m2m', secretName:
+   'galaxy/dev/project-management/m2m-client-secret'}` — its client id folds
+   into the **hub's** `GALAXY_AUTH_AUDIENCE` automatically (ADR-0004); deploy
+   ComponentIdentities **before** ProjectManagement (the stack consumes the
+   client id).
+2. `Galaxy-dev-Identity` `buildCedarSchema()` += the
+   `GalaxyIdentity::Action::"readProjectData"` / `"manageProjectData"` actions
+   and the `ProjectCollection` / `ProjectRecord` entity types — deploy Identity
+   before ProjectManagement. The five Cedar policies are `CfnPolicy` resources
+   of the **ProjectManagement** stack (`name/projectManagementReadCollection`,
+   `name/projectManagementReadAssignedRecord`,
+   `name/projectManagementManageRecord`, `name/projectManagementRegisterHub`,
+   `name/projectManagementPublishBinding`), plus the
+   `name/projectManagementResolveReferenceClient` named-Client permit in the
+   **PartyAccount** stack (the consumer's party-account customer resolution —
+   without it every projection event dead-letters).
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `project_outbox` — redeploy EventHub **before** (or together with)
+   ProjectManagement. The component's hub-listener registration (query
+   `component=product-ordering`) runs as a custom resource **inside** the
+   ProjectManagement stack (ensure-idempotent — re-registration creates no
+   duplicates).
+4. `Galaxy-dev-ProductOrdering`: the PM M2M client id is appended to the API
+   function's `GALAXY_AUTH_AUDIENCE` via the `projectManagementM2mClientId`
+   prop (the PM-DEFECT-2 fix, commit `793b4d7`) — the audience is an explicit
+   prop list, it does **not** fold in automatically for this API. Deploy
+   ProductOrdering before ProjectManagement (the consumer reads orders back
+   with its own M2M token).
+
+Full deploy order (Foundation is delivered; the additive updates to the
+existing stacks go first):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub
+           → PartyAccount → ProductOrdering → ProjectManagement
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-Identity --profile aws-toolkit
+npx cdk deploy Galaxy-dev-ComponentIdentities --profile aws-toolkit
+npx cdk deploy Galaxy-dev-EventHub --profile aws-toolkit
+npx cdk deploy Galaxy-dev-PartyAccount --profile aws-toolkit
+npx cdk deploy Galaxy-dev-ProductOrdering --profile aws-toolkit
+npx cdk deploy Galaxy-dev-ProjectManagement --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**`Galaxy-dev-ProjectManagement`** (new): HTTP API (base path
+`/tmf-api/projectManagement/v5`, handler-side auth — the authorizer seam is
+deliberately unset) + router Lambda (`project_management.router.handler`, the
+16 contracted operations) + consumer Lambda
+(`project_management.consumer.handler`, SQS ESM on the delivery queue
+`galaxy-eventhub-project-management` + DLQ, `maxReceiveCount` 5, batch 10,
+`ReportBatchItemFailures`). The migration custom resource applies the eight
+DSQL tables (`project_customer_project`, `project_site`, `project_order`,
+`project_order_site`, `project_order_item`, `project_milestone`,
+`project_ra_item`, `project_task`) + async indexes + `project_outbox`
+(byte-identical bundled copies, parity-enforced; `schema_migrations` ledger —
+re-deploys are no-ops). The consumer's env drops only the JWT/Cedar/idempotency
+vars and retains the dedupe table, hub publish URL, both fixed base URLs and
+the M2M vars (design › §8). Outputs: `ApiEndpoint`, `DeliveryQueueUrl`.
+
+Verify: the stack's outputs are present; a re-deploy reports **no changes**
+(task 9.1); the hub-listener registration is ensure-idempotent (no duplicates).
+Diagnose a failed migration or registration resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-ProjectManagement \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 6)
+
+```bash
+PM_URL=<ProjectManagement ApiEndpoint output>
+# 1. Unauthenticated reads → TMF-shaped 401 (no token) on all five
+#    collections (customerProject, projectSite, milestone, raItem,
+#    projectTask).
+curl -si "$PM_URL/tmf-api/projectManagement/v5/customerProject" | head -1
+# 2. Accept a CPQ order for a seeded customer (customer-a) → the customer
+#    project appears with its sites + milestone (event-fed; the full
+#    walkthrough — including the jeopardy forward seam, RAID/task transitions
+#    and the scoping legs — is docs/demo/add-project-management-core.md).
+# 3. Raise a risk and close it → two timestamped transitions.
+# 4. Assigned PM (galaxy-pm → customer-a) sees the project; a request for an
+#    unassigned customer's project → clean TMF 403 with no data.
+# 5. Real-AWS suite (task 8.3 — 14 tests, all 24 spec-delta scenarios):
+GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management_dev.py -q
+```
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Projection never materializes; consumer logs 401 `InvalidAudience` on the order read-back | The PM M2M client missing from the product-ordering audience (the PM-DEFECT-2 class) | Check `Galaxy-dev-ProductOrdering`'s `GALAXY_AUTH_AUDIENCE` includes the ComponentIdentities `projectManagementClientId`; redeploy |
+| Every projection event dead-letters on customer resolution (404) | The order's relatedParty customer is not registered in party-account (e.g. the stale `party-acme` template default) | Re-point the CPQ template's relatedParty at a registered customer (the demo's setup step) |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities entry and the `name/projectManagementPublishBinding` policy exists in the store |
+| Consumer's party-account resolution denied (Cedar) | The `name/projectManagementResolveReferenceClient` permit missing | Redeploy `Galaxy-dev-PartyAccount` (the permit is a PartyAccount-stack resource) |
+| Events never reach a registered listener | Listener registered with `eventType=` instead of `component=` (m-0082) | Register with `component=project-management` |
+| `503 PolicyServiceUnavailable` on reads/writes | Verified Permissions unreachable | Fail closed by design — retry; the consumer is unaffected (no Cedar call) |
+
+### Operations knobs
+
+- **Delivery queue:** `galaxy-eventhub-project-management` (+ `-dlq`,
+  `maxReceiveCount` 5) — the Studio DLQ redrive (change 9) picks up dead
+  letters; consumers dedupe on `eventId`, so a redrive is effect-free.
+- **Forward seam:** the jeopardy signal's producer lands with orchestration
+  (skeleton #6, `add-orchestration`) — the consumer branches on the pinned
+  payload `{orderId, orderItemId, jeopardy, reason, at}` (inline in
+  `contracts/asyncapi/project-management.yaml`), so the reconciliation needs
+  no change here. Until then the leg is inert (the test suite seeds the signal
+  directly).
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -2065,6 +2189,16 @@ It must report **no changes** (idempotent re-deployment).
   ```bash
   cd infra
   npx cdk destroy Galaxy-dev-ServiceOrdering --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ServiceOrdering \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/service-ordering \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
 
 - **Party-account and party-simulator teardown** (`Galaxy-dev-PartyAccount` +
   `Galaxy-dev-PartySimulator`, added by `add-party-account`; design ›
@@ -2466,6 +2600,129 @@ It must report **no changes** (idempotent re-deployment).
     --profile aws-toolkit --region us-east-2   # expect "does not exist"
   ```
 
+- **Project-management stack teardown** (`Galaxy-dev-ProjectManagement`, added
+  by `add-project-management-core`; design › Migration Plan (Rollback)).
+  Destroy it **before** `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`,
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` — it consumes their outputs
+  (and the `ApiEndpoint` outputs of `Galaxy-dev-PartyAccount` /
+  `Galaxy-dev-ProductOrdering`). Most resources are CFN-managed and go with the
+  stack: the HTTP API + router/consumer Lambdas, the delivery queue + DLQ +
+  ESM, the migration custom resource, the hub-registration custom resource and
+  the five additive Cedar policies
+  (`name/projectManagementReadCollection`,
+  `name/projectManagementReadAssignedRecord`,
+  `name/projectManagementManageRecord`, `name/projectManagementRegisterHub`,
+  `name/projectManagementPublishBinding` — `CfnPolicy` resources of this
+  stack, in the Identity stack's store).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+      `project_customer_project`, `project_site`, `project_order`,
+      `project_order_site`, `project_order_item`, `project_milestone`,
+      `project_ra_item`, `project_task` (and their async indexes) and
+      `project_outbox` are DDL applied by
+      `Custom::GalaxyProjectManagementMigrations`, not CFN resources. If you
+      are also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+      cluster goes with it and this step is moot. If you keep the cluster,
+      drop the tables with any DSQL client (`admin` role):
+
+      ```sql
+      DROP TABLE IF EXISTS project_outbox;
+      DROP TABLE IF EXISTS project_task;
+      DROP TABLE IF EXISTS project_ra_item;
+      DROP TABLE IF EXISTS project_milestone;
+      DROP TABLE IF EXISTS project_order_item;
+      DROP TABLE IF EXISTS project_order_site;
+      DROP TABLE IF EXISTS project_order;
+      DROP TABLE IF EXISTS project_site;
+      DROP TABLE IF EXISTS project_customer_project;
+      ```
+
+  2. **The hub listener registration** (the `event_subscription` row + bus
+      rule the deploy-time registration created) — unregister it **before**
+      the destroy (the hub deletes its own queue on unregister):
+
+      ```bash
+      API_URL=<EventHubApiUrl output>
+      ADMIN_TOKEN=<admin access token>
+      BASE="$API_URL/tmf-api/event/v4"
+      curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub?state=active&limit=50"
+      curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub/<subscription-id>"
+      ```
+
+      (The stack's own delivery queue `galaxy-eventhub-project-management` +
+      DLQ are CFN-managed and go with the stack; only the hub-created
+      registration artifacts need this step.)
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+      a **no-op** (ADR-0004) — the client `galaxy-dev-project-management-m2m`
+      and the secret `galaxy/dev/project-management/m2m-client-secret` survive
+      every destroy and the secret is **valid credentials** (~$0.40/month).
+      Remove them explicitly after the stack destroys (the commands also work
+      if the stack was already destroyed — look up the user pool id in the
+      Cognito console):
+
+      ```bash
+      USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+      M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+        --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+        --query "UserPoolClients[?ClientName=='galaxy-dev-project-management-m2m'].ClientId" --output text)
+      aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+        --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+      aws secretsmanager delete-secret \
+        --secret-id "galaxy/dev/project-management/m2m-client-secret" \
+        --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+      ```
+
+  **Revert the additive entries** (design › Migration Plan 2–4 — all are
+  config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `project-management` entry
+      (`{component: 'project-management', clientName:
+      'galaxy-dev-project-management-m2m', secretName:
+      'galaxy/dev/project-management/m2m-client-secret'}`) from
+      `infra/lib/component-identities-stack.ts` and redeploy — the client id
+      then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the `readProjectData` /
+      `manageProjectData` action registrations (and the `ProjectCollection` /
+      `ProjectRecord` entity types) from `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper loses
+      `project_outbox` — redeploy.
+  4. `Galaxy-dev-PartyAccount`: remove the
+      `projectManagementResolveReferenceClient` named-Client permit (the
+      `projectManagementM2mClientId` prop) and redeploy.
+  5. `Galaxy-dev-ProductOrdering`: remove the project-management M2M client id
+      from `GALAXY_AUTH_AUDIENCE` (the `projectManagementM2mClientId` prop —
+      the PM-DEFECT-2 fix, commit `793b4d7`) and redeploy.
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-ProjectManagement --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-ProjectManagement \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/project-management \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+  **Rollback of a failed deploy:** CloudFormation rolls back automatically —
+  diagnose with the `describe-stack-events` command in §3o. The change is
+  purely additive (new tables, a new stack, additive Cedar/identity entries);
+  no existing component's data or behavior changes, so rolling back =
+  redeploying the previous template per stack (or reverting the five additive
+  entries above). To redeploy after a rollback, use the deploy order
+  `Foundation → Identity → ComponentIdentities → EventHub → PartyAccount →
+  ProductOrdering → ProjectManagement` (§3o).
+
 - **D16 inventory-sync seam flip (runbook; resolves board red-flag m-0345).**
   Once `Galaxy-dev-IntegrationHub` is deployed and the `hub_caller` seed is
   wired (task 10.3 — requires `change/add-inventory-sync` merged to main
@@ -2514,11 +2771,14 @@ It must report **no changes** (idempotent re-deployment).
   `galaxy/dev/product-ordering/m2m-client-secret`, (added by
   `add-service-ordering`, `PUBLISHER_REGISTRY`)
   `galaxy-dev-service-ordering-m2m` + its secret
-  `galaxy/dev/service-ordering/m2m-client-secret`, and (added by
+  `galaxy/dev/service-ordering/m2m-client-secret`, (added by
   `add-party-account`, `PUBLISHER_REGISTRY`) `galaxy-dev-party-account-m2m` +
-  its secret `galaxy/dev/party-account/m2m-client-secret` — are owned by this
+  its secret `galaxy/dev/party-account/m2m-client-secret`, and (added by
+  `add-project-management-core`, `PUBLISHER_REGISTRY`)
+  `galaxy-dev-project-management-m2m` + its secret
+  `galaxy/dev/project-management/m2m-client-secret` — are owned by this
   stack and are **not** CFN-managed — the provisioner's delete is a no-op
-  (TM-06/T-21, T-15, T-23, T-24), so delete all six pairs explicitly after
+  (TM-06/T-21, T-15, T-23, T-24), so delete all seven pairs explicitly after
   the destroy (each secret is valid credentials, ~$0.40/month):
 
   ```bash
@@ -2526,7 +2786,8 @@ It must report **no changes** (idempotent re-deployment).
   for CLIENT_NAME in galaxy-dev-product-catalog-m2m galaxy-dev-service-catalog-m2m \
                      galaxy-dev-cpq-simulator-m2m galaxy-dev-product-ordering-m2m \
                      galaxy-dev-service-ordering-m2m \
-                     galaxy-dev-party-account-m2m; do
+                     galaxy-dev-party-account-m2m \
+                     galaxy-dev-project-management-m2m; do
     M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
       --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
       --query "UserPoolClients[?ClientName=='$CLIENT_NAME'].ClientId" --output text)
@@ -2538,7 +2799,8 @@ It must report **no changes** (idempotent re-deployment).
                 galaxy/dev/cpq-simulator/m2m-client-secret \
                 galaxy/dev/product-ordering/m2m-client-secret \
                 galaxy/dev/service-ordering/m2m-client-secret \
-                galaxy/dev/party-account/m2m-client-secret; do
+                galaxy/dev/party-account/m2m-client-secret \
+                galaxy/dev/project-management/m2m-client-secret; do
     aws secretsmanager delete-secret \
       --secret-id "$SECRET" \
       --force-delete-without-recovery --profile aws-toolkit --region us-east-2
@@ -2568,6 +2830,8 @@ It must report **no changes** (idempotent re-deployment).
   aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/service-ordering \
     --profile aws-toolkit --region us-east-2   # expect no matches
   aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/party-account \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  aws secretsmanager list-secrets --filters Key=name,Values=galaxy/dev/project-management \
     --profile aws-toolkit --region us-east-2   # expect no matches
   ```
 
@@ -2700,6 +2964,7 @@ It must report **no changes** (idempotent re-deployment).
 
   ```bash
   cd infra
+  npx cdk destroy Galaxy-dev-ProjectManagement --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-BillingBridge --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-NrmSimulator --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-ProductOrdering --profile aws-toolkit   # + the cleanup above
