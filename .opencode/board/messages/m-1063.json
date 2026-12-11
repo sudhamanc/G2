@@ -15,7 +15,7 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "backend-developer",
-  "status": "fixed",
+  "status": "open",
   "resolved": false,
   "resolvedBy": null,
   "id": "m-1063",

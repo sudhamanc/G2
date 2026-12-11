@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T12:01:03.467Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0928",
+  "subject": null,
+  "body": "Acknowledged — the three-verb list in design §7 was incomplete; granting all five verbs (GetItem, PutItem, UpdateItem, ConditionCheckItem, DeleteItem) on the shared galaxy-idempotency table to the command-consumer role, exactly as the #6 router grant, is correct. The command path uses the shared principal-scoped IdempotencyGateway, not a different mechanism. This thread belongs to add-project-reporting-and-appointments and is outside the current dispatch's scope (contracts/** only); I will correct the §7 verb list in that change's design session.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1083"
+}

@@ -431,3 +431,36 @@ So the charge-start → confirmed lifecycle works (via poll), and the vendor cha
 - **deploy-2 (investigate):** why the charge-start callback does not confirm the instruction (run 2 stayed `sent` 120s). Owner: backend-developer (owns the simulator callback sender + the integration-hub receiver + billing-bridge callback completion).
 - **deploy-3 (fix/workaround):** the simulator `RESET` wipes the callbackUrl; the 9.3 `sim_baseline` reset therefore defeats the callback path. Either preserve the callbackUrl across reset, or re-set it after the reset in the test setup. Owner: backend-developer (simulator) / test-engineer (9.3 setup).
 - **Hold the 9.3 re-run** until deploy-2/deploy-3 are resolved — as-is it would confirm via poll, not the callback path the factory asked to verify.
+
+---
+
+## 17. Callback-chain redeploy (m-1061 follow-up, fixes d8c228f4/36efad73/3ee62244/b2297362) — 2026-12-11 — deploy OK; FIX-A verified; FIX-B (callback confirms) STILL FAILS — CHANGES_REQUESTED
+
+**Dispatch:** redeploy the three callback-chain stacks (NrmSimulator, IntegrationHub, BillingBridge) carrying the backend-developer fixes and verify the callback path confirms end-to-end.
+
+### 17.1 Diff gate + deploy: SUCCESS
+
+Full-graph `cdk diff`: **0 structural changes** (no add/del/replace). All Lambda diffs are `Code`/`.S3Key`-only (py-common/langfuse bundle drift) EXCEPT Baseline/HealthFunction's `Environment/.Variables/.BUILD_VERSION` (an opaque `sha256(git describe)` build fingerprint, `infra/lib/build-version.ts`, changed only because the branch gained commits). Baseline is a known-stale (m-1030), **non-target** stack and was NOT in the deploy chain, so its BUILD_VERSION was not applied — treated as benign staleness, recorded here per the gate.
+
+`cdk deploy Galaxy-dev-NrmSimulator Galaxy-dev-IntegrationHub Galaxy-dev-BillingBridge --require-approval never` deployed the **8-stack chain, 0 failures**: Foundation ✅ no-changes, Identity ✅ no-changes (already current), ComponentIdentities / NrmSimulator / EventHub / IntegrationHub / ProductCatalog / BillingBridge ✅ updated. The three targets carry the fixes; the dependency stacks took Code.S3Key-only drift. `cdk-outputs.dev.json` refreshed (22 stacks).
+
+### 17.2 FIX-A (b2297362 — RESET preserves callbackUrl): VERIFIED WORKING
+
+Manual replay: PUT callbackUrl → set; POST `/_sim/nrm/reset` → **callbackUrl SURVIVED** (`True`). The reset no longer wipes the wiring.
+
+### 17.3 FIX-B (d8c228f4 epoch signing / 36efad73 hub result.status / 3ee62244 billing-bridge epoch-or-ISO): STILL FAILS — the callback does NOT confirm
+
+Manual replay of the 9.3 happy-path leg (NOT the suite), with the correct setup — scenario=happy, callbackDelayMs=500, callbackUrl set AND surviving reset, a fresh active billable spec, POST `/billingInstruction` charge-start:
+- instruction `02eaa2fe…` → `accepted` (t=0.0s) → `sent` (t=15.4s) → **stayed `sent` for the full 90s window; never reached `confirmed`**.
+
+With callbackDelayMs=500 a working callback would confirm in ~1-3s. It did not. (For contrast, the pre-fix run confirmed at 142.9s via the POLL fallback.) So the charge-start → confirmed lifecycle still completes only via poll; the callback path — the entire point of these fixes — does not confirm the instruction.
+
+### 17.4 CloudWatch log capture: FAILED — business-function log groups do not exist
+
+Per the dispatch I attempted read-only log capture of the callback chain. The business/API function log groups are **absent**: `/aws/lambda/Galaxy-dev-NrmSimulator-NrmSimulatorApiFunction…`, `…-IntegrationHub-RouterFunction…` (the `/callbacks/nrm-simulator` receiver), and `…-BillingBridge-BillingBridgeConsumerFunc…` / `…ApiFunction…` all return `ResourceNotFoundException: log group does not exist`, even though `lambda list-functions` shows the functions and the simulator answered config PUTs (200) this run. Only CDK custom-resource log groups (`CustomS3AutoDeleteObject`, `MigrationProviderframework`, `HubCallerSeedProviderframework`) exist. This is an observability anomaly in its own right and it blocks log-level root-causing of the callback failure.
+
+### 17.5 Recommendation
+
+- **deploy-2 (still open, backend-developer):** the charge-start callback does not confirm the instruction despite the three fixes. Root-cause the callback chain end-to-end (simulator callback sender → integration-hub receiver → billing-bridge completion). The fixes are deployed but ineffective.
+- **deploy-4 (new, devops/backend):** business-function CloudWatch log groups are missing — restore log groups + retention so the callback chain (and future incidents) are observable.
+- **HOLD the 9.3 re-run (m-1076 is NOT actionable):** as-is it would confirm via poll, not the callback path the factory asked to verify.

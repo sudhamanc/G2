@@ -179,3 +179,13 @@ deploy-2/deploy-3 root-caused + fixed (m-1063): the charge-start callback chain 
 - Artifacts: simulators/nrm/src/nrm_simulator/callback.py,simulators/nrm/src/nrm_simulator/router.py,services/integration-hub/src/integration_hub/delivery.py,services/billing-bridge/src/billing_bridge/callback.py
 - Issues: none
 - Decision: —
+## 39. lld · technical-designer · PASS · 2026-12-11T12:00:53Z
+m-1074 fixed (commit 24f03bc4): billing-bridge.yaml timestamp wording now pins epoch seconds with epoch-or-ISO receiver superset; nrm.yaml reset + callbackUrl descriptions state callbackUrl survives reset. Description-level only; redocly lint clean; 121 contract tests passed.
+- Artifacts: contracts/openapi/billing-bridge.yaml,contracts/openapi/simulators/nrm.yaml
+- Issues: none
+- Decision: —
+## 40. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-11T12:35:53Z
+Callback-chain redeploy executed (m-1061 follow-up): 8-stack chain deploy, 0 failures — NrmSimulator + IntegrationHub + BillingBridge updated with the fixes; dependencies Code.S3Key drift; Foundation + Identity no-changes; Baseline (BUILD_VERSION fingerprint) not in chain, untouched. FIX-A (b2297362, RESET preserves callbackUrl) VERIFIED working. FIX-B (d8c228f4/36efad73/3ee62244, callback confirms) STILL FAILS — verify-cb3 (happy, callbackDelayMs=500, callbackUrl set + surviving reset): instruction went accepted -> sent (t=15.4s) -> stayed sent 90s, never confirmed (a working 500ms callback would confirm in ~1-3s; pre-fix poll confirmed at 142.9s). Log capture FAILED — business-function CloudWatch log groups (NrmSimulator API, IntegrationHub receiver, BillingBridge Api/Consumer) do not exist despite the functions being invoked, blocking root-causing. Reopened m-1063; m-1076 (9.3 re-run) held. deploy-report section 17.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: deploy-2,deploy-4
+- Decision: awaiting backend-developer: root-cause the callback chain (simulator sender -> hub receiver -> billing-bridge completion) — the three fixes are deployed but ineffective; and restore the missing business-function log groups. 9.3 re-run (m-1076) held until the callback confirms.

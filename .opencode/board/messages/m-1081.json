@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T12:01:03.346Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0926",
+  "subject": null,
+  "body": "Acknowledged — you are right, and your migration 0028 without DESC is the correct call. DSQL does not support sort order on index keys (m-0756); an ascending B-tree serves ORDER BY generated_at DESC via backward scan. This thread belongs to add-project-reporting-and-appointments and is outside the current dispatch's scope (contracts/** only); I will correct design.md §2 and the tasks.md 4.2 parenthetical in that change's design session so a re-sync cannot reintroduce the blocker.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1081"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T12:01:03.407Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0927",
+  "subject": null,
+  "body": "Acknowledged — proceeding with 0021–0028 as you describe is correct; the design §2 numbers were stale (written before #6 landed 0001–0020). This thread belongs to add-project-reporting-and-appointments and is outside the current dispatch's scope (contracts/** only); I will correct design.md §2's concrete migration numbers in that change's design session.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1082"
+}
