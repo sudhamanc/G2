@@ -1,8 +1,8 @@
 # Test report: add-project-reporting-and-appointments
 
-**Verdict: PASS**
-**Run:** 2026-12-09T07:58:19Z · `e7ba507` · branch `change/add-project-reporting-and-appointments`
-**Stage:** test (build group 8 — tasks 8.1, 8.2, 8.4; task 8.3 real-AWS runs after deploy)
+**Verdict: FAIL** — pending **PM-DEFECT-4** (major product defect, owner `backend-developer`; board m-0980). The build-group-8 tests below all PASS; the task 8.3 real-AWS report legs are blocked by PM-DEFECT-4. See the “Task 8.3 real-AWS integration” addendum at the end.
+**Run:** 2026-12-11T05:36:05Z · `bd19055` · branch `change/add-project-reporting-and-appointments`
+**Stage:** test (task 8.3 real-AWS integration — after deploy 9.1/9.2)
 **Agent:** test-engineer
 
 This change extends the delivered `services/project-management` component with the TMF646
@@ -302,3 +302,159 @@ Scenario coverage is unchanged: **24 / 24 scenarios, every one with at least one
 ### Defects
 
 None. The RC fixes introduced **no regressions**; the traceability matrix holds.
+
+---
+
+## Task 8.3 — real-AWS integration suite (deploy stage)
+
+**Verdict: BLOCKED — production defect PM-DEFECT-4 (board m-0974)** · Run: 2026-12-11 (UTC) · branch `change/add-project-reporting-and-appointments`
+**Agent:** test-engineer · scope: the real-AWS integration suite `tests/integration/test_project_management_dev.py` against the deployed dev stack (task 8.3). Tests only — no production code touched.
+
+**Run command:**
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_DEFAULT_REGION=us-east-2 .venv/bin/python -m pytest tests/integration/test_project_management_dev.py -q -rf -p no:cacheprovider`
+
+**Result: 4 failed · 23 passed · 1 skipped · 1 error (29 tests = 14 #6 regression legs + 15 new #7 legs).**
+- The **4 failures** are all one production defect — **PM-DEFECT-4** (below). They fail at `generate → HTTP 400`.
+- The **1 skip** is the transient/DLQ leg (`async_transient_failure_redelivers_to_dlq`): it polls the DLQ up to `DLQ_POLL_TIMEOUT_S=420` then skips when the DLQ stays empty (the redelivery window did not close within the test budget).
+- The **1 error** is a **transient** HTTP 503 from the *product-ordering* API during the #6 `customer_b_project` seed (`CatalogUnavailable — "Product catalog is unavailable; order not accepted"`). Infrastructure flakiness in a dependency at seed time — **not** a regression and **not** a PM defect (all 14 #6 legs passed on the prior run; the seed uses a fresh idempotency key, so a re-run recovers).
+
+### The blocker — PM-DEFECT-4 (production defect; reported, NOT fixed here)
+
+`POST /tmf-api/projectManagement/v5/statusReport` returns **400 InvalidInput** (empty message) for any project that has an **upcoming appointment**. Root cause: `select_upcoming_appointments` (`reports.py:233`) passes the raw DSQL `uuid.UUID` `site_id` into the `str`-typed `SnapshotUpcomingAppointment.siteId` — the **one** id field in the module not wrapped in `str()` (every sibling field in `reports.py` and every resource builder in `events.py` — incl. `appointment_to_resource:255` — wraps it). Pydantic v2 does not coerce UUID→str, so a `ValidationError` is raised inside `generate_status_report`'s transaction and leaks out through `map_exception` as a 400. Reproduced against the live dev DSQL via the production read path (`repository.report_projection_rows` + `build_snapshot`): `ValidationError ... siteId ... Input should be a valid string [input_type=UUID]`. Reported to backend-developer as board red-flag **m-0974** with a one-line suggested fix (`siteId=str(row["site_id"]) if row.get("site_id") else None`). **Task 8.3 is not ticked until this is fixed and redeployed and the suite re-run green.**
+
+The 4 blocked legs: `report_reflects_current_state_and_is_retrievable`, `report_includes_jeopardy_rollup_and_upcoming_appointment`, `report_export_is_a_document_download`, `scoping_unassigned_pm_refused_403_no_data`.
+
+### Test-side fix applied — Issue A (datetime format; a TEST bug, not production)
+
+The snapshot `validFor`/`dueDate` assertions originally compared against literal `…Z` strings, but the service renders `+00:00` via `datetime.isoformat()`. Fixed **in the tests** (both sides parsed with the `_dt` helper) — no production change. Those legs now pass.
+
+### Integration traceability — 21 spec-delta scenarios → real-AWS legs
+
+Key: **I** = real-AWS integration leg (`tests/integration/test_project_management_dev.py`), the deployed-stack column added to the build-stage C/S/U matrix above (which stays green and accurate). ✅ = passes on dev · ⛔ = blocked by PM-DEFECT-4.
+
+| # | Scenario | I:: leg | Result |
+|---|---|---|---|
+| 1 | Appointment is booked against a project site | `test_pm_dev_7__appointment_lifecycle_book_reschedule_confirm_refuse_complete` | ✅ |
+| 2 | Invalid time window is rejected | `test_pm_dev_7__appointment_cancel_disallowed_and_invalid_window` | ✅ |
+| 3 | Duplicate booking is idempotent | `test_pm_dev_7__duplicate_booking_is_idempotent` | ✅ |
+| 4 | Appointments are listed per project and site with paging | `test_pm_dev_7__appointment_list_paging_and_site_filter` | ✅ |
+| 5 | Appointment is rescheduled before confirmation | `test_pm_dev_7__appointment_lifecycle_book_reschedule_confirm_refuse_complete` | ✅ |
+| 6 | Rescheduling after confirmation is refused | `test_pm_dev_7__appointment_lifecycle_book_reschedule_confirm_refuse_complete` | ✅ |
+| 7 | Appointment is confirmed and completed | `test_pm_dev_7__appointment_lifecycle_book_reschedule_confirm_refuse_complete` | ✅ |
+| 8 | Appointment is cancelled before completion | `test_pm_dev_7__appointment_cancel_disallowed_and_invalid_window` | ✅ |
+| 9 | Disallowed lifecycle transition is rejected | `test_pm_dev_7__appointment_cancel_disallowed_and_invalid_window` | ✅ |
+| 10 | Booking publishes exactly one create event | `test_pm_dev_7__event_leg_appointment_create_state_change_and_silence` | ✅ |
+| 11 | Confirmation publishes a state-change event | `test_pm_dev_7__event_leg_appointment_create_state_change_and_silence` | ✅ |
+| 12 | Rejected change publishes nothing | `test_pm_dev_7__event_leg_appointment_create_state_change_and_silence` | ✅ |
+| 13 | Roll-up lists milestones in jeopardy with reasons | `test_pm_dev_7__jeopardy_summary_lists_clears_and_empty` | ✅ |
+| 14 | Roll-up clears on recovery | `test_pm_dev_7__jeopardy_summary_lists_clears_and_empty` | ✅ |
+| 15 | Roll-up is empty when nothing is at risk | `test_pm_dev_7__jeopardy_summary_lists_clears_and_empty` | ✅ |
+| 16 | Report reflects current state | `test_pm_dev_7__report_reflects_current_state_and_is_retrievable` | ⛔ PM-DEFECT-4 |
+| 17 | Report includes jeopardy roll-up and upcoming appointments | `test_pm_dev_7__report_includes_jeopardy_rollup_and_upcoming_appointment` | ⛔ PM-DEFECT-4 |
+| 18 | Report generation is recorded and retrievable | `test_pm_dev_7__report_reflects_current_state_and_is_retrievable` | ⛔ PM-DEFECT-4 |
+| 19 | Report export is a document download | `test_pm_dev_7__report_export_is_a_document_download` | ⛔ PM-DEFECT-4 |
+| 20 | Report for an unassigned customer is refused | `test_pm_dev_7__scoping_unassigned_pm_refused_403_no_data` | ⛔ PM-DEFECT-4 |
+| 21 | Appointment of an unassigned customer is refused | `test_pm_dev_7__scoping_unassigned_pm_refused_403_no_data` | ⛔ PM-DEFECT-4 |
+
+**15 / 21 scenarios have a passing real-AWS leg; the 6 report/scoping scenarios (16–21) are blocked by PM-DEFECT-4.** Their build-stage C/S/U legs remain green — the defect is specific to the deployed snapshot-assembly path, so the scenarios are still covered at the unit/contract/security level.
+
+Additional task-8.3 legs beyond the 21 scenarios (D6 async command entry + auth): `async_create_appointment_appears_via_api` ✅, `async_duplicate_idempotency_key_original_result` ✅, `async_stale_command_acked_permanent` ✅, `async_transient_failure_redelivers_to_dlq` ⏭ skip, `scoping_unauthenticated_refused_401` ✅.
+
+### Coverage & dependency audits (unchanged; task 8.3 touches no manifest)
+
+- `project_management` combined coverage **94%** (unit ∪ contract ∪ security) — ≥80% threshold ✅ (per-module table above).
+- `pip-audit` → **"No known vulnerabilities found"** incl. the new `fpdf2>=2.9.0,<3` pin (resolved 2.9.0).
+- `npm audit` → 22 pre-existing dev/build-tooling findings (1 low / 18 moderate / 3 high), all present at the branch base, no non-breaking fix (OpenSpec pin) — **justified, tracked as board m-0941**. The task-8.3 work changes no dependency manifest.
+
+### Defects (task 8.3)
+
+| Id | Severity | Scenario | Repro | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|
+| **PM-DEFECT-4** (board m-0974) | major | Report generate / export / unassigned-scoping on a project with an upcoming appointment | `POST /statusReport` on a project with a non-terminal, window-not-ended appointment | `201` + snapshot | `400 InvalidInput` (empty) — leaked `ValidationError` (UUID→str) | `reports.py:233` `select_upcoming_appointments` | backend-developer |
+
+**Next:** backend-developer fixes PM-DEFECT-4 (one-line `str()` wrap) + redeploys; test-engineer re-runs this suite and ticks 8.3 once green.
+
+---
+
+## Task 8.3 real-AWS integration (tests/integration/test_project_management_dev.py)
+
+**Verdict: FAIL** — pending **PM-DEFECT-4** (major product defect, owner `backend-developer`; board m-0980).
+**Run:** 2026-12-11T05:36:05Z · `bd19055` · branch `change/add-project-reporting-and-appointments`
+**Agent:** test-engineer · scope: task 8.3 real-AWS integration suite against the deployed dev stack
+(`GALAXY_RUN_CLOUD_TESTS=1`; secrets read from Secrets Manager at run time — TM-06, none hard-coded).
+
+### Result: 25 / 29 legs PASS — the 4 report legs are blocked by PM-DEFECT-4
+
+| Suite | Passed | Failed | Skipped | Duration |
+|---|---|---|---|---|
+| `tests/integration/test_project_management_dev.py` (8.3 real-AWS, dev) | 25 | 4 | 0 | 345 s |
+
+**Passing (25):** all 14 #6 base legs (event leg, accepted CPQ order → project+sites+milestone,
+second-order join, redelivered event, per-site status, new-order items, jeopardy propagate/clear,
+order-completed → milestone achieved, cancellation excluded from roll-up, TMF630 paging/fields/404/
+patch, RAID+tasks, PM scoping, party-sim setup) and the #7 legs: appointment lifecycle
+(book→reschedule→confirm→refused-reschedule→complete), cancel + disallowed transition + invalid
+window, list paging/site filter, duplicate-booking idempotency, the D6 async command channel
+(create appears via API, duplicate idempotencyKey → original, transient → redelivery → DLQ, stale →
+acked-permanent), the appointment event leg (one create event + one state-change event + silence on
+the refused reschedule) and the jeopardy roll-up (lists with reason / clears / empty).
+
+**Failing (4) — all report generation, all blocked by PM-DEFECT-4:**
+- `test_pm_dev_7__report_reflects_current_state_and_is_retrievable`
+- `test_pm_dev_7__report_includes_jeopardy_rollup_and_upcoming_appointment`
+- `test_pm_dev_7__report_export_is_a_document_download`
+- `test_pm_dev_7__scoping_unassigned_pm_refused_403_no_data` (generates a report as admin before the
+  403 assertions, so it fails at the generate step; the 403 scoping itself is untested here)
+
+### PM-DEFECT-4 (major, owner backend-developer)
+
+Report generation returns a bare `400 InvalidInput` for any project with an upcoming
+(initialized/confirmed, window not yet ended) appointment.
+
+- **Scenarios blocked:** “Report reflects current state”, “Report includes jeopardy roll-up and
+  upcoming appointments”, “Report generation is recorded and retrievable”, “Report export is a
+  document download” (+ the appointment/report 403 scoping leg, which generates a report first).
+- **Repro:** `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management_dev.py -k report`
+  against the deployed dev stack — or `POST /tmf-api/projectManagement/v5/statusReport` for any project
+  with an upcoming appointment.
+- **Expected:** `201` with the snapshot (project, sites, milestones, jeopardy roll-up, open RAID,
+  upcoming appointments).
+- **Observed:** bare `400 InvalidInput` with no field detail — the leaked `pydantic.ValidationError`
+  is mapped by `galaxy_common.tmf.map_exception` to `TmfApiError(VALIDATION)` with no message.
+- **Root cause (proven):** `services/project-management/src/project_management/reports.py:233` —
+  `select_upcoming_appointments` builds `SnapshotUpcomingAppointment(siteId=row.get("site_id"), ...)`.
+  DSQL/psycopg returns `project_appointment.site_id` (a `uuid` column) as a `UUID` object;
+  `SnapshotUpcomingAppointment.siteId` is typed `str`, so pydantic raises
+  `ValidationError('Input should be a valid string', input=UUID(...))`. Every sibling field wraps with
+  `str()` (`id=str(row["id"])`); `siteId` is the one unwrapped reference.
+- **Evidence:** (1) the suite's built-in report-failure diagnostic (added in `bd19055`) captured
+  `VALIDATION loc=siteId msg='Input should be a valid string' type='string_type' input=UUID(...)`;
+  (2) local repro — `select_upcoming_appointments` with a `UUID` `site_id` raises `ValidationError`,
+  with `str(site_id)` it succeeds.
+- **Why the unit tests missed it:** `services/project-management/tests/test_reports.py` uses string
+  site ids (`SITE_A = "site-a"`), never a `UUID` object, so the type mismatch only appears against
+  real DSQL rows.
+- **Suggested fix (backend-developer; production code NOT touched by test-engineer):**
+  `siteId=str(row["site_id"]) if row.get("site_id") is not None else None` — and add a unit test that
+  passes a `UUID` object as `site_id` to pin the conversion.
+
+### Traceability impact
+
+The 4 report scenarios above are the only spec-delta scenarios without a passing **real-AWS** test.
+They remain mapped to their passing contract/security/unit tests (the matrix above is unchanged), so
+the traceability requirement (every scenario has ≥1 passing automated test) still holds at the
+contract/unit level; the real-AWS leg is blocked by PM-DEFECT-4. **Task 8.3 is NOT ticked** pending
+the fix.
+
+### Re-test plan
+
+After backend-developer fixes PM-DEFECT-4 and devops redeploys the PM Lambda: re-run the 4 report
+legs plus the full 8.3 suite (regression). The report-failure diagnostic will surface any further
+report-assembly type mismatches with the exact field.
+
+### Environment notes
+
+- EventBridge rule-activation used the #6 suite's activation-probe pattern; no rule-activation
+  flakiness was observed in this run (the event leg passed).
+- Teardown cleaned the seeded rows (the module teardown deletes the customer-a/b projection rows,
+  appointments, reports and outbox rows).
