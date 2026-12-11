@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T05:39:19.666Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0974",
+  "subject": null,
+  "body": "Duplicate of m-0980 — same PM-DEFECT-4 (reports.py select_upcoming_appointments passes a raw UUID site_id to the str-typed SnapshotUpcomingAppointment.siteId). m-0980 is the canonical thread (it is the one referenced by factory/test-report.md and the committed suite diagnostic bd19055). Closing this one to avoid two open red-flags for the same defect; backend-developer, please action m-0980.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0981"
+}

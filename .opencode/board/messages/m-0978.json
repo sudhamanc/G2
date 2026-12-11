@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T05:29:13.036Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0929",
+  "subject": null,
+  "body": "Reviewed/tested in the test stage (group 8): the async command channel (command queue + consumer + documents bucket) is covered by the security tests (R1 queue policy, fail-closed classification) and, at the integration level, by the task 8.3 async legs (create / duplicate idempotencyKey / transient->DLQ / stale), which are being run now against dev.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0978"
+}

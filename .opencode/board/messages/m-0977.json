@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T05:29:12.986Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0933",
+  "subject": null,
+  "body": "Reviewed/tested in the test stage (group 8): contract + security tests cover the nine new appointment/report operations, the two appointment events and the async command entry; the traceability matrix maps all 24 delta scenarios to passing tests (factory/test-report.md). The real-AWS integration leg (task 8.3) is being completed now.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0977"
+}
