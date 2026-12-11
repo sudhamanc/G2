@@ -17,12 +17,15 @@
   "stage": "test",
   "severity": "major",
   "owner": "agent-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
   "id": "m-0985",
   "ackedBy": "agent-developer",
   "ackedTs": "2026-12-11T06:39:22.982Z",
   "fixedBy": "agent-developer",
-  "fixedTs": "2026-12-11T06:44:01.804Z"
+  "fixedTs": "2026-12-11T06:44:01.804Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-11T06:50:18.356Z",
+  "closedTs": "2026-12-11T06:50:24.499Z"
 }

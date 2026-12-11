@@ -1,10 +1,11 @@
 # Test report: add-langfuse-observability
 
-Verdict: **FAIL — live-trace legs (4.1/4.2) cannot go green: 3 open defects block them** — plugin fails to LOAD under opencode's strip-only TS loader (m-0983, agent-developer), plugin handoff DETECTION broken against opencode 2.4.5 (m-0985, agent-developer), and the secret-scan gate HITs on the Langfuse public key, whose gate semantics need a decision (m-0984, technical-designer). The local surface (5.1 + 5.2) remains green. See §8.
-Run: 2026-12-11T05:45Z · git 6f244a7 (branch `change/add-langfuse-observability`, merged integrate/g2-publish @ 8416785+)
-Previous run: 2026-12-07T08:02Z · git 23c40df — local portions (5.1 + 5.2) PASS; live legs were pending-AWS then.
+Verdict: **PASS — live-trace legs (4.1/4.2) green after the fix cycle** — the plugin loads and traces under opencode 2.4.5 (m-0983/m-0985 fixed, verified live), the secret-scan gate passes on BOTH halves with the m-0984 accepted-risk allowlist implemented (lld-1), and both self-audits are clean. See §9 (re-run); §8 is the original blocked run, kept as the record.
+Run: 2026-12-11T06:55Z · git 5f70ba1+ (branch `change/add-langfuse-observability`) — build⇄test cycle 2 of 3
+Previous run: 2026-12-11T05:45Z · git 6f244a7 — FAIL: 3 open defects blocked the live legs (m-0983, m-0985, m-0984); all three resolved (§9).
+Earliest run: 2026-12-07T08:02Z · git 23c40df — local portions (5.1 + 5.2) PASS; live legs were pending-AWS then.
 
-Scope of this run: the LIVE-trace legs — 4.1 (langfuse-skill self-audit on both halves) and 4.2 (mandatory secret-scan build gate) — now unblocked (task 1.3 secret exists; aws-toolkit login valid). The local surface (§1–§7) is the 2026-12-07 record, unchanged and re-verified green in this run (§8.4).
+Scope of this run: the LIVE-trace legs — 4.1 (langfuse-skill self-audit on both halves) and 4.2 (mandatory secret-scan build gate) — RE-RUN after the agent-developer plugin fixes (m-0983/m-0985), the m-0984 gate-semantics decision (lld-1 accepted-risk allowlist, implemented in `tests/security/secret_scan_gate.py`) and the lld-2/lld-3 follow-ups. The local surface (§1–§7) is the 2026-12-07 record, unchanged and re-verified green in this run (§9.5).
 
 > **Parallel-session note:** a second test-engineer session was active on the same tasks (4.1/4.2) in this worktree during this run. It raised m-0983 (plugin load failure) and m-0984 (public-key gate semantics) and built the canonical secret-scan gate (`tests/security/secret_scan_gate.py`); this session raised m-0985 (handoff detection), built the live runner, and wrote this reconciled report. The two runs are consistent (same public-key finding; same zero-factory-trace outcome). The factory should treat 4.1/4.2 as one workstream and reconcile the two handoffs.
 
@@ -178,3 +179,80 @@ Results (this run):
 | factory plugin vitest | **81 passed** (6 files) |
 
 Note: the workspace `.venv` was corrupted by the worktree move (stale shebangs, partial pytest/moto installs) and was recreated with `uv sync --all-packages` before this run; no repo files were affected (`.venv` is gitignored).
+
+## 9. Re-run after fixes (tasks 4.1 + 4.2, build⇄test cycle 2) — 2026-12-11
+
+Environment: unchanged from §8 (Langfuse Cloud US, secret `galaxy/langfuse`, aws-toolkit profile, opencode 2.4.5, langfuse Python SDK 5.3.0, @langfuse/otel 6.2.0). Fetched payloads live outside the repo (`$TMPDIR/opencode/langfuse-audit/`); nothing fetched is committed.
+
+**What changed since §8:** agent-developer fixed m-0983 (strip-only load: explicit fields cb29a24, `.ts` import extensions 515b380, `spanContext()` c15b2e0) + m-0985 (`subagent` tool gate + bounded preamble tolerance cb29a24) with discriminating tests (39a2a4f, 687458d); technical-designer decided the m-0984 gate semantics (option (a), m-0991/m-0993, design 1e4dc1e); product-analyst applied the lld-2 spec clarification (bb474b7); backend-developer applied lld-3 (embedded-placeholder protect/restore, 48616e5 + 5ff3b19, verified in-thread m-1010). This session implemented **lld-1** — the accepted-risk allowlist in `tests/security/secret_scan_gate.py` (commit 5f70ba1) — exactly as specified in design.md › Test design hooks › "Accepted-risk allowlist", with 12 new unit tests (`tests/security/test_secret_scan_gate.py`).
+
+### 9.0 lld-1 — accepted-risk allowlist (gate-tool change, commit 5f70ba1)
+
+Implemented per design › Consequences: a hit is downgraded to an accepted-risk record ONLY on an exact match of BOTH the label AND the field path `metadata.scope.attributes.public_key`; the known-secret scan still scans the publicKey value everywhere (any other occurrence still fails); the mask-pattern (pk-lf-) match at the allowlisted path is accepted only when the matched text EQUALS the known publicKey; the secret key + fixture AWS keys have no accepted path; accepted records print (human line + `--json` `acceptedRisk`, each with the justification) but do not fail the gate; fail-closed on anything unrecognised. Also fixed the gate's placeholder-gap exclusion to mirror production masking (`masking._protect_placeholders`) so a pattern-5 match starting INSIDE a `[secret:NAME]` placeholder is not reported as a gap (m-0396 contract). 12/12 gate unit tests pass.
+
+### 9.1 Python half — re-run: emitted, fetched, audited, gate CLEAN
+
+- **Emitted:** `packages/agent-tracing/tests/live/run_example_live.py` re-run through the real adoption path — status `emitted`, trace id `f1c4ed89e4463f78294aee5fe85a3203` (deterministic, `create_trace_id(seed="corr-selfaudit-python-001")`), answer "Order po-1 is in_progress." The only WARNING is the expected fail-open GoogleADKInstrumentor note (google-adk not installed in this env; the stub runner makes no LLM calls).
+- **Fetched:** `@langfuse/cli api observations list --trace-id f1c4ed89… --fields core,basic,io,metadata,trace_context,usage,metrics,model --all --json` → 2 observations (the §8 run + this re-run; both `SPAN order-intake:chat`).
+- **Audit vs the freshly-fetched best-practices doc** (`https://langfuse.com/docs/observability/best-practices.md`, re-fetched at run time):
+
+| Best-practices criterion | Result |
+|---|---|
+| Trace scope: one self-contained unit of work | ✅ one agent turn = one trace |
+| Correct observation types | ✅ SPAN (stub runner — no LLM calls; the ADK instrumentor supplies GENERATIONs for real agents) |
+| Correct nesting, no dangling observations | ✅ single root per run, no children |
+| No aggregated whole-loop generation | ✅ n/a (no generations in the stub example) |
+| Names: stable, verb-first, no dynamic values | ✅ `order-intake:chat` — spec-pinned `<agent>:<operation>`; the order id rides metadata |
+| Root input/output meaningful | ⚠️ unchanged minor observation from §8.1: input is the `{"user_message": "…"}` wrapper; best practice prefers the bare user message. Shape is spec-pinned (integration test asserts it) — non-blocking, owner/factory judgment |
+| Metadata for request context | ✅ `correlation_id`, `order_id`, `model_profile` |
+| Model/tokens/cost on generations | ⚠️ expected-absent (stub runner, no LLM calls) |
+| Tags: small set of independent labels | ✅ `source=product-agent` / `agent=order-intake` / `environment=dev` |
+| Environment set | ✅ `dev` |
+| User id / session id | ✅ `u-selfaudit` / `sess-selfaudit-001` |
+| No noisy observations | ✅ two clean observations, no HTTP/DB clutter |
+| **No secret values in payloads** | ✅ **secretKey absent; fixture AWS keys absent; the publicKey appears ONLY at `metadata.scope.attributes.public_key` — now an accepted-risk record (m-0984), not a failure** |
+
+- **Gate (4.2, python half):** `AWS_PROFILE=aws-toolkit uv run --package galaxy-agent-tracing python tests/security/secret_scan_gate.py --trace-id f1c4ed89e4463f78294aee5fe85a3203` → **RESULT: CLEAN, exit 0** — 2 observations scanned, 0 hits, **4 accepted-risk records** (2 observations × {known-secret `langfuse-public-key`, mask-pattern `mask-pattern:langfuse-public-key`}, all at `metadata.scope.attributes.public_key`, each carrying the m-0984 justification). The §8 HIT is now the accepted record the decision intended.
+
+### 9.2 Plugin half — re-run: real factory traces exist, audited, gate CLEAN
+
+- **Traces:** the agent-developer's live factory dispatch (2026-12-11T06:42Z, run `fe8909b0`) emitted `source=factory` traces under the deterministic id `fc4dbd9b685d576c6db6fb7317914ee3` — fetched and audited in this run. Two segment roots share the id (Langfuse merged the runs): `1ed16ecee9acd716` (root-only, from the first post-load-fix run before the `spanContext()` fix) and **`6820117e4a44b343`** (the complete one, startedAt 06:42:34Z) — audited against the complete one, as the handoff directs.
+- **Shape audit (the designed tree, verified observation-by-observation):**
+  - segment root `factory-stage:add-langfuse-observability:test` (SPAN) tagged **`source=factory`, `change=add-langfuse-observability`, `stage=test`, `environment=dev`** ✅; metadata carries `startedAt`, `stage`, `change` ✅;
+  - **`test-engineer` AGENT observation** nested under the root, metadata `role=test-engineer`, `stage=test`, `change=add-langfuse-observability`, `sessionID=ses_d9c2927f…` — parsed from the PREAMBLED handoff (the m-0985 fix path) ✅;
+  - nested **TOOL `read`** (input: the README.md path; output: the file content) + **GENERATION `test-engineer:model-call` ×2** under the AGENT ✅;
+  - `environment=dev` on every observation ✅; no dangling observations ✅.
+- **m-0983 (load) verified:** opencode log run `fe8909b0` — `loading plugin … galaxy-factory-tracing` present; **zero** "failed to load plugin" lines in the recent log; the trace itself is the proof (before the fix, zero `source=factory` traces ever existed).
+- **m-0985 (handoff detection) verified:** **zero** "no parseable FACTORY HANDOFF" warnings in the whole log; the role-named AGENT observation with parsed role/stage/change/sessionID proves the preambled handoff parsed.
+- **Suite re-verified:** plugin vitest **101 passed** (7 files, incl. `load-smoke.test.ts` with the strip-only canary + setup-init legs), `tsc --noEmit` clean. Risky spots from m-1006 checked: canary temp-dir cleanup is in `finally` (no leak); the preamble tolerance is bounded (exact prefix, rest must be empty or a line break, header must be on its own line — extra text on the preamble line rejects); the tool gate matches `subagent` OR `task` and the non-dispatch-tool discrimination test pins it.
+- **Gate (4.2, plugin half):** `… secret_scan_gate.py --trace-id fc4dbd9b685d576c6db6fb7317914ee3` → **RESULT: CLEAN, exit 0** — 6 observations scanned, **0 hits, 0 accepted-risk records**. The TS half carries NO `pk-lf-`/`sk-lf-` text at all (@langfuse/otel 6.2.0 does not attach the public key as a scope attribute — verified in the raw payload), so the TS half needs no accepted-risk entry.
+
+### 9.3 Secret-scan gate results (task 4.2) — per-half, for the go-live checklist
+
+| Half | Traces scanned | Hits | Accepted-risk records | Gate |
+|---|---|---|---|---|
+| python (product agents) | 2 (trace `f1c4ed89e4463f78294aee5fe85a3203`) | 0 | 4 (publicKey @ `metadata.scope.attributes.public_key`, m-0984 justification) | **CLEAN — exit 0** |
+| plugin (factory) | 6 (trace `fc4dbd9b685d576c6db6fb7317914ee3`, complete root `6820117e4a44b343`) | 0 | 0 | **CLEAN — exit 0** |
+
+Secret key (`sk-lf-`) and fixture AWS keys: **absent from both halves** (hard-fail checks, no accepted path). MASK_PATTERNS pattern-gap check: clean on both halves. **Go-live checklist status: the 4.2 gate is CLEAN on both halves**; the only remaining go-live gate is the human key-rotation prerequisite (7.1 five-step procedure, task 7.2 deploy report carries it). The 4 accepted-risk records above are listed here for task 7.2 to carry onto the go-live checklist alongside the TM-LF-02 residual.
+
+### 9.4 Defect verification (raiser-closes)
+
+| Thread | Defect | Verification | Status |
+|---|---|---|---|
+| m-0983 | plugin fails to load under strip-only TS | §9.2: trace exists + log shows clean load + load-smoke canary test | **verified → closed** |
+| m-0985 | handoff detection broken vs opencode 2.4.5 | §9.2: preambled handoff parsed (role-named AGENT obs), zero warnings | **verified → closed** |
+| m-0984 | gate HIT on public key (gate semantics) | §9.0/§9.1: allowlist implemented per design, gate CLEAN with accepted records | **verified → closed** |
+| m-1006 | review-request: plugin fixes + tests | §9.2: suite/tsc/risky spots verified; replied in-thread | answered (raiser closes) |
+| m-1009 | review-request: lld-3 placeholder masking | 87 pytest / 97% cov / ruff / mypy-strict (per-package) green; regex parity with plugin confirmed; replied m-1010 | answered (raiser closes) |
+
+### 9.5 Regression re-verification (this run)
+
+| Suite | Result |
+|---|---|
+| agent-tracing pytest | **87 passed** (coverage 97% lines — threshold 80% met; includes the 5 lld-3 placeholder tests) |
+| secret-scan gate unit tests | **12 passed** (`tests/security/test_secret_scan_gate.py`) |
+| factory plugin vitest | **101 passed** (7 files) + `tsc --noEmit` clean |
+| `npx openspec validate add-langfuse-observability --strict` | valid |
+
+**Verdict: PASS.** Tasks 4.1 and 4.2 are ticked. No open blocker/major defects on the live legs; the two minor non-blocking observations (§8.1 root-input wrapper shape; stub-runner GENERATION absence) stand as recorded.

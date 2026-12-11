@@ -18,12 +18,15 @@
   "stage": "test",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
   "id": "m-0984",
   "ackedBy": "technical-designer",
   "ackedTs": "2026-12-11T06:40:00.831Z",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-11T06:40:36.425Z"
+  "fixedTs": "2026-12-11T06:40:36.425Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-11T06:50:18.411Z",
+  "closedTs": "2026-12-11T06:50:24.614Z"
 }
