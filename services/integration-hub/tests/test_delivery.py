@@ -70,8 +70,15 @@ def test_fast_path_signed_post(db: FakeDSQL, hub_env: dict[str, Any]) -> None:
     payload = json.loads(body)
     assert payload["externalRef"] == "act-456"
     assert payload["confirmationId"] == row["confirmationId"]
+    # deploy-2 (m-1063): the delivered result carries the completion state —
+    # callers (billing-bridge, inventory-sync) verify result.status.
+    assert payload["result"]["status"] == "confirmed"
+    assert payload["result"]["data"] == {"state": "active"}
     assert "X-Galaxy-Signature" in headers
     assert "X-Galaxy-Timestamp" in headers
+    # The delivery timestamp is Unix epoch seconds (the callers' receivers
+    # parse it as an integer epoch — deploy-2, m-1063).
+    assert headers["X-Galaxy-Timestamp"].isdigit()
     store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
     stored = store.get(system_id="cosmos", external_ref="act-456")
     assert stored is not None and stored["delivered"] is True

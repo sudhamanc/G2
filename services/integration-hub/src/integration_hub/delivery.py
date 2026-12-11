@@ -69,12 +69,26 @@ def _receiver_secret(caller_row: dict[str, Any]) -> str:
 
 def _delivery_body(row: dict[str, Any]) -> bytes:
     """The stable delivery body: ``{externalRef, confirmationId, result}`` —
-    the sweeper re-sends the **same** body (the confirmationId is stable)."""
+    the sweeper re-sends the **same** body (the confirmationId is stable).
+
+    The ``result`` carries the completion **state** (``status: "confirmed"`` —
+    a receiver completion is by definition the confirmation; the hub's poll
+    uses the same canonical states) around the mapped data: callers verify
+    ``result.status`` (the delivered billing-bridge and inventory-sync
+    receivers' ``CallbackConfirmation`` contract — ``status`` required,
+    ``data`` optional). deploy-2 (board m-1063): the raw correlation result
+    (``{data: …}``) carries no state, so the caller rejected the delivery."""
     external_ref = row["pk"].split("#", 1)[1] if "#" in str(row.get("pk", "")) else ""
+    stored_result = row.get("result", {})
+    result: dict[str, Any] = {"status": "confirmed"}
+    if isinstance(stored_result, dict):
+        result.update(stored_result)
+    else:
+        result["data"] = stored_result
     body = {
         "externalRef": external_ref,
         "confirmationId": row.get("confirmationId", ""),
-        "result": row.get("result", {}),
+        "result": result,
     }
     return json.dumps(body, sort_keys=True).encode("utf-8")
 
