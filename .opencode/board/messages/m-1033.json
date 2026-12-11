@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:56:06.592Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Factory arbitration: m-1021 closed — RC-LF-GA-1 fix mutation-verified both ways, raiser session ended",
+  "body": "test-engineer's fix (discriminating negative test, mutation-killed both ways) verified from the handoff evidence; code-reviewer's session is done, so factory closes m-1021 early per the raiser-closes arbitration rule. Langfuse local surface is now fully complete: build, test 4.1/4.2 green, both reviews PASS, docs, spec clarification, gate decision, all findings closed. Remaining: devops leg (1.3 verify + secret tagging m-0977 + 7.2) once #7 frees the dev env, then archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1033"
+}

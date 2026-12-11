@@ -303,3 +303,122 @@ both failure branches in step 4 with concrete recovery actions, and the
 troubleshooting table maps every failure mode to a fix — including the
 ARn-suffix redeploy case. The "CDK must not own the secret string" rule and the
 human-vs-devops responsibility split are stated up front.
+
+---
+
+## Re-review (2026-12-11, commit 5f70ba1) — secret-scan gate accepted-risk allowlist (board m-1018, supersedes m-0988)
+
+**Scope:** test-scope only — `tests/security/secret_scan_gate.py` (lld-1 accepted-risk allowlist + the m-0396 placeholder-gap fix), `tests/security/test_secret_scan_gate.py` (12 new cases), and `factory/test-report.md` §9. No production code touched. This review also closes out the still-open m-0988 review-request (the original gate, commit 4ae5159), which m-1018 supersedes.
+
+### Verdict: **PASS** (one minor finding for follow-up; no blockers, no majors)
+
+### The risky spots from m-1018 — all cleared
+
+1. **`_match_allowlist` base-label extraction — can a crafted mask-pattern label bypass the equality check?** No. The allowlist has exactly two entries, both keyed on the literal label `langfuse-public-key` / `mask-pattern:langfuse-public-key` at the exact path `metadata.scope.attributes.public_key`. `label.split(":", 1)[1]` only runs for a label that already `startswith("mask-pattern:")` AND already matched an allowlist entry's exact label — so `base_label` can only ever be `langfuse-public-key`, and `known = dict(secrets).get(base_label)` resolves to the real publicKey. There is no path by which an unrecognised or crafted label reaches the equality branch and gets accepted; anything else returns `None` (fail-closed). Confirmed by reading + the discriminating tests `test_match_allowlist__unrecognised_label__none` and `test_gate__other_mask_rule_at_allowlisted_path__fails_fail_closed`.
+
+2. **The protect/restore mirror uses `masking._protect_placeholders` (private) — acceptable for test tooling?** Yes. The gate is test tooling that must mirror the *real* artifact; importing the private helper keeps the gate tracking the production masking exactly (the same philosophy as importing `MASK_PATTERNS` rather than redefining it). The alternative — re-implementing placeholder protection in the gate — would be the thing that drifts. The `try/except ImportError` + `MASK_PATTERNS = … if _masking is not None else ()` guard and the `main()` early-`return 2` when `MASK_PATTERNS` is empty mean the gate fails closed (exit 2, "could not run") rather than silently scanning with no patterns if the module is absent. Acceptable.
+
+3. **Snippet safety — can any snippet echo a secret value?** No. `_safe_snippet` replaces EVERY known secret value inline (`snippet.replace(value, "[REDACTED]")`) before the length cap, and is used for both check types. The tests assert `PK not in a.snippet` / `PK not in record["snippet"]` for both the accepted-risk and CLI paths. The known-secret scan still scans the publicKey value **everywhere** (only the allowlisted path is downgraded), so a pasted key pair in user data still fails — defence in depth preserved, pinned by `test_gate__public_key_in_user_data__fails`.
+
+4. **Exit-code contract (0 clean-with-records / 1 unaccepted / 2 could-not-run).** Correct. `main()` returns `0 if result.clean else 1`; `clean` is `not self.hits` (accepted-risk records live in `accepted_risks`, not `hits`, so they never fail the gate). The `return 2` paths are: `MASK_PATTERNS` not importable, secret load failure, and `URLError` on fetch. Pinned end-to-end by `test_cli__accepted_risk_only__exit_0_with_record` (exit 0, `clean: true`, 2 records) and `test_cli__unaccepted_hit__exit_1` (exit 1, `clean: false`).
+
+### Allowlist semantics vs design › Accepted-risk allowlist — matches
+
+Read against design.md › Test design hooks › "Accepted-risk allowlist (board m-0984, decision 2026-12-11)":
+- location-scoped (label AND exact field path) ✓;
+- mask-pattern acceptance only on exact publicKey equality (`exact_value_required=True` → `matched_text != known` → `continue`) ✓;
+- secretKey + fixture AWS keys have NO accepted path (they are not in `ACCEPTED_RISK_ALLOWLIST`) ✓;
+- fail-closed on anything unrecognised ✓;
+- accepted records printed (human line + `--json acceptedRisk`, each with the m-0984 justification) but non-failing ✓.
+
+### Test sensitivity — I mutation-tested the gate (this is where the one finding comes from)
+
+I ran the 12 gate tests green, then applied three widening mutations to `secret_scan_gate.py` and re-ran (restoring the file after each):
+
+| Mutation | Result |
+|---|---|
+| **(1)** Add an allowlist entry accepting `langfuse-secret-key` at the allowlisted path | **CAUGHT** — `test_gate__secret_key_at_allowlisted_path__fails_no_accepted_path` + `test_match_allowlist__unrecognised_label__none` fail (2 failed, 10 passed) |
+| **(2)** Drop `exact_value_required=True` from the mask-pattern entry (accept any `pk-lf-` value at the path) | **CAUGHT** — `test_gate__different_pk_value_at_allowlisted_path__fails` fails (1 failed, 11 passed) |
+| **(3)** Loosen the field-path comparison from exact (`entry.field_path != field_path`) to prefix (`not field_path.startswith(entry.field_path)`) | **NOT CAUGHT** — all 12 still pass |
+
+Mutations 1 and 2 confirm the two most important widening dimensions are genuinely pinned. Mutation 3 is the gap (finding RC-LF-GA-1 below).
+
+### Finding
+
+#### RC-LF-GA-1 (minor) — the "exact field path, not subtree" claim is not actually pinned — owner: test-engineer
+
+- **Where:** `tests/security/test_secret_scan_gate.py:106-113` (`test_gate__public_key_at_a_different_metadata_path__fails`) vs `tests/security/secret_scan_gate.py:378` (`if entry.label != label or entry.field_path != field_path:`).
+- **Problem:** The test's own comment says "The allowlist is location-scoped: an exact field path, **not a subtree**", but the only negative case it uses is a **sibling** path (`metadata.scope.attributes.other`), which an exact match and a prefix match both reject. A regression that loosens the field-path comparison from exact to **prefix/subtree** matching (mutation 3 above — a genuine widening of the allowlist) survives all 12 tests. The exit criteria require the gate tests to be sensitive to "a widened allowlist"; this is one widening dimension the suite does not catch.
+- **Why it matters:** these tests are the regression net for a security control. A future "helpful" refactor to prefix matching would keep the suite green while silently widening where the publicKey is accepted.
+- **Real-world impact is low, which is why this is minor not major:** even under prefix matching, only the `langfuse-public-key` label is ever accepted (the secretKey label is not in the allowlist, so it can never leak through this path regardless), and the publicKey is the already-accepted non-secret. The widening would only let the publicKey through at deeper paths under `public_key.*` — and in real SDK-v5 traces `public_key` is a string leaf, not a dict, so such a descendant path does not occur. The production gate is correct and fail-closed today.
+- **Suggested fix:** add one discriminating case that places the publicKey at a path sharing the allowlisted prefix but not equal to it — e.g. a descendant `metadata.scope.attributes.public_key.nested` (or a sibling with a shared prefix such as `metadata.scope.attributes.public_key_backup`) — and assert it FAILS (`not result.clean`, the hit present, `accepted_risks == []`). That case is rejected by exact matching but accepted by prefix matching, so it kills mutation 3.
+- **Board:** posted as a red-flag to @test-engineer (severity minor).
+- **FIXED AND VERIFIED (2026-12-11, commit a9d3905):** test-engineer added `test_gate__public_key_at_descendant_of_allowlisted_path__fails` (publicKey at `metadata.scope.attributes.public_key.nested` — prefix-sharing descendant, not equal) exactly as prescribed. I re-ran mutation 3 myself against the fix: with the field-path comparison loosened to `startswith`, exactly the new test fails (1 failed, 12 passed); the gate file was restored afterwards (`git status` clean). Suite is now 13/13 green. Thread m-1021 closed by factory (decision m-1033).
+
+### What was done well
+
+The allowlist is about as tight as an accepted-risk mechanism can be: two literal entries, both gated on label AND exact path, with the mask-pattern entry additionally gated on exact value equality, and every unrecognised input falling through to a failure. The known-secret scan deliberately still scans the publicKey everywhere so defence in depth is preserved rather than removed. The `_safe_snippet` redaction-before-cap ordering means no snippet can echo a secret. The m-0396 placeholder fix correctly mirrors production masking by importing the real `_protect_placeholders` instead of re-implementing it. And the test suite pins the two highest-risk widening dimensions (secret-key acceptance, value equality) with genuinely discriminating cases — the one gap (path exactness) is a minor follow-up, not a release blocker.
+
+---
+
+## Final review (2026-12-11, delta since 106cb39 — entries 12/13 + runbook verification) — plugin fixes (m-0983/m-0985), lld-3 masking alignment, spec clarification, gate decisions
+
+**Scope:** the full post-review delta on `change/add-langfuse-observability`: the four plugin fixes (cb29a24 strip-only load + subagent tool name + preamble tolerance, 515b380 explicit `.ts` import extensions, c15b2e0 `spanContext()`, 39a2a4f/687458d load-smoke + discriminating tests), the lld-3 Python masking alignment (48616e5, 5ff3b19), the spec clarification (bb474b7), the design.md gate-semantics + placeholder-contract decisions (1e4dc1e), the secret-scan gate allowlist (5f70ba1/7b64e06 — covered in the previous section above, including the RC-LF-GA-1 fix a9d3905 verified there), and test-report §8–§9.
+
+### Verdict: **PASS** — no blockers, no majors; one nit (pre-existing, tracked on another branch)
+
+### 1. Plugin fixes — m-0983 (strip-only load) and m-0985 (handoff detection) — VERIFIED FIXED
+
+**cb29a24 — parameter properties + subagent tool name + preamble tolerance.**
+- The two parameter properties (`LangfuseObservationHandle`, `LangfuseObservationFactory`) are replaced with explicit field declarations + constructor assignment — strip-only-compatible, and the class docstring now records the constraint (no parameter properties/enums/namespaces/decorators) so the next editor does not reintroduce it.
+- The dispatch gate now matches `event.tool === "subagent" || event.tool === "task"` (opencode 2.4.5's real name + forward/backward compat). The discriminating test proves the gate still discriminates: a handoff-shaped prompt riding a `bash` tool records nothing and the child goes untraced (fail-safe).
+- Preamble tolerance is correctly **bounded**: `parseHandoff` strips exactly the known line `You are a subagent spawned by another session.` only when it is followed by end-of-string, `\n` or `\r` (then a line break + optional whitespace). Extra text on the preamble's own line, arbitrary prose, and preamble-alone all still reject — the "the block starts the message" intent is preserved, and the SEC-LF-01 identifier gate downstream is untouched. CRLF is handled (`rest[0] === "\r"` + `/^\r?\n/`).
+
+**515b380 — explicit `.ts` import extensions.** Every relative import in the plugin now carries an explicit `.ts` extension (I grepped: zero extensionless relative imports remain), and `tsconfig.json` gains `allowImportingTsExtensions` (with `noEmit` already set). The commit message's claim that transformer-based loaders also accept explicit extensions is correct — the load-smoke test below proves both loader paths.
+
+**c15b2e0 — `spanContext()` not `context()`.** Verified against the **installed** `@opentelemetry/api` 1.9.1 `build/src/trace/span.d.ts` (line 28: `spanContext(): SpanContext`) — the interface, the call site and the test fake are all pinned to the real shape, with the verification recorded in the code comment (docs-first, §8.9). This was the right find-and-fix order: the live run exposed it, the fake was corrected, and the commit records that the suite had been green on a wrong assumption.
+
+**39a2a4f + 687458d — the tests that close the class of failure.** The load-smoke test is the important one: it imports every plugin module under plain `node` (type stripping, no transformer — the background service's loader path), and its **canary leg** proves the loader genuinely rejects parameter properties (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`), so the smoke tests cannot pass vacuously if the environment ever changes. The setup-initialization leg runs the real `setup()` under the disable switch (no credentials, no network) — the plugin must not just parse but initialize. The m-0985 tests pin the real opencode 2.4.5 shapes (subagent-tool dispatch fires the fallback; preambled first message parses through the primary path; the preamble matrix in handoff.test.ts covers real shape, blank lines, CRLF, extra-text-on-preamble-line rejected, arbitrary prose rejected, preamble-alone rejected). These are exactly the fixtures whose absence let both defects through — the suite now matches production, not a friendlier environment.
+
+### 2. lld-3 — Python masking alignment to the "anywhere" placeholder contract (48616e5, 5ff3b19) — VERIFIED
+
+Read against design.md › Masking › "Placeholder handling" (decision 1e4dc1e, m-0396/m-0995) and the plugin's `masking.ts` (the contract's reference implementation):
+- `_PLACEHOLDER_RE` is now non-anchored with the character class `[A-Za-z0-9_.-]` — **byte-for-byte parity** with the plugin's `PLACEHOLDER_RE` (including the dot; pinned by `test_placeholder_with_dot_in_name_passes_through`).
+- Whole-value passthrough uses `fullmatch` (semantically identical to the old anchored `match`); embedded placeholders are protected via the same inert-token mechanism as the plugin (`\x00N\x00`, protect → patterns → restore). No mask pattern can match a token (no keyword, no `:=`, no 40-char base64 run), and the replacements are fixed literals, so no pattern can synthesize a token.
+- `_restore_placeholders` out-of-range → empty string — mirrors the plugin's `placeholders[Number(index)] ?? ""` exactly.
+- `galaxy_mask_otel_spans` keeps the whole-value skip (`fullmatch` → `continue`) and routes everything else through `mask_text`, so embedded placeholders inside raw input/output JSON and inside metadata JSON values survive intact.
+- **No leak surface added:** protecting the placeholder STRING exposes no value (the name is the sanctioned visible form per the ai-agents scenario), and `test_embedded_placeholder_alongside_real_secret` proves a real secret in the same value is still masked (`password=hunter2secret [secret:NAME]` → `password=[REDACTED] [secret:NAME]`).
+- The five new tests are discriminating: each fails against the old anchored implementation (the embedded-survives and alongside-real-secret cases directly pin the mangled-`[secret:[REDACTED]` regression).
+- Fail-closed masking is unchanged: `masking.py` still has no try/except; the pattern list is untouched (security-reviewed PASS stands).
+
+### 3. Spec clarification (bb474b7) + design decisions (1e4dc1e) — VERIFIED
+
+- The ai-agents requirement now distinguishes the **secret key** (the authenticating credential — MUST NOT appear in trace payloads) from the **public key** (a public identifier that cannot authenticate alone — excluded from that prohibition), with "neither key in code or committed configuration" retained. This matches the m-0984 decision and the gate's allowlist semantics exactly; `npx openspec validate add-langfuse-observability --strict` passes.
+- design.md records both decisions coherently: the TM-LF-02 accepted-risk bullet (public key at `metadata.scope.attributes.public_key`, unmaskable instrumentation scope, location-scoped allowlist, defence in depth preserved) and the placeholder contract ("the `[secret:NAME]` form survives ANYWHERE"). The design's rationale for rejecting the custom-`span_exporter` alternative (new fail-open/fail-closed surface to hide a non-secret identifier) is sound and on record.
+
+### 4. Secret-scan gate + RC-LF-GA-1 fix — covered above
+
+The gate allowlist review (commit 5f70ba1) is the previous section of this file — verdict PASS, four risky spots cleared, allowlist matches design point for point. The one minor finding (RC-LF-GA-1, path-exactness not pinned) was fixed in a9d3905 and I re-verified the mutation myself: the prefix-match regression now fails exactly the new descendant-path test (1 failed, 12 passed), file restored clean. Suite 13/13.
+
+### 5. Suites re-run (this review, all green)
+
+| Suite | Command | Result |
+|---|---|---|
+| Plugin unit + load-smoke | `npx vitest run` (plugin dir) | **101/101 pass** (7 files) |
+| Plugin typecheck | `npx tsc --noEmit` | clean (strict) |
+| Python foundation | `uv run pytest tests -q` (packages/agent-tracing) | **87 passed** |
+| Python format/types | `ruff format --check .` + `mypy --strict src` | clean (17 files / 7 files) |
+| Secret-scan gate | `uv run pytest tests/security/test_secret_scan_gate.py -q` | **13/13 pass** |
+| Spec validation | `npx openspec validate add-langfuse-observability --strict` | valid |
+
+### 6. Observation (nit, pre-existing — not a delta regression)
+
+`uv run ruff check .` **from the package directory** fails with 6 I001 import-sort errors in `packages/agent-tracing/tests/` (ruff 0.17.6 classifies `galaxy_agent_tracing` as first-party via the src layout from that cwd; the import blocks predate this change). Verified pre-existing: the files are byte-identical at the merge base 106cb39, and the identical failure reproduces there. It is already fixed on `change/add-project-reporting-and-appointments` (d797dce4 — `ruff check --fix`, tests only, no behavior change) but that branch is not merged here. From the repo root, `ruff check packages/agent-tracing` passes (different project-root/src detection). Consequence for this change: the 5ff3b190 commit message's "package gate is clean" is true for `ruff format --check` and `mypy --strict` but not for `ruff check .` from the package dir. **Suggested follow-up (factory/backend-developer):** cherry-pick d797dce4 (or run `uv run ruff check --fix` on the six files) when this branch next merges with main. No board message raised — the defect and its fix are already tracked on the other branch; raising a duplicate would be noise.
+
+### What was done well
+
+- The m-0983 fix went beyond the suggested one-line rewrite: the smoke test's **canary leg** makes the suite self-auditing (it fails loudly if the loader ever stops being strip-only, instead of silently going vacuous), and the class-constraint docstring prevents reintroduction.
+- The m-0985 preamble tolerance is the right shape — bounded to the exact known line, with the rejection matrix tested, rather than a loose "search for the header anywhere" that would re-open the injection surface SEC-LF-01 closed.
+- The lld-3 alignment mirrors the plugin's mechanism **exactly** (token format, regex, out-of-range behavior) instead of inventing a Python-native variant — the two-halves drift the design's § Risks warns about is now structurally impossible for this contract.
+- Every fix commit records *how* it was verified against installed sources (the OTel d.ts line, the opencode 2.4.5 event shape, the DB evidence for the preamble), not memory — the docs-first behavior the langfuse skill mandates.
+- The factory's parallel dispatch (test-engineer fixing RC-LF-GA-1 while this review ran) landed clean: the fix is exactly the prescribed discriminating case, mutation-verified both ways, with no gate behavior change.

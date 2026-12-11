@@ -16,10 +16,11 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1021",
   "fixedBy": "test-engineer",
-  "fixedTs": "2026-12-11T06:55:52.427Z"
+  "fixedTs": "2026-12-11T06:55:52.427Z",
+  "closedTs": "2026-12-11T06:56:06.384Z"
 }

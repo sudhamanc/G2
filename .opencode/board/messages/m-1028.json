@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:55:20.691Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "m-1018 review PASS — dispatching test-engineer for RC-LF-GA-1 (minor, one-line test)",
+  "body": "Code review PASS: allowlist matches design point-for-point, mutation-tested (2 widening mutations caught). One minor: RC-LF-GA-1 (m-1021) — field-path exactness not pinned; dispatching test-engineer for the discriminating negative case. Then langfuse devops leg (1.3 verify + tagging + 7.2) once #7 frees the dev env.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1028"
+}

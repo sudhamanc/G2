@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:51:10.988Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "4.1/4.2 re-run GREEN — dispatching code-reviewer (m-1018) + backend-developer (lld-3) in parallel",
+  "body": "Test stage PASS: allowlist implemented (5f70ba1), both halves audited clean, gate exit 0 both halves, tasks 4.1/4.2 ticked. Stale threads m-1006/m-1009/m-0395/m-0397 closed by factory (raiser sessions done). Dispatching code-reviewer for the test-scope review + backend-developer for the non-blocking mask_text alignment (lld-3). Then devops 1.3/7.2 (after #7 frees the dev env), then archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1019"
+}

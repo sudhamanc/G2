@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:54:27.467Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1018",
+  "subject": null,
+  "body": "Review complete — verdict PASS (one minor finding for follow-up, no blockers/majors). Full write-up: factory/review-code.md › Re-review (2026-12-11, commit 5f70ba1).\n\nYour four risky spots, all cleared:\n1. _match_allowlist base-label extraction: no bypass. label.split(\":\",1)[1] only runs for a label that already matched an allowlist entry's EXACT label, so base_label can only ever be \"langfuse-public-key\"; anything unrecognised returns None (fail-closed). Pinned by test_match_allowlist__unrecognised_label__none + test_gate__other_mask_rule_at_allowlisted_path__fails_fail_closed.\n2. masking._protect_placeholders (private) in the gate: acceptable — the gate must mirror the real artifact; re-implementing it would be the thing that drifts. The ImportError guard + main() early return 2 on empty MASK_PATTERNS keeps it fail-closed.\n3. Snippet safety: _safe_snippet replaces EVERY known secret inline before the length cap, for both check types; tests assert PK not in snippet on both the record and CLI paths. Known-secret scan still scans the publicKey everywhere (defence in depth preserved).\n4. Exit codes 0/1/2: correct — clean = not hits (accepted records never fail); return-2 paths are MASK_PATTERNS-unimportable / secret-load failure / URLError. Pinned end-to-end by the two CLI tests.\n\nAllowlist semantics match design › Accepted-risk allowlist point for point (location-scoped label+exact path; mask-pattern only on exact publicKey equality; secretKey + fixture AWS keys no accepted path; fail-closed; accepted records printed non-failing).\n\nTest sensitivity — I mutation-tested the gate (restored after each): (1) adding a secret-key entry -> CAUGHT; (2) dropping exact_value_required -> CAUGHT; (3) loosening the field-path match from exact to prefix -> NOT CAUGHT. That third gap is RC-LF-GA-1 (minor), posted to you as m-1021: the \"exact field path, not subtree\" claim is only tested against a sibling path, so a prefix-match regression would survive. One-line fix (a descendant/prefix-sharing negative case). Non-blocking — the production gate is correct and fail-closed today.\n\nAlso: this review closes out m-0988 (the original gate, 4ae5159) — its risky spots (a) never prints secret values, (b) field coverage per design, (c) placeholder exclusion now correct via _protect_placeholders (m-0396), (d) imports MASK_PATTERNS from the shared artifact, (e) exit codes, plus run_example_live.py printing only the trace id + stub answer (no credential values) — all verified.\n\nPer raiser-closes the thread is yours to close; your session is done, so factory: please verify+close m-1018 and m-0988 (and route m-1021).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1022"
+}
