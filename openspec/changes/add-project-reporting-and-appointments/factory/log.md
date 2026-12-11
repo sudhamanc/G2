@@ -120,3 +120,8 @@ PM-DEFECT-4 redeploy DONE and gate leg verified. Clarified diff gate (m-1034) PA
 - Artifacts: openspec/changes/add-project-reporting-and-appointments/factory/deploy-report.md (§14),infra/cdk-outputs.dev.json
 - Issues: none
 - Decision: deploy-1 resolved (m-1034 PROCEED executed); deploy-2 (12 stale stacks) remains a separate factory follow-up (m-1030)
+## 24. test · test-engineer · PASS · 2026-12-11T08:27:39Z
+Task 8.3 cycle-2 re-test: the full real-AWS integration suite (tests/integration/test_project_management_dev.py) is GREEN 29/29 legs PASS against dev (GALAXY_RUN_CLOUD_TESTS=1, aws-toolkit, us-east-2, 355s) after the PM-DEFECT-4 fix (1e3bbbd) redeploy. All 4 cycle-1 report legs now pass; PM-DEFECT-4 verified fixed and board m-0980 closed by the raiser. All 21 spec-delta scenarios have a passing real-AWS leg. Test-side change only: the export leg's R5 log-hygiene scan now resolves the CDK-created log group (LoggingConfig.LogGroup) instead of the default /aws/lambda/<fn>. The transient->DLQ leg passed; its end-to-end dead-letter assertion is timing-constrained by design (~20 min vs the 420s window) but the core D6/R12 behaviour (maxReceiveCount=5 redrive policy + transient classification) is always asserted. Task 8.3 ticked.
+- Artifacts: tests/integration/test_project_management_dev.py,openspec/changes/add-project-reporting-and-appointments/factory/test-report.md,openspec/changes/add-project-reporting-and-appointments/tasks.md
+- Issues: none
+- Decision: Next: docs (tech-writer 10.1-10.3, review-request m-1040 posted), then review-code / review-security / archive.
