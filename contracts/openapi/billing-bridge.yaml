@@ -877,8 +877,14 @@ components:
         secret — they sign their callback to the hub's receiver with the
         registry entry's callback secret in the hub-managed namespace
         `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`).
-        `X-Galaxy-Timestamp` is an ISO 8601 timestamp; signatures older than 5
-        minutes are rejected (replay window). Comparison is constant-time.
+        `X-Galaxy-Timestamp` is **Unix epoch seconds** (the platform
+        convention — the hub's delivery code sends `str(int(time.time()))`,
+        and the integration-hub contract pins the same format); the receiver
+        additionally accepts an ISO 8601 timestamp for compatibility, since
+        the signature covers the exact header value and accepting two parse
+        formats does not weaken the check. Signatures older than 5 minutes —
+        measured in either format — are rejected (replay window). Comparison
+        is constant-time.
         This scheme is used by the callback operation **only** — every other
         operation on this API uses `cognitoBearer`.
   parameters:
@@ -926,9 +932,13 @@ components:
       in: header
       required: true
       description: >
-        ISO 8601 timestamp of the signed callback (part of the HMAC
-        signature input; 5-minute replay window). Required on the callback
-        operation only.
+        Timestamp of the signed callback (part of the HMAC signature input;
+        5-minute replay window). **Unix epoch seconds** is the platform
+        convention — the integration hub (the only signer on this leg)
+        delivers epoch seconds; the receiver also accepts an ISO 8601
+        timestamp, since the signature covers the exact header value (a
+        value that parses as neither is a malformed signature). Required on
+        the callback operation only.
       schema:
         type: string
         format: date-time

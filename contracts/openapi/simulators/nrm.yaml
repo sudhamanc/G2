@@ -683,7 +683,10 @@ paths:
         accounts, default configuration). A subsequent charge-history
         collection read returns an empty result with `X-Total-Count` 0. A
         deterministic seed replays the same outcome pattern after reset.
-        Admin-protected.
+        **The `callbackUrl` wiring survives a reset**: it is environment
+        configuration (the hub receiver's URL), not run state, so it is
+        preserved across the reset and only an explicit
+        `PUT {"callbackUrl": null}` clears it. Admin-protected.
       tags: [control]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1309,6 +1312,9 @@ components:
             closed). **`null` (the seeded default) means no callback URL is
             set** — the simulator then serves sync / polling without a
             callback; the URL is admin-configurable via the control API.
+            **A reset preserves this value** (it is environment wiring, not
+            run state); only an explicit `PUT {"callbackUrl": null}` clears
+            it.
         chargeCounter:
           type: integer
           description: >
