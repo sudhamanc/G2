@@ -464,3 +464,45 @@ Per the dispatch I attempted read-only log capture of the callback chain. The bu
 - **deploy-2 (still open, backend-developer):** the charge-start callback does not confirm the instruction despite the three fixes. Root-cause the callback chain end-to-end (simulator callback sender → integration-hub receiver → billing-bridge completion). The fixes are deployed but ineffective.
 - **deploy-4 (new, devops/backend):** business-function CloudWatch log groups are missing — restore log groups + retention so the callback chain (and future incidents) are observable.
 - **HOLD the 9.3 re-run (m-1076 is NOT actionable):** as-is it would confirm via poll, not the callback path the factory asked to verify.
+
+## 18. Receiver-secret IAM grant fix + callback-path verification PASS + deploy-4 log-group resolution — 2026-12-11 — deploy OK; FIX-B RESOLVED; deploy-2 RESOLVED; deploy-4 resolved (misdiagnosis) — PASS
+
+**Dispatch:** apply the backend-developer's root-cause IAM fix (board m-1087/m-1088), redeploy the hub, verify the charge-start callback now confirms via the CALLBACK path, and root-cause the §17.4 "missing log groups".
+
+### 18.1 The IAM fix (build-1, board m-1088) — commit `597cdc87`
+
+Root cause (backend-developer, m-1087/m-1088): the integration-hub's receiver-secret `GetSecretValue` grant covered ONLY `galaxy/dev/inventory-sync/callback-hmac-*`, NOT `galaxy/dev/billing-bridge/callback-hmac-*`. So the hub could not read billing-bridge's receiver secret, never signed the completion delivery (AccessDenied swallowed by `route_completion`), and the instruction only ever confirmed via the poll fallback. Leg 1 (simulator → hub receiver) already completed the correlation; leg 2 (hub → billing-bridge) was the failure.
+
+Fix in `infra/lib/integration-hub-stack.ts`: `RECEIVER_SECRET_NAMESPACE` (singular) → `RECEIVER_SECRET_NAMESPACES` list covering both http-mode callers (`inventory-sync` + `billing-bridge` callback-hmac namespaces), mapped over in BOTH grant statements (RouterFunction ~L312, DeliverySweeperFunction ~L447). The m-0751 deterministic-namespace rule is kept (no cross-stack reference). Validation: `cdk synth` exit 0 (nag-clean); `jest test/integration-hub-stack.test.ts` 22/22 pass; synth'd template confirms both hub roles now grant both namespaces.
+
+### 18.2 Diff gate + redeploy: SUCCESS
+
+Full-graph `cdk diff`: **0 structural changes**. IntegrationHub diff is **IAM-only** (the two `PolicyDocument/.Statement` receiver-secret grants gain the billing-bridge ARN; no Code drift on the hub). The only other diffs are the known-benign `Code`/`.S3Key` bundle drift + Baseline `BUILD_VERSION` (m-1034/m-1061 precedent). `cdk deploy Galaxy-dev-IntegrationHub --require-approval never` → **UPDATE_COMPLETE 13:44:10Z**, 0 failures (Foundation/Identity/ComponentIdentities no-changes). `cdk-outputs.dev.json` refreshed (22 stacks).
+
+### 18.3 Callback-path verification: PASS — FIX-B RESOLVED
+
+Fresh charge-start (happy, `callbackDelayMs=500`, callbackUrl set AND surviving reset, fresh active billable spec):
+- instruction `ab26d23f-0be8-4425-9067-7520f4d18aa4` → `accepted` (t=0.0s) → `sent` (t=18.5s) → **`confirmed` (t=26.7s)**. 26.7s is far below the 142.9s poll fallback, so it confirmed **via the CALLBACK path**.
+- Correlation row `nrm-simulator#ch-3e3b24eb24b3` (created entirely post-fix): `state=completed`, **`delivered=true`, `deliveryAttempts=0`** (first-attempt success), `confirmedAt=14:26:07Z`.
+- The previously-stuck row `nrm-simulator#ch-9aeea378fa12` (§17.3, `delivered=false`, attempts=5) now reads **`delivered=true`, attempts=7** — the delivery-sweeper redelivery path also works post-fix.
+- billing state `active`, `externalChargeRef=ch-3e3b24eb24b3`.
+
+**deploy-2 is RESOLVED:** the charge-start → confirmed lifecycle now completes via the callback path in seconds, which is the entire point of the callback-chain fixes.
+
+### 18.4 deploy-4 (log groups): RESOLVED — §17.4 was a MISDIAGNOSIS; logs were never lost
+
+§17.4 reported the business-function log groups "do not exist". Root cause (evidence-based): `GalaxyPythonFunction` (`infra/lib/constructs/galaxy-python-function.ts:222`) creates a `logs.LogGroup` with **no `logGroupName`**, so CloudFormation assigns a generated physical name (e.g. `Galaxy-dev-NrmSimulator-NrmSimulatorApiFunctionLogGroupAAD3D9DF-HrJpX95mrzbc`). aws-cdk-lib **2.278.0**'s `Function.getLoggingConfig()` then renders `LoggingConfig.LogGroup` onto the `AWS::Lambda::Function` pointing at that generated-name group (verified in the deployed template: `LoggingConfig = {"LogGroup": {"Ref": "NrmSimulatorApiFunctionLogGroupAAD3D9DF"}}`). Lambda therefore logs **everything** to the generated-name group, and `/aws/lambda/<FunctionName>` is **never created**. §17.4 looked at the conventional `/aws/lambda/<name>` path, which legitimately does not exist — a wrong-path misdiagnosis, not lost logs.
+
+**Observability is intact — no AWS restoration needed.** All four affected groups exist with **14d retention** and logs flow under real load (verified): fresh streams captured during the §18.3 charge-start run — NrmSimulator `…AAD3D9DF…` at 14:25:42Z, BillingBridge ApiFunction `…F33F5346…` at 14:26:10Z; hub RouterFunction and BillingBridge ConsumerFunc confirmed flowing earlier. Correct group names (14d retention):
+- NrmSimulatorApiFunction → `Galaxy-dev-NrmSimulator-NrmSimulatorApiFunctionLogGroupAAD3D9DF-HrJpX95mrzbc`
+- IntegrationHub RouterFunction → `Galaxy-dev-IntegrationHub-RouterFunctionLogGroup31A3290A-UXNWJcocX6nB`
+- BillingBridge ApiFunction → `Galaxy-dev-BillingBridge-BillingBridgeApiFunctionLogGroupF33F5346-LzyqLjGWy5KP`
+- BillingBridge ConsumerFunc → `Galaxy-dev-BillingBridge-BillingBridgeConsumerFunctionLogGroup012E96C1-zv02FFHxwBAs`
+
+**Defect (reported, NOT fixed here — separate dispatch):** the log group's physical name is non-conventional (CDK-generated) rather than `/aws/lambda/<FunctionName>`, which is what made §17.4 misdiagnose it. Source: `infra/lib/constructs/galaxy-python-function.ts:222` (nameless `logs.LogGroup`) + `:269` (the `logGroup` prop). Owner: **devops/infra**. Per the dispatch I did not change it.
+
+### 18.5 Recommendation
+
+- **m-1076 (9.3 re-run) is NOW actionable:** the callback path confirms in seconds, so the suite would exercise the intended path (not the poll fallback). Post the review-request to test-engineer.
+- **deploy-2 RESOLVED** (IAM grant + callback confirms). **deploy-4 RESOLVED** (observability intact; §17.4 was a misdiagnosis).
+- **New, minor (devops/infra, separate dispatch):** give `GalaxyPythonFunction` log groups conventional `/aws/lambda/<FunctionName>` physical names (or document the generated names) so log discovery is not error-prone. Non-blocking.

@@ -189,3 +189,13 @@ Callback-chain redeploy executed (m-1061 follow-up): 8-stack chain deploy, 0 fai
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: deploy-2,deploy-4
 - Decision: awaiting backend-developer: root-cause the callback chain (simulator sender -> hub receiver -> billing-bridge completion) — the three fixes are deployed but ineffective; and restore the missing business-function log groups. 9.3 re-run (m-1076) held until the callback confirms.
+## 41. build · backend-developer · PASS · 2026-12-11T13:14:56Z
+deploy-2 root-caused (log-free): the 3 deployed fixes WORK — leg 1 (sim->hub) now completes the correlation (row nrm-simulator#ch-9aeea378fa12 pending->completed). Remaining failure is leg 2: hub cannot read billing-bridge receiver secret (IAM grant covers only inventory-sync/callback-hmac-*), so GetSecretValue->AccessDenied is swallowed by route_completion and the delivery is never signed; instruction only confirms via poll fallback. Proof: crafted signed delivery POSTed to BB returned HTTP 200. Fix is an infra grant (infra/lib/integration-hub-stack.ts RECEIVER_SECRET_NAMESPACE -> list incl. billing-bridge), owned by devops-engineer (m-1088); no service-code change needed. Board m-1063 answered (m-1087).
+- Artifacts: infra/lib/integration-hub-stack.ts,services/integration-hub/src/integration_hub/delivery.py
+- Issues: m-1088
+- Decision: —
+## 42. deploy · devops-engineer · PASS · 2026-12-11T14:29:30Z
+Receiver-secret IAM grant fix (597cdc87: RECEIVER_SECRET_NAMESPACES incl. billing-bridge, both grants) redeployed UPDATE_COMPLETE 13:44:10Z; CALLBACK PATH NOW CONFIRMS — fresh charge-start ab26d23f confirmed at t=26.7s via callback (not the 142.9s poll fallback), correlation row ch-3e3b24eb24b3 delivered=true deliveryAttempts=0; deploy-2 RESOLVED. deploy-4 RESOLVED: §17.4 was a misdiagnosis — logs exist in CDK-generated groups (galaxy-python-function.ts:222 nameless LogGroup -> LoggingConfig.LogGroup), 14d retention, flowing under load; naming defect reported (owner devops/infra, not fixed here). deploy-report §18; m-1088 fixed, m-1063 closed, 9.3 re-run (m-1076) un-held + review-request m-1091 to test-engineer.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md,infra/lib/integration-hub-stack.ts
+- Issues: none
+- Decision: —

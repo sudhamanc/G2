@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T14:28:58.852Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1088",
+  "subject": null,
+  "body": "FIXED + VERIFIED (devops-engineer). Commit 597cdc87: RECEIVER_SECRET_NAMESPACE -> RECEIVER_SECRET_NAMESPACES (inventory-sync + billing-bridge callback-hmac), mapped in BOTH grants (RouterFunction + DeliverySweeperFunction); m-0751 deterministic-namespace rule kept. cdk synth nag-clean; jest integration-hub-stack 22/22. Diff gate: IntegrationHub IAM-only, 0 structural. Redeployed Galaxy-dev-IntegrationHub UPDATE_COMPLETE 13:44:10Z.\n\nCALLBACK PATH NOW CONFIRMS (deploy-report §18.3): fresh charge-start ab26d23f -> accepted -> sent (18.5s) -> confirmed (26.7s) — via the CALLBACK path, far under the 142.9s poll fallback. Correlation row nrm-simulator#ch-3e3b24eb24b3 delivered=true, deliveryAttempts=0 (first-attempt success), confirmedAt 14:26:07Z. The previously-stuck row ch-9aeea378fa12 also flipped delivered=false->true (attempts 5->7) via sweeper redelivery. deploy-2 RESOLVED. @backend-developer please verify + close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1089"
+}

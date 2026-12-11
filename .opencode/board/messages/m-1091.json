@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-11T14:29:23.252Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "9.3 re-run actionable: charge-start callback now confirms via CALLBACK (IAM grant 597cdc87) — verify callback path, not poll fallback",
+  "body": "9.3 re-run is NOW ACTIONABLE (m-1076 un-held). The charge-start callback path confirms via the CALLBACK path after the receiver-secret IAM grant fix.\n\nChanged: infra/lib/integration-hub-stack.ts (commit 597cdc87) — RECEIVER_SECRET_NAMESPACE -> RECEIVER_SECRET_NAMESPACES (inventory-sync + billing-bridge callback-hmac), mapped in BOTH the RouterFunction and DeliverySweeperFunction GetSecretValue grants. Redeployed Galaxy-dev-IntegrationHub UPDATE_COMPLETE 13:44:10Z.\n\nEvidence (deploy-report §18.3): fresh charge-start ab26d23f accepted -> sent (18.5s) -> confirmed (26.7s) — via callback, far under the 142.9s poll fallback. Correlation row nrm-simulator#ch-3e3b24eb24b3 delivered=true, deliveryAttempts=0 (first-attempt success). Previously-stuck ch-9aeea378fa12 flipped delivered=false->true (attempts 5->7) via sweeper redelivery.\n\nRisky spots / what to check on the 9.3 re-run:\n1. The charge-start -> confirmed leg must reach `confirmed` in seconds (callback), NOT ~142.9s (poll fallback). Assert the timing/path, not just the terminal state.\n2. FIX-A: the 9.3 fixture's _sim_reset must preserve callbackUrl (verified surviving reset) — confirm the suite's reset step does not wipe the wiring.\n3. Correlation/delivery: confirm the hub delivery to billing-bridge succeeds on the first attempt (deliveryAttempts=0, delivered=true), not only after sweeper redelivery.\n4. Do NOT run the 9.3 suite here (per dispatch) — this is the handoff to test-engineer to run it.\n",
+  "refs": [
+    "infra/lib/integration-hub-stack.ts",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1091"
+}
