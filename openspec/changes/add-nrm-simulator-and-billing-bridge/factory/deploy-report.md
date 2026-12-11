@@ -399,3 +399,35 @@ The NrmSimulator bundle (0bd788ba…) carries the charge-start callback payload 
 - **C: reconcile the branch first** (merge/rebase onto latest g2-publish/project-reporting so Identity matches live), then re-diff. Heaviest; delays the 9.3 re-run.
 
 Recommendation: **A** — deploy NrmSimulator-only; fold the Identity langfuse delta into m-1030 (stale-stacks refresh) together with the option-B bundling-hash fix. Awaiting factory decision.
+
+---
+
+## 16. NRM-sim redeploy EXECUTED (m-1061 option A, gate waived) — 2026-12-11 — deploy OK; callback-path verification surfaced TWO issues (CHANGES_REQUESTED)
+
+**Factory decision m-1061 (thread m-1060):** option (A) approved, m-1059 gate waived — the Identity diff is the langfuse masking.py alignment (lld-3/m-0396, delivered/reviewed/archived); the chain deploy brings Identity current with mainline (correct integration behavior); inert for Identity (non-agent component). The m-1059 "stale cache" theory is closed.
+
+### 16.1 Deploy: SUCCESS
+
+`cdk deploy Galaxy-dev-NrmSimulator --require-approval never` deployed the dependency chain — **Foundation [1/3] ✅ no changes** (diff-clean no-op), **Identity [2/3] ✅ UPDATE_COMPLETE** (33s, langfuse delta), **NrmSimulator [3/3] ✅ UPDATE_COMPLETE** (17s, callback fix 0bd788ba). No other stack changed; no failures/rollbacks. `cdk-outputs.dev.json` refreshed via `scripts/merge-cdk-outputs.mjs` (22 stacks; NrmSimulator ApiEndpoint unchanged — stable across the code update).
+
+### 16.2 Registry + callback wiring: OK
+
+`scripts/register-nrm-simulator.py` (run in a clean `uv run --no-project --with boto3` env — the project `.venv` botocore is service-restricted and lacks `cloudformation`): registry entry `nrm-simulator` + all five mappings already active; **callbackUrl re-wired** to `https://kqq901odkf.execute-api.us-east-2.amazonaws.com/callbacks/nrm-simulator` (HTTP 200).
+
+### 16.3 Callback-path verification (manual replay of the 9.3 happy-path leg — NOT running the 9.3 suite)
+
+Two issues found:
+
+**Issue A (definite): the simulator's `RESET` wipes the callbackUrl.** Verified directly: PUT callbackUrl → set; POST `/_sim/nrm/reset` → callbackUrl `null`. The 9.3 suite's `sim_baseline` fixture calls `_sim_reset` before each module, so **the 9.3 re-run would wipe the callbackUrl and fall back to the poll path** — it would NOT exercise the callback path unless the callbackUrl is re-set after the reset (or the reset is changed to preserve it).
+
+**Issue B (concerning): the callback did not confirm the instruction.** Replay (admin sign-in → sim seed/reset/happy → callbackUrl set AFTER reset → seed a billable spec → POST charge-start):
+- Run 1 (callbackUrl null — wiped by the reset): instruction `confirmed` at **142.9s** via the **poll fallback**; billing state `active`, `externalChargeRef=ch-1abd93cdb857` captured.
+- Run 2 (callbackUrl re-set after the reset; `callbackDelayMs=500`, `scenario=happy`): instruction stayed at **`sent` for 120s** — the callback did **not** confirm it.
+
+So the charge-start → confirmed lifecycle works (via poll), and the vendor charge ref is captured, but the **callback path did not confirm the instruction** even with the payload fix deployed and the callbackUrl set. Root cause not identified within this session (the NrmSimulator/IntegrationHub callback-receiver log groups were not readily resolvable). The callback delivery/processing chain (simulator → hub receiver → billing-bridge) needs investigation.
+
+### 16.4 Recommendation
+
+- **deploy-2 (investigate):** why the charge-start callback does not confirm the instruction (run 2 stayed `sent` 120s). Owner: backend-developer (owns the simulator callback sender + the integration-hub receiver + billing-bridge callback completion).
+- **deploy-3 (fix/workaround):** the simulator `RESET` wipes the callbackUrl; the 9.3 `sim_baseline` reset therefore defeats the callback path. Either preserve the callbackUrl across reset, or re-set it after the reset in the test setup. Owner: backend-developer (simulator) / test-engineer (9.3 setup).
+- **Hold the 9.3 re-run** until deploy-2/deploy-3 are resolved — as-is it would confirm via poll, not the callback path the factory asked to verify.

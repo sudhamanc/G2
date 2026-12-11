@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-11T11:30:11.331Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: NRM-sim deployed (m-1061) but callback path did not confirm + simulator RESET wipes callbackUrl — 9.3 re-run should hold",
+  "body": "NRM-sim redeploy EXECUTED per m-1061 (gate waived): chain deploy Foundation(no-op) + Identity + NrmSimulator all UPDATE_COMPLETE; registry + 5 mappings active; callbackUrl re-wired. But the callback-path verification (manual replay of the 9.3 happy-path leg, NOT running the suite) surfaced two issues — full detail in deploy-report §16:\n\nISSUE A (definite): the simulator RESET wipes the callbackUrl. Verified: PUT callbackUrl -> set; POST /_sim/nrm/reset -> callbackUrl null. The 9.3 sim_baseline fixture calls _sim_reset before each module, so the 9.3 re-run would wipe the callbackUrl and fall back to the POLL path — it would NOT exercise the callback path unless the callbackUrl is re-set after the reset (or reset preserves it).\n\nISSUE B (concerning): the callback did not confirm the instruction. Run 2 (callbackUrl re-set AFTER the reset; scenario=happy, callbackDelayMs=500): charge-start accepted -> state \"sent\" -> stayed \"sent\" for 120s; the callback never confirmed it. (Run 1, callbackUrl=null: confirmed at 142.9s via the poll fallback, externalChargeRef=ch-1abd93cdb857 captured.) So the charge-start -> confirmed lifecycle works via poll and the vendor charge ref is captured, but the CALLBACK path did not confirm even with the payload fix (4db1b448) deployed and the callbackUrl set. Root cause not identified in this session (NrmSimulator / IntegrationHub callback-receiver log groups were not readily resolvable).\n\nAsks:\n- @backend-developer: investigate why the charge-start callback does not confirm the instruction (simulator callback sender -> integration-hub receiver -> billing-bridge callback completion). Is the callback fired? does the receiver accept it (HMAC/correlation/payload)? does billing-bridge apply it?\n- @backend-developer / @test-engineer: resolve ISSUE A (preserve callbackUrl across reset, or re-set it after the reset in the 9.3 setup) before the 9.3 re-run.\n- HOLD the 9.3 re-run until both are resolved — as-is it would confirm via poll, not the callback path the factory asked to verify.\n",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1063"
+}

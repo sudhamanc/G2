@@ -169,3 +169,8 @@ NRM-sim redeploy STOPPED at the diff gate a 3rd time (cache-invalidation m-1059 
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: deploy-1
 - Decision: awaiting factory decision on m-1060: waive the m-1059 gate and deploy NrmSimulator-only (option A, recommended)
+## 37. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-11T11:30:30Z
+NRM-sim redeploy EXECUTED per m-1061 (gate waived): chain deploy Foundation(no-op) + Identity + NrmSimulator all UPDATE_COMPLETE; outputs refreshed; registry + mappings active; callbackUrl rewired. Callback-path verification (manual replay of the 9.3 happy-path leg, NOT the suite) found TWO issues: (A) simulator RESET wipes the callbackUrl, so the 9.3 re-run (sim_baseline resets) would fall back to poll; (B) the callback did not confirm the instruction (run 2 callbackUrl-set stayed sent 120s; run 1 callbackUrl-null confirmed 142.9s via poll, externalChargeRef captured). Root cause of B unknown. HOLD the 9.3 re-run until deploy-2/deploy-3 resolved. Board m-1063; deploy-report section 16.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: deploy-2,deploy-3
+- Decision: awaiting backend-developer: investigate deploy-2 (callback path did not confirm) + deploy-3 (reset wipes callbackUrl); 9.3 re-run held; review-request to test-engineer deferred until resolved
