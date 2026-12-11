@@ -9,6 +9,7 @@ aggregation even when it reaches the function."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -233,7 +234,7 @@ def _appointment_row(
     status: str = "initialized",
     start: datetime,
     end: datetime,
-    site_id: str | None = SITE_A,
+    site_id: str | uuid.UUID | None = SITE_A,
 ) -> dict[str, Any]:
     return {
         "id": appt_id,
@@ -345,6 +346,74 @@ def test_upcoming_appointments_ordered_by_window_start() -> None:
         project_id=PROJECT, appointment_rows=rows, now=NOW
     )
     assert [a.id for a in selected] == ["appt-early", "appt-late"]
+
+
+def test_upcoming_appointments_coerce_uuid_typed_site_ids() -> None:
+    """PM-DEFECT-4 (board m-0980): DSQL/psycopg returns the ``uuid`` column
+    ``project_appointment.site_id`` as a ``UUID`` object, while the snapshot
+    model's ``siteId`` is a ``str`` field — the row→model boundary must
+    coerce it (``str(...)``) like every other reference field, or report
+    generation 400s for any project with an upcoming appointment. The rows
+    here carry UUID-typed ids exactly as the real driver returns them; the
+    pre-fix code raised ``ValidationError('Input should be a valid string')``
+    on them."""
+    site_uuid = uuid.UUID("8e683bbd-1111-2222-3333-444444444444")
+    rows = [
+        _appointment_row(
+            "appt-uuid",
+            start=datetime(2027, 2, 12, 9, 0, tzinfo=UTC),
+            end=datetime(2027, 2, 12, 11, 0, tzinfo=UTC),
+            site_id=site_uuid,
+        ),
+        _appointment_row(  # no site — stays None
+            "appt-no-site",
+            start=datetime(2027, 2, 13, 9, 0, tzinfo=UTC),
+            end=datetime(2027, 2, 13, 11, 0, tzinfo=UTC),
+            site_id=None,
+        ),
+    ]
+    selected = reports.select_upcoming_appointments(
+        project_id=PROJECT, appointment_rows=rows, now=NOW
+    )
+    assert [a.siteId for a in selected] == [str(site_uuid), None]
+
+
+def test_snapshot_builds_from_uuid_typed_rows() -> None:
+    """The whole snapshot validates when the projection rows carry
+    UUID-typed ids (the shape the DSQL connector actually returns) — the
+    report generation path must not 400 on real driver output."""
+    project_uuid = uuid.UUID("aaaaaaaa-1111-2222-3333-444444444444")
+    site_uuid = uuid.UUID("8e683bbd-1111-2222-3333-444444444444")
+    snapshot = reports.build_snapshot(
+        project_id=str(project_uuid),
+        project_row={
+            "id": project_uuid,
+            "name": "Acme rollout",
+            "state": "active",
+        },
+        site_rows=[
+            {**_site_row(str(site_uuid), project_id=str(project_uuid)), "id": site_uuid}
+        ],
+        milestone_rows=[],
+        order_site_rows=[
+            {"order_project_id": "order-1", "site_id": site_uuid},
+        ],
+        ra_item_rows=[],
+        appointment_rows=[
+            _appointment_row(
+                "appt-1",
+                project_id=str(project_uuid),
+                start=datetime(2027, 2, 12, 9, 0, tzinfo=UTC),
+                end=datetime(2027, 2, 12, 11, 0, tzinfo=UTC),
+                site_id=site_uuid,
+            ),
+        ],
+        now=NOW,
+    )
+    assert snapshot.upcomingAppointments[0].siteId == str(site_uuid)
+    assert snapshot.sites[0].id == str(site_uuid)
+    assert snapshot.project is not None
+    assert snapshot.project.id == str(project_uuid)
 
 
 def test_snapshot_without_project_row_has_no_project_section() -> None:

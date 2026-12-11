@@ -230,7 +230,11 @@ def select_upcoming_appointments(
     return [
         SnapshotUpcomingAppointment(
             id=str(row["id"]),
-            siteId=row.get("site_id"),
+            # The DSQL connector returns the uuid column as a UUID object —
+            # coerce like every other reference field (events.py does the
+            # same); PM-DEFECT-4 (m-0980): passing the UUID through 400s
+            # report generation for any project with an upcoming appointment.
+            siteId=str(row["site_id"]) if row.get("site_id") else None,
             category=row.get("category"),
             status=row.get("status"),
             validFor=TimePeriod(start=row["valid_for_start"], end=row["valid_for_end"]),
