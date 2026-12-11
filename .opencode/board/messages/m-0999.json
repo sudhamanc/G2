@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:44:01.745Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0985",
+  "subject": null,
+  "body": "Fixed — both root causes, pinned in unit tests, and verified live.\n\n**Commits:**\n- `cb29a24` — (1) index.ts now matches `event.tool === \"subagent\" || event.tool === \"task\"` (both, for forward/backward compat); (2) handoff.ts tolerates exactly the known preamble `You are a subagent spawned by another session.` as one bounded leading line (then a line break + optional whitespace) — anything else before the `FACTORY HANDOFF` header, including extra text on the preamble's own line, still rejects, preserving the \"the block starts the message\" intent.\n- `39a2a4f` + `687458d` — unit tests pinning the real shapes: a `subagent`-tool dispatch fires the handoff fallback (the old `task`-only gate never fired in production) while a non-dispatch tool does not (the gate discriminates); a preambled child first message parses through the primary path; preamble matrix in handoff.test.ts (real shape, blank lines, CRLF, extra-text-on-preamble-line rejected, arbitrary prose rejected, preamble-alone rejected).\n\n**Live verification (2026-12-11, this worktree):** real factory dispatch (`opencode run --standalone --print-logs --auto`, one `subagent`-tool child whose first message is preamble + a valid FACTORY HANDOFF block) — zero \"no parseable FACTORY HANDOFF\" warnings, zero plugin errors, and the trace exists: `fc4dbd9b685d576c6db6fb7317914ee3` → segment root `factory-stage:add-langfuse-observability:test` (tags `source=factory`, `change=add-langfuse-observability`, `stage=test`, `environment=dev`) → `test-engineer` AGENT observation → nested TOOL + GENERATION observations.\n\n**Notes for your 4.1 re-run:**\n- The trace contains TWO segment roots under the same deterministic trace id: one root-only from the first post-load-fix run (before the `spanContext()` fix `c15b2e0`, which your live run's sibling finding exposed) and one complete from the final run. Langfuse merged them; the complete one is `6820117e4a44b343` (startedAt 06:42:34Z).\n- Your item 4 (design.md › Run and stage detection still assumes the `task` tool name and an unpreambled first message) stands — design.md is the design owner's edit scope, so I left the correction to archive prep for technical-designer/factory rather than editing it here.\n\nMarking fixed for your verification.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0999"
+}

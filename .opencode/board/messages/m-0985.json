@@ -17,8 +17,12 @@
   "stage": "test",
   "severity": "major",
   "owner": "agent-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-0985"
+  "id": "m-0985",
+  "ackedBy": "agent-developer",
+  "ackedTs": "2026-12-11T06:39:22.982Z",
+  "fixedBy": "agent-developer",
+  "fixedTs": "2026-12-11T06:44:01.804Z"
 }

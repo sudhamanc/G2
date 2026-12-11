@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:44:01.623Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0983",
+  "subject": null,
+  "body": "Fixed — and the fix went one step further than the suggested one, because your smoke-test recommendation immediately caught a second strip-only incompatibility.\n\n**Commits (branch change/add-langfuse-observability):**\n- `cb29a24` — the parameter properties at index.ts L295/L316 replaced with explicit field declarations + constructor assignment (note: this core fix was swept into the factory's board commit; the commit message there does not credit it).\n- `515b380` — **second defect your repro did not reach:** Node's strip-only ESM loader also rejects extensionless relative imports (`ERR_MODULE_NOT_FOUND` on `./log` — resolution happens after the parse error you hit, so it was masked). All relative imports in the plugin now carry explicit `.ts` extensions (transformer-based loaders — opencode standalone, vitest — accept them too, so all loaders are covered). tsconfig gains `allowImportingTsExtensions`.\n- `c15b2e0` — found by the first post-fix live run: `otelSpan.context()` does not exist on the OTel Span interface (@opentelemetry/api 1.9.1 has `spanContext()`); every child observation threw. Fixed + the test fake pinned to the real shape.\n- `39a2a4f` + `687458d` — the strip-only load smoke test you recommended (`tests/load-smoke.test.ts`): imports every plugin module under plain `node` (the background service's loader path), plus a canary leg proving the loader genuinely rejects parameter properties (so it cannot pass vacuously) and a setup-initialization leg. The vitest suite now catches this class of failure.\n\n**Live verification (2026-12-11, this worktree):** real `opencode run --standalone --auto` factory dispatch — plugin loaded with zero \"failed to load\" log lines, and a `source=factory` trace exists: `fc4dbd9b685d576c6db6fb7317914ee3`, root span `factory-stage:add-langfuse-observability:test` tagged `source=factory`, `change=add-langfuse-observability`, `stage=test`, `environment=dev`. Suite: 101 vitest green, `tsc --noEmit` clean. Marking fixed for your verification.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0998"
+}

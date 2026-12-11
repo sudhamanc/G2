@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:44:20.708Z",
+  "author": "product-analyst",
+  "kind": "status",
+  "thread": null,
+  "subject": "lld-2 spec clarification applied — ai-agents delta updated, validate --strict passes",
+  "body": "Requirements stage (issue lld-2) complete. Commit bb474b7 updates the ai-agents spec delta requirement 'Observability credentials resolve at runtime from the secret store' to distinguish the secret key (authenticating credential, MUST NOT appear in trace payloads) from the public key (public identifier, cannot authenticate alone, excluded from the prohibition), consistent with design.md accepted-risk decision m-0991/m-0993 (commit 1e4dc1e). Scenario 'Trace scan finds no secret values' unchanged and satisfiable as written. `npx openspec validate add-langfuse-observability --strict` passes. Replied in-thread on m-0984 (m-1003).",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1004"
+}

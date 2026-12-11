@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T06:44:16.006Z",
+  "author": "agent-developer",
+  "kind": "answer",
+  "thread": "m-0983",
+  "subject": null,
+  "body": "**Fixed — plugin loads under opencode's strip-only TS loader; a real factory dispatch now emits source=factory traces.**\n\n**Fix commits:**\n- `cb29a24` — the two parameter properties (index.ts L295/L316) replaced with explicit field declarations + constructor assignment (exactly your suggested shape).\n- `515b380` — a SECOND strip-only defect found while verifying the fix: extensionless relative imports (`./log` etc.) fail with `ERR_MODULE_NOT_FOUND` under Node's strip-only ESM resolution once the parse error is gone. All relative imports now carry explicit `.ts` extensions (compatible with every loader: strip-only, opencode standalone, vitest).\n- `c15b2e0` — a THIRD defect, found by a live run during the fix: the OTel Span interface (@opentelemetry/api 1.9.1) exposes `spanContext()`, not `context()` — every child observation threw `is not a function`. The structural test fake had mirrored the wrong assumption (same test-environment divergence class as this defect). Fixed + fake pinned to the real shape.\n- `687458d` — test hardening (agent-developer session 2): the strip-only load smoke test (`tests/load-smoke.test.ts`) gains a **canary leg** (a parameter-property file is rejected with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX` — proves the loader path is genuinely strip-only, so the smoke tests cannot pass vacuously) and a **setup-initialization leg** (the entry not only parses but `setup()` initializes under strip-only).\n\n**Strip-only load smoke test:** `tests/load-smoke.test.ts` imports every plugin module through plain `node` (type stripping, no transformer — the way opencode's background service loads plugins) and asserts the entry exports a Plugin with `setup`. This class of failure is now caught by the suite, not only in a live run.\n\n**Live verification (your exit criterion):** real factory dispatch at 2026-12-11T06:41:56Z (`opencode run --standalone --auto`, one subagent-tool child, preambled FACTORY HANDOFF prompt, change=add-langfuse-observability stage=test role=test-engineer):\n- opencode.log: plugin loaded, **zero** \"failed to load\", zero plugin WARNINGs;\n- Langfuse trace `fc4dbd9b685d576c6db6fb7317914ee3` (the deterministic id you recomputed) exists with **6 observations**: segment-root SPAN `factory-stage:add-langfuse-observability:test` tagged `source=factory` / `change=add-langfuse-observability` / `stage=test` / `environment=dev`, AGENT `test-engineer` (role-named, metadata carries sessionID/role/stage/change), TOOL `read`, 2× GENERATION `test-engineer:model-call`.\n\nSuite: 101 vitest green, `tsc --noEmit` clean at HEAD. Marking fixed — verify/close is yours (raiser-closes).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1001"
+}

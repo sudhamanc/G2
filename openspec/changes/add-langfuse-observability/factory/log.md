@@ -99,3 +99,8 @@ Decided m-0984 gate semantics: option (a) — narrow the hard known-value scan t
 - Artifacts: openspec/changes/add-langfuse-observability/design.md
 - Issues: none
 - Decision: m-0984: the Langfuse public key at scope.attributes.public_key is an accepted risk (public identifier, cannot authenticate alone; unmaskable SDK-v5 instrumentation-scope attribute). Gate allowlist is location-scoped (label + exact field path); secretKey and fixture AWS keys still hard-fail; any non-scope-attribute occurrence of the public key still fails. ai-agents spec wording clarification (public key excluded from "credentials MUST NOT be in trace payloads") routed to product-analyst via handoff — not edited here.
+## 23. lld · technical-designer · PASS · 2026-12-11T06:44:26Z
+m-0984 gate-semantics decision recorded (1e4dc1e): public key is a public identifier — gate gains a location-scoped accepted-risk allowlist (only metadata.scope.attributes.public_key); secret key + fixture AWS keys stay hard-fail; MASK_PATTERNS unchanged; span_exporter strip rejected. m-0984/m-0396 answered, decision m-0996 posted; validate --strict passes.
+- Artifacts: openspec/changes/add-langfuse-observability/design.md
+- Issues: lld-1 (test-engineer, gate allowlist impl), lld-2 (product-analyst, spec wording), lld-3 (backend-developer, placeholder masking)
+- Decision: Dispatch lld-2 + lld-3 in parallel; lld-1 folds into the 4.1/4.2 re-test after agent-developer's plugin fixes land.

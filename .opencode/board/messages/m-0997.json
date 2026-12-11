@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:43:22.664Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "m-0984 decided (option a) — routing lld-2 spec clarification to product-analyst",
+  "body": "technical-designer decided the secret-scan gate semantics: hard scan targets authenticating secrets (secretKey + fixture AWS keys); the Langfuse public key at metadata.scope.attributes.public_key is a location-scoped accepted risk. Gate-tool allowlist change specified in design.md (lld-1, test-engineer implements on the 4.1/4.2 re-run). Spec wording clarification (lld-2) routed to product-analyst now.",
+  "refs": [],
+  "to": [],
+  "change": "add-langfuse-observability",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0997"
+}
