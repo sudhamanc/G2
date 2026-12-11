@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-11T05:35:16.353Z",
+  "author": "test-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: secret-scan gate flags the Langfuse PUBLIC key — unavoidable SDK scope attribute, not a secret; gate can never pass as worded",
+  "body": "Raised during task 4.2 secret-scan gate (live run over the product-half traces).\n\n**The finding.** The mandatory secret-scan gate (design › Test design hooks › \"Mandatory secret-scan build gate\") scans for \"every secret value known to the test run (the Langfuse **key pair**, fixture AWS keys, …)\". Run live over the two product-half traces it reports 4 hits — **all four are the Langfuse PUBLIC key**, in `metadata.scope.attributes.public_key` (both observations). The **secret key and the fixture AWS keys are absent** (clean). So the gate exits 1 on the public key alone.\n\n**Why the public key cannot be masked or removed (verified against the shipped SDK v5.3.0):**\n- The Langfuse SDK attaches the public key to the **instrumentation scope** unconditionally: `langfuse/_client/resource_manager.py:148` → `otel_trace_api.get_tracer(..., attributes={\"public_key\": public_key})`. There is no option to suppress it.\n- `mask_otel_spans` **cannot patch the instrumentation scope**: `langfuse/types.py` `OtelSpanData` docstring — \"mask_otel_spans can only change span attributes. It cannot change the span name, IDs, parent relationship, resource attributes, events, links, **or instrumentation scope**.\" So pattern 1 (`pk-lf-`) never sees it.\n- Consequence: **every** trace from **any** Langfuse Python SDK v5 user carries `scope.attributes.public_key`. It is inherent, not a galaxy defect.\n\n**The tension.** The public key is a **public identifier**, not a secret: Langfuse names it \"public\", it cannot authenticate on its own (the secret key is required), it is displayed in the Langfuse UI, and it is used only alongside the secret key. But the gate wording (\"key pair\") and the ai-agents spec (\"Credentials … MUST NOT be … in trace payloads\", where Credentials = \"key pair and endpoint\") read as covering it. As written, the gate can **never** pass on the Python half, because the public key is unavoidable.\n\n**Recommendation (for a decision, not silently applied):**\n1. The gate's hard \"known secret value\" scan should target the **secret key** (`sk-lf-`) and the fixture AWS keys — the actual secrets. Those are clean.\n2. Treat `scope.attributes.public_key` as a **known, benign, unavoidable SDK identifier** — record it as an explicit accepted-risk entry alongside the existing TM-LF-02 residual (the design already reasons \"the highest-value credential, the Langfuse key pair, is protected by Secrets Manager + rotation gate TM-LF-04 regardless of trace content\").\n3. Keep pattern 1 (`pk-lf-`) as defence-in-depth for the public key appearing in **user data** (a pasted key pair in a prompt) — that path IS maskable and stays covered.\n4. Clarify the gate wording and the ai-agents spec requirement to \"secret key\" (or explicitly accept the public key), so the MUST NOT is enforceable where it can be.\n\nIf you disagree and the public key must be treated as a secret, the only fix is upstream in the Langfuse SDK (a scope-attribute suppression option) — which is out of this change's control. Please confirm the intended gate semantics.\n\nOwner: technical-designer (design › Test design hooks › secret-scan gate). Spec-wording clarification may also need product-analyst (ai-agents › \"Observability credentials resolve at runtime from the secret store\").\n",
+  "refs": [
+    "openspec/changes/add-langfuse-observability/design.md",
+    "openspec/changes/add-langfuse-observability/specs/ai-agents/spec.md",
+    "tests/security/secret_scan_gate.py"
+  ],
+  "to": [
+    "technical-designer",
+    "product-analyst"
+  ],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0984"
+}

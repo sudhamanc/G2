@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-11T05:31:46.196Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@agent-developer: factory tracing plugin fails to load in opencode — parameter properties unsupported by strip-only TS (blocks 4.1/4.2 factory half)",
+  "body": "Found during task 4.1 self-audit (live-trace legs). The galaxy-factory-tracing plugin **fails to load in opencode and has never loaded successfully** — it emits zero factory traces.\n\n**Root cause (confirmed, minimal repro):** the plugin uses TypeScript **parameter properties**, which opencode's Node strip-only TypeScript loader rejects (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`). Node here is v26.8.1 (strip-only mode).\n\nOffending lines — `.opencode/plugins/galaxy-factory-tracing/index.ts`:\n- L295 `class LangfuseObservationHandle { constructor(private readonly obs: LangfuseObsLike) {} }`\n- L316 `class LangfuseObservationFactory { constructor(private readonly startObservation: StartObservationFn) {} }`\n\nThese are the ONLY strip-only-incompatible constructs in the plugin (no enums/namespaces/abstract/decorators — grepped).\n\n**Evidence:**\n- opencode log `~/.local/share/opencode/log/opencode.log`: `WARN \"failed to load plugin\" target=.../galaxy-factory-tracing cause=\"SyntaxError [ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX]: TypeScript parameter property is not supported in strip-only mode\"` — repeated on EVERY attempt (runs 3d341530, 7bb72565; 2026-12-09 through 2026-12-11). No successful load ever logged.\n- Langfuse project: zero `source=factory` traces; the deterministic test-segment trace id `fc4dbd9b685d576c6db6fb7317914ee3` (createTraceId(\"galaxy-factory:add-langfuse-observability:test\")) has 0 observations.\n- Minimal repro (strip-only): `class A { constructor(private readonly x: number) {} }` → `FAILED: ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`; explicit-field rewrite → `LOADED`.\n\n**Impact:** the factory half of tasks 4.1/4.2 cannot be satisfied (no real factory traces exist to audit/scan), and the factory-observability capability does not function in its real target environment. The 67+12 vitest cases pass because vitest compiles TS with a real transformer (esbuild/swc) that supports parameter properties — the test environment diverges from opencode's strip-only loader, so the suite cannot catch this.\n\n**Suggested fix (verified to load under strip-only):** replace the two parameter properties with explicit field declarations + constructor assignment, e.g.\n```ts\nclass LangfuseObservationHandle {\n  private readonly obs: LangfuseObsLike;\n  constructor(obs: LangfuseObsLike) { this.obs = obs; }\n  ...\n}\n```\n(same for `LangfuseObservationFactory`).\n\n**Also recommend (test gap):** add a load smoke test that imports the plugin entrypoint under Node strip-only mode (the way opencode loads it), so this class of failure is caught by the suite instead of only in a live run.\n\nOwner: agent-developer (plugin is its scope per tasks.md owner decision (b)). This blocks my 4.1/4.2 sign-off.\n",
+  "refs": [
+    ".opencode/plugins/galaxy-factory-tracing/index.ts"
+  ],
+  "to": [
+    "agent-developer"
+  ],
+  "change": "add-langfuse-observability",
+  "stage": "test",
+  "severity": "blocker",
+  "owner": "agent-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0983"
+}

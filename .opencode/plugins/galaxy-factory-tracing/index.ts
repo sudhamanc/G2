@@ -167,10 +167,13 @@ export default Plugin.define({
         await ctx.tool.hook("execute.before", (event) =>
           guard(() => {
             // SEC-LF-02 / RC-1 (design › Run and stage detection, item 1):
-            // record the `task` tool's dispatch (the handoff text is the
-            // task prompt) so a child session whose first-message read
-            // fails can fall back to it (runs.ts resolveHandoff).
-            if (event.tool === "task") {
+            // record the subagent-dispatch tool's input (the handoff text
+            // is the task prompt) so a child session whose first-message
+            // read fails can fall back to it (runs.ts resolveHandoff).
+            // m-0985: opencode 2.4.5 names the dispatch tool `subagent`
+            // (not `task`); both are matched for forward/backward
+            // compatibility.
+            if (event.tool === "subagent" || event.tool === "task") {
               runTracer.onTaskDispatch({ input: event.input });
             }
             runTracer.onToolBefore({
@@ -290,9 +293,21 @@ function describe(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
-/** A Langfuse observation handle implementing the runs.ts Observation seam. */
+/**
+ * A Langfuse observation handle implementing the runs.ts Observation seam.
+ *
+ * NOTE (m-0983): opencode loads this plugin through Node's strip-only
+ * TypeScript loader, which rejects TS parameter properties
+ * (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`). Every class here must therefore
+ * use explicit field declarations + constructor assignment — never
+ * parameter properties, enums, namespaces or decorators.
+ */
 class LangfuseObservationHandle {
-  constructor(private readonly obs: LangfuseObsLike) {}
+  private readonly obs: LangfuseObsLike;
+
+  constructor(obs: LangfuseObsLike) {
+    this.obs = obs;
+  }
 
   update(fields: { input?: unknown; output?: unknown; metadata?: Record<string, unknown> }): void {
     const attributes: Record<string, unknown> = {};
@@ -313,7 +328,11 @@ class LangfuseObservationHandle {
 
 /** ObservationFactory backed by Langfuse startObservation (explicit parenting). */
 class LangfuseObservationFactory {
-  constructor(private readonly startObservation: StartObservationFn) {}
+  private readonly startObservation: StartObservationFn;
+
+  constructor(startObservation: StartObservationFn) {
+    this.startObservation = startObservation;
+  }
 
   openStageSegment(params: {
     name: string;

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T05:58:43.223Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0397",
+  "subject": null,
+  "body": "Live-leg verification of the pending happy-path trace verify is complete (task 4.1, 2026-12-11): a real opencode v2.4.5 factory dispatch produced ZERO traces. Two defects block it, both yours: (1) m-0983 — the plugin fails to LOAD under opencode's strip-only TS loader (TS parameter properties, index.ts L295/L316 -> ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX; confirmed in the background-service log across 3 worktrees, runs 2026-12-09..11). (2) m-0985 (new red-flag, this session) — even when the plugin DOES load (my --standalone run loaded and ran it: its WARNING was emitted and it processed the child session), handoff DETECTION is broken against opencode 2.4.5: the dispatch tool is named 'subagent' not 'task' (opencode DB: 489 subagent tool parts, 0 task -> the onTaskDispatch fallback gate never fires) AND opencode prepends 'You are a subagent spawned by another session.' to every child session's first user message (parseHandoff's start-of-message requirement never matches). Both paths fail on every real dispatch. Fixing BOTH is required for the factory half of 4.1/4.2. Repro + suggested fixes in m-0983/m-0985; full record in factory/test-report.md §8.2 (commit 4ae5159).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0986"
+}
