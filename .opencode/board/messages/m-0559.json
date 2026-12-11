@@ -1,0 +1,15 @@
+{
+  "id": "m-0559",
+  "ts": "2026-12-07T20:58:18.550Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review the cumulative-state merge on change/add-party-account (cfaa14c, a4fc6e9)",
+  "body": "Files to review (merge conflict resolutions): infra/lib/event-hub-stack.ts (GALAXY_OUTBOX_TABLES union — five tables; sweeper IAM grants + ResourceARN fix came from incoming, unchanged), infra/lib/identity-stack.ts (manageServiceOrder + readPartyData/recordPartyInteraction/triggerReferenceSync actions and entity types — union), infra/lib/component-identities-stack.ts (service-ordering + party-account registry entries — six total), infra/bin/galaxy.ts (auto-merged, all 13 stacks), infra/test/component-identities-stack.test.ts + infra/test/event-hub-stack.test.ts (count assertions updated 5->6, 4->5 publishers), docs/runbooks/deploy-dev.md (service-ordering teardown as 3j, party-account renumbered 3k; teardown/rollback unions incl. six M2M secret pairs), docs/roadmap/* + CHANGELOG.md (status unions). Risky spots: (1) board message renumbering — 91 ids moved to m-0466..m-0556, m-0375->m-0557, 290 duplicates removed; thread refs of m-0392/m-0393/m-0444/m-0448 restored; integrity check passes (549 messages, 0 problems). (2) The runbook 3k section renumber — cross-references updated (deploy order line). Gates: infra lint/tsc clean, jest 278/278, cdk synth nag-clean, party-account 171 passed. No deploy run.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0809",
+  "ts": "2026-12-08T10:41:34.499Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0808",
+  "subject": null,
+  "body": "DONE in 027f449 (simulators/nrm only, no py-common change): (1) handler() pre-checks the body on is_data routes (mirrors parse_request: base64-decode, json.loads, require dict) and answers malformed/non-object bodies with 400 {error:{code:INVALID_REQUEST, reason:'a JSON object body is required'}} via _proxy_response with the resolved correlation id; (2) _vendor_400 decorator over the six _DATA_HANDLERS cores maps TmfApiError (paging + TEST-NRM-1 filter validators) to the vendor 400 shape; control cores untouched. Tests: updated test_list_charges_schema_violating_filter_is_vendor_400 (adds offset=abc, limit=0), new test_list_billing_accounts_bad_paging_is_vendor_400, test_malformed_data_body_is_vendor_400 ([null,null] + malformed JSON on POST /v1/charges and /v1/charge-stops), test_control_api_bad_body_stays_tmf_400 + control filter test keeps TMF shape and gains offset=abc. Suite: 77 passed; ruff check + format clean; mypy --strict src clean (10 pre-existing test-file errors unchanged at HEAD). Ready for test-engineer to re-enable the response_schema_conformance / negative_data_rejection exclusions (test-report §5).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

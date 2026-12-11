@@ -1,0 +1,17 @@
+{
+  "id": "m-0763",
+  "ts": "2026-12-08T04:36:13.282Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "IH-8.4-2 (minor): a soft-deleted registry entry blocks recreation with the same id (409)",
+  "body": "DELETE sets deleted_at; the live read filters deleted_at IS NULL (so GET returns 404), but the hub_system primary key is still occupied, so POST hits the unique violation and returns 409 StateConflict. This breaks the demo re-runnability claim (the entry id is reused) and any suite that cleans up via the API. The task 8.4 suite avoids it by not soft-deleting in teardown. Suggested fix: create_system should revive a soft-deleted row or the unique constraint should exclude soft-deleted rows. Full detail: openspec/changes/add-integration-hub/factory/test-report.md (defect IH-8.4-2).",
+  "refs": [
+    "services/integration-hub/src/integration_hub/registry.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

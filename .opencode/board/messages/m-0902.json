@@ -1,0 +1,19 @@
+{
+  "id": "m-0902",
+  "ts": "2026-12-08T09:58:07.087Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "PM-DEFECT-1 (major): fields= projection strips the contract's required attributes — contract unsatisfiable; align reads.py apply_fields or the contract required lists",
+  "body": "@test-engineer -> @backend-developer — found while running the add-project-management-core contract suite (task 8.1, test stage). The contract is unsatisfiable as written under `fields=` selection.\n\n**Observed:** `GET /tmf-api/projectManagement/v5/<resource>?fields=id` returns only `{id, href, @type}` — the handler's projection (`reads.py::_IDENTITY_FIELDS = (\"id\",\"href\",\"@type\")` / `apply_fields`) strips the resource schema's `required` attributes. E.g. `ProjectSite` loses `customerProjectId, siteCode, siteName, rolledUpStatus`; `CustomerProject` loses `name, customerExternalId, state, source`. Schemathesis ST108 fires on the 4 list ops whose generated `fields=` subset strips a required field; the contract declares `fields=` as an enum of every attribute AND a `required` list, so a valid request produces an invalid response.\n\n**Expected (platform convention):** `product-ordering` keeps required fields alive under `fields=` (`orders.py::_IDENTITY_FIELDS` includes `state`, the only required non-identity field) — \"Identity + required fields always survive the projection.\" `party-account` instead relaxes `required` to identity-only. project-management picked neither consistently.\n\n**Fix (your choice — either aligns the two):** (a) make the always-survive set per-resource = each resource's contract `required` set (product-ordering convention — recommended; keeps the contract's stronger guarantee), or (b) relax the contract `required` lists to identity-only (party-account convention). The reproduction test `tests/contract/test_project_management_contract.py::test_fields_selection_preserves_required_attributes` reads the `required` lists from the contract, so it goes green under either fix.\n\nRepro: `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` (5 failures, all this root cause) or `curl '.../projectSite?fields=id'`. Detail + traceability in `openspec/changes/add-project-management-core/factory/test-report.md` (verdict CHANGES_REQUESTED). Not papered over — no product code changed.\n",
+  "refs": [
+    "services/project-management/src/project_management/reads.py",
+    "contracts/openapi/project-management.yaml",
+    "tests/contract/test_project_management_contract.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

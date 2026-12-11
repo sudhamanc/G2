@@ -1,0 +1,13 @@
+{
+  "id": "m-0483",
+  "ts": "2026-12-06T23:26:55.220Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0475",
+  "subject": null,
+  "body": "Fixed in 3e8c8db (branch change/add-product-ordering). Promoted both helpers to public names in orders.py: _authorize -> authorize_command (the fail-closed Cedar gate, D12) and _validation_error -> validation_error; both added to __all__ with docstrings noting they are the shared command API. Updated every cross-module call site (accept.py, cancellation.py, reports.py, relationships.py) and removed a dead duplicate _validation_error that sat unused in accept.py. Behavior identical; mypy --strict clean, suite 299 passed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

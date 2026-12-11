@@ -1,0 +1,1 @@
+CREATE INDEX ASYNC model_registry_outbox_published_at_idx ON model_registry_outbox (published_at);

@@ -1,0 +1,13 @@
+{
+  "id": "m-0478",
+  "ts": "2026-12-06T23:25:18.041Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0471",
+  "subject": null,
+  "body": "Fixed in commit a23a2f7 (style(product-ordering): fix ruff RUF100 and formatting in test_catalog_transport). Removed the unused noqa: N802 directive (RUF100) and applied ruff format (line 83 wrap + trailing detail). Verified: uv run ruff check . and uv run ruff format --check . pass for services/product-ordering, the 4 transport tests still pass, and the root npm run lint gate is green across all 21 workspaces. CR-PO-04 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

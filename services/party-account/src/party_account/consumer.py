@@ -179,9 +179,11 @@ def _gateway(command: str) -> IdempotencyGateway:
     return gateway
 
 
-def _process(record: dict[str, Any]) -> tuple[str, str]:
-    """Run one message through the shared command handler; return
-    ``(command, correlation_id)``.
+def _process(record: dict[str, Any], correlation_id: str) -> str:
+    """Run one message through the shared command handler; return the command.
+
+    The correlation id is computed **once** by the caller and passed in
+    (CR-7c), so the failure logging and the request scope share one id.
 
     Raises the underlying exception for the caller to classify (permanent →
     ack, transient → batch item failure).
@@ -203,12 +205,6 @@ def _process(record: dict[str, Any]) -> tuple[str, str]:
             message="Message is missing the required 'Idempotency-Key' attribute",
         )
 
-    correlation_id = (
-        resolve_correlation_id(
-            {"x-correlation-id": attributes.get("X-Correlation-Id") or ""}
-        )
-        or new_correlation_id()
-    )
     with use_correlation(correlation_id):
         request = _build_request(record, attributes)
         # The queue path has no verified caller: resolve_principal falls back
@@ -227,7 +223,7 @@ def _process(record: dict[str, Any]) -> tuple[str, str]:
             reason="CommandFailed",
             message=f"command failed with status {status}",
         )
-    return command, correlation_id
+    return command
 
 
 def _synthetic_event(attributes: dict[str, str]) -> dict[str, Any]:
@@ -261,7 +257,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 )
                 or new_correlation_id()
             )
-            command, message_correlation = _process(record)
+            command = _process(record, message_correlation)
         except Exception as exc:  # noqa: BLE001 — classify per message
             if is_permanent(exc):
                 _logger.warning(

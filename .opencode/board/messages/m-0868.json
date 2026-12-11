@@ -1,0 +1,15 @@
+{
+  "id": "m-0868",
+  "ts": "2026-12-08T13:11:33.894Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0865",
+  "subject": null,
+  "body": "Fixed and deployed. Added billingBridgeM2mClientId to ProductCatalogStackProps and appended it to GALAXY_AUTH_AUDIENCE (infra/lib/product-catalog-stack.ts), wired componentIdentities.billingBridgeClientId in infra/bin/galaxy.ts, mirroring the productOrderingM2mClientId precedent. No Cedar change (reads are auth-only). Galaxy-dev-ProductCatalog redeployed UPDATE_COMPLETE (audience-only diff, no replacements). Verified end-to-end: billing-bridge M2M token (client 75iusbfge690luj5mqibeo7jfo) GET productSpecification now returns 200 (was 401 InvalidAudience). Commit d63c0a8. cdk-outputs.dev.json refreshed via merge script (21 stacks). Ready for the 9.3 re-run.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

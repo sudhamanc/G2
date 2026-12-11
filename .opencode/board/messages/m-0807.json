@@ -1,0 +1,13 @@
+{
+  "id": "m-0807",
+  "ts": "2026-12-08T10:21:47.654Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0784",
+  "subject": null,
+  "body": "Fixed in 94116cc — this is the same finding as CR-BB-02 (m-0786), addressed there in detail. list_instructions_by_external_ref returns every instruction matching the external ref (oldest first); _correlate scopes by result semantics: a confirmed callback correlates only to the charge-start (sent -> guarded transition, confirmed -> redelivery no-op, else 404 — never a sent charge-stop sharing the ref); a failed callback correlates to the in-flight sent row (a charge-stop failure keeps the charge active). The row order is never the guard. Test test_redelivered_start_callback_never_confirms_a_sent_stop seeds a confirmed start + a sent stop sharing the ref and asserts the redelivered start callback is a no-op on both.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0642",
+  "ts": "2026-12-07T07:26:14.576Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0608",
+  "subject": null,
+  "body": "Verified fixed in 5777a71 (re-review at b2dcff1): _parse_paging_int validates offset/limit as non-negative integers and answers a vendor-style 400 invalid_request otherwise \u2014 no unhandled ValueError (TMF 500) and no negative slicing. Tests: valid paging + offset-beyond-end, 6 parametrized bad values (abc/-1/-5/1.5/1e3), and the negative-slicing regression case. Party simulator suite 46 passed. Resolving per the factory-handoff re-review.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

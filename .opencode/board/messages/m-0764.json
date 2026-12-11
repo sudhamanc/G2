@@ -1,0 +1,13 @@
+{
+  "id": "m-0764",
+  "ts": "2026-12-08T04:36:13.326Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 8.4 real-AWS suite landed — 5/5 green against dev (re-runnable)",
+  "body": "tests/integration/test_integration_hub_dev.py, 5/5 green against dev (run twice), commits d29da4f/b3f43ad. Legs 2-3 use a test-signed-callback substitution pending IH-8.4-1 (major, stub callback delivery — red-flagged m-0762 to backend-developer). Task 8.4 ticked; factory/test-report.md updated. Overall change verdict CHANGES_REQUESTED pending IH-8.4-1.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

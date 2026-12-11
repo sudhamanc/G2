@@ -1,0 +1,944 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Project Management — project, milestone, RAID and task events
+  version: 1.0.0
+  description: |
+    The `project-management` component's event contract. It emits exactly five
+    event types and consumes the delivered product-ordering events plus the
+    orchestration jeopardy signal.
+
+    **Produced (five event types):**
+
+    - `CustomerProjectCreateEvent` — exactly one per created customer project
+      (the event-fed path when an accepted order creates or joins the
+      customer's project, or the manual path when a PM raises one), carrying
+      the created `customerProject` resource;
+    - `CustomerProjectStateChangeEvent` — exactly one per customer-project
+      state change (e.g. `active → closed`); zero for a rejected patch;
+    - `MilestoneStateChangeEvent` — exactly one per milestone state or jeopardy
+      transition (jeopardy raised / cleared, milestone achieved), carrying the
+      milestone id and its changed fields;
+    - `RaItemStateChangeEvent` — exactly one per RAID item status transition;
+    - `ProjectTaskStateChangeEvent` — exactly one per project-task status
+      transition.
+
+    **Consumed:** the component's hub-registered delivery channel (query
+    `component=product-ordering`) delivers the product-ordering events; the
+    consumer branches on `detail.type`. `ProductOrderCreateEvent` (acceptance)
+    and `ProductOrderStateChangeEvent` / `CancelProductOrderStateChangeEvent`
+    drive the idempotent find-or-create of the customer project, its sites,
+    order links and milestones and the per-site / milestone roll-ups. The
+    orchestration jeopardy signal (a forward seam — the authoritative producer
+    contract is owned by the `orchestration` change, roadmap skeleton #6) flags
+    an order item in jeopardy or recovered, which rolls up to the milestone.
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource bodies.
+
+    **Envelope invariants for the five produced events:**
+
+    - `type` = `galaxy.project-management.<TmfEventType>`;
+    - `source` = `urn:galaxy:project-management`;
+    - `subject` = the affected resource id (the project / milestone / RAID item
+      / task id);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the acting request's
+      correlation id (the `X-Correlation-Id` of the request that caused the
+      event) or, on the event-fed path, the trigger event's `correlationid` —
+      preserved end to end;
+    - the `orderid` extension is present and equals the **product order** id
+      where the event is tied to an order (a project created from, or a
+      milestone derived from, an order). None of the five TMF event names
+      contains `Order`, so the hub's deterministic order-scope rule does not
+      **require** `orderid` on them; it is carried where an order tie exists so
+      a trace of one order follows events across components;
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the change
+      (`project_outbox`); publication is at-least-once — the hub outbox sweeper
+      republishes anything unpublished past 60 s, so consumers MUST
+      deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events`
+    (us-east-2), written only through the hub-boundary publish endpoint with
+    the component's dedicated M2M client bound to
+    `sourceComponent == "project-management"` (ADR-0003/0004). Any
+    hub-registered listener (TMF688 `POST /hub` on the event-hub API) whose
+    query matches the event type receives the event through its per-registration
+    SQS delivery queue.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  customerProjectCreate:
+    address: galaxy-events
+    title: Customer project creation
+    description: |
+      One message per created customer project (event-fed or manual). Consumers
+      read the EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      CustomerProjectCreateEvent:
+        $ref: "#/components/messages/CustomerProjectCreateEvent"
+  customerProjectStateChange:
+    address: galaxy-events
+    title: Customer project state changes
+    description: |
+      One message per customer-project state change. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents envelope
+      below and deduplicate on `detail.data.eventId`.
+    messages:
+      CustomerProjectStateChangeEvent:
+        $ref: "#/components/messages/CustomerProjectStateChangeEvent"
+  milestoneStateChange:
+    address: galaxy-events
+    title: Milestone state and jeopardy transitions
+    description: |
+      One message per milestone state or jeopardy transition (jeopardy raised /
+      cleared, milestone achieved). Consumers read the EventBridge event JSON
+      whose `detail` is exactly the CloudEvents envelope below and deduplicate
+      on `detail.data.eventId`.
+    messages:
+      MilestoneStateChangeEvent:
+        $ref: "#/components/messages/MilestoneStateChangeEvent"
+  raItemStateChange:
+    address: galaxy-events
+    title: RAID item status transitions
+    description: |
+      One message per RAID item status transition. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents envelope
+      below and deduplicate on `detail.data.eventId`.
+    messages:
+      RaItemStateChangeEvent:
+        $ref: "#/components/messages/RaItemStateChangeEvent"
+  projectTaskStateChange:
+    address: galaxy-events
+    title: Project task status transitions
+    description: |
+      One message per project-task status transition. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents envelope
+      below and deduplicate on `detail.data.eventId`.
+    messages:
+      ProjectTaskStateChangeEvent:
+        $ref: "#/components/messages/ProjectTaskStateChangeEvent"
+  productOrderCreate:
+    address: galaxy-events
+    title: Product order acceptance (consumed)
+    description: |
+      **Consumed by project-management** — the project/site/milestone creation
+      trigger. The component's hub-registered delivery channel (query
+      `component=product-ordering`) delivers every product-ordering event; the
+      consumer branches on `detail.type`. `ProductOrderCreateEvent` (acceptance)
+      triggers the idempotent find-or-create of the customer project, the
+      registration of the order's sites and the derivation of the order's
+      milestone; the consumer reads the current product order from
+      product-ordering (the event is a trigger, not a data source — ADR-0015)
+      and deduplicates on `detail.data.eventId`. The message contract is the
+      product-ordering contract's (referenced, not redefined).
+    messages:
+      ProductOrderCreateEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderCreateEvent"
+  productOrderStateChange:
+    address: galaxy-events
+    title: Product order state changes (consumed)
+    description: |
+      **Consumed by project-management** — the roll-up trigger. The delivery
+      channel matches these events too; the consumer updates the order's state
+      in the projection, refreshes the per-site roll-up (items of cancelled
+      orders stop contributing) and re-evaluates milestone achievement, then
+      deduplicates on `detail.data.eventId`.
+    messages:
+      ProductOrderStateChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderStateChangeEvent"
+  cancelProductOrderStateChange:
+    address: galaxy-events
+    title: Product-order cancellation state changes (consumed)
+    description: |
+      **Consumed by project-management** — the cancellation roll-up trigger.
+      The consumer marks the order's items as cancelled (they stop contributing
+      to the active per-site roll-up) and re-evaluates the milestone, then
+      deduplicates on `detail.data.eventId`.
+    messages:
+      CancelProductOrderStateChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/CancelProductOrderStateChangeEvent"
+  orchestrationJeopardy:
+    address: galaxy-events
+    title: Orchestration jeopardy signal (consumed — forward seam)
+    description: |
+      **Consumed by project-management — forward seam.** The orchestration
+      change (roadmap skeleton #6, `add-orchestration`) raises jeopardy on plan
+      items / order items on timers and clears it on recovery; it maps plan-item
+      jeopardy to the originating order item and publishes a signal that
+      project-management consumes to roll jeopardy up to the milestone. The
+      **authoritative producer contract is owned by the `orchestration` change**
+      and is not yet published; the minimal consumer-side shape project-management
+      needs is declared inline below so this contract is self-contained and
+      lintable. Until orchestration is delivered no such events exist on the bus
+      and this consumer is inert; the test suite seeds the signal directly (see
+      the design › Test design hooks). The consumer deduplicates on
+      `detail.data.eventId`.
+    messages:
+      OrchestrationJeopardySignal:
+        $ref: "#/components/messages/OrchestrationJeopardySignal"
+operations:
+  publishCustomerProjectCreate:
+    action: send
+    channel:
+      $ref: "#/channels/customerProjectCreate"
+    title: Publish a customer project create event
+    summary: project-management publishes one envelope per created customer project
+    description: |
+      Called by the `project-management` component after the create transaction
+      commits: the outbox row (written in the same transaction as the project
+      insert) is published through `galaxy_common.events.HubPublisher` to the
+      hub-boundary publish endpoint with the component's dedicated M2M token
+      (ADR-0003). On publish failure the API response (or the consumer's ack) is
+      unaffected — the project already committed — and the hub outbox sweeper
+      republishes the row; at-least-once delivery, consumers deduplicate on
+      `data.eventId`.
+    messages:
+      - $ref: "#/channels/customerProjectCreate/messages/CustomerProjectCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishCustomerProjectStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/customerProjectStateChange"
+    title: Publish a customer project state-change event
+    summary: project-management publishes one envelope per project state change
+    description: |
+      Called after the state-change transaction commits (outbox row in the same
+      transaction). A rejected patch (non-patchable field, policy denial)
+      publishes nothing.
+    messages:
+      - $ref: "#/channels/customerProjectStateChange/messages/CustomerProjectStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishMilestoneStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/milestoneStateChange"
+    title: Publish a milestone state / jeopardy event
+    summary: project-management publishes one envelope per milestone state or jeopardy transition
+    description: |
+      Called after the roll-up transaction commits (outbox row in the same
+      transaction). A milestone whose jeopardy or state did not change publishes
+      nothing (the roll-up is idempotent under event redelivery).
+    messages:
+      - $ref: "#/channels/milestoneStateChange/messages/MilestoneStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishRaItemStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/raItemStateChange"
+    title: Publish a RAID item state-change event
+    summary: project-management publishes one envelope per RAID item status transition
+    description: |
+      Called after the RAID transition transaction commits (outbox row in the
+      same transaction). A rejected transition (state-machine violation, policy
+      denial) publishes nothing.
+    messages:
+      - $ref: "#/channels/raItemStateChange/messages/RaItemStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProjectTaskStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/projectTaskStateChange"
+    title: Publish a project task state-change event
+    summary: project-management publishes one envelope per task status transition
+    description: |
+      Called after the task transition transaction commits (outbox row in the
+      same transaction). A rejected transition publishes nothing.
+    messages:
+      - $ref: "#/channels/projectTaskStateChange/messages/ProjectTaskStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  consumeProductOrderCreate:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderCreate"
+    title: Consume the product-order acceptance event
+    summary: project-management creates/joins the customer project from the hub-delivered acceptance event
+    description: |
+      The component's delivery-queue consumer (SQS event source over the
+      hub-registered channel, query `component=product-ordering`) receives the
+      EventBridge event JSON whose `detail` is the CloudEvents envelope. The
+      consumer deduplicates on `detail.data.eventId` (the platform dedupe
+      table), resolves the trigger to the product order id, reads the
+      **current** order from product-ordering (the event is a trigger, not a
+      data source — ADR-0015) and runs the idempotent find-or-create of the
+      customer project, its sites, the order link and the order's milestone.
+    messages:
+      - $ref: "#/channels/productOrderCreate/messages/ProductOrderCreateEvent"
+  consumeProductOrderStateChange:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderStateChange"
+    title: Consume the product-order state-change event
+    summary: project-management refreshes the per-site and milestone roll-up from order state changes
+    description: |
+      The consumer deduplicates on `detail.data.eventId`, updates the order's
+      state in the projection, refreshes the per-site roll-up and re-evaluates
+      milestone achievement. Naturally idempotent (a redelivered event finds the
+      same state and changes nothing).
+    messages:
+      - $ref: "#/channels/productOrderStateChange/messages/ProductOrderStateChangeEvent"
+  consumeCancelProductOrderStateChange:
+    action: receive
+    channel:
+      $ref: "#/channels/cancelProductOrderStateChange"
+    title: Consume the product-order cancellation event
+    summary: project-management reflects cancellation in the roll-up
+    description: |
+      The consumer deduplicates on `detail.data.eventId`, marks the order's
+      items as cancelled (they stop contributing to the active per-site roll-up)
+      and re-evaluates the milestone.
+    messages:
+      - $ref: "#/channels/cancelProductOrderStateChange/messages/CancelProductOrderStateChangeEvent"
+  consumeOrchestrationJeopardy:
+    action: receive
+    channel:
+      $ref: "#/channels/orchestrationJeopardy"
+    title: Consume the orchestration jeopardy signal
+    summary: project-management rolls item jeopardy up to the milestone
+    description: |
+      The consumer deduplicates on `detail.data.eventId`, flags (or clears) the
+      order item's jeopardy in the projection and re-evaluates the milestone's
+      jeopardy roll-up. Inert until the orchestration change publishes the
+      signal; the test suite seeds it directly.
+    messages:
+      - $ref: "#/channels/orchestrationJeopardy/messages/OrchestrationJeopardySignal"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an
+        additive Cedar policy to `context.sourceComponent == "project-management"`
+        (ADR-0003/0004).
+  messages:
+    CustomerProjectCreateEvent:
+      name: CustomerProjectCreateEvent
+      title: Customer project creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created customer project. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the new
+        `customerProject` resource — the full resource, so a consumer (the
+        Project Portal projections, change 20–23) can act on it without a
+        read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.CustomerProjectCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The customer project id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (or, on the event-fed path,
+              the trigger event's `correlationid`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present where the project was created from
+              an accepted order (the event-fed path). Omitted on the manual path.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CustomerProjectCreateEventBody"
+        examples:
+          - name: orderFed
+            summary: An accepted order creates the customer's project
+            payload:
+              specversion: "1.0"
+              id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.CustomerProjectCreateEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                eventTime: "2026-12-06T18:00:00Z"
+                eventType: "CustomerProjectCreateEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  customerProject:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/customerProject/b1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "CustomerProject"
+                    name: "Acme enterprise rollout"
+                    customerExternalId: "ext-cust-9"
+                    state: "active"
+                    source: "orderFeed"
+                    createdDate: "2026-12-06T18:00:00Z"
+                    lastUpdated: "2026-12-06T18:00:00Z"
+    CustomerProjectStateChangeEvent:
+      name: CustomerProjectStateChangeEvent
+      title: Customer project state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One customer-project state change. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        project id and its new state.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.CustomerProjectStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The customer project id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CustomerProjectStateChangeEventBody"
+        examples:
+          - name: closed
+            summary: The project is closed
+            payload:
+              specversion: "1.0"
+              id: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.CustomerProjectStateChangeEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-456"
+              data:
+                eventId: "4a8b0d3f-2c5e-4f9b-8d0a-6e7f8a9b0c1d"
+                eventTime: "2026-12-06T19:30:00Z"
+                eventType: "CustomerProjectStateChangeEvent"
+                correlationId: "corr-abc-456"
+                event:
+                  customerProject:
+                    id: "b1c2d3e4-0000-4000-8000-000000000001"
+                    state: "closed"
+    MilestoneStateChangeEvent:
+      name: MilestoneStateChangeEvent
+      title: Milestone state / jeopardy transition (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One milestone state or jeopardy transition. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries
+        the milestone id and its changed fields (state, jeopardy, reason,
+        achieved date).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.MilestoneStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The milestone id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (or, on the event-fed /
+              jeopardy path, the trigger event's `correlationid`), preserved end
+              to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id the milestone was derived from (the milestone
+              is order-scoped, so the order tie is carried).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/MilestoneStateChangeEventBody"
+        examples:
+          - name: jeopardyRaised
+            summary: The milestone flips to jeopardy because an order item is in jeopardy
+            payload:
+              specversion: "1.0"
+              id: "5b9c1e4a-3d6f-4a0b-9e1c-7f8a9b0c1d2e"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.MilestoneStateChangeEvent"
+              subject: "d3e4f5a6-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-jeop-789"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "5b9c1e4a-3d6f-4a0b-9e1c-7f8a9b0c1d2e"
+                eventTime: "2026-12-07T09:00:00Z"
+                eventType: "MilestoneStateChangeEvent"
+                correlationId: "corr-jeop-789"
+                event:
+                  milestone:
+                    id: "d3e4f5a6-0000-4000-8000-000000000001"
+                    state: "pending"
+                    jeopardy: true
+                    jeopardyReason: "Order item oi-9 is in jeopardy"
+    RaItemStateChangeEvent:
+      name: RaItemStateChangeEvent
+      title: RAID item status transition (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One RAID item status transition. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the item
+        id and its new status.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.RaItemStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The RAID item id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/RaItemStateChangeEventBody"
+        examples:
+          - name: riskClosed
+            summary: The risk is closed
+            payload:
+              specversion: "1.0"
+              id: "6c0d2f5b-4e7a-4b1c-8f2d-8a9b0c1d2e3f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.RaItemStateChangeEvent"
+              subject: "e4f5a6b7-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-ra-101"
+              data:
+                eventId: "6c0d2f5b-4e7a-4b1c-8f2d-8a9b0c1d2e3f"
+                eventTime: "2026-12-07T10:00:00Z"
+                eventType: "RaItemStateChangeEvent"
+                correlationId: "corr-ra-101"
+                event:
+                  raItem:
+                    id: "e4f5a6b7-0000-4000-8000-000000000001"
+                    status: "closed"
+    ProjectTaskStateChangeEvent:
+      name: ProjectTaskStateChangeEvent
+      title: Project task status transition (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One project-task status transition. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries
+        the task id and its new status.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.ProjectTaskStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The project task id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProjectTaskStateChangeEventBody"
+        examples:
+          - name: taskCompleted
+            summary: The task is completed
+            payload:
+              specversion: "1.0"
+              id: "7d1e3a6c-5f8b-4c2d-9a3e-9b0c1d2e3f4a"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ProjectTaskStateChangeEvent"
+              subject: "f5a6b7c8-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-task-202"
+              data:
+                eventId: "7d1e3a6c-5f8b-4c2d-9a3e-9b0c1d2e3f4a"
+                eventTime: "2026-12-07T11:00:00Z"
+                eventType: "ProjectTaskStateChangeEvent"
+                correlationId: "corr-task-202"
+                event:
+                  projectTask:
+                    id: "f5a6b7c8-0000-4000-8000-000000000001"
+                    status: "completed"
+    OrchestrationJeopardySignal:
+      name: OrchestrationJeopardySignal
+      title: Orchestration jeopardy signal (consumed — forward seam)
+      contentType: application/json
+      description: |
+        **Forward seam — the authoritative producer contract is owned by the
+        `orchestration` change (roadmap skeleton #6) and is not yet published.**
+        This inline shape is the minimal consumer-side contract
+        project-management needs: it flags (or clears) jeopardy on an order item
+        so the roll-up can propagate it to the milestone. The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope); `source` is
+        `urn:galaxy:orchestration` and `type` is
+        `galaxy.orchestration.<TmfEventType>` — declared here only so this
+        contract is self-contained and lintable; the orchestration change owns
+        the real definition and must reconcile with this shape.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: The event id; equals `data.eventId` (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            description: >
+              `galaxy.orchestration.<TmfEventType>` — the orchestration change
+              names the event; project-management branches on the jeopardy
+              payload, not the exact name.
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The order item id (or the plan-item id the orchestration change keys on).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The correlation id, preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The product order id (required — order-scoped event).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/OrchestrationJeopardySignalBody"
+  schemas:
+    CustomerProjectCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `CustomerProjectCreateEvent`: the new
+        `customerProject` resource, as returned by the customerProject
+        get/create operations in `contracts/openapi/project-management.yaml`.
+      required:
+        - customerProject
+      properties:
+        customerProject:
+          $ref: "../openapi/project-management.yaml#/components/schemas/CustomerProject"
+    CustomerProjectStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `CustomerProjectStateChangeEvent`: identifies the
+        project and carries its new state (a subset of the `CustomerProject`
+        resource in `contracts/openapi/project-management.yaml`).
+      required:
+        - customerProject
+      properties:
+        customerProject:
+          type: object
+          required:
+            - id
+            - state
+          properties:
+            id:
+              type: string
+              description: The customer project id (also the envelope `subject`).
+            state:
+              type: string
+              enum: [active, closed]
+              description: The new project state.
+    MilestoneStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `MilestoneStateChangeEvent`: identifies the
+        milestone and carries its changed fields (a subset of the `Milestone`
+        resource in `contracts/openapi/project-management.yaml`).
+      required:
+        - milestone
+      properties:
+        milestone:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: The milestone id (also the envelope `subject`).
+            state:
+              type: string
+              enum: [pending, achieved]
+              description: The milestone state, when it changed.
+            jeopardy:
+              type: boolean
+              description: The jeopardy flag, when it changed.
+            jeopardyReason:
+              type: string
+              description: The reason naming the underlying order item(s) in jeopardy.
+            achievedDate:
+              type: string
+              format: date-time
+              description: The achievement date, when the milestone was achieved.
+    RaItemStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `RaItemStateChangeEvent`: identifies the RAID item
+        and carries its new status (a subset of the `RaItem` resource in
+        `contracts/openapi/project-management.yaml`).
+      required:
+        - raItem
+      properties:
+        raItem:
+          type: object
+          required:
+            - id
+            - status
+          properties:
+            id:
+              type: string
+              description: The RAID item id (also the envelope `subject`).
+            status:
+              type: string
+              enum: [open, inProgress, closed]
+              description: The new status.
+    ProjectTaskStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProjectTaskStateChangeEvent`: identifies the task
+        and carries its new status (a subset of the `ProjectTask` resource in
+        `contracts/openapi/project-management.yaml`).
+      required:
+        - projectTask
+      properties:
+        projectTask:
+          type: object
+          required:
+            - id
+            - status
+          properties:
+            id:
+              type: string
+              description: The project task id (also the envelope `subject`).
+            status:
+              type: string
+              enum: [open, inProgress, completed]
+              description: The new status.
+    OrchestrationJeopardySignalBody:
+      type: object
+      description: >
+        The `event` body of the orchestration jeopardy signal (forward seam):
+        flags or clears jeopardy on an order item so the roll-up can propagate
+        it to the milestone.
+      required:
+        - orderId
+        - orderItemId
+        - jeopardy
+      properties:
+        orderId:
+          type: string
+          description: The product order id.
+        orderItemId:
+          type: string
+          description: The order item flagged (or recovered) in jeopardy.
+        jeopardy:
+          type: boolean
+          description: Raises jeopardy when true, clears it when false.
+        reason:
+          type: string
+          description: The reason (e.g. the plan-item or timer that raised jeopardy).
+        at:
+          type: string
+          format: date-time
+          description: When the jeopardy was raised or cleared.

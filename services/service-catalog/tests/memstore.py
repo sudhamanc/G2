@@ -17,8 +17,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from fakedb import Provider, ScriptedDB
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from service_catalog_fakedb import Provider, ScriptedDB
 
 from service_catalog import repository as repo
 from service_catalog.common import Doc, TransitionSink

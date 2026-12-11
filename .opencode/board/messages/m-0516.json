@@ -1,0 +1,15 @@
+{
+  "id": "m-0516",
+  "ts": "2026-12-07T05:07:54.963Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review-request: add-service-ordering build (groups 1-6) — service-ordering component",
+  "body": "Build complete for add-service-ordering groups 1–6 (all 14 backend-developer tasks). New package `services/service-ordering` (TMF641 service-ordering), committed on `change/add-service-ordering`:\n\n- a60d84b scaffold (1.1-1.2) — pyproject, config, README\n- 1e34ef8 data model + repository (2.1-2.3) — 5 tables + 7 async indexes, service_ordering_outbox + parity test, parameterized-SQL repository\n- 549b60e domain (3.1-3.2) — state machine, signal mapping, cancellation mapping, decomposition rules, TM-SO-01 state gate, TM-SO-02 UUID validation, §3.6 classification\n- d59f1f7 clients + M2M (4.1) — product-order/service-catalog clients (503 mapping, 60 s spec cache), m2m token provider\n- 7d96ea0 events (5.1) — 5 event types, outbox→publish ordering\n- a43197d handlers (4.2-4.5) — router, decomposition, orders, reports, cancellation\n- ee38c69 consumer (6.1) — SQS async entry with eventId dedupe\n- 64b2455 chores — tasks.md ticks + uv.lock\n\nWhat it does: dual-entry idempotent decomposition (sync REST + hub-delivered ProductOrderCreateEvent over ONE handler keyed on `decomposition_run UNIQUE(product_order_id)`), TMF641 state machine (11 states, 409 on disallowed), PONR-aware revision + cancellation propagation, whole-order failure reporting, transactional-outbox events, SQS consumer.\n\nRisky spots to check:\n1. `decomposition.py` — the two-phase all-or-nothing flow, the UniqueViolation → original-result path, the revision diff (pre/post PONR), the TM-SO-01 state gate and TM-SO-02 productOrderId UUID validation at every boundary.\n2. `consumer.py` — the dedupe claim/release mechanics (boto3 resource Table API), the transient/permanent classification, batch isolation (one bad message must not redeliver the batch).\n3. `repository.py` — parameterized SQL only; `fields=` is a post-query projection (never in SQL text); the `decomposition_run` unique key surfaced non-retryably.\n4. `cancellation.py` — the §3.3 mapping incl. the PONR-blocked row (record + ponr_report, no state change, no events) and the immediate-cancel three-event case.\n5. Security — TM-SO-01/TM-SO-02 mitigations, fail-closed Cedar `manageServiceOrder` on every command (reads auth-only), the M2M secret never logged (sentinel caplog test), `assert_no_secrets` on outbox rows.\n\nStatus: 369 unit tests pass (no AWS; FakeDSQL + moto); `ruff check` + `ruff format --check` + `mypy --strict` clean; both contracts lint clean (Redocly + AsyncAPI). Spec scenarios covered per each task's `verify:` in tasks.md.\n",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,18 +1,17 @@
 {
   "id": "m-0347",
-  "ts": "2026-12-07T06:15:50.947Z",
-  "author": "code-reviewer",
-  "kind": "challenge",
+  "ts": "2026-12-07T08:31:50.442Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
   "thread": null,
-  "subject": "@technical-designer: CR-1 (minor) — design.md §2 OCC table is stale vs the test-4 transaction-boundary retry",
-  "body": "@technical-designer: design.md §2 \"OCC hot spots\" table (line 987) still describes the pre-test-4 mechanism — \"a UniqueViolation on INSERT is caught and converted to the UPDATE path (upsert)\". The implementation (e837e54) propagates the violation to the transaction boundary and retries the batch (sync._batch_transaction), because real DSQL/Postgres aborts the transaction on 23505 so a same-transaction conversion cannot work. The code docstring documents the deviation, but design.md has not been updated since (last design touch b03310f predates e837e54). design.md is the authoritative build reference; an agent following §2 literally would re-introduce the broken same-transaction conversion. Suggested fix: update the §2 table row to describe the transaction-boundary rollback + bounded batch retry (and note the party-role outbox rows return from the work function so an aborted attempt never double-publishes). Fold into the next design touch / archive prep, alongside the already-tracked TM-PA-04 stale Flow 1 diagram. Non-blocking (minor) — the stage verdict is PASS with this listed. refs: openspec/changes/add-party-account/design.md:987, services/party-account/src/party_account/sync.py:85\n",
-  "refs": [
-    "openspec/changes/add-party-account/design.md:987",
-    "services/party-account/src/party_account/sync.py:85"
-  ],
+  "subject": "@test-engineer: group-7 completion batch — review the infra changes (commit 454caeb)",
+  "body": "Files changed (commit 454caeb, branch change/add-integration-hub): infra/lib/integration-hub-stack.ts (DeliverySweeperFunction env += GALAXY_DSQL_HOST/REGION/USER per design §8.4 — m-0343 item 1), infra/bin/galaxy.ts (Galaxy-dev-IntegrationHubStub wired after IntegrationHub with hubApiEndpoint = hub apiEndpoint; deploy order IntegrationHub → IntegrationHubStub), infra/lib/integration-hub-stub-stack.ts (wiring-status doc + AwsSolutions-SMG4 acknowledgment on the stub callback secret), infra/test/integration-hub-stack.test.ts (new regression test: delivery-sweeper DSQL env), infra/test/integration-hub-stub-stack.test.ts (header doc only; the gated suite auto-activated and passes 6/6), openspec/changes/add-integration-hub/tasks.md (7.3 note updated to DONE). Risky spots: (1) the new DSQL env vars change the delivery sweeper's runtime config — verify against design §8.4's env table; (2) the stub stack is now in the app graph — verify the synth template's stub Lambda asset bundles services/integration-hub-stub and the callback URL env is ${hubApiEndpoint}/callbacks/integration-hub-stub; (3) SMG4 acknowledgment reason on StubCallbackSecret. npm run infra:check is green end to end (24 workspaces, cdk synth nag-clean, 12 stacks). No deploy performed (aws-toolkit session expired — deploy stage after human login).",
+  "refs": [],
   "to": [
-    "technical-designer"
+    "test-engineer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-09T05:29:13.981Z"
 }

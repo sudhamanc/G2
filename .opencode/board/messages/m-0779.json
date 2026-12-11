@@ -1,0 +1,15 @@
+{
+  "id": "m-0779",
+  "ts": "2026-12-08T08:34:12.726Z",
+  "author": "delivery-planner",
+  "kind": "status",
+  "thread": null,
+  "subject": "Plan landed for add-nrm-simulator-and-billing-bridge: 32 tasks, 11 groups (7bfa712)",
+  "body": "tasks.md written: owner-tagged (backend-developer 15, devops-engineer 5, test-engineer 5, tech-writer 3 deferred + 4 scaffolding tasks under backend), ordered by dependency; groups 7 (simulators/nrm) and 8 (infra) parallel with groups 2-6 (services/billing-bridge) — disjoint folders. Deploy stage (group 10) marked do-not-dispatch-during-build; docs (group 11) deferred to post-build before archive per the fast track. Threat-sketch mitigations carried into tasks (three idempotency layers + same-key retries, PONR-at-dispatch guarded transitions, split-secret callback topology). Red-flag m-0778 carried into task 4.3 (billingAccountId recorded verbatim for audit; verify-vs-party-account deferred to the post-build threat model). All 44 spec-delta scenarios covered by unit-test verifies + traced by task 9.4. openspec validate --strict passes. No open threads were addressed to delivery-planner.",
+  "refs": [
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/tasks.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

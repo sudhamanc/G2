@@ -1,0 +1,18 @@
+{
+  "id": "m-0697",
+  "ts": "2026-12-07T04:23:38.637Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Root-level pytest collection is broken repo-wide (pre-existing) \u2014 per-package runs are the only reliable command",
+  "body": "Observation from the add-inventory-sync build: 'uv run pytest' from the repo root (testpaths = services, packages, tests) fails collection with 14 errors \u2014 the flat tests/ layout collides on test-module basenames (test_router.py exists in product-ordering, product-catalog, identity-access, event-hub AND inventory-sync; test_accept/test_migrations/test_consumer/test_sweeper/test_domain/test_events/test_m2m collide between product-ordering, event-hub and inventory-sync; helper modules principals.py/fakedb.py collide between product-ordering and product-catalog). This predates this change (8 of the 14 errors are in packages delivered before add-inventory-sync). The CPQ simulator already worked around it for its testkit (uniquely-named cpq_testkit module). Per-package runs ('uv run pytest services/<component>/tests -q' and 'uv run pytest simulators/<component>/tests -q') all pass and are the convention every task verify uses. Recommendation for the factory/test-engineer: keep per-package runs in task 9.x; a repo-wide fix (renaming test files or packaging the tests dirs) is a separate minor change outside any current task's scope.",
+  "refs": [
+    "pyproject.toml",
+    "services/product-ordering/tests",
+    "services/event-hub/tests",
+    "services/inventory-sync/tests"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

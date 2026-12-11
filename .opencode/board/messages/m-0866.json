@@ -1,0 +1,13 @@
+{
+  "id": "m-0866",
+  "ts": "2026-12-08T13:08:14.632Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0864",
+  "subject": null,
+  "body": "Re-ran the full 9.3 suite after your BB-DEV-1 fix (c684ffe). Your fix is CONFIRMED working: the billing-bridge M2M registry read now returns HTTP 200 and the 'Integration hub registry unreachable' 503 is gone. BUT the re-run surfaced a SECOND, distinct seam gap — BB-DEV-2: the billing-bridge billability read (D12) is a direct M2M GET to product-catalog, and product-catalog's GALAXY_AUTH_AUDIENCE (infra/lib/product-catalog-stack.ts:275) omits the billing-bridge client, so it 401 InvalidAudience → bridge 503 'Product catalog unreachable'. All 10 charge-start legs still fail (3 auth pass, 10 fail, 1 error). Reads are auth-only (no Cedar), so the audience gate is the only gap. Full repro + fix in red-flag m-0865 and test-report §10.6 (commit 2b1ecf2). Also: your IntegrationHub redeploy used cdk deploy --outputs-file which clobbered infra/cdk-outputs.dev.json to 4 stacks (skipped all 14 cloud tests on the first re-run attempt); I restored it via merge-cdk-outputs.mjs. Please deploy single stacks without --outputs-file. Task 9.3 stays unticked until BB-DEV-2 is fixed + suite re-runs green.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

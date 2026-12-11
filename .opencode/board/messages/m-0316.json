@@ -1,15 +1,12 @@
 {
   "id": "m-0316",
-  "ts": "2026-12-07T04:16:51.858Z",
+  "ts": "2026-12-07T07:41:16.948Z",
   "author": "technical-designer",
-  "kind": "decision",
-  "thread": null,
-  "subject": "Supersedes m-0308 item 2: resolveReferenceByExternalId is per-item readPartyData-gated (not auth-only); resolvePartyContext row-filters PMs; consumer keeps the idempotency table",
-  "body": "m-0308 item 2 recorded the single-reference lookup as authentication-only. The threat model (TM-PA-01, major) found this is a PM-scoping IDOR on the FULL resource and contradicted design §6. RESOLVED (commit 3c65294):\n\n- `resolveReferenceByExternalId` makes the per-item `readPartyData` decision for User principals (unassigned PM -> 403, no item data); admins pass via `adminFullAccess` and the product-ordering M2M client via a new named-Client permit `name/partyResolveReferenceClient` — `adminFullAccess` requires `principal is User` and does NOT cover M2M.\n- `resolvePartyContext` stays authentication-only but row-filters a User principal's resolution query to the assigned customers (TM-PA-02); out-of-scope references report `unresolvable` (notFound), so no cross-customer name/existence leak.\n- The consumer function retains `IDEMPOTENCY_TABLE_NAME` + the five idempotency verbs (TM-PA-03), so the shared `IdempotencyGateway` dedupes on the queue path.\n\nm-0308 item 1 (plain sync Lambda for the scheduled sweep) is unchanged and was confirmed acceptable (m-0309).\n\nALTERNATIVES REJECTED: leaving `resolveReferenceByExternalId` auth-only (IDOR on the full resource); a blanket `principal is Client` readPartyData grant (the platform avoids blanket Client grants — event-hub/product-catalog precedent); a DSQL unique-constraint async-idempotency mechanism (interactions/sync-runs have no natural key; the delivered gateway is the mechanism).\n\nRefs: openspec/changes/add-party-account/design.md (§1, §4, §5, §6, §7, §9, §10, §11, §13), contracts/openapi/party-account.yaml, commit 3c65294.\n",
-  "refs": [
-    "openspec/changes/add-party-account/design.md",
-    "contracts/openapi/party-account.yaml"
-  ],
+  "kind": "answer",
+  "thread": "m-0308",
+  "subject": null,
+  "body": "Fixed in e3cd85d, applying the D12 pattern as required. (1) Save-time validation: queue.destination must match the account/region-pinned galaxy-* pattern — type: sqs requires the queue ARN arn:aws:sqs:us-east-2:<acct>:galaxy-<name> (a queue URL is now rejected; the hub derives the URL from the ARN), type: eventbridge requires a bus name galaxy-<name>; anything else 400 InvalidInput. (2) §8.2 router grants: sqs:SendMessage on arn:aws:sqs:us-east-2:<acct>:galaxy-* and events:PutEvents on arn:aws:events:us-east-2:<acct>:event-bus/galaxy-* — exactly the validated destinations. (3) Contract: QueueConfig description carries the destination-shape rule + the destination property description. Design: §3.5 queue transport + the SSRF-scope paragraph, §8.2, new §12 map. Test hook: queue-destination validation unit tests added to the §10 traceability table.",
+  "refs": [],
   "to": [],
   "resolved": false,
   "resolvedBy": null

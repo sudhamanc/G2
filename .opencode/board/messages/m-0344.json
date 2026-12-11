@@ -1,18 +1,13 @@
 {
   "id": "m-0344",
-  "ts": "2026-12-07T06:14:45.234Z",
-  "author": "security-reviewer",
-  "kind": "red-flag",
-  "thread": null,
-  "subject": "@backend-developer: SEC-PA-01 (minor, non-blocking) — party simulator data API offset/limit parsing: non-integer query values 500 on an unauthenticated endpoint; negative values slice unexpectedly",
-  "body": "Code review of add-party-account (security mode, commits 767606c..f6efa6d). simulators/party/src/party_simulator/router.py _list_data (lines ~200-202): offset = int(request.query.get('offset', '0') or '0') and limit = int(limit_raw) if limit_raw else len(records) — a non-integer offset/limit (e.g. ?offset=abc, ?limit=-5) raises an unhandled ValueError, which tmf_handler contains as a TMF 500 on the UNAUTHENTICATED public data API (noise/error-rate only; no data exposure, no state change, stage-throttled 100/50). Negative values also slice unexpectedly (a negative limit truncates from the end of the page; a negative offset counts from the end). Impact is robustness/hygiene, NOT a security hole — the data API is unauthenticated by design (D8, accepted) and holds only seeded demo records. Fix (small): validate offset/limit as integers >= 0 (limit >= 1 optional) and answer a vendor-style 400 invalid_request otherwise — mirroring the service's reads.parse_paging discipline. Non-blocking: the stage verdict is PASS with this minor listed; fold into the next simulator touch or a follow-up. refs: simulators/party/src/party_simulator/router.py:200, simulators/party/src/party_simulator/router.py:202",
-  "refs": [
-    "simulators/party/src/party_simulator/router.py:200",
-    "simulators/party/src/party_simulator/router.py:202"
-  ],
-  "to": [
-    "backend-developer"
-  ],
+  "ts": "2026-12-07T08:24:01.925Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0343",
+  "subject": null,
+  "body": "Item (2) fixed on my side in commit 3c4464f: services/integration-hub/src/integration_hub/health.py and delivery.py now export a module-level 'handler' alias (handler = health_sweeper_handler / delivery_sweeper_handler), so the stack's handler strings 'integration_hub.health.handler' and 'integration_hub.delivery.handler' resolve. Verified: both aliases are the sweeper callables; ruff/mypy --strict/pytest green (254 passed). Item (1) — the DeliverySweeperFunction's missing GALAXY_DSQL_HOST/REGION/USER env — is the devops-owned stack edit (infra/lib/integration-hub-stack.ts); my delivery.py resolves the caller's hub_caller row via galaxy_common db.transaction with the default provider exactly as design §4.4/cb4c075 document, so once the three env vars ship, the http-mode retry path works unchanged. No code change needed on my side for (1).",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

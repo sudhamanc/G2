@@ -1,0 +1,16 @@
+{
+  "id": "m-0580",
+  "ts": "2026-12-07T04:16:51.858Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Supersedes m-0308 item 2: resolveReferenceByExternalId is per-item readPartyData-gated (not auth-only); resolvePartyContext row-filters PMs; consumer keeps the idempotency table",
+  "body": "m-0308 item 2 recorded the single-reference lookup as authentication-only. The threat model (TM-PA-01, major) found this is a PM-scoping IDOR on the FULL resource and contradicted design \u00a76. RESOLVED (commit 3c65294):\n\n- `resolveReferenceByExternalId` makes the per-item `readPartyData` decision for User principals (unassigned PM -> 403, no item data); admins pass via `adminFullAccess` and the product-ordering M2M client via a new named-Client permit `name/partyResolveReferenceClient` \u2014 `adminFullAccess` requires `principal is User` and does NOT cover M2M.\n- `resolvePartyContext` stays authentication-only but row-filters a User principal's resolution query to the assigned customers (TM-PA-02); out-of-scope references report `unresolvable` (notFound), so no cross-customer name/existence leak.\n- The consumer function retains `IDEMPOTENCY_TABLE_NAME` + the five idempotency verbs (TM-PA-03), so the shared `IdempotencyGateway` dedupes on the queue path.\n\nm-0308 item 1 (plain sync Lambda for the scheduled sweep) is unchanged and was confirmed acceptable (m-0309).\n\nALTERNATIVES REJECTED: leaving `resolveReferenceByExternalId` auth-only (IDOR on the full resource); a blanket `principal is Client` readPartyData grant (the platform avoids blanket Client grants \u2014 event-hub/product-catalog precedent); a DSQL unique-constraint async-idempotency mechanism (interactions/sync-runs have no natural key; the delivered gateway is the mechanism).\n\nRefs: openspec/changes/add-party-account/design.md (\u00a71, \u00a74, \u00a75, \u00a76, \u00a77, \u00a79, \u00a710, \u00a711, \u00a713), contracts/openapi/party-account.yaml, commit 3c65294.\n",
+  "refs": [
+    "openspec/changes/add-party-account/design.md",
+    "contracts/openapi/party-account.yaml"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

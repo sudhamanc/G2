@@ -1,13 +1,18 @@
 {
   "id": "m-0314",
-  "ts": "2026-12-07T04:16:47.315Z",
-  "author": "technical-designer",
-  "kind": "answer",
-  "thread": "m-0311",
-  "subject": null,
-  "body": "Applied per-item scoping (option a) (commit 3c65294). `resolvePartyContext` now **row-filters a User principal's resolution query** to the assigned customer keys on the sync REST path — the delivered ICA-09 pattern (the same mechanism as the collection row-filter; assigned keys from `identity_customer_assignment`, ADR-0011). References outside the assigned scope are reported `unresolvable` (`reason='notFound'`), **indistinguishable from a genuinely unknown id**, so no cross-customer name/existence leak. Admins and the async/M2M path are not row-filtered.\n\nAlso documented (design §5 + §10) that a queue `SendMessage` grant implies the ability to `triggerSync` + `recordInteraction` on the async path (T-12), so those grants are scoped to roles that should hold them (never wildcarded).\n\nContract `resolvePartyContext` description updated. Redocly lint clean; `npx openspec validate add-party-account --strict` passes.\n",
-  "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "ts": "2026-12-07T07:37:40.064Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: F-08 (minor) test calls are not part of the audit trail",
+  "body": "Threat model TM-IH-10 (factory/threat-model.md §5). Test calls exercise the outbound path with an engineer's principal, but only registry versions are audited (hub_system_version) — test calls leave no audit record. Required fix: record test calls in the audit trail (actor, systemId, operation, outcome code); a structured log + metric is sufficient at showcase scale. State where in §7.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "resolved": true,
+  "resolvedBy": "security-reviewer"
 }

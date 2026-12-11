@@ -15,9 +15,10 @@ import { PartyAccountStack } from '../lib/party-account-stack';
  * Coverage (task 8.3's verify clause):
  *  - the per-function env split: the consumer RETAINS IDEMPOTENCY_TABLE_NAME
  *    (TM-PA-03) and drops ONLY the JWT/Cedar vars; the sync env mirrors it;
- *  - the six Cedar policies — the five named ones (readPartyData collection +
+ *  - the seven Cedar policies — the five named ones (readPartyData collection +
  *    per-item, recordPartyInteraction, triggerReferenceSync, the
- *    named-Client partyResolveReferenceClient pin — TM-PA-01) plus the D9
+ *    named-Client partyResolveReferenceClient pin — TM-PA-01), the lld-2
+ *    named-Client projectManagementResolveReferenceClient pin (D12) plus the D9
  *    publish binding;
  *  - the scoped queue posture (T-12): NO sqs:SendMessage grant anywhere,
  *    SSL-only deny on the commands queue, consume grants on queue + DLQ;
@@ -67,6 +68,10 @@ function synthPartyAccount(): Template {
     m2mClientId: 'party-account-m2m-id-1234',
     // TM-PA-01: the named-Client pin for readPartyData.
     productOrderingM2mClientId: 'product-ordering-m2m-id-5678',
+    // lld-2 (add-project-management-core D12): the SECOND named-Client pin
+    // for readPartyData (the event-fed consumer resolves the order's
+    // customer with its own M2M token).
+    projectManagementM2mClientId: 'project-management-m2m-id-9012',
     authTokenEndpoint: AUTH_TOKEN_ENDPOINT,
     // D10: the source-of-truth base URL (the PartySimulator API endpoint).
     partySimulatorApiUrl: PARTY_SIMULATOR_API_URL,
@@ -159,14 +164,17 @@ describe('PartyAccountStack — Cedar policies (8.3, design §6, TM-PA-01)', () 
     const policy = cedarPolicies().find((p) => p.name === 'name/partyReadCollection');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('readPartyData');
-    expect(policy!.statementJson).toContain('GalaxyIdentity::PartyCollection');
+    // DEPLOY FIX: the type constraint lives in the `when` clause as a BARE
+    // type name — VP matches the request's entityType string literally, and
+    // py-common's authorize() sends bare entityTypes (see the stack comment).
+    expect(policy!.statementJson).toContain('resource is PartyCollection');
     expect(policy!.statementJson).toContain('roles.contains(\\"customerProjectManager\\")');
   });
 
   test('partyReadAssignedRecord grants the PM per-item reads only for assigned customers', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/partyReadAssignedRecord');
     expect(policy).toBeDefined();
-    expect(policy!.statementJson).toContain('GalaxyIdentity::PartyRecord');
+    expect(policy!.statementJson).toContain('resource is PartyRecord');
     expect(policy!.statementJson).toContain('context.assignedCustomers.contains(context.targetCustomer)');
   });
 
@@ -195,6 +203,32 @@ describe('PartyAccountStack — Cedar policies (8.3, design §6, TM-PA-01)', () 
     expect(policy!.statementJson).not.toContain('principal is User');
   });
 
+  test('projectManagementResolveReferenceClient is the SECOND NAMED-Client permit (lld-2 / D12 — pinned, readPartyData only, no wildcard)', () => {
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/projectManagementResolveReferenceClient',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('readPartyData');
+    // The consumed ComponentIdentities project-management client id (a
+    // deploy-time token; a literal in this template test).
+    expect(policy!.statementJson).toContain('project-management-m2m-id-9012');
+    // Least privilege + additive: exactly one client principal pinned to
+    // readPartyData — never a blanket `principal is Client` grant, and the
+    // statement is EXACTLY the readPartyData permit (no other action, no
+    // condition broadening).
+    expect(policy!.statementJson).not.toContain('principal is Client');
+    expect(policy!.statementJson).not.toContain('principal is User');
+    expect(policy!.statementJson).toBe(
+      JSON.stringify(
+        'permit(principal == Client::"project-management-m2m-id-9012", ' +
+          'action == GalaxyIdentity::Action::"readPartyData", resource);',
+      ),
+    );
+    // The product-ordering pin is untouched (additive, not a replacement).
+    const poPolicy = cedarPolicies().find((p) => p.name === 'name/partyResolveReferenceClient');
+    expect(poPolicy!.statementJson).toContain('product-ordering-m2m-id-5678');
+  });
+
   test('partyAccountPublishBinding pins the publisher to sourceComponent "party-account" (D9)', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/partyAccountPublishBinding');
     expect(policy).toBeDefined();
@@ -204,9 +238,9 @@ describe('PartyAccountStack — Cedar policies (8.3, design §6, TM-PA-01)', () 
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('all six policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('all seven policy names carry the name/ prefix (the delivered ICA fix)', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(6);
+    expect(names).toHaveLength(7);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
@@ -249,9 +283,12 @@ describe('PartyAccountStack — per-function env (8.3, TM-PA-03)', () => {
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
     // Audience: the PKCE web client id + the product-ordering M2M client id
     // (TM-PA-01 — its tokens pass audience validation before the per-item
-    // readPartyData decision).
+    // readPartyData decision) + the project-management M2M client id
+    // (lld-2 / D12 — the event-fed consumer resolves the order's customer
+    // with its own M2M token on the same resolution surface).
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('product-ordering-m2m-id-5678');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('project-management-m2m-id-9012');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.PARTY_SYSTEM_BASE_URL).toBe(PARTY_SIMULATOR_API_URL);

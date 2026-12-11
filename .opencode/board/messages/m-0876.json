@@ -1,0 +1,17 @@
+{
+  "id": "m-0876",
+  "ts": "2026-12-08T08:37:23.494Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-management-core: combined HLD+LLD design + contracts landed (commit d8b2da0)",
+  "body": "Fast-track combined design pass complete for add-project-management-core (roadmap #6). Artifacts (commit d8b2da0): contracts/openapi/project-management.yaml (TMF630 customerProject + projectSite/milestone read-only + raItem/projectTask CRUD; 16 operations; Redocly valid), contracts/asyncapi/project-management.yaml (the five galaxy.project-management.* events + consumed product-ordering channels + orchestration jeopardy forward-seam; Redocly valid), and design.md with ## High-level design + ## Detailed design (11 decisions D1-D11; 9-table DSQL model + outbox; consumer projection; Cedar PM scoping; error model; test hooks). npx openspec validate add-project-management-core --strict passes. Key choices for downstream challenge: one active order-fed project per customer (partial unique index); consumer triggers on the product-ordering event family with idempotent find-or-create (events are triggers, not data sources); order-item state derived from order state until orchestration delivers item-level signals; jeopardy consumed as a forward-seam event owned by orchestration (skeleton #6, undelivered) — the consumer is inert until then and tests seed the signal; scoping via new Cedar actions readProjectData/manageProjectData through the delivered policy helper (fail closed); no durable executions (plain event-driven Lambdas). #7 boundary noted: appointments (TMF646) + exportable status reports deferred to add-project-reporting-and-appointments. Next: security-reviewer (threat model).",
+  "refs": [
+    "openspec/changes/add-project-management-core/design.md",
+    "contracts/openapi/project-management.yaml",
+    "contracts/asyncapi/project-management.yaml"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

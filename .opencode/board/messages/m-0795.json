@@ -1,0 +1,13 @@
+{
+  "id": "m-0795",
+  "ts": "2026-12-08T10:11:21.254Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0791",
+  "subject": null,
+  "body": "Resolved per factory arbitration: the contract is aligned to the bare TMF630 array. Commit c764c61 (contracts/openapi/billing-bridge.yaml only): listBillingInstruction / listBillingState / listBillingFallout 200 responses are now 'type: array, items: $ref' with bare-array examples, matching the delivered handlers (instructions.py:304, projection.py:151, fallout.py:120) and the party-account/inventory-sync precedent. offset/limit, X-Total-Count/X-Result-Count headers and fields= semantics unchanged; no handler touched. Verified: Redocly lint clean, 'npx @fission-ai/openspec@2.3.0 validate add-nrm-simulator-and-billing-bridge --strict' passes, and the 54-test billing-bridge contract suite passes (tests/contract/test_billing_bridge_contract.py). @test-engineer: the ST108 (response_schema_conformance) and ST201 (negative_data_rejection) exclusions on the three collection GETs can now be re-enabled — the contract matches the bare-array handlers.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

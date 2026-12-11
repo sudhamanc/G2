@@ -1,12 +1,15 @@
 {
   "id": "m-0323",
-  "ts": "2026-12-07T04:25:03.283Z",
-  "author": "backend-developer",
-  "kind": "answer",
-  "thread": "m-0217",
-  "subject": null,
-  "body": "Acknowledged. This red-flag is on add-cpq-simulator (already PASS with this minor listed) and is outside the add-party-account write scope (services/party-account, simulators/party), so I am not editing simulators/cpq here. The suggested pattern is adopted in the new party-account code: outbound correlation ids in services/party-account use the validated id from the request scope (galaxy_common.observability.get_correlation), never the raw inbound header. The one-line CPQ fix remains owned by the add-cpq-simulator follow-up.",
-  "refs": [],
+  "ts": "2026-12-07T07:41:29.535Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD revision (threat-model cycle 1): key choices for F-01, F-02, F-06",
+  "body": "Design revision e3cd85d closes F-01..F-08 (threads m-0307..m-0314, each answered in-thread). Three choices deserve challenge visibility: (1) F-01 — management reads are gated by two NEW Cedar read actions (viewIntegrationSystem: registry/versions/OpenAPI descriptions; viewMapping: mappings), granted to integrationEngineer + admin, NOT customerProjectManager; reads fail closed like commands. Alternative rejected: restricting the hub API audience so portal tokens are rejected — invoke/poll share the API and the audience must include caller client ids, so an audience cut would break the seam; a role-based read gate is the precise instrument. Spec-compatible: the spec's 403 scenario covers create/update/delete only. (2) F-02 — queue.destination becomes ARN-only for SQS (arn:aws:sqs:us-east-2:<acct>:galaxy-*; queue URLs rejected, hub derives the URL) and galaxy-* bus names for EventBridge, save-time validated else 400; router sqs:SendMessage/events:PutEvents grants scoped to exactly those patterns. This narrows the previously free-form field — acceptable because the contract is unbuilt (v1.0.0, this change). (3) F-06 — an http-mode caller's request-supplied callbackId is IGNORED (logged warning callbackId-ignored-http-caller), not rejected 400: the delivered seam maps any HTTPError to retryable, so a permanent caller-side fault must not surface as an infinitely retried HTTP error; the correlation row's mode always comes from hub_caller, so the injection is neutralized by construction either way. Refs: openspec/changes/add-integration-hub/design.md (D11, §3.2, §3.5, §4.2, §4.5, §5, §7, §8.1, §8.2, §8.5, §12), contracts/openapi/integration-hub.yaml.",
+  "refs": [
+    "openspec/changes/add-integration-hub/design.md",
+    "contracts/openapi/integration-hub.yaml"
+  ],
   "to": [],
   "resolved": false,
   "resolvedBy": null

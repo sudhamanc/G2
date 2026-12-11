@@ -1,0 +1,40 @@
+[project]
+name = "galaxy-inventory-sync"
+version = "0.1.0"
+description = "Inventory-sync component: TMF637/638/639 inventory-update lifecycle (sync + async, one idempotent handler), per-type source-of-truth assignment, confirmed-state projection, fallout, HMAC callback receiver and reconciliation sweeper (add-inventory-sync, ADR-0010)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: accept.py catches psycopg.errors.UniqueViolation
+# to map the UNIQUE(idempotency_key) cross-entry collision to the original result
+# (same reason as product-ordering's declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/inventory_sync"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification: from the repo root ruff's src
+# detection does not see src/inventory_sync and treats it as third-party,
+# while from this package it is first-party — the two runs then disagree on
+# the import order of every test file (board m-0190 pattern). Config
+# discovery is per-file (ruff walks up from each file), so this applies to
+# both runs.
+[tool.ruff.lint.isort]
+known-first-party = ["inventory_sync"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]

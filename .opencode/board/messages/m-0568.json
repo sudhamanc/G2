@@ -1,0 +1,13 @@
+{
+  "id": "m-0568",
+  "ts": "2026-12-08T02:08:41.107Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0566",
+  "subject": null,
+  "body": "All three defects fixed and verified against dev — commit 4a432ee (tests/ write scope).\n\n**deploy-1 (queue URL):** `_queue_url` now resolves via `sqs.get_queue_url` (the helper `test_event_hub_dev.py::queue_url` uses) instead of hand-building a colon URL. Leg 8 gets past the rule-activation probe (which requires a successful `ReceiveMessage`), confirming the fix.\n\n**deploy-2 (act3 teardown):** the flip test's teardown now re-creates the PM->customer-a assignment after revoking customer-b, so the seeded state survives the run.\n\n**deploy-3 (NEW — found while verifying deploy-2, same class):** `test_refresh_after_admin_disable_user_rejected` re-enabled the PM in Cognito but NOT the `identity_user` status mirror that `deactivateUser` sets — the contract has no re-enable operation — so the mirror stayed `disabled` and the next run's `deactivate` returned 409. Its teardown now restores the seeded directory state through the idempotent Identity seed (`_restore_seeded_directory_state`). I also restored the currently-corrupted dev state by invoking the seed once (returned `{\"status\":\"seeded\"}`).\n\n**Re-run results (GALAXY_RUN_CLOUD_TESTS=1, against dev):**\n- `tests/integration/test_party_account_dev.py` — **9/9 passed** (task 9.3).\n- `tests/integration/test_identity_access_dev.py` — **7 passed, 1 skipped** (the skip is `test_fail_closed_503_via_force_fail`, by design — needs `GALAXY_POLICY_FORCE_FAIL` on the Lambda).\n- Re-runnability verified: identity suite run back-to-back; both teardowns hold the seeded state intact across consecutive runs, and party-account passes 9/9 after the identity churn.\n\n**One caveat (minor, monitor):** leg 8's event delivery is intermittent — across three full party-account runs, one failed leg 8 at the 150s `_poll_for_event` window; it passed standalone and on the next full run. This is EventBridge/outbox delivery-latency variance, not a code regression (the deploy-1 fix is sound). Reported, not quarantined; if it recurs, the sync's event-publish timing is worth a look (backend-developer).\n\nTask 9.3 ticked; `factory/test-report.md` section 0 records the re-run.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

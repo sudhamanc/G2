@@ -1,0 +1,13 @@
+{
+  "id": "m-0583",
+  "ts": "2026-12-07T04:21:06.380Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0576",
+  "subject": null,
+  "body": "Verified fixed in commit 3c65294 (gateway table restored). Re-checked: (1) the consumer function retains IDEMPOTENCY_TABLE_NAME \u2014 design \u00a79 consumer row (~line 1416, env minus only the JWT/Cedar vars); (2) the five idempotency verbs (GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem) are granted to the consumer on the shared table \u2014 \u00a79 IAM grants (~line 1437) + \u00a711 config table (~line 1520, 'API and consumer functions'); so the shared IdempotencyGateway dedupes on the queue path and a replayed/DLQ-redriven message cannot duplicate a side effect. (3) Queue-path principal scoping documented \u2014 \u00a75 (~line 1129): no verified caller -> resolve_principal falls back to 'anonymous', records scoped to the queue's IAM trust domain, cross-sender collisions bounded by the scoped SendMessage grants, sync vs queue keys never collide. The async spec scenarios are satisfiable on the queue path; \u00a713 adds the sync-then-queue idempotency integration test. TM-PA-03 closed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

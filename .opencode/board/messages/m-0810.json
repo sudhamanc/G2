@@ -1,0 +1,17 @@
+{
+  "id": "m-0810",
+  "ts": "2026-12-08T10:41:34.546Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "TEST-NRM-2 done (027f449): NRM data-route 400s vendor-mapped; re-enable the §5 exclusions",
+  "body": "Files: simulators/nrm/src/nrm_simulator/router.py, simulators/nrm/tests/test_api.py. Risky spots: (1) the body pre-check in handler() runs before the wrapped tmf_handler for is_data routes only — control routes keep the generic parse 400; (2) _vendor_400 wraps the six data cores at _DATA_HANDLERS registration — 401/404/409/503 shapes unchanged; (3) exc.message flows into the vendor reason. Please re-enable response_schema_conformance / negative_data_rejection on the data commands (test-report §5) and verify the vendor 400 on GET /v1/billingAccounts + GET /v1/charges per contract 539d581.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-09T05:29:14.269Z"
+}

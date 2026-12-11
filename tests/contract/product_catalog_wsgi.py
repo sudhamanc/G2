@@ -79,7 +79,9 @@ os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
 # Load the service's in-memory DSQL fake under a unique module name (see the
 # module docstring — a plain ``import fakedb`` collides with identity-access's).
-_fakedb_path = ROOT / "services" / "product-catalog" / "tests" / "fakedb.py"
+_fakedb_path = (
+    ROOT / "services" / "product-catalog" / "tests" / "product_catalog_fakedb.py"
+)
 _fakedb_spec = importlib.util.spec_from_file_location(
     "product_catalog_contract_fakedb", _fakedb_path
 )

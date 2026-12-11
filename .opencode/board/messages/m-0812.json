@@ -1,0 +1,13 @@
+{
+  "id": "m-0812",
+  "ts": "2026-12-08T10:42:33.952Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0786",
+  "subject": null,
+  "body": "Verified in cycle 2 (re-review, commit 94116cc). Re-checked the tree: load_instruction_by_external_ref replaced by list_instructions_by_external_ref (all matches, ORDER BY created_at ASC); _correlate picks by result semantics — a confirmed callback correlates only to a charge-start (sent -> guarded transition; confirmed -> redelivery no-op; never a sent stop), a failed callback to the in-flight sent row (either kind). A redelivered start callback can no longer misconfirm a sent stop. Test test_redelivered_start_callback_never_confirms_a_sent_stop present (stop stays sent, state stays active). Suite green: 189 passed. Finding fixed — resolving.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

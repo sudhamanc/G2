@@ -48,6 +48,14 @@ export interface ServiceCatalogStackProps extends cdk.StackProps {
   readonly m2mClientId: string;
   /** The ProductCatalog API endpoint (no trailing path) — `GALAXY_PRODUCT_CATALOG_URL`. */
   readonly productCatalogApiEndpoint: string;
+  /**
+   * The service-ordering M2M client id (ComponentIdentities PUBLISHER_REGISTRY,
+   * add-service-ordering task 7.1; D4/ADR-0015) — part of
+   * `GALAXY_AUTH_AUDIENCE` so service-ordering's service-catalog READ/
+   * evaluation tokens (its own dedicated M2M identity, forward-caller-token)
+   * pass audience validation. Additive.
+   */
+  readonly serviceOrderingM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF633 v5). */
@@ -240,8 +248,12 @@ export class ServiceCatalogStack extends cdk.Stack {
         GALAXY_VP_POLICY_STORE_ID: props.policyStoreId,
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
-        // Allowed aud/client_id: the PKCE client + the dedicated M2M client.
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId}`,
+        // Allowed aud/client_id: the PKCE client + the dedicated M2M client +
+        // the service-ordering M2M client id (add-service-ordering task 7.1;
+        // D4/ADR-0015 — service-ordering reads/evaluates the service catalog
+        // with its OWN dedicated M2M token, so its client id must pass
+        // audience validation). Additive.
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${m2mClientId},${props.serviceOrderingM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,

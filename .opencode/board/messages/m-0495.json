@@ -1,0 +1,16 @@
+{
+  "id": "m-0495",
+  "ts": "2026-12-07T04:08:19.367Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-service-ordering: REST reads with own M2M identity; events are triggers not data sources (ADR-0010)",
+  "body": "D3/D4: the decomposition handler reads the CURRENT ProductOrder from the product-ordering REST API and evaluates rules via the delivered POST /decompositionEvaluation + GET /serviceSpecification/{id} (fulfillability), all with service-ordering's own dedicated M2M client (new ComponentIdentities PUBLISHER_REGISTRY entry; additive audience entries in ProductOrdering + ServiceCatalog stacks). The hub event is only a trigger (correlationid/orderid propagated; payload not used as input). Rationale: one code path for both entries (sync has no payload), no stale-event risk, no schema coupling, determinism inherited from the catalog's evaluator. Alternatives rejected: decompose from event payload (stale + two data paths); direct DSQL reads (schema coupling); import galaxy_fulfillment_dsl + read rule rows (same coupling, duplicates the delivered seam); caller-token forwarding (async trigger has no token). Recorded in ADR-0010 (Accepted).",
+  "refs": [
+    "docs/adr/0010-service-ordering-catalog-and-order-consumption.md",
+    "openspec/changes/add-service-ordering/design.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

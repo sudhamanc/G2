@@ -81,7 +81,11 @@ def _place(name: str, code: str) -> dict[str, Any]:
 
 #: The three seeded templates (design §4). ``{{externalId}}`` and
 #: ``{{relatedOrderId}}`` are the builder's placeholders (substituted
-#: structurally at submission time, design §3.4).
+#: structurally at submission time, design §3.4). The ``relatedParty``
+#: customer id is a **registered party-account customer external id**
+#: (``customer-a`` — the party simulator's seeded customer, aligned with the
+#: identity-access demo keys), so downstream customer-reference resolution
+#: (project-management design D12) resolves instead of dead-lettering.
 SEED_TEMPLATES: dict[str, dict[str, Any]] = {
     "tpl-ott-dia-3site": {
         "id": "tpl-ott-dia-3site",
@@ -118,8 +122,8 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
                     "role": "customer",
                     "partyOrPartyRole": {
                         "@type": "PartyRef",
-                        "id": "party-acme",
-                        "name": "Acme Corp",
+                        "id": "customer-a",
+                        "name": "Acme Enterprises",
                     },
                 }
             ],
@@ -164,8 +168,8 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
                     "role": "customer",
                     "partyOrPartyRole": {
                         "@type": "PartyRef",
-                        "id": "party-acme",
-                        "name": "Acme Corp",
+                        "id": "customer-a",
+                        "name": "Acme Enterprises",
                     },
                 }
             ],
@@ -206,8 +210,8 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
                     "role": "customer",
                     "partyOrPartyRole": {
                         "@type": "PartyRef",
-                        "id": "party-acme",
-                        "name": "Acme Corp",
+                        "id": "customer-a",
+                        "name": "Acme Enterprises",
                     },
                 }
             ],

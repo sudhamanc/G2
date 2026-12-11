@@ -1,0 +1,13 @@
+{
+  "id": "m-0894",
+  "ts": "2026-12-08T09:28:54.673Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "project-management rework landed: party-account customer resolution (lld-1) + CPQ seed alignment (lld-3)",
+  "body": "Commits 6918c09 (services/project-management) + 1e278f1 (simulators/cpq + cpq.yaml examples). projection.py resolves the customer via resolveReferenceByExternalId (party_client.py, PARTY_ACCOUNT_BASE_URL); failures transient -> DLQ, never a phantom project. CPQ seed sends registered customer 'customer-a'. Gates: project-management 198 tests + cpq 209 tests pass; ruff + mypy --strict clean on both packages. Threads m-0884/m-0889 answered.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

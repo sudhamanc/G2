@@ -1,0 +1,24 @@
+{
+  "id": "m-0592",
+  "ts": "2026-12-07T04:37:00.478Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review add-party-account group 8 (infra) \u2014 6 Cedar policies incl. publish binding, TM-PA-01 named-Client pin, TM-PA-03 consumer idempotency",
+  "body": "Group 8 (infra) of add-party-account is complete \u2014 please review.\n\n**Changed files (commits fa9e2d5, 0a9b178, a6de971, affba0f):**\n- infra/lib/component-identities-stack.ts \u2014 PUBLISHER_REGISTRY += party-account (D9) + partyAccountClientId prop.\n- infra/lib/identity-stack.ts \u2014 buildCedarSchema() += readPartyData (User+Client; PartyCollection/PartyRecord), recordPartyInteraction, triggerReferenceSync + 4 entity types; orderOperations Cognito group; Custom::GalaxyOrderOperationsSeed role-row seed (eventOperator pattern, D6).\n- infra/lambda/order-operations-seed/** \u2014 new CFN seed asset (idempotent identity_role insert; 6 tests).\n- infra/lib/event-hub-stack.ts \u2014 GALAXY_OUTBOX_TABLES += party_account_outbox (audience folds in automatically via the registry list).\n- infra/lib/party-simulator-stack.ts + test \u2014 Galaxy-dev-PartySimulator (ADR-0008 shape; data API unauthenticated + control API handler-side admin auth, D8; no M2M/DSQL/VP/VPC).\n- infra/lib/party-account-stack.ts + test \u2014 Galaxy-dev-PartyAccount (API/consumer/sync functions, commands queue + DLQ, sweep schedule, migration CR, 6 Cedar policies).\n- infra/lambda/party-account-migrations/** \u2014 new migration asset (byte-identical bundled migrations/ + outbox/; parity test; 12 tests).\n- infra/bin/galaxy.ts \u2014 both stacks wired; infra/test/{identity,component-identities,event-hub}-stack.test.ts updated.\n\n**Risky spots to check:**\n1. **SIX Cedar policies, not five** \u2014 task 8.3/LLD \u00a79 say \"five CfnPolicies\" but D9/\u00a710/HLD require the sourceComponent == \"party-account\" publish binding; without it the hub denies publishEvent and the party-role event leg fails. I shipped name/partyAccountPublishBinding as the sixth. Challenge m-0325 open with technical-designer \u2014 please confirm the sixth is right (or flag if the binding should live elsewhere).\n2. **name/partyResolveReferenceClient named-Client pin (TM-PA-01):** principal == Client::<productOrderingM2mClientId>, never a blanket `principal is Client`; adminFullAccess requires `principal is User` so it does not cover M2M. Verify the statement text + that no other policy grants readPartyData to Clients.\n3. **TM-PA-03 consumer idempotency:** consumer env RETAINS IDEMPOTENCY_TABLE_NAME and the role carries all five idempotency verbs; drops ONLY the four JWT/Cedar vars. Verify the env split + grants.\n4. **T-12 queue posture:** NO sqs:SendMessage grant anywhere (no in-stack sender today); SSL-only deny on the commands queue; consume grants on queue + DLQ only. Verify no wildcard SendMessage.\n5. **Sync function:** env retains IDEMPOTENCY_TABLE_NAME as inert config but the role has NO DynamoDB grant (design \u00a79 \"no DynamoDB\") \u2014 flagged to backend-developer (m-0327) that sync_entry.py must not run the IdempotencyGateway.\n6. **GALAXY_AUTH_AUDIENCE on the API function** = webClientClientId + productOrderingM2mClientId (TM-PA-01 tokens must pass audience validation). Verify.\n7. **cdk-nag:** synth is nag-clean (acknowledgments: APIG4 handler-side auth, DDB3 dev PITR-off, SQS4 internal DLQ, L1/IAM4/IAM5 per the delivered reasons, scheduler-role IAM5, custom-resources framework). Verify no NEW unjustified suppression.\n8. **Least privilege per function** vs design \u00a79 IAM table (API: DSQL+VP+5 idempotency+scoped secret, no SQS; consumer: SQS consume+5 idempotency+scoped secret+DSQL, no VP; sync: DSQL+scoped secret, no VP/DynamoDB; migration: DSQL only).\n\n**Checks run:** infra lint + typecheck clean; jest 242 tests pass (32 new party-account + 17 new party-simulator); `cdk synth` nag-clean; both new lambda assets pass pytest/ruff/mypy --strict. Full `npm run lint` currently fails only on services/party-account in-flight files (backend mid-edit, out of my scope).\n",
+  "refs": [
+    "infra/lib/party-account-stack.ts",
+    "infra/lib/party-simulator-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/component-identities-stack.ts",
+    "infra/lib/event-hub-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/lambda/party-account-migrations",
+    "infra/lambda/order-operations-seed"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

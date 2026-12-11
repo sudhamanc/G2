@@ -70,7 +70,7 @@ describe('IdentityStack — Cognito (5.2)', () => {
     expect(new Set(scopes)).toEqual(new Set(['openid', 'email', 'profile']));
   });
 
-  test('seeded groups admin and customerProjectManager exist', () => {
+  test('seeded groups admin, customerProjectManager and integrationEngineer exist', () => {
     const template = synthIdentity();
     const groups = template.findResources('AWS::Cognito::UserPoolGroup');
     const names = Object.values(groups).map(
@@ -78,6 +78,8 @@ describe('IdentityStack — Cognito (5.2)', () => {
     );
     expect(names).toContain('admin');
     expect(names).toContain('customerProjectManager');
+    // add-integration-hub (task 7.1): additive to the delivered set.
+    expect(names).toContain('integrationEngineer');
   });
 
   test('the orderOperations group is created additively (add-party-account 8.1, D6)', () => {
@@ -98,10 +100,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the four Cedar policies are created', () => {
+  test('the six Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(4);
+    expect(Object.keys(policies)).toHaveLength(6);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -115,7 +117,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
-    expect(roleKeyed.length).toBe(3);
+    expect(roleKeyed.length).toBe(4);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -128,10 +130,45 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
       expect(name).toBe(`name/${id}`);
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
-    expect(actionStatements.length).toBe(3);
+    expect(actionStatements.length).toBe(4);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
+    }
+  });
+
+  test('the any-authenticated readModelRegistry permit is created (add-model-registry 6.1)', () => {
+    // design › §10 / D11/R3: profile/binding reads + resolution for ANY
+    // authenticated User or Client — no role guard, no client pin (the
+    // narrowing option was recorded not taken). The four admin actions get NO
+    // permit here (adminFullAccess blanket only; a Client denies → 403).
+    const template = synthIdentity();
+    const policies = template.findResources('AWS::VerifiedPermissions::Policy');
+    const policy = Object.values(policies).find(
+      (p) =>
+        (p.Properties as { Name?: string }).Name === 'name/modelRegistryRead',
+    );
+    expect(policy).toBeDefined();
+    const statement =
+      (policy?.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+        ?.Static?.Statement ?? '';
+    expect(statement).toBe(
+      'permit(principal, action == GalaxyIdentity::Action::"readModelRegistry", resource);',
+    );
+    // No admin action is permitted anywhere in the Identity stack (they ride
+    // the adminFullAccess blanket; a non-admin/Client denies → 403).
+    const statements = Object.values(policies).map(
+      (p) =>
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    );
+    for (const adminAction of [
+      'manageModelProfile',
+      'manageAgentModelBinding',
+      'testModelProfile',
+      'readModelRegistryAudit',
+    ]) {
+      expect(statements.some((s) => s.includes(`"${adminAction}"`))).toBe(false);
     }
   });
 });
@@ -334,7 +371,266 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
     }
   });
+
+  test('registers the four integration-hub actions (add-integration-hub 7.1, F-01)', () => {
+    // design › D11 / §8.1: manageIntegrationSystem + manageMapping (commands)
+    // and viewIntegrationSystem + viewMapping (reads — F-01). User principals
+    // only; the resource types match the router's Cedar `resource=` strings.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Array<[string, string]> = [
+      ['manageIntegrationSystem', 'IntegrationSystem'],
+      ['manageMapping', 'Mapping'],
+      ['viewIntegrationSystem', 'IntegrationSystem'],
+      ['viewMapping', 'Mapping'],
+    ];
+    for (const [name, resourceType] of expected) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(['User']);
+      expect(action.appliesTo.resourceTypes).toEqual([resourceType]);
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(resourceType);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action manageServiceOrder (add-service-ordering 7.1)', () => {
+    // TM-SC-5 pattern: the service-order mutation action. Both principal kinds
+    // apply — the service-ordering M2M client (granted by the ServiceOrdering
+    // stack's client-id-pinned serviceOrderingCommand policy) and users
+    // (admins via the delivered blanket permit). The resource type matches the
+    // delivered service's `resource="ServiceOrder"` (design › §5).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageServiceOrder;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ServiceOrder']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action submitInventoryUpdate (add-inventory-sync 8.1)', () => {
+    // TM-SC-5 pattern: the inventory-update lifecycle action. Both principal
+    // kinds apply — the order-operations role AND the pinned submitter system
+    // client(s) (the InventorySync stack's inventorySubmitUpdate policy). The
+    // resource type matches the delivered service's
+    // `resource="InventoryUpdate"` (design › §5 authorize() call).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.submitInventoryUpdate;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['InventoryUpdate']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action manageInventoryAssignment (User principals only — system clients excluded)', () => {
+    // TM-SC-5 pattern: the assignment-management action. Admin and
+    // order-operations ONLY — system clients are DELIBERATELY EXCLUDED (a
+    // machine never repoints a source of truth; design › §5/§11), hence
+    // ['User'] only. The resource type matches the delivered service's
+    // `resource="InventoryAssignment"`.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageInventoryAssignment;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['InventoryAssignment']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action readProjectData (add-project-management-core 7.1, design §5)', () => {
+    // The project-data read action. Users only — PMs via the
+    // projectManagementReadCollection / projectManagementReadAssignedRecord
+    // permits (the ProjectManagement stack's CfnPolicies), admins via the
+    // delivered blanket permit. The project-management M2M client is
+    // deliberately NOT granted it (it publishes, it does not read). The
+    // resource types match the delivered service's
+    // `resource="ProjectCollection"` / `"ProjectRecord"` decisions.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.readProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProjectCollection', 'ProjectRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers GalaxyIdentity::Action manageProjectData (add-project-management-core 7.1, design §5)', () => {
+    // The project-data write action — PM and order-operations, scoped to
+    // assigned customers by the projectManagementManageRecord permit. The
+    // M2M client is deliberately NOT granted it (the consumer runs no Cedar
+    // step — AR-1); User principals only.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageProjectData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProjectRecord']);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
+  test('registers the two billing-instruction actions (add-nrm-simulator-and-billing-bridge 8.1, TM-SC-5)', () => {
+    // design › D10: submitBillingInstruction gates instruction creation and
+    // manageBillingInstruction gates cancellation — both granted to the
+    // order-operations role AND to system clients (the BillingBridge stack's
+    // client-id-pinned policies), hence ['User', 'Client']. The retry
+    // user-only restriction is a handler-side cognito:groups check, not a
+    // schema gate. The resource type matches the delivered service's
+    // `resource="BillingInstruction"` decisions.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    for (const name of ['submitBillingInstruction', 'manageBillingInstruction']) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+      expect(action.appliesTo.resourceTypes).toEqual(['BillingInstruction']);
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('BillingInstruction');
+    }
+  });
+
+  test('registers the five model-registry actions (add-model-registry 6.1)', () => {
+    // design › §10: readModelRegistry applies to BOTH principal kinds (the
+    // any-authenticated permit name/modelRegistryRead — D11/R3); the four
+    // admin actions are User-only (a Client gets no permit → implicit deny →
+    // 403; admins ride the delivered adminFullAccess blanket). Resource types
+    // match the delivered service's Cedar `resource=` strings.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Record<string, { principals: string[]; resources: string[] }> = {
+      readModelRegistry: { principals: ['User', 'Client'], resources: ['ModelProfile', 'AgentModelBinding'] },
+      manageModelProfile: { principals: ['User'], resources: ['ModelProfile'] },
+      manageAgentModelBinding: { principals: ['User'], resources: ['AgentModelBinding'] },
+      testModelProfile: { principals: ['User'], resources: ['ModelProfile'] },
+      readModelRegistryAudit: { principals: ['User'], resources: ['ModelRegistryAudit'] },
+    };
+    for (const [name, spec] of Object.entries(expected)) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(spec.principals);
+      expect(action.appliesTo.resourceTypes).toEqual(spec.resources);
+      for (const r of action.appliesTo.resourceTypes) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
+    }
+  });
+
 });
+
+describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1, F-01)', () => {
+  test('integrationEngineer is granted all four integration-hub actions', () => {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const policy = Object.values(policies).find(
+      (p) => (p.Properties as { Name?: string }).Name === 'name/integrationEngineerIntegrationHubAccess',
+    );
+    expect(policy).toBeDefined();
+    const statement =
+      (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+        ?.Static?.Statement ?? '';
+    for (const action of [
+      'manageIntegrationSystem',
+      'manageMapping',
+      'viewIntegrationSystem',
+      'viewMapping',
+    ]) {
+      expect(statement).toContain(`GalaxyIdentity::Action::"${action}"`);
+    }
+    expect(statement).toContain('principal.roles.contains("integrationEngineer")');
+    // ICA-08 principal-type guard (a Client principal must not error on roles).
+    expect(statement).toContain('principal is User');
+  });
+
+  test('F-01: no policy grants the integration-hub read actions to customerProjectManager', () => {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    for (const policy of Object.values(policies)) {
+      const statement =
+        (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+      if (statement.includes('customerProjectManager')) {
+        // The delivered PM policies may only touch the demo actions — never an
+        // integration-hub action (the registry is internal platform config).
+        expect(statement).not.toContain('viewIntegrationSystem');
+        expect(statement).not.toContain('viewMapping');
+        expect(statement).not.toContain('manageIntegrationSystem');
+        expect(statement).not.toContain('manageMapping');
+      }
+    }
+  });
+});
+
 
 describe('IdentityStack — party-account schema + role seed (add-party-account 8.1)', () => {
   /** The Cedar reference schema from the policy store. */

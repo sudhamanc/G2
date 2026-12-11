@@ -1,0 +1,13 @@
+{
+  "id": "m-0823",
+  "ts": "2026-12-08T11:24:13.062Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0822",
+  "subject": null,
+  "body": "Re-tested at cb99019 (commit 3c59a8f): NRM contract 67/67 passed — TEST-NRM-4 (status=rejected -> 200) and TEST-NRM-5 (tiny failureRate, no 500) confirmed fixed. No regression: billing-bridge contract 54, bb unit 189 (cov 90%), nrm unit 79 (cov 91%), security 73+3 skipped. The 1e-100 clamp threshold is acceptable (denormal-tiny rate is functionally zero; deterministic; pinned by the new unit tests). test-report verdict flipped to PASS.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,498 @@
+"""Invoke pipeline tests (task 5.1, design §3.2/§3.3; threat-model F-06).
+
+The spec scenarios: "Idempotency key is forwarded and duplicates return the
+original result", "Correlation id is propagated to the target", "Rate limit
+is enforced" — plus the F-06 http-mode ``callbackId`` rule and the §4.3
+late-registration adoption path.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+import pytest
+from galaxy_common import TmfApiError, TmfErrorKind
+
+from integration_hub import deps, invoke, ssrf, transports
+from integration_hub.correlation import CorrelationStore
+from integration_hub.domain import ErrorCode
+from tests.conftest import (
+    FakeDSQL,
+    seed_caller,
+    seed_mapping,
+    seed_system,
+)
+
+CALLER = invoke.CallerRow(
+    component="inventory-sync",
+    client_id="caller-client-1",
+    mode="http",
+    callback_url="https://inventory-sync.test/callbacks/inventory-sync",
+    receiver_secret_arn="galaxy/dev/inventory-sync/callback-hmac",
+    function_arn=None,
+)
+
+
+class FakeHttpClient:
+    """A stand-in for the SSRF pinning client: records the request and
+    returns a canned response (no network)."""
+
+    def __init__(self, *, status: int = 200, body: Any = None) -> None:
+        self.status = status
+        self.body = body if body is not None else {"activationId": "act-456"}
+        self.requests: list[dict[str, Any]] = []
+
+    def request(self, method: str, url: str, **kwargs: Any) -> ssrf.HttpResponse:
+        self.requests.append({"method": method, "url": url, **kwargs})
+        body = self.body
+        return ssrf.HttpResponse(
+            status=self.status,
+            headers={},
+            body=json.dumps(body).encode("utf-8")
+            if not isinstance(body, bytes)
+            else body,
+        )
+
+
+@pytest.fixture
+def db(hub_env: dict[str, Any]) -> FakeDSQL:
+    return hub_env["db"]
+
+
+def _invoke_request(**overrides: Any) -> invoke.InvokeRequestModel:
+    payload: dict[str, Any] = {
+        "systemId": "cosmos",
+        "operation": "activateService",
+        "payload": {"productType": "dia", "siteId": "site-1"},
+        "idempotencyKey": "item-42-a1",
+        "correlationId": "corr-10",
+    }
+    payload.update(overrides)
+    return invoke.InvokeRequestModel.model_validate(payload)
+
+
+def test_sync_call_returns_completed(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Sync call through the REST transport" — mapped response,
+    completed."""
+    seed_system(
+        db,
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+                "responseMapping": "cosmos-resp",
+            }
+        ],
+    )
+    seed_mapping(
+        db,
+        mapping_id="cosmos-resp",
+        direction="response",
+        expression='{"state": state, "id": activationId}',
+    )
+    fake = FakeHttpClient(body={"activationId": "act-1", "state": "active"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(
+        request=_invoke_request(operation="getStatus"), caller=CALLER
+    )
+    assert result.status == "completed"
+    assert result.data == {"state": "active", "id": "act-1"}
+
+
+class _FixedTransport:
+    """Wraps the fake http client as a RestTransport stand-in."""
+
+    def __init__(self, fake: FakeHttpClient) -> None:
+        self._fake = fake
+        self.name = "rest"
+
+    def execute(self, req: transports.TransportRequest) -> transports.TransportOutcome:
+        # Forward the idempotency key + correlation id like the real transport.
+        headers = dict(req.headers)
+        if req.idempotency_key:
+            headers["Idempotency-Key"] = req.idempotency_key
+        if req.correlation_id:
+            headers["X-Correlation-Id"] = req.correlation_id
+        response = self._fake.request(
+            req.method, req.url, headers=headers, body=req.body
+        )
+        if not 200 <= response.status < 300:
+            from integration_hub.domain import classify_http_status
+
+            classified = classify_http_status(response.status)
+            return transports.TransportOutcome(status="failed", error=classified.error)
+        return transports.TransportOutcome(
+            status="completed",
+            http_status=response.status,
+            body=json.loads(response.body),
+        )
+
+
+def test_correlation_id_is_propagated_to_the_target(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: the outbound request carries ``corr-9``."""
+    seed_system(
+        db,
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+            }
+        ],
+    )
+    fake = FakeHttpClient()
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(
+        request=_invoke_request(operation="getStatus", correlationId="corr-9"),
+        caller=CALLER,
+    )
+    assert fake.requests[0]["headers"]["X-Correlation-Id"] == "corr-9"
+    assert fake.requests[0]["headers"]["Idempotency-Key"] == "item-42-a1"
+
+
+def test_callback_operation_returns_accepted_with_external_ref(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Callback operation returns accepted with an external ref" +
+    the correlation row is registered (race close)."""
+    seed_system(db)  # default callback operation with externalRefPath
+    fake = FakeHttpClient(body={"activationId": "act-456"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(request=_invoke_request(), caller=CALLER)
+    assert result.status == "accepted"
+    assert result.external_ref == "act-456"
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    row = store.get(system_id="cosmos", external_ref="act-456")
+    assert row is not None
+    assert row["state"] == "pending"
+    assert row["caller"] == "inventory-sync"
+    assert row["mode"] == "http"  # from hub_caller at invoke time (F-06)
+
+
+def test_unknown_system_is_a_business_outcome(db: FakeDSQL) -> None:
+    seed_system(db)
+    result = invoke.run_invoke(
+        request=_invoke_request(systemId="telepathy"), caller=CALLER
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == ErrorCode.UNKNOWN_SYSTEM.value
+    assert result.error.retryable is False
+
+
+def test_unknown_operation_is_a_business_outcome(db: FakeDSQL) -> None:
+    seed_system(db)
+    result = invoke.run_invoke(request=_invoke_request(operation="nope"), caller=CALLER)
+    assert result.error is not None
+    assert result.error.code == ErrorCode.UNKNOWN_OPERATION.value
+
+
+def test_unknown_system_on_test_call_is_404(db: FakeDSQL) -> None:
+    seed_system(db)
+    with pytest.raises(TmfApiError) as excinfo:
+        invoke.run_invoke(
+            request=_invoke_request(systemId="telepathy"),
+            caller=CALLER,
+            for_test_call=True,
+        )
+    assert excinfo.value.kind == TmfErrorKind.NOT_FOUND
+
+
+def test_rate_limit_is_enforced(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Rate limit is enforced" — over the limit → retryable
+    rate-limited; the endpoint is never called beyond the limit."""
+    seed_system(db, rate_limit={"requestsPerSecond": 0.001, "burst": 1})
+    seed_caller(db)
+    fake = FakeHttpClient()
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    # Drain the single token.
+    first = invoke.run_invoke(request=_invoke_request(), caller=CALLER)
+    assert first.status == "accepted"
+    second = invoke.run_invoke(
+        request=_invoke_request(idempotencyKey="k2"), caller=CALLER
+    )
+    assert second.status == "failed"
+    assert second.error is not None
+    assert second.error.code == ErrorCode.RATE_LIMITED.value
+    assert second.error.retryable is True
+    assert len(fake.requests) == 1  # never called beyond the limit
+
+
+def test_http_mode_callback_id_is_ignored(
+    db: FakeDSQL,
+    hub_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """F-06: an http-mode caller's ``callbackId`` is ignored — warning logged,
+    never stored, never routed to a durable wait."""
+    seed_system(db)
+    seed_caller(db, mode="http")
+    fake = FakeHttpClient(body={"activationId": "act-456"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    with caplog.at_level(logging.WARNING):
+        result = invoke.run_invoke(
+            request=_invoke_request(callbackId="durable-cb-1"), caller=CALLER
+        )
+    assert result.status == "accepted"
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    row = store.get(system_id="cosmos", external_ref="act-456")
+    assert row is not None
+    assert "callbackId" not in row  # never stored
+    assert any(
+        "callbackId-ignored-http-caller" in r.getMessage() for r in caplog.records
+    )
+
+
+def test_durable_mode_callback_id_is_stored(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-06: a durable-mode caller's ``callbackId`` is honored."""
+    seed_system(db)
+    durable = invoke.CallerRow(
+        component="orchestration",
+        client_id="orch-client",
+        mode="durable",
+        callback_url=None,
+        receiver_secret_arn=None,
+        function_arn="arn:aws:lambda:us-east-2:123456789012:function:orch",
+    )
+    fake = FakeHttpClient(body={"activationId": "act-456"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(
+        request=_invoke_request(callbackId="durable-cb-1"), caller=durable
+    )
+    assert result.status == "accepted"
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    row = store.get(system_id="cosmos", external_ref="act-456")
+    assert row is not None
+    assert row["callbackId"] == "durable-cb-1"
+    assert row["mode"] == "durable"
+
+
+def test_late_registration_adopts_a_stored_completion(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§4.3: a callback that arrived before the correlation row is adopted —
+    routed to the caller now and the row moves to completed."""
+    seed_system(db)
+    seed_caller(db, mode="http")
+    hub_env["secrets"].secrets["galaxy/dev/inventory-sync/callback-hmac"] = (
+        "receiver-secret"
+    )
+    # The late callback stored an audit-only completion first.
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    store.complete(
+        system_id="cosmos",
+        external_ref="act-456",
+        result={"data": {"state": "active"}},
+    )
+    fake = FakeHttpClient(body={"activationId": "act-456"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(request=_invoke_request(), caller=CALLER)
+    assert result.status == "accepted"
+    row = store.get(system_id="cosmos", external_ref="act-456")
+    assert row is not None
+    assert row["state"] == "completed"  # adopted
+    assert row["caller"] == "inventory-sync"
+    # The completion was routed to the caller (signed POST recorded).
+    assert hub_env["poster"].posts, "the adopted completion was not routed"
+
+
+def test_duplicate_external_ref_is_rejected(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§4.3: a ref already ``pending``/``completed`` → duplicate-external-ref
+    (non-retryable)."""
+    seed_system(db)
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    store.register_pending(
+        system_id="cosmos",
+        external_ref="act-456",
+        caller="other",
+        mode="http",
+        operation="activateService",
+    )
+    fake = FakeHttpClient(body={"activationId": "act-456"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(request=_invoke_request(), caller=CALLER)
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == ErrorCode.DUPLICATE_EXTERNAL_REF.value
+    assert result.error.retryable is False
+
+
+def test_mapping_not_active(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§3.2 step 5: a referenced mapping with no active version →
+    mapping-not-active (non-retryable)."""
+    seed_system(
+        db,
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+                "requestMapping": "cosmos-req",  # no active version exists
+            }
+        ],
+    )
+    result = invoke.run_invoke(
+        request=_invoke_request(operation="getStatus"), caller=CALLER
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == ErrorCode.MAPPING_NOT_ACTIVE.value
+    assert result.error.retryable is False
+
+
+def test_ssrf_blocked(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§3.2 step 6: a blocked target → ssrf-blocked (non-retryable), no
+    network request."""
+    seed_system(db, base_url="https://169.254.169.254.nip.io")
+
+    def _private_resolver(host: str, port: int) -> list[tuple[Any, ...]]:
+        import socket
+
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", port))]
+
+    deps.set_resolver(_private_resolver)
+    fake = FakeHttpClient()
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(request=_invoke_request(), caller=CALLER)
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == ErrorCode.SSRF_BLOCKED.value
+    assert result.error.retryable is False
+    assert not fake.requests  # no network request
+
+
+# --------------------------------------------------------------------------
+# D5 idempotency wrapper (the seam's custom persistence layer)
+# --------------------------------------------------------------------------
+
+
+def _tmf_request(body: dict[str, Any]) -> Any:
+    from galaxy_common.handler import TmfRequest
+
+    return TmfRequest(
+        method="POST",
+        path="/invoke",
+        headers={},
+        query={},
+        json=body,
+        raw_body=json.dumps(body),
+    )
+
+
+class _FakeContext:
+    """The minimal Lambda context the idempotency decorator reads."""
+
+    function_name = "test-hub-invoke"
+
+    def get_remaining_time_in_millis(self) -> int:
+        return 300000
+
+
+def _seam_gateway(core: Any) -> Any:
+    from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
+
+    return IdempotencyGateway(
+        "hub.invoke",
+        IdempotencySpec(
+            natural_key=lambda req: (req.json or {}).get("idempotencyKey"),
+            required=True,
+        ),
+        core,
+        persistence=invoke.seam_persistence(table_name="galaxy-idempotency-test"),
+        sleep=lambda _s: None,
+    )
+
+
+def test_duplicate_key_returns_the_original_result_without_a_second_call(
+    hub_env: dict[str, Any],
+) -> None:
+    """Spec: "Idempotency key is forwarded and duplicates return the original
+    result" — a ``completed``/``accepted`` result persists; the resubmission
+    returns the original result and the target is not called a second time."""
+    calls = {"n": 0}
+
+    def core(request: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps({"status": "accepted", "externalRef": "act-1"}),
+            "headers": {},
+        }
+
+    gateway = _seam_gateway(core)
+    request = _tmf_request(
+        {
+            "systemId": "cosmos",
+            "operation": "activateService",
+            "payload": {},
+            "idempotencyKey": "dup-key-1",
+            "correlationId": "corr-1",
+        }
+    )
+    event: dict[str, Any] = {}
+    first = gateway.execute(event, _FakeContext(), request)
+    second = gateway.execute(event, _FakeContext(), request)
+    assert calls["n"] == 1  # the target was called once
+    assert json.loads(first["body"]) == json.loads(second["body"])
+    assert json.loads(second["body"])["status"] == "accepted"
+
+
+def test_failed_result_does_not_consume_the_key(hub_env: dict[str, Any]) -> None:
+    """D5: a ``failed`` business outcome does not consume the key — the
+    caller's retry re-invokes (the persistence layer deletes the record)."""
+    calls = {"n": 0}
+
+    def core(request: Any) -> dict[str, Any]:
+        calls["n"] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps(
+                {
+                    "status": "failed",
+                    "error": {
+                        "retryable": True,
+                        "code": "target-timeout",
+                        "message": "x",
+                    },
+                }
+            ),
+            "headers": {},
+        }
+
+    gateway = _seam_gateway(core)
+    request = _tmf_request(
+        {
+            "systemId": "cosmos",
+            "operation": "activateService",
+            "payload": {},
+            "idempotencyKey": "fail-key-1",
+            "correlationId": "corr-1",
+        }
+    )
+    event: dict[str, Any] = {}
+    first = gateway.execute(event, _FakeContext(), request)
+    second = gateway.execute(event, _FakeContext(), request)
+    assert calls["n"] == 2  # the failure released the key; the retry re-invoked
+    assert json.loads(first["body"])["status"] == "failed"
+    assert json.loads(second["body"])["status"] == "failed"

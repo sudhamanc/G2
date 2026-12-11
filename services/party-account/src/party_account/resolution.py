@@ -258,7 +258,7 @@ def resolve_reference_by_external_id(request: TmfRequest) -> TmfResponse:
             provider=deps.get_provider(),
         )
         row = _unique_match(rows, external_id, "customer")
-        reads._authorize_item(str(row["id"]), str(row["external_id"]))
+        reads.authorize_item(str(row["id"]), str(row["external_id"]))
         resource = events.customer_to_resource(row, CUSTOMER_BASE_PATH)
     elif resource_type == "partyRole":
         rows = db.transaction(
@@ -266,7 +266,7 @@ def resolve_reference_by_external_id(request: TmfRequest) -> TmfResponse:
             provider=deps.get_provider(),
         )
         row = _unique_match(rows, external_id, "party role")
-        reads._authorize_item(str(row["id"]), str(row["customer_external_id"]))
+        reads.authorize_item(str(row["id"]), str(row["customer_external_id"]))
         resource = events.party_role_to_resource(row, PARTY_ROLE_BASE_PATH)
     else:  # account
         rows = db.transaction(
@@ -274,7 +274,7 @@ def resolve_reference_by_external_id(request: TmfRequest) -> TmfResponse:
             provider=deps.get_provider(),
         )
         row = _unique_match(rows, external_id, "account")
-        reads._authorize_item(str(row["id"]), str(row["customer_external_id"]))
+        reads.authorize_item(str(row["id"]), str(row["customer_external_id"]))
         resource = events.account_to_resource(row, ACCOUNT_BASE_PATH)
 
     return TmfResponse(200, resource)

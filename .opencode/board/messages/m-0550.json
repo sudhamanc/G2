@@ -1,0 +1,16 @@
+{
+  "id": "m-0550",
+  "ts": "2026-12-07T02:46:08.894Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decisions for fix-event-hub-followups D2/D3: DeleteRule replaces DisableRule (IAM grant swap), sweeper reconciliation is consumer-scoped on the existing index",
+  "body": "Design › Detailed design (Workflows, Handlers, Security and IAM). (1) D2: delete_delivery_rule replaces disable_delivery_rule in BOTH the unregister path and the registration compensation path (rc-2 persist window); ResourceNotFoundException = success. IAM: the API function's events:DisableRule grant is REMOVED (no caller remains — least privilege) and events:DeleteRule + events:RemoveTargets are added, both rule ARN forms, scoped to the hub namespace. (2) D3: reconcile_rules_once() runs AFTER the outbox sweep in the same 1-minute invocation (republish is the critical path), per-rule try/except containment, ListRules(NamePrefix=galaxy-eventhub-, EventBusName) paginated, ListTagsForResource owner=event-hub check, consumer_id = rule name minus prefix (grammar-checked), then a CONSUMER-SCOPED DSQL lookup 'SELECT 1 FROM event_subscription WHERE consumer_id=%s AND state=active LIMIT 1' on the existing idx_event_subscription_consumer index — consumer-scoped, not row-scoped, so an in-flight retry's NEW active row keeps its rule alive. DeleteRule with metric OrphanRulesDeleted. Sweeper IAM adds events:ListRules (bus ARN), events:ListTagsForResource (rule/<bus>/galaxy-eventhub-*), events:DeleteRule (both forms). Race with an in-flight registration retry is harmless: the row is inserted BEFORE the rule exists, so an existing rule always finds an active row; a delete racing a retry's PutRule is re-converged by the retry. No new schedule, no new service, no DSQL schema change.",
+  "refs": [
+    "openspec/changes/fix-event-hub-followups/design.md",
+    "docs/adr/0011-unregistration-removes-hub-owned-delivery-rule.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

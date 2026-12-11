@@ -1,0 +1,294 @@
+"""Migration tests for the project-management tables (tasks 2.1/2.2).
+
+Layers, per the tasks' verify criteria:
+
+1. **SQL-parse checks** — every migration file is one DSQL-conformant DDL
+   statement (``text`` + ``CHECK`` enums, no ``CREATE TYPE``, ``CREATE INDEX
+   ASYNC``, jsonb never filtered on, no interpolation);
+2. **Schema assertions** — the partial unique index (D2), the CHECK
+   constraints and the typed filter columns exist (design §2);
+3. **Idempotent application** — ``galaxy_common.db.migrate`` applies all
+   migrations through the scripted ``FakeExecutor`` exactly once, waits for
+   the async index jobs, and a re-run applies nothing;
+4. **The ``project_outbox`` parity** — the ``outbox/`` files are derived
+   from py-common's ``OUTBOX_DDL`` (table renamed per m-0027/D9), statement
+   for statement (the ``party_account_outbox`` / ``product_ordering_outbox``
+   precedent), and the parity test fails when a statement is altered.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from galaxy_common.db import migrate
+from galaxy_common.events import OUTBOX_DDL
+from galaxy_common.testing import FakeExecutor
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
+
+#: The eight ``project_``-prefixed tables the design's data model defines
+#: (design §2); the ninth (``project_outbox``) lives in ``outbox/``.
+EXPECTED_TABLES = {
+    "project_customer_project",
+    "project_site",
+    "project_order",
+    "project_order_site",
+    "project_order_item",
+    "project_milestone",
+    "project_ra_item",
+    "project_task",
+}
+
+#: The async index statements in ``migrations/`` (design §2: the partial
+#: unique index + the twelve filter/sort indexes).
+EXPECTED_ASYNC_INDEXES = 12
+
+
+def _migration_files() -> list[Path]:
+    return sorted(MIGRATIONS_DIR.glob("*.sql"))
+
+
+def _strip_comments(sql: str) -> str:
+    lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
+    return "\n".join(lines).strip()
+
+
+def _statements() -> list[str]:
+    out: list[str] = []
+    for path in _migration_files():
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert body.endswith(";"), f"{path.name}: statement must end with ';'"
+        out.append(body)
+    return out
+
+
+def _table_statement(table: str) -> str:
+    return next(
+        s for s in _statements() if s.lower().startswith(f"create table {table} ")
+    )
+
+
+# --------------------------------------------------------------------------
+# 1. SQL-parse checks
+# --------------------------------------------------------------------------
+
+
+def test_migration_files_match_the_runner_pattern() -> None:
+    pattern = re.compile(r"^\d{4}_.+\.sql$")
+    files = _migration_files()
+    assert files, "no migration files found"
+    for path in files:
+        assert pattern.match(path.name), f"{path.name} does not match NNNN_<name>.sql"
+
+
+def test_each_file_is_exactly_one_statement() -> None:
+    """DSQL rule 9: one DDL statement per file."""
+    for path in _migration_files():
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert body.count(";") == 1, f"{path.name}: expected one statement"
+
+
+def test_no_migration_builds_sql_with_interpolation() -> None:
+    for path in _migration_files():
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert not re.search(r"\{[A-Za-z_]", body), (
+            f"{path.name}: interpolation marker found — SQL must be static"
+        )
+        assert "%" not in body, f"{path.name}: parameter markers in DDL"
+
+
+def test_no_create_type_and_no_truncate() -> None:
+    """DSQL has no CREATE TYPE and no TRUNCATE (AGENTS.md §8.4)."""
+    for stmt in _statements():
+        lowered = stmt.lower()
+        assert not lowered.startswith("create type"), "CREATE TYPE is unsupported"
+        assert not lowered.startswith("truncate"), "TRUNCATE is unsupported"
+
+
+def test_no_cascade_foreign_keys() -> None:
+    """Plain REFERENCES without ON DELETE CASCADE (design §2)."""
+    for stmt in _statements():
+        assert "cascade" not in stmt.lower(), f"unexpected CASCADE in {stmt[:60]!r}"
+
+
+# --------------------------------------------------------------------------
+# 2. Schema assertions (the design §2 guarantees)
+# --------------------------------------------------------------------------
+
+
+def test_all_design_tables_are_created() -> None:
+    created: set[str] = set()
+    for stmt in _statements():
+        if stmt.lower().startswith("create table "):
+            name = stmt.split("(", 1)[0].split()[2].strip()
+            created.add(name)
+    assert created == EXPECTED_TABLES
+
+
+def test_partial_unique_index_enforces_one_active_orderfeed_project_per_customer() -> (
+    None
+):
+    """D2: the partial unique index ``WHERE source='orderFeed' AND
+    state='active'`` exists (DSQL ≥ 2026-10)."""
+    indexes = [
+        s for s in _statements() if s.lower().startswith("create unique index async")
+    ]
+    assert len(indexes) == 1
+    stmt = " ".join(indexes[0].lower().split())
+    assert "uq_project_customer_project_orderfeed" in stmt
+    assert "on project_customer_project (customer_external_id)" in stmt
+    assert "where source = 'orderfeed' and state = 'active'" in stmt
+
+
+def test_state_machine_and_enum_check_constraints_exist() -> None:
+    project = _table_statement("project_customer_project")
+    assert "CHECK (state IN ('active', 'closed'))" in project
+    assert "CHECK (source IN ('orderFeed', 'manual'))" in project
+
+    milestone = _table_statement("project_milestone")
+    assert "CHECK (state IN ('pending', 'achieved'))" in milestone
+
+    ra_item = _table_statement("project_ra_item")
+    assert "CHECK (ra_type IN ('risk', 'assumption', 'issue', 'dependency'))" in ra_item
+    assert "CHECK (status IN ('open', 'inProgress', 'closed'))" in ra_item
+
+    task = _table_statement("project_task")
+    assert "CHECK (status IN ('open', 'inProgress', 'completed'))" in task
+
+
+def test_dedup_and_natural_key_unique_constraints_exist() -> None:
+    """D6 (site dedup key) + the order/order-item/milestone natural keys."""
+    site = _table_statement("project_site")
+    assert "UNIQUE (customer_project_id, site_code)" in site
+    order = _table_statement("project_order")
+    assert "UNIQUE (order_id)" in order
+    item = _table_statement("project_order_item")
+    assert "UNIQUE (order_project_id, order_item_id)" in item
+    milestone = _table_statement("project_milestone")
+    assert "UNIQUE (order_project_id)" in milestone
+
+
+def test_typed_filter_columns_exist() -> None:
+    """Every filtered/sorted field is a typed column (DSQL rule 5); jsonb
+    columns are only the opaque payloads (place_ref, transitions, outbox
+    payload) and are never indexed."""
+    project = _table_statement("project_customer_project")
+    assert "customer_external_id text NOT NULL" in project
+    assert "state                text NOT NULL" in project
+    assert "source               text NOT NULL" in project
+
+    order = _table_statement("project_order")
+    assert "order_state               text NOT NULL" in order
+    assert "requested_completion_date timestamptz" in order
+
+    item = _table_statement("project_order_item")
+    assert "state            text NOT NULL" in item
+    assert "jeopardy         boolean NOT NULL DEFAULT false" in item
+
+    milestone = _table_statement("project_milestone")
+    assert "due_date            timestamptz NOT NULL" in milestone
+    assert "state               text NOT NULL DEFAULT 'pending'" in milestone
+    assert "jeopardy            boolean NOT NULL DEFAULT false" in milestone
+
+    ra_item = _table_statement("project_ra_item")
+    assert "status              text NOT NULL DEFAULT 'open'" in ra_item
+    assert "transitions         jsonb NOT NULL DEFAULT '[]'::jsonb" in ra_item
+
+    task = _table_statement("project_task")
+    assert "status              text NOT NULL DEFAULT 'open'" in task
+    assert "transitions         jsonb NOT NULL DEFAULT '[]'::jsonb" in task
+
+
+def test_jsonb_columns_are_never_indexed() -> None:
+    """DSQL rule 5: jsonb columns are not indexable (design §2, D9)."""
+    for stmt in _statements():
+        if stmt.lower().startswith("create index async") or stmt.lower().startswith(
+            "create unique index async"
+        ):
+            lowered = stmt.lower()
+            assert "jsonb" not in lowered
+            assert "transitions" not in lowered
+            assert "place_ref" not in lowered
+
+
+def test_the_twelve_async_indexes_exist() -> None:
+    indexes = [
+        s
+        for s in _statements()
+        if s.lower().startswith(("create index async", "create unique index async"))
+    ]
+    assert len(indexes) == EXPECTED_ASYNC_INDEXES
+    indexed = " ".join(" ".join(indexes).lower().split())
+    for column in (
+        "project_customer_project (customer_external_id)",
+        "project_site (customer_project_id)",
+        "project_order (customer_project_id)",
+        "project_order_site (site_id)",
+        "project_order_item (order_project_id)",
+        "project_milestone (customer_project_id)",
+        "project_milestone (due_date)",
+        "project_ra_item (customer_project_id)",
+        "project_ra_item (status)",
+        "project_task (customer_project_id)",
+        "project_task (status)",
+    ):
+        assert column in indexed, f"missing async index on {column}"
+
+
+# --------------------------------------------------------------------------
+# 3. Idempotent application through the migration runner
+# --------------------------------------------------------------------------
+
+
+def test_migrate_applies_every_migration_once_and_waits_for_index_jobs() -> None:
+    files = _migration_files()
+    index_jobs = [f"job-{i}" for i in range(EXPECTED_ASYNC_INDEXES)]
+    conn = FakeExecutor(index_job_ids=list(index_jobs))
+    applied = migrate(conn, MIGRATIONS_DIR)
+    assert applied == [path.stem for path in files]
+    # Every async index job was waited on (the runner never returns a
+    # half-built index).
+    assert conn.waited_jobs == index_jobs
+    # A re-run applies nothing (idempotent via the schema_migrations ledger).
+    assert migrate(conn, MIGRATIONS_DIR) == []
+
+
+# --------------------------------------------------------------------------
+# 4. project_outbox parity with py-common's OUTBOX_DDL (task 2.2)
+# --------------------------------------------------------------------------
+
+
+def test_outbox_files_are_derived_from_outbox_ddl() -> None:
+    """Each ``outbox/`` file is the corresponding ``OUTBOX_DDL`` statement with
+    the table renamed ``outbox`` → ``project_outbox`` — statement for
+    statement, so the custom resource's bundled copy stays faithful to
+    py-common's contract (the ``party_account_outbox`` precedent)."""
+    files = sorted(OUTBOX_DIR.glob("*.sql"))
+    assert len(files) == len(OUTBOX_DDL), (
+        "the outbox/ directory must mirror OUTBOX_DDL statement for statement"
+    )
+    for path, ddl in zip(files, OUTBOX_DDL, strict=True):
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        expected = ddl.replace("outbox", "project_outbox")
+        assert body == expected, f"{path.name} drifted from OUTBOX_DDL"
+
+
+def test_outbox_parity_test_fails_when_a_statement_is_altered() -> None:
+    """The parity test is a real guard: altering one derived statement makes
+    the comparison fail (task 2.2 verify)."""
+    files = sorted(OUTBOX_DIR.glob("*.sql"))
+    ddl = OUTBOX_DDL[0]
+    altered = ddl.replace(
+        "published_at timestamptz", "published_at timestamptz NOT NULL"
+    )
+    expected = altered.replace("outbox", "project_outbox")
+    body = _strip_comments(files[0].read_text(encoding="utf-8"))
+    assert body != expected, "the parity comparison must detect an altered statement"
+
+
+def test_outbox_files_are_one_statement_each() -> None:
+    for path in sorted(OUTBOX_DIR.glob("*.sql")):
+        body = _strip_comments(path.read_text(encoding="utf-8"))
+        assert body.count(";") == 1, f"{path.name}: expected one statement"

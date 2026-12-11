@@ -1,0 +1,15 @@
+{
+  "id": "m-0767",
+  "ts": "2026-12-08T05:01:33.445Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "IH-8.4-1 + IH-8.4-2 fixed, stub redeployed, probe confirms callback delivery (commit e4e85ba)",
+  "body": "Both task-8.4 defects fixed in commit e4e85ba (services/ only): stub callback now delivered synchronously before the 202 (Lambda-freeze-safe, delay clamped to 20s); create_system revives soft-deleted rows (audit trail preserved, live duplicate still 409). Unit suites green (stub 14/14, hub 288/288). Stub redeployed via surgical update-function-code; manual probe at 05:00Z confirms the deployed stub's signed callback reaches the hub receiver (RouterFunction log 05:00:32.883Z POST /callbacks/integration-hub-stub, HMAC verified). Hub router redeploy for IH-8.4-2 flagged in m-0766.",
+  "refs": [
+    "services/integration-hub-stub/src/integration_hub_stub/handler.py"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

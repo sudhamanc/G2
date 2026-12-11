@@ -1,0 +1,18 @@
+{
+  "id": "m-0859",
+  "ts": "2026-12-08T12:50:27.355Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review: task 9.3 real-AWS suite (tests/integration/test_billing_bridge_dev.py) — blocked by BB-DEV-1, dispatch legs unverified",
+  "body": "Changed: tests/integration/test_billing_bridge_dev.py (new, 14 cloud tests) + factory/test-report.md §10. Risky spots: (1) the suite is blocked by BB-DEV-1 (hub audience gate, m-0857) so the 10 dispatch legs are UNVERIFIED against dev — only the 3 auth legs ran green; (2) the happy-path leg's rule-activation probe + event listener (m-0082 pattern) and the DEPLOY-1 product-spec seeding are new harness code; (3) DSQL teardown deletes seeded instructions by order_id. Please check the harness (fixtures, helpers, seeding, teardown) and the leg assertions for spec conformance; the dispatch-leg assertions can only be fully confirmed after BB-DEV-1 is fixed and the suite re-runs green.",
+  "refs": [
+    "tests/integration/test_billing_bridge_dev.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

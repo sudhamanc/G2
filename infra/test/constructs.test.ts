@@ -126,6 +126,41 @@ describe('GalaxyHttpApi', () => {
 
     template.resourceCountIs('AWS::ApiGatewayV2::Authorizer', 0);
   });
+
+  test('applies per-route throttling via the L1 stage RouteSettings (add-integration-hub F-07)', () => {
+    const template = synthStack((stack) => {
+      new GalaxyHttpApi(stack, 'Api', {
+        component: 'integration-hub',
+        apiName: 'galaxy-dev-integration-hub',
+        throttle: { rateLimit: 100, burstLimit: 200 },
+        routeThrottles: {
+          'POST /invoke': { rateLimit: 50, burstLimit: 100 },
+          'POST /callbacks/{systemId}': { rateLimit: 20, burstLimit: 40 },
+        },
+      });
+    });
+
+    // Exactly one $default stage carrying both the stage default and the
+    // per-route RouteSettings (the L1 path).
+    template.resourceCountIs('AWS::ApiGatewayV2::Stage', 1);
+    template.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      StageName: '$default',
+      AutoDeploy: true,
+      DefaultRouteSettings: {
+        ThrottlingRateLimit: 100,
+        ThrottlingBurstLimit: 200,
+      },
+      RouteSettings: {
+        'POST /invoke': { ThrottlingRateLimit: 50, ThrottlingBurstLimit: 100 },
+        'POST /callbacks/{systemId}': { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 },
+      },
+      AccessLogSettings: {
+        Format: Match.stringLikeRegexp('requestId'),
+      },
+    });
+    // Access logs still go to a dedicated 14-day log group.
+    template.hasResourceProperties('AWS::Logs::LogGroup', { RetentionInDays: 14 });
+  });
 });
 
 describe('GalaxyPythonFunction', () => {

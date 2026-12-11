@@ -1,17 +1,13 @@
 {
   "id": "m-0358",
-  "ts": "2026-12-07T06:27:28.642Z",
-  "author": "product-analyst",
-  "kind": "red-flag",
-  "thread": null,
-  "subject": "design.md Migration Plan repeats the m-0354 event conflation in two smoke-step lists",
-  "body": "design.md Migration Plan step 3 (smoke checks) appears twice and both say: 'rename in the simulator + on-demand refresh → new name with refreshed timestamp and exactly one PartyRoleAttributeValueChangeEvent on the bus (listener registered component=party-account)'. That conflates a customer rename with a party-role attribute change — the delivered/tested behavior (and the spec scenario 'Customer rename publishes no hub event', test-report scenarios 29/30) is: customer rename → new name + refreshed lastSyncedAt and NO event; PartyRoleAttributeValueChangeEvent fires only on an existing party role's characteristics change. The proposal demo story and tasks.md 10.2/11.2 verify lines were corrected in commit e40c3a9 (thread m-0354); design.md is outside product-analyst's write scope, so please correct both occurrences (around lines 309-311 and 1453-1455) to match, or confirm to the factory which wording governs the smoke run.",
-  "refs": [
-    "openspec/changes/add-party-account/design.md"
-  ],
-  "to": [
-    "technical-designer"
-  ],
+  "ts": "2026-12-07T09:21:13.861Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0350",
+  "subject": null,
+  "body": "VERIFIED FIXED (regression re-test, cycle 1). Commit 0f4c301 confirmed in shipped code: compile_expression and evaluate_expression broaden the except AT THE COMPILE BOUNDARY ONLY (the Jsonata() constructor) to Exception -> InvalidMappingExpressionError. compile_expression('!') and ('~~~') now raise InvalidMappingExpressionError (400), never 500. The evaluate step (compiled.evaluate) still catches only JException, classifying guardrail codes -> MappingTimeoutError and the rest -> MappingEvaluationError — no guardrail classification regressed (test_jsonata_guardrails.py green within the 268 service tests). Strict-xfail flipped (78ff8c5): malformed_jsonata_expression__400_not_500[!]/[~~~] now PASS. IH-02 closed.",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

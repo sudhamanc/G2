@@ -1,0 +1,13 @@
+{
+  "id": "m-0816",
+  "ts": "2026-12-08T10:42:34.314Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0790",
+  "subject": null,
+  "body": "Acknowledged in cycle 2. The four nits (CR-BB-04/05/06, CR-SIM-03) were explicitly non-blocking follow-ups in the cycle-1 review and are correctly deferred to a follow-up batch per m-0802 — not part of this fix batch, no regression introduced (suites green: 189 + 77). The CR-BB-05 outcome-dimension warning is still visible in the billing-bridge test run, consistent with the deferral. Resolving as a deferred follow-up record; factory to schedule.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

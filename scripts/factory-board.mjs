@@ -10,30 +10,46 @@
  * Storage: .opencode/board/messages/m-NNNN.json (one file per message).
  *
  * Usage:
- *   node scripts/factory-board.mjs post   --author <agent> --kind <kind> --subject <s> [--body <b> | --body-file <f>] [--thread <id>] [--refs <a,b>]
- *   node scripts/factory-board.mjs reply  --id <root-id> --author <agent> [--kind <kind>] [--body <b> | --body-file <f>]
- *   node scripts/factory-board.mjs list   [--kind <kind>] [--thread <id>] [--open] [--limit <n>] [--json]
+ *   node scripts/factory-board.mjs post   --author <agent> --kind <kind> --subject <s> [--body <b> | --body-file <f>] [--thread <id>] [--refs <a,b>] [--to <agent[,agent]>] [--change <id>] [--stage <stage>] [--severity <sev>] [--owner <agent>]
+ *   node scripts/factory-board.mjs reply  --id <root-id> --author <agent> [--kind <kind>] [--body <b> | --body-file <f>] [--to <agent[,agent]>]
+ *   node scripts/factory-board.mjs list   [--kind <kind>] [--thread <id>] [--open] [--status <s>] [--change <id>] [--limit <n>] [--json]
  *   node scripts/factory-board.mjs threads [--open] [--to <agent>] [--json]
- *   (post/reply accept --to <agent[,agent]> to address a message; a subject starting '@<agent>:' also addresses it)
  *   node scripts/factory-board.mjs show   <id> [--json]
- *   node scripts/factory-board.mjs resolve <id> [--by <agent>]
+ *   node scripts/factory-board.mjs ack    <id> --by <agent>            # open -> acked (addressee acknowledges)
+ *   node scripts/factory-board.mjs fix    <id> --by <agent>            # -> fixed (owner posts the fix)
+ *   node scripts/factory-board.mjs verify <id> --by <agent>            # fixed -> verified (RAISER confirms)
+ *   node scripts/factory-board.mjs close  <id> --by <agent> [--force]  # verified -> closed (RAISER closes; --force = factory arbitration)
+ *   node scripts/factory-board.mjs reopen <id> --by <agent>            # -> open
+ *   node scripts/factory-board.mjs resolve <id> [--by <agent>]         # legacy alias for close (permissive)
  *
  * Kinds: message | question | challenge | red-flag | answer | decision | status | review-request
+ *
+ * Lifecycle (actionable kinds only: question, challenge, red-flag, review-request):
+ *   open -> acked -> fixed -> verified -> closed   (fixed -> open on reopen)
+ * The raiser of a thread is the one who verifies and closes it (raiser-closes).
+ * `verify`/`close` require --by to match the raiser, unless --force (factory).
  */
-import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, open } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOARD_DIR = path.join(ROOT, '.opencode', 'board');
 const MSG_DIR = path.join(BOARD_DIR, 'messages');
+const execFileP = promisify(execFile);
 
 const KINDS = ['message', 'question', 'challenge', 'red-flag', 'answer', 'decision', 'status', 'review-request'];
 const KIND_ICON = {
   message: '💬', question: '❓', challenge: '⚔️', 'red-flag': '🚩',
   answer: '✅', decision: '⚖️', status: '📣', 'review-request': '🔍',
 };
+// Kinds that carry a lifecycle and are tracked to closure.
+const LIFECYCLE_KINDS = ['question', 'challenge', 'red-flag', 'review-request'];
+const STATUSES = ['open', 'acked', 'fixed', 'verified', 'closed', 'n/a'];
+const STATUS_ICON = { open: '🔴', acked: '🟠', fixed: '🟡', verified: '🟢', closed: '✅', 'n/a': '' };
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -66,14 +82,81 @@ function nextId(msgs) {
     const n = Number.parseInt(String(m.id).replace(/^m-/, ''), 10);
     if (Number.isFinite(n) && n > max) max = n;
   }
-  return `m-${String(max + 1).padStart(4, '0')}`;
+  return max + 1;
 }
 
+/**
+ * Global id allocation — fixes cross-worktree id collisions. Scans the board
+ * message dir of EVERY registered git worktree and returns max+1 across all of
+ * them, so parallel worktrees can never mint the same m-NNNN for different
+ * messages (the root cause of board id collisions: change branches each numbered
+ * independently from the same divergence point). Falls back to local-only when
+ * git/worktree discovery is unavailable.
+ */
+async function globalNextId() {
+  let max = 0;
+  const dirs = [MSG_DIR];
+  try {
+    const { stdout } = await execFileP('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT });
+    for (const line of stdout.split('\n')) {
+      if (line.startsWith('worktree ')) {
+        const d = path.join(line.slice('worktree '.length).trim(), '.opencode', 'board', 'messages');
+        if (d !== MSG_DIR && existsSync(d)) dirs.push(d);
+      }
+    }
+  } catch { /* not a git repo, or git unavailable — local only */ }
+  for (const d of dirs) {
+    if (!existsSync(d)) continue;
+    try {
+      for (const f of await readdir(d)) {
+        const m = /^m-(\d+)\.json$/.exec(f);
+        if (m) { const n = Number.parseInt(m[1], 10); if (Number.isFinite(n) && n > max) max = n; }
+      }
+    } catch { /* skip unreadable dir */ }
+  }
+  return max + 1;
+}
+
+/**
+ * m-0211 fix: allocate the message id atomically. Two concurrent posters that
+ * both computed the same next id can no longer silently overwrite each other —
+ * the exclusive `wx` create makes exactly one win and the loser retries with
+ * the next id. Returns the saved message with its final id.
+ */
+async function saveMessageUnique(msg, startN) {
+  await mkdir(MSG_DIR, { recursive: true });
+  let n = startN;
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const id = `m-${String(n).padStart(4, '0')}`;
+    const file = path.join(MSG_DIR, `${id}.json`);
+    try {
+      const handle = await open(file, 'wx');
+      try { await handle.writeFile(JSON.stringify({ ...msg, id }, null, 2) + '\n'); }
+      finally { await handle.close(); }
+      return { ...msg, id };
+    } catch (e) {
+      if (e && e.code === 'EEXIST') { n++; continue; }
+      throw e;
+    }
+  }
+  throw new Error('could not allocate a message id after 500 attempts');
+}
+
+// Legacy write (used by resolve/reopen which mutate an existing message).
 async function saveMessage(msg) {
   await mkdir(MSG_DIR, { recursive: true });
   const file = path.join(MSG_DIR, `${msg.id}.json`);
   await writeFile(file, JSON.stringify(msg, null, 2) + '\n');
 }
+
+function statusOf(m) {
+  if (m.status && STATUSES.includes(m.status)) return m.status;
+  if (m.resolved) return 'closed';
+  if (LIFECYCLE_KINDS.includes(m.kind)) return 'open';
+  return 'n/a';
+}
+
+function isActionable(m) { return LIFECYCLE_KINDS.includes(m.kind); }
 
 function resolveThread(msgs, id) {
   const byId = new Map(msgs.map((m) => [m.id, m]));
@@ -81,6 +164,11 @@ function resolveThread(msgs, id) {
   if (!cur) return null;
   while (cur.thread && byId.has(cur.thread)) cur = byId.get(cur.thread);
   return cur.id;
+}
+
+function rootOf(msgs, id) {
+  const r = resolveThread(msgs, id);
+  return r ? msgs.find((m) => m.id === r) : null;
 }
 
 function parseTo(args, subject) {
@@ -105,12 +193,21 @@ function readBody(args) {
 
 function printMessage(m, { full = false } = {}) {
   const icon = KIND_ICON[m.kind] ?? '💬';
-  const head = `${icon} ${m.id}  [${m.kind}]  ${m.subject ?? '(no subject)'}  — ${m.author} @ ${m.ts}`;
+  const st = statusOf(m);
+  const stBadge = st !== 'n/a' ? `  ${STATUS_ICON[st]}${st}` : '';
+  const head = `${icon} ${m.id}  [${m.kind}]${stBadge}  ${m.subject ?? '(no subject)'}  — ${m.author} @ ${m.ts}`;
   console.log(head);
   if (full || !m.body) console.log(m.body || '');
   else console.log(m.body.split('\n').slice(0, 3).join('\n') + (m.body.split('\n').length > 3 ? ' …' : ''));
   if (m.refs?.length) console.log(`   refs: ${m.refs.join(', ')}`);
-  if (m.resolved) console.log(`   ✔ resolved${m.resolvedBy ? ` by ${m.resolvedBy}` : ''}`);
+  const meta = [];
+  if (m.change) meta.push(`change=${m.change}`);
+  if (m.stage) meta.push(`stage=${m.stage}`);
+  if (m.severity) meta.push(`severity=${m.severity}`);
+  if (m.owner) meta.push(`owner=${m.owner}`);
+  if (meta.length) console.log(`   ${meta.join('  ')}`);
+  if (m.resolved || st === 'closed') console.log(`   ✔ closed${m.resolvedBy ? ` by ${m.resolvedBy}` : ''}`);
+  else if (st !== 'n/a') console.log(`   status: ${st}${m.ackedBy ? ` (acked by ${m.ackedBy})` : ''}${m.verifiedBy ? ` (verified by ${m.verifiedBy})` : ''}`);
   console.log('');
 }
 
@@ -126,7 +223,6 @@ async function main() {
       if (!args.author) fail('--author is required');
       if (!args.subject) fail('--subject is required');
       const msg = {
-        id: nextId(msgs),
         ts: new Date().toISOString(),
         author: args.author,
         kind,
@@ -135,11 +231,16 @@ async function main() {
         body: readBody(args),
         refs: args.refs ? String(args.refs).split(',').map((s) => s.trim()).filter(Boolean) : [],
         to: parseTo(args, args.subject),
+        change: args.change && args.change !== true ? String(args.change) : null,
+        stage: args.stage && args.stage !== true ? String(args.stage) : null,
+        severity: args.severity && args.severity !== true ? String(args.severity) : null,
+        owner: args.owner && args.owner !== true ? String(args.owner) : null,
+        status: isActionable({ kind }) ? 'open' : 'n/a',
         resolved: false,
         resolvedBy: null,
       };
-      await saveMessage(msg);
-      console.log(`posted ${msg.id}${msg.thread ? ` (reply in thread ${msg.thread})` : ''}`);
+      const saved = await saveMessageUnique(msg, await globalNextId());
+      console.log(`posted ${saved.id}${saved.thread ? ` (reply in thread ${saved.thread})` : ''}`);
       break;
     }
     case 'reply': {
@@ -148,7 +249,6 @@ async function main() {
       const root = resolveThread(msgs, args.id);
       if (!root) fail(`unknown message ${args.id}`);
       const msg = {
-        id: nextId(msgs),
         ts: new Date().toISOString(),
         author: args.author,
         kind: args.kind ?? 'answer',
@@ -157,12 +257,13 @@ async function main() {
         body: readBody(args),
         refs: [],
         to: parseTo(args, null),
+        status: 'n/a',
         resolved: false,
         resolvedBy: null,
       };
       if (!msg.body) fail('a reply needs --body or --body-file');
-      await saveMessage(msg);
-      console.log(`replied ${msg.id} in thread ${root}`);
+      const saved = await saveMessageUnique(msg, await globalNextId());
+      console.log(`replied ${saved.id} in thread ${root}`);
       break;
     }
     case 'list': {
@@ -172,7 +273,9 @@ async function main() {
         const root = resolveThread(msgs, args.thread);
         out = out.filter((m) => m.id === root || m.thread === root);
       }
-      if (args.open) out = out.filter((m) => !m.resolved);
+      if (args.status) out = out.filter((m) => statusOf(m) === args.status);
+      if (args.change) out = out.filter((m) => m.change === args.change);
+      if (args.open) out = out.filter((m) => !m.resolved && statusOf(m) !== 'closed' && statusOf(m) !== 'n/a');
       if (args.to && args.to !== true) out = out.filter((m) => addressedTo(m, String(args.to).replace(/^@/, '')));
       const limit = Number.parseInt(args.limit ?? '50', 10);
       out = out.slice(-limit);
@@ -188,23 +291,23 @@ async function main() {
       for (const m of msgs) {
         if (!m.thread) continue;
         counts.set(m.thread, (counts.get(m.thread) ?? 0) + 1);
-        if (!m.resolved && ['question', 'challenge', 'red-flag'].includes(m.kind)) {
+        if (!m.resolved && isActionable(m) && statusOf(m) !== 'closed') {
           openByRoot.set(m.thread, true);
         }
       }
       let out = roots;
-      if (args.open) out = out.filter((m) => openByRoot.has(m.id) || (!m.resolved && ['question', 'challenge', 'red-flag'].includes(m.kind)));
+      if (args.open) out = out.filter((m) => openByRoot.has(m.id) || (!m.resolved && isActionable(m) && statusOf(m) !== 'closed'));
       if (args.to && args.to !== true) {
         const agent = String(args.to).replace(/^@/, '');
         out = out.filter((m) => addressedTo(m, agent) || msgs.some((r) => r.thread === m.id && addressedTo(r, agent)));
       }
       if (args.json) {
-        console.log(JSON.stringify(out.map((m) => ({ ...m, replies: counts.get(m.id) ?? 0, open: openByRoot.has(m.id) || (!m.resolved && ['question', 'challenge', 'red-flag'].includes(m.kind)) })), null, 2));
+        console.log(JSON.stringify(out.map((m) => ({ ...m, status: statusOf(m), replies: counts.get(m.id) ?? 0, open: openByRoot.has(m.id) || (!m.resolved && isActionable(m) && statusOf(m) !== 'closed') })), null, 2));
         break;
       }
       if (!out.length) console.log('(no threads)');
       for (const m of out) {
-        const open = openByRoot.has(m.id) || (!m.resolved && ['question', 'challenge', 'red-flag'].includes(m.kind));
+        const open = openByRoot.has(m.id) || (!m.resolved && isActionable(m) && statusOf(m) !== 'closed');
         printMessage(m);
         console.log(`   ↳ ${counts.get(m.id) ?? 0} replies${open ? '  · OPEN' : ''}`);
       }
@@ -220,14 +323,112 @@ async function main() {
       for (const r of replies) printMessage(r, { full: true });
       break;
     }
+    case 'ack': {
+      const id = args._[0];
+      if (!id) fail('ack needs a message id');
+      const m = msgs.find((x) => x.id === id);
+      if (!m) fail(`unknown message ${id}`);
+      if (!isActionable(m)) fail(`${m.kind} is not an actionable kind`);
+      const by = args.by && args.by !== true ? String(args.by) : null;
+      if (!by) fail('ack needs --by <agent>');
+      if (statusOf(m) !== 'open') fail(`cannot ack: status is ${statusOf(m)}, expected open`);
+      m.status = 'acked';
+      m.ackedBy = by;
+      m.ackedTs = new Date().toISOString();
+      await saveMessage(m);
+      console.log(`acked ${m.id} by ${by}`);
+      break;
+    }
+    case 'fix': {
+      const id = args._[0];
+      if (!id) fail('fix needs a message id');
+      const m = msgs.find((x) => x.id === id);
+      if (!m) fail(`unknown message ${id}`);
+      if (!isActionable(m)) fail(`${m.kind} is not an actionable kind`);
+      const by = args.by && args.by !== true ? String(args.by) : null;
+      if (!by) fail('fix needs --by <agent>');
+      const st = statusOf(m);
+      if (!['open', 'acked'].includes(st)) fail(`cannot fix: status is ${st}, expected open or acked`);
+      m.status = 'fixed';
+      m.fixedBy = by;
+      m.fixedTs = new Date().toISOString();
+      await saveMessage(m);
+      console.log(`fixed ${m.id} by ${by}`);
+      break;
+    }
+    case 'verify': {
+      const id = args._[0];
+      if (!id) fail('verify needs a message id');
+      const m = msgs.find((x) => x.id === id);
+      if (!m) fail(`unknown message ${id}`);
+      if (!isActionable(m)) fail(`${m.kind} is not an actionable kind`);
+      const by = args.by && args.by !== true ? String(args.by) : null;
+      if (!by) fail('verify needs --by <agent>');
+      if (statusOf(m) !== 'fixed') fail(`cannot verify: status is ${statusOf(m)}, expected fixed`);
+      // raiser-closes: only the raiser of the thread verifies.
+      const root = rootOf(msgs, id);
+      if (root && root.author !== by && by !== 'factory') {
+        fail(`raiser-closes: only the raiser (${root.author}) can verify ${m.id} (factory may use close --force)`);
+      }
+      m.status = 'verified';
+      m.verifiedBy = by;
+      m.verifiedTs = new Date().toISOString();
+      await saveMessage(m);
+      console.log(`verified ${m.id} by ${by}`);
+      break;
+    }
+    case 'close': {
+      const id = args._[0];
+      if (!id) fail('close needs a message id');
+      const m = msgs.find((x) => x.id === id);
+      if (!m) fail(`unknown message ${id}`);
+      const by = args.by && args.by !== true ? String(args.by) : null;
+      if (!by) fail('close needs --by <agent>');
+      const force = args.force === true || args.force === '';
+      if (isActionable(m)) {
+        const st = statusOf(m);
+        if (!['verified', 'fixed'].includes(st) && !force) {
+          fail(`cannot close: status is ${st}, expected verified or fixed (use --force to arbitrate)`);
+        }
+        if (st !== 'verified' && force) { /* factory arbitration may close early */ }
+        // raiser-closes: only the raiser closes, unless factory forces.
+        const root = rootOf(msgs, id);
+        if (root && root.author !== by && by !== 'factory' && !force) {
+          fail(`raiser-closes: only the raiser (${root.author}) can close ${m.id} (factory may use --force)`);
+        }
+      }
+      m.status = 'closed';
+      m.resolved = true;
+      m.resolvedBy = by;
+      m.closedTs = new Date().toISOString();
+      await saveMessage(m);
+      console.log(`closed ${m.id} by ${by}`);
+      break;
+    }
+    case 'reopen': {
+      const id = args._[0];
+      if (!id) fail('reopen needs a message id');
+      const m = msgs.find((x) => x.id === id);
+      if (!m) fail(`unknown message ${id}`);
+      if (!isActionable(m)) fail(`${m.kind} is not an actionable kind`);
+      m.status = 'open';
+      m.resolved = false;
+      m.resolvedBy = null;
+      delete m.verifiedBy; delete m.verifiedTs;
+      await saveMessage(m);
+      console.log(`reopened ${m.id}`);
+      break;
+    }
     case 'resolve': {
+      // Legacy permissive alias for close (kept so existing agent calls work).
       const id = args._[0];
       if (!id) fail('resolve needs a message id');
       const m = msgs.find((x) => x.id === id);
       if (!m) fail(`unknown message ${id}`);
+      m.status = 'closed';
       m.resolved = true;
-      m.resolvedBy = args.by ?? 'factory';
-      m.ts = m.ts; // original timestamp kept
+      m.resolvedBy = args.by && args.by !== true ? String(args.by) : 'factory';
+      m.closedTs = new Date().toISOString();
       await saveMessage(m);
       console.log(`resolved ${m.id}`);
       break;

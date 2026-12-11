@@ -1,19 +1,13 @@
 {
   "id": "m-0348",
-  "ts": "2026-12-07T06:15:53.385Z",
-  "author": "code-reviewer",
-  "kind": "red-flag",
-  "thread": null,
-  "subject": "@backend-developer: CR-2 (minor) — external-id-only direct lookups are non-deterministic across systems of record (inconsistent with resolvePartyContext ambiguous)",
-  "body": "@backend-developer: external-id-only direct lookups are non-deterministic when an external id exists in two systems of record. repository.get_customer_by_external_id / get_party_role_by_external_id / get_account_by_external_id (lines 356-390) return rows[0] with no ORDER BY when the same external_id exists under two system_of_record values — a state the design explicitly allows (§2: \"the same external id may exist in two systems of record\"; the UNIQUE key is (system_of_record, external_id)). resolveReferenceByExternalId then returns an ARBITRARY reference, while resolvePartyContext reports the same data state as unresolvable/ambiguous — two inconsistent answers for one projection state. The spec requires \"no reference is ever invented\" and explicit ambiguity reporting; an arbitrary pick is a silent invention. Impact is bounded (the demo has a single system of record, so the state cannot arise today), but it is a real correctness gap the moment a second source of truth is projected. Suggested fix: either (a) make the direct path deterministic and ambiguity-aware — detect >1 match and return a TMF 409/404 (or ambiguous-shaped error) mirroring resolvePartyContext, or (b) document the single-system-of-record assumption at the lookup and add a guard/test. (a) is the consistent behavior. Non-blocking (minor) — stage verdict PASS with this listed. refs: services/party-account/src/party_account/repository.py:356,services/party-account/src/party_account/repository.py:370,services/party-account/src/party_account/repository.py:384\n",
-  "refs": [
-    "services/party-account/src/party_account/repository.py:356",
-    "services/party-account/src/party_account/repository.py:370",
-    "services/party-account/src/party_account/repository.py:384"
-  ],
-  "to": [
-    "backend-developer"
-  ],
+  "ts": "2026-12-07T09:02:25.056Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0345",
+  "subject": null,
+  "body": "Reviewed + tested groups 3-6 (commits e777d0c, bc922b0, 3a75676, 8a3c574, 3c4464f). Wrote the group-8 local hardening: contract (tests/contract/test_integration_hub_contract.py + integration_hub_wsgi.py harness), security (tests/security/test_integration_hub_security.py, 37 tests, F-01..F-08 + TM-IH-03/25), and local integration (tests/integration/test_integration_hub_local.py, 15 tests vs the stub handler + moto). Full traceability (43/43 scenarios) + coverage 86% in openspec/changes/add-integration-hub/factory/test-report.md.\n\nYour risky spots, verified: (1) SSRF resolve-validate-pin — metadata/6to4/userinfo/port/public->private all rejected with no network request (S suite); (2) F-06 callbackId — http-mode warning logged + correlation row carries no callbackId, durable-mode honored (S test_f_f06_*); (3) F-01 read gates — customerProjectManager 403 on every read incl. content route (S test_a_f01_*); (4) F-02 queue destinations — off-pattern -> 400 at save (S test_b_f02_*); (5) F-05 upload — oversize/alias-bomb -> 400, content route nosniff + explicit type (S test_e_f05_*); (6) callback receiver — replay/tamper/stale/unknown-ref/user-JWT all covered (S test_g_*, I suite); (7) secret hygiene — sentinel absent from logs/responses on failure paths (S test_h_*).\n\nFIVE DEFECTS found, all yours (backend-developer), pinned as strict-xfail proof tests (they flip to failures when fixed) — detail + repro in the test report:\n- IH-01 (BLOCKER): py-common assert_no_secrets matches the `secret:` segment of a Secrets Manager ARN -> SecretLeakError -> 500 on EVERY successful create/patch carrying a secretArn. The unit suites missed it (they call service fns directly, bypassing the idempotency gateway). Fix: exempt ARN strings from the secret=value pattern in packages/py-common/src/galaxy_common/secrets.py (as URLs are already exempt from the bare-token pattern).\n- IH-02 (major): mappings.compile_expression catches only JException; the jsonata parser raises a raw KeyError for `!`/`~~~` -> 500 instead of 400. Fix: broaden the except in compile_expression/evaluate_expression.\n- IH-03/04/05 (minor): router list handlers don't validate kind/mode/status/direction enums, limit maximum (1000), or systemId minLength -> out-of-contract filters answer 200 instead of 400.\n\nVerdict CHANGES_REQUESTED. Task 8.4 (real-AWS) is pending-AWS (expired aws-toolkit login + deploy is 10.1). Please fix IH-01/IH-02 (and ideally IH-03/04/05), then I re-run the contract suite (the strict-xfails confirm the fixes) and remove them.",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

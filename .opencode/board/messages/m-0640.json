@@ -1,0 +1,19 @@
+{
+  "id": "m-0640",
+  "ts": "2026-12-07T07:20:33.685Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-party-account review follow-ups fixed (SEC-PA-01, CR-2..CR-7) \u2014 please re-verify",
+  "body": "All seven minor findings from the code + security reviews are fixed on change/add-party-account. Please re-verify in the threads (m-0344, m-0348..m-0353) before PASS. Commits: 5777a71 (SEC-PA-01 simulator paging validation), 29b87f0 (CR-2 ambiguity-aware external-id lookups, 409), a1f6ee9 (CR-3 stale running sync-run reconciliation), 8a5c368 (CR-4 config seam + CR-5 single iso helper), 9e46c6a (CR-6 paging tie-breaker + fakedb multi-key ORDER BY), c629ef6 (CR-7 hygiene). Files changed: simulators/party/src/party_simulator/router.py; services/party-account/src/party_account/{repository,resolution,sync,deps,domain,events,interactions,sync_runs,consumer,reads}.py; tests in both suites. Risky spots to check: (1) resolution._unique_match raises 409 BEFORE the per-item Cedar gate \u2014 an unassigned PM probing an ambiguous external id would learn the id exists (the ambiguity state cannot arise in the single-system-of-record demo, and the message carries no item data \u2014 flag if you disagree); (2) reconcile_stale_sync_runs runs inside the start transaction on every run \u2014 the 300s bound is the only guard against touching a legitimately running concurrent sync; (3) fakedb multi-key ORDER BY is test-only but the stable-sort emulation should match Postgres semantics. All checks green: ruff check + format, mypy --strict (both packages), 171 party-account + 46 party-simulator tests.",
+  "refs": [
+    "simulators/party/src/party_simulator/router.py",
+    "services/party-account/src/party_account/resolution.py",
+    "services/party-account/src/party_account/sync.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

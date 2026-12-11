@@ -33,6 +33,7 @@ __all__ = [
     "diff_party_role",
     "forbidden",
     "invalid_input",
+    "iso",
     "match_reference",
     "missing_idempotency_key",
     "not_found",
@@ -159,7 +160,11 @@ def diff_party_role(
     return RoleDiff(action="touch", changed_characteristics=[])
 
 
-def _iso(value: Any) -> str | None:
+def iso(value: Any) -> str | None:
+    """A timestamp (or any value) as an ISO string, ``None`` passthrough.
+
+    The single timestamp-formatting helper for the component's resource
+    mappers (CR-5 — was duplicated across five modules)."""
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -203,7 +208,7 @@ def match_reference(
         "externalId": external_id,
         "systemOfRecord": str(row["system_of_record"]),
         "name": str(row[name_column]),
-        "lastSyncedAt": _iso(row.get(last_synced_column)),
+        "lastSyncedAt": iso(row.get(last_synced_column)),
     }
     # An absent lastSyncedAt is omitted, never emitted as null (test-1 —
     # contract › ResolvedReference.lastSyncedAt is a non-nullable string).

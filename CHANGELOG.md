@@ -3,6 +3,287 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-project-management-core (2026-12-09)
+
+### Added
+
+- **project-management** (§2.1 capability — refined from its planned baseline
+  into delivered core behavior): the customer-project core (`services/
+  project-management`, `Galaxy-dev-ProjectManagement`: HTTP API
+  `galaxy-dev-project-management`, contracts
+  `contracts/openapi/project-management.yaml` +
+  `contracts/asyncapi/project-management.yaml`).
+  - **16-operation API surface** under TMF630 conventions: the Galaxy-custom
+    **`customerProject`** resource (list/get/create/patch — clearly marked;
+    no published TMF schema exists for a customer project) with its
+    sub-resources `projectSite` / `milestone` (read-only, event-fed) and
+    `raItem` / `projectTask` (PM-managed create/patch). Closed command
+    payloads; required `Idempotency-Key` on the six commands; TMF `Error`
+    bodies on every failure (401/403/404/400/409/503). **The #7 boundary is
+    hard:** no appointment (TMF646) and no exportable-report resource —
+    exactly the 16 contracted operations (appointments/reports are roadmap
+    #7 `add-project-reporting-and-appointments`).
+  - **Event-fed projection:** an accepted product order (TMF622) creates or
+    joins the customer's single active `orderFeed` project (partial unique
+    index), registers the order's `place[]` sites deduplicated by
+    `(project, site_code)`, links the order + one item row per item and
+    derives one milestone per order (`due_date = requestedCompletionDate`).
+    Events are **triggers, not data sources** — the consumer reads the
+    current order back from product-ordering with its M2M identity and
+    resolves the order's customer through party-account (unresolvable →
+    transient → DLQ, never a phantom project). Per-site roll-up (cancelled
+    items excluded) and milestone re-evaluation follow order state changes;
+    feeding never blocks or fails order acceptance.
+  - **Milestone jeopardy roll-up (forward seam):** the orchestration jeopardy
+    signal (`{orderId, orderItemId, jeopardy, reason, at}` — pinned inline in
+    the AsyncAPI contract) flags/clears item jeopardy and re-evaluates the
+    milestone's jeopardy **from the projection rows**, never the raw signal.
+    The producer lands with orchestration (skeleton #6); until then the leg
+    is inert and the test suite seeds the signal directly.
+  - **RAID and task management** with server-side timestamped transitions
+    (`open → inProgress → closed` / `completed`; terminal → 409), owner, due
+    date and site link.
+  - **PM assigned-customer scoping:** two new Cedar actions
+    (`readProjectData` / `manageProjectData`) through the delivered policy
+    helper — collection row-filter + per-item decisions, 403 with **no data**,
+    fail-closed 503 when the policy service is unavailable.
+  - **Events:** five `galaxy.project-management.*` event types
+    (`CustomerProjectCreateEvent`, `CustomerProjectStateChangeEvent`,
+    `MilestoneStateChangeEvent`, `RaItemStateChangeEvent`,
+    `ProjectTaskStateChangeEvent`) through the transactional outbox
+    (`project_outbox`, additive sweeper-registry entry), published via the
+    hub boundary with the dedicated M2M client bound to
+    `sourceComponent == "project-management"`; a rejected change publishes
+    nothing.
+  - **Data:** eight DSQL tables (`project_customer_project`, `project_site`,
+    `project_order`, `project_order_site`, `project_order_item`,
+    `project_milestone`, `project_ra_item`, `project_task`) +
+    `project_outbox` + async indexes; consumer dedupe on the platform
+    event-dedupe table (redelivery / sweeper republish / DLQ redrive are
+    effect-free).
+  - Infrastructure: `Galaxy-dev-ProjectManagement` stack (HTTP API + router /
+    consumer Lambdas — plain event-driven, no durable executions, delivery
+    queue `galaxy-eventhub-project-management` + DLQ + ESM, migration custom
+    resource, deploy-time hub-listener registration, five additive Cedar
+    policies) plus **additive** entries (ComponentIdentities
+    `PUBLISHER_REGISTRY`, Identity Cedar-schema actions + entity types,
+    EventHub outbox registry, PartyAccount named-Client resolve permit,
+    ProductOrdering audience extension — the PM-DEFECT-2 fix). No VPC, no
+    hourly-charged service; idle cost ≈ $0 (+ one secret ~$0.40/month).
+  - Docs: `services/project-management/README.md`,
+    `docs/demo/add-project-management-core.md`,
+    `docs/runbooks/deploy-dev.md` (§3o deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal).
+
+### Changed
+
+- **project-management** (planned baseline → delivered): the combined
+  "RAID, tasks and appointments" requirement is narrowed to RAID and tasks —
+  appointments (TMF646) and exportable status reports move out to roadmap #7;
+  the status-report requirement stays planned-baseline until #7. The
+  Project Portal screens (#20–23) and the project-status agent (#13) consume
+  the delivered APIs/events/contract without rework.
+
+## add-model-registry (2026-12-08)
+
+### Added
+
+- **model-registry** (§2.1 capability — internal, no TMF number): the
+  platform's bring-your-own-model registry (`services/model-registry`,
+  `Galaxy-dev-ModelRegistry`: HTTP API `galaxy-dev-model-registry`, base path
+  `/tmf-api/modelRegistryManagement/v1`, contract
+  `contracts/openapi/model-registry.yaml` — 16 operations;
+  `contracts/asyncapi/model-registry.yaml` — 2 events).
+  - **Named model profiles** (`modelProfile`): provider, base URL, model id,
+    auth type, timeout, max tokens and an optional fallback — admin-managed
+    CRUD + activate/deactivate, unique names, validated at create/patch.
+  - **Name-keyed runtime resolution** (`GET /modelProfileResolution/{name}`):
+    the agent-facing operation feeding ADK's LiteLLM wrapper (change 8),
+    with three distinguishable failures (`404 ProfileNotFound`,
+    `409 ProfileDeactivated`, `409 SecretReferenceMissing`).
+  - **Secret-reference-only credentials**: profiles store Secrets Manager
+    ARNs (scoped to the `galaxy-model-` prefix), never values; a submitted
+    credential value is `400` and never stored/echoed; rotation is a
+    reference update, audited as identifiers only.
+  - **Cycle-safe fallbacks**: fallback chains validated acyclic at
+    create/patch (`400` reporting the cycle); resolution carries the
+    fallback name for the runtime's retry (change 8).
+  - **Agent-to-profile bindings** (`agentModelBinding`): unique per agent,
+    rebindable at runtime with **no deploy**; validated against existing
+    profiles; admin-managed and audited.
+  - **Connectivity testing** (`POST /modelProfile/{id}/test`, admin): the
+    one value-touching path — SSRF-guarded (pre-connect), bounded (one
+    attempt, ≤ 10 s), in-memory-only credential, fixed reason set, value
+    released after the probe (threat-model R2/T-2).
+  - **Append-only audit trail** (`registryAuditEntry`, admin-readable):
+    every profile/binding mutation in the same DSQL transaction, changed
+    fields old/new, never a secret value.
+  - **Two hub events** (`ModelProfileStateChangeEvent`,
+    `AgentModelBindingChangeEvent`) via the transactional outbox
+    (`model_registry_outbox`, EventHub sweeper registry entry), published
+    with the dedicated `galaxy-dev-model-registry-m2m` client; envelope
+    invariants per `contracts/asyncapi/model-registry.yaml`.
+  - **Cedar actions** (Identity): `readModelRegistry`, `manageModelProfile`,
+    `manageAgentModelBinding`, `testModelProfile`,
+    `readModelRegistryAudit`; admin-only mutations/test/audit fail closed
+    (`503` on policy outage).
+- **Docs:** `services/model-registry/README.md`, demo script
+  `docs/demo/add-model-registry.md`, runbook §3n
+  (`docs/runbooks/deploy-dev.md` — deploy, smoke, secret rotation, common
+  failures, teardown).
+
+## add-nrm-simulator-and-billing-bridge (2026-12-08)
+
+### Added
+
+- **billing-bridge** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): Galaxy's billing edge — the order-to-bill
+  connection to NRM (Netcracker Revenue Management), which is not built here
+  (integrated + simulated; Galaxy updates NRM, does not own it).
+  `services/billing-bridge` (`Galaxy-dev-BillingBridge`: HTTP API
+  `galaxy-dev-billing-bridge`, base path
+  `/tmf-api/billingBridgeManagement/v5`, contract
+  `contracts/openapi/billing-bridge.yaml` — 10 operations; AsyncAPI
+  `contracts/asyncapi/billing-bridge.yaml` — 2 event types).
+  - **Charge-start / charge-stop instructions** (TMF666/TMF678 shapes; the
+    `billingInstruction` / `billingState` / `billingFallout` resources are
+    TMF630-styled Galaxy extensions) with the state machine
+    `accepted → sent → confirmed | failed` (or `cancelled` before dispatch —
+    **PONR at dispatch**); a per-order-item billing-state projection
+    (`not-billable | pending | active | stopped | failed`) updated only
+    inside the confirmation transaction.
+  - **Dual entry, one idempotent handler:** sync REST (`Idempotency-Key`
+    required) + the async SQS channel; three idempotency layers (principal-
+    scoped `IdempotencyGateway`, DSQL `UNIQUE(idempotency_key)`, the billing
+    system's own key) — retries never use a new key, so no double-charge.
+  - **Registry-resolved billing system:** the single live integration-hub
+    registry entry of kind `billing` (resolved at submission, 30 s cache;
+    `400 BillingSystemNotRegistered` / `AmbiguousBillingSystem` otherwise) —
+    switching simulator → live NRM is configuration, no deploy. Dispatch via
+    the hub seam (`/invoke` + `/poll`), JSONata mappings for the TMF ↔ vendor
+    translation.
+  - **Fallout with bounded retries:** rejections/timeouts retry within the
+    configured policy with the same key, then become `failed` + a fallout item
+    naming the order item, instruction and reason; operator retry
+    (`POST /billingInstruction/{id}/retry`, user-principal gated) re-dispatches
+    with the same key.
+  - **Events:** `BillingInstructionStateChangeEvent` per committed transition
+    and `CustomerBillStateChangeEvent` (TMF678) per confirmed billing-state
+    change, via the transactional outbox (`billing_bridge_outbox`).
+  - **Reconciliation sweeper** (Scheduler `rate(1 minute)`, plain Lambda —
+    ADR-0012, no durable executions): poll-first confirmation retrieval,
+    dispatch retries, idempotent by construction.
+  - **Security:** handler-side JWT + fail-closed Cedar
+    (`submitBillingInstruction` / `manageBillingInstruction`); HMAC callback
+    receiver (5-minute replay window, constant-time) with the **split
+    callback-secret topology** (TM-IS-01/04 — the receiver secret is held only
+    by the hub and the API function); the submitted `billingAccountId`
+    recorded **verbatim** for audit (m-0778, threat-model T-14).
+
+- **simulators** (§2.1 capability — the NRM simulator added):
+  `simulators/nrm` (`Galaxy-dev-NrmSimulator`, contract
+  `contracts/openapi/simulators/nrm.yaml`) — a vendor-style billing API
+  (billing accounts, idempotent charge start/stop, status read, charge
+  listing; vendor `VendorError` data surface) plus an admin-protected TMF-
+  shaped control API (`/_sim/nrm`: config, scenarios, seed, reset, charge
+  history). Five scripted deterministic scenarios (`happy`, `slow`,
+  `reject-charge-start`, `late-confirmation`, `down`), deterministic seeded
+  replay, split-secret callback signing (the registry entry's secret — never
+  the receiver secret), the CPQ `url_guard` callback-URL guard, and a
+  resettable charge history. Registered in the hub registry as
+  `nrm-simulator` (kind `billing`) via `scripts/register-nrm-simulator.py`.
+
+### Changed
+
+- **event-hub:** the sweeper's `GALAXY_OUTBOX_TABLES` registry gains
+  `billing_bridge_outbox` (additive).
+- **identity-access:** the Cedar schema gains the
+  `submitBillingInstruction` / `manageBillingInstruction` actions (additive).
+- **component-identities:** `PUBLISHER_REGISTRY` gains the `billing-bridge`
+  M2M entry (additive; its client id folds into the hub audience).
+
+## add-integration-hub (2026-12-07)
+
+### Added
+
+- **integration-hub** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): Galaxy's single outbound/inbound edge
+  (`services/integration-hub`, `Galaxy-dev-IntegrationHub`: HTTP API
+  `galaxy-dev-integration-hub`, management base path
+  `/tmf-api/integrationHubManagement/v5`, contract
+  `contracts/openapi/integration-hub.yaml` — 19 operations; **no AsyncAPI
+  file**: the hub emits and consumes no bus events, design D13).
+  - **System registry** with TMF630-style management: versioned, audited
+    entries (kind/mode/baseUrl/auth/callback/timeouts/retry/rateLimit/
+    operations/health; caller-chosen kebab-case ids; soft delete), save-time
+    validation (conditional field requirements, closed PATCH allow-list
+    excluding read-only fields — TM-IH-25), secret **ARN references only**
+    (inline values → `400 InlineSecretValue`; ARNs outside the hub-managed
+    namespace → `400`), version history as the audit trail (actor + changed
+    fields).
+  - **The GALAXY_HUB_SEAM contract** (ADR-0016, fixed by the delivered
+    consumer-side adapter): `POST /invoke` + `POST /poll` — every business
+    outcome is a `200` envelope (`completed|accepted|failed` /
+    `confirmed|pending|failed`) with a classified retryable/non-retryable
+    error; M2M bearer + the CDK-seeded `hub_caller` registry gate
+    (`403 CallerNotRegistered`); principal-scoped idempotency (failed
+    results do not consume the key) with the key forwarded to the target.
+  - **Four generic connector transports** selected by data (`rest-sync`,
+    `rest-callback`, `rest-poll`, `queue` — SQS/EventBridge destinations
+    save-time-validated against the account/region-pinned `galaxy-*`
+    pattern, F-02); at most one immediate connection retry — durable steps
+    own retries.
+  - **Callback receiver** (`POST /callbacks/{systemId}`): per-entry HMAC
+    (HMAC-SHA256 over `"<timestamp>.<raw body>"`, 5-minute replay window) or
+    pinned OAuth bearer — never user tokens (TM-IH-03); correlation by
+    `systemId#externalRef` in the TTL'd completion store with an
+    **exactly-once** conditional completion (duplicates acked, unknown/late
+    refs stored for audit with `202`, late-registration adoption);
+    completions routed to http-mode callers as **signed POSTs** (fast path +
+    delivery sweeper with bounded backoff) or to durable callers (change 6)
+    as Durable Functions wait completions via `callbackId` (honored only for
+    `hub_caller.mode='durable'` rows — F-06; ADR-0017).
+  - **JSONata mappings** (`jsonata-python`, data-only): versioned
+    `proposed → active → retired` lifecycle, compile-validated at save,
+    evaluated with timeout/stack/sequence guardrails; proposed mappings (the
+    future onboarding agent's only write path) are never used until a human
+    activates them; the active version resolves at call time (no
+    invoke-path cache — edits take effect on the next call, no deploy).
+  - **Onboarding-wizard backend**: OpenAPI upload (1 MiB cap + alias/depth
+    guards, S3 storage, `nosniff` retrieval — F-05) and an audited test call
+    (`HubTestCall` metric + structured log — F-08) running the identical
+    invoke pipeline.
+  - **SSRF pinning guard** on every outbound call (design D8): https only,
+    registered-host pinning in both modes, resolve-validate-pin (private/
+    loopback/link-local/metadata/reserved/multicast/unspecified + the
+    explicit 6to4 `2002::/16` deny prefix), fresh resolution per call, no
+    connection reuse, redirects never followed; token/introspection endpoints
+    pinned to the registered host (F-04).
+  - **Rate limiting** (per-system DynamoDB token bucket; throttled calls
+    rejected as retryable) and **health checks** (one 1-minute sweeper,
+    per-entry intervals as data; unhealthy warns but never blocks calls).
+  - **Auth**: handler-side Cognito JWT + fail-closed Cedar on management
+    commands **and reads** (`manageIntegrationSystem`/`manageMapping`/
+    `viewIntegrationSystem`/`viewMapping`; the read actions are not granted
+    to `customerProjectManager` — F-01); `integrationEngineer` group + role
+    seeded additively; API Gateway throttling on the unauthenticated
+    callback receiver (F-07).
+  - Infrastructure: `Galaxy-dev-IntegrationHub` (HTTP API + router Lambda +
+    health/delivery sweeper Lambdas + two Scheduler rules, DSQL migrations +
+    `hub_caller` seed, two DynamoDB tables, S3 bucket) and
+    `Galaxy-dev-IntegrationHubStub` (test-scoped vendor-like target, D15 —
+    retired or absorbed when the change-8 simulators land). The
+    `hub_caller` seed + audience wiring are **deferred to the factory-scheduled
+    merge of `change/add-inventory-sync`** (D16; the inventory-sync seam flip
+    runbook — `GALAXY_HUB_SEAM='http'` + `GALAXY_HUB_URL` — is in
+    `docs/runbooks/deploy-dev.md` §5, resolving board red-flag m-0345).
+    No VPC, no hourly-charged service; idle cost ≈ $0 (+ a handful of
+    Secrets Manager secrets ~$0.40/month each).
+  - Docs: `services/integration-hub/README.md`,
+    `docs/demo/add-integration-hub.md`,
+    `docs/runbooks/deploy-dev.md` (§3j deploy + smoke, §5 teardown incl. the
+    explicit registry-secret removal, the D16 seam-flip runbook and the
+    change-8 retirement note).
 ## add-langfuse-observability (2026-12-07)
 
 ### Added
@@ -116,6 +397,247 @@ spec folders (AGENTS.md §2.1).
   "Orders carry resolved party context" (acceptance enforcement is
   `product-ordering`'s obligation; this change re-adds the resolution side
   with explicit unresolvable reporting).
+## add-service-ordering (2026-12-07)
+
+### Added
+
+- **service-ordering** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): the TMF641 v5 service-order edge
+  (`services/service-ordering`, `Galaxy-dev-ServiceOrdering`: HTTP API
+  `galaxy-dev-service-ordering`, base path
+  `/tmf-api/serviceOrderingManagement/v5`, contracts
+  `contracts/openapi/service-ordering.yaml` +
+  `contracts/asyncapi/service-ordering.yaml`).
+  - **10-operation API surface** under TMF630 conventions: `serviceOrder`
+    (list with paging/totals/`fields=`/`state` + `productOrderId` filters,
+    get, merge-patch on a closed patchable allowlist), `cancelServiceOrder`
+    (create + get incl. the `pastPonrReport`), and four marked Galaxy
+    extensions (decomposition command + per-order run/failure-report read,
+    fulfillment status report, hold/unhold). Closed decomposition/report/
+    cancel payloads (mass-assignment guard); TMF `Error` bodies on every
+    failure; no direct `POST /serviceOrder` — decomposition is the only
+    creation path.
+  - **Rule-driven, per-site decomposition with dual entry, one idempotent
+    handler**: the sync REST command and the hub-delivered
+    `ProductOrderCreateEvent` (acceptance and revisions) run the same
+    module; the service catalog's single `active` decomposition rule version
+    per product spec version is evaluated via the delivered
+    `POST /decompositionEvaluation` seam — per-site targets expand one result
+    per site, per-item targets produce exactly one; every item is traceable
+    (source product order item id, rule version id + number, mapped
+    characteristics, site, applied revision). Cross-entry idempotency:
+    `decomposition_run UNIQUE(product_order_id)` + the principal-scoped
+    `Idempotency-Key` gateway — a duplicate trigger on either entry returns
+    the original result; transient failures (503) store nothing, so a retry
+    produces exactly one set.
+  - **Whole-order failure semantics**: a missing rule, a condition matching
+    no item or a non-fulfillable target fails the whole order — TMF-shaped
+    error naming the item, no partial service orders, a durable failure
+    report retrievable per product order and exactly one
+    `DecompositionFailedEvent` (component event, subject = product order id).
+  - **TMF641 state machine** over the full 11-state set (409 on any
+    disallowed transition, no event); **the 12-month rule is structural** —
+    no TTL/aging/expiry anywhere. Progression driven by fulfillment status
+    reports (Galaxy extension, signal → state mapping, idempotent); hold
+    freezes reports (409) until released; PONR is a reported fact per item,
+    never decided here.
+  - **Revision and cancellation propagation, PONR-aware**: a revision
+    (`orderRelationship supplements`) diffs against the current items —
+    pre-PONR work updated in place stamped with the revision id, post-PONR
+    work reported, never modified; an order fully past PONR is reported as
+    not amendable in place. Product-order cancellation propagates to every
+    cancellable service order (`acknowledged` → `cancelled` immediately,
+    `inProgress` → `pendingCancellation` → `cancelled` on confirmation);
+    items past PONR are reported (`pastPonrReport`), not silently cancelled.
+  - **Events**: five produced types (`ServiceOrderCreateEvent`,
+    `ServiceOrderStateChangeEvent`, `CancelServiceOrderCreateEvent`,
+    `CancelServiceOrderStateChangeEvent`, `DecompositionFailedEvent`) via
+    the transactional outbox (`service_ordering_outbox`) → hub boundary;
+    all carry `orderid` + `correlationid` extensions, `source` =
+    `urn:galaxy:service-ordering`, `data.eventId` == envelope `id`.
+  - **Auth**: handler-side Cognito JWT; one fail-closed Cedar action
+    (`manageServiceOrder`) on every command; reads auth-only; dedicated M2M
+    client (`galaxy-dev-service-ordering-m2m`) bound to
+    `sourceComponent == "service-ordering"` at the hub and granted the
+    ProductOrdering/ServiceCatalog audience entries for its order/catalog
+    reads (additive entries in ComponentIdentities, Identity, EventHub,
+    ProductOrdering and ServiceCatalog stacks).
+  - **Async consumer**: hub-registered listener (`component=product-ordering`)
+    over a pre-provisioned delivery queue + DLQ (`maxReceiveCount` 5) + SQS
+    ESM; dedupe on `eventId` (shared dedupe table); permanent failures
+    logged + acked, transient failures redelivered to the DLQ.
+- **Docs**: `services/service-ordering/README.md` (full component README),
+  `docs/demo/add-service-ordering.md` (Act-5 demo script),
+  `docs/runbooks/deploy-dev.md` §3j (deploy + smoke) and the service-ordering
+  teardown section.
+
+### Changed
+
+- **event-hub** (config only): sweeper `GALAXY_OUTBOX_TABLES` registry gains
+  `service_ordering_outbox` (additive entry; no behavior change).
+- **identity-access** (config only): Cedar schema gains the
+  `manageServiceOrder` action (additive).
+- **product-ordering / service-catalog** (config only): `GALAXY_AUTH_AUDIENCE`
+  gains the service-ordering M2M client id (additive audience entries).
+## fix-event-hub-followups (2026-12-06)
+
+### Changed
+
+- **event-hub** (modified capability — registration guarantees; no new API
+  surface, no new events, no schema change):
+  - **Registration is acknowledged only when delivery is verified active**
+    (ADR-0013; board m-0082): the delivery rule is provisioned targeting a
+    shared probe queue first, then verified in a bounded activation window
+    (`GALAXY_EVENTHUB_ACTIVATION_BUDGET_S`, default 20 s — rule `ENABLED` +
+    an end-to-end canary observed on the probe queue) before the consumer
+    target is attached and the `201` is sent. An `eventType`-filtered
+    listener can no longer silently miss a matching event published after
+    acknowledgment. A failed verification leaves nothing behind — TMF-shaped
+    `503` (`DeliveryActivationTimeout` / `DeliveryPolicyNotApplied`), rule
+    deleted, row retired, and the `Idempotency-Key` **not consumed** so the
+    client retry converges.
+  - **Unregistration removes the hub-owned delivery rule** (ADR-0014; board
+    m-0093): `DeleteRule` replaces `DisableRule` — no orphaned rules
+    accumulate, and re-registration with a different query converges.
+  - **Sweeper orphan-rule reconciliation** (ADR-0014): the existing 1-minute
+    sweeper also deletes `galaxy-eventhub-*` rules tagged `owner=event-hub`
+    whose consumer has no active row (`OrphanRulesDeleted` metric;
+    `ReconcileErrors` never affects republish totals).
+  - **Infrastructure (additive):** shared probe queue `galaxy-eventhub-_probe`
+    (CFN-managed, 300 s retention, no DLQ); new API env vars
+    `GALAXY_EVENTHUB_ACTIVATION_BUDGET_S` and `GALAXY_EVENTHUB_PROBE_QUEUE`;
+    `events:DeleteRule`/`events:RemoveTargets` added and
+    `events:DisableRule` removed (least privilege). The demo consumer skips
+    canary probes before the dedupe claim (TM-F1).
+  - Docs: `services/event-hub/README.md` updated; demo
+    `docs/demo/fix-event-hub-followups.md`; teardown runbook
+    `docs/runbooks/deploy-dev.md` (probe queue + orphaned-rule cleanup).
+
+### Changed (repo tooling — dev-only, no runtime impact)
+
+- **Bare root `uv run pytest` collects the full suite with zero collection
+  errors** (board m-0066 remainder; was 31 errors): the root dev group now
+  provides the workspace members' dependencies (uv `workspace = true`
+  sources) and every colliding test-module basename / `fakedb` /
+  `principals` helper is renamed with a service prefix. Per-workspace runs
+  (`uv run pytest services/<c>/tests`) unchanged; combined-run failures from
+  the pre-existing auth-fake interference stay board m-0200, tracked
+  separately (factory arbitration, board m-0309).
+## add-inventory-sync (2026-12-07)
+
+### Added
+
+- **inventory-sync** (§2.1 capability — refined from its planned baseline
+  into delivered behavior): the inventory-update lifecycle that closes the
+  order-to-activate loop (`services/inventory-sync`,
+  `Galaxy-dev-InventorySync`: HTTP API `galaxy-dev-inventory-sync`, base path
+  `/tmf-api/inventorySyncManagement/v5`, contracts
+  `contracts/openapi/inventory-sync.yaml` +
+  `contracts/asyncapi/inventory-sync.yaml`).
+  - **13-operation API surface** under TMF630 conventions: `inventoryUpdate`
+    (list with paging/totals/`fields=`/filters, create, get, cancel, retry —
+    the last two marked Galaxy extensions), `inventoryProjection` (list/get
+    by order, order item, site and inventory type), `inventoryAssignment`
+    (list/get + a marked Galaxy-extension `PUT` replace), `inventoryFallout`
+    (list/get) and the internal HMAC-authenticated callback receiver
+    (`POST /callbacks/inventory-sync`). Closed create/PUT payloads
+    (mass-assignment guard, T-5/T-6); TMF `Error` bodies on every failure.
+  - **Dual entry, one idempotent handler**: sync REST create and an async SQS
+    channel (standard queue + DLQ, `maxReceiveCount` 5) share one accept
+    module; dedupe on the principal-scoped `Idempotency-Key` gateway **and**
+    the global `UNIQUE(idempotency_key)` constraint — cross-entry,
+    cross-principal duplicates return the original result, never a second
+    instruction; failed commands do not consume their key.
+  - **Instruction lifecycle** `accepted → sent → confirmed | failed`,
+    `cancelled` before dispatch (**PONR = dispatch** — cancel past it is a 409
+    `PastPointOfNoReturn`, the update never recalled; a post-confirmation
+    cancellation sends a new `terminate` instruction), operator retry from
+    `failed` with the **same idempotency key**; every mutation a guarded
+    atomic transition; the cancel-vs-dispatch divergence is recorded (log +
+    `InventorySyncDivergence` metric + fallout), never dropped silently.
+  - **Dispatch through the integration-hub seam** (`hub_adapter.py` — the
+    only code that touches the hub): invoke with the caller's idempotency key,
+    signed HMAC callback receiver (5-minute replay window, constant-time
+    compare), status poll; outbound **TMF637 v4 `Product` / TMF638 v4
+    `Service` / TMF639 v4 `Resource`** bodies built from the instruction
+    (order item via `galaxyOrderItemRef`). Test-scoped hub stub until
+    skeleton change 7; retirement = `GALAXY_HUB_SEAM=http` + `GALAXY_HUB_URL`.
+  - **Per-type source-of-truth assignment** (product/service/resource): one
+    `inventoryAssignment` entry per type naming a registered hub system id
+    (never a URL or credential); resolution at submission (unassigned → 400
+    `NoSourceOfTruthAssigned`, no instruction created); switching redirects
+    subsequent updates with **no code change**; system clients excluded from
+    assignment changes by design.
+  - **Confirmed-state projection**: updated only after the source of truth
+    confirms (same transaction), grain order item × type × site, `pending` →
+    `active`/`terminated` with the confirmation timestamp; failed/cancelled/
+    unconfirmed updates never touch it.
+  - **Failure handling**: bounded retries with the same key (configured
+    policy: 3 attempts, jittered exponential backoff, 30 s confirmation
+    deadline), permanent rejections exhausted at attempt 1, exhausted policy →
+    `failed` + a visible `inventoryFallout` item naming the order item, system
+    and reason; operator retry resolves the fallout on confirmation.
+  - **Reconciliation sweeper** (ADR-0012 — **no durable executions**): plain
+    Lambda on `rate(1 minute)`, bounded-page scan of past-deadline
+    `accepted`/`sent` instructions, poll-first confirmation fallback,
+    same-key re-dispatch, guarded transitions only (no locks).
+  - **Events**: exactly one `InventoryUpdateStateChangeEvent` per committed
+    transition (including the initial `accepted`) plus
+    `ProductStateChangeEvent`/`ServiceStateChangeEvent`/
+    `ResourceStateChangeEvent` on confirmation — all order-scoped
+    (`orderid` + `correlationid` extensions), written through the
+    transactional outbox (`inventory_sync_outbox`, additive sweeper-registry
+    entry) and published via the hub boundary with the dedicated M2M
+    publisher client (ADR-0003/4).
+  - **Auth**: handler-side Cognito JWT; fail-closed Cedar per command —
+    `submitInventoryUpdate` (order-operations + pinned system clients) and
+    `manageInventoryAssignment` (admin/order-operations **only**); reads
+    auth-only; the async entry's boundary is the queue's IAM policy
+    (SendMessage only from the submitter role — AR-1).
+  - **Data**: five DSQL tables (`inventory_update`, `inventory_projection`,
+    `inventory_assignment`, `inventory_fallout`, `inventory_sync_outbox`) +
+    nine async indexes; no TTL/expiry on the instruction table
+    (audit-relevant); the migration seeds the three assignments.
+  - Infrastructure: `Galaxy-dev-InventorySync` stack (HTTP API + router +
+    consumer + sweeper Lambdas, intake queue/DLQ, submitter role, migration
+    custom resource, three additive Cedar policies, receiver callback secret
+    scoped to the API role — TM-IS-01/TM-IS-04 split) plus three **additive**
+    entries (ComponentIdentities `PUBLISHER_REGISTRY`, Identity Cedar-schema
+    actions, EventHub outbox registry). No VPC, no hourly-charged service;
+    idle cost ≈ $0 (+ four Secrets Manager secrets ≈ $1.60/month).
+- **simulators** (§2.1 capability — second delivered instance): the inventory
+  simulator (`simulators/inventory`, `Galaxy-dev-InventorySimulator`) — the
+  product/service/resource inventory **sources of truth** stand-in:
+  - TMF637/638/639 v4 conformant endpoints (`POST` apply keyed on the order
+    item reference, **idempotent on `Idempotency-Key`** — a duplicate returns
+    the original result and applies nothing; `GET /{id}` the polling target;
+    `PATCH /{id}` for conformance); deterministic item ids
+    (`inv-<sha256(seed|type|orderId|orderItemId|siteId)[:12]>`).
+  - **Four scripted, deterministic scenarios** (`happy-path`, `reject`,
+    `timeout`, `late-confirm`); seeded RNG from `(seed, scenario, counter,
+    attempt)` — same seed + scenario replays the same outcome pattern.
+  - **Configurable without redeployment**: scenario, seed, latency, failure
+    rate, callback delay, completion mode and callback URL through the
+    admin-protected `/_sim/inventory` control API (config, scenario
+    selection, update history, items, reset); invalid config → 400 with the
+    previous config kept.
+  - **Split callback-secret topology** (TM-IS-01): the simulator signs its
+    callback to the hub receiver with the **registry entry's** secret
+    (`galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`,
+    hub-managed namespace — created by this stack until change 7's hub adopts
+    it) and **never** holds the receiver secret; `X-Api-Key` registry auth
+    with constant-time comparison (TM-IS-05); SSRF-guarded `callbackUrl`
+    (TM-IS-03, the CPQ `url_guard` pattern at config-write and every send).
+  - Publishes **no** hub events (CPQ precedent); no M2M client (a target, not
+    a client); DynamoDB run-state table with TTL.
+  - Infrastructure: `Galaxy-dev-InventorySimulator` stack (HTTP API + router
+    Lambda, state table, two scoped secrets). Independent of InventorySync.
+  - Docs: `services/inventory-sync/README.md`,
+    `simulators/inventory/README.md`,
+    `docs/demo/add-inventory-sync.md`,
+    `docs/runbooks/deploy-dev.md` (§3j deploy + smoke + operations knobs, §5
+    teardown incl. the explicit M2M client/secret removal and the change-7
+    handover note).
 
 ## add-product-ordering (2026-12-06)
 

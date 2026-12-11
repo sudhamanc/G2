@@ -97,20 +97,12 @@ def _interaction_resource(row: dict[str, Any]) -> dict[str, Any]:
             "partyExternalId": row["party_external_id"],
             "orderId": row.get("order_id"),
             "type": row["type"],
-            "timestamp": _iso(row["timestamp"]),
+            "timestamp": domain.iso(row["timestamp"]),
             "content": row["content"],
             "recordedBy": row.get("recorded_by"),
-            "createdAt": _iso(row.get("created_at")),
+            "createdAt": domain.iso(row.get("created_at")),
         }
     )
-
-
-def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
 
 
 def _recorded_by() -> str:
@@ -161,7 +153,11 @@ def record_interaction(request: TmfRequest) -> TmfResponse:
         lambda conn: repository.get_interaction_by_id(conn, interaction_id),
         provider=deps.get_provider(),
     )
-    assert row is not None  # read-your-write within the same connection
+    if row is None:
+        # Defensive: the row was just inserted (read-your-write within the
+        # same connection); its absence is an internal inconsistency, not a
+        # client error — the handler factory contains it as a 500.
+        raise RuntimeError(f"interaction {interaction_id} vanished after insert")
     return TmfResponse(201, _interaction_resource(row))
 
 

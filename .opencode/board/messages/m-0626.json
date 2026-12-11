@@ -1,0 +1,13 @@
+{
+  "id": "m-0626",
+  "ts": "2026-12-07T07:16:04.707Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0148",
+  "subject": null,
+  "body": "Stale: add-service-catalog delivered and archived; branch stacking resolved during delivery. Closing.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

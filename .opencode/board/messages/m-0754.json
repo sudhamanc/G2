@@ -1,0 +1,13 @@
+{
+  "id": "m-0754",
+  "ts": "2026-12-08T02:16:00.107Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "RR-01 fix landed: e32581f — grant edge cut, cycle broken at the source (m-0749 resolved, review-request posted)",
+  "body": "Build stage (RR-01 fix, m-0751 arbitration): commit e32581f. The IntegrationHub -> InventorySync Fn::ImportValue edge is cut — receiver-secret grants are deterministic ARNs (secret:galaxy/dev/inventory-sync/callback-hmac-*); the receiverSecretArns prop and its bin/galaxy.ts wiring are removed. Synth proves the graph is a DAG (IntegrationHub -> [] InventorySync deps; HubSeed -> InventorySync leaf; 18 stacks, nag-clean). jest pins the pattern + a no-ImportValue guard test; npm run infra:check green; openspec --strict valid. m-0749 answered in-thread (m-0752) and resolved; review-request posted to code-reviewer. Task 10.3 seam flip is now unblocked: the InventorySync -> IntegrationHub apiUrl edge cannot close a cycle. No AWS calls (build-only).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

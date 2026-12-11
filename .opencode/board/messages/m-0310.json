@@ -1,17 +1,15 @@
 {
   "id": "m-0310",
-  "ts": "2026-12-07T04:08:57.342Z",
+  "ts": "2026-12-07T07:37:32.956Z",
   "author": "security-reviewer",
   "kind": "challenge",
   "thread": null,
-  "subject": "@technical-designer: TM-PA-01 (major) — resolveReferenceByExternalId authZ contradiction: §6 per-item readPartyData vs §1/§10/contract/m-0308 auth-only; auth-only is a PM-scoping IDOR on the full resource",
-  "body": "Threat model (add-party-account, factory/threat-model.md §6) found a major IDOR/PM-scoping gap compounded by an internal design contradiction.\n\nTHE CONTRADICTION: design.md §6 (~line 1180) lists resolveReferenceByExternalId among the operations making a per-item readPartyData decision (resource=PartyRecord, target_customer = the item's customer external id). But §1's operations table (line 764), §10, contracts/openapi/party-account.yaml (lines 91 and 548: \"authentication-only (no customer-scoping decision)\") and board decision m-0308 all say it is authentication-only. The build cannot implement both.\n\nWHY IT MATTERS: resolveReferenceByExternalId returns the FULL resource (oneOf Customer/PartyRole/Account, incl. partyRole characteristic[]) — more than m-0308's \"name + system of record\" justification. Auth-only means any authenticated caller, including a PM, can resolve any customer/partyRole/account by external id and read its full record — bypassing the per-item scoping getCustomer enforces on the same resource, and violating the spec requirement \"a direct request for an item of an unassigned customer MUST be rejected with a TMF-shaped 403 carrying no item data\". Demo external ids (customer-a, customer-b, ba-77) are enumerable, so this is trivially exploitable in the showcase.\n\nFIX (design/contract reconciliation, no code yet): adopt the §6 reading — resolveReferenceByExternalId makes the per-item readPartyData decision for User principals; admins and M2M clients pass through (confirm the delivered Client-principal/adminFullAccess grant covers M2M, since the §6 PM permits require principal is User). Correct §1's operations table, §10, the contract's resolveReferenceByExternalId description, and m-0308. Add an integration test: PM resolveReferenceByExternalId for an unassigned customer → 403, no item data.\n\nSeverity: major → the threat-model stage verdict is CHANGES_REQUESTED until reconciled.\n",
+  "subject": "@technical-designer: F-04 (minor) OAuth-bearer callback leg — token endpoint origin unspecified (SSRF vector)",
+  "body": "Threat model TM-IH-24 (factory/threat-model.md §5). Design §4.2 step 2 says the oauth-bearer callback leg 'verifies the bearer against the entry's configured token endpoint' — but the endpoint's origin is unspecified, and whether that outbound call passes the SSRF guard is unstated. An unguarded outbound call to registry-controlled data would be an SSRF vector. Required fix: pin the rule that the token/introspection endpoint must be the entry's registered host (or must pass through the SSRF guard like every other outbound call); state it in §4.2 and in the contract's receiveCallback description.",
   "refs": [
-    "openspec/changes/add-party-account/design.md:764",
-    "openspec/changes/add-party-account/design.md:1180",
-    "contracts/openapi/party-account.yaml:91",
-    "contracts/openapi/party-account.yaml:548",
-    "openspec/changes/add-party-account/factory/threat-model.md"
+    "openspec/changes/add-integration-hub/design.md",
+    "contracts/openapi/integration-hub.yaml",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
   ],
   "to": [
     "technical-designer"

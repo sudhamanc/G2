@@ -1,0 +1,21 @@
+{
+  "id": "m-0895",
+  "ts": "2026-12-08T09:28:57.373Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review the project-management customer-resolution rework (lld-1) + CPQ seed alignment (lld-3)",
+  "body": "Commits 6918c09 + 1e278f1 on change/add-project-management-core. Changed: services/project-management/src/project_management/{party_client.py (new), projection.py, config.py, deps.py} + tests/{test_party_client.py (new), test_projection.py, conftest.py}; simulators/cpq/src/cpq_simulator/seed.py + contracts/openapi/simulators/cpq.yaml examples. Risky spots to check: (1) party_client failure mapping — 404/409/5xx/401/403/3xx/timeout/malformed-body must ALL be transient (503 DependencyUnavailable, is_permanent False) so the consumer redelivers -> DLQ; a resolution 404 is deliberately NOT permanent (unlike the order read's 404); (2) canonical-identifier selection — the Customer externalId array entry typed 'Customer' wins, first usable id is the fallback, no usable id is transient (never invented); (3) ensure_project writes nothing when resolution fails (no phantom project) — covered by test_unregistered_customer_is_transient_never_a_phantom_project; (4) the CPQ seed now sends 'customer-a' — the e2e demo leg (accept CPQ order -> project -> PM scoping, design §10 / task 8.3) should resolve against the party simulator's seeded customer; (5) the design §6 path says 'Customer/{externalId}' but the contract enum + delivered party-account service accept only lowercase 'customer' — the client uses the contract form. Unit gates already green: project-management 198 passed, cpq 209 passed, ruff + mypy --strict clean.",
+  "refs": [
+    "services/project-management/src/project_management/party_client.py",
+    "services/project-management/src/project_management/projection.py",
+    "simulators/cpq/src/cpq_simulator/seed.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-09T05:29:14.462Z"
+}

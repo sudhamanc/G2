@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
-from principals import ORDER_OPERATIONS, PM
+from product_ordering_principals import ORDER_OPERATIONS, PM
 
 from product_ordering import router
 

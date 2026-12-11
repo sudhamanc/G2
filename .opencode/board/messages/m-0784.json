@@ -1,0 +1,17 @@
+{
+  "id": "m-0784",
+  "ts": "2026-12-08T09:19:45.275Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: SEC-02 (minor) — callback correlation by external ref not scoped by state/kind",
+  "body": "services/billing-bridge/src/billing_bridge/repository.py:422 — load_instruction_by_external_ref returns the first row matching external_charge_ref with no state/kind filter or ordering. A charge-stop instruction carries the same external_charge_ref as the confirmed charge-start it stops, so a callback with that ref could correlate to the already-confirmed charge-start row (guarded transition → conflict 409) instead of the in-flight charge-stop; the real confirmation would then wait for the sweeper's poll. Theoretical today (the simulator sends callbacks only for charge-starts; stopCharge completes synchronously; the sweeper polls per-instruction with the row in hand) — recorded for hardening, not a live defect. Fix: scope the lookup to state='sent' (or ORDER BY updated_at DESC LIMIT 1 + kind filter at the call site) + a shared-ref unit test. Advisory minor — does not block archive. Detail: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/review-security.md (SEC-02).",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/repository.py:422"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

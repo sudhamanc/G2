@@ -1,0 +1,2918 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Integration Hub API
+  summary: >
+    System registry, mappings, onboarding backend and the GALAXY_HUB_SEAM
+    invoke/poll commands plus the signed callback receiver — the single
+    outbound/inbound edge between Galaxy and every external system.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `integration-hub` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-IntegrationHub` stack. It carries **three path
+    families** on one HTTP API:
+
+    1. **Management API** — TMF630-conformant Galaxy-internal resources under
+       `/tmf-api/integrationHubManagement/v5`: `integrationSystem` (the system
+       registry: versioned, audited entries), `mapping` (versioned JSONata
+       templates with a proposed → active → retired lifecycle),
+       `openApiDescription` (uploaded vendor OpenAPI documents) and `testCall`
+       (the onboarding test call). TMF630 conventions apply to every resource:
+       `id` / `href` / `@type`; `offset` / `limit` with `X-Total-Count` and
+       `X-Result-Count`; top-level-only `fields=` selection; `PATCH` with
+       `application/merge-patch+json` against a closed mutable-field
+       allow-list; the TMF `Error` schema; `Idempotency-Key` on creation
+       commands (required) and state-idempotent commands (optional);
+       `X-Correlation-Id` on every request and response.
+    2. **The GALAXY_HUB_SEAM commands** — `POST /invoke` and `POST /poll` at
+       the API root, authenticated with a caller component's M2M bearer token
+       (ADR-0016). The wire shapes are **fixed by the delivered consumer-side
+       adapter** (`services/inventory-sync/src/inventory_sync/hub_adapter.py`):
+       every business outcome — `completed`, `accepted`, `failed` — is a `200`
+       body; `failed` is a normal result carrying the classified error, never
+       an HTTP error (the seam maps any HTTPError to retryable, so a permanent
+       failure must not surface as one). Non-200 is reserved for
+       transport-level faults (400 schema, 401/403 auth, 500/503 hub faults).
+    3. **The callback receiver** — `POST /callbacks/{systemId}`, where external
+       systems deliver completions, authenticated by per-entry HMAC signature
+       (`X-Galaxy-Signature` = HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw
+       body>"`, 5-minute replay window, constant-time comparison) or an OAuth
+       bearer token per entry configuration — never user tokens.
+
+    **Correlation id.** `X-Correlation-Id` must match `^[A-Za-z0-9._-]{1,64}$`;
+    when absent **or not matching**, the hub generates one (a UUID) and echoes
+    it in the `X-Correlation-Id` response header. On `/invoke` the request
+    body's `correlationId` is propagated to the target as the outbound
+    `X-Correlation-Id` header.
+
+    **Validation order.** All query/path/header parameters (`offset`, `limit`,
+    `fields`, filters, `Idempotency-Key`, `X-Correlation-Id`) are validated
+    **before** any mutation. A mutation never returns `400`/`500` after it has
+    committed: response bodies are built inside the mutation transaction.
+
+    **Authentication/authorization.** The management API requires a valid
+    Cognito access token (user PKCE flow); **every management operation —
+    reads and mutations alike — additionally requires a Cedar decision**
+    (fail closed → `503 PolicyServiceUnavailable`; `admin` inherits):
+    mutations require `manageIntegrationSystem` (registry/OpenAPI/test-call
+    commands) or `manageMapping` (mapping commands); reads require
+    `viewIntegrationSystem` (registry entries, version history and uploaded
+    OpenAPI descriptions) or `viewMapping` (mappings). Both read actions are
+    granted to the `integrationEngineer` role only — **not** to
+    `customerProjectManager` — because the registry exposes internal system
+    topology (endpoints, auth config, secret ARNs, operation paths, payload
+    shapes) and is platform configuration, not customer-facing data.
+    `/invoke` and `/poll` require the
+    M2M bearer of a caller registered and enabled in the hub's `hub_caller`
+    registry (a caller can only invoke; completions route only to its
+    registered target — never a request-supplied URL). The callback receiver
+    authenticates external systems by signature or token, never user tokens.
+
+    **Secrets.** Registry entries reference secrets by ARN only
+    (`galaxy/dev/integration-hub/registry/<systemId>/*` for auth and inbound
+    callback secrets); a registration carrying an inline secret value is
+    rejected `400 InlineSecretValue`, and no secret value is ever readable
+    through any API, log or event.
+
+    **Events.** The hub emits **no** bus events and consumes none (proposal
+    scope, design D13): health status, audit and completion state are served
+    through this API and the hub's correlation store. There is therefore no
+    AsyncAPI contract for this component.
+servers:
+  - url: /
+    description: >
+      Base path of the deployed integration-hub HTTP API. The concrete host is
+      the `galaxy-dev-integration-hub` execute-api endpoint (stack output); it
+      is also the `GALAXY_HUB_URL` consumers configure. The management API
+      lives under `/tmf-api/integrationHubManagement/v5`; the seam commands
+      (`/invoke`, `/poll`) and the callback receiver (`/callbacks/{systemId}`)
+      live at the API root because the delivered seam adapter posts to
+      `{GALAXY_HUB_URL}/invoke` and `{GALAXY_HUB_URL}/poll` directly.
+security:
+  - cognitoBearer: []
+tags:
+  - name: integrationSystem
+    description: >
+      The system registry: TMF630-style versioned, audited entries describing
+      an external system (endpoint, auth, callback verification, timeouts,
+      retry policy, rate limit, health check and named operations).
+  - name: mapping
+    description: >
+      Versioned JSONata mapping templates between TMF/Galaxy models and system
+      payloads, with a proposed → active → retired lifecycle.
+  - name: openApiDescription
+    description: Uploaded vendor OpenAPI descriptions, stored for mapping proposals and contract checks.
+  - name: testCall
+    description: The onboarding test call — an invoke through the identical production path.
+  - name: hubSeam
+    description: >
+      The GALAXY_HUB_SEAM commands (ADR-0016): POST /invoke and POST /poll,
+      authenticated with a caller component's M2M bearer. Every business
+      outcome is a 200 result envelope.
+  - name: callbackReceiver
+    description: >
+      The inbound callback receiver: external systems deliver completions here,
+      signed with the registry entry's callback secret (HMAC) or an OAuth
+      bearer per entry configuration.
+paths:
+  /tmf-api/integrationHubManagement/v5/integrationSystem:
+    get:
+      operationId: listIntegrationSystem
+      summary: List registry entries
+      description: >
+        Paginated list of live (non-deleted) registry entries ordered by
+        `id` (stable paging). Filters (exact match, ANDed): `kind`, `mode`.
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits).
+      tags: [integrationSystem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/IntegrationSystemFields"
+        - $ref: "#/components/parameters/KindFilter"
+        - $ref: "#/components/parameters/ModeFilter"
+      responses:
+        "200":
+          description: A page of registry entries.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [integrationSystem]
+                properties:
+                  integrationSystem:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/IntegrationSystem"
+              examples:
+                page:
+                  summary: One fulfillment entry
+                  value:
+                    integrationSystem:
+                      - id: cosmos
+                        href: /tmf-api/integrationHubManagement/v5/integrationSystem/cosmos
+                        "@type": IntegrationSystem
+                        name: Cosmos
+                        kind: fulfillment
+                        mode: simulator
+                        baseUrl: https://cosmos-sim.test
+                        auth:
+                          type: oauth2-client-credentials
+                          tokenUrl: https://cosmos-sim.test/oauth/token
+                          scopes: [fulfillment]
+                          secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-AbCdEf
+                        callback:
+                          mode: webhook
+                          verification: hmac-sha256
+                          secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf
+                        timeouts:
+                          connectMs: 3000
+                          readMs: 15000
+                        retry:
+                          maxAttempts: 5
+                          initialInterval: PT2S
+                          backoffCoefficient: 2.0
+                          maxInterval: PT5M
+                        rateLimit:
+                          requestsPerSecond: 10
+                          burst: 20
+                        operations:
+                          - name: activateService
+                            method: POST
+                            path: /services/activations
+                            completion: callback
+                            requestMapping: cosmos/activate-req
+                            responseMapping: cosmos/activate-resp
+                            externalRefPath: "$.activationId"
+                        health:
+                          path: /health
+                          intervalMinutes: 5
+                        version: 2
+                        healthStatus: healthy
+                        healthCheckedAt: "2026-12-07T10:00:00Z"
+                        createdAt: "2026-12-01T09:00:00Z"
+                        updatedAt: "2026-12-06T15:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createIntegrationSystem
+      summary: Register a system
+      description: >
+        Creates a registry entry (version 1). The `id` is caller-chosen
+        kebab-case and immutable; an `id` that already exists (live or
+        deleted) is a `409 StateConflict`. The `baseUrl` is validated against
+        the SSRF guard at save time (https only; resolved addresses must be
+        public — a blocked target is `400 SsrfBlocked`, no network request is
+        made beyond the resolution check). An auth or callback config carrying
+        an inline secret value instead of a `secretArn` is `400
+        InlineSecretValue`. A `secretArn` outside the hub-managed namespace
+        `galaxy/dev/integration-hub/registry/<systemId>/` is `400
+        InvalidInput`. Operation references (`requestMapping`,
+        `responseMapping`) must resolve to existing mappings of this system
+        (`400 UnknownReference` otherwise); a `callback`/`poll` operation
+        requires `externalRefPath`, a `poll` operation requires `status`.
+        Every create writes the entry and an immutable version-1 audit row in
+        one transaction. Requires the `manageIntegrationSystem` Cedar action.
+      tags: [integrationSystem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IntegrationSystemCreate"
+            examples:
+              fulfillment:
+                summary: A fulfillment system with a callback operation
+                value:
+                  id: cosmos
+                  name: Cosmos
+                  kind: fulfillment
+                  mode: simulator
+                  baseUrl: https://cosmos-sim.test
+                  auth:
+                    type: oauth2-client-credentials
+                    tokenUrl: https://cosmos-sim.test/oauth/token
+                    scopes: [fulfillment]
+                    secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-AbCdEf
+                  callback:
+                    mode: webhook
+                    verification: hmac-sha256
+                    secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf
+                  timeouts:
+                    connectMs: 3000
+                    readMs: 15000
+                  retry:
+                    maxAttempts: 5
+                    initialInterval: PT2S
+                    backoffCoefficient: 2.0
+                    maxInterval: PT5M
+                  rateLimit:
+                    requestsPerSecond: 10
+                    burst: 20
+                  operations:
+                    - name: activateService
+                      method: POST
+                      path: /services/activations
+                      completion: callback
+                      requestMapping: cosmos/activate-req
+                      responseMapping: cosmos/activate-resp
+                      externalRefPath: "$.activationId"
+                  health:
+                    path: /health
+                    intervalMinutes: 5
+      responses:
+        "201":
+          description: The created registry entry (version 1).
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationSystem"
+              examples:
+                created:
+                  summary: The entry as stored (no secret value anywhere)
+                  value:
+                    id: cosmos
+                    href: /tmf-api/integrationHubManagement/v5/integrationSystem/cosmos
+                    "@type": IntegrationSystem
+                    name: Cosmos
+                    kind: fulfillment
+                    mode: simulator
+                    baseUrl: https://cosmos-sim.test
+                    auth:
+                      type: oauth2-client-credentials
+                      tokenUrl: https://cosmos-sim.test/oauth/token
+                      scopes: [fulfillment]
+                      secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-AbCdEf
+                    callback:
+                      mode: webhook
+                      verification: hmac-sha256
+                      secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf
+                    timeouts:
+                      connectMs: 3000
+                      readMs: 15000
+                    retry:
+                      maxAttempts: 5
+                      initialInterval: PT2S
+                      backoffCoefficient: 2.0
+                      maxInterval: PT5M
+                    rateLimit:
+                      requestsPerSecond: 10
+                      burst: 20
+                    operations:
+                      - name: activateService
+                        method: POST
+                        path: /services/activations
+                        completion: callback
+                        requestMapping: cosmos/activate-req
+                        responseMapping: cosmos/activate-resp
+                        externalRefPath: "$.activationId"
+                    health:
+                      path: /health
+                      intervalMinutes: 5
+                    version: 1
+                    healthStatus: unknown
+                    createdAt: "2026-12-07T10:00:00Z"
+                    updatedAt: "2026-12-07T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/integrationSystem/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SystemId"
+    get:
+      operationId: getIntegrationSystem
+      summary: Read a registry entry
+      description: >
+        Reads the current (live) entry. A deleted or unknown `id` is `404`.
+        The response shows secret **references** only — never secret values.
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits).
+      tags: [integrationSystem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IntegrationSystemFields"
+      responses:
+        "200":
+          description: The registry entry.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationSystem"
+              examples:
+                entry:
+                  summary: A registered entry
+                  value:
+                    id: cosmos
+                    href: /tmf-api/integrationHubManagement/v5/integrationSystem/cosmos
+                    "@type": IntegrationSystem
+                    name: Cosmos
+                    kind: fulfillment
+                    mode: simulator
+                    baseUrl: https://cosmos-sim.test
+                    auth:
+                      type: oauth2-client-credentials
+                      tokenUrl: https://cosmos-sim.test/oauth/token
+                      scopes: [fulfillment]
+                      secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-AbCdEf
+                    callback:
+                      mode: webhook
+                      verification: hmac-sha256
+                      secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf
+                    timeouts:
+                      connectMs: 3000
+                      readMs: 15000
+                    retry:
+                      maxAttempts: 5
+                      initialInterval: PT2S
+                      backoffCoefficient: 2.0
+                      maxInterval: PT5M
+                    rateLimit:
+                      requestsPerSecond: 10
+                      burst: 20
+                    operations:
+                      - name: activateService
+                        method: POST
+                        path: /services/activations
+                        completion: callback
+                        requestMapping: cosmos/activate-req
+                        responseMapping: cosmos/activate-resp
+                        externalRefPath: "$.activationId"
+                    health:
+                      path: /health
+                      intervalMinutes: 5
+                    version: 2
+                    healthStatus: healthy
+                    healthCheckedAt: "2026-12-07T10:00:00Z"
+                    createdAt: "2026-12-01T09:00:00Z"
+                    updatedAt: "2026-12-06T15:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      operationId: patchIntegrationSystem
+      summary: Update a registry entry (new version)
+      description: >
+        `application/merge-patch+json` against a closed mutable-field
+        allow-list: `name`, `description`, `mode`, `baseUrl`, `auth`,
+        `callback`, `timeouts`, `retry`, `rateLimit`, `operations`, `health`,
+        `queue`. An unknown key is `400 InvalidInput` (never silently
+        ignored); arrays
+        are replaced wholesale; `null` is rejected. `id` is immutable. Every
+        accepted patch — including an endpoint change and a `simulator` →
+        `live` mode switch — writes a new immutable version (audit row with
+        actor, timestamp and changed fields) in one transaction; the new
+        version determines call behavior on subsequent invokes with **no
+        deploy**. The new `baseUrl` is SSRF-validated at save time. Requires
+        the `manageIntegrationSystem` Cedar action.
+      tags: [integrationSystem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/IntegrationSystemPatch"
+            examples:
+              goLive:
+                summary: Flip simulator → live and re-point the endpoint
+                value:
+                  mode: live
+                  baseUrl: https://cosmos.vendor.test
+      responses:
+        "200":
+          description: The updated entry (new current version).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationSystem"
+              examples:
+                updated:
+                  summary: Version 2, now live
+                  value:
+                    id: cosmos
+                    href: /tmf-api/integrationHubManagement/v5/integrationSystem/cosmos
+                    "@type": IntegrationSystem
+                    name: Cosmos
+                    kind: fulfillment
+                    mode: live
+                    baseUrl: https://cosmos.vendor.test
+                    auth:
+                      type: oauth2-client-credentials
+                      tokenUrl: https://cosmos-sim.test/oauth/token
+                      scopes: [fulfillment]
+                      secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/oauth2-AbCdEf
+                    callback:
+                      mode: webhook
+                      verification: hmac-sha256
+                      secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf
+                    timeouts:
+                      connectMs: 3000
+                      readMs: 15000
+                    retry:
+                      maxAttempts: 5
+                      initialInterval: PT2S
+                      backoffCoefficient: 2.0
+                      maxInterval: PT5M
+                    rateLimit:
+                      requestsPerSecond: 10
+                      burst: 20
+                    operations:
+                      - name: activateService
+                        method: POST
+                        path: /services/activations
+                        completion: callback
+                        requestMapping: cosmos/activate-req
+                        responseMapping: cosmos/activate-resp
+                        externalRefPath: "$.activationId"
+                    health:
+                      path: /health
+                      intervalMinutes: 5
+                    version: 2
+                    healthStatus: healthy
+                    healthCheckedAt: "2026-12-07T10:00:00Z"
+                    createdAt: "2026-12-01T09:00:00Z"
+                    updatedAt: "2026-12-07T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteIntegrationSystem
+      summary: Delete a registry entry (soft delete)
+      description: >
+        Soft-deletes the entry: it disappears from collections and reads
+        (`404`), invokes fail with the non-retryable `unknown-system`
+        business result, and callbacks for it are stored for audit (`202`).
+        The version history stays readable. In-flight completions already
+        recorded in the correlation store are unaffected (their TTL bounds
+        them). Writes a `deleted` audit version. Requires the
+        `manageIntegrationSystem` Cedar action.
+      tags: [integrationSystem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "204":
+          description: The entry is deleted.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/integrationSystem/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/SystemId"
+    get:
+      operationId: listIntegrationSystemVersions
+      summary: Read the version history (audit trail)
+      description: >
+        Paginated list of the entry's immutable versions, newest first, each
+        with the acting identity, timestamp, changed fields and the full
+        snapshot. This is the audit trail the spec's audit scenario reads.
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits).
+      tags: [integrationSystem]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of versions.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [integrationSystemVersion]
+                properties:
+                  integrationSystemVersion:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/IntegrationSystemVersion"
+              examples:
+                history:
+                  summary: Two versions
+                  value:
+                    integrationSystemVersion:
+                      - systemId: cosmos
+                        version: 2
+                        action: updated
+                        actor: engineer@galaxy.test
+                        changedFields: [mode, baseUrl]
+                        createdAt: "2026-12-07T11:00:00Z"
+                        snapshot:
+                          id: cosmos
+                          kind: fulfillment
+                          mode: live
+                          baseUrl: https://cosmos.vendor.test
+                          version: 2
+                      - systemId: cosmos
+                        version: 1
+                        action: created
+                        actor: engineer@galaxy.test
+                        changedFields: [id, name, kind, mode, baseUrl, auth, callback, timeouts, retry, rateLimit, operations, health]
+                        createdAt: "2026-12-01T09:00:00Z"
+                        snapshot:
+                          id: cosmos
+                          kind: fulfillment
+                          mode: simulator
+                          baseUrl: https://cosmos-sim.test
+                          version: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tmf-api/integrationHubManagement/v5/mapping:
+    get:
+      operationId: listMapping
+      summary: List mapping versions
+      description: >
+        Paginated list of mapping versions ordered by `id, version`. Filters
+        (exact match, ANDed): `systemId`, `id` (the mapping id), `status`,
+        `direction`. Requires a Cognito JWT and the Cedar action
+        `viewMapping` (fail closed; `admin` inherits).
+      tags: [mapping]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/MappingFields"
+        - $ref: "#/components/parameters/SystemIdFilter"
+        - $ref: "#/components/parameters/MappingIdFilter"
+        - $ref: "#/components/parameters/MappingStatusFilter"
+        - $ref: "#/components/parameters/MappingDirectionFilter"
+      responses:
+        "200":
+          description: A page of mapping versions.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mapping]
+                properties:
+                  mapping:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Mapping"
+              examples:
+                page:
+                  summary: An active request mapping
+                  value:
+                    mapping:
+                      - id: cosmos-activate-req
+                        href: /tmf-api/integrationHubManagement/v5/mapping/cosmos-activate-req
+                        "@type": Mapping
+                        systemId: cosmos
+                        direction: request
+                        version: 1
+                        status: active
+                        expression: |
+                          {
+                            "serviceType": productType,
+                            "site": siteId,
+                            "requestedDate": expectedDate
+                          }
+                        createdAt: "2026-12-01T09:00:00Z"
+                        createdBy: engineer@galaxy.test
+                        activatedAt: "2026-12-01T09:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createMapping
+      summary: Create a mapping (first version)
+      description: >
+        Creates a mapping and its version 1. The `id` is caller-chosen
+        kebab-case and globally unique; an existing `id` is `409
+        StateConflict`. The `systemId` must reference a live registry entry
+        (`400 UnknownReference`). The `expression` is compile-validated at
+        save time: an expression that cannot be parsed/compiled is `400
+        InvalidMappingExpression` and nothing is stored. `status` may be
+        `proposed` (default — the write path for the future onboarding agent;
+        proposed mappings are **not** used by calls until a human activates
+        them) or `active` (activated immediately, same validation). A
+        `request`/`response` mapping referenced by an operation must be
+        `active` at call time. Requires the `manageMapping` Cedar action.
+      tags: [mapping]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingCreate"
+            examples:
+              proposed:
+                summary: An agent-style proposal
+                value:
+                  id: cosmos-activate-req
+                  systemId: cosmos
+                  direction: request
+                  description: Proposed by the onboarding agent from the uploaded OpenAPI
+                  status: proposed
+                  expression: |
+                    {
+                      "serviceType": productType,
+                      "site": siteId,
+                      "requestedDate": expectedDate
+                    }
+      responses:
+        "201":
+          description: The created mapping version.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mapping"
+              examples:
+                created:
+                  summary: Stored as proposed
+                  value:
+                    id: cosmos-activate-req
+                    href: /tmf-api/integrationHubManagement/v5/mapping/cosmos-activate-req
+                    "@type": Mapping
+                    systemId: cosmos
+                    direction: request
+                    version: 1
+                    status: proposed
+                    expression: |
+                      {
+                        "serviceType": productType,
+                        "site": siteId,
+                        "requestedDate": expectedDate
+                      }
+                    createdAt: "2026-12-07T10:00:00Z"
+                    createdBy: engineer@galaxy.test
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/mapping/{id}:
+    parameters:
+      - $ref: "#/components/parameters/MappingIdPath"
+    get:
+      operationId: getMapping
+      summary: Read a mapping (active version by default)
+      description: >
+        Reads the mapping's **active** version; with `version=n` reads that
+        specific version (prior versions remain readable with their own
+        content). A mapping with no active version and no `version` selector
+        is `404`; an unknown `id` or unknown version is `404`. Requires a
+        Cognito JWT and the Cedar action `viewMapping` (fail closed; `admin`
+        inherits).
+      tags: [mapping]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: version
+          in: query
+          required: false
+          description: Read this specific version (an empty value is `400`).
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: "#/components/parameters/MappingFields"
+      responses:
+        "200":
+          description: The mapping version.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mapping"
+              examples:
+                active:
+                  summary: The active version
+                  value:
+                    id: cosmos-activate-req
+                    href: /tmf-api/integrationHubManagement/v5/mapping/cosmos-activate-req
+                    "@type": Mapping
+                    systemId: cosmos
+                    direction: request
+                    version: 2
+                    status: active
+                    expression: |
+                      {
+                        "serviceType": productType,
+                        "site": siteId,
+                        "requestedDate": expectedDate,
+                        "bandwidthMbps": bandwidth
+                      }
+                    createdAt: "2026-12-06T15:00:00Z"
+                    createdBy: engineer@galaxy.test
+                    activatedAt: "2026-12-06T15:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tmf-api/integrationHubManagement/v5/mapping/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/MappingIdPath"
+    post:
+      operationId: createMappingVersion
+      summary: Create a new mapping version (proposed)
+      description: >
+        Creates the next version of the mapping, stored `proposed` — the
+        current active version is untouched and keeps serving calls until the
+        new version is activated ("a new mapping version does not mutate the
+        old one"). The `expression` is compile-validated at save time (`400
+        InvalidMappingExpression` otherwise). Requires the `manageMapping`
+        Cedar action.
+      tags: [mapping]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingVersionCreate"
+            examples:
+              newVersion:
+                summary: A revised expression
+                value:
+                  description: Add bandwidth
+                  expression: |
+                    {
+                      "serviceType": productType,
+                      "site": siteId,
+                      "requestedDate": expectedDate,
+                      "bandwidthMbps": bandwidth
+                    }
+      responses:
+        "201":
+          description: The new proposed version.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mapping"
+              examples:
+                created:
+                  summary: Version 2, proposed
+                  value:
+                    id: cosmos-activate-req
+                    href: /tmf-api/integrationHubManagement/v5/mapping/cosmos-activate-req
+                    "@type": Mapping
+                    systemId: cosmos
+                    direction: request
+                    version: 2
+                    status: proposed
+                    expression: |
+                      {
+                        "serviceType": productType,
+                        "site": siteId,
+                        "requestedDate": expectedDate,
+                        "bandwidthMbps": bandwidth
+                      }
+                    createdAt: "2026-12-06T15:00:00Z"
+                    createdBy: engineer@galaxy.test
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/mapping/{id}/activate:
+    parameters:
+      - $ref: "#/components/parameters/MappingIdPath"
+    post:
+      operationId: activateMapping
+      summary: Activate a mapping version
+      description: >
+        Activates the mapping's latest `proposed` version, or the version
+        named in the body. In one transaction the previously active version
+        becomes `retired` and the new version becomes `active` — calls use
+        only the active version, and the change takes effect on subsequent
+        invokes with **no deploy**. Activating a version that is not
+        `proposed` (or a missing version) is `409 StateConflict`. Requires
+        the `manageMapping` Cedar action.
+      tags: [mapping]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MappingActivate"
+            examples:
+              latest:
+                summary: Activate the latest proposed version
+                value: {}
+              specific:
+                summary: Activate version 2
+                value:
+                  version: 2
+      responses:
+        "200":
+          description: The activated version.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mapping"
+              examples:
+                activated:
+                  summary: Version 2 now active
+                  value:
+                    id: cosmos-activate-req
+                    href: /tmf-api/integrationHubManagement/v5/mapping/cosmos-activate-req
+                    "@type": Mapping
+                    systemId: cosmos
+                    direction: request
+                    version: 2
+                    status: active
+                    expression: |
+                      {
+                        "serviceType": productType,
+                        "site": siteId,
+                        "requestedDate": expectedDate,
+                        "bandwidthMbps": bandwidth
+                      }
+                    createdAt: "2026-12-06T15:00:00Z"
+                    createdBy: engineer@galaxy.test
+                    activatedAt: "2026-12-06T15:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/mapping/{id}/retire:
+    parameters:
+      - $ref: "#/components/parameters/MappingIdPath"
+    post:
+      operationId: retireMapping
+      summary: Retire the active mapping version
+      description: >
+        Retires the mapping's active version (operations referencing it then
+        fail at call time with the non-retryable `mapping-not-active` error
+        until a new version is activated). Retiring a mapping with no active
+        version is `409 StateConflict`. Requires the `manageMapping` Cedar
+        action.
+      tags: [mapping]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The retired version.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Mapping"
+              examples:
+                retired:
+                  summary: Version 2 retired
+                  value:
+                    id: cosmos-activate-req
+                    href: /tmf-api/integrationHubManagement/v5/mapping/cosmos-activate-req
+                    "@type": Mapping
+                    systemId: cosmos
+                    direction: request
+                    version: 2
+                    status: retired
+                    expression: |
+                      {
+                        "serviceType": productType,
+                        "site": siteId,
+                        "requestedDate": expectedDate,
+                        "bandwidthMbps": bandwidth
+                      }
+                    createdAt: "2026-12-06T15:00:00Z"
+                    createdBy: engineer@galaxy.test
+                    activatedAt: "2026-12-06T15:05:00Z"
+                    retiredAt: "2026-12-07T12:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/openApiDescription:
+    get:
+      operationId: listOpenApiDescription
+      summary: List uploaded OpenAPI descriptions
+      description: >
+        Paginated list ordered by `systemId, version`, newest first per
+        system. Filter (exact match): `systemId`. Requires a Cognito JWT and
+        the Cedar action `viewIntegrationSystem` (fail closed; `admin`
+        inherits).
+      tags: [openApiDescription]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/OpenApiFields"
+        - $ref: "#/components/parameters/SystemIdFilter"
+      responses:
+        "200":
+          description: A page of upload metadata.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [openApiDescription]
+                properties:
+                  openApiDescription:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OpenApiDescription"
+              examples:
+                page:
+                  summary: One upload
+                  value:
+                    openApiDescription:
+                      - id: 3f2b6c1e-0d5a-4a7b-9c8d-1e2f3a4b5c6d
+                        href: /tmf-api/integrationHubManagement/v5/openApiDescription/3f2b6c1e-0d5a-4a7b-9c8d-1e2f3a4b5c6d
+                        "@type": OpenApiDescription
+                        systemId: cosmos
+                        version: 1
+                        format: yaml
+                        checksum: sha256:9d6f2b1c8a7e5d4c3b2a1908765432fedcba9876543210abcdef1234567890ab
+                        sizeBytes: 4096
+                        uploadedBy: engineer@galaxy.test
+                        createdAt: "2026-12-07T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createOpenApiDescription
+      summary: Upload a system's OpenAPI description
+      description: >
+        Stores a vendor OpenAPI description for a registered system (the
+        onboarding wizard's upload step; the future onboarding agent reads
+        these for mapping proposals). The content must be a parsable OpenAPI
+        3.x document (a JSON or YAML document whose `openapi` field matches
+        `3.x` and which contains a `paths` object); anything else is `400
+        InvalidOpenApiDescription` and nothing is stored. Upload-abuse guards:
+        the content is capped at **1 MiB** (`maxLength: 1048576` on `content`
+        → `400` above the cap, checked before parsing), and YAML parsing runs
+        under an alias-expansion and nesting-depth guard — a billion-laughs-
+        style bomb is rejected `400 InvalidOpenApiDescription`, never
+        expanded. The document is
+        stored in the hub's S3 bucket (encrypted, public access blocked) and
+        its metadata (system, version, checksum, size) in the registry. An
+        unknown `systemId` is `400 UnknownReference`. Requires the
+        `manageIntegrationSystem` Cedar action.
+      tags: [openApiDescription]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenApiDescriptionCreate"
+            examples:
+              upload:
+                summary: A YAML description
+                value:
+                  systemId: cosmos
+                  format: yaml
+                  content: |
+                    openapi: 3.1.0
+                    info:
+                      title: Cosmos Fulfillment API
+                      version: 1.0.0
+                    paths:
+                      /services/activations:
+                        post:
+                          summary: Activate a service
+                          responses:
+                            "202":
+                              description: Accepted
+                              content:
+                                application/json:
+                                  schema:
+                                    type: object
+                                    properties:
+                                      activationId:
+                                        type: string
+      responses:
+        "201":
+          description: The stored upload metadata.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenApiDescription"
+              examples:
+                stored:
+                  summary: Version 1 for cosmos
+                  value:
+                    id: 3f2b6c1e-0d5a-4a7b-9c8d-1e2f3a4b5c6d
+                    href: /tmf-api/integrationHubManagement/v5/openApiDescription/3f2b6c1e-0d5a-4a7b-9c8d-1e2f3a4b5c6d
+                    "@type": OpenApiDescription
+                    systemId: cosmos
+                    version: 1
+                    format: yaml
+                    checksum: sha256:9d6f2b1c8a7e5d4c3b2a1908765432fedcba9876543210abcdef1234567890ab
+                    sizeBytes: 4096
+                    uploadedBy: engineer@galaxy.test
+                    createdAt: "2026-12-07T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/integrationHubManagement/v5/openApiDescription/{id}:
+    parameters:
+      - $ref: "#/components/parameters/OpenApiId"
+    get:
+      operationId: getOpenApiDescription
+      summary: Read upload metadata
+      description: >
+        Requires a Cognito JWT and the Cedar action `viewIntegrationSystem`
+        (fail closed; `admin` inherits). An unknown `id` is `404`.
+      tags: [openApiDescription]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The upload metadata.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenApiDescription"
+              examples:
+                metadata:
+                  summary: One upload
+                  value:
+                    id: 3f2b6c1e-0d5a-4a7b-9c8d-1e2f3a4b5c6d
+                    href: /tmf-api/integrationHubManagement/v5/openApiDescription/3f2b6c1e-0d5a-4a7b-9c8d-1e2f3a4b5c6d
+                    "@type": OpenApiDescription
+                    systemId: cosmos
+                    version: 1
+                    format: yaml
+                    checksum: sha256:9d6f2b1c8a7e5d4c3b2a1908765432fedcba9876543210abcdef1234567890ab
+                    sizeBytes: 4096
+                    uploadedBy: engineer@galaxy.test
+                    createdAt: "2026-12-07T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tmf-api/integrationHubManagement/v5/openApiDescription/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/OpenApiId"
+    get:
+      operationId: getOpenApiDescriptionContent
+      summary: Download the stored description
+      description: >
+        Returns the stored document verbatim (YAML or JSON per the upload's
+        `format`). Requires a Cognito JWT and the Cedar action
+        `viewIntegrationSystem` (fail closed; `admin` inherits). An unknown
+        `id` is `404`. The stored document is untrusted third-party content:
+        it is served **only** as `application/yaml` or `application/json`
+        (never `text/html`) with `X-Content-Type-Options: nosniff`, so it can
+        never render inline in a browser as HTML.
+      tags: [openApiDescription]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The stored OpenAPI document.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            X-Content-Type-Options:
+              description: Always `nosniff` — the stored document is untrusted and must never be MIME-sniffed or rendered inline as HTML.
+              schema:
+                type: string
+                const: nosniff
+          content:
+            application/yaml:
+              schema:
+                type: object
+              examples:
+                yaml:
+                  summary: A YAML description
+                  value:
+                    openapi: 3.1.0
+                    info:
+                      title: Cosmos Fulfillment API
+                      version: 1.0.0
+            application/json:
+              schema:
+                type: object
+              examples:
+                json:
+                  summary: A JSON description
+                  value:
+                    openapi: 3.1.0
+                    info:
+                      title: Cosmos Fulfillment API
+                      version: 1.0.0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tmf-api/integrationHubManagement/v5/testCall:
+    post:
+      operationId: createTestCall
+      summary: Run an onboarding test call
+      description: >
+        Runs a test call against a registered system's operation **through
+        the identical invoke path** (SSRF guard, rate limit, mappings,
+        forwarded idempotency key) and reports the system's response or a
+        TMF-shaped error — the result is visible to the engineer. The command
+        is idempotency-wrapped: resubmission with the same `Idempotency-Key`
+        returns the original result and the target is **not** called a second
+        time. An unknown `systemId` or `operation` is `404` (management
+        semantics); every other business outcome — including target failures —
+        is a `200` result envelope. Requires the `manageIntegrationSystem`
+        Cedar action. Every test call is recorded in the hub's audit trail —
+        actor (user sub), `systemId`, `operation` and outcome (result status
+        or error code) as a structured log record plus the `HubTestCall`
+        metric — so outbound-path exercises are attributable even though they
+        change no registry state.
+      tags: [testCall]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestCallRequest"
+            examples:
+              call:
+                summary: A health-style sync call
+                value:
+                  systemId: cosmos
+                  operation: getActivation
+                  payload:
+                    activationId: act-123
+      responses:
+        "200":
+          description: The test-call result envelope (same shape as the invoke result).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvokeResult"
+              examples:
+                completed:
+                  summary: The target responded
+                  value:
+                    status: completed
+                    data:
+                      activationId: act-123
+                      state: active
+                failed:
+                  summary: The target rejected the call
+                  value:
+                    status: failed
+                    error:
+                      retryable: false
+                      code: target-4xx
+                      message: "target responded 400: unknown site"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /invoke:
+    post:
+      operationId: invoke
+      summary: Invoke a registered system operation (GALAXY_HUB_SEAM)
+      description: |
+        The seam's invoke command (ADR-0016 — the wire shape is fixed by the
+        delivered consumer-side adapter). Authenticated with a caller
+        component's M2M bearer; the caller must be registered and enabled in
+        the hub's `hub_caller` registry (an unregistered caller is `403
+        CallerNotRegistered`).
+
+        **Every business outcome is a `200` body.** `completed`, `accepted`
+        and `failed` are all normal results — `failed` carries the classified
+        error (`retryable`, `code`, `message`) and is never an HTTP error,
+        because the delivered seam maps any HTTPError to retryable. Non-200 is
+        reserved for transport-level faults: `400` schema violation, `401`
+        missing/invalid/expired token, `403` caller not registered or
+        disabled, `500` internal fault, `503` dependency unavailable (DSQL).
+        An unknown `systemId` or `operation` is a **business outcome**:
+        `200 {status: "failed", error: {retryable: false, code:
+        "unknown-system"}}`.
+
+        The hub applies the registry entry's timeout, rate limit and SSRF
+        guard, resolves the operation's **active** mappings at call time, and
+        forwards the caller's `idempotencyKey` to the target (as the
+        `Idempotency-Key` header) and the `correlationId` (as the outbound
+        `X-Correlation-Id` header). The command is idempotency-wrapped
+        (principal-scoped): a resubmission with the same `idempotencyKey`
+        returns the original result without a second target call — **except**
+        when the original result was `failed`, which does not consume the key
+        (the caller's retry re-invokes).
+
+        **Completion modes.** `sync` operations return `completed` (or
+        `failed`). `callback` and `poll` operations return `accepted` with the
+        `externalRef` extracted at the operation's `externalRefPath`; the hub
+        records the callback correlation **before returning** (race close).
+        When the optional `callbackId` is present (durable callers, change 6),
+        the hub records it on the correlation and completes the Durable
+        Functions wait instead of an HTTP delivery. **The `callbackId` is
+        honored only when the caller's `hub_caller` row has
+        `mode='durable'`** — the correlation row's mode always comes from
+        `hub_caller` at invoke time, never from the request. For an http-mode
+        caller a `callbackId` is ignored (logged as a warning, never stored,
+        never used for routing or durable completion) and the signed
+        completion POST is delivered to its registered callback URL as
+        usual.
+      tags: [hubSeam]
+      security:
+        - m2mBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvokeRequest"
+            examples:
+              sync:
+                summary: A sync operation
+                value:
+                  systemId: cosmos
+                  operation: getActivation
+                  payload:
+                    activationId: act-123
+                  idempotencyKey: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                  correlationId: corr-9
+              callback:
+                summary: A callback operation from a durable caller
+                value:
+                  systemId: cosmos
+                  operation: activateService
+                  payload:
+                    productType: dia
+                    siteId: site-1
+                    expectedDate: "2026-12-20"
+                  idempotencyKey: item-42-a1
+                  correlationId: corr-10
+                  callbackId: 9b2f7c1e-5a3d-4e8f-b6c7-d8e9f0a1b2c3
+      responses:
+        "200":
+          description: >
+            The result envelope for every business outcome (completed,
+            accepted, failed).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvokeResult"
+              examples:
+                completed:
+                  summary: Sync completion
+                  value:
+                    status: completed
+                    data:
+                      activationId: act-123
+                      state: active
+                accepted:
+                  summary: Callback operation accepted
+                  value:
+                    status: accepted
+                    externalRef: act-456
+                failedRetryable:
+                  summary: Target timeout — retryable
+                  value:
+                    status: failed
+                    error:
+                      retryable: true
+                      code: target-timeout
+                      message: "target read timeout after 15000ms"
+                failedPermanent:
+                  summary: Target validation error — non-retryable
+                  value:
+                    status: failed
+                    error:
+                      retryable: false
+                      code: target-4xx
+                      message: "target responded 400: unknown site"
+                unknownSystem:
+                  summary: Unknown system — business outcome
+                  value:
+                    status: failed
+                    error:
+                      retryable: false
+                      code: unknown-system
+                      message: "no live registry entry 'telepathy'"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /poll:
+    post:
+      operationId: poll
+      summary: Poll a completion (GALAXY_HUB_SEAM)
+      description: |
+        The seam's status-poll command (ADR-0016) — the caller's
+        reconciliation path for an `accepted` result. Authenticated with a
+        caller component's M2M bearer (same `hub_caller` gate as `/invoke`).
+        Every outcome is a `200` body: `confirmed` (the completion store
+        already holds the result — a callback arrived, or an earlier poll
+        reached a terminal state), `pending` (still in flight; the hub queries
+        the operation's status path through the SSRF guard and rate limit and
+        records a terminal state it observes), or `failed` (the target
+        reported failure — carries the classified error). Non-200 is reserved
+        for transport-level faults (`400`, `401`, `403`, `500`, `503`).
+      tags: [hubSeam]
+      security:
+        - m2mBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PollRequest"
+            examples:
+              poll:
+                summary: Poll an accepted dispatch
+                value:
+                  systemId: cosmos
+                  operation: activateService
+                  externalRef: act-456
+                  correlationId: corr-10
+      responses:
+        "200":
+          description: The poll outcome.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PollResult"
+              examples:
+                confirmed:
+                  summary: Completion recorded
+                  value:
+                    status: confirmed
+                    data:
+                      activationId: act-456
+                      state: active
+                    confirmedAt: "2026-12-07T10:05:00Z"
+                pending:
+                  summary: Still in flight
+                  value:
+                    status: pending
+                failed:
+                  summary: Target reported failure
+                  value:
+                    status: failed
+                    error:
+                      retryable: false
+                      code: target-4xx
+                      message: "target reported state: rejected"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /callbacks/{systemId}:
+    post:
+      operationId: receiveCallback
+      summary: Receive a signed completion callback from an external system
+      description: |
+        The inbound callback receiver. An external system delivers a
+        completion here after an `accepted` invoke. Authentication is per
+        registry-entry configuration — **never user tokens**:
+
+        - **HMAC** (`verification: hmac-sha256`): `X-Galaxy-Signature` =
+          HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw body>"` with the
+          registry entry's callback secret
+          (`galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`),
+          compared in constant time; `X-Galaxy-Timestamp` is a Unix epoch
+          seconds value and signatures older than **5 minutes** are rejected.
+        - **OAuth bearer** (`verification: oauth-bearer`): a bearer token
+          verified against the entry's configured token introspection
+          endpoint (`callback.tokenUrl`, required for this verification at
+          save time). **The endpoint is pinned:** its host must equal the
+          entry's registered `baseUrl` host (any other origin is rejected at
+          save time and re-checked per call), and the verification call runs
+          through the SSRF guard like every other outbound call — an
+          unguarded outbound call to registry-controlled data would be an
+          SSRF vector. Invalid token or failed verification → `401`.
+
+        The payload is validated against the matched operation's response
+        mapping and the external ref is extracted at the operation's
+        `externalRefPath` (the receiver evaluates each `callback`-mode
+        operation's `externalRefPath` in declaration order; the first
+        non-null extraction wins, and the correlation row's operation then
+        governs validation). The hub then correlates by `systemId` +
+        external ref in its completion store and completes waiting work
+        **exactly once**:
+
+        - valid, matched, not yet completed → the completion is recorded and
+          routed (signed POST to an http-mode caller's registered URL, or the
+          Durable Functions wait completed for a durable caller); `200`.
+        - **duplicate** (already completed) → `200` no-op, no side effects.
+        - **unknown or late ref** (no correlation row yet) → stored for audit
+          and answered `202`; a late correlation registration completes it
+          immediately (race close, ADR-0017).
+        - bad/stale signature or invalid token → `401`, logged with the
+          correlation id, nothing resolved.
+        - payload failing the response mapping or carrying no extractable
+          external ref → `400`, wait not resolved, rejection recorded.
+        - unregistered or deleted `systemId` → `404`, not processed.
+      tags: [callbackReceiver]
+      security:
+        - callbackSignature: []
+          callbackTimestamp: []
+        - callbackOAuth: []
+      parameters:
+        - name: systemId
+          in: path
+          required: true
+          description: The registry entry id the callback belongs to.
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+      requestBody:
+        required: true
+        description: >
+          The system's callback payload (vendor shape). The external ref is
+          located at the operation's `externalRefPath` (JSONata); the rest of
+          the payload is validated against the operation's response mapping.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+            examples:
+              completion:
+                summary: A fulfillment completion
+                value:
+                  activationId: act-456
+                  state: active
+                  completedAt: "2026-12-07T10:05:00Z"
+      responses:
+        "200":
+          description: >
+            The completion was recorded and routed (`completed`), or the
+            callback was a duplicate of an already-completed ref (`duplicate`
+            — acknowledged, no side effects).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallbackResponse"
+              examples:
+                completed:
+                  summary: First delivery resolved the wait
+                  value:
+                    result: completed
+                duplicate:
+                  summary: Redelivery — no-op
+                  value:
+                    result: duplicate
+        "202":
+          description: >
+            Unknown or late external ref: the completion is stored for audit
+            (and completes immediately if a correlation registration arrives
+            later); no wait was resolved.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallbackResponse"
+              examples:
+                stored:
+                  summary: Stored for audit
+                  value:
+                    result: stored-for-audit
+        "400":
+          description: >
+            TMF `Error` — the payload failed the response mapping or carries
+            no extractable external ref (`reason: InvalidCallbackPayload` /
+            `MissingExternalRef`). The wait is not resolved; the rejection is
+            recorded for audit.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                mappingFailure:
+                  summary: Payload fails the response mapping
+                  value:
+                    code: "400"
+                    reason: InvalidCallbackPayload
+                    message: "callback payload does not satisfy the response mapping 'cosmos/activate-resp'"
+                    status: "400"
+        "401":
+          description: >
+            TMF `Error` — missing, malformed, mismatched or stale signature,
+            or an invalid OAuth bearer (`reason: InvalidSignature` /
+            `Unauthorized`). The callback is not processed; the rejection is
+            logged with its correlation id.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                badSignature:
+                  summary: Signature mismatch
+                  value:
+                    code: "401"
+                    reason: InvalidSignature
+                    message: "Callback signature is missing, malformed or outside the replay window"
+                    status: "401"
+        "404":
+          description: >
+            TMF `Error` — the `systemId` is not a live registry entry. The
+            callback is not processed.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                unknownSystem:
+                  summary: Unregistered system
+                  value:
+                    code: "404"
+                    reason: NotFound
+                    message: "no live registry entry 'telepathy'"
+                    status: "404"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified): user tokens
+        from the authorization-code + PKCE flow (roles in `cognito:groups`).
+        Missing, expired, malformed or tampered tokens are rejected with a
+        TMF-shaped `401`. This is the platform-standard scheme shared by every
+        Galaxy component contract.
+    m2mBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A machine-to-machine JWT from the Cognito client-credentials grant —
+        the dedicated M2M client of a caller component (inventory-sync,
+        orchestration, …; client ids from ComponentIdentities, registered in
+        the hub's `hub_caller` registry). The audience must include the hub
+        API's client ids. Missing, expired or malformed tokens are rejected
+        with `401`; a token whose client is not a registered, enabled caller
+        is `403 CallerNotRegistered`.
+    callbackSignature:
+      type: apiKey
+      in: header
+      name: X-Galaxy-Signature
+      description: |
+        HMAC-SHA256 signature of `"<X-Galaxy-Timestamp>.<raw body>"` with the
+        registry entry's callback secret, hex-encoded. Verified in constant
+        time; a mismatch is `401 InvalidSignature`.
+    callbackTimestamp:
+      type: apiKey
+      in: header
+      name: X-Galaxy-Timestamp
+      description: |
+        The Unix epoch seconds value signed into `X-Galaxy-Signature`.
+        Signatures older than 5 minutes are rejected (`401
+        InvalidSignature`) — the replay window.
+    callbackOAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        OAuth bearer token for entries configured with
+        `callback.verification: oauth-bearer`, verified against the entry's
+        configured token introspection endpoint — pinned to the entry's
+        registered `baseUrl` host and reached through the SSRF guard (an
+        off-host token endpoint is rejected at save time). An invalid token
+        is `401`.
+  parameters:
+    SystemId:
+      name: id
+      in: path
+      required: true
+      description: The registry entry id (caller-chosen kebab-case).
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+    MappingIdPath:
+      name: id
+      in: path
+      required: true
+      description: The mapping id (caller-chosen kebab-case, globally unique).
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+    OpenApiId:
+      name: id
+      in: path
+      required: true
+      description: The OpenAPI description upload id (UUID).
+      schema:
+        type: string
+        format: uuid
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id (`^[A-Za-z0-9._-]{1,64}$`). When absent or not
+        matching, a generated id is substituted; the effective value is echoed
+        in the `X-Correlation-Id` response header. On `/invoke` the request
+        body's `correlationId` is what gets propagated to the target. The
+        bound is a substitution rule, not a rejection, so no `maxLength` is
+        declared.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Idempotency key for the creation command. A duplicate with the same
+        key returns the original status and body and creates nothing; scoped
+        to the authenticated principal. Absent → `400 MissingIdempotencyKey`.
+        The gateway hashes the key, so no length bound is enforced; none is
+        declared.
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Optional key for a state-idempotent command; when present a duplicate
+        returns the original result. Never reuse a key across different
+        payloads. The gateway hashes the key, so no length bound is enforced;
+        none is declared.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item (an empty value is `400`).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum items per page (an empty value is `400`).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    IntegrationSystemFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated **top-level** attributes (TMF630). Allow-list: `id,
+        href, @type, name, description, kind, mode, baseUrl, auth, callback,
+        timeouts, retry, rateLimit, operations, health, healthStatus,
+        healthCheckedAt, version, createdAt, updatedAt`. `id`, `href` and
+        `@type` are always included. A nested path or unknown attribute is
+        `400 InvalidInput`.
+      schema:
+        type: string
+    MappingFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Top-level attributes. Allow-list: `id, href, @type, systemId,
+        direction, version, status, expression, description, createdAt,
+        createdBy, activatedAt, retiredAt`. Nested paths are `400`.
+      schema:
+        type: string
+    OpenApiFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Top-level attributes. Allow-list: `id, href, @type, systemId, version,
+        format, checksum, sizeBytes, uploadedBy, createdAt`. Nested paths are
+        `400`.
+      schema:
+        type: string
+    KindFilter:
+      name: kind
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [fulfillment, billing, inventory, party, cpq]
+    ModeFilter:
+      name: mode
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [simulator, live]
+    SystemIdFilter:
+      name: systemId
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+    MappingIdFilter:
+      name: id
+      in: query
+      required: false
+      description: Filter by mapping id (exact match).
+      schema:
+        type: string
+        minLength: 1
+    MappingStatusFilter:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [proposed, active, retired]
+    MappingDirectionFilter:
+      name: direction
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [request, response]
+  headers:
+    XTotalCount:
+      description: Total number of items matching the query (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page.
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The effective correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: URI of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        Validation failure — TMF `Error` with `code: "400"` and a `reason`
+        from the catalogue: `InvalidInput`, `MissingIdempotencyKey`,
+        `InlineSecretValue`, `InvalidMappingExpression`,
+        `InvalidOpenApiDescription`, `InvalidCallbackPayload`,
+        `MissingExternalRef`, `SsrfBlocked`, `UnknownReference`. The message
+        names the offending field or reference. Nothing is stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidInput:
+              summary: Missing base endpoint
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "baseUrl is required"
+                status: "400"
+            inlineSecret:
+              summary: Raw secret value supplied
+              value:
+                code: "400"
+                reason: InlineSecretValue
+                message: "auth.secretArn is required; secret values must never be supplied inline"
+                status: "400"
+            invalidExpression:
+              summary: Expression does not compile
+              value:
+                code: "400"
+                reason: InvalidMappingExpression
+                message: "expression does not compile: unexpected token '('"
+                status: "400"
+            ssrfBlocked:
+              summary: Endpoint resolves to a blocked range
+              value:
+                code: "400"
+                reason: SsrfBlocked
+                message: "baseUrl resolves to a blocked address range (169.254.0.0/16)"
+                status: "400"
+    Unauthorized:
+      description: >
+        Missing, invalid or expired token — TMF `Error` with `code: "401"`,
+        `reason: Unauthorized` (or `InvalidSignature` on the callback
+        receiver).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: No token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "a valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        Authenticated but not permitted — TMF `Error` with `code: "403"`,
+        `reason: Forbidden` (management: the caller lacks the integration-
+        engineer role) or `reason: CallerNotRegistered` (seam: the M2M client
+        is not a registered, enabled caller).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Missing role
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "the integrationEngineer role is required"
+                status: "403"
+            callerNotRegistered:
+              summary: Unregistered M2M caller
+              value:
+                code: "403"
+                reason: CallerNotRegistered
+                message: "the calling client is not a registered, enabled hub caller"
+                status: "403"
+    NotFound:
+      description: >-
+        Unknown resource — TMF Error with code "404", reason NotFound.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Unknown registry entry
+              value:
+                code: "404"
+                reason: NotFound
+                message: "registry entry 'sys-does-not-exist' does not exist"
+                status: "404"
+    Conflict:
+      description: >
+        State conflict — TMF `Error` with `code: "409"`, `reason:
+        StateConflict` (e.g. an `id` that already exists, or activating a
+        version that is not `proposed`). Nothing is stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            conflict:
+              summary: Duplicate id
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "registry entry 'cosmos' already exists"
+                status: "409"
+    InternalError:
+      description: >
+        Internal fault — TMF `Error` with `code: "500"`, `reason:
+        InternalServerError`. No secret or payload content appears in the
+        message.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Internal fault
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "unexpected internal error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        Dependency unavailable — TMF `Error` with `code: "503"`, `reason:
+        ServiceUnavailable` (Cedar fail-closed → `PolicyServiceUnavailable`;
+        DSQL unavailable → `ServiceUnavailable`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unavailable:
+              summary: Policy service unavailable
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "the authorization decision service is unavailable"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: The TMF `Error` schema (TMF630).
+      required: [code, reason]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          description: Human-readable detail naming the offending element. No secrets or PII.
+        status:
+          type: string
+        referenceError:
+          type: string
+        "@type":
+          type: string
+    SystemKind:
+      type: string
+      description: The registry entry kind (DSQL text + CHECK; no CREATE TYPE).
+      enum: [fulfillment, billing, inventory, party, cpq]
+    SystemMode:
+      type: string
+      description: >
+        `simulator` or `live`. Switching this (with the endpoint) is the
+        no-deploy demo moment; in `live` mode only the registered host is
+        allowed.
+      enum: [simulator, live]
+    SystemAuth:
+      type: object
+      description: >
+        Outbound authentication. Conditional requirements (enforced at save
+        time, `400 InvalidInput` otherwise): `api-key` requires `headerName`
+        and `secretArn`; `basic` requires `secretArn`;
+        `oauth2-client-credentials` requires `tokenUrl` and `secretArn`.
+        `secretArn` must live in the hub-managed namespace
+        `galaxy/dev/integration-hub/registry/<systemId>/`; an inline secret
+        value is rejected `400 InlineSecretValue` and no secret value is ever
+        readable back.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [none, api-key, basic, oauth2-client-credentials]
+        headerName:
+          type: string
+          description: "Required for `api-key`: the header the key is sent in."
+        tokenUrl:
+          type: string
+          format: uri
+          description: >
+            Required for `oauth2-client-credentials`: the token endpoint.
+            Pinned to the entry's registered `baseUrl` host (save-time
+            validation; the token fetch runs through the SSRF guard)."
+        scopes:
+          type: array
+          items:
+            type: string
+          description: "OAuth2 scopes requested with the token."
+        secretArn:
+          type: string
+          pattern: "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:galaxy/dev/integration-hub/registry/"
+          description: >
+            ARN of the secret holding the credential value. Never the value.
+    SystemCallback:
+      type: object
+      description: >
+        Inbound callback verification configuration for this system's
+        callbacks to the hub's receiver. Conditional requirements (enforced
+        at save time, `400 InvalidInput` otherwise): `verification:
+        hmac-sha256` requires `secretArn`, which must live in the
+        hub-managed registry namespace; `verification: oauth-bearer` requires
+        `tokenUrl`, the introspection endpoint the hub verifies the bearer
+        against.
+      required: [mode, verification]
+      properties:
+        mode:
+          type: string
+          enum: [webhook, none]
+        verification:
+          type: string
+          enum: [hmac-sha256, oauth-bearer]
+        secretArn:
+          type: string
+          pattern: "^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:galaxy/dev/integration-hub/registry/"
+          description: "Required for `hmac-sha256`: the ARN of the inbound callback HMAC secret."
+        tokenUrl:
+          type: string
+          format: uri
+          description: >
+            Required for `oauth-bearer`: the token introspection endpoint the
+            hub verifies the bearer against. Pinned to the entry's registered
+            `baseUrl` host (save-time validation; the verification call runs
+            through the SSRF guard)."
+    Timeouts:
+      type: object
+      required: [connectMs, readMs]
+      properties:
+        connectMs:
+          type: integer
+          minimum: 100
+          maximum: 30000
+        readMs:
+          type: integer
+          minimum: 100
+          maximum: 120000
+    RetryPolicy:
+      type: object
+      description: >
+        The retry policy the **caller's** durable step applies (the hub never
+        retries beyond one immediate connection retry). ISO 8601 durations.
+      required: [maxAttempts, initialInterval, backoffCoefficient, maxInterval]
+      properties:
+        maxAttempts:
+          type: integer
+          minimum: 1
+          maximum: 20
+        initialInterval:
+          type: string
+          pattern: "^PT[0-9]+(\\.[0-9]+)?[SM]$"
+        backoffCoefficient:
+          type: number
+          minimum: 1
+          maximum: 10
+        maxInterval:
+          type: string
+          pattern: "^PT[0-9]+(\\.[0-9]+)?[SM]$"
+    RateLimit:
+      type: object
+      description: >
+        Per-system token bucket (DynamoDB conditional updates). A call over
+        the limit is rejected immediately as a retryable `rate-limited`
+        error; the endpoint is never called beyond the limit.
+      required: [requestsPerSecond, burst]
+      properties:
+        requestsPerSecond:
+          type: number
+          exclusiveMinimum: 0
+        burst:
+          type: integer
+          minimum: 1
+    QueueConfig:
+      type: object
+      description: >
+        Queue-transport configuration — required when any operation declares
+        `transport: queue` (enforced at save time, `400 InvalidInput`
+        otherwise). The queue transport delivers the mapped payload (with the
+        correlation id) to the configured SQS queue or EventBridge bus the
+        system consumes; the invoke result is `accepted` with the transport
+        message id as the external ref. Completion arrives later through the
+        callback receiver. Conditional requirement (enforced at save time):
+        `type: eventbridge` requires `detailType`.
+
+        **Destination shape rule (save-time validated, `400 InvalidInput`
+        otherwise).** The destination is pinned to this account and region
+        with the `galaxy-` namespace prefix, matching the hub's IAM grants
+        exactly: `type: sqs` requires the queue **ARN**
+        `arn:aws:sqs:us-east-2:<account-id>:galaxy-<name>` (a queue URL is
+        rejected — the hub derives the URL from the ARN); `type:
+        eventbridge` requires a bus **name** matching `galaxy-<name>`. Any
+        other destination is rejected at save time, so the queue transport
+        can never be aimed at an arbitrary queue or bus.
+      required: [type, destination]
+      properties:
+        type:
+          type: string
+          enum: [sqs, eventbridge]
+        destination:
+          type: string
+          minLength: 1
+          description: >
+            The SQS queue ARN (`arn:aws:sqs:us-east-2:<account-id>:galaxy-*`)
+            or the EventBridge bus name (`galaxy-*`) — validated against this
+            account/region-pinned pattern at save time (`400 InvalidInput`
+            otherwise); the hub's `sqs:SendMessage` / `events:PutEvents`
+            grants cover exactly these ARNs.
+        detailType:
+          type: string
+          description: "Required for `type: eventbridge`: the event detail-type."
+    HealthConfig:
+      type: object
+      required: [path, intervalMinutes]
+      properties:
+        path:
+          type: string
+          pattern: "^/"
+          description: The health endpoint path, appended to the base URL.
+        intervalMinutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 5
+    PollStatusConfig:
+      type: object
+      description: >
+        The status query a `poll` operation uses. The hub GETs `path` (with
+        `{id}` substituted by the external ref) through the SSRF guard and
+        rate limit, maps the response with `responseMapping` to the canonical
+        `{state: "pending" | "completed" | "failed", data?}` shape, and
+        records a terminal state it observes.
+      required: [path]
+      properties:
+        method:
+          type: string
+          enum: [GET]
+          default: GET
+        path:
+          type: string
+          pattern: "^/"
+          description: "Status path; `{id}` is substituted with the external ref."
+        responseMapping:
+          type: string
+          description: >
+            Mapping id (or `<systemId>/<mappingId>`) mapping the status
+            payload to `{state, data?}`. Without it the raw response is
+            returned as `data` and `state` is read from a top-level `state`
+            field.
+    IntegrationSystemOperation:
+      type: object
+      description: >
+        A named operation of a registry entry. `requestMapping` /
+        `responseMapping` reference mappings by id or `<systemId>/<mappingId>`
+        (resolved to the **active** version at call time). Conditional
+        requirements (enforced at save time, `400 InvalidInput` otherwise):
+        `transport: rest` requires `method` and `path`; `callback` and `poll`
+        operations require `externalRefPath` (JSONata extracting the external
+        ref from the target's invoke response — for `transport: queue` it is
+        evaluated against the callback payload, which echoes the transport
+        message id); `poll` operations additionally require `status`;
+        `transport: queue` requires the entry's `queue` configuration.
+      required: [name, completion]
+      properties:
+        name:
+          type: string
+          pattern: "^[A-Za-z][A-Za-z0-9-]{0,62}$"
+          description: Unique within the entry (e.g. `activateService`).
+        transport:
+          type: string
+          enum: [rest, queue]
+          default: rest
+          description: >
+            `rest` (default): the operation's `method`/`path` are called
+            through the SSRF-guarded transport. `queue`: the mapped payload is
+            delivered to the entry's `queue` configuration instead
+            (`method`/`path` unused); the invoke result is `accepted` with the
+            transport message id as the external ref, and completion arrives
+            later through the callback receiver (the system echoes the message
+            id, located by `externalRefPath`).
+        method:
+          type: string
+          enum: [GET, POST, PUT, PATCH, DELETE]
+          description: "Required when `transport: rest` (enforced at save time, `400 InvalidInput` otherwise)."
+        path:
+          type: string
+          pattern: "^/"
+          description: >
+            Required when `transport: rest`. Path appended to the base URL;
+            `{id}` is substituted with the external ref for status queries.
+        completion:
+          type: string
+          enum: [sync, callback, poll]
+        requestMapping:
+          type: string
+          description: Mapping id or `<systemId>/<mappingId>` for the request payload.
+        responseMapping:
+          type: string
+          description: >
+            Mapping id or `<systemId>/<mappingId>`. For `sync`: maps the
+            target response to the result `data`. For `callback`: maps the
+            callback payload to the completion result.
+        externalRefPath:
+          type: string
+          description: >
+            JSONata expression extracting the external ref from the target's
+            invoke response (required for `callback` and `poll`).
+        status:
+          $ref: "#/components/schemas/PollStatusConfig"
+    IntegrationSystem:
+      type: object
+      description: >
+        A registry entry (TMF630-style resource). The current version
+        determines call behavior; prior versions stay readable through the
+        versions endpoint. Secret values are never present — only ARN
+        references.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - kind
+        - mode
+        - baseUrl
+        - auth
+        - callback
+        - timeouts
+        - retry
+        - rateLimit
+        - operations
+        - health
+        - version
+        - healthStatus
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+          description: Caller-chosen, immutable, unique.
+        href:
+          type: string
+        "@type":
+          type: string
+          const: IntegrationSystem
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        kind:
+          $ref: "#/components/schemas/SystemKind"
+        mode:
+          $ref: "#/components/schemas/SystemMode"
+        baseUrl:
+          type: string
+          pattern: "^https://"
+          description: The system's base endpoint (https only; SSRF-validated at save time).
+        auth:
+          $ref: "#/components/schemas/SystemAuth"
+        callback:
+          $ref: "#/components/schemas/SystemCallback"
+        timeouts:
+          $ref: "#/components/schemas/Timeouts"
+        retry:
+          $ref: "#/components/schemas/RetryPolicy"
+        rateLimit:
+          $ref: "#/components/schemas/RateLimit"
+        operations:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/IntegrationSystemOperation"
+        health:
+          $ref: "#/components/schemas/HealthConfig"
+        queue:
+          $ref: "#/components/schemas/QueueConfig"
+        version:
+          type: integer
+          minimum: 1
+          description: The current version number.
+        healthStatus:
+          type: string
+          enum: [healthy, unhealthy, unknown]
+          description: Read-only; set by the scheduled health checks.
+        healthCheckedAt:
+          type: string
+          format: date-time
+          description: Read-only; the last check timestamp (success or failure).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    IntegrationSystemCreate:
+      type: object
+      description: The create body (the full entry; `id` is caller-chosen).
+      required: [id, name, kind, mode, baseUrl, auth, callback, timeouts, retry, rateLimit, operations, health]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        kind:
+          $ref: "#/components/schemas/SystemKind"
+        mode:
+          $ref: "#/components/schemas/SystemMode"
+        baseUrl:
+          type: string
+          pattern: "^https://"
+        auth:
+          $ref: "#/components/schemas/SystemAuth"
+        callback:
+          $ref: "#/components/schemas/SystemCallback"
+        timeouts:
+          $ref: "#/components/schemas/Timeouts"
+        retry:
+          $ref: "#/components/schemas/RetryPolicy"
+        rateLimit:
+          $ref: "#/components/schemas/RateLimit"
+        operations:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/IntegrationSystemOperation"
+        health:
+          $ref: "#/components/schemas/HealthConfig"
+        queue:
+          $ref: "#/components/schemas/QueueConfig"
+      additionalProperties: false
+    IntegrationSystemPatch:
+      type: object
+      description: >
+        `application/merge-patch+json` against the closed mutable-field
+        allow-list. Unknown keys are `400`; arrays are replaced wholesale;
+        `null` is rejected. `id` and `kind` are immutable.
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        mode:
+          $ref: "#/components/schemas/SystemMode"
+        baseUrl:
+          type: string
+          pattern: "^https://"
+        auth:
+          $ref: "#/components/schemas/SystemAuth"
+        callback:
+          $ref: "#/components/schemas/SystemCallback"
+        timeouts:
+          $ref: "#/components/schemas/Timeouts"
+        retry:
+          $ref: "#/components/schemas/RetryPolicy"
+        rateLimit:
+          $ref: "#/components/schemas/RateLimit"
+        operations:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/IntegrationSystemOperation"
+        health:
+          $ref: "#/components/schemas/HealthConfig"
+        queue:
+          $ref: "#/components/schemas/QueueConfig"
+      additionalProperties: false
+    IntegrationSystemVersion:
+      type: object
+      description: >
+        An immutable registry version — the audit record. `changedFields`
+        names what the update touched (the create row lists every field).
+      required: [systemId, version, action, actor, changedFields, createdAt, snapshot]
+      properties:
+        systemId:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        action:
+          type: string
+          enum: [created, updated, deleted]
+        actor:
+          type: string
+          description: The acting identity (user sub or client id).
+        changedFields:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        snapshot:
+          type: object
+          additionalProperties: true
+          description: The full entry content at this version (no secret values).
+    Mapping:
+      type: object
+      description: >
+        A versioned JSONata mapping template (TMF630-style resource). At most
+        one version per mapping is `active`; calls resolve the active version
+        at call time. `proposed` mappings (the agent-proposal write path) are
+        not used until a human activates them.
+      required: [id, href, "@type", systemId, direction, version, status, expression, createdAt, createdBy]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+        href:
+          type: string
+        "@type":
+          type: string
+          const: Mapping
+        systemId:
+          type: string
+          description: The registry entry this mapping belongs to.
+        direction:
+          type: string
+          enum: [request, response]
+        version:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [proposed, active, retired]
+        expression:
+          type: string
+          minLength: 1
+          description: The JSONata expression (compile-validated at save time).
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        activatedAt:
+          type: string
+          format: date-time
+        retiredAt:
+          type: string
+          format: date-time
+    MappingCreate:
+      type: object
+      required: [id, systemId, direction, expression]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+        systemId:
+          type: string
+          minLength: 1
+        direction:
+          type: string
+          enum: [request, response]
+        description:
+          type: string
+        status:
+          type: string
+          enum: [proposed, active]
+          default: proposed
+          description: >
+            `proposed` (default — not used by calls until activated) or
+            `active` (activated immediately, same compile validation).
+        expression:
+          type: string
+          minLength: 1
+      additionalProperties: false
+    MappingVersionCreate:
+      type: object
+      required: [expression]
+      properties:
+        description:
+          type: string
+        expression:
+          type: string
+          minLength: 1
+      additionalProperties: false
+    MappingActivate:
+      type: object
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: >
+            The version to activate. Absent: the latest `proposed` version.
+      additionalProperties: false
+    OpenApiDescription:
+      type: object
+      description: Upload metadata (the document itself lives in S3).
+      required: [id, href, "@type", systemId, version, format, checksum, sizeBytes, uploadedBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: OpenApiDescription
+        systemId:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+          description: Per-system upload sequence number.
+        format:
+          type: string
+          enum: [json, yaml]
+        checksum:
+          type: string
+          pattern: "^sha256:[0-9a-f]{64}$"
+        sizeBytes:
+          type: integer
+          minimum: 1
+        uploadedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    OpenApiDescriptionCreate:
+      type: object
+      required: [systemId, format, content]
+      properties:
+        systemId:
+          type: string
+          minLength: 1
+        format:
+          type: string
+          enum: [json, yaml]
+        content:
+          type: string
+          minLength: 2
+          maxLength: 1048576
+          description: >
+            The OpenAPI 3.x document (JSON or YAML text, ≤ 1 MiB). Must parse
+            and carry an `openapi: 3.x` field and a `paths` object; anything
+            else is `400 InvalidOpenApiDescription`.
+      additionalProperties: false
+    TestCallRequest:
+      type: object
+      required: [systemId, operation]
+      properties:
+        systemId:
+          type: string
+          minLength: 1
+        operation:
+          type: string
+          minLength: 1
+        payload:
+          type: object
+          additionalProperties: true
+          description: The request payload (mapped by the operation's request mapping).
+      additionalProperties: false
+    InvokeRequest:
+      type: object
+      description: >
+        The seam's invoke request (ADR-0016 — fixed by the delivered
+        consumer-side adapter).
+      required: [systemId, operation, payload, idempotencyKey, correlationId]
+      properties:
+        systemId:
+          type: string
+          minLength: 1
+        operation:
+          type: string
+          minLength: 1
+        payload:
+          type: object
+          additionalProperties: true
+        idempotencyKey:
+          type: string
+          minLength: 1
+          description: >
+            Forwarded to the target (as `Idempotency-Key`) and used for the
+            hub's principal-scoped idempotency wrap.
+        correlationId:
+          type: string
+          minLength: 1
+          description: Propagated to the target as the outbound `X-Correlation-Id`.
+        callbackId:
+          type: string
+          minLength: 1
+          description: >
+            Optional — the durable-caller extension (change 6): the Durable
+            Functions callback id. Honored **only** when the caller's
+            `hub_caller` row has `mode='durable'` (the correlation row's mode
+            always comes from `hub_caller` at invoke time, never from the
+            request); for an http-mode caller it is ignored (logged, never
+            used for routing) and the signed completion POST goes to the
+            registered callback URL. Absent for http-mode callers (the
+            delivered adapter is unaffected).
+      additionalProperties: false
+    ConnectorError:
+      type: object
+      description: >
+        The classified failure (the hub's classification — never an HTTP
+        error on the seam). `retryable: true` covers connection errors, read
+        timeouts, 429, 5xx, throttling, rate-limit rejection, mapping timeout,
+        mapping evaluation errors and hub faults; `retryable: false` covers
+        4xx validation/auth, unknown system/operation, SSRF rejection,
+        unexpected redirects and mapping-not-active.
+      required: [retryable, code, message]
+      properties:
+        retryable:
+          type: boolean
+        code:
+          type: string
+          description: >
+            Stable machine code: `target-timeout`, `target-4xx`, `target-5xx`,
+            `target-429`, `rate-limited`, `mapping-timeout`, `mapping-error`,
+            `mapping-not-active`, `unknown-system`, `unknown-operation`,
+            `ssrf-blocked`, `connection-error`, `duplicate-external-ref`,
+            `target-redirect`.
+        message:
+          type: string
+          description: Human-readable detail. No secrets or payload content.
+    InvokeResult:
+      type: object
+      description: >
+        The invoke result envelope — the `200` body for **every** business
+        outcome (ADR-0016). `failed` is a normal result, never an HTTP error.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [completed, accepted, failed]
+        externalRef:
+          type: string
+          description: Present for `accepted` (and `completed` when the target returned one).
+        data:
+          type: object
+          additionalProperties: true
+          description: The mapped result data (sync completion, or the completion result).
+        error:
+          $ref: "#/components/schemas/ConnectorError"
+    PollRequest:
+      type: object
+      description: The seam's poll request (ADR-0016).
+      required: [systemId, operation, externalRef, correlationId]
+      properties:
+        systemId:
+          type: string
+          minLength: 1
+        operation:
+          type: string
+          minLength: 1
+        externalRef:
+          type: string
+          minLength: 1
+        correlationId:
+          type: string
+          minLength: 1
+      additionalProperties: false
+    PollResult:
+      type: object
+      description: The poll outcome — the `200` body for every outcome.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [confirmed, pending, failed]
+        data:
+          type: object
+          additionalProperties: true
+          description: The mapped completion data (when `confirmed`).
+        confirmedAt:
+          type: string
+          format: date-time
+          description: When the completion was recorded (when `confirmed`).
+        error:
+          $ref: "#/components/schemas/ConnectorError"
+          description: The classified failure (when `failed`).
+    CallbackResponse:
+      type: object
+      required: [result]
+      properties:
+        result:
+          type: string
+          enum: [completed, duplicate, stored-for-audit]
+          description: >
+            `completed` — this delivery recorded and routed the completion;
+            `duplicate` — the ref was already completed (no-op);
+            `stored-for-audit` — unknown/late ref stored (answered `202`).

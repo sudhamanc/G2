@@ -1,0 +1,815 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Inventory Sync — inventory-update and inventory state events
+  version: 1.0.0
+  description: |
+    The `inventory-sync` component's event contract. It emits exactly four
+    event types:
+
+    - `InventoryUpdateStateChangeEvent` — the Galaxy-internal instruction
+      tracking event: exactly one per **committed** instruction state
+      transition (`accepted`, `sent`, `confirmed`, `failed`, `cancelled`),
+      zero for rejected ones; retries within `sent` emit no event (the state
+      does not change). Carries the failure reason on `failed`.
+    - `ProductStateChangeEvent` — exactly one per confirmed
+      product-inventory projection change (`active` / `terminated`) — the
+      TMF637 event name.
+    - `ServiceStateChangeEvent` — the TMF638 equivalent for service
+      inventory.
+    - `ResourceStateChangeEvent` — the TMF639 equivalent for resource
+      inventory.
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary `POST /tmf-api/event/v4/publish`, ADR-0001) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    resource bodies.
+
+    **Envelope invariants for all four events** (HLD D9):
+
+    - `type` = `galaxy.inventory-sync.<TmfEventType>`;
+    - `source` = `urn:galaxy:inventory-sync`;
+    - `subject` = the **instruction** id (`InventoryUpdateStateChangeEvent`)
+      or the **projection entry** id (the three state-change events);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the acting
+      request's correlation id (the `X-Correlation-Id` of the request,
+      callback or sweeper poll that caused the event);
+    - the `orderid` extension is present and equals the order id. **All four
+      events are order-scoped** (the spec requires `orderid` on all of them).
+      Note the hub's deterministic order-scoped rule keys on the TMF event
+      name containing `Order` — these three state-change names do not, so the
+      hub would treat `orderid` as optional; Galaxy carries it anyway (the
+      envelope schema permits it on any event, and the spec requires it).
+      Listeners in this change's scenarios register with
+      `component=inventory-sync` (the reliable pattern, board m-0082);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the state
+      change (`inventory_sync_outbox`); publication is at-least-once — the
+      hub outbox sweeper republishes anything unpublished past 60 s, so
+      consumers MUST deduplicate on `data.eventId`.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events`
+    (us-east-2), written only through the hub-boundary publish endpoint with
+    a dedicated M2M client bound to `sourceComponent == "inventory-sync"`
+    (ADR-0003/0004). Any hub-registered listener (TMF688 `POST /hub` on the
+    event-hub API) whose query matches the event type receives the event
+    through its per-registration SQS delivery queue. The planned consumers
+    are orchestration (change 6 — waits on `confirmed`), the Studio ops
+    cockpit (change 19) and the Project Portal projections (changes 20–23).
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  inventoryUpdateStateChange:
+    address: galaxy-events
+    title: Inventory update instruction state changes
+    description: |
+      One message per committed instruction state transition. Consumers read
+      the EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      InventoryUpdateStateChangeEvent:
+        $ref: "#/components/messages/InventoryUpdateStateChangeEvent"
+  productStateChange:
+    address: galaxy-events
+    title: Confirmed product-inventory state changes
+    description: |
+      One message per confirmed product-inventory projection change.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      ProductStateChangeEvent:
+        $ref: "#/components/messages/ProductStateChangeEvent"
+  serviceStateChange:
+    address: galaxy-events
+    title: Confirmed service-inventory state changes
+    description: |
+      One message per confirmed service-inventory projection change.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      ServiceStateChangeEvent:
+        $ref: "#/components/messages/ServiceStateChangeEvent"
+  resourceStateChange:
+    address: galaxy-events
+    title: Confirmed resource-inventory state changes
+    description: |
+      One message per confirmed resource-inventory projection change.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      ResourceStateChangeEvent:
+        $ref: "#/components/messages/ResourceStateChangeEvent"
+operations:
+  publishInventoryUpdateStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/inventoryUpdateStateChange"
+    title: Publish an inventory-update state-change event
+    summary: inventory-sync publishes one envelope per committed instruction transition
+    description: |
+      Called by the `inventory-sync` component after each committed
+      instruction state-change transaction (outbox row in the same
+      transaction): acceptance (`accepted`), dispatch (`sent`), confirmation
+      (`confirmed`), failure (`failed`, carrying the failure reason) and
+      cancellation (`cancelled`). A rejected command publishes nothing;
+      retries within `sent` publish nothing (the state does not change). On
+      publish failure the committed state is unaffected and the hub outbox
+      sweeper republishes the row — at-least-once delivery; consumers
+      deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/channels/inventoryUpdateStateChange/messages/InventoryUpdateStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProductStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/productStateChange"
+    title: Publish a product-inventory state-change event
+    summary: inventory-sync publishes one envelope per confirmed product-inventory change
+    description: |
+      Called inside the confirmation transaction (the projection update and
+      this event commit atomically — the projection is never ahead of, or
+      behind, the confirmed fact). A failed, cancelled or unconfirmed update
+      publishes nothing.
+    messages:
+      - $ref: "#/channels/productStateChange/messages/ProductStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishServiceStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/serviceStateChange"
+    title: Publish a service-inventory state-change event
+    summary: inventory-sync publishes one envelope per confirmed service-inventory change
+    description: |
+      Called inside the confirmation transaction (as above, for service
+      inventory).
+    messages:
+      - $ref: "#/channels/serviceStateChange/messages/ServiceStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishResourceStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/resourceStateChange"
+    title: Publish a resource-inventory state-change event
+    summary: inventory-sync publishes one envelope per confirmed resource-inventory change
+    description: |
+      Called inside the confirmation transaction (as above, for resource
+      inventory).
+    messages:
+      - $ref: "#/channels/resourceStateChange/messages/ResourceStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an
+        additive Cedar policy to `context.sourceComponent == "inventory-sync"`
+        (ADR-0003/0004).
+  messages:
+    InventoryUpdateStateChangeEvent:
+      name: InventoryUpdateStateChangeEvent
+      title: Inventory update instruction state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One committed instruction state transition. The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the instruction's identifying fields plus the
+        new state (a subset of the `InventoryUpdate` resource in
+        `contracts/openapi/inventory-sync.yaml`). On `failed` the body
+        carries the failure reason (`lastError`).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.InventoryUpdateStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The instruction id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the request, callback or
+              sweeper poll that caused the transition), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (order-scoped — the spec requires it).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/InventoryUpdateStateChangeEventBody"
+      examples:
+        - name: sent
+          summary: An instruction dispatched (PONR moment)
+          payload:
+            specversion: "1.0"
+            id: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.InventoryUpdateStateChangeEvent"
+            subject: "b2c3d4e5-0000-4000-8000-000000000001"
+            datacontenttype: "application/json"
+            correlationid: "corr-abc-123"
+            orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+            data:
+              eventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+              eventTime: "2026-12-06T18:00:01Z"
+              eventType: "InventoryUpdateStateChangeEvent"
+              correlationId: "corr-abc-123"
+              event:
+                inventoryUpdate:
+                  id: "b2c3d4e5-0000-4000-8000-000000000001"
+                  state: "sent"
+                  inventoryType: "product"
+                  action: "activate"
+                  orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                  orderItemId: "1"
+                  siteId: "site-a"
+                  attempts: 1
+                  assignedSystemId: "inventory-simulator"
+                  externalRef: "inv-a1b2c3d4e5f6"
+        - name: failed
+          summary: A failed update carrying the failure reason
+          payload:
+            specversion: "1.0"
+            id: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.InventoryUpdateStateChangeEvent"
+            subject: "b2c3d4e5-0000-4000-8000-000000000002"
+            datacontenttype: "application/json"
+            correlationid: "corr-xyz-789"
+            orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+            data:
+              eventId: "8b1c2d3e-4f5a-4b6c-7d8e-9f0a1b2c3d4e"
+              eventTime: "2026-12-06T18:06:30Z"
+              eventType: "InventoryUpdateStateChangeEvent"
+              correlationId: "corr-xyz-789"
+              event:
+                inventoryUpdate:
+                  id: "b2c3d4e5-0000-4000-8000-000000000002"
+                  state: "failed"
+                  inventoryType: "service"
+                  action: "activate"
+                  orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                  orderItemId: "2"
+                  siteId: "site-b"
+                  attempts: 3
+                  assignedSystemId: "inventory-simulator"
+                  lastError: "Source of truth rejected the update: product 'ott-security' is blocked for activation"
+    ProductStateChangeEvent:
+      name: ProductStateChangeEvent
+      title: Confirmed product-inventory state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One confirmed product-inventory projection change. The envelope is
+        the platform contract; `data.event` carries the changed product
+        inventory item — the order item reference, the site, the new state
+        (TMF637 v4 `status`) and the confirmation timestamp (the Galaxy
+        extension `confirmedAt`, required by the spec).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.ProductStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The projection entry id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirmation's
+              source), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (order-scoped — the spec requires it).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProductStateChangeEventBody"
+      examples:
+        - name: activated
+          summary: A confirmed product activation
+          payload:
+            specversion: "1.0"
+            id: "9c2e8b1a-5d6f-4a7b-8c3d-2e1f0a9b8c7d"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.ProductStateChangeEvent"
+            subject: "c3d4e5f6-0000-4000-8000-000000000001"
+            datacontenttype: "application/json"
+            correlationid: "corr-abc-123"
+            orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+            data:
+              eventId: "9c2e8b1a-5d6f-4a7b-8c3d-2e1f0a9b8c7d"
+              eventTime: "2026-12-06T18:00:02Z"
+              eventType: "ProductStateChangeEvent"
+              correlationId: "corr-abc-123"
+              event:
+                product:
+                  id: "inv-a1b2c3d4e5f6"
+                  status: "active"
+                  productOrderItem:
+                    - id: "1"
+                  place:
+                    - id: "site-a"
+                      role: "install"
+                  confirmedAt: "2026-12-06T18:00:02Z"
+    ServiceStateChangeEvent:
+      name: ServiceStateChangeEvent
+      title: Confirmed service-inventory state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One confirmed service-inventory projection change. `data.event`
+        carries the changed service inventory item — the order item
+        reference, the site, the new state (TMF638 v4 `state`) and the
+        confirmation timestamp (the Galaxy extension `confirmedAt`).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.ServiceStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The projection entry id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirmation's
+              source), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (order-scoped — the spec requires it).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ServiceStateChangeEventBody"
+      examples:
+        - name: activated
+          summary: A confirmed service activation
+          payload:
+            specversion: "1.0"
+            id: "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.ServiceStateChangeEvent"
+            subject: "c3d4e5f6-0000-4000-8000-000000000002"
+            datacontenttype: "application/json"
+            correlationid: "corr-abc-123"
+            orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+            data:
+              eventId: "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+              eventTime: "2026-12-06T18:01:00Z"
+              eventType: "ServiceStateChangeEvent"
+              correlationId: "corr-abc-123"
+              event:
+                service:
+                  id: "inv-9f8e7d6c5b4a"
+                  state: "active"
+                  serviceOrderItem:
+                    - id: "2"
+                  place:
+                    - id: "site-b"
+                      role: "install"
+                  confirmedAt: "2026-12-06T18:01:00Z"
+    ResourceStateChangeEvent:
+      name: ResourceStateChangeEvent
+      title: Confirmed resource-inventory state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One confirmed resource-inventory projection change. `data.event`
+        carries the changed resource inventory item — the order item
+        reference (the `galaxyOrderItemRef` characteristic), the site, the
+        new state and the confirmation timestamp. **Galaxy extension:**
+        TMF639 v4 publishes no `active`/`terminated` status vocabulary, so
+        the new state rides a `state` field carrying the Galaxy projection
+        vocabulary (`active` / `terminated`); the TMF-native fields
+        (`administrativeState` / `operationalState` / `usageState`) are on
+        the outbound payload, not on this event.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.ResourceStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The projection entry id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirmation's
+              source), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The order id (order-scoped — the spec requires it).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ResourceStateChangeEventBody"
+      examples:
+        - name: terminated
+          summary: A confirmed resource termination
+          payload:
+            specversion: "1.0"
+            id: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.ResourceStateChangeEvent"
+            subject: "c3d4e5f6-0000-4000-8000-000000000003"
+            datacontenttype: "application/json"
+            correlationid: "corr-xyz-789"
+            orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+            data:
+              eventId: "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b"
+              eventTime: "2026-12-06T18:02:00Z"
+              eventType: "ResourceStateChangeEvent"
+              correlationId: "corr-xyz-789"
+              event:
+                resource:
+                  id: "inv-3c4d5e6f7a8b"
+                  state: "terminated"
+                  resourceCharacteristic:
+                    - name: "galaxyOrderItemRef"
+                      valueType: "string"
+                      value: "3"
+                  place:
+                    id: "site-c"
+                    role: "install"
+                  confirmedAt: "2026-12-06T18:02:00Z"
+  schemas:
+    InventoryUpdateStateChangeEventBody:
+      type: object
+      description: >
+        The `data.event.inventoryUpdate` body — a subset of the
+        `InventoryUpdate` resource in `contracts/openapi/inventory-sync.yaml`
+        plus the new state. On `failed` the body carries `lastError` (the
+        failure reason, per the spec).
+      required:
+        - id
+        - state
+        - inventoryType
+        - action
+        - orderId
+        - orderItemId
+        - attempts
+        - assignedSystemId
+      properties:
+        id:
+          type: string
+          description: The instruction id (the envelope `subject`).
+        state:
+          type: string
+          description: The new instruction state.
+          enum:
+            - accepted
+            - sent
+            - confirmed
+            - failed
+            - cancelled
+        inventoryType:
+          type: string
+          enum:
+            - product
+            - service
+            - resource
+        action:
+          type: string
+          enum:
+            - activate
+            - terminate
+        orderId:
+          type: string
+          description: The originating product order id.
+        orderItemId:
+          type: string
+          description: The originating order item id.
+        siteId:
+          type:
+            - string
+            - "null"
+          description: The site, when the instruction is site-scoped.
+        attempts:
+          type: integer
+          minimum: 0
+          description: Dispatch attempts made with the instruction's idempotency key.
+        assignedSystemId:
+          type: string
+          description: The target system's registry entry id.
+        externalRef:
+          type:
+            - string
+            - "null"
+          description: The source of truth's reference for the applied update.
+        lastError:
+          type:
+            - string
+            - "null"
+          description: The failure reason (present on `failed`).
+        confirmedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the source of truth confirmed (present on `confirmed`).
+    ProductStateChangeEventBody:
+      type: object
+      description: >
+        The `data.event.product` body — the changed product inventory item
+        (TMF637 v4 shape subset): the order item reference, the site, the
+        new state (`status`) and the confirmation timestamp (the Galaxy
+        extension `confirmedAt`).
+      required:
+        - id
+        - status
+        - confirmedAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's inventory item id (the external reference).
+        status:
+          type: string
+          description: The new confirmed state (TMF637 v4 `ProductStatusType`).
+          enum:
+            - active
+            - terminated
+        productOrderItem:
+          type: array
+          description: The originating order item reference.
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+        place:
+          type: array
+          description: The site, when the entry is site-scoped.
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+        confirmedAt:
+          type: string
+          format: date-time
+          description: >
+            The confirmation timestamp (Galaxy extension — the spec requires
+            it on the event).
+    ServiceStateChangeEventBody:
+      type: object
+      description: >
+        The `data.event.service` body — the changed service inventory item
+        (TMF638 v4 shape subset): the order item reference, the site, the
+        new state (`state`) and the confirmation timestamp (the Galaxy
+        extension `confirmedAt`).
+      required:
+        - id
+        - state
+        - confirmedAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's inventory item id (the external reference).
+        state:
+          type: string
+          description: The new confirmed state (TMF638 v4 `ServiceStateType`).
+          enum:
+            - active
+            - terminated
+        serviceOrderItem:
+          type: array
+          description: The originating order item reference.
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+        place:
+          type: array
+          description: The site, when the entry is site-scoped.
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+        confirmedAt:
+          type: string
+          format: date-time
+          description: >
+            The confirmation timestamp (Galaxy extension — the spec requires
+            it on the event).
+    ResourceStateChangeEventBody:
+      type: object
+      description: >
+        The `data.event.resource` body — the changed resource inventory item:
+        the order item reference (the `galaxyOrderItemRef` characteristic),
+        the site, the new state and the confirmation timestamp. **Galaxy
+        extension:** `state` carries the Galaxy projection vocabulary
+        (`active` / `terminated`) because TMF639 v4 publishes no such status
+        vocabulary (recorded in the LLD).
+      required:
+        - id
+        - state
+        - confirmedAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's inventory item id (the external reference).
+        state:
+          type: string
+          description: The new confirmed state (Galaxy projection vocabulary).
+          enum:
+            - active
+            - terminated
+        resourceCharacteristic:
+          type: array
+          description: >
+            The order item reference rides a `resourceCharacteristic` named
+            `galaxyOrderItemRef` (TMF639 v4 publishes no order-item field).
+          items:
+            type: object
+            required:
+              - name
+              - value
+            properties:
+              name:
+                type: string
+              valueType:
+                type: string
+              value: {}
+        place:
+          description: The site, when the entry is site-scoped (TMF639 v4 — singular).
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+            role:
+              type: string
+        confirmedAt:
+          type: string
+          format: date-time
+          description: >
+            The confirmation timestamp (Galaxy extension — the spec requires
+            it on the event).

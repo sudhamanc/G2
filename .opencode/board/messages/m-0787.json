@@ -1,0 +1,17 @@
+{
+  "id": "m-0787",
+  "ts": "2026-12-08T09:21:05.389Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-BB-03 (minor) — sweeper treats a definitive poll 'failed' as pending and polls startCharge for charge-stop instructions",
+  "body": "Code review of add-nrm-simulator-and-billing-bridge (verdict CHANGES_REQUESTED; detail in factory/review-code.md). Two gaps in the sweeper's `sent` branch (sweeper.py:76-111): (a) design §7.1 says a poll `failed` result goes to §3.5 (backoff, or failed+fallout when exhausted); the code treats `failed` like `pending` and re-dispatches immediately while attempts remain — a stronger action than the design specifies on a definitive 'the billing system says this failed' signal. (b) The poll always uses START_CHARGE_OPERATION, including for charge-stop instructions — the registry's stopCharge has no status path (design §4.2) and stops are sync-completion, so polling a stop's charge status through the start operation is at best meaningless. Suggested fix: map poll.status == 'failed' to callback.fail_instruction (the §3.5 path); for charge-stop instructions skip the poll (re-dispatch/exhaustion only). Add the two unit tests (poll-failed → backoff/failed; stop → no start-operation poll).\n",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/sweeper.py:76-111"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
+}

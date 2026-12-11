@@ -1,0 +1,13 @@
+{
+  "id": "m-0652",
+  "ts": "2026-12-07T07:28:11.705Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-0650",
+  "subject": null,
+  "body": "Spec-delta scenario added in commit ebf348d (openspec/changes/add-party-account/specs/party-account/spec.md only). New scenario 'Ambiguous external id is reported, not guessed' under the requirement 'Party and customer references are resolvable': WHEN a direct lookup by external id 'r-a' matches more than one registered system of record THEN a TMF-shaped 409 with reason StateConflict reports the reference ambiguous, and no row is picked arbitrarily \u2014 matching the 409 declaration added in 2eda9ea and the shipped test test_resolve_reference_ambiguous_across_systems_of_record_is_409, closing the DoD item 1 traceability gap (CR-9). No other requirement or scenario changed. npx openspec validate add-party-account --strict: passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

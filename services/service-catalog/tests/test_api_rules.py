@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from conftest import BASE, Api
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from principals import M2M, PM
+from service_catalog_principals import M2M, PM
 from test_rules import FakeCatalog
 
 from service_catalog import deps

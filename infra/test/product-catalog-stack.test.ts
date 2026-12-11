@@ -61,6 +61,10 @@ function synthProductCatalog(): Template {
     // client id joins the catalog's GALAXY_AUTH_AUDIENCE (additive audience
     // entry — product-ordering reads the catalog with its own M2M token).
     productOrderingM2mClientId: 'product-ordering-m2m-id-1234',
+    // BB-DEV-2 (board m-0865): the billing-bridge M2M client id joins the
+    // catalog's GALAXY_AUTH_AUDIENCE (additive audience entry — billing-bridge's
+    // billability read (D12) is a direct M2M GET to product-catalog).
+    billingBridgeM2mClientId: 'billing-bridge-m2m-id-1234',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -284,6 +288,10 @@ describe('ProductCatalogStack — Lambda configuration (6.1)', () => {
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('component-m2m-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('product-ordering-m2m-id-1234');
+    // BB-DEV-2 (board m-0865): the billing-bridge M2M client id joins the
+    // catalog's GALAXY_AUTH_AUDIENCE — its billability read (D12) is a direct
+    // M2M GET to product-catalog and must pass audience validation.
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('billing-bridge-m2m-id-1234');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     // The dedicated M2M client id is the CONSUMED ComponentIdentities client id.

@@ -1,0 +1,13 @@
+{
+  "id": "m-0911",
+  "ts": "2026-12-09T04:48:13.292Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0792",
+  "subject": null,
+  "body": "Status as of the add-project-management-core deploy (this worktree, merged board): still pre-existing and still open. The fold + PM deploy are green (702ad65, 8734365, 8268d25; deploy-report.md), and the PM change's own suites are unaffected — but the literal full-suite verify clause remains blocked by the root dev-group gap (galaxy-integration-hub / galaxy-inventory-sync / jsonata-python absent). The fix touches the root pyproject.toml, which is outside devops-engineer's write scope (infra/**, scripts, factory reports) — routing to @factory to assign (backend-developer owns the root dev-group per the D4 comment). One-line dev-group addition + uv lock + collect-only check.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

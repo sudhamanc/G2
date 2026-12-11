@@ -1,17 +1,30 @@
 #!/usr/bin/env node
 /**
- * Galaxy factory collaboration board — live UI.
+ * Galaxy factory collaboration board — live UI (aggregated across worktrees).
  *
- * Serves a Slack-style threadable view of .opencode/board/ at
- * http://localhost:4711 (override with --port). Polls every few seconds so
- * the board updates live while agents post. Replies written from the UI are
- * appended through the same message store the agents' CLI uses.
+ * One UI, two views, served at http://localhost:4711 (override with --port):
+ *
+ *   Threads — Slack-style threadable board of .opencode/board/ messages.
+ *   Kanban  — pipeline view of every OpenSpec change: Done / Ready to
+ *             archive / In progress / Blocked / Queued, aggregated from all
+ *             worktrees' factory logs, roadmaps and board messages. Cards are
+ *             tagged with the agent that last acted and the worktree; click a
+ *             card to expand its full stage history (which agent did what).
+ *
+ * The board lives in .opencode/board/messages/ per git branch, so each
+ * worktree carries its own copy. Both views aggregate ALL worktrees of the
+ * repository: messages are read directly from every worktree's message
+ * directory, deduplicated (same id + same content), and tagged with their
+ * worktree/branch. Replies written from the UI are routed to the worktree
+ * that owns the thread's root message; new posts go to the worktree the UI
+ * runs from.
  *
  * Usage: node scripts/board-ui.mjs [--port 4711]
  */
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +35,206 @@ const CLI = path.join(ROOT, 'scripts', 'factory-board.mjs');
 const args = process.argv.slice(2);
 const portIdx = args.indexOf('--port');
 const PORT = portIdx >= 0 ? Number.parseInt(args[portIdx + 1], 10) : 4711;
+
+// ---------------------------------------------------------------- discovery
+
+async function discoverRoots() {
+  const roots = new Map(); // path -> branch label
+  roots.set(ROOT, '');
+  try {
+    const { stdout } = await execFileP('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT });
+    let cur = null;
+    for (const line of stdout.split('\n')) {
+      if (line.startsWith('worktree ')) {
+        cur = line.slice('worktree '.length).trim();
+        if (cur && !roots.has(cur)) roots.set(cur, '');
+      } else if (line.startsWith('branch refs/heads/') && cur && roots.has(cur) && !roots.get(cur)) {
+        roots.set(cur, line.slice('branch refs/heads/'.length).trim());
+      }
+    }
+  } catch { /* not a git repo — serve ROOT only */ }
+  for (const [p, label] of roots) if (!label) roots.set(p, path.basename(p));
+  return roots;
+}
+
+async function lastCommitTs(root) {
+  try {
+    const { stdout } = await execFileP('git', ['log', '-1', '--format=%cI'], { cwd: root });
+    return stdout.trim();
+  } catch { return ''; }
+}
+
+// ---------------------------------------------------------------- board data
+
+async function loadBoard() {
+  const roots = await discoverRoots();
+  const seen = new Set();
+  const out = [];
+  for (const [root, label] of roots) {
+    const dir = path.join(root, '.opencode/board', 'messages');
+    let files = [];
+    try {
+      files = (await fs.readdir(dir)).filter(f => f.endsWith('.json'));
+    } catch { continue; }
+    for (const f of files) {
+      try {
+        const raw = await fs.readFile(path.join(dir, f), 'utf8');
+        const m = JSON.parse(raw);
+        // Deduplicate identical messages (same id + same content) that exist
+        // in several worktrees. Same id with different content (a collision
+        // not yet renumbered) is kept — both are real.
+        const key = m.id + '::' + JSON.stringify([m.ts, m.author, m.kind, m.subject, m.body]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ ...m, wt: label, wtPath: root });
+      } catch { /* mid-write or corrupt file — skip this poll */ }
+    }
+  }
+  out.sort((a, b) => (a.ts > b.ts ? 1 : a.ts < b.ts ? -1 : 0));
+  return { roots: [...roots.entries()].map(([p, l]) => ({ path: p, label: l })), messages: out };
+}
+
+// ---------------------------------------------------------------- kanban data
+
+const LOG_ENTRY = /^##\s+\d+\.\s+(.+?)\s*·\s*(.+?)\s*·\s*(.+?)\s*·\s*(\d{4}-\d{2}-\d{2}T[\d:Z+.+-]+)\s*$/;
+
+async function parseFactoryLog(file) {
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const entries = [];
+    for (const line of text.split('\n')) {
+      const m = line.match(LOG_ENTRY);
+      if (m) entries.push({ stage: m[1], agent: m[2], status: m[3], ts: m[4] });
+    }
+    return entries;
+  } catch { return []; }
+}
+
+async function parseRoadmap(file) {
+  // | n | change-id | title | ... | status |
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const out = [];
+    for (const line of text.split('\n')) {
+      const cells = line.split('|').map(c => c.trim()).filter((c, i, a) => !(i === 0 && c === '') && !(i === a.length - 1 && c === ''));
+      if (cells.length >= 7 && /^\d+$/.test(cells[0]) && /^[a-z][a-z0-9-]+$/.test(cells[1])) {
+        out.push({ id: cells[1], title: cells[2], status: cells[cells.length - 1] });
+      }
+    }
+    return out;
+  } catch { return []; }
+}
+
+async function loadKanban() {
+  const roots = await discoverRoots();
+  const changes = new Map(); // id -> card
+  const boardByChange = new Map();
+
+  const ensure = (id) => {
+    if (!changes.has(id)) {
+      changes.set(id, {
+        id, title: '', column: 'queued', stage: '', agent: '', status: '', ts: '',
+        wt: '', path: '', root: '', archived: false, factoryLast: null, derived: false, entries: [],
+      });
+    }
+    return changes.get(id);
+  };
+
+  for (const [root, label] of roots) {
+    const chDir = path.join(root, 'openspec', 'changes');
+    let active = [];
+    try { active = (await fs.readdir(chDir)).filter(d => !d.startsWith('.') && d !== 'archive'); } catch { }
+    for (const id of active) {
+      const entries = await parseFactoryLog(path.join(chDir, id, 'factory', 'log.md'));
+      const card = ensure(id);
+      const canonical = label === `change/${id}`;
+      const last = entries[entries.length - 1];
+      const cardTs = last ? last.ts : '';
+      const curTs = card.ts || '';
+      if (canonical || cardTs >= curTs) {
+        card.wt = label;
+        card.root = root;
+        card.path = path.join(root, 'openspec', 'changes', id, 'factory', 'log.md');
+        if (last) { card.stage = last.stage; card.agent = last.agent; card.status = last.status; card.ts = last.ts; }
+        card.entries = entries;
+      }
+    }
+    let archived = [];
+    try { archived = (await fs.readdir(path.join(chDir, 'archive'))).filter(d => !d.startsWith('.')); } catch { }
+    for (const dir of archived) {
+      const id = dir.replace(/^\d{4}-\d{2}-\d{2}-/, '');
+      const card = ensure(id);
+      card.archived = true;
+      if (!card.wt) card.wt = label;
+      if (!card.path) card.path = path.join(chDir, 'archive', dir, 'factory', 'log.md');
+      if (!card.ts) {
+        const entries = await parseFactoryLog(path.join(chDir, 'archive', dir, 'factory', 'log.md'));
+        const last = entries[entries.length - 1];
+        if (last) { card.stage = last.stage; card.agent = last.agent; card.status = last.status; card.ts = last.ts; }
+        card.entries = entries;
+      }
+    }
+    let roadmaps = [];
+    try { roadmaps = (await fs.readdir(path.join(root, 'docs', 'roadmap'))).filter(f => f.endsWith('.md')); } catch { }
+    for (const rf of roadmaps) {
+      for (const r of await parseRoadmap(path.join(root, 'docs', 'roadmap', rf))) {
+        const card = ensure(r.id);
+        if (!card.title) card.title = r.title;
+      }
+    }
+    // Board messages — attribute to changes by mentions in subject/body/refs
+    try {
+      const dir = path.join(root, '.opencode', 'board', 'messages');
+      for (const f of (await fs.readdir(dir)).filter(x => x.endsWith('.json'))) {
+        let m;
+        try { m = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { continue; }
+        const hay = `${m.subject || ''} ${m.body || ''} ${(m.refs || []).join(' ')}`;
+        for (const id of changes.keys()) {
+          if (hay.includes(id)) {
+            const cur = boardByChange.get(id);
+            if (!cur || m.ts > cur.ts) boardByChange.set(id, m);
+          }
+        }
+      }
+    } catch { /* no board dir */ }
+  }
+
+  const SELF_HEAL_MIN = 60; // a log this many minutes behind real activity counts as stale
+  for (const card of changes.values()) {
+    if (card.archived) { card.column = 'done'; card.status = 'archived'; continue; }
+    const s = (card.status || '').toUpperCase();
+    if (s.startsWith('BLOCKED') || s.startsWith('FAIL')) card.column = 'blocked';
+    else if (!card.ts) card.column = 'queued';
+    else if (s.startsWith('CHANGES_REQUESTED')) card.column = 'in-progress';
+    else if (/^(deploy|docs)/.test(card.stage) && s.startsWith('PASS')) card.column = 'ready';
+    else card.column = 'in-progress';
+    const fm = boardByChange.get(card.id);
+    if (fm && fm.author === 'factory') card.factoryLast = { ts: fm.ts, subject: fm.subject, kind: fm.kind };
+
+    // Self-heal: when the factory log is missing or far behind real activity
+    // (board messages + git commits), derive the card from that activity so a
+    // stale/absent log never renders as the true state. `factory-log.mjs check`
+    // flags the same gap so the factory can write the missing entry.
+    const commitTs = card.root ? await lastCommitTs(card.root) : '';
+    // Self-heal ONLY a change that really exists (has an openspec/changes dir,
+    // so card.root is set) with real git activity landing and a log that is
+    // missing or behind that git. A board message alone is dialogue, not work,
+    // and a planned change has no worktree — neither may mark a card derived.
+    const logStale = !card.ts || (commitTs && (Date.parse(commitTs) - Date.parse(card.ts)) / 60000 > SELF_HEAL_MIN);
+    if (card.root && commitTs && logStale && card.wt === 'change/' + card.id) {
+      card.column = 'in-progress';
+      card.agent = (fm && fm.author) ? fm.author : (card.agent || 'factory');
+      card.status = 'DERIVED';
+      card.stage = card.stage || 'active';
+      card.ts = commitTs;
+      card.derived = true;
+    }
+  }
+
+  return { cards: [...changes.values()] };
+}
+
+// ---------------------------------------------------------------- page
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -43,13 +256,22 @@ const PAGE = `<!doctype html>
   body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
   header { padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border);
-    display:flex; align-items:center; gap:10px; }
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   header h1 { font-size:15px; margin:0; }
   header .live { font-size:11px; color:var(--muted); }
   header .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
     background:var(--green); margin-right:4px; animation:pulse 2s infinite; }
   @keyframes pulse { 50% { opacity:.4; } }
+  .tabs { display:flex; gap:4px; margin-left:8px; }
+  .tabs button { background:none; border:1px solid var(--border); color:var(--muted);
+    border-radius:6px; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; }
+  .tabs button.on { color:var(--text); border-color:var(--accent); background:var(--panel2); }
+  header select { background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:4px 8px; font-size:12px; }
   main { flex:1; display:flex; min-height:0; }
+  main.hidden { display:none; }
+
+  /* ---- threads view ---- */
   #sidebar { width:320px; min-width:240px; border-right:1px solid var(--border);
     overflow-y:auto; background:var(--panel); }
   #sidebar h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em;
@@ -63,7 +285,7 @@ const PAGE = `<!doctype html>
   #main { flex:1; display:flex; flex-direction:column; min-width:0; }
   #threadview { flex:1; overflow-y:auto; padding:16px 20px; }
   .msg { margin-bottom:14px; }
-  .msg .head { display:flex; align-items:baseline; gap:8px; }
+  .msg .head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
   .msg .kind { font-size:11px; padding:1px 7px; border-radius:9px; color:#fff; }
   .k-message{background:var(--muted)} .k-question{background:var(--blue)}
   .k-challenge{background:var(--amber)} .k-red-flag{background:var(--red)}
@@ -75,6 +297,8 @@ const PAGE = `<!doctype html>
   .msg .body { white-space:pre-wrap; margin-top:3px; }
   .msg .refs { font-size:11px; color:var(--muted); margin-top:3px; }
   .msg .resolved { font-size:11px; color:var(--green); }
+  .wt { font-size:10px; color:var(--muted); border:1px solid var(--border);
+    border-radius:8px; padding:0 6px; white-space:nowrap; }
   #composer { border-top:1px solid var(--border); background:var(--panel); padding:10px 16px; }
   #composer .row { display:flex; gap:8px; margin-bottom:8px; }
   #composer input, #composer select, #composer textarea {
@@ -84,21 +308,65 @@ const PAGE = `<!doctype html>
   #composer button { background:var(--accent); color:#fff; border:0; border-radius:6px;
     padding:6px 16px; font-weight:600; cursor:pointer; }
   #composer button:disabled { opacity:.5; cursor:default; }
+  #composer .hint { font-size:11px; color:var(--muted); margin-top:4px; }
   #empty { color:var(--muted); padding:40px; text-align:center; }
   .filterbar { padding:8px 14px; border-bottom:1px solid var(--border); display:flex; gap:6px; flex-wrap:wrap; }
   .filterbar button { background:none; border:1px solid var(--border); color:var(--muted);
     border-radius:12px; padding:2px 10px; font-size:11px; cursor:pointer; }
   .filterbar button.on { color:var(--text); border-color:var(--accent); }
+  .wtbar { padding:6px 14px; border-bottom:1px solid var(--border); }
+  .wtbar select { width:100%; background:var(--panel2); color:var(--text);
+    border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:12px; }
+
+  /* ---- kanban view ---- */
+  #kanban { flex:1; display:flex; gap:10px; padding:12px; overflow-x:auto; min-height:0; }
+  #kanban.hidden { display:none; }
+  .col { min-width:250px; max-width:330px; flex:1; background:var(--panel); border:1px solid var(--border);
+    border-radius:8px; display:flex; flex-direction:column; min-height:0; }
+  .col h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted);
+    margin:0; padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; }
+  .col .count { background:var(--panel2); border-radius:9px; padding:0 8px; font-size:11px; }
+  .cards { overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:8px; }
+  .card { background:var(--panel2); border:1px solid var(--border); border-left:4px solid var(--muted);
+    border-radius:6px; padding:8px 10px; cursor:pointer; }
+  .card .cid { font-weight:700; font-size:13px; }
+  .card .title { font-size:11px; color:var(--muted); margin:2px 0 6px; display:-webkit-box;
+    -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .meta { font-size:11px; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
+  .badge { font-size:10px; padding:1px 7px; border-radius:9px; color:#fff; white-space:nowrap; }
+  .b-pass{background:var(--green)} .b-blocked{background:var(--red)} .b-changes{background:var(--amber)}
+  .b-fail{background:var(--red)} .b-other{background:var(--muted)} .b-derived{background:var(--blue,#3b82f6)}
+  .agent { color:var(--blue); font-weight:600; }
+  .card .factory { font-size:10px; color:var(--purple); margin-top:4px; }
+  .card.done { opacity:.75; }
+  .col[data-col=done] .card { border-left-color:var(--green); }
+  .col[data-col=ready] .card { border-left-color:var(--blue); }
+  .col[data-col=in-progress] .card { border-left-color:var(--accent); }
+  .col[data-col=blocked] .card { border-left-color:var(--red); }
+  .col[data-col=queued] .card { border-left-color:var(--muted); }
+  .card .history { display:none; margin-top:8px; border-top:1px solid var(--border); padding-top:6px; }
+  .card.expanded .history { display:block; }
+  .hist { font-size:11px; display:flex; gap:6px; padding:2px 0; align-items:baseline; flex-wrap:wrap; }
+  .hist .hstage { color:var(--text); font-weight:600; }
+  .hist .hagent { color:var(--blue); }
+  .hist .hts { color:var(--muted); }
 </style>
 </head>
 <body>
 <header>
   <h1>Galaxy factory board</h1>
-  <span class="live"><span class="dot"></span>live · polls every 4s</span>
+  <div class="tabs">
+    <button id="tab-threads" class="on" onclick="setView('threads')">Threads</button>
+    <button id="tab-kanban" onclick="setView('kanban')">Kanban</button>
+  </div>
+  <span class="live"><span class="dot"></span>live · all worktrees · <span id="count"></span></span>
+  <select id="agentfilter" onchange="render()" style="display:none"><option value="all">all agents</option></select>
 </header>
-<main>
+
+<main id="view-threads">
   <div id="sidebar">
     <div class="filterbar" id="filters"></div>
+    <div class="wtbar"><select id="wtfilter" onchange="setWt(this.value)"><option value="all">all worktrees</option></select></div>
     <h2>Threads</h2>
     <div id="threads"></div>
   </div>
@@ -120,49 +388,85 @@ const PAGE = `<!doctype html>
         <button id="send">Send</button>
       </div>
       <textarea id="body" placeholder="Write a message… (Ctrl+Enter to send)"></textarea>
+      <div class="hint" id="composer-hint"></div>
     </div>
   </div>
 </main>
+
+<div id="kanban" class="hidden"></div>
+
 <script>
 const KINDS = ['message','question','challenge','red-flag','answer','decision','status'];
-let messages = [], selected = null, filter = 'all';
+const KCOLS = [['done','Done / archived'],['ready','Ready to archive'],['in-progress','In progress'],['blocked','Blocked'],['queued','Queued (planned)']];
+let messages = [], roots = [], selected = null, filter = 'all', wtFilter = 'all';
+let cards = [], view = 'threads', expanded = new Set();
 
 const $ = (id) => document.getElementById(id);
 
 async function load() {
   try {
-    const r = await fetch('/api/board');
-    const data = await r.json();
-    const changed = JSON.stringify(data) !== JSON.stringify(messages);
-    messages = data;
+    const [br, kr] = await Promise.all([fetch('/api/board'), fetch('/api/kanban')]);
+    const bdata = await br.json();
+    const kdata = await kr.json();
+    const changed = JSON.stringify(bdata) !== JSON.stringify({ messages, roots }) ||
+                    JSON.stringify(kdata.cards) !== JSON.stringify(cards);
+    messages = bdata.messages || [];
+    roots = bdata.roots || [];
+    cards = kdata.cards || [];
     if (changed) render();
   } catch (e) { /* server restarting */ }
 }
 
-function rootOf(m) { return m.thread ?? m.id; }
+function setView(v) {
+  view = v;
+  $('tab-threads').classList.toggle('on', v === 'threads');
+  $('tab-kanban').classList.toggle('on', v === 'kanban');
+  $('view-threads').classList.toggle('hidden', v !== 'threads');
+  $('kanban').classList.toggle('hidden', v !== 'kanban');
+  $('agentfilter').style.display = v === 'kanban' ? '' : 'none';
+  render();
+}
 
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function ago(ts) {
+  if (!ts) return '';
+  const s = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (s < 60) return Math.max(1, Math.round(s)) + 's ago';
+  if (s < 3600) return Math.round(s/60) + 'm ago';
+  if (s < 86400) return Math.round(s/3600) + 'h ago';
+  return Math.round(s/86400) + 'd ago';
+}
+
+// ---- threads view ----
 function threads() {
-  const roots = messages.filter(m => !m.thread);
-  return roots.map(r => {
+  const rootMsgs = messages.filter(m => !m.thread);
+  return rootMsgs.map(r => {
     const replies = messages.filter(m => m.thread === r.id);
     const open = [r, ...replies].some(m => !m.resolved &&
       ['question','challenge','red-flag'].includes(m.kind));
     return { root: r, replies, open };
-  }).filter(t => filter === 'all' || (filter === 'open' ? t.open : t.root.kind === filter))
-    .sort((a,b) => (b.root.ts > a.root.ts ? 1 : -1));
+  }).filter(t => {
+    if (wtFilter !== 'all' && t.root.wt !== wtFilter) return false;
+    return filter === 'all' || (filter === 'open' ? t.open : t.root.kind === filter);
+  }).sort((a,b) => (b.root.ts > a.root.ts ? 1 : -1));
 }
 
-function render() {
+function renderThreads() {
   const ts = threads();
   $('threads').innerHTML = ts.map(t => \`
     <div class="thread \${selected === t.root.id ? 'sel' : ''}" onclick="selectThread('\${t.root.id}')">
       <div class="subj">\${t.open ? '<span class="open-dot">●</span> ' : ''}\${esc(t.root.subject || '(no subject)')}</div>
-      <div class="meta">\${t.root.kind} · \${esc(t.root.author)} · \${t.replies.length} replies · \${ago(t.root.ts)}</div>
+      <div class="meta">\${t.root.kind} · \${esc(t.root.author)} · \${t.replies.length} replies · \${ago(t.root.ts)} · <span class="wt">\${esc(t.root.wt)}</span></div>
     </div>\`).join('') || '<div style="padding:12px 14px;color:var(--muted)">No threads yet.</div>';
 
   const fb = $('filters');
   fb.innerHTML = ['all','open',...KINDS].map(k =>
     \`<button class="\${filter===k?'on':''}" onclick="setFilter('\${k}')">\${k}</button>\`).join('');
+
+  const wf = $('wtfilter');
+  wf.innerHTML = '<option value="all">all worktrees</option>' +
+    roots.map(r => \`<option value="\${esc(r.label)}">\${esc(r.label)}</option>\`).join('');
+  wf.value = [...wf.options].some(o => o.value === wtFilter) ? wtFilter : 'all';
 
   if (selected) {
     const t = ts.find(x => x.root.id === selected);
@@ -173,6 +477,7 @@ function render() {
           <span class="kind k-\${m.kind}">\${m.kind}</span>
           <span class="author">\${esc(m.author)}</span>
           <span class="ts">\${new Date(m.ts).toLocaleString()}</span>
+          <span class="wt" title="\${esc(m.wtPath || '')}">\${esc(m.wt || '')}</span>
           \${m.resolved ? '<span class="resolved">✔ resolved' + (m.resolvedBy ? ' by ' + esc(m.resolvedBy) : '') + '</span>' : ''}
         </div>
         \${m.subject ? \`<div class="subj">\${esc(m.subject)}</div>\` : ''}
@@ -180,19 +485,18 @@ function render() {
         \${m.refs && m.refs.length ? \`<div class="refs">refs: \${m.refs.map(esc).join(', ')}</div>\` : ''}
       </div>\`).join('');
     $('threadview').scrollTop = $('threadview').scrollHeight;
+    const root = t ? t.root : list[0];
+    $('composer-hint').textContent = root
+      ? 'Replying into worktree: ' + (root.wt || '?')
+      : 'New posts go to the worktree the UI runs from.';
+  } else {
+    $('composer-hint').textContent = 'New posts go to the worktree the UI runs from.';
   }
 }
 
-function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function ago(ts) {
-  const s = (Date.now() - new Date(ts).getTime()) / 1000;
-  if (s < 60) return Math.max(1, Math.round(s)) + 's ago';
-  if (s < 3600) return Math.round(s/60) + 'm ago';
-  if (s < 86400) return Math.round(s/3600) + 'h ago';
-  return new Date(ts).toLocaleDateString();
-}
 function selectThread(id) { selected = id; render(); }
 function setFilter(k) { filter = k; render(); }
+function setWt(v) { wtFilter = v; render(); }
 
 async function send() {
   const author = $('author').value.trim() || 'anonymous';
@@ -203,8 +507,9 @@ async function send() {
   $('send').disabled = true;
   try {
     if (selected) {
+      const t = threads().find(x => x.root.id === selected);
       await fetch('/api/reply', { method:'POST', headers:{'content-type':'application/json'},
-        body: JSON.stringify({ thread: selected, author, kind, body }) });
+        body: JSON.stringify({ thread: selected, author, kind, body, wtPath: t ? t.root.wtPath : undefined }) });
     } else {
       await fetch('/api/post', { method:'POST', headers:{'content-type':'application/json'},
         body: JSON.stringify({ author, kind, subject: subject || '(no subject)', body }) });
@@ -214,14 +519,81 @@ async function send() {
     await load();
   } finally { $('send').disabled = false; }
 }
-
 $('send').onclick = send;
 $('body').addEventListener('keydown', e => { if ((e.ctrlKey||e.metaKey) && e.key === 'Enter') send(); });
+
+// ---- kanban view ----
+function badgeClass(s) {
+  s = (s||'').toUpperCase();
+  if (s === 'ARCHIVED') return 'b-pass';
+  if (s.startsWith('PASS')) return 'b-pass';
+  if (s.startsWith('BLOCKED')) return 'b-blocked';
+  if (s.startsWith('CHANGES_REQUESTED')) return 'b-changes';
+  if (s.startsWith('FAIL')) return 'b-fail';
+  if (s === 'DERIVED') return 'b-derived';
+  return 'b-other';
+}
+
+function renderKanban() {
+  const agentFilter = $('agentfilter').value || 'all';
+  const agents = [...new Set(cards.flatMap(c => [c.agent, c.factoryLast ? 'factory' : null].filter(Boolean)))].sort();
+  const sel = $('agentfilter');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="all">all agents</option>' + agents.map(a => \`<option value="\${esc(a)}">\${esc(a)}</option>\`).join('');
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : 'all';
+
+  $('kanban').innerHTML = KCOLS.map(([key, label]) => {
+    let list = cards.filter(c => c.column === key);
+    if (agentFilter !== 'all') {
+      list = list.filter(c => c.agent === agentFilter || (agentFilter === 'factory' && c.factoryLast));
+    }
+    if (key === 'done') list = list.slice(0, 40);
+    return \`
+    <div class="col" data-col="\${key}">
+      <h2>\${label} <span class="count">\${list.length}</span></h2>
+      <div class="cards">\${list.map(c => \`
+        <div class="card \${c.column} \${expanded.has(c.id)?'expanded':''}" onclick="toggleCard('\${c.id}')">
+          <div class="cid">\${esc(c.id)}</div>
+          \${c.title ? \`<div class="title">\${esc(c.title)}</div>\` : ''}
+          <div class="meta">
+            \${c.stage ? \`<span>\${esc(c.stage)}</span>\` : '<span class="wt">not started</span>'}
+            \${c.status ? \`<span class="badge \${badgeClass(c.status)}">\${esc(c.status)}</span>\` : ''}
+            \${c.agent ? \`<span class="agent">\${esc(c.agent)}</span>\` : ''}
+            \${c.ts ? \`<span>\${ago(c.ts)}</span>\` : ''}
+            \${c.wt ? \`<span class="wt">\${esc(c.wt)}</span>\` : ''}
+          </div>
+          \${c.factoryLast ? \`<div class="factory">factory · \${esc((c.factoryLast.subject||'').slice(0,90))} · \${ago(c.factoryLast.ts)}</div>\` : ''}
+          <div class="history">\${(c.entries||[]).map(e => \`
+            <div class="hist">
+              <span class="hstage">\${esc(e.stage)}</span>
+              <span class="badge \${badgeClass(e.status)}">\${esc(e.status)}</span>
+              <span class="hagent">\${esc(e.agent)}</span>
+              <span class="hts">\${ago(e.ts)} · \${new Date(e.ts).toLocaleString()}</span>
+            </div>\`).join('') || '<div class="hist">no stage entries yet</div>'}</div>
+        </div>\`).join('')}</div>
+    </div>\`;
+  }).join('');
+}
+
+function toggleCard(id) {
+  if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+  renderKanban();
+}
+
+function render() {
+  $('count').textContent = view === 'kanban'
+    ? cards.length + ' changes · ' + roots.length + ' worktrees'
+    : messages.length + ' messages · ' + roots.length + ' worktrees';
+  if (view === 'kanban') renderKanban(); else renderThreads();
+}
+
 load();
 setInterval(load, 4000);
 </script>
 </body>
 </html>`;
+
+// ---------------------------------------------------------------- server
 
 async function readBodyJson(req) {
   const chunks = [];
@@ -237,9 +609,15 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && req.url === '/api/board') {
-      const { stdout } = await execFileP('node', [CLI, 'list', '--limit', '500', '--json'], { cwd: ROOT });
+      const board = await loadBoard();
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(stdout);
+      res.end(JSON.stringify(board));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/kanban') {
+      const kanban = await loadKanban();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(kanban));
       return;
     }
     if (req.method === 'POST' && req.url === '/api/post') {
@@ -253,9 +631,16 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && req.url === '/api/reply') {
       const b = await readBodyJson(req);
+      // Route the reply to the worktree that owns the thread root; fall back
+      // to ROOT. Only accept paths that are real worktrees of this repo.
+      let cwd = ROOT;
+      if (b.wtPath) {
+        const { roots } = await loadBoard();
+        if (roots.some(r => r.path === String(b.wtPath))) cwd = String(b.wtPath);
+      }
       const argv = [CLI, 'reply', '--id', String(b.thread), '--author', String(b.author ?? 'human'),
         '--kind', String(b.kind ?? 'answer'), '--body', String(b.body ?? '')];
-      const { stdout } = await execFileP('node', argv, { cwd: ROOT });
+      const { stdout } = await execFileP('node', argv, { cwd });
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end(stdout);
       return;
@@ -268,5 +653,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Galaxy factory board UI: http://localhost:${PORT}`);
+  console.log(`Galaxy factory board UI (threads + kanban, aggregated): http://localhost:${PORT}`);
 });

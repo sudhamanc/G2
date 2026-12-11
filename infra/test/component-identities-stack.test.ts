@@ -98,6 +98,20 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.productOrderingClientId).not.toBe('');
   });
 
+  test('the service-ordering publisher client is provisioned (add-service-ordering 7.1)', () => {
+    // Additive registry entry (design › Migration Plan 1): its client id joins
+    // the hub's GALAXY_AUTH_AUDIENCE automatically and is consumed by
+    // Galaxy-dev-ServiceOrdering (GALAXY_M2M_CLIENT_ID + the three Cedar
+    // policy interpolations) and by Galaxy-dev-ProductOrdering +
+    // Galaxy-dev-ServiceCatalog's audience (D3/D4/ADR-0015).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-service-ordering-m2m',
+      SecretName: 'galaxy/dev/service-ordering/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.serviceOrderingClientId).not.toBe('');
+  });
+
   test('the cpq-simulator client is provisioned via the SIMULATOR_REGISTRY (add-cpq-simulator 6.1)', () => {
     synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
       ClientName: 'galaxy-dev-cpq-simulator-m2m',
@@ -120,23 +134,88 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.partyAccountClientId).not.toBe('');
   });
 
-  test('the stack has exactly five registry entries (product-catalog, service-catalog, product-ordering, party-account, cpq-simulator)', () => {
+  test('the inventory-sync publisher client is provisioned (add-inventory-sync 8.1)', () => {
+    // Additive registry entry (design › Migration Plan 1): its client id joins
+    // the hub's GALAXY_AUTH_AUDIENCE automatically and is consumed by
+    // Galaxy-dev-InventorySync (GALAXY_M2M_CLIENT_ID + the
+    // inventorySyncPublishBinding interpolation + the submitInventoryUpdate
+    // cedar pin).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-inventory-sync-m2m',
+      SecretName: 'galaxy/dev/inventory-sync/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.inventorySyncClientId).not.toBe('');
+  });
+
+  test('the project-management publisher client is provisioned (add-project-management-core 7.1)', () => {
+    // Additive registry entry (design › Migration Plan 3): its client id joins
+    // the hub's GALAXY_AUTH_AUDIENCE automatically (ADR-0004) and is consumed
+    // by Galaxy-dev-ProjectManagement (GALAXY_M2M_CLIENT_ID + the
+    // projectManagementPublishBinding interpolation + the
+    // projectManagementRegisterHub grant — T8).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-project-management-m2m',
+      SecretName: 'galaxy/dev/project-management/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.projectManagementClientId).not.toBe('');
+  });
+
+  test('the billing-bridge publisher client is provisioned (add-nrm-simulator-and-billing-bridge 8.1)', () => {
+    // Additive registry entry (design › §10): its client id joins the hub's
+    // GALAXY_AUTH_AUDIENCE automatically and is consumed by
+    // Galaxy-dev-BillingBridge (GALAXY_M2M_CLIENT_ID + the
+    // billingBridgePublishBinding interpolation + the billingViewRegistry
+    // grant — D4).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-billing-bridge-m2m',
+      SecretName: 'galaxy/dev/billing-bridge/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.billingBridgeClientId).not.toBe('');
+  });
+
+  test('the model-registry publisher client is provisioned (add-model-registry 6.1)', () => {
+    // Additive registry entry (design › Migration Plan step 2): its client id
+    // joins the hub's GALAXY_AUTH_AUDIENCE automatically (ADR-0004) and is
+    // consumed by Galaxy-dev-ModelRegistry (GALAXY_M2M_CLIENT_ID + the
+    // modelRegistryPublishBinding interpolation).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-model-registry-m2m',
+      SecretName: 'galaxy/dev/model-registry/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.modelRegistryClientId).not.toBe('');
+  });
+
+  test('the stack has exactly ten registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, cpq-simulator)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(5);
+    expect(Object.keys(resources)).toHaveLength(10);
   });
 
-  test('all five client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
+  test('all ten client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
     expect(outputs).toContain('product-ordering');
     expect(outputs).toContain('party-account');
+    expect(outputs).toContain('service-ordering');
+    expect(outputs).toContain('inventory-sync');
+    expect(outputs).toContain('project-management');
+    expect(outputs).toContain('billing-bridge');
+    expect(outputs).toContain('model-registry');
     expect(outputs).toContain('cpq-simulator');
     expect(outputs).toContain('M2MClientservicecatalog');
     expect(outputs).toContain('M2MClientproductcatalog');
     expect(outputs).toContain('M2MClientproductordering');
     expect(outputs).toContain('M2MClientpartyaccount');
+    expect(outputs).toContain('M2MClientserviceordering');
+    expect(outputs).toContain('M2MClientinventorysync');
+    expect(outputs).toContain('M2MClientprojectmanagement');
+    expect(outputs).toContain('M2MClientbillingbridge');
+    expect(outputs).toContain('M2MClientmodelregistry');
     expect(outputs).toContain('M2MClientcpqsimulator');
     expect(outputs).toContain('SimulatorClientIds');
   });
@@ -152,11 +231,16 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
       { Value?: unknown }
     >;
     const audienceJson = JSON.stringify(outputs['ComponentM2mClientIdList']?.Value ?? {});
-    // The audience list references the four publisher resources only.
+    // The audience list references the nine publisher resources only.
     expect(audienceJson).toContain('M2MClientproductcatalog');
     expect(audienceJson).toContain('M2MClientservicecatalog');
     expect(audienceJson).toContain('M2MClientproductordering');
     expect(audienceJson).toContain('M2MClientpartyaccount');
+    expect(audienceJson).toContain('M2MClientserviceordering');
+    expect(audienceJson).toContain('M2MClientinventorysync');
+    expect(audienceJson).toContain('M2MClientprojectmanagement');
+    expect(audienceJson).toContain('M2MClientbillingbridge');
+    expect(audienceJson).toContain('M2MClientmodelregistry');
     // ... and NOT the simulator resource.
     expect(audienceJson).not.toContain('M2MClientcpqsimulator');
     expect(audienceJson).not.toContain('cpq-simulator');
@@ -219,12 +303,29 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     // add-product-ordering 7.1: the product-ordering publisher's secret path
     // joins the provisioner's scoped grant (same provisioner, whole registry).
     expect(secrets).toContain('secret:galaxy/dev/product-ordering/m2m-client-secret');
+    // add-service-ordering 7.1: the service-ordering publisher's secret path
+    // joins the provisioner's scoped grant (same provisioner, whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/service-ordering/m2m-client-secret');
     // add-cpq-simulator 6.1: the provisioner's secret-path grant covers the
     // simulator registry entry too (same provisioner, both registries).
     expect(secrets).toContain('secret:galaxy/dev/cpq-simulator/m2m-client-secret');
     // add-party-account 8.1: the party-account publisher's secret path joins
     // the provisioner's scoped grant (same provisioner, whole registry).
     expect(secrets).toContain('secret:galaxy/dev/party-account/m2m-client-secret');
+    // add-inventory-sync 8.1: the inventory-sync publisher's secret path joins
+    // the provisioner's scoped grant (same provisioner, whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/inventory-sync/m2m-client-secret');
+    // add-project-management-core 7.1: the project-management publisher's
+    // secret path joins the provisioner's scoped grant (same provisioner,
+    // whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/project-management/m2m-client-secret');
+    // add-model-registry 6.1: the model-registry publisher's secret path joins
+    // the provisioner's scoped grant (same provisioner, whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/model-registry/m2m-client-secret');
+    // add-nrm-simulator-and-billing-bridge 8.1: the billing-bridge publisher's
+    // secret path joins the provisioner's scoped grant (same provisioner,
+    // whole registry).
+    expect(secrets).toContain('secret:galaxy/dev/billing-bridge/m2m-client-secret');
     expect(secrets).toContain('secretsmanager:PutSecretValue');
     expect(secrets).toContain('secretsmanager:DescribeSecret');
   });

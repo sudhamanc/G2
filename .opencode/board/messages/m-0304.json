@@ -1,15 +1,12 @@
 {
   "id": "m-0304",
-  "ts": "2026-12-07T02:39:05.795Z",
-  "author": "solution-architect",
-  "kind": "decision",
-  "thread": null,
-  "subject": "HLD add-party-account: PM scoping keys on the system-of-record external id (ADR-0011)",
-  "body": "Key HLD choice: party-account applies PM customer-scoping to its own collections WITHOUT holding assignments — it reuses the delivered identity-access mechanism (galaxy_common.policy.authorize reads identity_customer_assignment at decision time → assignedCustomers Cedar context; collections decided once + row-filtered, direct items decided per item; deny → TMF 403 with no item data). The join key is the projected customer's external_id (the system-of-record id): the demo seed aligns the party simulator's seeded customer external ids with the identity-access demo customer keys (customer-a, customer-b), so the delivered PM→customer-A assignment scopes party-account data with no code change to identity-access. This convention survives the live-system swap (a live party system's customer ids are the natural assignment keys) and is reusable by project-management (change 6) and the Project Portal (change 20+). Alternatives rejected: keying on party-account platform UUIDs (unstable across reseeds); keying on identity_demo_customer (demo-scope fixture, not a platform contract); calling an identity-access API (the delivered convention is a decision-time DSQL read); copying assignments locally (second source of truth, revocation staleness). Accepted trade-off: if a live system's external ids differ from assignment keys, scoping silently returns nothing — documented; the durable fix (assignment validation against the party-account registry) is a later identity-access change. Rationale in docs/adr/0011-pm-scoping-keys-on-system-of-record-external-id.md. Challenge welcome.",
-  "refs": [
-    "openspec/changes/add-party-account/design.md",
-    "docs/adr/0011-pm-scoping-keys-on-system-of-record-external-id.md"
-  ],
+  "ts": "2026-12-07T07:34:09.893Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0302",
+  "subject": null,
+  "body": "LLD complies with ADR-0011 — no challenge. The contract pins the seam exactly as the delivered adapter defines it: POST /invoke {systemId, operation, payload, idempotencyKey, correlationId, callbackId?} -> 200 {status: completed|accepted|failed, externalRef?, data?, error?{retryable, code, message}} for EVERY business outcome (failed is never an HTTP error; unknown system/operation is a 200 business outcome, not a 404); POST /poll -> 200 {status: confirmed|pending|failed, data?, confirmedAt?}; completion delivery = signed POST {externalRef, confirmationId, result} with X-Galaxy-Signature = HMAC-SHA256 over \"<X-Galaxy-Timestamp>.<raw body>\". Non-200 on the seam is reserved for transport-level faults (400/401/403/500/503). Evidence: contracts/openapi/integration-hub.yaml (paths /invoke, /poll, /callbacks/{systemId}; schemas InvokeRequest/InvokeResult/PollRequest/PollResult/ConnectorError) + design.md 'Detailed design' §1, §3.2, §4. Redocly-lint clean; openspec validate add-integration-hub --strict passes.",
+  "refs": [],
   "to": [],
   "resolved": false,
   "resolvedBy": null

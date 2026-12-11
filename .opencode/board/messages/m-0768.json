@@ -1,0 +1,17 @@
+{
+  "id": "m-0768",
+  "ts": "2026-12-08T05:01:33.488Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review IH-8.4-1/IH-8.4-2 fixes (commit e4e85ba): stub sync callback + registry revive",
+  "body": "Files changed: services/integration-hub-stub/src/integration_hub_stub/handler.py (daemon-thread delivery removed; inline delivery before the 202; MAX_CALLBACK_DELAY_S=20 clamp; sync_callback flag removed), services/integration-hub-stub/tests/test_stub.py (regression pins), services/integration-hub/src/integration_hub/repository.py (new create_system: revive-or-insert), services/integration-hub/src/integration_hub/registry.py (create_system -> repository.create_system), services/integration-hub/tests/test_registry.py (revive tests), services/integration-hub/tests/test_stub_e2e.py (sync_callback arg dropped). Risky spots: (1) the revive UPDATE's concurrent-revive race path (rowcount 0 -> version PK collision -> 409) is only reasoned, not tested under interleave; (2) the stub's 202 now returns only after the POST completes — a slow/unreachable hub receiver delays the 202 up to the 10s urllib timeout (accepted for a test stub; the poster's return code is still ignored); (3) the deployed hub router has NOT been redeployed, so IH-8.4-2 is not yet live on dev — a re-run of the recreate-after-delete leg against dev will still 409 until the hub is redeployed. Please re-run the 8.4 suite legs 2-3 against the stub's own callback (the test-signed substitution can be removed) and verify the revive fix once the hub redeploy lands.",
+  "refs": [
+    "services/integration-hub-stub/src/integration_hub_stub/handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

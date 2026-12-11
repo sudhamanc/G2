@@ -177,6 +177,19 @@ export class IdentityStack extends cdk.Stack {
       groupName: 'customerProjectManager',
       description: 'Galaxy customer project manager role (TMF672 role)',
     });
+    // add-integration-hub (task 7.1; design › D11 / Migration Plan step 1):
+    // the `integrationEngineer` group — additive to the delivered
+    // admin + customerProjectManager set. The integration-engineer persona
+    // (AGENTS.md §1.2) registers/onboards fulfillment, billing and inventory
+    // systems and manages mappings. Group membership populates the
+    // `cognito:groups` claim that the role-keyed Cedar policies read
+    // (`principal.roles.contains("integrationEngineer")`).
+    new cognito.UserPoolGroup(this, 'IntegrationEngineerGroup', {
+      userPool,
+      groupName: 'integrationEngineer',
+      description:
+        'Galaxy integration engineer role (TMF652/TMF640 system registry, mappings and onboarding; add-integration-hub)',
+    });
     // add-party-account (task 8.1; design › D6): the `orderOperations` group
     // (additive; the delivered eventOperator pattern). The TMF672 `role`
     // resource maps 1:1 to these groups; the matching `identity_role` row
@@ -250,6 +263,39 @@ export class IdentityStack extends cdk.Stack {
       // applies to PMs only — recorded for the security reviewer).
       m2mReadDemoCollection:
         'permit(principal is Client, action == GalaxyIdentity::Action::"readDemoCollection", resource);',
+      // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
+      // the integrationEngineer blanket on the four integration-hub management
+      // actions — commands (`manageIntegrationSystem`, `manageMapping`) AND
+      // reads (`viewIntegrationSystem`, `viewMapping`). `admin` is covered by
+      // the delivered `adminFullAccess` blanket permit above. The read actions
+      // are deliberately NOT granted to `customerProjectManager` (F-01): the
+      // registry exposes internal system topology, so a role-based read gate is
+      // the precise instrument (the audience-restriction alternative was
+      // rejected — invoke/poll share the API). Same ICA-08 principal-type guard
+      // as the other role-keyed policies.
+      integrationEngineerIntegrationHubAccess:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"manageIntegrationSystem",\n' +
+        '    GalaxyIdentity::Action::"manageMapping",\n' +
+        '    GalaxyIdentity::Action::"viewIntegrationSystem",\n' +
+        '    GalaxyIdentity::Action::"viewMapping"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      // add-model-registry (task 6.1; design › §10, D11/R3): the
+      // any-authenticated read/resolution permit — profile/binding reads +
+      // resolution for ANY authenticated User or Client (the narrowing
+      // option — role- or client-pinned — was recorded not taken). The four
+      // admin actions (manageModelProfile, manageAgentModelBinding,
+      // testModelProfile, readModelRegistryAudit) get NO permit here: they
+      // ride the delivered adminFullAccess blanket (admin users only); a
+      // non-admin user and every Client principal deny → 403, fail closed.
+      // The model-registry PUBLISH binding is NOT here: it pins the
+      // ComponentIdentities-issued client id, and Identity deploys BEFORE
+      // ComponentIdentities (a reference would close a CFN cycle) — it lives
+      // in the Galaxy-dev-ModelRegistry stack (the delivered
+      // productOrderingPublishBinding / partyAccountPublishBinding pattern).
+      modelRegistryRead:
+        'permit(principal, action == GalaxyIdentity::Action::"readModelRegistry", resource);',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -757,6 +803,41 @@ function buildCedarSchema(): Record<string, unknown> {
         manageProductOrder: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
         },
+        // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
+        // the four integration-hub management actions. `manageIntegrationSystem`
+        // (registry CRUD, mode switch, OpenAPI upload, test call) and
+        // `manageMapping` (mapping CRUD + activation) are the command actions;
+        // `viewIntegrationSystem` (registry entries, version history, uploaded
+        // OpenAPI descriptions) and `viewMapping` are the READ actions — granted
+        // to integrationEngineer + admin and deliberately NOT to
+        // customerProjectManager (F-01: the registry exposes internal system
+        // topology — endpoints, auth config, secret ARNs, operation paths — so
+        // auth-only reads would be reconnaissance for an external persona).
+        // User principals only (the seam/invoke path is M2M-gated by the
+        // `hub_caller` registry, not Cedar). Reference-only (validation OFF);
+        // the resource types match the router's Cedar `resource=` strings.
+        manageIntegrationSystem: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IntegrationSystem'] },
+        },
+        manageMapping: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
+        },
+        viewIntegrationSystem: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['IntegrationSystem'] },
+        },
+        viewMapping: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['Mapping'] },
+        },
+        // add-service-ordering (task 7.1; design › §5, TM-SC-5 pattern): the
+        // service-order mutation action. The service-ordering M2M client is
+        // granted it by the ServiceOrdering stack's `serviceOrderingCommand`
+        // policy (client-id-pinned); admins traverse the delivered blanket
+        // permit. Both principal kinds apply, hence ['User', 'Client']. The
+        // resource type matches the delivered service's `resource="ServiceOrder"`
+        // (design › §5). Reference-only (validation is OFF).
+        manageServiceOrder: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ServiceOrder'] },
+        },
         // add-party-account (task 8.1; design › §6): the party-data read
         // action. Both principal kinds apply — users (PMs via the
         // partyReadCollection / partyReadAssignedRecord permits, admins via
@@ -782,6 +863,89 @@ function buildCedarSchema(): Record<string, unknown> {
         triggerReferenceSync: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['PartyReferenceSync'] },
         },
+        // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
+        // inventory-update lifecycle action. Granted to the order-operations
+        // role AND the pinned submitter system client(s) (the
+        // inventorySubmitUpdate policy), hence ['User', 'Client']. The
+        // resource type matches the delivered service's
+        // `resource="InventoryUpdate"` (design › §5 authorize() call).
+        // Reference-only (validation is OFF).
+        submitInventoryUpdate: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['InventoryUpdate'] },
+        },
+        // add-inventory-sync (task 8.1; design › §5, TM-SC-5 pattern): the
+        // assignment-management action. Admin and order-operations ONLY —
+        // system clients are DELIBERATELY EXCLUDED (a machine never repoints
+        // a source of truth; design › §5/§11), hence ['User'] only. The
+        // resource type matches the delivered service's
+        // `resource="InventoryAssignment"`. Reference-only (validation is OFF).
+        manageInventoryAssignment: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['InventoryAssignment'] },
+        },
+        // add-project-management-core (task 7.1; design › §5): the project-data
+        // read action. Users only — PMs via the projectManagementReadCollection
+        // / projectManagementReadAssignedRecord permits, admins via the
+        // delivered blanket permit. The project-management M2M client is
+        // deliberately NOT granted this action (it publishes, it does not
+        // read). Reference-only (validation is OFF). Resource types match the
+        // delivered service's `resource="ProjectCollection"` /
+        // `"ProjectRecord"` decisions (design › §5).
+        readProjectData: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectCollection', 'ProjectRecord'] },
+        },
+        // add-project-management-core (task 7.1; design › §5): the project-data
+        // write action — PM and order-operations, scoped to assigned customers
+        // by the projectManagementManageRecord permit (the M2M client is
+        // deliberately NOT granted it; the consumer runs no Cedar step —
+        // AR-1). User principals only. Reference-only (validation is OFF).
+        manageProjectData: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectRecord'] },
+        },
+        // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10,
+        // TM-SC-5 pattern): the billing-instruction lifecycle actions.
+        // `submitBillingInstruction` gates instruction creation — granted to
+        // the order-operations role AND to system clients (the submitter's
+        // machine credential, pinned by client id in the BillingBridge
+        // stack's `billingSubmitInstruction` policy); `manageBillingInstruction`
+        // gates cancellation — granted to the same set (the order-cancellation
+        // flow is a system caller). The RETRY user-only restriction is a
+        // handler-side `cognito:groups` check (design › D10), not a schema
+        // gate, so both actions apply to ['User', 'Client']. The resource type
+        // matches the delivered service's `resource="BillingInstruction"`
+        // decisions. Reference-only (validation is OFF).
+        submitBillingInstruction: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
+        },
+        manageBillingInstruction: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['BillingInstruction'] },
+        },
+        // add-model-registry (task 6.1; design › §10): the five model-registry
+        // actions. `readModelRegistry` (profile/binding reads + resolution)
+        // applies to BOTH principal kinds — the any-authenticated permit
+        // `name/modelRegistryRead` (D11/R3: the narrowing option was recorded
+        // not taken). The four admin actions are User-only: a Client gets no
+        // permit → implicit deny → 403 (the delivered `adminFullAccess`
+        // blanket covers admins, which requires `principal is User`).
+        // Reference-only (validation is OFF). Resource types match the
+        // delivered service's Cedar `resource=` strings (design › §1/§3/§6/§8).
+        readModelRegistry: {
+          appliesTo: {
+            principalTypes: ['User', 'Client'],
+            resourceTypes: ['ModelProfile', 'AgentModelBinding'],
+          },
+        },
+        manageModelProfile: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelProfile'] },
+        },
+        manageAgentModelBinding: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['AgentModelBinding'] },
+        },
+        testModelProfile: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelProfile'] },
+        },
+        readModelRegistryAudit: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelRegistryAudit'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -801,6 +965,17 @@ function buildCedarSchema(): Record<string, unknown> {
         // delivered service passes `resource="ProductOrder"` — orders.py
         // `_MANAGE_RESOURCE`; the reference schema matches the code).
         ProductOrder: entityType(),
+        // add-integration-hub (task 7.1; design › D11 / §8.1): the two
+        // integration-hub decision resources. The router passes
+        // `resource="IntegrationSystem"` (registry entries, version history,
+        // OpenAPI descriptions, test call) and `resource="Mapping"` (mapping
+        // CRUD + activation). Reference-only (validation is OFF).
+        IntegrationSystem: entityType(),
+        Mapping: entityType(),
+        // add-service-ordering: the service-order decision resource (the
+        // delivered service passes `resource="ServiceOrder"` — design › §5;
+        // the reference schema matches the code).
+        ServiceOrder: entityType(),
         // add-party-account (task 8.1; design › §6): the party decision
         // resources (the delivered service passes `resource="PartyCollection"`
         // / `"PartyRecord"` / `"PartyInteraction"` / `"PartyReferenceSync"`).
@@ -808,6 +983,29 @@ function buildCedarSchema(): Record<string, unknown> {
         PartyRecord: entityType(),
         PartyInteraction: entityType(),
         PartyReferenceSync: entityType(),
+        // add-inventory-sync: the inventory decision resources (the delivered
+        // service passes `resource="InventoryUpdate"` /
+        // `"InventoryAssignment"` — design › §5 authorize() calls; the
+        // reference schema matches the code).
+        InventoryUpdate: entityType(),
+        InventoryAssignment: entityType(),
+        // add-project-management-core (task 7.1; design › §5): the project
+        // decision resources (the delivered service passes
+        // `resource="ProjectCollection"` / `"ProjectRecord"` — the
+        // collection-decision-once + row-filter and per-item patterns).
+        ProjectCollection: entityType(),
+        ProjectRecord: entityType(),
+        // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10): the
+        // billing-instruction decision resource (the delivered service passes
+        // `resource="BillingInstruction"` for the submit/manage decisions).
+        BillingInstruction: entityType(),
+        // add-model-registry (task 6.1; design › §10): the model-registry
+        // decision resources (the delivered service passes `resource=
+        // "ModelProfile"` / `"AgentModelBinding"` / `"ModelRegistryAudit"` —
+        // design › §1/§3/§6/§8; the reference schema matches the code).
+        ModelProfile: entityType(),
+        AgentModelBinding: entityType(),
+        ModelRegistryAudit: entityType(),
       },
     },
   };

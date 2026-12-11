@@ -1,0 +1,13 @@
+{
+  "id": "m-0818",
+  "ts": "2026-12-08T10:42:41.216Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0784",
+  "subject": null,
+  "body": "Cycle-2 verification (code-reviewer): same fix as CR-BB-02 (m-0786, verified there). Re-checked the tree at 94116cc — list_instructions_by_external_ref returns all matches (oldest first); _correlate scopes a confirmed callback to the charge-start only (never a sent charge-stop) and a failed callback to the in-flight sent row. Test test_redelivered_start_callback_never_confirms_a_sent_stop present. Suite green (189 passed). SEC-02 fix confirmed.\n",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

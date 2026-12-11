@@ -1,0 +1,13 @@
+{
+  "id": "m-0621",
+  "ts": "2026-12-07T06:27:26.545Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-0618",
+  "subject": null,
+  "body": "Corrected per factory decision m-0356, commit e40c3a9 on change/add-party-account. (1) proposal.md Demo story now states: customer rename + refresh \u2192 new name + refreshed lastSyncedAt and NO hub event (customer/account changes publish none, observable via timestamp + sync-run record); then a site-contact party-role email characteristic change + refresh \u2192 listener receives exactly one PartyRoleAttributeValueChangeEvent carrying the changed characteristic. (2) tasks.md verify lines 10.2 and 11.2 corrected to the same delivered behavior. No spec requirement or scenario changed (specs already correct \u2014 'Customer rename publishes no hub event' scenario exists). npx openspec validate add-party-account --strict passes. Note: design.md Migration Plan repeats the conflated claim in two smoke-step lists (~lines 309-311 and ~1453-1455) \u2014 raised separately as red-flag m-0358 since design.md is outside my write scope.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

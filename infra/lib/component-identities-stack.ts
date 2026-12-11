@@ -97,6 +97,19 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-product-ordering-m2m',
     secretName: 'galaxy/dev/product-ordering/m2m-client-secret',
   },
+  // add-service-ordering (task 7.1; design › Migration Plan 1): one additive
+  // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-ServiceOrdering
+  // (GALAXY_M2M_CLIENT_ID + the serviceOrderingCommand /
+  // serviceOrderingRegisterHub / serviceOrderingPublishBinding interpolations)
+  // and by Galaxy-dev-ProductOrdering + Galaxy-dev-ServiceCatalog (their
+  // GALAXY_AUTH_AUDIENCE entries — D3/D4/ADR-0015: service-ordering reads
+  // product orders and the service catalog with its OWN dedicated M2M token).
+  {
+    component: 'service-ordering',
+    clientName: 'galaxy-dev-service-ordering-m2m',
+    secretName: 'galaxy/dev/service-ordering/m2m-client-secret',
+  },
   // add-party-account (task 8.1; design › D9): one additive registry entry.
   // Its client id joins the hub's GALAXY_AUTH_AUDIENCE automatically
   // (componentM2mClientIdList is derived from the whole registry) and is
@@ -107,6 +120,52 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     component: 'party-account',
     clientName: 'galaxy-dev-party-account-m2m',
     secretName: 'galaxy/dev/party-account/m2m-client-secret',
+  },
+  // add-inventory-sync (task 8.1; design › Migration Plan 1): one additive
+  // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-InventorySync
+  // (GALAXY_M2M_CLIENT_ID + the inventorySyncPublishBinding interpolation,
+  // and the submitInventoryUpdate cedar pin — the submitter system client).
+  {
+    component: 'inventory-sync',
+    clientName: 'galaxy-dev-inventory-sync-m2m',
+    secretName: 'galaxy/dev/inventory-sync/m2m-client-secret',
+  },
+  // add-project-management-core (task 7.1; design › Migration Plan 3): one
+  // additive registry entry. Its client id joins the hub's
+  // GALAXY_AUTH_AUDIENCE automatically (componentM2mClientIdList is derived
+  // from the whole registry — ADR-0004) and is CONSUMED by
+  // Galaxy-dev-ProjectManagement (GALAXY_M2M_CLIENT_ID + the
+  // projectManagementPublishBinding interpolation, T8).
+  {
+    component: 'project-management',
+    clientName: 'galaxy-dev-project-management-m2m',
+    secretName: 'galaxy/dev/project-management/m2m-client-secret',
+  },
+  // add-nrm-simulator-and-billing-bridge (task 8.1; design › §10): one
+  // additive registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically and is CONSUMED by Galaxy-dev-BillingBridge
+  // (GALAXY_M2M_CLIENT_ID + the billingBridgePublishBinding interpolation +
+  // the billingViewRegistry grant — D4: the bridge's M2M client wears three
+  // hats — publisher, hub caller, registry reader — bounded by the additive
+  // Cedar bindings). The NRM simulator needs NO entry in either registry: it
+  // is a target (X-Api-Key auth), not a client, and publishes nothing.
+  {
+    component: 'billing-bridge',
+    clientName: 'galaxy-dev-billing-bridge-m2m',
+    secretName: 'galaxy/dev/billing-bridge/m2m-client-secret',
+  },
+  // add-model-registry (task 6.1; design › Migration Plan step 2): one
+  // additive registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically (componentM2mClientIdList is derived from the whole
+  // registry — ADR-0004) and is CONSUMED by Galaxy-dev-ModelRegistry
+  // (GALAXY_M2M_CLIENT_ID + the modelRegistryPublishBinding interpolation).
+  // Its secret path is also the API function's scoped GetSecretValue target
+  // for the M2M token exchange (design › §10).
+  {
+    component: 'model-registry',
+    clientName: 'galaxy-dev-model-registry-m2m',
+    secretName: 'galaxy/dev/model-registry/m2m-client-secret',
   },
 ];
 
@@ -167,6 +226,13 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    */
   public readonly productOrderingClientId: string;
   /**
+   * The service-ordering publisher client id (add-service-ordering task 7.1;
+   * consumed by ServiceOrdering — GALAXY_M2M_CLIENT_ID + the three Cedar
+   * policy interpolations — and by ProductOrdering's and ServiceCatalog's
+   * GALAXY_AUTH_AUDIENCE, D3/D4/ADR-0015).
+   */
+  public readonly serviceOrderingClientId: string;
+  /**
    * The party-account publisher client id (add-party-account task 8.1; D9 —
    * consumed by PartyAccount: GALAXY_M2M_CLIENT_ID + the
    * partyAccountPublishBinding interpolation).
@@ -177,6 +243,36 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * OrderIntakeStub; ADR-0008 decision 4). NOT part of the hub audience.
    */
   public readonly cpqSimulatorClientId: string;
+  /**
+   * The inventory-sync publisher client id (add-inventory-sync task 8.1;
+   * consumed by InventorySync — GALAXY_M2M_CLIENT_ID + the
+   * inventorySyncPublishBinding interpolation + the submitInventoryUpdate
+   * cedar pin). Part of the hub audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly inventorySyncClientId: string;
+  /**
+   * The project-management publisher client id (add-project-management-core
+   * task 7.1; design › Migration Plan 3 — consumed by ProjectManagement:
+   * GALAXY_M2M_CLIENT_ID + the projectManagementPublishBinding
+   * interpolation + the projectManagementRegisterHub grant). Part of the hub
+   * audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly projectManagementClientId: string;
+  /**
+   * The billing-bridge publisher client id (add-nrm-simulator-and-billing-bridge
+   * task 8.1; design › §10/D4 — consumed by BillingBridge: GALAXY_M2M_CLIENT_ID
+   * + the billingBridgePublishBinding interpolation + the billingViewRegistry
+   * grant + the submitter audience entry). Part of the hub audience
+   * (PUBLISHER_REGISTRY entry).
+   */
+  public readonly billingBridgeClientId: string;
+  /**
+   * The model-registry publisher client id (add-model-registry task 6.1;
+   * design › Migration Plan step 2 — consumed by ModelRegistry:
+   * GALAXY_M2M_CLIENT_ID + the modelRegistryPublishBinding interpolation).
+   * Part of the hub audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly modelRegistryClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -253,8 +349,13 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.productCatalogClientId = this.clientIds['product-catalog'];
     this.serviceCatalogClientId = this.clientIds['service-catalog'];
     this.productOrderingClientId = this.clientIds['product-ordering'];
+    this.serviceOrderingClientId = this.clientIds['service-ordering'];
     this.partyAccountClientId = this.clientIds['party-account'];
     this.cpqSimulatorClientId = this.clientIds['cpq-simulator'];
+    this.inventorySyncClientId = this.clientIds['inventory-sync'];
+    this.projectManagementClientId = this.clientIds['project-management'];
+    this.billingBridgeClientId = this.clientIds['billing-bridge'];
+    this.modelRegistryClientId = this.clientIds['model-registry'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

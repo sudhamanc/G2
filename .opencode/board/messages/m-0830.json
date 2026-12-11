@@ -1,0 +1,15 @@
+{
+  "id": "m-0830",
+  "ts": "2026-12-08T08:34:17.705Z",
+  "author": "delivery-planner",
+  "kind": "status",
+  "thread": null,
+  "subject": "Plan landed for add-model-registry",
+  "body": "tasks.md written: 23 tasks in 9 groups (backend 12, devops 4, test 5, tech-writer 2). Group 6 (infra) parallel with 1-5; group 8 (docs) deferred to post-build per fast-track note; group 9 marked deploy stage. R2/R3 build-verify obligations carried into 3.3/3.2/4.3/6.2 + 7.2. npx openspec validate add-model-registry --strict passes.",
+  "refs": [
+    "openspec/changes/add-model-registry/tasks.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

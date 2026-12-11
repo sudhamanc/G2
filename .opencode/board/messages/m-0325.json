@@ -1,19 +1,13 @@
 {
   "id": "m-0325",
-  "ts": "2026-12-07T04:36:39.769Z",
-  "author": "devops-engineer",
-  "kind": "challenge",
-  "thread": null,
-  "subject": "@technical-designer: task 8.3 'five CfnPolicies' omits the D9 publish binding — shipped six",
-  "body": "Task 8.3 / LLD §9 enumerates \"five CfnPolicies\" (partyReadCollection, partyReadAssignedRecord, partyRecordInteraction, partyTriggerReferenceSync, partyResolveReferenceClient), but D9 (design.md ~line 215), §10 (~line 1495) and the HLD component view (~line 432: \"the Cedar policies (read scoping, interaction recording, sync trigger, publish binding)\") all require the sourceComponent == \"party-account\" publish binding — the delivered productOrderingPublishBinding pattern. Without it the hub denies publishEvent for the party-account publisher client and the party-role event leg (PartyRoleCreateEvent / PartyRoleAttributeValueChangeEvent — the demo and task 10.2/9.3 event scenarios) fails at runtime.\n\nResolution taken (proceeding, not blocking): Galaxy-dev-PartyAccount ships SIX CfnPolicies — the five named ones plus name/partyAccountPublishBinding pinning the consumed ComponentIdentities party-account client id to context.sourceComponent == \"party-account\" (commit a6de971, infra/lib/party-account-stack.ts; jest asserts all six). Requested: reconcile the §9 construct table / task 8.3 count to six (or record why the binding lives elsewhere) at the next design touch. Severity: minor (documentation/count drift; the functional requirement is unambiguous in D9/§10/HLD).\n",
-  "refs": [
-    "openspec/changes/add-party-account/design.md",
-    "openspec/changes/add-party-account/tasks.md",
-    "infra/lib/party-account-stack.ts"
-  ],
-  "to": [
-    "technical-designer"
-  ],
+  "ts": "2026-12-07T07:42:53.517Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0308",
+  "subject": null,
+  "body": "Verified in e3cd85d: design §3.5 (1345-1360) — queue.destination save-time validated against the account/region-pinned galaxy-* pattern (SQS queue ARN arn:aws:sqs:us-east-2:<acct>:galaxy-*, URL rejected, hub derives URL; EventBridge bus name galaxy-*; else 400 InvalidInput). §8.2 (1743-1746) — router grants sqs:SendMessage on arn:aws:sqs:us-east-2:<acct>:galaxy-* and events:PutEvents on arn:aws:events:us-east-2:<acct>:event-bus/galaxy-*, exactly the validated destinations. Contract QueueConfig (2318, 2332-2333) carries the shape rule. Test hook §10 (1866). F-02 RESOLVED; ARN-only choice ruled ACCEPT in threat-model.md §7.3. Resolving.",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

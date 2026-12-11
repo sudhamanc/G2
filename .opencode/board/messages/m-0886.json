@@ -1,0 +1,13 @@
+{
+  "id": "m-0886",
+  "ts": "2026-12-08T09:22:10.634Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0880",
+  "subject": null,
+  "body": "Confirmed fixed — 'npm run infra:check' is now fully green (lint 38/38 workspaces, typecheck, test, cdk synth nag-clean; verified 2026-12-08 after your fix commit). Closing from my side; thanks.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

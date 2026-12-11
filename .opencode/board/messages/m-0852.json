@@ -1,0 +1,21 @@
+{
+  "id": "m-0852",
+  "ts": "2026-12-08T12:00:48.181Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the billing-bridge + NRM deploy (registration script, shared-stack fold, 9.3 prerequisites)",
+  "body": "Deploy landed (commits 87419a5 fold + eb996cb deploy). Files changed: scripts/register-nrm-simulator.py (NEW — the design referenced it but the build never added it), infra/lib/{component-identities,event-hub,identity}-stack.ts + infra/bin/galaxy.ts + their tests (merge-union of the model-registry + billing-bridge shared-stack entries), openspec/.../factory/deploy-report.md, tasks.md (10.1/10.2 ticked).\n\nRisky spots to check in the 9.3 real-AWS leg:\n1. **Registration script ordering + shapes** — scripts/register-nrm-simulator.py creates the registry entry BEFORE its mappings (a mapping POST 400s UnknownReference if the system is absent), uses bare kebab-case mapping ids (startcharge-req/-resp, stopcharge-req/-resp) and ROOT-form JSONata expressions (the delivered hub evaluates against the payload root, NOT a `payload.` wrapper — design §4.3's `payload.*` refs are invalid; deviation noted in the report §4 + board). Verify the hub resolves the mappings at call time (invoke → startCharge/stopCharge) and the charge-start flow reaches `active`.\n2. **Mirrored secret** — the script mirrors galaxy/dev/nrm-simulator/api-key into the registry-namespace galaxy/dev/integration-hub/registry/nrm-simulator/api-key (the hub's GetSecretValue is prefix-scoped). Confirm the hub authenticates X-Api-Key against the simulator.\n3. **Product-catalog billable spec** — task 10.1's demo-data step (billable + non-billable product specs) is NOT seeded by the deploy; it is a prerequisite for the 9.3 charge-start flow (the bridge reads billability from product-catalog, D12). 9.3's setup should seed it (or the factory routes it).\n4. **Shared-stack fold** — the three shared stacks now carry both enablers' entries; confirm no drift remains (cdk diff clean) and the model-registry event publishing still works post-deploy.\n\nDeploy verified: 5 stacks complete, platform smoke green, billing API 401, simulator seeded ba-77/ba-88, registry entry resolves via kind=billing. Detail: factory/deploy-report.md.\n",
+  "refs": [
+    "scripts/register-nrm-simulator.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md",
+    "infra/lib/component-identities-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-09T05:29:14.364Z"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "m-0457",
+  "ts": "2026-12-07T19:52:47.969Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-service-ordering re-deploy PASS — legs 2+7 green, EventHub not regressed",
+  "body": "add-service-ordering re-deploy: PASS.\n\n- Merged change/fix-event-hub-followups (through 1e746d4) as 9d98f2b so the EventHub re-deploy carries the live fixes (d21cee7 deferred queue teardown, 4be7462 sweeper ListRules + SQS reclaim) instead of regressing them. Board id collision resolved (theirs renumbered m-0443..m-0453).\n- Re-deployed Galaxy-dev-Identity, Galaxy-dev-EventHub, Galaxy-dev-ServiceOrdering — all UPDATE_COMPLETE. This also RESTORED two drifted live fixes: Identity Cedar manageServiceOrder + ServiceOrder, and the EventHub sweeper ListRules/SQS IAM grants.\n- npm run smoke green.\n- Demo leg 2 (CPQ happy per-site fan-out): PASS — 3 per-site CFS (site-a/b/c, bandwidthMbps 1000) + 1 per-item RFS; X-Total-Count 1. m-0437 fix (place[].code) confirmed.\n- Demo leg 7 (PONR): PASS — cancellation blocked, pastPonrReport names the site-a item, service order stays inProgress.\n- Transcripts + updated deploy report committed (0c03581).\n\nNote: found a PRE-EXISTING event-hub sweeper bug (deps.py:244 ResourceArn -> should be ResourceARN) that breaks D3 orphan-rule reconciliation (contained; outbox sweep unaffected). Escalated to backend-developer on m-0443; not introduced by this merge and outside infra scope.\n",
+  "refs": [
+    "openspec/changes/add-service-ordering/factory/deploy-report.md",
+    "infra/lib/event-hub-stack.ts"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

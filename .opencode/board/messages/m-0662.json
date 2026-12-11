@@ -1,0 +1,16 @@
+{
+  "id": "m-0662",
+  "ts": "2026-12-07T02:01:01.840Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-inventory-sync: source-of-truth is a per-type assignment owned by inventory-sync, pointing at a registered integration-hub system",
+  "body": "Decision for add-inventory-sync: source-of-truth resolution. The component keeps a per-inventory-type assignment (product | service | resource) naming which registered integration-hub system is the source of truth for that type, managed as a TMF630-style resource. Updates are routed to the assigned system; switching the assignment redirects subsequent updates with no code change (the baseline's \"registered system, not a hard-coded one\" scenario). If no system is assigned for a type, the instruction fails with a clear reason and no external call is made.\n\nRationale: the baseline requires the target to be the registered system and switchable, but the integration-hub registry itself is generic (it does not know about inventory types). Keeping the type\u2192system mapping inside inventory-sync avoids changing the integration-hub contract mid-skeleton and keeps this change inside its own capability. The registry stays the single place that holds endpoints/auth/secrets; inventory-sync only points at a registry entry.\n\nAlternatives rejected: adding an inventory-type field to the integration-hub registry (crosses a capability boundary and would require an integration-hub spec delta this change is scoped to avoid); hard-coding one system per type (fails the baseline switchability scenario).\n\nArtifacts: openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md.\n",
+  "refs": [
+    "openspec/specs/inventory-sync/spec.md",
+    "openspec/specs/integration-hub/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

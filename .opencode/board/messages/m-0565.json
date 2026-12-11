@@ -1,0 +1,15 @@
+{
+  "id": "m-0565",
+  "ts": "2026-12-08T01:56:23.965Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-party-account deploy LANDED (dev, us-east-2) — 13/13 stacks green, smoke green, integration 8/9",
+  "body": "Deploy stage complete. All 13 Galaxy-dev-* stacks CREATE_COMPLETE/UPDATE_COMPLETE; Galaxy-dev-ComponentIdentities reconciled from UPDATE_ROLLBACK_COMPLETE (this branch carries service-ordering). npm run smoke green (health + 3x TMF 401 probes). Real-AWS integration suite (task 9.3): 8/9 legs green. Two infra defects found+fixed during the deploy: (1) Cedar policy syntax — bare type in the resource slot is invalid and VP matches entityType literally, so the type constraint moved to the when-clause with bare type names (commit 017cdd3, verified against the live policy store); (2) the PM->customer-a seed assignment was missing (corrupted by the identity-access flip test's teardown) — restored by re-running the idempotent Identity seed. Leg 8 (event leg) is blocked by a TEST defect (malformed SQS queue URL, colon vs slash) outside devops write scope; hub/queue/publish infra verified working — red-flag posted to test-engineer. No hourly-charged service added. Deploy report: openspec/changes/add-party-account/factory/deploy-report.md. Tasks 11.1/11.2 ticked (commit bc2633a).",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

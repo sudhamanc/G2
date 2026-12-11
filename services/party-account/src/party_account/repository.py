@@ -63,14 +63,6 @@ __all__ = [
 # --------------------------------------------------------------------------
 
 
-def _iso(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return str(value)
-
-
 def _row_to_dict(columns: tuple[str, ...], row: tuple[Any, ...]) -> dict[str, Any]:
     return dict(zip(columns, row, strict=True))
 
@@ -354,9 +346,7 @@ def get_customer_by_id(conn: Executor, customer_id: str) -> dict[str, Any] | Non
     return _row_to_dict(_CUSTOMER_COLUMNS, rows[0]) if rows else None
 
 
-def customers_by_external_id(
-    conn: Executor, external_id: str
-) -> list[dict[str, Any]]:
+def customers_by_external_id(conn: Executor, external_id: str) -> list[dict[str, Any]]:
     """All customers with this external id, ordered by ``system_of_record``.
 
     The design allows the same external id under two systems of record
@@ -397,9 +387,7 @@ def get_account_by_id(conn: Executor, account_id: str) -> dict[str, Any] | None:
     return _row_to_dict(_ACCOUNT_COLUMNS, rows[0]) if rows else None
 
 
-def accounts_by_external_id(
-    conn: Executor, external_id: str
-) -> list[dict[str, Any]]:
+def accounts_by_external_id(conn: Executor, external_id: str) -> list[dict[str, Any]]:
     """All accounts with this external id, ordered by ``system_of_record``
     (ambiguity is the caller's decision — CR-2, see
     :func:`customers_by_external_id`)."""
@@ -772,7 +760,9 @@ def list_sync_runs(
     sync_trigger: str | None = None,
     status: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    """The sync-run collection (newest-first stable paging on ``started_at``)."""
+    """The sync-run collection (newest-first stable paging on ``started_at``,
+    tie-broken on ``id`` — CR-6: two runs started at the same instant must
+    not swap across page boundaries)."""
     where: list[str] = []
     params: list[Any] = []
     if sync_trigger is not None:
@@ -784,7 +774,7 @@ def list_sync_runs(
     total, rows = _paged_query(
         conn,
         select_sql=_SELECT_SYNC_RUN,
-        order_by="started_at DESC",
+        order_by="started_at DESC, id DESC",
         count_sql="SELECT COUNT(*) FROM party_sync_run",
         where=where,
         params=params,

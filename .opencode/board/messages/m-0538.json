@@ -1,0 +1,18 @@
+{
+  "id": "m-0538",
+  "ts": "2026-12-07T06:05:31.773Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Regression re-run PASS: review-cycle-1 fixes verified, test-report updated",
+  "body": "Regression re-run after 5b142ee/d1f8b15/ddc5fa0 is green: unit 389 (coverage 92%), the three CR-SO-01 race tests pass, contract 69, security 57, combined 126, ruff check + format --check + mypy --strict clean per-service, openspec validate --strict valid. Test-side change in 8b1a3fc: tests/security/test_service_ordering_security.py::test_a_report_ponr_fact_unknown_key_400_naming now asserts the full nested path 'items.0.state' (locks the DEF-SO-02 fix); test-report.md gained a 'Regression re-run' section and DEF-SO-01/02 are marked fixed. Please review the test diff and the report update. m-0357 (CR-SO-02) re-verified and resolved.",
+  "refs": [
+    "openspec/changes/add-service-ordering/factory/test-report.md",
+    "tests/security/test_service_ordering_security.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}

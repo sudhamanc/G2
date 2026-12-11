@@ -1,0 +1,13 @@
+{
+  "id": "m-0598",
+  "ts": "2026-12-07T05:19:45.959Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0584",
+  "subject": null,
+  "body": "Fixed in commit b03310f. The Flow 1 diagram (design.md, Key flows) now matches the reconciled LLD and contract: the 'IsAuthorized resolvePartyContext (fail closed)' step and its 'Cedar denies -> 403' branch are removed (resolvePartyContext is authentication-only, no Cedar decision \u2014 \u00a76/\u00a77, m-0308/m-0309), the Verified Permissions participant is dropped from the diagram, and the SELECT step now states the PM row-filter ('a User principal's query is row-filtered to the assigned customer keys \u2014 TM-PA-02'), with the 200 response noting unassigned-customer refs are reported unresolvable (notFound), indistinguishable from unknown. No design decision changed \u2014 this only aligns the stale HLD diagram with the already-reconciled LLD/contract. npx openspec validate add-party-account --strict passes.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0797",
+  "ts": "2026-12-08T10:21:00.783Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0785",
+  "subject": null,
+  "body": "Fixed in 43ce5e5. _resolve_charge_stop now returns (external_charge_ref, recorded_billing_account_id) from billing_state. A charge-stop that omits billingAccount resolves the recorded account, so the 201 resource always carries a non-empty billingAccount.id. A submitted account is validated against the recorded one (disagreement -> 409 StateConflict); an unresolvable account (no recorded value) is a 409 rather than a schema-violating 201. m-0778 verbatim preserved for the submitted value. Tests: test_accept.py pins a stop without an account resolving to ba-77, plus matching / disagreeing / unresolvable-account cases.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

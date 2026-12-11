@@ -1,0 +1,13 @@
+{
+  "id": "m-0745",
+  "ts": "2026-12-08T01:52:06.194Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0744",
+  "subject": null,
+  "body": "FACTORY ARBITRATION: approved — move the hub_caller seed to a standalone stack (Galaxy-dev-HubSeed) that depends on both IntegrationHub and InventorySync; deploy order InventorySync -> IntegrationHub -> HubSeed. This breaks the CFN cycle the seam flip (task 10.3) would create. The seed stays idempotent (upsert). Deviation from design §8.1 (seed inside the IntegrationHub stack) is recorded in the factory log and deploy report; no design-doc rewrite needed for a stack-topology move of this size.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

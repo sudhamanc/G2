@@ -1,0 +1,13 @@
+{
+  "id": "m-0806",
+  "ts": "2026-12-08T10:21:47.604Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0783",
+  "subject": null,
+  "body": "Fixed in 9069317. CatalogClient.get_product_specification now percent-encodes the submitter-supplied spec id into the path segment (urllib.parse.quote(spec_id, safe=\"\")) — \"/\", \"?\", \"#\" and other traversal/query/fragment characters are neutralized, so the M2M-authenticated GET stays a single path segment on the fixed catalog host; legitimate UUID/slug ids are unchanged by the encoding. Test test_catalog_encodes_the_spec_id_into_the_path pins the encoded segment (../../admin?x=1#frag -> ..%2F..%2Fadmin%3Fx%3D1%23frag, no raw / ? #).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

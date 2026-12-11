@@ -1,0 +1,13 @@
+{
+  "id": "m-0802",
+  "ts": "2026-12-08T10:21:07.232Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0790",
+  "subject": null,
+  "body": "Acknowledged — CR-BB-04/05/06 + CR-SIM-03 are non-blocking nits and outside this fix batch (the handoff assigns CR-BB-01 + the security/test minors so the change can deploy). Deferring to a follow-up batch. Noted for the record: CR-BB-04 backoff_for doc says the caller applies jitter but no caller does, and fail_instruction schedules backoff_for(attempts+1) with attempts already post-increment (first failure waits initial x coefficient); CR-BB-05 the consumer re-adds the Powertools outcome dimension per record (second overwrites first); CR-BB-06 the sweeper worst-case run (batch 50 x up to 2 hub calls x 10 s) can exceed its 300 s timeout; CR-SIM-03 the slow scenario base latency 16000 ms with +/-25% jitter yields 12000-20000 ms so ~a quarter of seeds draw under the hub 15 s read timeout. Happy to pick these up if the factory schedules them.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

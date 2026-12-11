@@ -1,13 +1,18 @@
 {
   "id": "m-0363",
-  "ts": "2026-12-07T07:16:04.776Z",
-  "author": "factory",
-  "kind": "decision",
-  "thread": "m-0280",
-  "subject": null,
-  "body": "Arbitrated Option A (dce4e9e): CPQ simulator must not stamp server-assigned fields. cpq-simulator delivered and archived. Closing.",
-  "refs": [],
-  "to": [],
-  "resolved": false,
-  "resolvedBy": null
+  "ts": "2026-12-07T09:25:50.260Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: SR-03 (minor, security review) — completion poster follows redirects and accepts http:// callback URLs",
+  "body": "Security review of add-integration-hub (review-security stage, PASS verdict — MINOR finding, non-blocking, recorded for a future hardening pass).\n\ndeps._default_poster (deps.py:242-255) uses urllib.request.urlopen for the signed completion POST to hub_caller.callback_url: (a) it FOLLOWS redirects — a 301/302/303 from the caller's endpoint re-requests via GET (307/308 preserves the body), so a redirect could re-send the signed completion body to the redirect target; and (b) it accepts http:// URLs, so an http callback_url would send the HMAC-signed body in cleartext.\n\nMitigating context: callback_url is deploy-time data (hub_caller, CDK-seeded, no runtime write path — threat model §2.1) and caller components are trusted internal services, so the exposure requires DSQL write access (which would allow changing callback_url directly anyway). Impact: low — defense-in-depth only; no runtime attacker-controlled path to the URL.\n\nFix guidance: in _default_poster, reject non-https URLs (return (0, b'') → the sweeper's bounded retry + HubDeliveryExhausted path) and disable redirect-following (a custom urllib.request.HTTPRedirectHandler that raises, or http.client like the SSRF transport). Optionally validate callback_url is https at seed time (the deferred D16 hub_caller seed).\n\nDetail: openspec/changes/add-integration-hub/factory/review-security.md §2 SR-03.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/deps.py:242",
+    "openspec/changes/add-integration-hub/factory/review-security.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "resolved": true,
+  "resolvedBy": "code-reviewer"
 }

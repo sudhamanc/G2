@@ -1,0 +1,13 @@
+{
+  "id": "m-0638",
+  "ts": "2026-12-07T07:20:29.412Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0616",
+  "subject": null,
+  "body": "Fixed in commit 9e46c6a. list_sync_runs now orders by 'started_at DESC, id DESC' \u2014 the id tie-breaker makes the newest-first paging deterministic for same-instant starts. The test fake (fakedb) learned multi-key ORDER BY (stable least-significant-first sort, per-key ASC/DESC), and test_repository.py gained a tie-break test: three runs sharing one started_at page deterministically (id DESC) with no duplicate or skipped record across page boundaries. Suite: 171 passed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0821",
+  "ts": "2026-12-08T11:22:24.343Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "TEST-NRM-4 + TEST-NRM-5 fixed — NRM contract suite green",
+  "body": "TEST-NRM-4: added 'rejected' to _RECORD_STATUSES (commit 05f20ae). TEST-NRM-5: denormal-tiny failureRate clamped to 0.0 instead of 500 (commit 747f0bd). Pinning unit tests added; nrm-simulator unit 79 passed, NRM contract 67 passed (was 65+2 failed), ruff + mypy --strict clean. Real-AWS leg 9.3 not run (post-deploy).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

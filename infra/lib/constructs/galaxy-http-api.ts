@@ -38,6 +38,27 @@ export interface GalaxyHttpApiProps {
    * Stage throttle. Defaults to `rateLimit: 100`, `burstLimit: 50`.
    */
   readonly throttle?: { readonly rateLimit: number; readonly burstLimit: number };
+  /**
+   * Per-route throttling (add-integration-hub F-07, design › §8.5): a map of
+   * API Gateway route key (e.g. `"POST /invoke"`) to its rate/burst limits,
+   * applied via the stage's `RouteSettings`. The L2 `HttpStage`/`addRoutes`
+   * APIs in aws-cdk-lib 2.278 do not expose per-route settings, so when this
+   * is set the construct builds the `$default` stage as an L1 `CfnStage`
+   * (which carries `RouteSettings`); when omitted the stage is the L2
+   * `HttpStage` exactly as before (no behaviour change for existing stacks).
+   *
+   * **Owning stacks MUST order the stage after the routes** when this is set:
+   * `CreateStage` validates the `RouteSettings` route keys against the API's
+   * routes at creation time, and CFN creates the stage and the routes in
+   * parallel — without an explicit `stage.node.addDependency(<CfnRoute>)` for
+   * every route the first deploy races and fails with "Unable to find Route
+   * by key …" (observed on the first IntegrationHub deploy, 2026-12-08; the
+   * hub stack does this right after its `addRoutes` calls).
+   */
+  readonly routeThrottles?: Record<
+    string,
+    { readonly rateLimit: number; readonly burstLimit: number }
+  >;
 }
 
 /**
@@ -49,14 +70,22 @@ export interface GalaxyHttpApiProps {
  * - JSON access logs to a dedicated CloudWatch Logs log group with 14-day
  *   retention (`AwsSolutions-APIG1` remediated, not suppressed).
  * - Optional JWT authorizer seam for `add-identity-access`.
+ * - Optional per-route throttling (`routeThrottles`, add-integration-hub
+ *   F-07): when set, the stage is an L1 `CfnStage` carrying `RouteSettings`
+ *   (the L2 `HttpStage` does not expose them); when omitted, the stage is the
+ *   L2 `HttpStage` as before.
  *
  * Owning stacks add routes via `api.addRoutes(...)`.
  */
 export class GalaxyHttpApi extends Construct {
   /** The HTTP API; add routes with `api.addRoutes(...)`. */
   public readonly api: apigwv2.HttpApi;
-  /** The explicit `$default` stage with access logs and throttling. */
-  public readonly stage: apigwv2.HttpStage;
+  /**
+   * The explicit `$default` stage with access logs and throttling: an L2
+   * `HttpStage` when no `routeThrottles` is configured, an L1 `CfnStage`
+   * (carrying `RouteSettings`) when it is.
+   */
+  public readonly stage: apigwv2.HttpStage | apigwv2.CfnStage;
 
   constructor(scope: Construct, id: string, props: GalaxyHttpApiProps) {
     super(scope, id);
@@ -87,15 +116,49 @@ export class GalaxyHttpApi extends Construct {
       burstLimit: 50,
     };
 
-    this.stage = new apigwv2.HttpStage(this, 'Stage', {
-      httpApi: this.api,
-      stageName: '$default',
-      autoDeploy: true,
-      accessLogSettings: {
-        destination: new apigwv2.LogGroupLogDestination(accessLogGroup),
-        format: AccessLogFormat.jsonWithStandardFields(),
-      },
-      throttle,
-    });
+    const routeThrottles = props.routeThrottles;
+    if (routeThrottles && Object.keys(routeThrottles).length > 0) {
+      // Per-route throttling (add-integration-hub F-07, design › §8.5). The L2
+      // HttpStage does not expose RouteSettings, so the $default stage is built
+      // as an L1 CfnStage carrying both the stage default and the per-route
+      // limits. Access logs + autoDeploy match the L2 path exactly.
+      //
+      // NOTE: the L1 `routeSettings` prop is typed `any | IResolvable` (no L1
+      // property transform), so the per-route entries must carry CFN-native
+      // PascalCase keys — unlike `defaultRouteSettings`, which is a typed
+      // `RouteSettingsProperty` and is transformed automatically.
+      const routeSettings: Record<string, Record<string, number>> = {};
+      for (const [routeKey, limits] of Object.entries(routeThrottles)) {
+        routeSettings[routeKey] = {
+          ThrottlingBurstLimit: limits.burstLimit,
+          ThrottlingRateLimit: limits.rateLimit,
+        };
+      }
+      this.stage = new apigwv2.CfnStage(this, 'Stage', {
+        apiId: this.api.apiId,
+        stageName: '$default',
+        autoDeploy: true,
+        accessLogSettings: {
+          destinationArn: accessLogGroup.logGroupArn,
+          format: AccessLogFormat.jsonWithStandardFields().toString(),
+        },
+        defaultRouteSettings: {
+          throttlingBurstLimit: throttle.burstLimit,
+          throttlingRateLimit: throttle.rateLimit,
+        },
+        routeSettings,
+      });
+    } else {
+      this.stage = new apigwv2.HttpStage(this, 'Stage', {
+        httpApi: this.api,
+        stageName: '$default',
+        autoDeploy: true,
+        accessLogSettings: {
+          destination: new apigwv2.LogGroupLogDestination(accessLogGroup),
+          format: AccessLogFormat.jsonWithStandardFields(),
+        },
+        throttle,
+      });
+    }
   }
 }

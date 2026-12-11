@@ -1,0 +1,1766 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Model Registry API
+  summary: Bring-your-own-model profile management, agent-to-profile bindings, runtime resolution and connectivity testing (internal capability, TMF630-styled)
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `model-registry` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-ModelRegistry` stack. It is the platform's single
+    place to hold, validate and hand out **bring-your-own-model** configuration
+    (AGENTS.md §2.5): every Galaxy agent runs on a language model the platform
+    operator chooses, referenced by a **profile name** — never a provider, model
+    id or credential.
+
+    **This is an internal capability** (AGENTS.md §2.1 marks `model-registry`
+    "internal"): it owns **no TMF Open API number**. Its resources nevertheless
+    follow the TMF630 conventions in full — `id` / `href` / `@type` identity
+    fields, `offset` / `limit` paging with `X-Total-Count` and `X-Result-Count`
+    response headers, `fields=` attribute selection, `PATCH` with
+    `application/merge-patch+json`, the TMF `Error` schema for failures, an
+    `Idempotency-Key` header on every state-changing command, and an
+    `X-Correlation-Id` header on every request and response.
+
+    Resources:
+
+    - **`modelProfile`** — a named record holding provider, base URL, model id,
+      authentication type, a **secret reference** (a pointer into the platform
+      secret store — Secrets Manager — never the credential value), timeout,
+      maximum tokens and an optional fallback profile name. Admin-managed
+      (create, read, update, activate, deactivate, delete) with validation and
+      unique names.
+    - **`modelProfileResolution`** — the agent-facing **resolution** operation:
+      given a profile **name**, returns the profile's runtime configuration
+      (provider, base URL, model id, auth type, secret reference, timeout, max
+      tokens, fallback name) to authenticated callers. It never returns a
+      credential value and fails with distinguishable errors for unknown,
+      deactivated and dangling-secret-reference profiles. The agent runtime
+      (roadmap change 8) feeds this to ADK's LiteLLM wrapper; the credential is
+      fetched by the runtime from the secret store, never here.
+    - **`agentModelBinding`** — the registry record mapping an **agent name** to
+      a **profile name**, so an operator can rebind an agent at runtime with no
+      deploy. Unique per agent; validated against existing profiles; admin-
+      managed and audited.
+    - **`registryAuditEntry`** — the append-only audit trail of every profile
+      and binding mutation (actor, timestamp, changed fields — never a secret
+      value). Admin-readable only.
+
+    **Credentials exist only as secret references.** A profile stores a pointer
+    into the platform secret store, never the value. Rotating credentials is an
+    update of the secret reference to point at a newly stored secret; the old
+    and new values never appear in records, responses, logs, errors or audit
+    entries. The registry never accepts a credential value through any
+    operation.
+
+    **Fallbacks are cycle-safe.** A profile may declare a fallback profile used
+    when the primary model call fails with a provider-side error or timeout.
+    Fallback chains must be acyclic: a declaration that would create a cycle
+    (directly or transitively) is rejected at validation with a `400` reporting
+    the cycle.
+
+    **Connectivity testing.** An admin can test a profile (a minimal, bounded
+    provider-side call through the referenced secret) before binding agents to
+    it; the result reports healthy/unhealthy with a reason and never exposes the
+    credential.
+
+    Authentication is enforced platform-wide: every operation here requires a
+    valid access token and is rejected with a TMF-shaped `401` when the token is
+    missing, expired, malformed or tampered. Authorization is decided by the
+    policy service (Amazon Verified Permissions / Cedar) and **fails closed** —
+    an unavailable policy service yields a TMF-shaped `503`, never access.
+    Profile and binding **mutations** and the connectivity test are restricted
+    to platform **administrators**; **reads and resolution** are available to
+    authenticated callers (agents resolve through the runtime's service
+    identity).
+
+    This capability emits **no TMF events of its own**; every profile and
+    binding state change is announced on the platform event hub as
+    `ModelProfileStateChangeEvent` / `AgentModelBindingChangeEvent` — see
+    `contracts/asyncapi/model-registry.yaml`.
+servers:
+  - url: /tmf-api/modelRegistryManagement/v1
+    description: >
+      Base path of the deployed model-registry HTTP API. The concrete host is
+      the `galaxy-dev-model-registry` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: modelProfile
+    description: Bring-your-own-model profiles — named runtime model configuration records.
+  - name: modelProfileResolution
+    description: Agent-facing resolution of a profile name to its runtime configuration.
+  - name: agentModelBinding
+    description: Agent-to-profile bindings (rebindable at runtime with no deploy).
+  - name: registryAuditEntry
+    description: Append-only audit trail of profile and binding mutations (admin-readable).
+paths:
+  /modelProfile:
+    get:
+      operationId: listModelProfile
+      summary: List model profiles
+      description: >
+        Returns a paginated list of model profiles. Supports `offset` / `limit`
+        paging, `fields=` attribute selection and filtering by `state` or
+        `provider`. Available to authenticated callers; the response never
+        contains a credential value (only the secret **reference**).
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: state
+          in: query
+          required: false
+          description: Filter by profile state (`active` or `inactive`).
+          schema:
+            type: string
+            enum: [active, inactive]
+        - name: provider
+          in: query
+          required: false
+          description: Filter by provider (exact match).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of model profiles.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfileCollection"
+              examples:
+                list:
+                  summary: Seeded profiles
+                  value:
+                    - id: "9c1f4a2e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000001"
+                      "@type": "ModelProfile"
+                      name: "reasoning"
+                      provider: "openai"
+                      baseUrl: "https://api.openai.com/v1"
+                      modelId: "gpt-4o"
+                      authType: "apiKey"
+                      secretReference: "arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-openai-a1b2c3"
+                      timeoutSeconds: 60
+                      maxTokens: 4096
+                      fallbackProfileName: "fast"
+                      state: "active"
+                      createdAt: "2026-12-08T10:00:00Z"
+                      updatedAt: "2026-12-08T10:00:00Z"
+                    - id: "9c1f4a2e-0000-4000-8000-000000000002"
+                      href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000002"
+                      "@type": "ModelProfile"
+                      name: "fast"
+                      provider: "anthropic"
+                      baseUrl: "https://api.anthropic.com"
+                      modelId: "claude-3-5-haiku-20241022"
+                      authType: "apiKey"
+                      secretReference: "arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-anthropic-d4e5f6"
+                      timeoutSeconds: 30
+                      maxTokens: 2048
+                      fallbackProfileName: null
+                      state: "active"
+                      createdAt: "2026-12-08T10:01:00Z"
+                      updatedAt: "2026-12-08T10:01:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createModelProfile
+      summary: Create a model profile
+      description: >
+        Creates a model profile. Requires an `Idempotency-Key`. The `name` is
+        unique: a duplicate create is refused with a TMF-shaped `409` naming the
+        existing profile, and no second record is stored. Validation rejects a
+        missing base URL, an unknown auth type, a missing `secretReference`, a
+        non-positive timeout or max tokens, a fallback naming a profile that does
+        not exist, and a fallback declaration that would create a cycle — each
+        with a TMF-shaped `400` naming the invalid field. Only an admin caller may
+        create a profile; a non-admin is rejected with a TMF-shaped `403` and no
+        profile is created. A credential **value** is never accepted: submitting
+        one (in place of, or alongside, a secret reference) fails validation and
+        the value is not stored, echoed or logged.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelProfileCreate"
+            examples:
+              create:
+                summary: A reasoning profile with a fallback
+                value:
+                  name: "reasoning"
+                  provider: "openai"
+                  baseUrl: "https://api.openai.com/v1"
+                  modelId: "gpt-4o"
+                  authType: "apiKey"
+                  secretReference: "arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-openai-a1b2c3"
+                  timeoutSeconds: 60
+                  maxTokens: 4096
+                  fallbackProfileName: "fast"
+      responses:
+        "201":
+          description: The created profile.
+          headers:
+            Location:
+              description: URI of the created profile.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfile"
+              examples:
+                created:
+                  summary: Created profile
+                  value:
+                    id: "9c1f4a2e-0000-4000-8000-000000000001"
+                    href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000001"
+                    "@type": "ModelProfile"
+                    name: "reasoning"
+                    provider: "openai"
+                    baseUrl: "https://api.openai.com/v1"
+                    modelId: "gpt-4o"
+                    authType: "apiKey"
+                    secretReference: "arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-openai-a1b2c3"
+                    timeoutSeconds: 60
+                    maxTokens: 4096
+                    fallbackProfileName: "fast"
+                    state: "active"
+                    createdAt: "2026-12-08T10:00:00Z"
+                    updatedAt: "2026-12-08T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modelProfile/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ModelProfileId"
+    get:
+      operationId: getModelProfile
+      summary: Read a model profile
+      description: >
+        Returns the profile with the given id. Available to authenticated
+        callers; the response contains the secret **reference** and never a
+        credential value.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The profile.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchModelProfile
+      summary: Update a model profile
+      description: >
+        Applies a merge patch to a profile's mutable attributes (`provider`,
+        `baseUrl`, `modelId`, `authType`, `secretReference`, `timeoutSeconds`,
+        `maxTokens`, `fallbackProfileName`). The `name` and `state` are
+        **immutable** here — state changes go through the activate / deactivate
+        actions. Requires an `Idempotency-Key`. The handler validates the
+        **resulting** profile: the `secretReference` / `authType` conditional,
+        fallback existence and fallback acyclicity (a patch that would create a
+        cycle is a `400` reporting the cycle, e.g. `fast → reasoning → fast`).
+        Rotating credentials is a `secretReference` update; the audit trail
+        records the old and new **reference identifiers** and never a credential
+        value. Admin-only.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ModelProfileUpdate"
+            examples:
+              patch:
+                summary: Rotate the secret reference
+                value:
+                  secretReference: "arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-openai-z9y8x7"
+      responses:
+        "200":
+          description: The updated profile.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteModelProfile
+      summary: Delete a model profile
+      description: >
+        Deletes a profile. Requires an `Idempotency-Key`. Deletion of a profile
+        that a binding or another profile's fallback references is **refused**
+        with a TMF-shaped `409` naming the referencing records; the profile
+        still exists. Admin-only.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The profile was deleted (no content).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modelProfile/{id}/activate:
+    parameters:
+      - $ref: "#/components/parameters/ModelProfileId"
+    post:
+      operationId: activateModelProfile
+      summary: Activate a model profile
+      description: >
+        Sets the profile's state to `active`, making it resolvable for new agent
+        runs. Requires an `Idempotency-Key`. Activating an already-active
+        profile is a TMF-shaped `409`. Admin-only. Announced on the hub as a
+        `ModelProfileStateChangeEvent`.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The activated profile.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modelProfile/{id}/deactivate:
+    parameters:
+      - $ref: "#/components/parameters/ModelProfileId"
+    post:
+      operationId: deactivateModelProfile
+      summary: Deactivate a model profile
+      description: >
+        Sets the profile's state to `inactive`. A deactivated profile is **not**
+        resolvable for new agent runs — resolution fails with an error naming the
+        deactivated profile rather than silently using another. Requires an
+        `Idempotency-Key`. Deactivating an already-inactive profile is a TMF-
+        shaped `409`. Admin-only. Announced on the hub as a
+        `ModelProfileStateChangeEvent`.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The deactivated profile.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modelProfile/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/ModelProfileId"
+    post:
+      operationId: testModelProfile
+      summary: Test a profile's provider connectivity
+      description: >
+        Performs a minimal, bounded provider-side call using the profile's
+        referenced secret and reports the result as `healthy` or `unhealthy`
+        with a reason. The test **never** exposes the credential value, **never**
+        sends customer data, and **never** changes the profile's stored
+        configuration. It is a read-only probe, not a state-changing command, so
+        no `Idempotency-Key` is required (a repeated call simply re-probes).
+        Admin-only: a non-admin caller is rejected with a TMF-shaped `403` and no
+        provider call is made. The outbound call is bounded by a small timeout
+        with at most one attempt.
+      tags: [modelProfile]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The test result.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfileTestResult"
+              examples:
+                healthy:
+                  summary: Healthy profile
+                  value:
+                    id: "9c1f4a2e-0000-4000-8000-000000000002"
+                    href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000002/testResult"
+                    "@type": "ModelProfileTestResult"
+                    profile:
+                      id: "9c1f4a2e-0000-4000-8000-000000000002"
+                      href: "/tmf-api/modelRegistryManagement/v1/modelProfile/9c1f4a2e-0000-4000-8000-000000000002"
+                      "@type": "ModelProfile"
+                    status: "healthy"
+                    reason: null
+                    testedAt: "2026-12-08T10:05:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modelProfileResolution/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ModelProfileName"
+    get:
+      operationId: resolveModelProfile
+      summary: Resolve a profile name to its runtime configuration
+      description: >
+        Given a profile **name**, returns the profile's runtime configuration —
+        provider, base URL, model id, auth type, secret reference, timeout, max
+        tokens and fallback profile name — to authenticated callers. This is the
+        operation the agent runtime (roadmap change 8) calls to feed ADK's
+        LiteLLM wrapper; the credential is fetched by the runtime from the secret
+        store via the returned `secretReference`, never here. Resolution **never**
+        returns a credential value, **never** mutates the profile, and **never**
+        attempts a model call. It fails with **distinguishable** errors for the
+        three failure modes, each naming the profile:
+
+        - **unknown** profile name → `404` (`reason: ProfileNotFound`);
+        - **deactivated** profile → `409` (`reason: ProfileDeactivated`);
+        - **dangling secret reference** (the referenced secret no longer exists)
+          → `409` (`reason: SecretReferenceMissing`).
+
+        In every failure case no model call is attempted.
+      tags: [modelProfileResolution]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The runtime configuration.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelProfileResolution"
+              examples:
+                resolved:
+                  summary: Resolved runtime configuration
+                  value:
+                    profileName: "reasoning"
+                    provider: "openai"
+                    baseUrl: "https://api.openai.com/v1"
+                    modelId: "gpt-4o"
+                    authType: "apiKey"
+                    secretReference: "arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-openai-a1b2c3"
+                    timeoutSeconds: 60
+                    maxTokens: 4096
+                    fallbackProfileName: "fast"
+                    resolvedAt: "2026-12-08T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: >
+            No profile with the given name exists (`reason: ProfileNotFound`).
+            TMF-shaped `404`; no model call is attempted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                profileNotFound:
+                  summary: Unknown profile name
+                  value:
+                    code: "404"
+                    reason: ProfileNotFound
+                    message: "Model profile 'turbo' not found"
+                    status: "404"
+        "409":
+          description: >
+            The profile exists but is not resolvable: `reason:
+            ProfileDeactivated` (deactivated) or `reason:
+            SecretReferenceMissing` (the referenced secret no longer exists).
+            TMF-shaped `409`; no model call is attempted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                deactivated:
+                  summary: Deactivated profile
+                  value:
+                    code: "409"
+                    reason: ProfileDeactivated
+                    message: "Model profile 'fast' is deactivated"
+                    status: "409"
+                dangling:
+                  summary: Dangling secret reference
+                  value:
+                    code: "409"
+                    reason: SecretReferenceMissing
+                    message: "Model profile 'dangling' references missing secret 'arn:aws:secretsmanager:us-east-2:111122223333:secret:galaxy-model-gone'"
+                    status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /agentModelBinding:
+    get:
+      operationId: listAgentModelBinding
+      summary: List agent-to-profile bindings
+      description: >
+        Returns a paginated list of agent-to-profile bindings. Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering by
+        `agent`. Available to authenticated callers.
+      tags: [agentModelBinding]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: agent
+          in: query
+          required: false
+          description: Filter by the agent name (exact match).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of bindings.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentModelBindingCollection"
+              examples:
+                list:
+                  summary: The order-intake binding
+                  value:
+                    - id: "4d8e2b1a-0000-4000-8000-000000000001"
+                      href: "/tmf-api/modelRegistryManagement/v1/agentModelBinding/4d8e2b1a-0000-4000-8000-000000000001"
+                      "@type": "AgentModelBinding"
+                      agent: "order-intake"
+                      profileName: "reasoning"
+                      createdAt: "2026-12-08T10:02:00Z"
+                      updatedAt: "2026-12-08T10:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createAgentModelBinding
+      summary: Bind an agent to a profile
+      description: >
+        Creates a binding mapping an agent name to a profile name. The binding is
+        unique per agent: a duplicate create for the same agent is refused with a
+        TMF-shaped `409`. The `profileName` must reference an existing profile —
+        binding to a nonexistent profile fails with a TMF-shaped `400` naming the
+        profile as not found, and no binding is stored. Requires an
+        `Idempotency-Key`. Admin-only. Announced on the hub as an
+        `AgentModelBindingChangeEvent`.
+      tags: [agentModelBinding]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentModelBindingCreate"
+            examples:
+              create:
+                summary: Bind order-intake to reasoning
+                value:
+                  agent: "order-intake"
+                  profileName: "reasoning"
+      responses:
+        "201":
+          description: The created binding.
+          headers:
+            Location:
+              description: URI of the created binding.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentModelBinding"
+              examples:
+                created:
+                  summary: Created binding
+                  value:
+                    id: "4d8e2b1a-0000-4000-8000-000000000001"
+                    href: "/tmf-api/modelRegistryManagement/v1/agentModelBinding/4d8e2b1a-0000-4000-8000-000000000001"
+                    "@type": "AgentModelBinding"
+                    agent: "order-intake"
+                    profileName: "reasoning"
+                    createdAt: "2026-12-08T10:02:00Z"
+                    updatedAt: "2026-12-08T10:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /agentModelBinding/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AgentModelBindingId"
+    get:
+      operationId: getAgentModelBinding
+      summary: Read an agent-to-profile binding
+      description: Returns the binding with the given id. Available to authenticated callers.
+      tags: [agentModelBinding]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The binding.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentModelBinding"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchAgentModelBinding
+      summary: Rebind an agent to another profile
+      description: >
+        Applies a merge patch to a binding's `profileName` — the rebind that
+        takes effect at runtime with **no deploy**. The `agent` is immutable. The
+        new `profileName` must reference an existing profile (a nonexistent
+        profile is a TMF-shaped `400` naming it). Requires an `Idempotency-Key`.
+        Admin-only. Audited (old and new profile names) and announced on the hub
+        as an `AgentModelBindingChangeEvent`.
+      tags: [agentModelBinding]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/AgentModelBindingUpdate"
+            examples:
+              rebind:
+                summary: Rebind order-intake from reasoning to fast
+                value:
+                  profileName: "fast"
+      responses:
+        "200":
+          description: The rebound binding.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentModelBinding"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteAgentModelBinding
+      summary: Remove an agent-to-profile binding
+      description: >
+        Removes a binding. Requires an `Idempotency-Key`. Admin-only. Audited and
+        announced on the hub as an `AgentModelBindingChangeEvent`. After removal,
+        resolving the agent's effective configuration fails with a clear error
+        identifying the agent (no binding).
+      tags: [agentModelBinding]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The binding was removed (no content).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /registryAuditEntry:
+    get:
+      operationId: listRegistryAuditEntry
+      summary: List the registry audit trail
+      description: >
+        Returns a paginated list of audit entries (newest first). Supports
+        `offset` / `limit` paging and filtering by `targetType`, `targetId` or
+        `action`. **Admin-readable only**: an authenticated caller without the
+        administrator role is rejected with a TMF-shaped `403` and no audit
+        records are returned. Entries never contain a credential value.
+      tags: [registryAuditEntry]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: targetType
+          in: query
+          required: false
+          description: Filter by the target resource type.
+          schema:
+            type: string
+            enum: [modelProfile, agentModelBinding]
+        - name: targetId
+          in: query
+          required: false
+          description: Filter by the target resource id.
+          schema:
+            type: string
+        - name: action
+          in: query
+          required: false
+          description: Filter by the action (e.g. `profile.update`, `binding.rebind`).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of audit entries.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryAuditEntryCollection"
+              examples:
+                list:
+                  summary: A rebind audit entry
+                  value:
+                    - id: "7a6b5c4d-0000-4000-8000-000000000001"
+                      href: "/tmf-api/modelRegistryManagement/v1/registryAuditEntry/7a6b5c4d-0000-4000-8000-000000000001"
+                      "@type": "RegistryAuditEntry"
+                      actor: "admin-user-sub"
+                      actorKind: "user"
+                      action: "binding.rebind"
+                      targetType: "agentModelBinding"
+                      targetId: "4d8e2b1a-0000-4000-8000-000000000001"
+                      targetName: "order-intake"
+                      changedFields:
+                        - field: "profileName"
+                          oldValue: "reasoning"
+                          newValue: "fast"
+                      correlationId: "corr-rebind-123"
+                      createdAt: "2026-12-08T10:20:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /registryAuditEntry/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RegistryAuditEntryId"
+    get:
+      operationId: getRegistryAuditEntry
+      summary: Read a registry audit entry
+      description: >
+        Returns the audit entry with the given id. **Admin-readable only** (a
+        non-admin caller is rejected with a TMF-shaped `403`).
+      tags: [registryAuditEntry]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The audit entry.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryAuditEntry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant. This is the
+        **standard security scheme** every Galaxy component contract references
+        (see `contracts/openapi/identity-access.yaml`). Requests with a missing,
+        expired, malformed or tampered token are rejected with a TMF-shaped `401`
+        whose `code` and `reason` are non-empty.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated principal.
+        The functional no-duplicate guarantee for profiles and bindings is the
+        DSQL unique constraint on the natural key (profile `name`, binding
+        `agent`): a duplicate create is a `409` naming the existing record, never
+        a second record.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent the handler generates one; the
+        same value is returned in the `X-Correlation-Id` response header and
+        carried through logs, audit entries, policy decisions and the published
+        event's `correlationid` extension.
+      schema:
+        type: string
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `name,provider,modelId`.
+      schema:
+        type: string
+    ModelProfileId:
+      name: id
+      in: path
+      required: true
+      description: The model profile id.
+      schema:
+        type: string
+    ModelProfileName:
+      name: name
+      in: path
+      required: true
+      description: >
+        The model profile **name** (for example `reasoning`, `fast`). Names are
+        unique and are the key agents and bindings reference.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    AgentModelBindingId:
+      name: id
+      in: path
+      required: true
+      description: The agent-model-binding id.
+      schema:
+        type: string
+    RegistryAuditEntryId:
+      name: id
+      in: path
+      required: true
+      description: The audit-entry id.
+      schema:
+        type: string
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (for example a missing `baseUrl`, an
+        unknown `authType`, a negative timeout, a fallback naming a nonexistent
+        profile, a fallback declaration that would create a cycle, a binding to a
+        nonexistent profile, a credential **value** submitted in place of a secret
+        reference, an unknown `fields=` attribute on a read, a malformed
+        profile-name path segment, or a command submitted without its required
+        `Idempotency-Key` header — reason `MissingIdempotencyKey`, per
+        AGENTS.md §8.2). TMF-shaped
+        `400` with non-empty `code` and `reason`; the message names the invalid
+        field and never contains a secret value.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              summary: Validation failure
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "baseUrl is required"
+                status: "400"
+            cycle:
+              summary: Fallback cycle rejected
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "fallbackProfileName would create a cycle: fast → reasoning → fast"
+                status: "400"
+            missingIdempotencyKey:
+              summary: Command without an Idempotency-Key
+              value:
+                code: "400"
+                reason: MissingIdempotencyKey
+                message: "Idempotency-Key header is required for this command"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered. TMF-shaped
+        `401` with non-empty `code` and `reason`; no protected data is returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for example
+        a non-admin mutating a profile or binding, or a non-admin reading the
+        audit trail). TMF-shaped `403` with non-empty `code` and `reason`; no
+        protected data is returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: The referenced resource does not exist. TMF-shaped `404`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state — for example a duplicate
+        profile name or agent binding, deleting a profile referenced by a binding
+        or fallback, activating/deactivating a profile already in the target
+        state, or (on resolution) a deactivated profile or a dangling secret
+        reference. TMF-shaped `409`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            duplicateName:
+              summary: Duplicate profile name
+              value:
+                code: "409"
+                reason: Conflict
+                message: "Model profile 'reasoning' already exists"
+                status: "409"
+            referencedDelete:
+              summary: Delete of a referenced profile
+              value:
+                code: "409"
+                reason: Conflict
+                message: "Model profile 'reasoning' is referenced by binding 'order-intake' and cannot be deleted"
+                status: "409"
+    InternalServerError:
+      description: >
+        An unexpected failure, contained as a TMF-shaped `500` with a generic
+        message; no internal detail is exposed. The failure is logged with the
+        request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Contained failure
+              value:
+                code: "500"
+                reason: InternalServerError
+                message: "Internal service error"
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        The policy service (or another downstream) is unavailable or timed out.
+        Decisions **fail closed** — access is never granted without an explicit
+        allow — so the request is denied with a TMF-shaped `503` and the failure
+        is recorded with the request's correlation id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unavailable:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+        The `message` never contains a secret or credential value.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or credential values.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+    Reference:
+      type: object
+      description: >
+        A TMF-style reference to another resource. `id` is **required** — the
+        handlers resolve references by id and reject a reference without one with
+        a TMF-shaped `400`; `href` and `@type` are optional detail.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Identifier of the referenced resource.
+        href:
+          type: string
+          description: URI of the referenced resource.
+        "@type":
+          type: string
+          description: The referenced resource's type.
+    ModelProfile:
+      type: object
+      description: >
+        A bring-your-own-model profile: a named record of the runtime
+        configuration of one language model. The credential exists only as
+        `secretReference` (a pointer into the platform secret store), never as a
+        value. `name` and `state` are immutable through PATCH (state changes go
+        through the activate / deactivate actions).
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - provider
+        - baseUrl
+        - modelId
+        - authType
+        - secretReference
+        - state
+        - timeoutSeconds
+        - maxTokens
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the profile.
+        href:
+          type: string
+          description: Unique URI used to access the profile resource.
+        "@type":
+          type: string
+          description: The resource type, `ModelProfile`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >
+            The unique profile name (for example `reasoning`, `fast`). Agents and
+            bindings reference the profile by this name; it is immutable.
+        provider:
+          type: string
+          minLength: 1
+          description: >
+            The model provider (for example `openai`, `anthropic`, `azure`,
+            `gemini`, `bedrock`, `vllm`, `ollama`). Free-form — bring-your-own-
+            model allows any provider the operator's LiteLLM wrapper supports.
+        baseUrl:
+          type: string
+          format: uri
+          description: >
+            The provider's base URL (the LiteLLM `api_base`). Must be an HTTPS
+            URI in the platform secret-store trust scope.
+        modelId:
+          type: string
+          minLength: 1
+          description: The provider-side model identifier (for example `gpt-4o`).
+        authType:
+          type: string
+          enum: [apiKey, oauth2ClientCredentials]
+          description: >
+            How the runtime authenticates to the provider. Both require a
+            `secretReference`.
+        secretReference:
+          type: string
+          description: >
+            A pointer into the platform secret store (a Secrets Manager secret
+            ARN or name) — **never** the credential value. The registry validates
+            only that the reference exists and is readable, never its value.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          description: The model-call timeout in seconds (must be positive).
+        maxTokens:
+          type: integer
+          minimum: 1
+          description: The maximum token count for a model call (must be positive).
+        fallbackProfileName:
+          type: ["string", "null"]
+          description: >
+            The name of the fallback profile used when the primary model call
+            fails with a provider-side error or timeout. Null when none. Must
+            reference an existing profile, and fallback chains must be acyclic.
+        state:
+          type: string
+          enum: [active, inactive]
+          description: >
+            Whether the profile is resolvable for new agent runs. A deactivated
+            (`inactive`) profile is not resolvable.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    ModelProfileCreate:
+      type: object
+      description: >
+        Payload to create a profile. `secretReference` is required — a Secrets
+        Manager secret ARN or name, never a credential value. A credential
+        **value** is never accepted.
+      required:
+        - name
+        - provider
+        - baseUrl
+        - modelId
+        - authType
+        - secretReference
+        - timeoutSeconds
+        - maxTokens
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The unique profile name.
+        provider:
+          type: string
+          minLength: 1
+          description: The model provider.
+        baseUrl:
+          type: string
+          format: uri
+          description: The provider's base URL (HTTPS).
+        modelId:
+          type: string
+          minLength: 1
+          description: The provider-side model identifier.
+        authType:
+          type: string
+          enum: [apiKey, oauth2ClientCredentials]
+          description: The authentication type.
+        secretReference:
+          type: string
+          minLength: 1
+          description: >
+            A Secrets Manager secret ARN or name (never a credential value).
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          description: The model-call timeout in seconds (positive).
+        maxTokens:
+          type: integer
+          minimum: 1
+          description: The maximum token count (positive).
+        fallbackProfileName:
+          type: string
+          minLength: 1
+          description: >
+            Optional fallback profile name. Must reference an existing profile
+            and must not create a cycle.
+      additionalProperties: false
+    ModelProfileUpdate:
+      type: object
+      description: >
+        Merge-patch payload for a profile's mutable attributes. `name` and `state`
+        are immutable here (state changes go through activate / deactivate). The
+        handler validates the **resulting** profile (the `secretReference` /
+        `authType` conditional, fallback existence and fallback acyclicity).
+      properties:
+        provider:
+          type: string
+          minLength: 1
+          description: The model provider.
+        baseUrl:
+          type: string
+          format: uri
+          description: The provider's base URL (HTTPS).
+        modelId:
+          type: string
+          minLength: 1
+          description: The provider-side model identifier.
+        authType:
+          type: string
+          enum: [apiKey, oauth2ClientCredentials]
+          description: The authentication type.
+        secretReference:
+          type: string
+          minLength: 1
+          description: >
+            A Secrets Manager secret ARN or name (never a credential value).
+            Rotating credentials is an update of this reference.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          description: The model-call timeout in seconds (positive).
+        maxTokens:
+          type: integer
+          minimum: 1
+          description: The maximum token count (positive).
+        fallbackProfileName:
+          type: ["string", "null"]
+          description: >
+            The fallback profile name, or null to clear it. Must reference an
+            existing profile and must not create a cycle.
+      additionalProperties: false
+    ModelProfileCollection:
+      type: array
+      description: A page of model profiles.
+      items:
+        $ref: "#/components/schemas/ModelProfile"
+    ModelProfileResolution:
+      type: object
+      description: >
+        The runtime configuration returned by resolution. It carries the secret
+        **reference** (never a value) so the agent runtime can fetch the credential
+        from the secret store, and the fallback **name** (the runtime resolves the
+        fallback separately on a provider-side failure). It never contains a
+        credential value.
+      required:
+        - profileName
+        - provider
+        - baseUrl
+        - modelId
+        - authType
+        - secretReference
+        - timeoutSeconds
+        - maxTokens
+        - resolvedAt
+      properties:
+        profileName:
+          type: string
+          description: The resolved profile's name.
+        provider:
+          type: string
+          description: The model provider.
+        baseUrl:
+          type: string
+          format: uri
+          description: The provider's base URL (the LiteLLM `api_base`).
+        modelId:
+          type: string
+          description: The provider-side model identifier.
+        authType:
+          type: string
+          enum: [apiKey, oauth2ClientCredentials]
+          description: The authentication type.
+        secretReference:
+          type: string
+          description: >
+            The secret reference (Secrets Manager ARN or name). Never the
+            credential value.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          description: The model-call timeout in seconds.
+        maxTokens:
+          type: integer
+          minimum: 1
+          description: The maximum token count.
+        fallbackProfileName:
+          type: ["string", "null"]
+          description: The fallback profile name, or null when none is declared.
+        resolvedAt:
+          type: string
+          format: date-time
+          description: Timestamp the configuration was resolved.
+    ModelProfileTestResult:
+      type: object
+      description: >
+        The result of a connectivity test. `status` is `healthy` or `unhealthy`;
+        `reason` explains an unhealthy result (for example a timeout, an
+        authentication failure or an unreachable endpoint) and is null when
+        healthy. It never exposes the credential value.
+      required:
+        - id
+        - href
+        - "@type"
+        - profile
+        - status
+        - testedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the test result.
+        href:
+          type: string
+          description: Unique URI of the test result.
+        "@type":
+          type: string
+          description: The resource type, `ModelProfileTestResult`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        profile:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The tested profile (by id).
+        status:
+          type: string
+          enum: [healthy, unhealthy]
+          description: The connectivity result.
+        reason:
+          type: ["string", "null"]
+          description: >
+            Why the result is unhealthy (for example `timeout`,
+            `authenticationFailed`, `unreachable`); null when healthy. Never
+            contains a credential value.
+        testedAt:
+          type: string
+          format: date-time
+          description: Timestamp the test ran.
+    AgentModelBinding:
+      type: object
+      description: >
+        A binding mapping an agent name to a profile name — the registry record
+        that lets an operator rebind an agent at runtime with no deploy. Unique
+        per agent; the `agent` is immutable (rebind changes `profileName`).
+      required:
+        - id
+        - href
+        - "@type"
+        - agent
+        - profileName
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the binding.
+        href:
+          type: string
+          description: Unique URI used to access the binding resource.
+        "@type":
+          type: string
+          description: The resource type, `AgentModelBinding`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        agent:
+          type: string
+          minLength: 1
+          description: >
+            The agent name (for example `order-intake`). Unique per binding;
+            immutable.
+        profileName:
+          type: string
+          minLength: 1
+          description: >
+            The name of the profile this agent is bound to. Must reference an
+            existing profile.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    AgentModelBindingCreate:
+      type: object
+      description: Payload to bind an agent to a profile.
+      required:
+        - agent
+        - profileName
+      properties:
+        agent:
+          type: string
+          minLength: 1
+          description: The agent name to bind.
+        profileName:
+          type: string
+          minLength: 1
+          description: The profile name to bind to (must reference an existing profile).
+      additionalProperties: false
+    AgentModelBindingUpdate:
+      type: object
+      description: >
+        Merge-patch payload for a binding's mutable attribute (`profileName`) —
+        the rebind. The `agent` is immutable.
+      properties:
+        profileName:
+          type: string
+          minLength: 1
+          description: The new profile name (must reference an existing profile).
+      additionalProperties: false
+    AgentModelBindingCollection:
+      type: array
+      description: A page of agent-to-profile bindings.
+      items:
+        $ref: "#/components/schemas/AgentModelBinding"
+    ChangedField:
+      type: object
+      description: >
+        One changed field in an audit entry, with its old and new values. Values
+        are stringified; a `secretReference` change records the old and new
+        **reference identifiers**, never a credential value.
+      required:
+        - field
+      properties:
+        field:
+          type: string
+          description: The field name (for example `modelId`, `secretReference`, `profileName`).
+        oldValue:
+          type: ["string", "number", "boolean", "null"]
+          description: The value before the change (stringified); null when absent.
+        newValue:
+          type: ["string", "number", "boolean", "null"]
+          description: The value after the change (stringified); null when removed.
+    RegistryAuditEntry:
+      type: object
+      description: >
+        An append-only audit record of a profile or binding mutation. Written in
+        the same transaction as the change it records. Admin-readable only; never
+        contains a credential value.
+      required:
+        - id
+        - href
+        - "@type"
+        - actor
+        - actorKind
+        - action
+        - targetType
+        - targetId
+        - correlationId
+        - createdAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the audit entry.
+        href:
+          type: string
+          description: Unique URI used to access the audit-entry resource.
+        "@type":
+          type: string
+          description: The resource type, `RegistryAuditEntry`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        actor:
+          type: string
+          description: The acting principal's identifier (user `sub` or M2M `client_id`).
+        actorKind:
+          type: string
+          enum: [user, client]
+          description: Whether the actor was a user or a machine client.
+        action:
+          type: string
+          description: >
+            The action (for example `profile.create`, `profile.update`,
+            `profile.activate`, `profile.deactivate`, `profile.delete`,
+            `binding.create`, `binding.rebind`, `binding.remove`).
+        targetType:
+          type: string
+          enum: [modelProfile, agentModelBinding]
+          description: The type of the mutated resource.
+        targetId:
+          type: string
+          description: The id of the mutated resource.
+        targetName:
+          type: ["string", "null"]
+          description: >
+            The name of the mutated resource (profile name or agent name), for a
+            human-readable trail.
+        changedFields:
+          type: array
+          description: The changed fields with old/new values (no secret values).
+          items:
+            $ref: "#/components/schemas/ChangedField"
+        correlationId:
+          type: string
+          minLength: 1
+          description: The request's correlation id.
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp the entry was recorded.
+    RegistryAuditEntryCollection:
+      type: array
+      description: A page of audit entries, newest first.
+      items:
+        $ref: "#/components/schemas/RegistryAuditEntry"

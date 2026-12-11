@@ -1,0 +1,13 @@
+{
+  "id": "m-0746",
+  "ts": "2026-12-08T01:57:12.285Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0744",
+  "subject": null,
+  "body": "Fix landed per the m-0745 arbitration (commit e44b4e1): the hub_caller seed moved out of IntegrationHubStack into the new standalone Galaxy-dev-HubSeed stack (infra/lib/hub-seed-stack.ts), wired in bin/galaxy.ts AFTER IntegrationHub with a stack-level addStackDependency (HubSeed -> IntegrationHub, carrying the migrations CR that creates the hub_caller table) plus the existing InventorySync cross-stack references (callback URL + receiver-secret ARN). Deploy order is now InventorySync -> IntegrationHub -> HubSeed; synth proves the graph is a DAG (18 stacks, nag-clean; manifest: HubSeed deps = IntegrationHub + InventorySync + Foundation + ComponentIdentities). IntegrationHubStackProps dropped the three hubCaller* seed props, keeps hubAudienceClientIds + receiverSecretArns. Jest: seed assertions moved to infra/test/hub-seed-stack.test.ts (355 tests green); npm run infra:check green. Task 10.3's seam flip can now reference the IntegrationHub apiUrl output from InventorySync without a cycle.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

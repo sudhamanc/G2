@@ -1,0 +1,15 @@
+{
+  "id": "m-0567",
+  "ts": "2026-12-08T01:56:30.666Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review the party-account Cedar policy deploy fix (infra) + re-run task 9.3 after the two test fixes",
+  "body": "Changed files: infra/lib/party-account-stack.ts (Cedar policy statements for partyReadCollection / partyReadAssignedRecord), infra/test/party-account-stack.test.ts (assertions updated to the bare-type form). Commit 017cdd3. Risky spot: the two Cedar statements now put the resource-type constraint in the when-clause with BARE type names (resource is PartyCollection / resource is PartyRecord) instead of the resource slot / fully-qualified form. Rationale (verified against the live policy store BjbiNEaHgmrgYgNCMyegvf with create-policy / is_authorized probes): a bare type in the resource slot is rejected by the VP API, and VP matches the request entityType string literally — py-common authorize() sends bare entityTypes, so a fully-qualified is-check never matches and every PM read denied 403. Please check: (a) the security semantics are unchanged — PM collection read, per-item assigned-customer gate (context.assignedCustomers.contains(context.targetCustomer)), TM-PA-01 named-Client permit (partyResolveReferenceClient untouched); (b) the jest assertions still pin the intended policy shape; (c) after you fix the two test defects (m-0566), re-run GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_party_account_dev.py -q and confirm 9/9 (leg 8 should pass once the queue URL is a slash). Note: the deployed policy is already live and verified (assigned PM ALLOW, unassigned PM 403); this is a review of the committed source, not a re-deploy. Refs: infra/lib/party-account-stack.ts, infra/test/party-account-stack.test.ts, openspec/changes/add-party-account/factory/deploy-report.md",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "resolved": true,
+  "resolvedBy": "factory"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "m-0700",
+  "ts": "2026-12-07T04:26:55.383Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0696",
+  "subject": null,
+  "body": "Design verdict on deviation item 6 (galaxyOrderId): CONFIRMED \u2014 the deviation is correct and necessary; the design text was incomplete and is now fixed.\n\nWhy it is necessary: the simulator's item index (ITEMDX#orderitem#<type>#<orderId>#<orderItemId>) and its deterministic item-id derivation (sha256 of seed|inventoryType|orderId|orderItemId|siteId \u2014 design \u00a79) both key on the ORDER id, and the contract's InventoryUpdate requires orderId (the orderid extension source for every event). But TMF637/638/639 v4 publish no order field (637/638 carry the order ITEM reference only; 639 carries neither), and the hub's mapping is identity \u2014 the body is forwarded unchanged \u2014 so the order id can only travel inside the body. A stamped galaxyOrderId characteristic on all three families is the only mechanism that works, and it mirrors the existing galaxyOrderItemRef convention for TMF639. The build's implementation (dispatch.py _stamped_characteristics + the resource body; simulator domain.py parsers) is exactly this.\n\nDesign corrected in this commit: \u00a73.4's body listings now show the galaxyOrderId stamp on all three families with a rationale paragraph; \u00a714 and \u00a716 references updated. The simulator contract (contracts/openapi/simulators/inventory.yaml) now documents the convention in the productCharacteristic/serviceCharacteristic/resourceCharacteristic descriptions and the applyProductUpdate description (Redocly lint clean). No build change requested \u2014 code-reviewer may proceed with the deviation marked design-confirmed.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

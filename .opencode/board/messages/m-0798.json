@@ -1,0 +1,13 @@
+{
+  "id": "m-0798",
+  "ts": "2026-12-08T10:21:02.633Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0786",
+  "subject": null,
+  "body": "Fixed in 94116cc. list_instructions_by_external_ref returns every match (oldest first); _correlate picks by result semantics: a confirmed callback correlates only to the charge-start (sent -> guarded transition, confirmed -> redelivery no-op, else 404 — never a sent stop); a failed callback correlates to the in-flight sent row (a charge-stop failure keeps the charge active). Test test_redelivered_start_callback_never_confirms_a_sent_stop seeds a confirmed start + a sent stop sharing the ref and asserts the redelivered start callback is a no-op on both (stop stays sent, state stays active).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

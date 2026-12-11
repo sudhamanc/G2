@@ -24,6 +24,12 @@ SQS event-source-mapping handler (``batchSize: 1``) — **no function URL**
 The fault flag is data, not a feature flag: the demo deletes the item (AWS
 CLI / console) to "fix the consumer" before redriving — no code change, no
 deploy.
+
+**Canary skip (TM-F1):** a message whose ``detail.canary == true`` is a
+registration activation probe (design › Handlers › canary) — it is skipped
+BEFORE the dedupe claim and the fault check: never processed, never
+dead-lettered, never counted as a delivery. The skip is logged with the
+correlation id.
 """
 
 from __future__ import annotations
@@ -83,17 +89,29 @@ def _process_record(record: dict[str, Any]) -> None:
     detail = eb_event.get("detail")
     if not isinstance(detail, dict):
         raise TypeError("EventBridge event carries no detail envelope")
-    data = detail.get("data")
-    if not isinstance(data, dict):
-        raise TypeError("envelope carries no data payload")
-    event_id = data.get("eventId")
-    if not event_id:
-        raise ValueError("envelope carries no eventId")
 
     correlation_id = detail.get("correlationid") or new_correlation_id()
     orderid = detail.get("orderid")
 
     with use_correlation(str(correlation_id), str(orderid) if orderid else None):
+        # TM-F1: the registration activation canary is never processed,
+        # dead-lettered or counted as a delivery — the check runs BEFORE the
+        # dedupe claim and the fault check, and is logged with the
+        # correlation id.
+        if detail.get("canary") is True:
+            _logger.info(
+                "canary probe message skipped (registration activation probe)",
+                extra={"detail_type": eb_event.get("detail-type")},
+            )
+            return
+
+        data = detail.get("data")
+        if not isinstance(data, dict):
+            raise TypeError("envelope carries no data payload")
+        event_id = data.get("eventId")
+        if not event_id:
+            raise ValueError("envelope carries no eventId")
+
         _logger.info(
             "demo event received",
             extra={"eventId": str(event_id), "orderid": orderid},

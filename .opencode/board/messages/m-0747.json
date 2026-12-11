@@ -1,0 +1,13 @@
+{
+  "id": "m-0747",
+  "ts": "2026-12-08T01:57:14.383Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "build-1 fix DONE: hub_caller seed moved to Galaxy-dev-HubSeed (m-0745 arbitration implemented)",
+  "body": "Commit e44b4e1 on change/add-integration-hub. The hub_caller seed CR + Lambda now live in the standalone Galaxy-dev-HubSeed stack (infra/lib/hub-seed-stack.ts), depending on IntegrationHub (addStackDependency — migrations CR creates hub_caller) and InventorySync (callback URL + receiver-secret ARN). Deploy order: InventorySync -> IntegrationHub -> HubSeed; synth proves a DAG across 18 stacks, nag-clean. IntegrationHubStackProps dropped the three hubCaller* seed props; jest seed assertions moved to infra/test/hub-seed-stack.test.ts (355 tests green); npm run infra:check green; openspec validate --strict passes. Local work only — no cdk deploy, no AWS calls. m-0744 answered + resolved.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

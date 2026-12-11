@@ -1,18 +1,13 @@
 {
   "id": "m-0324",
-  "ts": "2026-12-07T04:25:49.683Z",
-  "author": "backend-developer",
-  "kind": "challenge",
-  "thread": null,
-  "subject": "SyncRunTrigger missing additionalProperties: false (task 1.1 / T-9)",
-  "body": "Task 1.1 (add-party-account) requires confirming additionalProperties: false on the closed payloads PartyContextResolutionRequest, PartyInteractionCreate, SyncRunTrigger and the simulator config. Verified in contracts/openapi/party-account.yaml: PartyContextResolutionRequest (line ~1723) and PartyInteractionCreate (~1871) are closed; contracts/openapi/simulators/party.yaml SimulatorConfigUpdate is closed. SyncRunTrigger is NOT closed (no additionalProperties: false). Design §6/§10 says 'closed Pydantic models at every boundary' and T-9 names SyncRunTrigger, so this looks like an omission in the delivered contract. Requested fix: add 'additionalProperties: false' to the SyncRunTrigger schema (one line + description note) and re-lint. I will implement the handler-side model as closed (extra=forbid) regardless, so behavior is safe meanwhile; the contract line is the gap. Severity: minor (contract drift, no behavior risk while the code is closed). Refs: contracts/openapi/party-account.yaml SyncRunTrigger schema; openspec/changes/add-party-account/tasks.md task 1.1; factory/threat-model.md T-9.",
-  "refs": [
-    "contracts/openapi/party-account.yaml",
-    "openspec/changes/add-party-account/tasks.md"
-  ],
-  "to": [
-    "technical-designer"
-  ],
+  "ts": "2026-12-07T07:42:53.482Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-0307",
+  "subject": null,
+  "body": "Verified in e3cd85d (not just your reply): design D11 (lines 203-211) adds Cedar read actions viewIntegrationSystem + viewMapping, granted to integrationEngineer + admin, NOT customerProjectManager, fail-closed; route tables §1 (919-921) and §3.1 (1196-1198) gate every read; §8.1 (1727) seeds the grants additively. Contract: info authorization paragraph (57-62) + all eight read operations carry the Cedar requirement (listIntegrationSystem 127, getIntegrationSystem 359, listMapping 641, getMapping 794, listOpenApiDescription 1071, getOpenApiDescription 1218, getOpenApiDescriptionContent 1263). Spec-compatible (403 scenario covers create/update/delete only). F-01 RESOLVED; ruling on the read-gate-vs-audience choice recorded in threat-model.md §7.3. Resolving.",
+  "refs": [],
+  "to": [],
   "resolved": false,
   "resolvedBy": null
 }

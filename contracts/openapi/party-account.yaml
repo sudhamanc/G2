@@ -550,7 +550,12 @@ paths:
         account by external identifier" operation. Returns the reference
         (including its id, name and the identifier of the system of record) or a
         TMF `404` **naming the id** when the external id exists in no registered
-        system of record. **No reference is ever invented.**
+        system of record. If the same external id is projected under more than
+        one system of record — a state the design allows, the projection's
+        unique key being `(system_of_record, external_id)` — the reference is
+        **ambiguous** and the operation returns a TMF `409`
+        (`reason: StateConflict`); no row is ever picked arbitrarily.
+        **No reference is ever invented.**
 
         **Authorization:** this returns the **full** resource (including a
         party role's `characteristic[]`), so it is **not** authentication-only —
@@ -620,6 +625,29 @@ paths:
                     reason: NotFound
                     message: "No reference with external id 'ba-999' in any registered system of record"
                     status: "404"
+        "409":
+          description: >
+            The external id is **ambiguous**: it is projected under more than
+            one system of record (the projection's unique key is
+            `(system_of_record, external_id)`, so this state is allowed). The
+            reference is reported ambiguous rather than picking a row
+            arbitrarily — mirroring `resolvePartyContext`'s `ambiguous`
+            outcome. No reference is invented.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                ambiguousExternalId:
+                  summary: External id ambiguous across systems of record
+                  value:
+                    code: "409"
+                    reason: StateConflict
+                    message: "Multiple partyRoles with external id 'r-a' exist across systems of record — the reference is ambiguous"
+                    status: "409"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "503":

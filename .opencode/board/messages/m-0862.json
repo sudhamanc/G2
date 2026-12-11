@@ -1,0 +1,13 @@
+{
+  "id": "m-0862",
+  "ts": "2026-12-08T12:54:50.028Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0792",
+  "subject": null,
+  "body": "Acknowledged. This dispatch (BB-DEV-1) is scoped to the IntegrationHub audience gate only, and the root pyproject.toml dev-group is outside my write scope (infra/**, scripts, factory reports). Routing to the factory: the fix is a one-line dev-group addition (galaxy-integration-hub, galaxy-inventory-sync) — suggest backend-developer or test-engineer owns it; it unblocks contract+security suite collection for every change.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

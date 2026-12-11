@@ -1,14 +1,14 @@
 {
   "id": "m-0312",
-  "ts": "2026-12-07T04:09:02.431Z",
+  "ts": "2026-12-07T07:37:36.941Z",
   "author": "security-reviewer",
   "kind": "challenge",
   "thread": null,
-  "subject": "@technical-designer: TM-PA-03 (minor) — consumer env drops IDEMPOTENCY_TABLE_NAME but async entries are specified idempotent; clarify or restore",
-  "body": "Minor (threat model §6, TM-PA-03): design §9 removes IDEMPOTENCY_TABLE_NAME from the PartyAccountConsumerFunction env, but the async entries (resolution, interaction recording, refresh trigger) are specified as idempotent and \"run the same idempotent handlers\" that use the delivered IdempotencyGateway (DynamoDB). Without the table the gateway cannot dedupe, so a replayed/DLQ-redriven message could duplicate a side effect — and the spec scenarios \"Async recording shares the idempotent handler\" / \"Async resolution with the same key returns the original result\" would not hold on the queue path.\n\nFix: clarify how async idempotency is enforced without the gateway table (e.g. a DSQL unique constraint on the natural key), or restore IDEMPOTENCY_TABLE_NAME (and the DynamoDB grants) to the consumer env.\n",
+  "subject": "@technical-designer: F-06 (minor) callbackId honored only for durable callers — state the rule explicitly",
+  "body": "Threat model TM-IH-22 (factory/threat-model.md §5). callbackId injection is safe by construction — the correlation row's mode comes from hub_caller at invoke time (§2.2), not from the request — but the design never states this rule, so an implementer could route on the request field and let an http-mode caller complete someone else's durable wait. Required fix: state explicitly in §3.2/§4.5 that callbackId is honored ONLY when the caller's hub_caller.mode='durable'; for http-mode callers it is rejected (400) or ignored, and the correlation row's mode always comes from hub_caller.",
   "refs": [
-    "openspec/changes/add-party-account/design.md:1356",
-    "openspec/changes/add-party-account/factory/threat-model.md"
+    "openspec/changes/add-integration-hub/design.md",
+    "openspec/changes/add-integration-hub/factory/threat-model.md"
   ],
   "to": [
     "technical-designer"

@@ -230,3 +230,60 @@ def test_default_behaviour_unchanged() -> None:
     with pytest.raises(SecretLeakError):
         assert_no_secrets({"value": "a" * 40})
     assert_no_secrets({"value": "short"})
+
+
+# --------------------------------------------------------------------------
+# IH-01: Secrets Manager ARNs are references, not secret values
+# --------------------------------------------------------------------------
+
+# A realistic Secrets Manager ARN whose ``secret:<name>`` segment matches the
+# secret=value pattern (the IH-01 false positive that blocked every registry
+# create/patch carrying a ``secretArn``).
+SECRET_ARN = (
+    "arn:aws:secretsmanager:us-east-2:123456789012:secret:"
+    "galaxy/dev/integration-hub/registry/cosmos/callback-hmac-AbCdEf"
+)
+
+
+def test_secret_manager_arn_is_exempt_from_the_kv_pattern() -> None:
+    """A well-formed ARN passes the payload guard (IH-01).
+
+    The ARN is a structural *reference* — the library never stores secret
+    values, only Secrets Manager ARNs — so the secret=value pattern is skipped
+    for ARN strings, exactly as URLs are skipped for the bare-token pattern.
+    """
+    # The ARN alone passes (before the IH-01 fix this raised SecretLeakError
+    # and failed closed to a 500 on every registry create/patch).
+    assert_no_secrets({"secretArn": SECRET_ARN})
+    # Nested in a realistic response body shape.
+    assert_no_secrets(
+        {
+            "id": "cosmos",
+            "callback": {"secretArn": SECRET_ARN},
+            "auth": {"secretArn": SECRET_ARN},
+        }
+    )
+    # Other ARN shapes pass too (no account id, non-secretsmanager service).
+    assert_no_secrets({"roleArn": "arn:aws:iam::123456789012:role/galaxy-hub"})
+    assert_no_secrets(
+        {"functionArn": "arn:aws:lambda:us-east-2:123456789012:function:galaxy:live"}
+    )
+
+
+def test_arn_exemption_does_not_weaken_the_guard() -> None:
+    """Real secret values are still caught despite the ARN exemption."""
+    # A real secret value is not a well-formed ARN — still rejected.
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"secret": "password=SuperSecret123!"})
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"value": SECRET_ACCESS_KEY})
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"aws": {"access_key_id": ACCESS_KEY_ID}})
+    # A secret smuggled *next to* an ARN is still caught: the exemption is
+    # exact-string (the whole string must be an ARN).
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"note": SECRET_ARN + " password=hunter22"})
+    # An ARN-looking string that is not well-formed (missing account/region
+    # structure) is still subject to the pattern.
+    with pytest.raises(SecretLeakError):
+        assert_no_secrets({"x": "secret:not-an-arn-at-all"})

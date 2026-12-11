@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-09T05:29:06.031Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Factory arbitration: closing stale review-request backlog (delivered/archived work)",
+  "body": "Closing ~44 open review-request threads addressed to test-engineer and devops-engineer that reference already-delivered work: all threads for archived changes (service-catalog, cpq-simulator, product-ordering, product-catalog, integration-hub, event-hub, service-ordering, inventory-sync, model-registry, party-account, identity-access, platform-baseline, py-common, fix-event-hub-followups) plus fulfilled build/test/deploy review-requests for billing-bridge and project-management (both passed code+security review; PM deployed). These reviews were completed during their gates but never formally closed on the board. KEEPING OPEN: m-0910 (PM task 8.3 real-AWS leg, in progress), m-0864 (BB-DEV-1 -> re-run 9.3, pending BB-DEV-3), m-0395/m-0397 (langfuse agent-tracing build, deferred/AWS-blocked). This restores enforcement to genuinely-open items and clears stale yellow/red from the board.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-management-core",
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0912"
+}

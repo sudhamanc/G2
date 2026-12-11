@@ -95,13 +95,15 @@ def set_publisher(publisher: Publisher | None) -> None:
 
 def get_source_client() -> Any:
     """The source-of-truth pull client (lazy in production; tests inject a
-    fake — design §3)."""
+    fake — design §3). The base URL is read through
+    :func:`party_account.config.party_system_base_url` — the single
+    configuration seam (CR-4)."""
     global _source_client
     if _source_client is None:
-        from party_account import source_client
+        from party_account import config, source_client
 
         _source_client = source_client.SourceClient(
-            base_url=os.environ.get("PARTY_SYSTEM_BASE_URL", "")
+            base_url=config.party_system_base_url()
         )
     return _source_client
 

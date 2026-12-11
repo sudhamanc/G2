@@ -1,0 +1,16 @@
+{
+  "id": "m-0666",
+  "ts": "2026-12-07T03:05:49.218Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: dispatch semantics \u2014 retryable failure keeps instruction 'accepted'; sweeper scans accepted+sent past confirm_by",
+  "body": "LLD decision for add-inventory-sync (design.md `## Detailed design` \u00a73.1\u2013\u00a73.3, \u00a77).\n\n**Choice.** The instruction lifecycle's dispatch semantics: the accept handler's inline dispatch attempt transitions the instruction out of `accepted` only on a definitive outcome \u2014 `completed` \u2192 `confirmed`, `accepted` (ConnectorResult) \u2192 `sent`, non-retryable `failed` \u2192 `failed` + fallout. A **retryable** dispatch failure leaves the instruction `accepted` (attempts+1, `confirm_by` = now + backoff), and the reconciliation sweeper scans **both** `state='sent' AND confirm_by < now()` and `state='accepted' AND confirm_by < now()` (one `confirm_by` column, dual meaning: confirmation deadline for `sent`, next-dispatch time for `accepted`; one `(state, confirm_by)` async index).\n\n**Rationale.** (1) The spec's cancellation scenario requires an observable `accepted` state (\"not yet sent\") with a deterministic test path \u2014 with a synchronous inline dispatch, a retryable-failure stub (connection refused, records nothing) is the deterministic way to hold an instruction in `accepted`, and \"no call is made to the source of truth\" is provable (the stub's update history is empty). (2) `sent` must mean \"dispatch established, awaiting confirmation\" \u2014 otherwise PONR (dispatch) and the cancel 409 semantics get fuzzy. (3) Without the accepted-scan, an instruction whose inline dispatch failed retryably would be stuck forever (nothing else re-dispatches it).\n\n**Refines HLD D6** (which describes the sweeper scanning `sent` past the confirmation deadline): the accepted-scan is a necessary refinement, not a contradiction \u2014 the HLD's Flow 3B already shows the sweeper re-dispatching. The 201 always reports the creation state (`accepted`); the dispatch outcome never gates it (HLD NFR).\n\n**Alternatives rejected.** (a) Mark `sent` on the first dispatch attempt even when it fails retryably \u2014 breaks the cancel-before-dispatch determinism and blurs PONR. (b) A config flag disabling inline dispatch for tests \u2014 extra machinery for a test-only concern. (c) Defer all dispatch to the sweeper \u2014 happy-path latency becomes ~1 minute, contradicting D6's inline attempt and the demo story.",
+  "refs": [
+    "openspec/changes/add-inventory-sync/design.md",
+    "openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md"
+  ],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

@@ -64,7 +64,29 @@ class EventBusClient(Protocol):
 
     def describe_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]: ...
 
-    def disable_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]: ...
+    def delete_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]: ...
+
+    def put_targets(
+        self, *, rule: str, event_bus_name: str, targets: list[dict[str, Any]]
+    ) -> dict[str, Any]: ...
+
+    def remove_targets(
+        self, *, rule: str, event_bus_name: str, ids: list[str]
+    ) -> dict[str, Any]: ...
+
+    def list_targets_by_rule(
+        self, *, rule: str, event_bus_name: str
+    ) -> dict[str, Any]: ...
+
+    def list_rules(
+        self,
+        *,
+        name_prefix: str,
+        event_bus_name: str,
+        next_token: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]: ...
 
 
 @runtime_checkable
@@ -173,10 +195,58 @@ class Boto3EventBusClient:
             self._client.describe_rule(Name=name, EventBusName=event_bus_name)
         )
 
-    def disable_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
+    def delete_rule(self, *, name: str, event_bus_name: str) -> dict[str, Any]:
+        # test-eh-3 lesson: the rules live on the CUSTOM bus — EventBusName
+        # is passed so EventBridge does not search the default bus.
         return _as_dict(
-            self._client.disable_rule(Name=name, EventBusName=event_bus_name)
+            self._client.delete_rule(Name=name, EventBusName=event_bus_name)
         )
+
+    def put_targets(
+        self, *, rule: str, event_bus_name: str, targets: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return _as_dict(
+            self._client.put_targets(
+                Rule=rule, EventBusName=event_bus_name, Targets=targets
+            )
+        )
+
+    def remove_targets(
+        self, *, rule: str, event_bus_name: str, ids: list[str]
+    ) -> dict[str, Any]:
+        return _as_dict(
+            self._client.remove_targets(Rule=rule, EventBusName=event_bus_name, Ids=ids)
+        )
+
+    def list_targets_by_rule(self, *, rule: str, event_bus_name: str) -> dict[str, Any]:
+        # m-0346: DeleteRule is rejected while ANY target remains, so the
+        # delete path lists the rule's targets first (ListTargetsByRule).
+        return _as_dict(
+            self._client.list_targets_by_rule(Rule=rule, EventBusName=event_bus_name)
+        )
+
+    def list_rules(
+        self,
+        *,
+        name_prefix: str,
+        event_bus_name: str,
+        next_token: str | None = None,
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
+            "NamePrefix": name_prefix,
+            "EventBusName": event_bus_name,
+        }
+        if next_token is not None:
+            kwargs["NextToken"] = next_token
+        return _as_dict(self._client.list_rules(**kwargs))
+
+    def list_tags_for_resource(self, *, resource_arn: str) -> dict[str, Any]:
+        # DEF-6.2-4 (m-0443): the EventBridge API parameter is ``ResourceARN``
+        # (all caps, REQUIRED). ``ResourceArn`` raises a botocore
+        # ParamValidationError before any request — which broke the D3
+        # orphan-rule reconciliation on real AWS while the unit suite (a
+        # hand-written stub) stayed green.
+        return _as_dict(self._client.list_tags_for_resource(ResourceARN=resource_arn))
 
 
 class Boto3SqsClient:

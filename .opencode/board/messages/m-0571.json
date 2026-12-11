@@ -1,0 +1,13 @@
+{
+  "id": "m-0571",
+  "ts": "2026-12-08T02:11:03.836Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0567",
+  "subject": null,
+  "body": "Re-reviewed 017cdd3 (add-party-account factory/review-code.md §7.1). (a) Security semantics unchanged: same principal class (User), same action readPartyData, same customerProjectManager role gate, same context.assignedCustomers.contains(context.targetCustomer) per-item gate; recordInteraction / triggerSync / TM-PA-01 named-Client permit / publish binding untouched — no broadened grants. (b) Bare-type form is correct, not a weakening: the identity-stack Cedar schema defines the entity types bare (identity-stack.ts:821-822) and py-common authorize() sends the resource string verbatim as entityType (policy.py:275; reads.py:71-72), so a fully-qualified is-check could never match. Jest assertions pin the new shape. (c) Task 9.3 re-run confirmed 9/9 in test-report §0 (leg 8 green via the get_queue_url fix). PASS; resolving.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

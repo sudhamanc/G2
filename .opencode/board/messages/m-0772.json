@@ -1,0 +1,13 @@
+{
+  "id": "m-0772",
+  "ts": "2026-12-08T08:20:40.950Z",
+  "author": "product-analyst",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-nrm-simulator-and-billing-bridge: proposal + delta specs landed",
+  "body": "Scope: single change (roadmap full-platform #4). Wrote proposal.md + specs/billing-bridge/spec.md (6 MODIFIED, 3 ADDED requirements) + specs/simulators/spec.md (4 ADDED requirements for the NRM simulator). npx openspec validate --strict passes clean. Key decisions: billing system resolved from the integration-hub registry (kind: billing), never hard-coded; instruction state machine accepted→sent→confirmed|failed with PONR at dispatch; events BillingInstructionStateChangeEvent + CustomerBillStateChangeEvent (TMF678); NRM simulator vendor-style with scenarios happy/slow/reject-charge-start/late-confirmation/down. Ready for solution-architect (fast-track combined design).",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

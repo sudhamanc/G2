@@ -1,0 +1,28 @@
+[project]
+name = "galaxy-service-ordering"
+version = "0.1.0"
+description = "Service ordering component: TMF641 service orders — rule-driven decomposition of accepted product orders (dual entry, one idempotent handler), TMF641 state machine, PONR-aware revision and cancellation propagation, transactional-outbox events (add-service-ordering)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: decomposition.py catches psycopg.errors.UniqueViolation
+# to map the UNIQUE(decomposition_run.product_order_id) collision to the original
+# result (same reason as product-ordering's declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/service_ordering"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true

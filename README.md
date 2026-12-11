@@ -1,188 +1,527 @@
 # Galaxy 2.0
 
-Galaxy 2.0 is a TMF-standards order management system (OMS) for a Cable/Telco
-company's complex managed enterprise orders — long-running, multi-site,
-amendable, and open for months or years. It is a single pane of glass across
-order capture, catalog-driven orchestration, fulfillment, billing and
-source-of-truth updates. It is an *art-of-the-possible showcase*, built by the
-opencode software factory in this repo, deployed on AWS as fully serverless
-infrastructure. No external system (CPQ, Cosmos, OSO, NRM, inventories) is
-wired for real: realistic simulators stand in for each, and the platform must
-be able to onboard a live system during a demo through configuration alone.
+**Galaxy 2.0 is a TMF-standards order management system (OMS) for a Cable/Telco
+company's complex managed enterprise orders** — long-running (weeks to months,
+sometimes open for more than 12 months), multi-site, amended and cancelled
+mid-flight, and fulfilled across several external systems Galaxy does not own.
+It is a single pane of glass across order capture, catalog-driven orchestration,
+fulfillment, billing and source-of-truth updates.
 
-Read [`AGENTS.md`](AGENTS.md) first: it is the single source of truth for
-architecture, constraints and engineering standards.
+It is an **art-of-the-possible showcase**, not a production system: close to
+fully built (real UIs, real workflows, real APIs, real AI agents), deployed on
+AWS as **fully serverless** infrastructure, and built end-to-end by the
+**opencode software factory** in this repo (see
+[`docs/factory.md`](docs/factory.md)).
 
-## Current build status
+**No external system is wired for real.** Realistic simulators stand in for
+CPQ, Cosmos, OSO, NRM and the inventories — each exposing its own vendor-style
+OpenAPI with configurable latency, failure rates, callback delays and scripted
+scenarios. The platform can **onboard a live system during a demo through
+configuration alone**: register its endpoint in the integration hub, upload its
+OpenAPI, let an agent propose mappings, test the call — no code deploy (the
+full story is in
+[Configure workflows and integrations without code](#configure-workflows-and-integrations-without-code)).
 
-The platform foundation is being delivered first (roadmap:
-[`docs/roadmap/platform-foundations.md`](docs/roadmap/platform-foundations.md)).
-Nothing beyond the foundation is delivered yet — the table below is the honest
-state as of this writing:
+> Read [`AGENTS.md`](AGENTS.md) first: it is the single source of truth for the
+> architecture (§2), the OpenSpec workflow (§3), the software factory (§4), the
+> tech stack (§5) and the engineering standards (§8).
 
-| Area | State |
-|---|---|
-| Platform baseline (CDK dev environment, us-east-2, health endpoint, smoke test, repo tooling) | **Built, deployed, archived** — live health endpoint at `https://8f2fqw6wx6.execute-api.us-east-2.amazonaws.com/health` (see `infra/cdk-outputs.dev.json`) |
-| `galaxy_common` shared library (`packages/py-common`) + sample handler (`services/sample-handler`) | **Built, tested, archived** — correlation-aware logging, TMF base models, DSQL access with OCC retry, transactional outbox, idempotency, secret hygiene |
-| Identity & access (`services/identity-access`: Cognito PKCE + M2M, Verified Permissions/Cedar, PM-to-customer assignment) | **Built, tested, reviewed** — deploy to dev in progress |
-| Event hub (TMF688: EventBridge bus, SQS+DLQ, outbox sweeper, DLQ redrive) | **Planned** — next change |
-| Agent observability (Langfuse tracing foundation + factory tracing plugin) | **Built** — `packages/agent-tracing` (shared foundation, zero per-agent tracing code) + `.opencode/plugins/galaxy-factory-tracing/` (factory-run traces); the agents themselves are not built yet — the reference adoption example proves the contract |
-| Order-walking skeleton (CPQ simulator → product ordering → orchestration → simulated fulfillment → status in UI) | **Planned** — the next initiative, riding on the four foundation changes |
-| Remaining §2.1 components (catalog, ordering, orchestration, integration hub, …) | **Not built** — components not yet built carry planned-baseline specs in [`openspec/specs/`](openspec/specs/); each is delivered by its own factory run, and delivered behavior is specified there as changes archive |
+---
+
+## Configure workflows and integrations without code
+
+Galaxy's core design bet: **changing what the business does is configuration,
+not code.** New products, revised fulfillment workflows and newly onboarded
+external systems are all **data** — catalog entries, fulfillment patterns,
+registry entries and mappings — edited through APIs at runtime. The one
+exception: a genuinely **new connector or system type** needs a new transport
+plug-in, which is code.
+
+| To do this… | You change… | You do NOT touch… |
+|---|---|---|
+| Sell a new product | Catalog data: product spec + decomposition rule + a fulfillment pattern | Service code |
+| Change how a service is fulfilled | A new version of its fulfillment pattern (draft → test → published) | Deployed code |
+| Onboard a live fulfillment/billing system | Registry entry + mappings (endpoint, auth, secret reference, policies) | Code or deploy |
+| Switch a simulator to the real system | The registry entry's endpoint URL | Code or deploy |
+| Add a brand-new system *type* | A new connector transport (plug-in) | — this one is code |
+
+### New products and workflows are catalog data
+
+- **Decomposition rules** map a product spec and its characteristics to the
+  CFS/RFS service specs needed to fulfill it — versioned, one active version
+  per product spec, deterministic (same input, same result).
+- **Fulfillment patterns** are versioned, data-defined workflow templates
+  attached to a service spec: a dependency graph of steps — call system, wait
+  for event, per-site fan-out, manual task, approval, timer, compensation —
+  where every step carries a retry policy, a timeout and a point-of-no-return
+  (PONR) flag.
+- Patterns move **draft → test → published**, and a version can only be
+  published after a **dry run** previews its plan (fan-out expanded per site,
+  PONR markers, jeopardy timers) with no side effects. Published versions are
+  immutable, and in-flight plans keep running on the version they were built
+  from.
+- At runtime, decomposition + patterns expand into the **orchestration plan**
+  (plan items + dependency graph) that the plan coordinator executes — one
+  durable execution per plan item. **Changing a workflow means publishing a new
+  pattern version, not redeploying code.** Amendments and cancellations work
+  the same way at runtime: the coordinator diffs revisions against the plan —
+  items before PONR get a control callback (cancel or amend in place), items
+  past PONR get follow-on items, or the amendment is rejected with a report.
+
+### Onboard a live system with no deploy
+
+```mermaid
+flowchart LR
+  REG["Register system<br/>(endpoint, auth, secret ref,<br/>timeouts, retry, rate limit, health check)"]
+  OPENAPI["Upload its<br/>OpenAPI"]
+  MAP["Agent proposes<br/>JSONata mappings<br/>(human activates)"]
+  TEST["Test call"]
+  BIND["Bind to a<br/>pattern step"]
+  RUN["Run an order"]
+  REG --> OPENAPI --> MAP --> TEST --> BIND --> RUN
+```
+
+Every step is configuration through the integration hub API. Switching a
+registry entry from a simulator URL to the live URL is an endpoint update —
+**no code deploy** — and every registry change is versioned and audited.
+Outbound calls stay behind the SSRF guard (https only, registered hosts only).
+Agent-proposed mappings are stored as `proposed` and only used after a human
+activates them.
+
+### What's delivered vs planned
+
+The configure-without-code machinery — catalogs, decomposition rules,
+fulfillment patterns with dry-run, and the hub's registry, connectors and
+mappings — is **delivered and deployed** (see
+[What's delivered today](#whats-delivered-today)). The orchestration runtime
+that consumes patterns (plan coordinator, plan-item executions, amendments)
+and Galaxy Studio's visual pattern designer are **planned** per the
+[roadmaps](docs/roadmap/order-walking-skeleton.md).
+
+---
 
 ## Architecture at a glance
 
-Each component is a deployable unit with a REST API (OpenAPI), events, MCP
-tools and an ADK agent. The full component map, the catalog-driven
-orchestration design (§2.2), the integration framework (§2.3) and the events
-model (§2.4) live in [`AGENTS.md`](AGENTS.md) §2; the detailed architecture
-brief is being written at
-[`docs/architecture/architecture-brief.md`](docs/architecture/architecture-brief.md).
+The proposed end-to-end flow. Solid boxes are **delivered**; dashed boxes are
+**planned** (roadmaps: [order walking skeleton](docs/roadmap/order-walking-skeleton.md),
+[full platform](docs/roadmap/full-platform.md)).
 
-| Component | Responsibility | TMF APIs |
+```mermaid
+flowchart LR
+  subgraph external["External systems (simulated)"]
+    CPQ["CPQ simulator<br/>(TMF622 orders)"]
+    COSMOS["Cosmos simulator<br/>(OTT security, 3rd party)"]
+    OSO["OSO simulator<br/>(connectivity)"]
+    NRM["NRM simulator<br/>(billing)"]
+    INV["Inventory simulators<br/>(product/service/resource)"]
+    PARTY["Party simulator<br/>(customer source of truth)"]
+  end
+
+  subgraph galaxy["Galaxy 2.0 (AWS serverless, us-east-2)"]
+    PO["product-ordering<br/>TMF622 intake, revisions, cancellation"]
+    SO["service-ordering<br/>TMF641 decomposition"]
+    ORCH["orchestration<br/>plan coordinator + plan-item<br/>durable executions"]
+    IH["integration-hub<br/>registry, connectors, callbacks, mappings"]
+    PC["product-catalog<br/>TMF620"]
+    SC["service-catalog<br/>TMF633 + fulfillment patterns"]
+    PA["party-account<br/>TMF629/632/666"]
+    IS["inventory-sync<br/>TMF637/638/639"]
+    BB["billing-bridge<br/>TMF666/678 shapes"]
+    EH["event-hub<br/>TMF688 bus, DLQ redrive"]
+    MR["model-registry<br/>BYO model profiles"]
+    IA["identity-access<br/>Cognito + Cedar"]
+  end
+
+  subgraph ui["Experiences"]
+    STUDIO["Galaxy Studio<br/>(catalog, patterns, integrations, ops, admin)"]
+    PORTAL["Project Portal<br/>(customer PMs)"]
+    AGENTS["ADK agents + galaxy-copilot<br/>(MCP tools via AgentCore Gateway)"]
+  end
+
+  CPQ --> PO
+  PO --> SO
+  SO --> ORCH
+  ORCH --> IH
+  IH <--> COSMOS
+  IH <--> OSO
+  IH <--> NRM
+  IH <--> INV
+  IH <--> PARTY
+  BB --> IH
+  IS --> IH
+  PA --> IH
+  PC -.-> PO
+  SC -.-> SO
+  EH -.-> SO
+  EH -.-> ORCH
+  EH -.-> IS
+  EH -.-> BB
+  MR -.-> AGENTS
+  IA -.-> STUDIO
+  IA -.-> PORTAL
+  STUDIO -.-> AGENTS
+  PORTAL -.-> AGENTS
+```
+
+### Catalog-driven orchestration — the heart of the system
+
+1. A product order arrives (TMF622) and is validated against the **published
+   catalog version** it references.
+2. **Decomposition rules** turn order items into service order items (TMF641).
+   Each service spec's **fulfillment pattern** — a versioned, data-defined
+   workflow template (call system, wait for event, per-site fan-out, manual
+   task, approval, timer, compensation) — expands into **plan items** with
+   dependencies. The resulting **orchestration plan** is stored in Aurora DSQL.
+3. **Each plan item runs as its own AWS Lambda Durable Functions execution**
+   (weeks long, never years). It calls the target system through the
+   integration hub, waits for a callback, falls back to polling when a callback
+   is late, raises jeopardy on timers, and compensates (saga) on failure before
+   the point of no return (PONR).
+4. The **plan coordinator** is a plain, event-driven Lambda. When an item
+   completes or fails it updates the plan (OCC-safe) and starts newly eligible
+   items. **No execution lives at order level, so orders can stay open longer
+   than 12 months.**
+5. **Guardrail:** a plan item whose wait approaches the 1-year durable limit
+   persists its state and restarts as a fresh execution (manual
+   continue-as-new).
+6. **Amendments and cancellations:** the coordinator diffs revisions against
+   the plan. Items before PONR get a control callback (cancel or amend); items
+   past PONR get follow-on items, or the amendment is rejected.
+7. **Status for UIs comes from event-fed projections**, never from querying
+   executions.
+8. **New products need catalog data and patterns, not code** — unless a new
+   system type needs a new connector (see
+   [Configure workflows and integrations without code](#configure-workflows-and-integrations-without-code)).
+
+### Integration framework — live onboarding
+
+The hub's mechanics; the end-to-end no-deploy story is in
+[Configure workflows and integrations without code](#configure-workflows-and-integrations-without-code).
+
+- **System registry:** endpoint, auth type (API key, OAuth2 client
+  credentials, basic), secret reference, timeouts, retry policy, rate limit and
+  health check per system.
+- **Generic connectors (transports):** REST sync, REST + webhook callback,
+  SQS/EventBridge async, and polling. New transports are plug-ins.
+- **Mappings:** JSONata templates between TMF models and system payloads,
+  edited in Studio; agents can propose mappings from an uploaded OpenAPI spec.
+- **Demo path:** register a system → upload its OpenAPI → agent proposes
+  mappings → test call → bind to a pattern step → run an order. Switching a
+  registry entry from simulator to a live URL works with **no deploy**.
+- **SSRF guard:** outbound calls only to registered, validated hosts; private,
+  link-local and metadata IP ranges are blocked.
+
+### Events and messaging
+
+- An **EventBridge custom bus** acts as the **TMF688 event hub**. Each consumer
+  gets its own **SQS queue + DLQ** (`maxReceiveCount` 5).
+- **CloudEvents 1.0** envelopes: `type` = `galaxy.<component>.<TmfEventType>`,
+  `source` = component, `subject` = resource id, `data` = the TMF event
+  payload, with `correlationid` and `orderid` extensions.
+- **Transactional outbox:** the event row is written in the same DSQL
+  transaction as the state change, published right after commit, and a
+  scheduled sweeper republishes anything left unpublished.
+- **Consumers are idempotent** (dedup on event id). **Retry ownership is
+  layered:** durable step retries for external calls, SQS redrive for event
+  delivery, fallout tasks when retries are exhausted — never two at once.
+
+### AI agents and bring-your-own-model
+
+- **Google ADK (Python)** on **Amazon Bedrock AgentCore Runtime**; one agent
+  per component plus a **`galaxy-copilot` supervisor** that routes over A2A.
+- Each component's OpenAPI spec is exposed as **MCP tools through AgentCore
+  Gateway** — agents act only through those tools, never through direct
+  database access.
+- Agents reference a **model profile name** (`reasoning`, `fast`, …), never a
+  provider or model ID. Profiles live in **`model-registry`** (provider, base
+  URL, model ID, auth type, secret ARN, timeouts, fallback) and are resolved at
+  runtime through ADK's LiteLLM wrapper. **API keys live only in AWS Secrets
+  Manager.** An admin can swap the model behind an agent with no deploy.
+- Tool output and documents are treated as untrusted input (prompt-injection
+  safe); side-effecting tools require the permission model in `identity-access`.
+
+---
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Languages | Python 3.13 (services, workflows, connectors, simulators, agents); TypeScript (UIs, CDK) |
+| Python tooling | uv workspace, ruff, mypy --strict, pytest (+ pytest-cov, hypothesis, moto), Pydantic v2, AWS Lambda Powertools |
+| TS tooling | npm workspaces, React 19, Vite, TanStack Router + Query, shadcn/ui, AG Grid, React Flow, Monaco, RJSF, Vitest, Playwright, tsc --strict |
+| APIs | Amazon API Gateway HTTP API + Lambda, Cognito JWT authorizer. Contract-first OpenAPI 3.1 in `contracts/openapi/`, linted with Redocly CLI |
+| Orchestration | AWS Lambda Durable Functions (Python SDK), one execution per plan item, plus an event-driven plan coordinator |
+| Events | EventBridge custom bus, SQS (+ DLQ), EventBridge Scheduler. AsyncAPI 3.0 in `contracts/asyncapi/` |
+| Data | Aurora DSQL (domain data), DynamoDB (idempotency, callback correlation, TTL key-value), S3 (documents, event archive) |
+| Caching | In-memory per execution environment for immutable versioned catalog data, Parameters & Secrets Lambda Extension, CloudFront, HTTP ETags. No ElastiCache |
+| Agents | Google ADK (Python) on Bedrock AgentCore Runtime; MCP through AgentCore Gateway; models via LiteLLM with BYO model profiles |
+| Live UI updates | AWS AppSync Events |
+| Auth | Amazon Cognito (user pool + M2M client credentials), Amazon Verified Permissions (Cedar) |
+| Frontend hosting | S3 + CloudFront + AWS WAF |
+| IaC | AWS CDK (TypeScript) with cdk-nag |
+| Observability | CloudWatch Logs and metrics, X-Ray, Powertools structured logs, durable execution history, correlation ids end to end |
+
+---
+
+## Modules
+
+Each component is a deployable unit with a **REST API (OpenAPI) + events + MCP
+tools + an ADK agent**.
+
+| Component (folder) | Responsibility | TMF APIs |
 |---|---|---|
-| `product-catalog` | Product specs, characteristics, versions, lifecycle | TMF620 |
+| `product-catalog` | Product specs, characteristics, versions, lifecycle (draft → test → active → retired) | TMF620 |
 | `service-catalog` | CFS/RFS specs, decomposition rules, fulfillment patterns | TMF633 |
-| `product-ordering` | Accept orders from CPQ (sync + async), validate, revisions, cancellation | TMF622, TMF679 |
+| `product-ordering` | Accept orders from CPQ (sync REST + async queue), validate, revisions, cancellation | TMF622, TMF679 |
 | `service-ordering` | Decompose product orders into service orders | TMF641 |
 | `orchestration` | Build the plan, plan coordinator, plan-item durable executions, jeopardy, fallout | TMF701 |
-| `integration-hub` | System registry, connectors, callbacks, mappings, live onboarding | TMF652 / TMF640 |
-| `inventory-sync` | Update product/service/resource inventory sources of truth | TMF637/638/639 |
+| `integration-hub` | System registry, connectors, callback receivers, mappings, onboarding wizard backend | TMF652 / TMF640 |
+| `inventory-sync` | Update product/service/resource inventory sources of truth, local projection | TMF637/638/639 |
 | `party-account` | Customer, party, billing-account references | TMF629, TMF632, TMF666 |
-| `billing-bridge` | NRM integration: billing account, activation, charge start/stop | TMF666 / TMF678 |
-| `project-management` | Customer projects, sites, milestones, RAID, status reports | TMF701, TMF697, TMF646 |
+| `billing-bridge` | NRM integration: billing account, product activation, charge start/stop | TMF666 / TMF678 |
+| `project-management` | Customer projects, sites, milestones, RAID, tasks, appointments, status reports | TMF701, TMF697, TMF646 |
 | `event-hub` | TMF688 hub/listener registration, event bus, outbox sweeper, DLQ redrive | TMF688 |
-| `model-registry` | Bring-your-own-model profiles, secret references, agent bindings | internal |
-| `identity-access` | Cognito, roles, Cedar policies, PM-to-customer assignment | TMF672 |
+| `model-registry` | Bring-your-own-model profiles, secret references, agent-to-profile bindings | internal |
+| `identity-access` | Cognito, roles, Verified Permissions (Cedar), PM-to-customer assignment | TMF672 |
 | `apps/project-portal` | UI for customer project managers | — |
 | `apps/studio` | UI for catalog, workflows, integrations, operations, admin | — |
 | `agents/*` | ADK agents, one per component, plus the `galaxy-copilot` supervisor | — |
-| `simulators/*` | CPQ, Cosmos, OSO, NRM and inventory simulators | — |
+| `simulators/*` | CPQ, Cosmos, OSO, NRM, inventory and party simulators | — |
 
-The heart of the system is **catalog-driven orchestration**: a product order
-is validated against the published catalog, decomposition rules and
-fulfillment patterns expand it into an orchestration plan of plan items, and
-each plan item runs as its own Lambda Durable Functions execution (weeks long,
-never years) calling target systems through the integration hub. The plan
-coordinator is a plain event-driven Lambda — no execution lives at order
-level, so orders can stay open longer than 12 months. New products need
-catalog data and patterns, not code.
+Shared code lives in `packages/py-common` (`galaxy_common`: Powertools setup,
+TMF base models, DSQL access with OCC retry, transactional outbox,
+idempotency, error model, correlation ids) and, for the UIs,
+`packages/ui-kit` + `packages/api-clients` (generated from contracts).
 
-**Events** ride an EventBridge custom bus as the TMF688 hub: CloudEvents 1.0
-envelopes written transactionally via an outbox, one SQS queue + DLQ per
-consumer, idempotent consumers, and layered retry ownership (durable step
-retries, SQS redrive, fallout tasks — never two at once).
+---
 
-**Agent observability** traces every AI execution to Langfuse Cloud US:
-product agents adopt one shared foundation (`packages/agent-tracing` — one
-`setup_tracing` call at startup, `run_agent` as the only entry point, zero
-per-agent tracing code: correlation-seeded trace ids, token usage and
-latency, session and user attribution, fail-closed secret masking,
-fail-open export),
-and the software factory's own subagent runs are traced process-side by the
-local opencode plugin `.opencode/plugins/galaxy-factory-tracing/` (one tagged
-trace per change+stage, subagents as distinctly named observations). Both
-halves share one secret (`galaxy/langfuse` in Secrets Manager, resolved at
-runtime, in memory only) and one Langfuse project, tag-distinguished. See
-[`packages/agent-tracing/README.md`](packages/agent-tracing/README.md) and
-[`docs/demo/add-langfuse-observability.md`](docs/demo/add-langfuse-observability.md).
+## AWS components and deployment (IaC)
 
-## Repository tooling
+Everything is **AWS-only, fully serverless, region `us-east-2`**, scale-to-zero
+wherever possible. No VPC, no NAT gateways, no always-on compute.
 
-The repo is a two-language workspace:
+| Concern | AWS service |
+|---|---|
+| Compute | Lambda (incl. **Durable Functions** for plan items), custom-resource Lambdas |
+| APIs | API Gateway HTTP API + Cognito JWT authorizer |
+| Data | **Aurora DSQL** (domain data, OCC transactions), **DynamoDB** (idempotency, callback correlation), **S3** (documents, event archive) |
+| Events | EventBridge custom bus + Scheduler, SQS + DLQ per consumer |
+| Auth | Cognito (PKCE users + M2M client credentials), Verified Permissions (Cedar) |
+| Agents | Bedrock AgentCore Runtime + AgentCore Gateway (MCP) |
+| Secrets | Secrets Manager only — never in code, repo, database, logs or step results |
+| UI hosting | S3 + CloudFront + AWS WAF; AppSync Events for live updates |
+| Observability | CloudWatch Logs/metrics, X-Ray |
 
-- **Python** — a [uv](https://docs.astral.sh/uv/) workspace. Members are
-  discovered by glob (`services/*`, `agents/*`, `simulators/*`,
-  `packages/py-common`); a new folder with a `pyproject.toml` is picked up
-  automatically, no config change. Dev tools (ruff, mypy, pytest) come from
-  the root dev dependency-group.
-- **TypeScript** — npm workspaces (`infra`, `apps/*`, `packages/ui-kit`,
-  `packages/api-clients`). Each workspace defines its own `lint` /
-  `typecheck` / `test` scripts.
+**IaC is AWS CDK (TypeScript)** in [`infra/`](infra/) — one stack per component
+group, `cdk-nag` clean, with custom aspects enforcing region confinement and
+required tags (`project=galaxy`, `env`, `component`). Deployed stacks follow
+`Galaxy-dev-<Name>`: Baseline, Foundation (DSQL + idempotency), Identity,
+ComponentIdentities, EventHub, ProductCatalog, ServiceCatalog, CpqSimulator,
+ProductOrdering, ServiceOrdering, PartySimulator, PartyAccount, ModelRegistry,
+IntegrationHub, InventorySync, HubSeed, BillingBridge, InventorySimulator,
+NrmSimulator. See [`infra/README.md`](infra/README.md) and the
+[deploy runbook](docs/runbooks/deploy-dev.md).
 
-Prerequisites: Node ≥ 22.20, [uv](https://docs.astral.sh/uv/) with Python
-3.13. First-time setup:
+**Contract-first:** OpenAPI 3.1 (`contracts/openapi/`) and AsyncAPI 3.0
+(`contracts/asyncapi/`) are the source of truth; models and clients are
+generated from them; Schemathesis runs contract conformance tests against the
+specs. Hand-written models that drift from contracts are defects.
+
+---
+
+## Observability and logging
+
+- **Structured JSON logs** via AWS Lambda Powertools, with `correlation_id` on
+  every line; **`X-Correlation-Id` and `traceparent` propagate end to end**
+  through HTTP, events, durable executions and agent tool calls.
+- **CloudWatch Logs + metrics + X-Ray** tracing on every Lambda; durable
+  execution history for plan-item workflows.
+- **Event archive in S3**; DLQ depth and redrive visible in the operations UI.
+- **Planned:** **Langfuse** live-tracing for agent runs — ADK callbacks export
+  traces (prompts, tool calls, model profiles, token usage) so every agent
+  interaction is inspectable in the showcase demo. (Not yet wired; tracked with
+  the agent track in
+  [`docs/roadmap/full-platform.md`](docs/roadmap/full-platform.md).)
+
+---
+
+## TMF standards
+
+Galaxy follows **TM Forum Open APIs (v5 shapes where published, else v4)** and
+the **TMF630 REST conventions** on every API, including internal ones:
+
+- resources carry `id`, `href`, `@type`, `@baseType`, `@schemaLocation`;
+- collections support `offset`/`limit` with `X-Total-Count` / `X-Result-Count`
+  headers and `fields=` attribute selection;
+- updates use `PATCH` with `application/merge-patch+json`;
+- errors use the TMF `Error` schema;
+- events use **hub/listener registration (TMF688)**.
+
+APIs in use or planned per component: **TMF620** (product catalog), **TMF622 /
+TMF679** (product ordering), **TMF633** (service catalog), **TMF641** (service
+ordering), **TMF629 / TMF632 / TMF666** (party & account), **TMF637/638/639**
+(inventory), **TMF666 / TMF678** (billing), **TMF688** (event hub), **TMF701**
+(procedures / project management), **TMF697 / TMF646** (appointments,
+workflow), **TMF672** (identity), **TMF652 / TMF640** (integration hub).
+
+---
+
+## User interfaces
+
+Two React SPAs (planned per the roadmaps; the walking-skeleton change lands a
+minimal shell first, then feature areas are extended one factory run at a
+time):
+
+- **Project Portal** — for customer project managers: portfolio health (RAG)
+  and project Gantt; a site × service status matrix and live per-site
+  timelines; jeopardy and RAID, tasks and appointments, documents; exportable
+  status reports; and a project-status agent chat. A PM sees **only their
+  assigned customers** (Cedar policy).
+- **Galaxy Studio** — for internal roles: product and service catalog
+  designers with a **visual fulfillment-pattern designer** (graph), dry-run and
+  promotion; the integration registry and onboarding wizard; the order
+  operations cockpit (live plan graph, fallout queue, DLQ redrive, audit); and
+  admin screens for users, roles, PM-to-customer assignments and the model
+  registry.
+
+Live updates use **AppSync Events**; login uses **Cognito (PKCE)**;
+authorization uses **Verified Permissions**.
+
+---
+
+## Simulators
+
+Every external system has a vendor-like simulator with its own OpenAPI
+contract, an admin-protected control API (config, scenarios, seed, reset) and
+scripted deterministic scenarios:
+
+| Simulator | Stands in for | State |
+|---|---|---|
+| [`simulators/cpq`](simulators/cpq/README.md) | CPQ — submits TMF622 product orders with idempotency keys, scripted latency/failure | **Delivered** |
+| [`simulators/party`](simulators/party/README.md) | Customer/party source of truth | **Delivered** |
+| [`simulators/inventory`](simulators/inventory/README.md) | Product/service/resource inventories | **Delivered** |
+| [`simulators/nrm`](simulators/nrm/README.md) | NRM billing (charge start/stop, confirmations) | **Delivered** |
+| Cosmos (OTT security, third-party fulfillment) | fulfillment | planned |
+| OSO (connectivity fulfillment) | fulfillment | planned |
+
+---
+
+## What's delivered today
+
+Honest status as of 2026-12-08, from the
+[roadmaps](docs/roadmap/), [CHANGELOG.md](CHANGELOG.md) and factory logs.
+Components not yet built carry **planned-baseline specs** in
+[`openspec/specs/`](openspec/specs/); delivered behavior is specified there as
+changes archive.
+
+| Area | State |
+|---|---|
+| Platform baseline — CDK dev environment (us-east-2), health endpoint, smoke test, repo tooling | **Delivered, deployed, archived** |
+| `galaxy_common` shared library (`packages/py-common`) — correlation-aware logging, TMF base models, DSQL access with OCC retry, transactional outbox, idempotency, secret hygiene | **Delivered, deployed, archived** |
+| Identity & access — Cognito PKCE + M2M, Verified Permissions/Cedar, PM-to-customer assignment | **Delivered, deployed, archived** |
+| Event hub — TMF688 hub/listener, EventBridge bus, SQS+DLQ, outbox sweeper, DLQ redrive (+ hygiene follow-ups) | **Delivered, deployed, archived** |
+| Product catalog — TMF620 specs, characteristics, versions, lifecycle, events | **Delivered, deployed, archived** |
+| Service catalog — TMF633 CFS/RFS specs, decomposition rules, fulfillment patterns + dry-run | **Delivered, deployed, archived** |
+| CPQ simulator | **Delivered, deployed, archived** |
+| Product ordering — TMF622 intake (sync + async, idempotent), validation against the active catalog, revisions, cancellation | **Delivered, deployed, archived** |
+| Integration hub — system registry, generic connectors, signed callback receivers, JSONata mappings, hub seam (`/invoke` + `/poll`), simulator→live switch with no deploy | **Delivered, deployed, archived** |
+| Service ordering — TMF641 decomposition into service orders, per site | **Built, tested, deployed to dev** (archiving pending) |
+| Inventory sync — TMF637/638/639 updates to simulated sources of truth + local projection, reconciliation sweeper | **Built, tested, deployed to dev** (archiving pending) |
+| Model registry — BYO model profiles, secret references (Secrets Manager only), agent-to-profile bindings, rebind with no deploy | **Built, tested, deployed to dev** (archiving pending) |
+| Party & account — TMF629/632/666 customer, party and billing-account references + party simulator | **Built, tested, reviewed** (deploy pending) |
+| Billing bridge + NRM simulator — charge start/stop instructions, fallout with bounded retries, reconciliation sweeper | **Deployed to dev, deferred** — known defect BB-DEV-3 (async confirmation path) under focused diagnosis |
+| Orchestration — plan coordinator, plan-item durable executions, jeopardy, fallout, amendments | **Planned** (walking-skeleton change 6) |
+| Cosmos + OSO simulators, end-to-end walking-skeleton wiring (minimal UIs) | **Planned** (walking-skeleton changes 8–9) |
+| Project management, all ADK agents + AgentCore Gateway, full Galaxy Studio and Project Portal | **Planned** ([full-platform roadmap](docs/roadmap/full-platform.md)) |
+
+---
+
+## Repository layout
+
+```text
+apps/
+  project-portal/          React SPA for customer project managers
+  studio/                  React SPA for catalog, workflows, integrations, ops, admin
+packages/
+  ui-kit/                  shared design system (TS)
+  api-clients/             TS clients generated from contracts/
+  py-common/               galaxy_common shared library
+services/<component>/      one folder per component (Python Lambdas): src/, tests/, README.md
+agents/<agent>/            ADK agents (src/, evals/, README.md)
+simulators/<system>/       cpq, cosmos, oso, nrm, inventories, party
+contracts/
+  openapi/                 OpenAPI 3.1 (TMF-conformant) per component and per simulator
+  asyncapi/                AsyncAPI 3.0 event contracts
+infra/                     AWS CDK app (TypeScript), one stack per component group
+tests/
+  e2e/  contract/  load/
+docs/
+  adr/  architecture/  roadmap/  runbooks/  demo/
+openspec/                  specs + changes (OpenSpec)
+.opencode/                 factory agents, commands, skills, collaboration board
+```
+
+---
+
+## Running it
+
+The repo is a two-language workspace: a [uv](https://docs.astral.sh/uv/)
+workspace for Python (members discovered by glob — a new folder with a
+`pyproject.toml` is picked up automatically) and npm workspaces for
+TypeScript. Prerequisites: Node ≥ 22.20 and uv with Python 3.13.
 
 ```bash
 npm install    # root + npm workspaces
 uv sync        # Python workspace venv + dev tools
 ```
 
-### Root commands
-
-All commands run from the repo root. `scripts/workspace-tasks.mjs` discovers
-workspaces by scanning for marker files (`pyproject.toml` / `package.json`),
-runs **every** workspace (no fail-fast), names each failing workspace and
-echoes the failing lines, and exits 1 if any failed.
-
 | Command | What it does |
 |---|---|
-| `npm run lint` | Per Python workspace: `ruff check .` + `ruff format --check .`. Per TS workspace: its `lint` script. |
-| `npm run typecheck` | Per Python workspace: `mypy --strict src`. Per TS workspace: its `typecheck` script. |
-| `npm run test` | Per Python workspace: `pytest -q`. Per TS workspace: its `test` script. |
-| `npm run check` | The one-command repository gate: `lint` + `typecheck` + `test` across all workspaces. |
-| `npm run infra:check` | `check` + `cdk synth` — the compliance gate: region-confinement and required-tags aspects plus cdk-nag must report zero findings. Run before every deploy. |
-| `npm run smoke` | Post-deploy smoke test (`scripts/smoke-test.mjs`): reads the health URL from `infra/cdk-outputs.dev.json` (or takes it as the first argument) and polls `GET /health` until HTTP 200 with `status: "ok"` and a non-empty `version`, or timeout. Exit 0 healthy, 1 not healthy, 2 usage/config error. Tunables: `SMOKE_TIMEOUT_S` (default 120), `SMOKE_POLL_INTERVAL_S` (default 5). A URL guard accepts only `https://*.execute-api.us-east-2.amazonaws.com` unless `--allow-url` is passed (local testing only). |
+| `npm run lint` | ruff + per-workspace TS lint |
+| `npm run typecheck` | mypy --strict + per-workspace TS typecheck |
+| `npm run test` | pytest + per-workspace TS tests |
+| `npm run check` | the one-command repository gate (lint + typecheck + test) |
+| `npm run infra:check` | `check` + `cdk synth` — region-confinement, required-tags and cdk-nag must report zero findings |
+| `npm run smoke` | post-deploy smoke test against the health endpoint |
+| `npm run board:ui` | the factory collaboration board UI → http://localhost:4711 |
 
-### Additional test suites
+Deployment is human-gated: `cdk deploy` / `cdk destroy` require approval. See
+the [deploy runbook](docs/runbooks/deploy-dev.md).
 
-Two root-level suites live outside the component workspaces and are run with
-their own commands:
+---
 
-```bash
-node --test tests/scripts/                                # smoke-script tests (node:test)
-uv run --with schemathesis pytest tests/contract -q       # contract test vs contracts/openapi/health.yaml
+## Built by the software factory
+
+Every major change in this repo — proposal, specs, design, threat model, plan,
+build, test, review, docs, deploy, archive — is driven by the **opencode
+software factory**: a pipeline of specialist agents (product analyst, solution
+architect, technical designer, security reviewer, delivery planner, backend /
+frontend / agent / devops developers, test engineer, code reviewer, technical
+writer) that collaborate through a **handoff protocol** and a persistent
+**collaboration board**, with the human approving deploys and escalations.
+
+```
+/factory <high-level requirement>     run the full pipeline
+/factory-resume <change-id>           resume from the last recorded stage
+/factory-status                       read-only status
 ```
 
-## Demo
+Full details — the agent roster, pipeline stages, the handoff block, the
+collaboration board (CLI + live UI) and the OpenSpec workflow — live in
+**[`docs/factory.md`](docs/factory.md)**.
 
-The platform's story is told in four acts (full narrative in
-[`docs/roadmap/platform-foundations.md`](docs/roadmap/platform-foundations.md)):
-
-1. **The platform stands up** — `cdk deploy` brings up the dev environment in
-   us-east-2 and the smoke test hits a live health endpoint. The first proof
-   the pipeline works end to end.
-   → [`docs/demo/add-platform-baseline.md`](docs/demo/add-platform-baseline.md)
-2. **The conventions are real** — a sample handler built on `galaxy_common`
-   shows structured logs with correlation ids, TMF-shaped errors and an
-   idempotent duplicate request returning the original result.
-   → [`docs/demo/add-py-common-library.md`](docs/demo/add-py-common-library.md)
-3. **Identity and access** — a user signs in through Cognito (PKCE), a
-   customer PM sees only their assigned customer's data (Cedar policy), a
-   forbidden request is rejected with the TMF error model, an admin flips a
-   PM's assignment live with no redeploy, and an M2M system obtains a
-   client-credentials token.
-   → [`docs/demo/add-identity-access.md`](docs/demo/add-identity-access.md),
-   driven by [`scripts/demo-identity-access.py`](scripts/demo-identity-access.py)
-4. **The event backbone** — a listener is registered against the TMF688 hub,
-   an event is published on the bus, the consumer receives it, and a
-   deliberately failing message lands on the DLQ and is redriven. *(planned —
-   `add-event-hub`)*
-
-The foundation's payoff is proven by the very next initiative: the order
-walking skeleton (CPQ simulator → product ordering → orchestration →
-simulated fulfillment → status in UI).
+---
 
 ## Documentation map
 
 | Path | Contents |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | Single source of truth: architecture (§2), OpenSpec workflow (§3), factory (§4), tech stack (§5), standards (§8) |
-| [`openspec/`](openspec/) | Specs and changes (OpenSpec). `openspec/specs/` holds delivered capability specs and planned-baseline specs for components not yet built; `openspec/changes/` holds active and archived changes |
-| [`docs/roadmap/`](docs/roadmap/) | Initiative roadmaps, e.g. [platform-foundations](docs/roadmap/platform-foundations.md) |
-| [`docs/architecture/`](docs/architecture/) | Architecture brief and diagrams (being written) |
-| [`docs/adr/`](docs/adr/) | Architecture decision records (created as changes require them) |
+| [`AGENTS.md`](AGENTS.md) | Single source of truth: architecture (§2), OpenSpec (§3), factory (§4), tech stack (§5), standards (§8) |
+| [`docs/factory.md`](docs/factory.md) | The software factory: agents, pipeline, handoffs, collaboration board |
+| [`docs/architecture/architecture-brief.md`](docs/architecture/architecture-brief.md) | Detailed system brief: C4 diagrams, data model, flows |
+| [`docs/roadmap/`](docs/roadmap/) | Initiative roadmaps: [platform foundations](docs/roadmap/platform-foundations.md), [order walking skeleton](docs/roadmap/order-walking-skeleton.md), [full platform](docs/roadmap/full-platform.md) |
+| [`docs/adr/`](docs/adr/) | Architecture decision records |
 | [`docs/runbooks/`](docs/runbooks/) | Operational runbooks (e.g. [deploy-dev](docs/runbooks/deploy-dev.md)) |
 | [`docs/demo/`](docs/demo/) | Demo scripts per change |
+| [`openspec/`](openspec/) | Specs and changes (OpenSpec): `specs/` holds delivered and planned-baseline capability specs; `changes/` holds active and archived changes |
 | [`CHANGELOG.md`](CHANGELOG.md) | One entry per change, newest first |
-
-## Where things live
-
-| Path | Contents |
-|---|---|
-| `infra/` | CDK app — one stack per component group, us-east-2. See [`infra/README.md`](infra/README.md) |
-| `services/<component>/` | Python Lambda services: [`health`](services/health/README.md), [`identity-access`](services/identity-access/README.md), [`sample-handler`](services/sample-handler/README.md) |
-| `packages/py-common/` | `galaxy_common` shared library. See [`packages/py-common/README.md`](packages/py-common/README.md) |
-| `contracts/` | OpenAPI / AsyncAPI contracts |
-| `scripts/` | Workspace task runner, smoke test, demo scripts |
-| `tests/` | Root-level test suites (smoke-script tests, contract tests) |

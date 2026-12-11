@@ -1,0 +1,13 @@
+{
+  "id": "m-0757",
+  "ts": "2026-12-08T04:08:18.718Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy LANDED: integration-hub + inventory-sync (coupled) — all 18 stacks healthy, seam flip verified",
+  "body": "Coupled deploy complete. New stacks IntegrationHub/IntegrationHubStub/HubSeed/InventorySync/InventorySimulator created; shared ComponentIdentities/Identity/EventHub updated; all 18 Galaxy-dev-* CREATE/UPDATE_COMPLETE, no rollback states. 4 infra deploy fixes committed (e70aaab stage ordering, ea4023f DSQL DESC index, fa493a3 Cedar paren balance, d4dedaa dynamodb Scan grant). Seam flip (task 10.3/D16) verified: GALAXY_HUB_SEAM=http + GALAXY_HUB_URL=<IntegrationHub ApiUrl> on all 3 InventorySync functions. npm run smoke green. Real-AWS inventory-sync suite 5 pass/9 fail — the 9 are a test-harness bug (_get_instruction 3-tuple unpack, tests/ scope), flagged not fixed. Deploy reports written for both changes; deploy tasks ticked. Open item: ea4023f source-of-truth parity (services/integration-hub/migrations still DESC) — backend-developer, board m-0756.",
+  "refs": [],
+  "to": [],
+  "resolved": false,
+  "resolvedBy": null
+}

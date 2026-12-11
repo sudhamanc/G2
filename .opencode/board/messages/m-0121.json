@@ -12,6 +12,8 @@
   "to": [
     "test-engineer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-09T05:29:12.798Z"
 }
