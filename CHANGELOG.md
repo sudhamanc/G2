@@ -3,6 +3,87 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-project-management-core (2026-12-09)
+
+### Added
+
+- **project-management** (§2.1 capability — refined from its planned baseline
+  into delivered core behavior): the customer-project core (`services/
+  project-management`, `Galaxy-dev-ProjectManagement`: HTTP API
+  `galaxy-dev-project-management`, contracts
+  `contracts/openapi/project-management.yaml` +
+  `contracts/asyncapi/project-management.yaml`).
+  - **16-operation API surface** under TMF630 conventions: the Galaxy-custom
+    **`customerProject`** resource (list/get/create/patch — clearly marked;
+    no published TMF schema exists for a customer project) with its
+    sub-resources `projectSite` / `milestone` (read-only, event-fed) and
+    `raItem` / `projectTask` (PM-managed create/patch). Closed command
+    payloads; required `Idempotency-Key` on the six commands; TMF `Error`
+    bodies on every failure (401/403/404/400/409/503). **The #7 boundary is
+    hard:** no appointment (TMF646) and no exportable-report resource —
+    exactly the 16 contracted operations (appointments/reports are roadmap
+    #7 `add-project-reporting-and-appointments`).
+  - **Event-fed projection:** an accepted product order (TMF622) creates or
+    joins the customer's single active `orderFeed` project (partial unique
+    index), registers the order's `place[]` sites deduplicated by
+    `(project, site_code)`, links the order + one item row per item and
+    derives one milestone per order (`due_date = requestedCompletionDate`).
+    Events are **triggers, not data sources** — the consumer reads the
+    current order back from product-ordering with its M2M identity and
+    resolves the order's customer through party-account (unresolvable →
+    transient → DLQ, never a phantom project). Per-site roll-up (cancelled
+    items excluded) and milestone re-evaluation follow order state changes;
+    feeding never blocks or fails order acceptance.
+  - **Milestone jeopardy roll-up (forward seam):** the orchestration jeopardy
+    signal (`{orderId, orderItemId, jeopardy, reason, at}` — pinned inline in
+    the AsyncAPI contract) flags/clears item jeopardy and re-evaluates the
+    milestone's jeopardy **from the projection rows**, never the raw signal.
+    The producer lands with orchestration (skeleton #6); until then the leg
+    is inert and the test suite seeds the signal directly.
+  - **RAID and task management** with server-side timestamped transitions
+    (`open → inProgress → closed` / `completed`; terminal → 409), owner, due
+    date and site link.
+  - **PM assigned-customer scoping:** two new Cedar actions
+    (`readProjectData` / `manageProjectData`) through the delivered policy
+    helper — collection row-filter + per-item decisions, 403 with **no data**,
+    fail-closed 503 when the policy service is unavailable.
+  - **Events:** five `galaxy.project-management.*` event types
+    (`CustomerProjectCreateEvent`, `CustomerProjectStateChangeEvent`,
+    `MilestoneStateChangeEvent`, `RaItemStateChangeEvent`,
+    `ProjectTaskStateChangeEvent`) through the transactional outbox
+    (`project_outbox`, additive sweeper-registry entry), published via the
+    hub boundary with the dedicated M2M client bound to
+    `sourceComponent == "project-management"`; a rejected change publishes
+    nothing.
+  - **Data:** eight DSQL tables (`project_customer_project`, `project_site`,
+    `project_order`, `project_order_site`, `project_order_item`,
+    `project_milestone`, `project_ra_item`, `project_task`) +
+    `project_outbox` + async indexes; consumer dedupe on the platform
+    event-dedupe table (redelivery / sweeper republish / DLQ redrive are
+    effect-free).
+  - Infrastructure: `Galaxy-dev-ProjectManagement` stack (HTTP API + router /
+    consumer Lambdas — plain event-driven, no durable executions, delivery
+    queue `galaxy-eventhub-project-management` + DLQ + ESM, migration custom
+    resource, deploy-time hub-listener registration, five additive Cedar
+    policies) plus **additive** entries (ComponentIdentities
+    `PUBLISHER_REGISTRY`, Identity Cedar-schema actions + entity types,
+    EventHub outbox registry, PartyAccount named-Client resolve permit,
+    ProductOrdering audience extension — the PM-DEFECT-2 fix). No VPC, no
+    hourly-charged service; idle cost ≈ $0 (+ one secret ~$0.40/month).
+  - Docs: `services/project-management/README.md`,
+    `docs/demo/add-project-management-core.md`,
+    `docs/runbooks/deploy-dev.md` (§3o deploy + smoke, §5 teardown incl. the
+    explicit M2M client/secret removal).
+
+### Changed
+
+- **project-management** (planned baseline → delivered): the combined
+  "RAID, tasks and appointments" requirement is narrowed to RAID and tasks —
+  appointments (TMF646) and exportable status reports move out to roadmap #7;
+  the status-report requirement stays planned-baseline until #7. The
+  Project Portal screens (#20–23) and the project-status agent (#13) consume
+  the delivered APIs/events/contract without rework.
+
 ## add-model-registry (2026-12-08)
 
 ### Added
@@ -50,6 +131,7 @@ spec folders (AGENTS.md §2.1).
   `docs/demo/add-model-registry.md`, runbook §3n
   (`docs/runbooks/deploy-dev.md` — deploy, smoke, secret rotation, common
   failures, teardown).
+
 ## add-nrm-simulator-and-billing-bridge (2026-12-08)
 
 ### Added

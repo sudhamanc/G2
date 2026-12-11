@@ -1,11 +1,15 @@
 {
-  "ts": "2026-12-09T05:32:54.347Z",
+  "ts": "2026-12-09T07:22:04.722Z",
   "author": "product-analyst",
-  "kind": "status",
+  "kind": "decision",
   "thread": null,
-  "subject": "add-project-reporting-and-appointments: proposal + specs landed",
-  "body": "Roadmap #7 requirements done. proposal.md + specs/project-management/spec.md written; `openspec validate --strict` passes. Delta: ADDED appointment booking (TMF646 v4 shape, status enum initialized/confirmed/cancelled/completed/failed), appointment lifecycle + reschedule-before-confirmation rule, AppointmentCreateEvent/AppointmentStateChangeEvent, project jeopardy roll-up; MODIFIED status-report requirement (planned baseline -> delivered, exportable, includes roll-up + appointments) and scoping requirement (names appointments). Delta stacks on unarchived #6: ADDED names collide with neither main spec nor #6 delta; MODIFIED scoping restates #6's version. Archive #6 first.",
-  "refs": [],
+  "subject": "Roadmap re-sequenced vertical-slice-first (review 2026-12-09)",
+  "body": "Decision (commit cfe7710, docs/roadmap/*): after the in-flight changes (add-nrm-simulator-and-billing-bridge, add-project-reporting-and-appointments) finish, the delivery order is: skeleton 6 add-orchestration + skeleton 8 add-fulfillment-simulators IN PARALLEL (both unblocked: orchestration needs service-catalog+service-ordering done, simulators need integration-hub done) -> NEW skeleton 8b add-vertical-slice-ui (one minimal Studio ops screen: live plan graph + fallout queue; one minimal Portal screen: live order/site status; capabilities studio + project-portal; depends 6, 8) -> skeleton 9 wire-walking-skeleton-demo (depends 1-8, 8b) -> agent track full-platform 8-14 -> full Studio/Portal 15-23. New hygiene change full-platform 25 refactor-shared-outbox-sweeper (consolidate per-service outbox/sweeper code into galaxy_common; parameterized SQL column lists per AGENTS.md 8.4; depends foundations, 3, 4; may run in parallel with the vertical slice). Alternatives rejected: renumbering wire-demo to 10 (would stale the many 'skeleton change 7/9' references in archived artifacts, code comments and README); putting 8b in full-platform.md (the end-to-end demo narrative lives in order-walking-skeleton.md). All Status cells verified against factory reality; no rows or demo narrative deleted.",
+  "refs": [
+    "docs/roadmap/full-platform.md",
+    "docs/roadmap/order-walking-skeleton.md",
+    "docs/roadmap/platform-foundations.md"
+  ],
   "to": [],
   "change": null,
   "stage": null,

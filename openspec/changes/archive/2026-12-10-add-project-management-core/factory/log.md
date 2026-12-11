@@ -70,3 +70,35 @@ PM-DEFECT-1 fixed (7d76234): the fields= projection now keeps each resource cont
 ## 15. test (regression after fix batch) · test-engineer · PASS · 2026-12-08T10:17Z
 Regression confirms PM-DEFECT-1 + the 6 minors (RC-1/2/3, S-1/2/3) fixed with no regression: contract 59/59 (ST108 resolved), unit 239/239, security 23/23 incl. real-Cedar, coverage 91% (>=80%), openspec validate --strict valid. The 3 disclosed backend-developer test-file edits (tests/contract x2, tests/security x1) verified SOUND — they pin the fixes, no assertion weakened, no leg skipped (the old fields= assertion pinned the defect; T9 effect-free assertions intact; wsgi env needed by S-3). test-report updated + committed (89764ed, bf2da7d); board m-0806 answered + m-0807 posted. Real-AWS leg 8.3 remains post-deploy.
 - Decision: PROJECT-MANAGEMENT DEPLOY-READY (build/test/code review/security review all PASS). Deploy sequenced with the billing-bridge (both add shared-stack entries in separate worktrees — each must fold in the prior enablers entries before deploying, else CFN drift). The model-registry is deployed; the billing-bridge fix batch is still running. Handle the two remaining enabler deploys together once the billing-bridge is deployable, with coherent folds.
+
+## 16. deploy · devops-engineer · PASS · 2026-12-09T04:30Z
+Project-management deployed to dev — all 22 stacks healthy (Identity/ComponentIdentities/EventHub/PartyAccount UPDATE_COMPLETE, ProjectManagement CREATE_COMPLETE). Folded in the billing-bridge (702ad65) + model-registry shared-stack entries; two in-scope Cedar-syntax failures fixed (8734365 cherry-pick of 017cdd3; 8268d25). Outputs refreshed for all 22 stacks via merge-cdk-outputs.mjs; npm run smoke + PM API TMF-401 probes green; no hourly-charged service added.
+- Artifacts: openspec/changes/add-project-management-core/factory/deploy-report.md, infra/cdk-outputs.dev.json
+- Issues: none
+- Decision: task 8.3 (real-AWS functional leg) not run during deploy — routed to test-engineer (board m-0910) as the last open test item before archive.
+
+## 17. test · test-engineer · IN-PROGRESS · 2026-12-09T06:15Z
+Task 8.3 real-AWS functional leg in flight against dev — exercises the deployed Project Management TMF APIs (customerProject create/read/update, TMF630 conventions, Cognito-JWT auth, PM-sees-only-assigned-customers). The last open test item before archiving.
+- Artifacts: (pending — factory/test-report.md update on completion)
+- Issues: none
+- Decision: on green → tick 8.3 and archive project-management (then #7's spec delta can stack onto the synced main spec).
+## 18. test · test-engineer · CHANGES_REQUESTED · 2026-12-09T12:44:25Z
+Task 8.3 real-AWS suite ran against dev (1 passed / 13 errors, 313s) — blocked by PM-DEFECT-2 (blocker): product-ordering API GALAXY_AUTH_AUDIENCE is missing the project-management M2M client 68htmahb3d6dfbujf6g59b2792, so the consumer's order read-back 401s (InvalidAudience) -> transient -> 5 redeliveries -> DLQ -> the event-fed projection never materializes. Root-caused via consumer logs, DLQ contents and a manual token repro (PO read 401; party-account + hub legs OK with the same token). Suite + setup leg are sound; no harness changes needed. One non-blocking observability nit (test-3, backend): consumer transient logs lack the underlying HTTP status/reason.
+- Artifacts: factory/test-report.md, tests/integration/test_project_management_dev.py (commit c9078fa)
+- Issues: test-2 (blocker, devops-engineer, PM-DEFECT-2: PO audience missing PM M2M client, board m-0915); test-3 (minor, backend-developer: transient-log observability nit, DEFERRED non-blocking)
+- Decision: Dispatch devops-engineer to fix PM-DEFECT-2 (add projectManagementM2mClientId prop to ProductOrderingStack GALAXY_AUTH_AUDIENCE, redeploy Galaxy-dev-ProductOrdering, redrive 2 DLQ messages, drain queue). test-3 deferred (non-blocking logging nit). After the fix: re-run task 8.3. This gates #7's deploy.
+## 19. build · devops-engineer · PASS · 2026-12-09T12:53:25Z
+PM-DEFECT-2 fixed (infra only, commit 793b4d7): added projectManagementM2mClientId prop to ProductOrderingStack GALAXY_AUTH_AUDIENCE (consumed from ComponentIdentities projectManagementClientId, service-ordering precedent), wired in infra/bin/galaxy.ts. cdk synth nag-clean; cdk diff showed ONLY the audience gaining the PM client Fn::ImportValue (no replacements). Galaxy-dev-ProductOrdering redeployed UPDATE_COMPLETE; deployed audience ends 68htmahb3d6dfbujf6g59b2792. PO read-back with PM M2M token now HTTP 200 (was 401 InvalidAudience). DLQ redrive: customer-a events (a3fb51ae, current-run 96ad7846/c79ffad5) processed cleanly, no new InvalidAudience, DLQ=0, queue drained. One non-defect finding: stale throwaway order a57bc254 references unregistered customer 'party-acme' (404) — a test-data artifact from an older CPQ template, will retry+DLQ, non-blocking for the 8.3 re-run.
+- Artifacts: infra/lib/product-ordering-stack.ts, infra/bin/galaxy.ts, factory/deploy-report.md (commits 793b4d7, aff0afe)
+- Issues: build-1 (minor, test-engineer: stale party-acme reference in throwaway order a57bc254, non-blocking); m-0917 design.md step-3 correction flagged to technical-designer
+- Decision: PM-DEFECT-2 fixed and verified. Re-dispatch test-engineer for the task 8.3 re-run (critical path — gates #6 archive and #7 deploy). Design correction (m-0917) to technical-designer in parallel. build-1 cleanup optional for the test-engineer.
+## 20. test · test-engineer · PASS · 2026-12-09T13:35:11Z
+Task 8.3 real-AWS suite PASSES 14/14 against dev (all 24 spec-delta scenarios) after the PM-DEFECT-2 fix (793b4d7) + 3 harness fixes. All suites green: unit 239, contract 59, security 23, real-AWS 14. Teardown clean. Corrupted dev venv repaired (external, m-0919/m-0920).
+- Artifacts: factory/test-report.md, tests/integration/test_project_management_dev.py (894486b)
+- Issues: none blocking
+- Decision: #6 test-complete. Next: docs (10.1-10.3 tech-writer) then archive, which unblocks #7 deploy.
+## 21. docs · tech-writer · PASS · 2026-12-10T14:49:39Z
+Tasks 10.1/10.2/10.3 delivered (f4c0a27): component README (16-op surface, env vars, five events, projection model, forward seams — every documented command run and green), demo script matching deployed behaviour proven by task 8.3 (14/14) with all snippets tested, deploy-dev runbook §3o deploy + §5 teardown/rollback incl. explicit M2M client/secret removal (ADR-0004), CHANGELOG entry. Drive-by fix: unclosed code fence in service-ordering teardown.
+- Artifacts: services/project-management/README.md, docs/demo/add-project-management-core.md, docs/runbooks/deploy-dev.md, CHANGELOG.md (f4c0a27)
+- Issues: none
+- Decision: #6 docs-complete. Next: archive (unblocks #7 deploy). m-0921 docs review-request: factory sanity-review in lieu of code-reviewer (agent roster changed this session).

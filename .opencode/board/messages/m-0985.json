@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-09T05:32:54.347Z",
+  "author": "product-analyst",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-reporting-and-appointments: proposal + specs landed",
+  "body": "Roadmap #7 requirements done. proposal.md + specs/project-management/spec.md written; `openspec validate --strict` passes. Delta: ADDED appointment booking (TMF646 v4 shape, status enum initialized/confirmed/cancelled/completed/failed), appointment lifecycle + reschedule-before-confirmation rule, AppointmentCreateEvent/AppointmentStateChangeEvent, project jeopardy roll-up; MODIFIED status-report requirement (planned baseline -> delivered, exportable, includes roll-up + appointments) and scoping requirement (names appointments). Delta stacks on unarchived #6: ADDED names collide with neither main spec nor #6 delta; MODIFIED scoping restates #6's version. Archive #6 first.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0985"
+}

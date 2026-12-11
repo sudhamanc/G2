@@ -33,10 +33,13 @@ import { readdir, readFile, writeFile, mkdir, open } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOARD_DIR = path.join(ROOT, '.opencode', 'board');
 const MSG_DIR = path.join(BOARD_DIR, 'messages');
+const execFileP = promisify(execFile);
 
 const KINDS = ['message', 'question', 'challenge', 'red-flag', 'answer', 'decision', 'status', 'review-request'];
 const KIND_ICON = {
@@ -78,6 +81,38 @@ function nextId(msgs) {
   for (const m of msgs) {
     const n = Number.parseInt(String(m.id).replace(/^m-/, ''), 10);
     if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max + 1;
+}
+
+/**
+ * Global id allocation — fixes cross-worktree id collisions. Scans the board
+ * message dir of EVERY registered git worktree and returns max+1 across all of
+ * them, so parallel worktrees can never mint the same m-NNNN for different
+ * messages (the root cause of board id collisions: change branches each numbered
+ * independently from the same divergence point). Falls back to local-only when
+ * git/worktree discovery is unavailable.
+ */
+async function globalNextId() {
+  let max = 0;
+  const dirs = [MSG_DIR];
+  try {
+    const { stdout } = await execFileP('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT });
+    for (const line of stdout.split('\n')) {
+      if (line.startsWith('worktree ')) {
+        const d = path.join(line.slice('worktree '.length).trim(), '.opencode', 'board', 'messages');
+        if (d !== MSG_DIR && existsSync(d)) dirs.push(d);
+      }
+    }
+  } catch { /* not a git repo, or git unavailable — local only */ }
+  for (const d of dirs) {
+    if (!existsSync(d)) continue;
+    try {
+      for (const f of await readdir(d)) {
+        const m = /^m-(\d+)\.json$/.exec(f);
+        if (m) { const n = Number.parseInt(m[1], 10); if (Number.isFinite(n) && n > max) max = n; }
+      }
+    } catch { /* skip unreadable dir */ }
   }
   return max + 1;
 }
@@ -204,7 +239,7 @@ async function main() {
         resolved: false,
         resolvedBy: null,
       };
-      const saved = await saveMessageUnique(msg, nextId(msgs));
+      const saved = await saveMessageUnique(msg, await globalNextId());
       console.log(`posted ${saved.id}${saved.thread ? ` (reply in thread ${saved.thread})` : ''}`);
       break;
     }
@@ -227,7 +262,7 @@ async function main() {
         resolvedBy: null,
       };
       if (!msg.body) fail('a reply needs --body or --body-file');
-      const saved = await saveMessageUnique(msg, nextId(msgs));
+      const saved = await saveMessageUnique(msg, await globalNextId());
       console.log(`replied ${saved.id} in thread ${root}`);
       break;
     }
