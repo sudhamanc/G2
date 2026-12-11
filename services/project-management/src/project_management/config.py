@@ -22,6 +22,7 @@ from galaxy_common.auth import AuthConfig
 __all__ = [
     "BASE_PATH",
     "auth_config",
+    "aws_region",
     "documents_bucket_name",
     "party_account_base_url",
     "product_ordering_base_url",
@@ -65,6 +66,18 @@ def party_account_base_url() -> str:
     ``/galaxy/party-account/v1/reference/customer/{externalId}``
     (``resolveReferenceByExternalId``, §3 step 2)."""
     return os.environ.get("PARTY_ACCOUNT_BASE_URL", "")
+
+
+def aws_region() -> str:
+    """The deployment region (the event-hub ``aws_region()`` pattern). Used by
+    the S3 seam so the presigned download URL carries a regional host matching
+    the credential scope (PM-DEFECT-3: the global S3 host rejects a non-us-east-1
+    scope with 400 ``AuthorizationQueryParametersError``)."""
+    return (
+        os.environ.get("GALAXY_AWS_REGION")
+        or os.environ.get("AWS_REGION")
+        or "us-east-2"
+    )
 
 
 def documents_bucket_name() -> str:

@@ -163,12 +163,22 @@ def get_s3() -> Any:
     """The S3 client for the report export (lazy boto3 in production; tests
     inject a fake — add-project-reporting-and-appointments, design §6). The
     router role's grant is scoped to the documents bucket's
-    ``project-reports/*`` prefix."""
+    ``project-reports/*`` prefix. The explicit regional ``endpoint_url`` is
+    required (PM-DEFECT-3): without it botocore's presign path emits the
+    global S3 host while signing with a regional credential scope, which S3
+    rejects with 400 ``AuthorizationQueryParametersError``."""
     global _s3_client
     if _s3_client is None:
         import boto3
 
-        _s3_client = boto3.client("s3", region_name="us-east-2")
+        from project_management import config
+
+        region = config.aws_region()
+        _s3_client = boto3.client(
+            "s3",
+            region_name=region,
+            endpoint_url=f"https://s3.{region}.amazonaws.com",
+        )
     return _s3_client
 
 
