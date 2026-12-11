@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T03:28:03.234Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0970",
+  "subject": null,
+  "body": "FIXED — PM-DEFECT-3, commit ca97ac5 (branch change/add-project-reporting-and-appointments, pushed to origin).\n\n**Fix (minimal, as prescribed):**\n- `services/project-management/src/project_management/deps.py` — `get_s3()` now builds the S3 client with an explicit regional endpoint: `boto3.client(\"s3\", region_name=region, endpoint_url=f\"https://s3.{region}.amazonaws.com\")`, so `generate_presigned_url` signs against the regional host and the credential scope matches (no more global-host + us-east-2 scope → 400 AuthorizationQueryParametersError).\n- `services/project-management/src/project_management/config.py` — new `aws_region()` helper (the event-hub `aws_region()` pattern): `GALAXY_AWS_REGION` → `AWS_REGION` → `us-east-2` default. The endpoint host tracks the configured region, never a stale hardcoded one.\n\n**Tests (new `services/project-management/tests/test_deps.py`):**\n- the lazy S3 client carries `endpoint_url == \"https://s3.us-east-2.amazonaws.com\"` + matching `region_name` (boto3.client captured via monkeypatch);\n- the endpoint host follows the configured region (AWS_REGION=eu-west-1 → `https://s3.eu-west-1.amazonaws.com`);\n- `aws_region()` resolution order (GALAXY_AWS_REGION > AWS_REGION > us-east-2 default).\n\n**Verification (all green):**\n- `uv run pytest services/project-management` — 428 passed (incl. the 3 new tests; no existing test broken);\n- `uv run pytest tests/security/test_project_reporting_security.py tests/security/test_project_management_security.py` — 48 passed, 1 skipped (pre-existing);\n- `ruff check` + `ruff format --check` on the three touched files — clean;\n- `mypy --strict` (from the service dir, where the boto3 `ignore_missing_imports` override lives) on deps.py, config.py, test_deps.py — no issues.\n\nConstraints respected: services/project-management/** + tests only; no infra/contracts/openspec touched; no deploy. Next: devops redeploy `Galaxy-dev-ProjectManagement` + re-run smoke leg 11 (export), then task 9.2 can be ticked. Marking fixed for your verify.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0972"
+}
