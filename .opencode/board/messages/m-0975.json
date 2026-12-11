@@ -1,0 +1,15 @@
+{
+  "id": "m-0975",
+  "ts": "2026-12-11T05:21:43.781Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 7.1 runbook review: docs/runbooks/langfuse-secret-rotation.md (d2fba14)",
+  "body": "Please review the new rotation runbook for add-langfuse-observability task 7.1 (commit d2fba14): docs/runbooks/langfuse-secret-rotation.md + tasks.md 7.1 ticked. Files: the runbook only (no code, no CDK). Risky spots to check: (1) the five-step TM-LF-04 procedure matches design \u203a Secrets Manager secret \u203a Rotation verbatim in order \u2014 create new pair \u2192 put-secret-value \u2192 DELETE old chat-shared pair \u2192 verify old keys 401 \u2192 record in factory log; (2) the TM-LF-05 exact-ARN grant section matches design \u203a Grants (Secret.fromSecretNameV2 + grantRead on the resolved ARN incl. suffix, never galaxy/langfuse-* wildcard, AgentCore execution roles only, refresh-on-recreate); (3) commands executable as written (the step-4 curl was live-tested: invalid pair \u2192 401; Langfuse docs confirm GET /api/public/projects + Basic auth); (4) no secret values anywhere in the runbook. Note: the security reviewer's carry-forward re-check of the 7.1 runbook (factory/review-security.md) also applies \u2014 flag anything you see there too.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "resolved": false,
+  "resolvedBy": null
+}
