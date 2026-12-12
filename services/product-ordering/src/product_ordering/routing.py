@@ -202,14 +202,16 @@ def _equals(left: Any, right: Any) -> bool:
     """Type-aware equality: booleans never equal numbers, date-time strings
     compare by parsed instant, everything else by ``==``."""
     if isinstance(left, bool) or isinstance(right, bool):
-        return isinstance(left, bool) and isinstance(right, bool) and left == right
+        return (
+            isinstance(left, bool) and isinstance(right, bool) and bool(left == right)
+        )
     if _is_number(left) and _is_number(right):
-        return left == right
+        return bool(left == right)
     if isinstance(left, str) and isinstance(right, str):
         left_dt = _as_datetime(left)
         right_dt = _as_datetime(right)
         if left_dt is not None and right_dt is not None:
-            return left_dt == right_dt
+            return bool(left_dt == right_dt)
         return left == right
     return False
 

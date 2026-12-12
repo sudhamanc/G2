@@ -2,7 +2,7 @@
 (design §5 — task 4.2).
 
 The product-ordering stack (``infra/lib/product-ordering-stack.ts``) wires the
-eleven contract routes of ``galaxy-dev-product-ordering`` (base path
+contract routes of ``galaxy-dev-product-ordering`` (base path
 ``/tmf-api/productOrderingManagement/v5``) to **one** Lambda whose entry point
 is ``product_ordering.router.handler``. This module dispatches by request
 method + path segments to the per-route ``tmf_handler`` handlers; each
@@ -24,6 +24,10 @@ remaining segments:
 | ``POST``/``GET /productOrder/{id}/productOrderItemRelationship`` | ``relationships`` |
 | ``POST /cancelProductOrder``                   | ``cancel``     |
 | ``GET /cancelProductOrder/{id}``               | ``cancel_item`` |
+| ``GET``/``POST /intakeRoutingRule``               | ``intake_rules`` routing list/create |
+| ``GET``/``PATCH /intakeRoutingRule/{id}``         | ``intake_rules`` routing item |
+| ``GET``/``POST /contractedValueValidationRule``   | ``intake_rules`` validation list/create |
+| ``GET``/``PATCH /contractedValueValidationRule/{id}`` | ``intake_rules`` validation item |
 | anything else                                  | TMF-shaped 404 |
 
 **Correlation boundary (m-0139 lesson):** ``X-Correlation-Id`` is **not**
@@ -46,7 +50,14 @@ from typing import Any
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from product_ordering import accept, cancellation, orders, relationships, reports
+from product_ordering import (
+    accept,
+    cancellation,
+    intake_rules,
+    orders,
+    relationships,
+    reports,
+)
 
 __all__ = ["handler"]
 
@@ -54,7 +65,12 @@ __all__ = ["handler"]
 _Handler = Callable[[dict[str, Any], Any], dict[str, Any]]
 
 #: The resource families this router serves.
-_FAMILIES = ("productOrder", "cancelProductOrder")
+_FAMILIES = (
+    "productOrder",
+    "cancelProductOrder",
+    "intakeRoutingRule",
+    "contractedValueValidationRule",
+)
 
 
 def _extract_path(event: Any) -> str:
@@ -103,6 +119,28 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return cancellation.cancel_handler
         if len(rest) == 1 and method == "GET":
             return cancellation.cancel_item_handler
+        return None
+
+    if family == "intakeRoutingRule":
+        if not rest:
+            if method == "GET":
+                return intake_rules.routing_list_handler
+            if method == "POST":
+                return intake_rules.routing_create_handler
+            return None
+        if len(rest) == 1 and method in ("GET", "PATCH"):
+            return intake_rules.routing_item_handler
+        return None
+
+    if family == "contractedValueValidationRule":
+        if not rest:
+            if method == "GET":
+                return intake_rules.contracted_value_list_handler
+            if method == "POST":
+                return intake_rules.contracted_value_create_handler
+            return None
+        if len(rest) == 1 and method in ("GET", "PATCH"):
+            return intake_rules.contracted_value_item_handler
         return None
 
     # family == "productOrder"

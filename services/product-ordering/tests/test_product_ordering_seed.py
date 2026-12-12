@@ -13,7 +13,7 @@ import json
 from typing import Any
 
 import pytest
-from conftest import FakeDSQL  # noqa: F401  (fixture type)
+from conftest import FakeDSQL
 
 from product_ordering import seed
 
@@ -91,15 +91,12 @@ def test_edit_to_a_seeded_row_survives_re_seed(conn: FakeDSQL) -> None:
         (json.dumps([{"field": "siteCount", "op": "gt", "value": 20}]), site_count_id),
     )
     conn.execute(
-        "UPDATE intake_routing_rule SET enabled = %s, updated_at = now() "
-        "WHERE id = %s",
+        "UPDATE intake_routing_rule SET enabled = %s, updated_at = now() WHERE id = %s",
         (False, site_count_id),
     )
     seed.seed(conn)
     edited = next(row for row in _routing_rows(conn) if row["id"] == site_count_id)
-    assert edited["condition"] == [
-        {"field": "siteCount", "op": "gt", "value": 20}
-    ]
+    assert edited["condition"] == [{"field": "siteCount", "op": "gt", "value": 20}]
     assert edited["enabled"] is False
     assert len(_routing_rows(conn)) == 5
 

@@ -230,7 +230,10 @@ class FakeDSQL:
         # unique constraints, so the seed's conflict target is honoured here).
         if "on conflict do nothing" in match.string.lower() and "id" in cols:
             existing = self.tables.get(table, [])
-            if any(str(existing_row.get("id")) == str(row.get("id")) for existing_row in existing):
+            if any(
+                str(existing_row.get("id")) == str(row.get("id"))
+                for existing_row in existing
+            ):
                 return _Result([])
         self.tables.setdefault(table, []).append(row)
         return _Result([])

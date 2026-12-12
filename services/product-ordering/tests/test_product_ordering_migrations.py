@@ -269,9 +269,7 @@ def test_intake_routing_rule_shape() -> None:
 def test_contracted_value_validation_rule_shape() -> None:
     stmt = _statement_starting_with("create table contracted_value_validation_rule ")
     lowered = " ".join(stmt.lower().split())
-    assert (
-        "check (comparison in ('lte', 'gte', 'eq', 'between', 'in'))" in lowered
-    )
+    assert "check (comparison in ('lte', 'gte', 'eq', 'between', 'in'))" in lowered
     assert "ordered_value jsonb not null" in lowered
     assert "contracted_value jsonb not null" in lowered
     assert "enabled boolean not null default true" in lowered
@@ -281,9 +279,7 @@ def test_contracted_value_validation_rule_shape() -> None:
 
 def test_rule_tables_have_enabled_priority_async_indexes() -> None:
     indexes = [
-        stmt
-        for stmt in _statements()
-        if stmt.lower().startswith("create index")
+        stmt for stmt in _statements() if stmt.lower().startswith("create index")
     ]
     routing = [s for s in indexes if "intake_routing_rule" in s]
     validation = [s for s in indexes if "contracted_value_validation_rule" in s]

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common.db import Executor
@@ -31,21 +31,33 @@ __all__ = [
     "CONSUMER_COMPONENT",
     "attach_ponr_report",
     "insert_cancellation",
+    "insert_contracted_value_rule",
     "insert_item",
     "insert_item_relationship",
     "insert_order",
     "insert_revision",
+    "insert_routing_rule",
     "insert_spec_usage",
+    "list_active_contracted_value_rules",
+    "list_active_routing_rules",
+    "list_contracted_value_rules",
     "list_item_relationships",
     "list_orders",
+    "list_routing_rules",
     "load_active_cancellation",
     "load_cancellation",
+    "load_contracted_value_rule",
     "load_order",
     "load_order_by_external_id",
+    "load_routing_rule",
     "mark_outbox_published",
+    "max_contracted_value_priority",
+    "max_routing_priority",
     "update_cancellation_state",
+    "update_contracted_value_rule",
     "update_order_content",
     "update_order_state",
+    "update_routing_rule",
 ]
 
 #: The seam column value product-ordering writes into ``product_spec_usage``
@@ -65,14 +77,17 @@ ACTIVE_CANCELLATION_STATES: tuple[str, ...] = ("acknowledged", "inProgress")
 _ORDER_COLUMNS = (
     "id, external_id, state, category, description, priority, "
     "requested_start_date, requested_completion_date, order_payload, "
-    "created_at, updated_at"
+    "agreement_reference_id, agreement_reference_href, intake_path, "
+    "contracted_value_validation, created_at, updated_at"
 )
 
 _INSERT_ORDER = (
     "INSERT INTO product_order "
     "(id, external_id, state, category, description, priority, "
-    "requested_start_date, requested_completion_date, order_payload) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "requested_start_date, requested_completion_date, order_payload, "
+    "agreement_reference_id, agreement_reference_href, intake_path, "
+    "contracted_value_validation) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 _SELECT_ORDER_BY_ID = f"SELECT {_ORDER_COLUMNS} FROM product_order WHERE id = %s"
@@ -228,6 +243,7 @@ def _iso(value: Any) -> str | None:
 
 def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
     payload = row[8] if isinstance(row[8], dict) else {}
+    validation = row[12] if isinstance(row[12], dict) else None
     return {
         "id": str(row[0]),
         "external_id": row[1],
@@ -238,8 +254,12 @@ def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "requested_start_date": _iso(row[6]),
         "requested_completion_date": _iso(row[7]),
         "order_payload": payload,
-        "created_at": _iso(row[9]),
-        "updated_at": _iso(row[10]),
+        "agreement_reference_id": row[9],
+        "agreement_reference_href": row[10],
+        "intake_path": row[11],
+        "contracted_value_validation": validation,
+        "created_at": _iso(row[13]),
+        "updated_at": _iso(row[14]),
     }
 
 
@@ -437,8 +457,18 @@ def insert_order(
     priority: str | None,
     requested_start_date: datetime | None,
     requested_completion_date: datetime | None,
+    agreement_reference_id: str | None = None,
+    agreement_reference_href: str | None = None,
+    intake_path: str | None = None,
+    contracted_value_validation: dict[str, Any] | None = None,
 ) -> str:
     """Insert an order in state ``acknowledged``; return its id.
+
+    The intake additions (task 4.3): ``agreement_reference_id``/
+    ``agreement_reference_href`` (the TMF651 reference, agreement-path orders
+    and transactional-path orders that carry one — D14), ``intake_path``
+    (server-assigned at acceptance — D12) and ``contracted_value_validation``
+    (the passing-checks results blob, agreement-path orders only).
 
     A ``UNIQUE(external_id)`` violation (the cross-entry natural-key
     collision, D3) raises ``psycopg.errors.UniqueViolation`` — **non-retryable
@@ -459,6 +489,12 @@ def insert_order(
             requested_start_date,
             requested_completion_date,
             json.dumps(order_payload),
+            agreement_reference_id,
+            agreement_reference_href,
+            intake_path,
+            json.dumps(contracted_value_validation)
+            if contracted_value_validation is not None
+            else None,
         ),
     )
     return order_id
@@ -638,3 +674,399 @@ def mark_outbox_published(conn: Executor, row_id: str) -> None:
     effect-free (a no-op means the other side won; consumers dedupe on
     ``eventId``)."""
     conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
+
+
+# --------------------------------------------------------------------------
+# Intake routing rules + contracted-value validation rules (tasks 2.2/4.1)
+# --------------------------------------------------------------------------
+
+_ROUTING_RULE_COLUMNS = (
+    "id, name, description, condition, target_path, enabled, priority, "
+    "condition_version, seeded, created_at, updated_at, created_by, updated_by"
+)
+_INSERT_ROUTING_RULE = (
+    "INSERT INTO intake_routing_rule "
+    "(id, name, description, condition, target_path, enabled, priority, "
+    "condition_version, seeded, created_at, updated_at, created_by, updated_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+_SELECT_ROUTING_RULE_BY_ID = (
+    f"SELECT {_ROUTING_RULE_COLUMNS} FROM intake_routing_rule WHERE id = %s"
+)
+_SELECT_ROUTING_RULES_BASE = f"SELECT {_ROUTING_RULE_COLUMNS} FROM intake_routing_rule"
+#: Fixed condition literals for the collection filters (values are parameters).
+_ROUTING_RULE_CONDITIONS: dict[str, str] = {
+    "enabled": "enabled = %s",
+    "target_path": "target_path = %s",
+}
+_ROUTING_RULE_CONDITION_ORDER: tuple[str, ...] = ("enabled", "target_path")
+_ROUTING_RULE_ORDER_BY = " ORDER BY priority ASC, created_at ASC"
+_SELECT_ALL_PRIORITIES = "SELECT priority FROM intake_routing_rule"
+
+_CONTRACTED_VALUE_RULE_COLUMNS = (
+    "id, name, description, ordered_value, contracted_value, comparison, "
+    "enabled, priority, seeded, created_at, updated_at, created_by, updated_by"
+)
+_INSERT_CONTRACTED_VALUE_RULE = (
+    "INSERT INTO contracted_value_validation_rule "
+    "(id, name, description, ordered_value, contracted_value, comparison, "
+    "enabled, priority, seeded, created_at, updated_at, created_by, updated_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+_SELECT_CONTRACTED_VALUE_RULE_BY_ID = (
+    f"SELECT {_CONTRACTED_VALUE_RULE_COLUMNS} "
+    "FROM contracted_value_validation_rule WHERE id = %s"
+)
+_SELECT_CONTRACTED_VALUE_RULES_BASE = (
+    f"SELECT {_CONTRACTED_VALUE_RULE_COLUMNS} FROM contracted_value_validation_rule"
+)
+_CONTRACTED_VALUE_RULE_CONDITIONS: dict[str, str] = {"enabled": "enabled = %s"}
+_CONTRACTED_VALUE_RULE_CONDITION_ORDER: tuple[str, ...] = ("enabled",)
+_SELECT_ALL_CONTRACTED_VALUE_PRIORITIES = (
+    "SELECT priority FROM contracted_value_validation_rule"
+)
+
+#: The patchable columns of each rule table (the closed patchable allowlist;
+#: the ``SET`` clause is built from these **fixed** dicts — identifiers are
+#: module constants, values are parameters).
+_ROUTING_RULE_PATCHABLE: dict[str, str] = {
+    "name": "name = %s",
+    "description": "description = %s",
+    "condition": "condition = %s",
+    "target_path": "target_path = %s",
+    "enabled": "enabled = %s",
+    "priority": "priority = %s",
+}
+_ROUTING_RULE_PATCH_ORDER: tuple[str, ...] = (
+    "name",
+    "description",
+    "condition",
+    "target_path",
+    "enabled",
+    "priority",
+)
+_CONTRACTED_VALUE_RULE_PATCHABLE: dict[str, str] = {
+    "name": "name = %s",
+    "description": "description = %s",
+    "ordered_value": "ordered_value = %s",
+    "contracted_value": "contracted_value = %s",
+    "comparison": "comparison = %s",
+    "enabled": "enabled = %s",
+    "priority": "priority = %s",
+}
+_CONTRACTED_VALUE_RULE_PATCH_ORDER: tuple[str, ...] = (
+    "name",
+    "description",
+    "ordered_value",
+    "contracted_value",
+    "comparison",
+    "enabled",
+    "priority",
+)
+
+
+def _routing_rule_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "name": str(row[1]),
+        "description": row[2],
+        "condition": row[3] if isinstance(row[3], list) else [],
+        "target_path": str(row[4]),
+        "enabled": bool(row[5]),
+        "priority": int(row[6]),
+        "condition_version": str(row[7]),
+        "seeded": bool(row[8]),
+        "created_at": _iso(row[9]),
+        "updated_at": _iso(row[10]),
+        "created_by": row[11],
+        "updated_by": row[12],
+    }
+
+
+def _contracted_value_rule_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "name": str(row[1]),
+        "description": row[2],
+        "ordered_value": row[3] if isinstance(row[3], dict) else {},
+        "contracted_value": row[4] if isinstance(row[4], dict) else {},
+        "comparison": str(row[5]),
+        "enabled": bool(row[6]),
+        "priority": int(row[7]),
+        "seeded": bool(row[8]),
+        "created_at": _iso(row[9]),
+        "updated_at": _iso(row[10]),
+        "created_by": row[11],
+        "updated_by": row[12],
+    }
+
+
+def _list_rules(
+    conn: Executor,
+    *,
+    base_select: str,
+    count_sql: str,
+    conditions: dict[str, str],
+    condition_order: tuple[str, ...],
+    values: dict[str, Any],
+    order_by: str,
+    limit: int | None,
+    offset: int | None,
+    row_mapper: Any,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of a rule collection plus the total count (the fixed-condition
+    pattern — every value a bound parameter)."""
+    applied = [conditions[key] for key in condition_order if key in values]
+    params: tuple[Any, ...] = tuple(
+        values[key] for key in condition_order if key in values
+    )
+    where = " WHERE " + " AND ".join(applied) if applied else ""
+    count_rows = _rows_of(conn.execute(count_sql + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    sql = base_select + where + order_by
+    tail: tuple[Any, ...] = ()
+    if limit is not None:
+        sql += _LIST_LIMIT_OFFSET
+        tail = (limit, offset if offset is not None else 0)
+    rows = _rows_of(conn.execute(sql, params + tail))
+    return total, [row_mapper(row) for row in rows]
+
+
+def list_routing_rules(
+    conn: Executor,
+    *,
+    enabled: bool | None,
+    target_path: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the routing-rule collection in stored evaluation order
+    (``priority`` ASC, ties by ``created_at``) plus the total count."""
+    values: dict[str, Any] = {}
+    if enabled is not None:
+        values["enabled"] = enabled
+    if target_path is not None:
+        values["target_path"] = target_path
+    return _list_rules(
+        conn,
+        base_select=_SELECT_ROUTING_RULES_BASE,
+        count_sql="SELECT COUNT(*) FROM intake_routing_rule",
+        conditions=_ROUTING_RULE_CONDITIONS,
+        condition_order=_ROUTING_RULE_CONDITION_ORDER,
+        values=values,
+        order_by=_ROUTING_RULE_ORDER_BY,
+        limit=limit,
+        offset=offset,
+        row_mapper=_routing_rule_from_row,
+    )
+
+
+def list_active_routing_rules(conn: Executor) -> list[dict[str, Any]]:
+    """The enabled routing rules in stored evaluation order — the per-
+    submission routing read (the async index backs it)."""
+    return _list_rules(
+        conn,
+        base_select=_SELECT_ROUTING_RULES_BASE,
+        count_sql="SELECT COUNT(*) FROM intake_routing_rule",
+        conditions=_ROUTING_RULE_CONDITIONS,
+        condition_order=_ROUTING_RULE_CONDITION_ORDER,
+        values={"enabled": True},
+        order_by=_ROUTING_RULE_ORDER_BY,
+        limit=None,
+        offset=None,
+        row_mapper=_routing_rule_from_row,
+    )[1]
+
+
+def load_routing_rule(conn: Executor, rule_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ROUTING_RULE_BY_ID, (rule_id,)))
+    return _routing_rule_from_row(rows[0]) if rows else None
+
+
+def max_routing_priority(conn: Executor) -> int:
+    """The current maximum priority (a created rule without one is appended
+    after it; 0 when the table is empty — priorities are ≥ 0)."""
+    rows = _rows_of(conn.execute(_SELECT_ALL_PRIORITIES))
+    priorities = [int(row[0]) for row in rows]
+    return max(priorities) if priorities else 0
+
+
+def insert_routing_rule(
+    conn: Executor,
+    *,
+    name: str,
+    description: str | None,
+    condition: list[dict[str, Any]],
+    target_path: str,
+    enabled: bool,
+    priority: int,
+    created_by: str | None,
+) -> str:
+    """Insert a routing rule (the caller validated the closed payload and the
+    vocabulary); return its id."""
+    rule_id = str(uuid.uuid4())
+    now = datetime.now(UTC)
+    conn.execute(
+        _INSERT_ROUTING_RULE,
+        (
+            rule_id,
+            name,
+            description,
+            json.dumps(condition),
+            target_path,
+            enabled,
+            priority,
+            "1.0",
+            False,
+            now,
+            now,
+            created_by,
+            created_by,
+        ),
+    )
+    return rule_id
+
+
+def update_routing_rule(
+    conn: Executor,
+    rule_id: str,
+    *,
+    typed: dict[str, Any],
+    updated_by: str | None,
+) -> None:
+    """Apply a merge-patch edit to a routing rule (the caller validated the
+    closed allowlist and the save-time validation)."""
+    sets: list[str] = []
+    params: list[Any] = []
+    for key in _ROUTING_RULE_PATCH_ORDER:
+        if key in typed:
+            value = typed[key]
+            sets.append(_ROUTING_RULE_PATCHABLE[key])
+            params.append(json.dumps(value) if key == "condition" else value)
+    sets.append("updated_at = %s")
+    params.append(datetime.now(UTC))
+    sets.append("updated_by = %s")
+    params.append(updated_by)
+    sql = "UPDATE intake_routing_rule SET " + ", ".join(sets) + " WHERE id = %s"
+    conn.execute(sql, tuple(params) + (rule_id,))
+
+
+def list_contracted_value_rules(
+    conn: Executor,
+    *,
+    enabled: bool | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the contracted-value-rule collection in stored evaluation
+    order plus the total count."""
+    values: dict[str, Any] = {}
+    if enabled is not None:
+        values["enabled"] = enabled
+    return _list_rules(
+        conn,
+        base_select=_SELECT_CONTRACTED_VALUE_RULES_BASE,
+        count_sql="SELECT COUNT(*) FROM contracted_value_validation_rule",
+        conditions=_CONTRACTED_VALUE_RULE_CONDITIONS,
+        condition_order=_CONTRACTED_VALUE_RULE_CONDITION_ORDER,
+        values=values,
+        order_by=_ROUTING_RULE_ORDER_BY,
+        limit=limit,
+        offset=offset,
+        row_mapper=_contracted_value_rule_from_row,
+    )
+
+
+def list_active_contracted_value_rules(conn: Executor) -> list[dict[str, Any]]:
+    """The enabled contracted-value rules in stored evaluation order — the
+    per-submission validation read."""
+    return _list_rules(
+        conn,
+        base_select=_SELECT_CONTRACTED_VALUE_RULES_BASE,
+        count_sql="SELECT COUNT(*) FROM contracted_value_validation_rule",
+        conditions=_CONTRACTED_VALUE_RULE_CONDITIONS,
+        condition_order=_CONTRACTED_VALUE_RULE_CONDITION_ORDER,
+        values={"enabled": True},
+        order_by=_ROUTING_RULE_ORDER_BY,
+        limit=None,
+        offset=None,
+        row_mapper=_contracted_value_rule_from_row,
+    )[1]
+
+
+def load_contracted_value_rule(conn: Executor, rule_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_CONTRACTED_VALUE_RULE_BY_ID, (rule_id,)))
+    return _contracted_value_rule_from_row(rows[0]) if rows else None
+
+
+def max_contracted_value_priority(conn: Executor) -> int:
+    rows = _rows_of(conn.execute(_SELECT_ALL_CONTRACTED_VALUE_PRIORITIES))
+    priorities = [int(row[0]) for row in rows]
+    return max(priorities) if priorities else 0
+
+
+def insert_contracted_value_rule(
+    conn: Executor,
+    *,
+    name: str,
+    description: str | None,
+    ordered_value: dict[str, Any],
+    contracted_value: dict[str, Any],
+    comparison: str,
+    enabled: bool,
+    priority: int,
+    created_by: str | None,
+) -> str:
+    """Insert a contracted-value validation rule (the caller validated the
+    closed payload and the selectors); return its id."""
+    rule_id = str(uuid.uuid4())
+    now = datetime.now(UTC)
+    conn.execute(
+        _INSERT_CONTRACTED_VALUE_RULE,
+        (
+            rule_id,
+            name,
+            description,
+            json.dumps(ordered_value),
+            json.dumps(contracted_value),
+            comparison,
+            enabled,
+            priority,
+            False,
+            now,
+            now,
+            created_by,
+            created_by,
+        ),
+    )
+    return rule_id
+
+
+def update_contracted_value_rule(
+    conn: Executor,
+    rule_id: str,
+    *,
+    typed: dict[str, Any],
+    updated_by: str | None,
+) -> None:
+    """Apply a merge-patch edit to a contracted-value validation rule."""
+    sets: list[str] = []
+    params: list[Any] = []
+    for key in _CONTRACTED_VALUE_RULE_PATCH_ORDER:
+        if key in typed:
+            value = typed[key]
+            sets.append(_CONTRACTED_VALUE_RULE_PATCHABLE[key])
+            if key in ("ordered_value", "contracted_value"):
+                params.append(json.dumps(value))
+            else:
+                params.append(value)
+    sets.append("updated_at = %s")
+    params.append(datetime.now(UTC))
+    sets.append("updated_by = %s")
+    params.append(updated_by)
+    sql = (
+        "UPDATE contracted_value_validation_rule SET "
+        + ", ".join(sets)
+        + " WHERE id = %s"
+    )
+    conn.execute(sql, tuple(params) + (rule_id,))

@@ -97,10 +97,15 @@ def _order(**overrides: Any) -> dict[str, Any]:
         ("requestedStartDate", "gt", "2027-02-01T00:00:00Z", False),
         ("requestedCompletionDate", "lte", "2027-06-30T00:00:00Z", True),
         ("requestedCompletionDate", "gte", "2027-07-01T00:00:00Z", False),
-        ("requestedCompletionDate", "between", [
-            "2027-01-01T00:00:00Z",
-            "2027-06-30T00:00:00Z",
-        ], True),
+        (
+            "requestedCompletionDate",
+            "between",
+            [
+                "2027-01-01T00:00:00Z",
+                "2027-06-30T00:00:00Z",
+            ],
+            True,
+        ),
     ],
 )
 def test_predicate_matrix(field: str, op: str, value: Any, expected: bool) -> None:
@@ -210,9 +215,11 @@ def test_empty_rule_set_defaults_to_transactional() -> None:
 
 
 def test_decision_carries_the_fired_rule_id_and_name() -> None:
-    rule = _rule("r-site", "More than ten sites requires the agreement path", [
-        _pred("siteCount", "gt", 10)
-    ])
+    rule = _rule(
+        "r-site",
+        "More than ten sites requires the agreement path",
+        [_pred("siteCount", "gt", 10)],
+    )
     order = _order(place=[{"code": f"s-{i}"} for i in range(12)])
     decision = routing.evaluate([rule], order)
     assert decision.fired_rule is not None
@@ -230,9 +237,7 @@ def test_module_has_no_eval_exec_or_expression_engine() -> None:
     expression-engine import anywhere in the module."""
     source = Path(inspect.getfile(routing)).read_text(encoding="utf-8")
     code = "\n".join(
-        line
-        for line in source.splitlines()
-        if not line.strip().startswith("#")
+        line for line in source.splitlines() if not line.strip().startswith("#")
     )
     assert not re.search(r"\beval\s*\(", code), "eval() in routing.py"
     assert not re.search(r"\bexec\s*\(", code), "exec() in routing.py"

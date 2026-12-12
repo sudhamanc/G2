@@ -26,11 +26,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common.db import Executor
+
 from product_ordering import routing
 
 __all__ = [
-    "SEED_NAMESPACE",
     "ROUTING_RULES",
+    "SEED_NAMESPACE",
     "VALIDATION_RULES",
     "lambda_handler",
     "seed",
@@ -165,8 +166,10 @@ def seed_ids() -> dict[str, str]:
     names: dict[str, str] = {}
     for rule in ROUTING_RULES:
         names[rule.key] = f"intake-routing-rule:{rule.key}"
-    for rule in VALIDATION_RULES:
-        names[rule.key] = f"contracted-value-validation-rule:{rule.key}"
+    for validation_rule in VALIDATION_RULES:
+        names[validation_rule.key] = (
+            f"contracted-value-validation-rule:{validation_rule.key}"
+        )
     return {k: str(uuid.uuid5(SEED_NAMESPACE, v)) for k, v in names.items()}
 
 
@@ -216,18 +219,18 @@ def seed(conn: Executor, *, now: datetime | None = None) -> None:
                 SEED_AUTHOR,
             ),
         )
-    for rule in VALIDATION_RULES:
+    for validation_rule in VALIDATION_RULES:
         conn.execute(
             _INSERT_VALIDATION_RULE,
             (
-                ids[rule.key],
-                rule.name,
-                rule.description,
-                json.dumps(rule.ordered_value),
-                json.dumps(rule.contracted_value),
-                rule.comparison,
+                ids[validation_rule.key],
+                validation_rule.name,
+                validation_rule.description,
+                json.dumps(validation_rule.ordered_value),
+                json.dumps(validation_rule.contracted_value),
+                validation_rule.comparison,
                 True,
-                rule.priority,
+                validation_rule.priority,
                 True,
                 timestamp,
                 timestamp,
@@ -261,7 +264,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     ``{PhysicalResourceId, Data}``; failures are logged in full and re-raised
     generically so no internal detail reaches the CloudFormation ``Reason``.
     """
-    physical_id = event.get("PhysicalResourceId") or "product-ordering-intake-rules-seed"
+    physical_id = (
+        event.get("PhysicalResourceId") or "product-ordering-intake-rules-seed"
+    )
     if event.get("RequestType") == "Delete":
         return {"PhysicalResourceId": physical_id}
     try:
