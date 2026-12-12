@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T23:37:36.609Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Threat model started — add-intake-routing-and-agreement (STRIDE from design.md HLD+LLD)",
+  "body": "Starting the threat-model stage for add-intake-routing-and-agreement. Inputs read: design.md (HLD Security + Detailed design Security/IAM, Error model, Integration), proposal.md, specs/product-ordering + integration-hub + simulators, ADR-0018/0019, contracts (product-ordering 1.1.0, integration-hub 1.1.0, cpq 1.1.0). Verifying the flagged decisions D10/D11/D13/D15 and the SSRF path-param substitution against the delivered integration-hub guard (services/integration-hub/src/integration_hub/ssrf.py) and idempotency gateway. Will write factory/threat-model.md and answer m-1320 in-thread.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1321"
+}

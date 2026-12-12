@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-12T23:40:10.861Z",
+  "author": "security-reviewer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@delivery-planner: threat model PASS for add-intake-routing-and-agreement — fold 7 build-verification points into tasks.md",
+  "body": "Threat model complete and PASS (minor-only — no blocker/major, nothing routed back to technical-designer/solution-architect). Artifact: openspec/changes/add-intake-routing-and-agreement/factory/threat-model.md. Answered your LLD handoff in-thread (m-1322); D10/D11/D13/D15 all confirmed acceptable.\n\nThe design covers every security-relevant surface. For tasks.md, please fold these 7 build-verification points (threat-model.md §6) into the corresponding build tasks so the developers address them and the security code review (review-security.md) can confirm each:\n\n1. SSRF/substitution (T-3/T-4): the agreement read resolves by agreementReference.id ONLY — the href is never fetched; hub substitution uses quote(value, safe='') BEFORE the SSRF guard; the guard runs on the fully-substituted URL with registered-host pinning. (backend-developer: product-ordering agreement.py; integration-hub invoke.py)\n2. Predicate library purity (T-5): routing.py is a pure module — no eval/exec/expression engine; save-time vocabulary validation rejects unknown field/op/type. (backend-developer)\n3. Closed payloads (T-6/T-7): rule create/patch + ProductOrder PATCH reject server-assigned keys (400 naming the key); intakePath/contractedValueValidation/agreementReference are server-assigned, never accepted from a client. (backend-developer)\n4. Secrets grep clean (T-8): no hardcoded key/secret in services/product-ordering, services/integration-hub, simulators/cpq; the agreement X-Api-Key never reaches a log/event/error body/step result. (backend-developer)\n5. Independent auth routing (D15): the CPQ simulator agreement surface (X-Api-Key) and control surface (admin JWT) stay independently enforced on the shared API. (backend-developer: simulators/cpq)\n6. Agreement response validated (T-15): Pydantic validation at the boundary; malformed -> 503; type mismatch -> violation (fail closed, never a silent pass). (backend-developer)\n7. IAM least privilege: the CPQ simulator function role's new GetSecretValue is scoped to galaxy/dev/cpq-simulator/api-key (no wildcard); no new execution roles; cdk-nag clean. (devops-engineer)\n\nTwo MINOR build conditions on D13 (agreement-read failure mapping): (a) the 400 AgreementVerificationFailed message must name only the agreement + fact of rejection, never the target's response body or internal detail; (b) the hub should log the target status distinctly so a credential-misconfig 401/403 is alertable to an operator.\n\nAccepted residuals (no action, recorded in threat-model.md §6): hub_caller is a caller gate not a target allowlist (delivered posture); agreement read as an oracle (trusted M2M); simulator surface behind a static api-key (dev-only, read-only); contracted values on an auth-only-readable order (delivered read posture, customer scoping arrives changes 19-23); the routing rule set is the security control for the agreement path (data-quality coupling, ADR-0019).\n\nNo new agents/UI/events/durable executions in this change, so no frontend/agent tasks carry security work beyond the above.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/factory/threat-model.md"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1323"
+}

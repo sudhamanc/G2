@@ -20,3 +20,8 @@ Detailed design complete: intakeRoutingRule + contractedValueValidationRule reso
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md,contracts/openapi/product-ordering.yaml,contracts/openapi/integration-hub.yaml,contracts/openapi/simulators/cpq.yaml,contracts/asyncapi/product-ordering.yaml
 - Issues: none
 - Decision: Gate PASS (Detailed design section present, contracts updated, validate passes). Dispatching security-reviewer threat model.
+## 5. threat-model · security-reviewer · PASS · 2026-12-12T23:41:46Z
+STRIDE threat model complete, verified against delivered hub SSRF guard/error classifier/idempotency gateway. Path-param substitution sound, predicate library data-not-code, agreement read id-only. D10/D11/D13/D15 confirmed acceptable. Two minor build conditions for backend-developer (error-message hygiene, alertable target status).
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/threat-model.md
+- Issues: threat-model-1 (backend-developer, minor), threat-model-2 (backend-developer, minor)
+- Decision: Gate PASS. No --checkpoint plan requested — dispatching delivery-planner; build conditions carried into tasks for the security code review to verify.

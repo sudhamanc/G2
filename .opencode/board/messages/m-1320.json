@@ -18,8 +18,12 @@
   "stage": "lld",
   "severity": "major",
   "owner": "security-reviewer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1320"
+  "id": "m-1320",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-12T23:40:03.112Z",
+  "fixedBy": "security-reviewer",
+  "fixedTs": "2026-12-12T23:40:03.168Z"
 }
