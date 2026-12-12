@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T22:26:10.463Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0977",
+  "subject": null,
+  "body": "Verified during the add-orchestration deploy stage: aws secretsmanager describe-secret --secret-id galaxy/langfuse now returns Tags = project=galaxy, env=dev, component=ai-agents (all three present, matching design › Grants and runbook §1). The one-time tag-resource command is no longer needed — the live secret is already tagged. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1291"
+}

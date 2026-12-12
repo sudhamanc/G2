@@ -5,26 +5,34 @@
   PM-role POST /planBuildingTrigger -> 403 (expect 403)
 
 === LEG 2: happy chain (seed -> order -> plan -> ADVANCE -> complete) ===
-  seeded happy: pspec=cae8457a cfs=9490dba1 pattern=546e61c5 rule=5c84811d
-  order po=ebd99935 so=433c3c29 state=acknowledged
-  !! no plan appeared within the timeout
+  seeded happy: pspec=f78cb77d cfs=4d684ad1 pattern=7540df76 rule=923751e9
+  order po=d8243aab so=af04a829 state=acknowledged
+  plan 3451f8ba-659e-49c0-abd4-a0aa35664650 state=active generation=1
+  [happy] 17:31:44 confirm/None=pending, design/None=running, secure-site/None=pending
+  [happy] 17:32:03 confirm/None=pending, design/None=completed, secure-site/None=pending
+  [happy] 17:32:53 confirm/None=pending, design/None=completed, secure-site/None=running
+  [happy] 17:33:49 confirm/None=running, design/None=completed, secure-site/None=running
+  [happy] 17:33:55 confirm/None=completed, design/None=completed, secure-site/None=running
+  final states: ['pending', 'completed', 'completed', 'running', 'completed', 'completed']
+  coordinator ADVANCE observed (dependents started): True
+  orderStatus -> 200: {"productOrderId": "d8243aab-828a-4cb6-ad80-1674bc0b94c7", "serviceOrderId": "af04a829-7578-4d01-b846-3aaf05ca17ec", "planId": "3451f8ba-659e-49c0-abd4-a0aa35664650", "state": "active", "jeopardy": false, "itemsTotal": 6, "itemsCompleted": 4, "itemsRunning": 1, "itemsPending": 1, "itemsFailed": 0, "
 
 === LEG 3: scripted failure -> fallout -> operator retry resumes ===
-  seeded fallout: pspec=224cffc2 cfs=118434ac pattern=6bc4f8c2 rule=f891ec0b
-  order po=6d5506be so=330c4cff state=acknowledged
-  plan 5f8e5694 - watching for the fallout task
-  fallout task 96718fc9 state=open reason=None
+  seeded fallout: pspec=38ce9a07 cfs=40bfa89d pattern=64c292f4 rule=bc273d95
+  order po=b3e9b305 so=59c9ea9e state=acknowledged
+  plan 0c66cfa6 - watching for the fallout task
+  fallout task 3ab3237c state=open reason=None
   registry PATCH (add failOnce) -> 200
-  operator retry -> 200: {"id": "96718fc9-e8d5-4458-83b6-93897084ff46", "href": "/tmf-api/processFlowManagement/v4/falloutTask/96718fc9-e8d5-4458-83b6-93897084ff46", "@type": "FalloutTask", "state": "resolved", "planId": "5f8
-  [fallout] 08:56:08 do-work/None=running
-  post-retry states: ['running']
-  operator retry RESUMED the item: False
+  operator retry -> 200: {"id": "3ab3237c-dc37-43af-a4fc-8980b75d7546", "href": "/tmf-api/processFlowManagement/v4/falloutTask/3ab3237c-dc37-43af-a4fc-8980b75d7546", "@type": "FalloutTask", "state": "resolved", "planId": "0c6
+  [fallout] 17:47:19 do-work/None=running
+  [fallout] 17:47:31 do-work/None=completed
+  post-retry states: ['completed']
+  operator retry RESUMED the item: True
 
-=== LEG 4: jeopardy probe (wait-timeout path) ===
-  seeded jeopardy: pspec=b634a2c4 cfs=05ece856 pattern=93bf6206 rule=f65c4462
-  order po=38af36aa so=27e2d0d7 state=acknowledged
-  [jeopardy] 09:01:25 states={'slow-step': 'running'} jeopardy={'slow-step': False}
-  [jeopardy] 09:01:31 states={'slow-step': 'fallout'} jeopardy={'slow-step': False}
+=== LEG 4: jeopardy probe (inline-callback stub resolves the wait — raise/clear needs the #8 hook) ===
+  seeded jeopardy: pspec=2f952875 cfs=4e988105 pattern=c2efef8e rule=06923dc1
+  order po=f7becf6d so=1f880378 state=acknowledged
+  [jeopardy] 17:47:43 states={'slow-step': 'completed'} jeopardy={'slow-step': False}
   jeopardy raised: False | cleared: False
 
 === LEG 5: registry revert (remove failOnce) ===
