@@ -199,3 +199,8 @@ Receiver-secret IAM grant fix (597cdc87: RECEIVER_SECRET_NAMESPACES incl. billin
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md,infra/lib/integration-hub-stack.ts
 - Issues: none
 - Decision: —
+## 43. test · test-engineer · BLOCKED · 2026-12-11T15:32:18Z
+9.3 re-run: 11/14 legs green — callback fix confirmed end-to-end (reject->fallout->operator-retry passes; charge-stop/late-confirmation/down confirm via live hub seam). Two failures: async leg (aws-toolkit creds expired mid-run, environmental) + slow leg (instruction ef204465 stuck accepted/attempts=1 for 540s — sweeper did not re-dispatch; passed pre-callback-fix, needs log root-cause). Happy-path skipped on m-0082 rule-activation probe (environmental). Re-runs + slow-leg root-cause blocked on interactive aws login.
+- Artifacts: none
+- Issues: test-1 (slow-leg, backend-developer)
+- Decision: ESCALATE to human: aws-toolkit session expired (botocore LoginRefreshRequired); aws login requires interactive browser auth. Human must run aws login --profile aws-toolkit, then resume test-engineer to root-cause the slow leg + re-run the failed/skipped legs.
