@@ -113,14 +113,7 @@ with path-parameter substitution — an additive, backward-compatible change tha
 does not alter the ADR-0016 `InvokeRequest` wire shape (path params resolve from
 the payload).** → **ADR-0018**.
 
-> **⚠ Scope flag for product-analyst:** D5 requires an **integration-hub spec
-> delta** (invoke path-parameter substitution, and optionally a new `SystemKind`
-> `agreement`) that the proposal does not currently list (it lists only
-> `product-ordering` and `simulators`). This is raised in-thread on m-1300 and
-> as an open question below — the analyst must add the delta or redirect. There
-> is **no way to satisfy the proposal's "TMF651 read via the registered
-> agreement system" through the delivered hub unchanged**, because the delivered
-> invoke seam cannot express a read-by-id (see ADR-0018 alternatives).
+> **✔ Resolved (hld-1):** the integration-hub spec delta was added — `specs/integration-hub/spec.md` ADDED "Invoke path-parameter substitution makes read-by-id operations expressible" (6 scenarios: substitution, URL-encoding, backward compatibility, save-time 400, non-retryable missing-payload failure, no host redirect with the SSRF guard on the substituted URL) and MODIFIED the registry-entry requirement adopting `SystemKind: agreement`. The proposal now lists integration-hub under Modified Capabilities and cites ADR-0018. The delivered invoke seam cannot express a read-by-id on its own (see ADR-0018 alternatives), so this additive delta is the resolution.
 
 **D6 — No new event types.** Accepted agreement-path orders emit the existing
 `ProductOrderCreateEvent` / `ProductOrderStateChangeEvent`; the agreement
@@ -148,17 +141,18 @@ Rules are evaluated in order; the **first** enabled rule whose condition matches
 determines the required path. With the default all-agreement rule set this
 implements the baseline's "any complexity signal → agreement path", and it lets
 product ops introduce a higher-precedence override (e.g. a transactional rule)
-by reordering. The rejection names the rule that fired. *(Flagged for
-confirmation — the baseline's "any of" could also read as "agreement wins if any
-matches"; see Open Questions.)*
+by reordering. The rejection names the rule that fired. *(Confirmed — board
+m-1309; recorded as the ADDED requirement "Routing rules are evaluated
+first-match-wins over the stored rule order" in the product-ordering spec delta.)*
 
 ## Risks / Trade-offs
 
-- **[Scope: the hub delta]** The proposal's capability list omits
-  integration-hub, but D5/ADR-0018 requires an additive hub change. → Raised in
- -thread (m-1300) and as an open question; the analyst adds the delta or the
-  factory arbitrates. Mitigation: the change is small, additive and
-  backward-compatible, and it does not touch the ADR-0016 seam wire shape.
+- **[Scope: the hub delta — resolved]** The proposal's capability list originally
+  omitted integration-hub, but D5/ADR-0018 requires an additive hub change. →
+  Resolved: the analyst added `specs/integration-hub/spec.md` (invoke path-param
+  substitution + `SystemKind: agreement`) and amended the proposal. The change is
+  small, additive and backward-compatible, and does not touch the ADR-0016 seam
+  wire shape.
 - **[Multi-rule semantics ambiguity]** "reordered" (spec) vs "any of → agreement"
   (baseline) admit two readings. → D9 chooses first-match-wins and flags it; the
   LLD pins the exact evaluation and the analyst confirms.
@@ -210,14 +204,13 @@ matches"; see Open Questions.)*
 
 ## Open Questions
 
-1. **[product-analyst] Integration-hub scope:** confirm adding the integration-hub
-   spec delta (invoke path-parameter substitution; optional `SystemKind`
-   `agreement`) to this change, per D5/ADR-0018. Without it the proposal's
-   "TMF651 read via the registered agreement system" is not expressible through
-   the delivered hub.
-2. **[product-analyst] Multi-rule semantics:** confirm D9 (first-match-wins) vs
-   "agreement wins if any matching rule requires it". Affects which rule is named
-   in a rejection and whether transactional override rules are meaningful.
+1. **[resolved — hld-1]** ~~Integration-hub scope~~ — resolved: the analyst added
+   the integration-hub spec delta (invoke path-parameter substitution +
+   `SystemKind: agreement`) per D5/ADR-0018; see `specs/integration-hub/spec.md`
+   and the amended proposal.
+2. **[resolved — hld-2]** ~~Multi-rule semantics~~ — resolved: first-match-wins
+   over the stored rule order (D9) is confirmed; the alternative reading is
+   rejected. Recorded as an ADDED product-ordering requirement (board m-1309).
 3. **[technical-designer] Exact condition vocabulary and field names** for
    routing/validation rules (the `itemCharacteristic.<name>`, `siteCount`,
    `productSpecification.id`, site-date fields; the operator set incl. `gt` for

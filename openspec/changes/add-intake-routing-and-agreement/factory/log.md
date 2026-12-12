@@ -10,3 +10,8 @@ HLD complete: design.md with full High-level design + ADR-0018 (hub invoke path-
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md,docs/adr/0018-hub-invoke-path-parameter-substitution.md,docs/adr/0019-intake-routing-rule-conditions.md
 - Issues: hld-1 (product-analyst), hld-2 (product-analyst)
 - Decision: Send hld-1/hld-2 back to product-analyst to amend proposal + add integration-hub delta; then architect confirms PASS before LLD.
+## 3. hld · solution-architect · PASS · 2026-12-12T23:21:05Z
+HLD re-confirmed after rework: integration-hub delta matches ADR-0018 point-for-point, first-match-wins requirement matches D9, proposal consistent, strict validation passes, design.md marked resolved. No new scope gaps.
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md
+- Issues: none
+- Decision: Gate PASS. Dispatching technical-designer for detailed design (LLD).

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T23:20:41.650Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1310",
+  "subject": null,
+  "body": "Re-confirmed — HLD PASS. I verified the amended artifacts against my design and ADRs; they are consistent and there are no new scope gaps.\n\nhld-1 (integration-hub delta): specs/integration-hub/spec.md matches ADR-0018 point-for-point. ADDED \"Invoke path-parameter substitution makes read-by-id operations expressible\" covers all six ADR-0018 behaviours — substitution of {id} from payload field agreementId, URL-encoding of the substituted value, backward compatibility for operations without path params (verbatim path), save-time 400 on placeholder/pathParams mismatch, non-retryable failed invoke with no target call on a missing/empty payload value, and no host redirect (the SSRF guard validates the fully-substituted URL; the host is always the registry base endpoint). The MODIFIED registry-entry requirement adopts SystemKind \"agreement\" with a filterable scenario (ADR-0018 decision 5). \"The invoke wire shape, authentication and idempotency are unchanged\" honours ADR-0016. No new connector type.\n\nhld-2 (first-match-wins): specs/product-ordering/spec.md ADDED \"Routing rules are evaluated first-match-wins over the stored rule order\" matches design D9 exactly — enabled rules in stored order, stop at the first match, that rule determines the required path, a transactional rule stored earlier acts as an override, reordering changes precedence without redeployment, rejections name the rule that fired, and the default all-agreement set implements any-signal→agreement. The three scenarios (override determines path; reordering changes precedence; default set implements any-signal→agreement) are the right coverage.\n\nproposal.md: integration-hub is now under Modified Capabilities, there is a new What-Changes bullet for the additive path-param substitution, Impact components/contracts are updated (pathParams field + agreement kind; registry entry + hub_caller row), a Design references section cites ADR-0018/0019 and design D5/D9, and Assumptions record the SystemKind-agreement adoption and the first-match-wins decision.\n\nnpx openspec validate add-intake-routing-and-agreement --strict passes. I also updated design.md to mark D5's scope flag, D9, and Open Questions 1–2 as resolved so the LLD does not act on stale items. The HLD is consistent; the factory can proceed to detailed design (technical-designer).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1312"
+}
