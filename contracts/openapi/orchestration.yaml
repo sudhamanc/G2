@@ -188,7 +188,8 @@ paths:
         item states, dependencies, PONR positions, jeopardy flags and pattern
         versions (spec scenario "Read plan by id returns the graph").
         Attribute selection is enabled for first-level attributes. Unknown id
-        → TMF-shaped 404.
+        → TMF-shaped 404. Reads require the `viewOrchestrationData` Cedar
+        action (D14, m-1129).
       tags: [processFlow]
       parameters:
         - $ref: "#/components/parameters/ProcessFlowId"
@@ -268,7 +269,8 @@ paths:
       description: |
         The TMF701 v4 sub-resource pattern (as `taskFlow`): the jobs of one
         plan, paginated with TMF630 conventions. Filterable by `state` and
-        `siteId`.
+        `siteId`. Reads require the `viewOrchestrationData` Cedar action
+        (D14, m-1129).
       tags: [job]
       parameters:
         - $ref: "#/components/parameters/ProcessFlowId"
@@ -323,7 +325,8 @@ paths:
         Galaxy-extension top-level collection (the ops-cockpit and fallout
         views need cross-plan item retrieval): filterable by `planId`,
         `orderId`, `state` and `siteId`, paginated with TMF630 conventions.
-        Served from the event-fed projections.
+        Served from the event-fed projections. Reads require the
+        `viewOrchestrationData` Cedar action (D14, m-1129).
       tags: [job]
       parameters:
         - $ref: "#/components/parameters/Fields"
@@ -383,7 +386,8 @@ paths:
       description: >
         Returns the job with its service-order-item ref, pattern version,
         attempt, execution refs, external refs, jeopardy flag and last error.
-        Unknown id → TMF-shaped 404.
+        Unknown id → TMF-shaped 404. Reads require the `viewOrchestrationData`
+        Cedar action (D14, m-1129).
       tags: [job]
       parameters:
         - $ref: "#/components/parameters/JobId"
@@ -744,6 +748,10 @@ paths:
     get:
       operationId: retrieveFalloutTask
       summary: Retrieve a fallout task by id
+      description: |
+        The fallout task with its failure reason, attempts, redacted payload
+        and operator actions. Unknown id → TMF-shaped 404. Reads require the
+        `viewOrchestrationData` Cedar action (D14, m-1129).
       tags: [galaxyExtensions]
       parameters:
         - $ref: "#/components/parameters/FalloutTaskId"
@@ -967,7 +975,10 @@ components:
       description: >
         The caller's correlation id; propagated end to end and echoed in the
         `X-Correlation-Id` response header (substituted, never echoed raw).
-      schema: { type: string, maxLength: 128 }
+        The bound is a substitution rule, not a rejection: an over-length or
+        malformed value is never rejected (ST201), so no `maxLength` is
+        declared (m-0139/m-0168 precedent).
+      schema: { type: string }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -975,8 +986,10 @@ components:
       description: >
         Required on every command (AGENTS.md §8.2). A resubmission with the
         same key returns the original result; absent → 400
-        `MissingIdempotencyKey`.
-      schema: { type: string, minLength: 1, maxLength: 128 }
+        `MissingIdempotencyKey`. The gateway hashes the key, so no length
+        bound is enforced (an over-length key is accepted); none is declared
+        (m-0139/m-0168 precedent).
+      schema: { type: string, minLength: 1 }
 
   headers:
     XTotalCount:
@@ -1054,6 +1067,14 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          examples:
+            stateConflict:
+              summary: Disallowed transition
+              value:
+                code: "409"
+                reason: "StateConflict"
+                message: "The plan is in a state that does not allow this command."
+                status: "409"
     InternalServerError:
       description: Internal server error (contained — never carries exception text).
       content:
