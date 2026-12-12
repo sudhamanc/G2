@@ -1,0 +1,580 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as cdk from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { OrchestrationStack } from '../lib/orchestration-stack';
+import { ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME } from '../lib/integration-hub-stack';
+
+/**
+ * Orchestration stack tests (add-orchestration task 7.2; design › Security
+ * and IAM / Migration Plan 6). The stack is instantiated with the Foundation +
+ * Identity + ComponentIdentities + EventHub + ServiceCatalog + ProductOrdering
+ * + ServiceOrdering + IntegrationHub outputs it consumes, then asserted via
+ * Template.fromStack. Synth stages the Lambda assets (uv local bundling), so
+ * the template is synthesized once in `beforeAll` and reused.
+ *
+ * Coverage (task 7.2's verify clause):
+ *  - the durable config + alias `live` (durableConfig at creation, published
+ *    version + alias, the explicit functionName making the ARN deterministic
+ *    for the IntegrationHub TM-ORCH-03 grant);
+ *  - the role/env split: the plan-item function has the self-invoke grant and
+ *    NO SendDurableExecutionCallback* (it is the waiter); the coordinator and
+ *    router hold the callback grants on the plan-item ARN;
+ *  - the queue policy (SendMessage only from EventBridge with
+ *    aws:SourceAccount + SSL-only) + the explicit non-TLS Deny
+ *    (the producer-trust invariant m-0919/m-1119);
+ *  - the IAM grant lists per function (design › Security and IAM);
+ *  - the four client-id-pinned Cedar policies — the named-Client permit form
+ *    (TM-ORCH-05: never a blanket `principal is Client`);
+ *  - the ESM (batch 10, ReportBatchItemFailures), the two custom resources
+ *    (the THREE hub registrations), the sweeper schedule and the outputs.
+ */
+
+// Synth once and reuse: the stack bundles six Python Lambdas (uv), so
+// re-synthesizing per test would be needlessly slow. The template is read-only.
+let cachedTemplate: Template | undefined;
+
+const HUB_PUBLISH_URL = 'https://hub-api.example.com/tmf-api/event/v4/publish';
+const HUB_API_URL = 'https://hub-api.example.com';
+const HUB_URL = 'https://integration-hub-api.example.com';
+const SERVICE_ORDERING_API_URL = 'https://service-ordering-api.example.com';
+const PRODUCT_ORDERING_API_URL = 'https://product-ordering-api.example.com';
+const SERVICE_CATALOG_API_URL = 'https://service-catalog-api.example.com';
+const AUTH_TOKEN_ENDPOINT =
+  'https://galaxy-dev-users.auth.us-east-2.amazoncognito.com/oauth2/token';
+const M2M_CLIENT_ID = 'orchestration-m2m-id-5678';
+const PLAN_ITEM_FUNCTION_ARN = `arn:aws:lambda:us-east-2:123456789012:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}`;
+
+function synthOrchestration(): Template {
+  if (cachedTemplate) {
+    return cachedTemplate;
+  }
+  const app = new cdk.App({
+    outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-orchestration-test-')),
+  });
+  cdk.Tags.of(app).add('project', 'galaxy');
+  cdk.Tags.of(app).add('env', 'dev');
+  const stack = new OrchestrationStack(app, 'Galaxy-dev-Orchestration', {
+    env: { account: '123456789012', region: 'us-east-2' },
+    dsqlClusterEndpoint: 'cluster-endpoint.example',
+    dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
+    idempotencyTableName: 'galaxy-idempotency',
+    dedupeTableName: 'galaxy-event-dedupe',
+    policyStoreId: 'policy-store-id-1234',
+    policyStoreArn:
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    userPoolId: 'user-pool-id-1234',
+    webClientClientId: 'web-client-id-1234',
+    hubPublishUrl: HUB_PUBLISH_URL,
+    hubApiUrl: HUB_API_URL,
+    hubUrl: HUB_URL,
+    serviceOrderingApiUrl: SERVICE_ORDERING_API_URL,
+    productOrderingApiUrl: PRODUCT_ORDERING_API_URL,
+    serviceCatalogApiUrl: SERVICE_CATALOG_API_URL,
+    authTokenEndpoint: AUTH_TOKEN_ENDPOINT,
+    // ADR-0004: the dedicated M2M client id is CONSUMED from ComponentIdentities
+    // (a deploy-time token in production; a literal here for the template test).
+    m2mClientId: M2M_CLIENT_ID,
+  });
+  cachedTemplate = Template.fromStack(stack);
+  return cachedTemplate;
+}
+
+// The six Python Lambdas bundle with uv (manylinux aarch64 wheels); a cold
+// cache can be slow, so the one-time synth gets a generous timeout.
+beforeAll(() => {
+  synthOrchestration();
+}, 600_000);
+
+/** Lambda logical IDs whose Handler is one of the given handlers. */
+function functionIdsByHandler(handlers: string[]): string[] {
+  const functions = synthOrchestration().findResources('AWS::Lambda::Function');
+  return Object.entries(functions)
+    .filter(([, f]) => handlers.includes((f.Properties as { Handler?: string }).Handler ?? ''))
+    .map(([id]) => id);
+}
+
+/** The Environment.Variables of the single Lambda with the given handler. */
+function envOfHandler(handler: string): Record<string, unknown> {
+  const ids = functionIdsByHandler([handler]);
+  expect(ids).toHaveLength(1);
+  const functions = synthOrchestration().findResources('AWS::Lambda::Function');
+  return (
+    (functions[ids[0]].Properties as { Environment?: { Variables?: Record<string, unknown> } })
+      .Environment?.Variables ?? {}
+  );
+}
+
+/** The logical ID of the Lambda function with the given handler. */
+function functionIdOfHandler(handler: string): string {
+  const ids = functionIdsByHandler([handler]);
+  expect(ids).toHaveLength(1);
+  return ids[0];
+}
+
+/** The inline policy document (as a JSON string) of the execution role whose
+ * logical ID contains the given fragment. */
+function rolePoliciesJson(logicalIdFragment: string): string {
+  const policies = synthOrchestration().findResources('AWS::IAM::Policy');
+  const entry = Object.entries(policies).find(([pid]) => pid.includes(logicalIdFragment));
+  expect(entry).toBeDefined();
+  return JSON.stringify((entry![1].Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {});
+}
+
+/** The managed policy ARNs attached to the role whose logical ID contains the
+ * given fragment. */
+function roleManagedPolicies(logicalIdFragment: string): string[] {
+  const roles = synthOrchestration().findResources('AWS::IAM::Role');
+  const [id, role] = Object.entries(roles).find(([rid]) => rid.includes(logicalIdFragment))!;
+  expect(id).toBeDefined();
+  return ((role.Properties as { ManagedPolicyArns?: unknown[] }).ManagedPolicyArns ?? []).map(
+    (a) => JSON.stringify(a),
+  );
+}
+
+/** All Cedar policy statements in the stack (as template JSON strings). */
+function cedarPolicies(): Array<{ name: string; statementJson: string }> {
+  const policies = synthOrchestration().findResources('AWS::VerifiedPermissions::Policy');
+  return Object.values(policies).map((p) => ({
+    name: (p.Properties as { Name?: string }).Name ?? '',
+    statementJson: JSON.stringify(
+      (p.Properties as { Definition?: { Static?: { Statement?: unknown } } }).Definition?.Static
+        ?.Statement ?? '',
+    ),
+  }));
+}
+
+/** All IAM policy documents in the stack (as strings). */
+function iamPolicyDocuments(): string[] {
+  const policies = synthOrchestration().findResources('AWS::IAM::Policy');
+  return Object.values(policies).map((p) =>
+    JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+  );
+}
+
+/** The plan-item function's logical ID (the Fn::GetAtt target of its ARN). */
+function planItemFunctionLogicalId(): string {
+  return functionIdOfHandler('orchestration.item_execution.handler');
+}
+
+/** The `live` alias's logical ID (the Ref target of the qualified ARN). */
+function planItemAliasLogicalId(): string {
+  const aliases = synthOrchestration().findResources('AWS::Lambda::Alias');
+  const [id] = Object.entries(aliases).find(
+    ([, a]) => (a.Properties as { Name?: string }).Name === 'live',
+  )!;
+  expect(id).toBeDefined();
+  return id;
+}
+
+/** The Fn::GetAtt JSON for the plan-item function ARN (as it renders in a
+ * policy document or env var). */
+function planItemFunctionArnToken(): string {
+  return JSON.stringify({ 'Fn::GetAtt': [planItemFunctionLogicalId(), 'Arn'] });
+}
+
+/** The Ref JSON for the plan-item `live` alias (the qualified ARN). */
+function planItemAliasRefToken(): string {
+  return JSON.stringify({ Ref: planItemAliasLogicalId() });
+}
+
+describe('OrchestrationStack — plan-item durable function (7.2, ADR-0020)', () => {
+  test('the plan-item function is created WITH durable execution enabled', () => {
+    const id = functionIdOfHandler('orchestration.item_execution.handler');
+    const functions = synthOrchestration().findResources('AWS::Lambda::Function');
+    const props = functions[id].Properties as {
+      FunctionName?: string;
+      DurableConfig?: { ExecutionTimeout?: number; RetentionPeriodInDays?: number };
+      Timeout?: number;
+    };
+    // Durable config at creation (it cannot be added later).
+    expect(props.DurableConfig).toBeDefined();
+    // 365 days (the rollover guard caps every wait at 365d − elapsed − 7d).
+    expect(props.DurableConfig!.ExecutionTimeout).toBe(365 * 24 * 3600);
+    expect(props.DurableConfig!.RetentionPeriodInDays).toBe(14);
+    // The explicit functionName makes the ARN deterministic for the
+    // IntegrationHub TM-ORCH-03 grant (board m-0751 precedent).
+    expect(props.FunctionName).toBe(ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME);
+    // The per-invocation timeout (Lambda's maximum — the durable horizon is
+    // the durableConfig, not the Lambda Timeout).
+    expect(props.Timeout).toBe(900);
+  });
+
+  test('a published version + the `live` alias exist (qualified-ARN invocations)', () => {
+    const id = functionIdOfHandler('orchestration.item_execution.handler');
+    const versions = synthOrchestration().findResources('AWS::Lambda::Version');
+    const versionIds = Object.entries(versions).filter(([, v]) =>
+      JSON.stringify((v.Properties as { FunctionName?: unknown }).FunctionName).includes(id),
+    );
+    expect(versionIds.length).toBeGreaterThanOrEqual(1);
+    const aliases = synthOrchestration().findResources('AWS::Lambda::Alias');
+    const liveAlias = Object.values(aliases).find(
+      (a) => (a.Properties as { Name?: string }).Name === 'live',
+    );
+    expect(liveAlias).toBeDefined();
+    // The alias points at the published version.
+    expect(JSON.stringify((liveAlias!.Properties as { FunctionVersion?: unknown }).FunctionVersion)).toContain('Fn::GetAtt');
+  });
+
+  test('the plan-item role carries the durable managed policy + self-invoke, NO callback grants', () => {
+    // The durable execution role policy (the checkpoint permissions — the
+    // durable IaC doc's pattern), attached INSTEAD of the standard basic role.
+    const managed = roleManagedPolicies('PlanItemFunctionExecutionRole');
+    expect(
+      managed.some((p) => p.includes('AWSLambdaBasicDurableExecutionRolePolicy')),
+    ).toBe(true);
+    expect(managed.some((p) => p.includes('AWSLambdaBasicExecutionRole"'))).toBe(false);
+
+    const policies = rolePoliciesJson('PlanItemFunctionExecutionRole');
+    // DSQL + the scoped M2M secret read.
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/orchestration/m2m-client-secret',
+    );
+    // The rollover self-invoke: InvokeFunction on its OWN qualified alias.
+    expect(policies).toContain('lambda:InvokeFunction');
+    expect(policies).toContain(`${PLAN_ITEM_FUNCTION_ARN}:live`);
+    // NO SendDurableExecutionCallback* — it is the waiter (design › Security
+    // and IAM; the hub + the coordinator complete its waits).
+    expect(policies).not.toContain('SendDurableExecutionCallback');
+    // NO SQS, NO VP, NO events:PutEvents.
+    expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('verifiedpermissions:');
+    expect(policies).not.toContain('events:PutEvents');
+  });
+
+  test('the plan-item env carries the hub seam, the catalog read and the rollover margin', () => {
+    const env = envOfHandler('orchestration.item_execution.handler');
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_HUB_URL).toBe(HUB_URL);
+    expect(env.GALAXY_SERVICE_CATALOG_API_URL).toBe(
+      `${SERVICE_CATALOG_API_URL}/tmf-api/serviceCatalogManagement/v5`,
+    );
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe(M2M_CLIENT_ID);
+    expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
+    expect(env.GALAXY_M2M_SECRET_NAME).toBe('galaxy/dev/orchestration/m2m-client-secret');
+    expect(env.GALAXY_ROLLOVER_MARGIN_DAYS).toBe('7');
+    // The client SECRET is never an env var (Secrets Manager only).
+    expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
+  });
+});
+
+describe('OrchestrationStack — role/env split (7.2, design Security and IAM)', () => {
+  test('the router role: DSQL, IsAuthorized, five idempotency verbs, callback grants, scoped secret — no SQS', () => {
+    const policies = rolePoliciesJson('RouterFunctionExecutionRole');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('verifiedpermissions:IsAuthorized');
+    expect(policies).toContain(
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    );
+    for (const verb of [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:DeleteItem',
+    ]) {
+      expect(policies).toContain(verb);
+    }
+    expect(policies).toContain('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-idempotency');
+    // The control-callback grants on the plan-item function ARN ONLY (the
+    // ARN renders as an Fn::GetAtt to the plan-item function — the grant
+    // targets exactly that function, no wildcard).
+    expect(policies).toContain('lambda:SendDurableExecutionCallbackSuccess');
+    expect(policies).toContain('lambda:SendDurableExecutionCallbackFailure');
+    expect(policies).toContain(planItemFunctionArnToken());
+    expect(policies).not.toContain('function:*');
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    // No SQS (the router never touches the queue), no InvokeFunction.
+    expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('lambda:InvokeFunction');
+  });
+
+  test('the router env: JWT/Cedar/idempotency + the publish boundary', () => {
+    const env = envOfHandler('orchestration.router.handler');
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
+    expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
+    expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain(M2M_CLIENT_ID);
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe(M2M_CLIENT_ID);
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+  });
+
+  test('the coordinator role: DSQL, five verbs on BOTH tables, SQS consume, alias invoke, callback grants, scoped secret', () => {
+    const policies = rolePoliciesJson('CoordinatorFunctionExecutionRole');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    // The FIVE verbs on BOTH the idempotency and the dedupe table (design ›
+    // Security and IAM — the coordinator row).
+    for (const verb of [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:DeleteItem',
+    ]) {
+      expect(policies).toContain(verb);
+    }
+    expect(policies).toContain('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-idempotency');
+    expect(policies).toContain('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-event-dedupe');
+    // SQS Receive/Delete on the delivery queue + DLQ.
+    expect(policies).toContain('sqs:ReceiveMessage');
+    expect(policies).toContain('sqs:DeleteMessage');
+    // The async invoke on the plan-item QUALIFIED ALIAS (the alias renders
+    // as a Ref — the grant targets exactly the live alias).
+    expect(policies).toContain('lambda:InvokeFunction');
+    expect(policies).toContain(planItemAliasRefToken());
+    // The control-callback grants on the plan-item function ARN (Fn::GetAtt).
+    expect(policies).toContain('lambda:SendDurableExecutionCallbackSuccess');
+    expect(policies).toContain('lambda:SendDurableExecutionCallbackFailure');
+    expect(policies).toContain(planItemFunctionArnToken());
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    // No VP on the queue path (the queue policy is the authorization
+    // boundary) and no events:PutEvents (ADR-0001).
+    expect(policies).not.toContain('verifiedpermissions:');
+    expect(policies).not.toContain('events:PutEvents');
+  });
+
+  test('the coordinator env: dedupe + the upstream URLs + the plan-item alias ARN', () => {
+    const env = envOfHandler('orchestration.coordinator.handler');
+    expect(env.GALAXY_DEDUPE_TABLE).toBe('galaxy-event-dedupe');
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_SERVICE_ORDERING_API_URL).toBe(
+      `${SERVICE_ORDERING_API_URL}/tmf-api/serviceOrderingManagement/v5`,
+    );
+    expect(env.GALAXY_PRODUCT_ORDERING_API_URL).toBe(
+      `${PRODUCT_ORDERING_API_URL}/tmf-api/productOrderingManagement/v5`,
+    );
+    expect(env.GALAXY_SERVICE_CATALOG_API_URL).toBe(
+      `${SERVICE_CATALOG_API_URL}/tmf-api/serviceCatalogManagement/v5`,
+    );
+    // The qualified alias ARN (unqualified fails for durable functions) —
+    // renders as a Ref to the live alias.
+    expect(env.GALAXY_PLAN_ITEM_FUNCTION_ARN).toEqual(
+      JSON.parse(planItemAliasRefToken()),
+    );
+    // The queue path runs no JWT/Cedar step.
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+  });
+
+  test('the sweeper role: DSQL + alias invoke + scoped secret ONLY', () => {
+    const policies = rolePoliciesJson('SweeperFunctionExecutionRole');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('lambda:InvokeFunction');
+    expect(policies).toContain(planItemAliasRefToken());
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('verifiedpermissions:');
+    expect(policies).not.toContain('SendDurableExecutionCallback');
+  });
+
+  test('the sweeper env: the plan-item alias ARN + the jeopardy risk threshold', () => {
+    const env = envOfHandler('orchestration.sweeper.handler');
+    expect(env.GALAXY_PLAN_ITEM_FUNCTION_ARN).toEqual(
+      JSON.parse(planItemAliasRefToken()),
+    );
+    expect(env.GALAXY_JEOPARDY_RISK_THRESHOLD).toBe('0.2');
+  });
+
+  test('the migration role grants DSQL connect ONLY; the hub-registration role the scoped secret ONLY', () => {
+    const migration = rolePoliciesJson('MigrationFunctionExecutionRole');
+    expect(migration).toContain('dsql:DbConnect');
+    expect(migration).toContain('dsql:DbConnectAdmin');
+    expect(migration).not.toContain('secretsmanager:');
+    expect(migration).not.toContain('sqs:');
+    expect(migration).not.toContain('dynamodb:');
+    expect(migration).not.toContain('verifiedpermissions:');
+
+    const hubRegistration = rolePoliciesJson('HubRegistrationFunctionExecutionRole');
+    expect(hubRegistration).toContain('secretsmanager:GetSecretValue');
+    expect(hubRegistration).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/orchestration/m2m-client-secret',
+    );
+    expect(hubRegistration).not.toContain('dsql:');
+    expect(hubRegistration).not.toContain('sqs:');
+    expect(hubRegistration).not.toContain('dynamodb:');
+    expect(hubRegistration).not.toContain('verifiedpermissions:');
+  });
+
+  test('NO events:PutEvents grant anywhere — publication goes through the hub boundary (ADR-0001)', () => {
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('events:PutEvents');
+    }
+  });
+});
+
+describe('OrchestrationStack — delivery queue + DLQ + ESM (7.2, m-0919/m-1119)', () => {
+  test('the delivery queue and DLQ exist with the hub-derived name and maxReceiveCount 5', () => {
+    const queues = synthOrchestration().findResources('AWS::SQS::Queue');
+    const delivery = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-eventhub-orchestration',
+    );
+    expect(delivery).toBeDefined();
+    const redrive = (delivery!.Properties as { RedrivePolicy?: { maxReceiveCount: number } })
+      .RedrivePolicy;
+    expect(redrive).toBeDefined();
+    expect(redrive!.maxReceiveCount).toBe(5);
+    const dlq = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-eventhub-orchestration-dlq',
+    );
+    expect(dlq).toBeDefined();
+  });
+
+  test('the delivery queue policy allows SendMessage ONLY from EventBridge (same account, TLS)', () => {
+    const queuePolicies = synthOrchestration().findResources('AWS::SQS::QueuePolicy');
+    const docs = Object.values(queuePolicies).map((p) =>
+      JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+    );
+    const allow = docs.find(
+      (d) => d.includes('sqs:SendMessage') && d.includes('events.amazonaws.com'),
+    );
+    expect(allow).toBeDefined();
+    expect(allow).toContain('aws:SourceAccount');
+    expect(allow).toContain('123456789012');
+  });
+
+  test('the delivery queue enforces SSL-only (the producer-trust invariant)', () => {
+    const queuePolicies = synthOrchestration().findResources('AWS::SQS::QueuePolicy');
+    const docs = Object.values(queuePolicies).map((p) =>
+      JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+    );
+    expect(docs.some((d) => d.includes('"Deny"') && d.includes('aws:SecureTransport'))).toBe(true);
+  });
+
+  test('the ESM consumes the delivery queue with batch 10 and ReportBatchItemFailures', () => {
+    const esms = synthOrchestration().findResources('AWS::Lambda::EventSourceMapping');
+    const esm = Object.values(esms)[0].Properties as {
+      EventSourceArn?: unknown;
+      BatchSize?: number;
+      FunctionResponseTypes?: string[];
+    };
+    expect(esm.BatchSize).toBe(10);
+    expect(esm.FunctionResponseTypes).toContain('ReportBatchItemFailures');
+    expect(JSON.stringify(esm.EventSourceArn)).toContain('Fn::GetAtt');
+  });
+});
+
+describe('OrchestrationStack — Cedar policies (7.2, board m-1143, TM-ORCH-05)', () => {
+  test('the four client-id-pinned policies exist with the name/ prefix', () => {
+    const names = cedarPolicies().map((p) => p.name);
+    expect(names).toHaveLength(4);
+    for (const name of names) {
+      expect(name).toMatch(/^name\/orchestration/);
+    }
+  });
+
+  test('orchestrationRegisterHub grants the M2M client registerHub (deploy-time registration)', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/orchestrationRegisterHub');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('registerHub');
+    expect(policy!.statementJson).toContain(M2M_CLIENT_ID);
+  });
+
+  test('orchestrationPublishBinding pins the publisher to sourceComponent "orchestration"', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/orchestrationPublishBinding');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('publishEvent');
+    expect(policy!.statementJson).toContain('sourceComponent == \\"orchestration\\"');
+    expect(policy!.statementJson).toContain(M2M_CLIENT_ID);
+  });
+
+  test('TM-ORCH-05: the report grants are named-Client permits, NEVER a blanket principal is Client', () => {
+    const serviceOrder = cedarPolicies().find(
+      (p) => p.name === 'name/orchestrationServiceOrderReport',
+    );
+    const productOrder = cedarPolicies().find(
+      (p) => p.name === 'name/orchestrationProductOrderReport',
+    );
+    expect(serviceOrder).toBeDefined();
+    expect(productOrder).toBeDefined();
+    expect(serviceOrder!.statementJson).toContain('manageServiceOrder');
+    expect(productOrder!.statementJson).toContain('manageProductOrder');
+    for (const policy of [serviceOrder!, productOrder!]) {
+      // The named-Client form: principal == Client::<orchestration m2m id>.
+      expect(policy.statementJson).toContain(`Client::\\"${M2M_CLIENT_ID}\\"`);
+      // NEVER a blanket principal is Client (the project-management T14
+      // precedent; the test pins the form — task 8.3(e) re-pins it).
+      expect(policy.statementJson).not.toContain('principal is Client');
+    }
+  });
+});
+
+describe('OrchestrationStack — HTTP API, custom resources, schedule and outputs (7.2)', () => {
+  test('the single proxy route covers ANY /tmf-api/processFlowManagement/v4/{proxy+}', () => {
+    const routes = synthOrchestration().findResources('AWS::ApiGatewayV2::Route');
+    const keys = Object.values(routes).map((r) => (r.Properties as { RouteKey?: string }).RouteKey);
+    expect(keys).toContain('ANY /tmf-api/processFlowManagement/v4/{proxy+}');
+  });
+
+  test('the stage throttle is set explicitly and the authorizer seam is unset (handler-side auth)', () => {
+    synthOrchestration().hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+      DefaultRouteSettings: {
+        ThrottlingRateLimit: 100,
+        ThrottlingBurstLimit: 50,
+      },
+    });
+    expect(synthOrchestration().findResources('AWS::ApiGatewayV2::Authorizer')).toEqual({});
+  });
+
+  test('the stack has ZERO Lambda function URLs (no public function endpoints)', () => {
+    expect(synthOrchestration().findResources('AWS::Lambda::Url')).toEqual({});
+  });
+
+  test('the migrations custom resource is created (Custom::GalaxyOrchestrationMigrations)', () => {
+    synthOrchestration().hasResourceProperties('Custom::GalaxyOrchestrationMigrations', {});
+  });
+
+  test('the hub-registration custom resource carries the THREE registrations (all callback sqs:orchestration)', () => {
+    const resources = synthOrchestration().findResources('Custom::GalaxyOrchestrationHubRegistration');
+    const [resource] = Object.values(resources);
+    expect(resource).toBeDefined();
+    const props = (resource.Properties as { Registrations?: string }).Registrations;
+    expect(props).toBeDefined();
+    const registrations = JSON.parse(props!);
+    expect(registrations).toHaveLength(3);
+    expect(registrations.map((r: { query: string }) => r.query)).toEqual([
+      'component=service-ordering',
+      'component=product-ordering',
+      'component=orchestration',
+    ]);
+    for (const r of registrations) {
+      expect(r.callback).toBe('sqs:orchestration');
+    }
+  });
+
+  test('the sweeper is scheduled at rate(5 minutes) targeting the sweeper Lambda', () => {
+    const schedules = Object.values(
+      synthOrchestration().findResources('AWS::Scheduler::Schedule'),
+    );
+    expect(schedules).toHaveLength(1);
+    const scheduleExpression = (
+      schedules[0].Properties as { ScheduleExpression?: string; ScheduleExpressionRationale?: string }
+    ).ScheduleExpression;
+    expect(String(scheduleExpression)).toContain('rate(5 minutes)');
+  });
+
+  test('the outputs are ApiEndpoint, DeliveryQueueUrl and PlanItemFunctionArn', () => {
+    const template = synthOrchestration().toJSON();
+    const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
+    const keys = Object.keys(outputs);
+    expect(keys).toHaveLength(3);
+    expect(keys).toContain('ApiEndpoint');
+    expect(keys).toContain('DeliveryQueueUrl');
+    expect(keys).toContain('PlanItemFunctionArn');
+    // The PlanItemFunctionArn output is the function ARN (the TM-ORCH-03
+    // grant target) — an Fn::GetAtt to the plan-item function, whose
+    // explicit functionName makes the deployed ARN deterministic (the
+    // IntegrationHub grant builds the same ARN as a string).
+    expect(JSON.stringify(outputs['PlanItemFunctionArn']?.Value)).toBe(
+      planItemFunctionArnToken(),
+    );
+  });
+});

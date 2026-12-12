@@ -1,0 +1,1166 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Orchestration — plan, plan-item, fallout, jeopardy and milestone events
+  version: 1.0.0
+  description: |
+    The `orchestration` component's event contract. It emits exactly seven
+    event types (board decision m-1100 / design › D12):
+
+    - `OrchestrationPlanCreateEvent` — exactly one per created orchestration
+      plan (subject the plan id);
+    - `OrchestrationPlanStateChangeEvent` — one per plan state change
+      (incl. reaching `cancelled`);
+    - `PlanItemStateChangeEvent` — one per plan-item state change (start/ready
+      by the coordinator; waiting/completed/failed/skipped/compensated/
+      rolled_over by the item execution);
+    - `PlanItemFalloutEvent` — exactly one per item that exhausted its step
+      retries (subject the item id);
+    - `PlanJeopardyRaisedEvent` / `PlanJeopardyClearedEvent` — one per
+      jeopardy raise/clear (subject the item id);
+    - `PlanMilestoneReachedEvent` — exactly one per completed **named**
+      (milestone) step (D13/m-1104: a step carrying a non-empty `name` is the
+      milestone declaration).
+
+    It also **consumes** (its own hub-registered delivery channels):
+    `ServiceOrderCreateEvent` and `CancelServiceOrderCreateEvent`
+    (service-ordering — plan building, cancellation), the
+    `ProductOrderCreateEvent` revision branch (product-ordering — amendment
+    diffing) and its own `PlanItemStateChangeEvent` / `PlanItemFalloutEvent`
+    (the coordinator's plan-advance trigger). Every consumer deduplicates on
+    `data.eventId` before any side effect.
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary, ADR-0001) and is **not redefined here** — this contract adds
+    only the concrete `data.event` resource bodies.
+
+    **Envelope invariants for the seven produced events:**
+
+    - `type` = `galaxy.orchestration.<TmfEventType>`;
+    - `source` = `urn:galaxy:orchestration`;
+    - `subject` = the affected resource id (the **plan** id for plan events,
+      the **plan item** id for item/fallout/jeopardy/milestone events);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the acting
+      request's correlation id (or, on the async entry, the trigger event's
+      `correlationid` — preserved end to end);
+    - the `orderid` extension is present and equals the **product order** id
+      — **always** (every orchestration event is order-scoped, D12);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the state
+      change (`orchestration_outbox`, derived from py-common's `OUTBOX_DDL`);
+      publication is at-least-once — the hub outbox sweeper republishes
+      anything unpublished past 60 s, so consumers MUST deduplicate on
+      `data.eventId`. A **rejected command publishes nothing**.
+
+    **Transport.** The Amazon EventBridge custom bus `galaxy-events`
+    (us-east-2), written only through the hub-boundary publish endpoint with
+    the dedicated `orchestration` M2M publisher client bound to
+    `sourceComponent == "orchestration"` (ADR-0003/0004). Hub-registered
+    listeners (TMF688 `POST /hub` on the event-hub API) whose query matches
+    the event type receive the event through their per-registration SQS
+    delivery queue. The planned consumers are the change-8b Studio ops
+    cockpit (live plan graph, fallout queue) and the Project Portal status
+    screens; the component's own consumer leg is the hub-delivered
+    service-ordering / product-ordering / orchestration channels (see the
+    consumed channels below).
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  orchestrationPlanCreate:
+    address: galaxy-events
+    title: Orchestration plan creation
+    description: |
+      One message per created orchestration plan. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      OrchestrationPlanCreateEvent:
+        $ref: "#/components/messages/OrchestrationPlanCreateEvent"
+  orchestrationPlanStateChange:
+    address: galaxy-events
+    title: Orchestration plan state changes
+    description: |
+      One message per plan state change (incl. reaching `cancelled`).
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      OrchestrationPlanStateChangeEvent:
+        $ref: "#/components/messages/OrchestrationPlanStateChangeEvent"
+  planItemStateChange:
+    address: galaxy-events
+    title: Plan-item state changes
+    description: |
+      One message per plan-item state change. **Consumed by the coordinator
+      itself** (its own delivery channel, query `component=orchestration`) as
+      the plan-advance trigger, and by the change-8b UIs. Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      PlanItemStateChangeEvent:
+        $ref: "#/components/messages/PlanItemStateChangeEvent"
+  planItemFallout:
+    address: galaxy-events
+    title: Plan-item fallout
+    description: |
+      Exactly one message per item that exhausted its step retries (subject
+      the item id). **Consumed by the coordinator** (plan roll-up) and the
+      change-8b Studio fallout queue. Consumers deduplicate on
+      `detail.data.eventId`.
+    messages:
+      PlanItemFalloutEvent:
+        $ref: "#/components/messages/PlanItemFalloutEvent"
+  planJeopardyRaised:
+    address: galaxy-events
+    title: Jeopardy raised
+    description: |
+      One message per jeopardy raise (item execution timer or the scheduled
+      sweeper; subject the item id). Consumers deduplicate on
+      `detail.data.eventId`.
+    messages:
+      PlanJeopardyRaisedEvent:
+        $ref: "#/components/messages/PlanJeopardyRaisedEvent"
+  planJeopardyCleared:
+    address: galaxy-events
+    title: Jeopardy cleared
+    description: |
+      One message per jeopardy clear (item recovery, due-date arrival or
+      coordinator roll-up; subject the item id). Consumers deduplicate on
+      `detail.data.eventId`.
+    messages:
+      PlanJeopardyClearedEvent:
+        $ref: "#/components/messages/PlanJeopardyClearedEvent"
+  planMilestoneReached:
+    address: galaxy-events
+    title: Milestone reached
+    description: |
+      Exactly one message per completed **named** (milestone) step — a step
+      carrying a non-empty `name` is the milestone declaration (D13/m-1104).
+      Subject the item id. Consumers deduplicate on `detail.data.eventId`.
+    messages:
+      PlanMilestoneReachedEvent:
+        $ref: "#/components/messages/PlanMilestoneReachedEvent"
+  serviceOrderCreate:
+    address: galaxy-events
+    title: Service order creation (consumed)
+    description: |
+      **Consumed by orchestration** — the plan-building trigger. The
+      component's hub-registered delivery channel (query
+      `component=service-ordering`) delivers every service-ordering event;
+      the consumer branches on `detail.type`. `ServiceOrderCreateEvent`
+      triggers plan building; the consumer reads the current service order
+      from service-ordering (the event is a trigger, not a data source —
+      ADR-0015) and deduplicates on `detail.data.eventId`. The message
+      contract is the service-ordering contract's (referenced, not
+      redefined).
+    messages:
+      ServiceOrderCreateEvent:
+        $ref: "./service-ordering.yaml#/components/messages/ServiceOrderCreateEvent"
+  cancelServiceOrderCreate:
+    address: galaxy-events
+    title: Service-order cancellation acceptance (consumed)
+    description: |
+      **Consumed by orchestration** — the cancellation trigger. The consumer
+      deduplicates on `detail.data.eventId` and runs the PONR-aware
+      cancellation path (pending items cancelled, running pre-PONR items get
+      a cancel control callback, post-PONR items reported upstream).
+      Cancellation is naturally idempotent (a redelivered event finds the
+      plan already cancelling/cancelled and transitions nothing). The message
+      contract is the service-ordering contract's.
+    messages:
+      CancelServiceOrderCreateEvent:
+        $ref: "./service-ordering.yaml#/components/messages/CancelServiceOrderCreateEvent"
+  productOrderCreate:
+    address: galaxy-events
+    title: Product order acceptance (consumed — revision branch)
+    description: |
+      **Consumed by orchestration — revision branch only.** The delivery
+      channel (query `component=product-ordering`) delivers every
+      product-ordering event; the consumer branches on `detail.type`. A
+      `ProductOrderCreateEvent` **referencing an original** (a revision)
+      triggers the amendment diff; the consumer waits (via SQS redelivery)
+      until service-ordering has applied the revision before diffing. The
+      acceptance branch (no original reference) is consumed by
+      service-ordering only — orchestration ignores it. The message contract
+      is the product-ordering contract's.
+    messages:
+      ProductOrderCreateEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderCreateEvent"
+operations:
+  publishOrchestrationPlanCreate:
+    action: send
+    channel:
+      $ref: "#/channels/orchestrationPlanCreate"
+    title: Publish an orchestration plan create event
+    summary: orchestration publishes one envelope per created plan
+    description: |
+      Called by the plan builder (the coordinator consumer) after the plan
+      transaction commits: the outbox row (written in the same transaction as
+      the plan + item inserts) is published through
+      `galaxy_common.events.HubPublisher` to the hub-boundary publish
+      endpoint with the component's dedicated M2M token (ADR-0003). A
+      duplicate creation event or re-submitted sync trigger returns the
+      original plan and publishes nothing further.
+    messages:
+      - $ref: "#/channels/orchestrationPlanCreate/messages/OrchestrationPlanCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishOrchestrationPlanStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/orchestrationPlanStateChange"
+    title: Publish an orchestration plan state-change event
+    summary: orchestration publishes one envelope per plan state change
+    description: |
+      Called after the plan state-change transaction commits (outbox row in
+      the same transaction). A rejected command publishes nothing.
+    messages:
+      - $ref: "#/channels/orchestrationPlanStateChange/messages/OrchestrationPlanStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanItemStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/planItemStateChange"
+    title: Publish a plan-item state-change event
+    summary: orchestration publishes one envelope per plan-item state change
+    description: |
+      Published by the coordinator (start/ready transitions) and by the item
+      execution (waiting/completed/failed/skipped/compensated/rolled_over —
+      outbox-committed in the execution's terminal transaction). Exactly one
+      per state change; redelivery is effect-free (dedupe + state guards).
+    messages:
+      - $ref: "#/channels/planItemStateChange/messages/PlanItemStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanItemFallout:
+    action: send
+    channel:
+      $ref: "#/channels/planItemFallout"
+    title: Publish a plan-item fallout event
+    summary: orchestration publishes exactly one envelope per fallout
+    description: |
+      Called after the fallout transaction commits (item → `fallout` + the
+      `orchestration_fallout_task` row + this outbox row, one transaction).
+      Exactly one per fallout.
+    messages:
+      - $ref: "#/channels/planItemFallout/messages/PlanItemFalloutEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanJeopardyRaised:
+    action: send
+    channel:
+      $ref: "#/channels/planJeopardyRaised"
+    title: Publish a jeopardy-raised event
+    summary: orchestration publishes one envelope per jeopardy raise
+    description: |
+      Called after the raise transaction commits (item `jeopardy = true` +
+      this outbox row, one transaction). Raised by the item execution's wait
+      timeout at `jeopardyAfter` or by the scheduled sweeper for timer-less
+      items past the risk threshold.
+    messages:
+      - $ref: "#/channels/planJeopardyRaised/messages/PlanJeopardyRaisedEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanJeopardyCleared:
+    action: send
+    channel:
+      $ref: "#/channels/planJeopardyCleared"
+    title: Publish a jeopardy-cleared event
+    summary: orchestration publishes one envelope per jeopardy clear
+    description: |
+      Called after the clear transaction commits. Cleared on item recovery
+      (completion within the due date), due-date arrival (overdue is no
+      longer "at risk") or coordinator roll-up.
+    messages:
+      - $ref: "#/channels/planJeopardyCleared/messages/PlanJeopardyClearedEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanMilestoneReached:
+    action: send
+    channel:
+      $ref: "#/channels/planMilestoneReached"
+    title: Publish a milestone-reached event
+    summary: orchestration publishes exactly one envelope per named-step completion
+    description: |
+      Called by the item execution when the item for a **named** step
+      completes (D13/m-1104): the outbox row (naming the milestone — the
+      step's `name`) is committed in the same transaction as the item's
+      `completed` transition. Exactly one per named-step completion.
+    messages:
+      - $ref: "#/channels/planMilestoneReached/messages/PlanMilestoneReachedEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  consumeServiceOrderCreate:
+    action: receive
+    channel:
+      $ref: "#/channels/serviceOrderCreate"
+    title: Consume the service-order creation event
+    summary: orchestration builds the plan from the hub-delivered creation event
+    description: |
+      The component's delivery-queue consumer (SQS event source over the
+      hub-registered channel, query `component=service-ordering`) receives
+      the EventBridge event JSON whose `detail` is the CloudEvents envelope.
+      **Envelope validation (TM-ORCH-04):** the consumer checks the envelope
+      `source` against the expected component for this registration
+      (`urn:galaxy:service-ordering`) and the `type` against the known
+      contracted set; an unknown source or type is a **permanent reject**
+      (logged + acked, never executed, never retried). The consumer then
+      deduplicates on `detail.data.eventId` (the platform dedupe table),
+      resolves the trigger to the service order id, reads the **current**
+      service order from service-ordering (the event is a trigger, not a data
+      source — ADR-0015) and runs the same idempotent plan-building module as
+      the sync REST trigger.
+    messages:
+      - $ref: "#/channels/serviceOrderCreate/messages/ServiceOrderCreateEvent"
+  consumeCancelServiceOrderCreate:
+    action: receive
+    channel:
+      $ref: "#/channels/cancelServiceOrderCreate"
+    title: Consume the service-order cancellation event
+    summary: orchestration stops the plan from the hub-delivered cancellation event
+    description: |
+      The consumer validates the envelope `source`
+      (`urn:galaxy:service-ordering`) and `type` against the known contracted
+      set (TM-ORCH-04 — unknown source/type is a permanent reject: logged +
+      acked, never executed, never retried), deduplicates on
+      `detail.data.eventId` and runs the PONR-aware cancellation path.
+      Duplicate notifications are deduped and change nothing.
+    messages:
+      - $ref: "#/channels/cancelServiceOrderCreate/messages/CancelServiceOrderCreateEvent"
+  consumeProductOrderCreate:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderCreate"
+    title: Consume the product-order revision notification
+    summary: orchestration diffs revisions against the running plan
+    description: |
+      The consumer validates the envelope `source`
+      (`urn:galaxy:product-ordering`) and `type` against the known contracted
+      set (TM-ORCH-04 — unknown source/type is a permanent reject: logged +
+      acked, never executed, never retried), deduplicates on
+      `detail.data.eventId`, branches on the revision reference (an event
+      referencing an original), waits until service-ordering has applied the
+      revision (transient → SQS redelivery), then increments the plan
+      generation and diffs (auditable `orchestration_plan_revision` row). A
+      duplicate revision notification changes nothing (generation and items
+      unchanged, no event).
+    messages:
+      - $ref: "#/channels/productOrderCreate/messages/ProductOrderCreateEvent"
+  consumePlanItemStateChange:
+    action: receive
+    channel:
+      $ref: "#/channels/planItemStateChange"
+    title: Consume the plan-item state-change event (own)
+    summary: the coordinator advances the plan from its own item events
+    description: |
+      The coordinator's own delivery channel (query
+      `component=orchestration`) delivers orchestration's own item events;
+      the consumer validates the envelope `source`
+      (`urn:galaxy:orchestration`) and `type` against the known contracted
+      set (TM-ORCH-04 — unknown source/type is a permanent reject: logged +
+      acked, never executed, never retried), deduplicates on
+      `detail.data.eventId` and runs the plan roll-up, dependent starts and
+      upstream reports. **The coordinator treats its own events as triggers
+      only (TM-ORCH-04):** it re-reads item/plan state from DSQL and never
+      trusts event payload data, so a spoofed or stale event can never drive
+      a transition. A redelivered completion event does not double-start
+      dependents (state guards + dedupe).
+    messages:
+      - $ref: "#/channels/planItemStateChange/messages/PlanItemStateChangeEvent"
+  consumePlanItemFallout:
+    action: receive
+    channel:
+      $ref: "#/channels/planItemFallout"
+    title: Consume the plan-item fallout event (own)
+    summary: the coordinator rolls fallout up to the plan
+    description: |
+      The coordinator validates the envelope `source`
+      (`urn:galaxy:orchestration`) and `type` against the known contracted
+      set (TM-ORCH-04 — permanent reject on unknown source/type),
+      deduplicates on `detail.data.eventId` and rolls the fallout up (plan
+      jeopardy/fallout state + outbox) — treating the event as a trigger only
+      and re-reading item/plan state from DSQL (never trusting event payload
+      data).
+    messages:
+      - $ref: "#/channels/planItemFallout/messages/PlanItemFalloutEvent"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry and bound by an
+        additive Cedar policy to `context.sourceComponent == "orchestration"`
+        (ADR-0003/0004).
+  messages:
+    OrchestrationPlanCreateEvent:
+      name: OrchestrationPlanCreateEvent
+      title: Orchestration plan creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created orchestration plan. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        created plan's identifying fields (the full graph is read from the
+        TMF701 projection, not the event).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `orchestration_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.OrchestrationPlanCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan (processFlow) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the sync trigger's
+              `X-Correlation-Id`) or, on the async entry, the trigger event's
+              `correlationid` — preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: The product order id (always present — every orchestration event is order-scoped).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/OrchestrationPlanCreateEventBody"
+        examples:
+          - name: created
+            summary: A plan built for so-1
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000001"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.OrchestrationPlanCreateEvent"
+              subject: "f1e2d3c4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000001"
+                eventTime: "2026-12-11T08:00:00Z"
+                eventType: "OrchestrationPlanCreateEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  orchestrationPlan:
+                    id: "f1e2d3c4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/processFlowManagement/v4/processFlow/f1e2d3c4-0000-4000-8000-000000000001"
+                    "@type": "ProcessFlow"
+                    state: "active"
+                    serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    generation: 1
+    OrchestrationPlanStateChangeEvent:
+      name: OrchestrationPlanStateChangeEvent
+      title: Orchestration plan state change (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One plan state change. `data.event` carries the plan id, the new
+        state, the previous state and the generation.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.OrchestrationPlanStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan (processFlow) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/OrchestrationPlanStateChangeEventBody"
+        examples:
+          - name: completed
+            summary: The last item completed
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000002"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.OrchestrationPlanStateChangeEvent"
+              subject: "f1e2d3c4-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000002"
+                eventTime: "2026-12-11T09:30:00Z"
+                eventType: "OrchestrationPlanStateChangeEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  orchestrationPlan:
+                    id: "f1e2d3c4-0000-4000-8000-000000000001"
+                    state: "completed"
+                    previousState: "active"
+                    generation: 1
+    PlanItemStateChangeEvent:
+      name: PlanItemStateChangeEvent
+      title: Plan-item state change (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One plan-item state change. `data.event` carries the item id, the
+        plan id, the new state, the previous state, the attempt, the
+        execution generation, the step and (when the item crossed its PONR)
+        the monotonic `pastPONR` fact.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanItemStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanItemStateChangeEventBody"
+        examples:
+          - name: completed
+            summary: Item A completed
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000003"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanItemStateChangeEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000a"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000003"
+                eventTime: "2026-12-11T09:00:00Z"
+                eventType: "PlanItemStateChangeEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000a"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    state: "completed"
+                    previousState: "waiting"
+                    attempt: 1
+                    executionGeneration: 1
+                    stepId: "design-connectivity"
+                    pastPONR: false
+    PlanItemFalloutEvent:
+      name: PlanItemFalloutEvent
+      title: Plan-item fallout (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        Exactly one per item that exhausted its step retries. `data.event`
+        carries the item id, the plan id and the fallout task's identifying
+        fields (reason, code, attempts).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanItemFalloutEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanItemFalloutEventBody"
+        examples:
+          - name: fallout
+            summary: Item B fell out after retry exhaustion
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000004"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanItemFalloutEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000b"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000004"
+                eventTime: "2026-12-11T09:10:00Z"
+                eventType: "PlanItemFalloutEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000b"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    state: "fallout"
+                  falloutTask:
+                    id: "e5f6a7b8-0000-4000-8000-000000000005"
+                    failureReason: "target reported state: rejected after 5 attempts"
+                    failureCode: "target-4xx"
+                    attempts: 5
+    PlanJeopardyRaisedEvent:
+      name: PlanJeopardyRaisedEvent
+      title: Jeopardy raised (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One jeopardy raise (subject the item id). `data.event` carries the
+        item id, the plan id, the due date and the raise reason.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanJeopardyRaisedEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanJeopardyEventBody"
+        examples:
+          - name: raised
+            summary: Item B's wait timed out at jeopardyAfter
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000006"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanJeopardyRaisedEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000b"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000006"
+                eventTime: "2026-12-11T09:05:00Z"
+                eventType: "PlanJeopardyRaisedEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000b"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    jeopardy: true
+                    dueDate: "2026-12-20T00:00:00Z"
+                    reason: "wait-timeout"
+    PlanJeopardyClearedEvent:
+      name: PlanJeopardyClearedEvent
+      title: Jeopardy cleared (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One jeopardy clear (subject the item id). `data.event` carries the
+        item id, the plan id and the clear reason.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanJeopardyClearedEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanJeopardyEventBody"
+        examples:
+          - name: cleared
+            summary: Item B completed within its due date
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000007"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanJeopardyClearedEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000b"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000007"
+                eventTime: "2026-12-11T09:25:00Z"
+                eventType: "PlanJeopardyClearedEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000b"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    jeopardy: false
+                    reason: "completed-within-due-date"
+    PlanMilestoneReachedEvent:
+      name: PlanMilestoneReachedEvent
+      title: Milestone reached (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        Exactly one per completed **named** (milestone) step (D13/m-1104).
+        `data.event` carries the item id, the plan id and the milestone
+        (the step's `name` + `stepId`).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanMilestoneReachedEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanMilestoneReachedEventBody"
+        examples:
+          - name: milestone
+            summary: The activate-security step (named "Service live") completed
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000008"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanMilestoneReachedEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000b"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000008"
+                eventTime: "2026-12-11T09:25:00Z"
+                eventType: "PlanMilestoneReachedEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000b"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                  milestone:
+                    name: "Service live"
+                    stepId: "activate-security"
+  schemas:
+    OrchestrationPlanCreateEventBody:
+      type: object
+      required:
+        - orchestrationPlan
+      properties:
+        orchestrationPlan:
+          type: object
+          required:
+            - id
+            - "@type"
+            - state
+            - serviceOrderId
+            - productOrderId
+            - generation
+          properties:
+            id:
+              type: string
+              format: uuid
+            href:
+              type: string
+            "@type":
+              type: string
+              const: ProcessFlow
+            state:
+              type: string
+              enum: [active, hold, completed, partial, failed, cancelling, cancelled]
+            serviceOrderId:
+              type: string
+            productOrderId:
+              type: string
+            generation:
+              type: integer
+              minimum: 1
+    OrchestrationPlanStateChangeEventBody:
+      type: object
+      required:
+        - orchestrationPlan
+      properties:
+        orchestrationPlan:
+          type: object
+          required:
+            - id
+            - state
+          properties:
+            id:
+              type: string
+              format: uuid
+            state:
+              type: string
+              enum: [active, hold, completed, partial, failed, cancelling, cancelled]
+            previousState:
+              type: ["string", "null"]
+              enum: [active, hold, completed, partial, failed, cancelling, cancelled, null]
+            generation:
+              type: integer
+              minimum: 1
+    PlanItemStateChangeEventBody:
+      type: object
+      required:
+        - planItem
+      properties:
+        planItem:
+          type: object
+          required:
+            - id
+            - planId
+            - state
+          properties:
+            id:
+              type: string
+              format: uuid
+            planId:
+              type: string
+              format: uuid
+            state:
+              type: string
+              enum: [pending, running, waiting, completed, failed, fallout, skipped, compensating, compensated, cancelled, rolled_over]
+            previousState:
+              type: ["string", "null"]
+              enum: [pending, running, waiting, completed, failed, fallout, skipped, compensating, compensated, cancelled, rolled_over, null]
+            attempt:
+              type: integer
+              minimum: 1
+            executionGeneration:
+              type: integer
+              minimum: 1
+            stepId:
+              type: string
+            siteId:
+              type: ["string", "null"]
+            pastPONR:
+              type: ["boolean", "null"]
+              description: >
+                Present (true) when this transition carried the item past its
+                point of no return — the monotonic PONR fact reported
+                upstream. Never un-reported.
+    PlanItemFalloutEventBody:
+      type: object
+      required:
+        - planItem
+        - falloutTask
+      properties:
+        planItem:
+          type: object
+          required:
+            - id
+            - planId
+            - state
+          properties:
+            id:
+              type: string
+              format: uuid
+            planId:
+              type: string
+              format: uuid
+            state:
+              type: string
+              const: fallout
+        falloutTask:
+          type: object
+          required:
+            - id
+            - failureReason
+            - attempts
+          properties:
+            id:
+              type: string
+              format: uuid
+            failureReason:
+              type: string
+            failureCode:
+              type: ["string", "null"]
+            attempts:
+              type: integer
+              minimum: 1
+    PlanJeopardyEventBody:
+      type: object
+      required:
+        - planItem
+      properties:
+        planItem:
+          type: object
+          required:
+            - id
+            - planId
+            - jeopardy
+          properties:
+            id:
+              type: string
+              format: uuid
+            planId:
+              type: string
+              format: uuid
+            jeopardy:
+              type: boolean
+            dueDate:
+              type: ["string", "null"]
+              format: date-time
+            reason:
+              type: ["string", "null"]
+              description: >
+                The raise/clear reason (e.g. `wait-timeout`,
+                `sweeper-threshold`, `completed-within-due-date`,
+                `due-date-arrived`).
+    PlanMilestoneReachedEventBody:
+      type: object
+      required:
+        - planItem
+        - milestone
+      properties:
+        planItem:
+          type: object
+          required:
+            - id
+            - planId
+          properties:
+            id:
+              type: string
+              format: uuid
+            planId:
+              type: string
+              format: uuid
+        milestone:
+          type: object
+          required:
+            - name
+            - stepId
+          properties:
+            name:
+              type: string
+              description: The milestone name — the step's `name` (D13/m-1104).
+            stepId:
+              type: string

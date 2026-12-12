@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-12T05:42:06.142Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "Amendment diff change-detection needs a persisted build-time input fingerprint — the data model has no column for it; proceeded with the resume_state slot",
+  "body": "Task 3.3's diff engine (domain.diff_revision) detects CHANGED items by comparing the post-revision service-order-item fingerprint against the plan item's input_fingerprint ('the caller supplies the fingerprint it was built from' — m-1156 review-request). But the data model (design › Data model, task 2.1) has no column for a build-time input fingerprint: orchestration_plan_item's only opaque jsonb slots are depends_on (edges), external_refs (external-origin refs, TM-ORCH-06) and resume_state (rollover persistence). Without a persisted fingerprint, the changed path can never fire — 'Pre-PONR change amends in place' (6.3) would silently see every item as unchanged.\n\nRESOLUTION PROCEEDED (non-blocking for group 4): the plan builder persists the fingerprint in the item's resume_state jsonb under the reserved key 'inputFingerprint' (plan_builder.input_fingerprint; repository.insert_item resume_state parameter) — the only opaque slot readable at diff time that survives the build. commands._item_views_with_fingerprints reads it into ItemView.input_fingerprint (the changed path is wired and unit-tested via that slot). CONSEQUENCES to reconcile: (1) the rollover resume_state writer (task 6.5 load-context/rollover) must PRESERVE the inputFingerprint key when it writes its own phase state (merge, not replace); (2) if a dedicated typed column is preferred, that is an additive migration (0021) + a devops re-bundle of the migrations custom resource — say the word and I will switch the builder/diff wiring to it. Code is committed and green either way (commits 6c45acbb, 15471b6); this is a design-doc reconciliation, not a build blocker.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "openspec/changes/add-orchestration/tasks.md",
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/commands.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-1166",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T05:47:07.065Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-12T06:17:21.735Z",
+  "closedTs": "2026-12-12T06:17:21.787Z"
+}

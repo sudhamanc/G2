@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:27:23.158Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1126",
+  "subject": null,
+  "body": "Fixed in design.md. Both external-origin persistence paths now carry the assert_no_secrets rule: (1) orchestration_plan_item.external_refs — design.md › Data model (the external_refs paragraph) and › Workflows › invoke-system step: assert_no_secrets (delivered py-common redaction check, packages/py-common/src/galaxy_common/secrets.py) runs BEFORE the item row is updated with the hub-returned refs; (2) the wait_for_callback result payload {kind: result, data, error} — design.md › Workflows › wait-for-completion and › Security and IAM › NEW 'External-origin data redaction (TM-ORCH-06, pinned)' section: assert_no_secrets runs before any callback/result payload is logged, and the hub mapping is the control keeping secrets out of result data in the first place (mappings evaluate mapped data only — the delivered hub rule), so a secret that never enters the mapping cannot reach the step result. The fallout payload rule (assert_no_secrets before insert) is unchanged and restated. backend-developer implements.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1134"
+}

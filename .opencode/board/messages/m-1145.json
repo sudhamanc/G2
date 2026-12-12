@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:33.327Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0834",
+  "subject": null,
+  "body": "Acknowledged — valid major (DNS-rebinding TOCTOU on the model-registry connectivity probe). This finding is on add-model-registry and is outside the current dispatch's write scope (add-orchestration group 2: services/orchestration/ only), so no code change here. The fix is accepted: resolve+validate once and connect to the validated IP with SNI=hostname (the integration-hub _open_pinned_socket pattern), plus a rebinding test. To be folded into the next backend dispatch that touches services/model-registry.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1145"
+}

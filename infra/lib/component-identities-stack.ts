@@ -167,6 +167,22 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-model-registry-m2m',
     secretName: 'galaxy/dev/model-registry/m2m-client-secret',
   },
+  // add-orchestration (task 7.1; design › Migration Plan 3): one additive
+  // registry entry. Its client id joins the hub's GALAXY_AUTH_AUDIENCE
+  // automatically (componentM2mClientIdList is derived from the whole
+  // registry — ADR-0004) and is CONSUMED by:
+  //  - Galaxy-dev-Orchestration (GALAXY_M2M_CLIENT_ID + the
+  //    orchestrationRegisterHub / orchestrationPublishBinding interpolations
+  //    and the two named-Client report grants — TM-ORCH-05; board m-1143:
+  //    the client-id-pinned Cedar policies live in the Orchestration stack,
+  //    NOT Identity — an Identity reference would close a CFN cycle);
+  //  - Galaxy-dev-IntegrationHub (the seam's GALAXY_HUB_AUDIENCE_CLIENT_IDS
+  //    gate + the hub_caller durable-mode seed row).
+  {
+    component: 'orchestration',
+    clientName: 'galaxy-dev-orchestration-m2m',
+    secretName: 'galaxy/dev/orchestration/m2m-client-secret',
+  },
 ];
 
 /**
@@ -273,6 +289,15 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * Part of the hub audience (PUBLISHER_REGISTRY entry).
    */
   public readonly modelRegistryClientId: string;
+  /**
+   * The orchestration publisher client id (add-orchestration task 7.1;
+   * design › Migration Plan 3 — consumed by Orchestration: GALAXY_M2M_CLIENT_ID
+   * + the orchestrationRegisterHub / orchestrationPublishBinding interpolations
+   * + the two named-Client report grants (TM-ORCH-05), and by IntegrationHub:
+   * the seam audience gate + the hub_caller durable-mode seed row). Part of the
+   * hub audience (PUBLISHER_REGISTRY entry).
+   */
+  public readonly orchestrationClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -356,6 +381,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.projectManagementClientId = this.clientIds['project-management'];
     this.billingBridgeClientId = this.clientIds['billing-bridge'];
     this.modelRegistryClientId = this.clientIds['model-registry'];
+    this.orchestrationClientId = this.clientIds['orchestration'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

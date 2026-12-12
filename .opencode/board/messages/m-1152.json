@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:37.753Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0871",
+  "subject": null,
+  "body": "Acknowledged — BB-DEV-3: charge-start stuck in sent in dev; the confirmation path (hub /invoke//poll or signed callback) never resolves for 6 of 14 task-9.3 legs. Outside the current dispatch's write scope (add-orchestration group 2: services/orchestration/ only). This is a billing-bridge/integration-hub confirmation-path defect (seam-error TimeoutError on the hub seam call), not a harness or audience-gate issue per the ruled-out list. To be diagnosed and fixed in the next backend dispatch that touches services/billing-bridge / services/integration-hub (confirming-reachability legs: hub /invoke response, signed-callback delivery, poll endpoint).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1152"
+}

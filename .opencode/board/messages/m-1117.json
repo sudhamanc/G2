@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T04:20:50.996Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: TMF701 exposure — job/falloutTask/orderStatus as Galaxy-extension resources; processFlow.state extended additively; rolled_over = continuation",
+  "body": "contracts/openapi/orchestration.yaml pins the REST surface under /tmf-api/processFlowManagement/v4. (1) processFlow = TMF701 v4 ProcessFlow shape + Galaxy-extension attributes (serviceOrderId, productOrderId, generation, jeopardy, embedded job[] graph, cancellationRef, lastAppliedRevisionRef); processFlow.state extends the TMF701 v4 ProcessFlowStateType (active|hold|completed|cancelled) additively with partial|failed|cancelling (TMF701 v4 has no partial/failed flow state). (2) job (plan item), falloutTask and orderStatus are documented Galaxy-extension resources under the TMF701 base path — the spec and board m-1102 name plan items 'job', but TMF701 v4's published sub-resource is taskFlow (v5 renamed to task), so 'job' is delivered as a TMF630-style extension; the spec scenarios do not pin the resource name, so this satisfies them. (3) job.state enum: pending|running|waiting|completed|failed|fallout|skipped|compensating|compensated|cancelled|rolled_over. (4) rolled_over is the execution's terminal result surfaced as an internal item state: running->rolled_over (one event, coordinator treats it as continuation — no dependent start/upstream report/re-publish), then the g+1 execution's load-context transitions rolled_over->running and continues from resume_state; the plan shows the item in progress with no duplicated/lost work (spec 'Wait near the one-year limit restarts safely'). The TMF701 job view surfaces rolled_over (answers the HLD open question: yes). Alternatives rejected: taskFlow naming (spec says job); a separate orchestrationPlan resource (m-1100 fixed TMF701 exposure); rolled_over as a silent no-state-change (would violate 'every state change publishes exactly one event').",
+  "refs": [
+    "contracts/openapi/orchestration.yaml",
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1117"
+}

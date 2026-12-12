@@ -1,0 +1,696 @@
+"""The TMF701 read surface — served from the plan tables and the
+order-status roll-up only, never by querying durable executions (D10).
+
+``GET /processFlow`` (+ ``/{id}`` with the embedded ``job[]`` graph and
+``/{id}/job``), ``GET /job`` (+ ``/{id}``), ``GET /falloutTask`` (+ ``/{id}``)
+and ``GET /orderStatus/{orderId}``: TMF630 paging (``offset``/``limit``,
+``X-Total-Count``/``X-Result-Count``), ``fields=`` allow-lists as
+post-query projection, UUID-validated ``{id}``.
+
+**Every read is gated by ``viewOrchestrationData``** (D14, m-1129 /
+TM-ORCH-01 — fail closed: VP unavailable → 503, never access; unauthorized →
+403 TMF-shaped, no data). The gate runs **before** any query, so a denied
+caller never reaches the projections.
+
+**No durable-execution API is reachable from this module** (D10 / AGENTS.md
+§2.2 rule 7): the only seam the reads touch is the DSQL provider — the plan
+tables ARE the event-fed projections. ``tests/test_reads.py`` proves it (an
+AST scan of this module plus a run with no Lambda seam wired).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from galaxy_common import (
+    TmfApiError,
+    TmfErrorKind,
+    TmfRequest,
+    TmfResponse,
+    db,
+    tmf_handler,
+)
+from galaxy_common.policy import authorize
+from orchestration import config, deps, domain, repository
+
+__all__ = [
+    "apply_fields",
+    "apply_fields_one",
+    "fallout_to_resource",
+    "job_to_resource",
+    "list_fallout_task_handler",
+    "list_job_handler",
+    "list_process_flow_handler",
+    "list_process_flow_job_handler",
+    "order_status_to_resource",
+    "parse_fields",
+    "parse_paging",
+    "plan_to_resource",
+    "retrieve_fallout_task_handler",
+    "retrieve_job_handler",
+    "retrieve_order_status_handler",
+    "retrieve_process_flow_handler",
+]
+
+#: The Cedar read action gating every read (D14, m-1129 / TM-ORCH-01).
+_VIEW_ACTION = "viewOrchestrationData"
+
+#: Contract paging bounds: offset minimum 0; limit minimum 1, maximum 100
+#: (contract › Limit), default 50.
+_OFFSET_MIN = 0
+_LIMIT_MIN = 1
+_LIMIT_MAX = 100
+_LIMIT_DEFAULT = 50
+
+#: The contract's ``maxLength`` on the free-text filters (orderId,
+#: serviceOrderId, siteId).
+_MAX_FILTER_LEN = 128
+
+#: TMF630 identity + the schema's ``required`` attributes always present
+#: under ``fields=`` selection (the projection can never produce a
+#: schema-violating body — the m-0900 lesson).
+_PLAN_IDENTITY_FIELDS = ("id", "href", "@type", "state")
+_JOB_IDENTITY_FIELDS = ("id", "href", "@type", "state", "processFlowId")
+_FALLOUT_IDENTITY_FIELDS = ("id", "href", "@type", "state", "planId", "itemId")
+
+#: The ``fields=`` allow-lists — every attribute of each contract schema
+#: (contract › ProcessFlow / Job / FalloutTask). An unknown attribute is
+#: rejected with a TMF 400; the selection is a **post-query projection** and
+#: never reaches the SQL text (TM-ORCH-09).
+_PLAN_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "state",
+        "processFlowSpecification",
+        "processFlowDate",
+        "relatedEntity",
+        "relatedParty",
+        "characteristic",
+        "channel",
+        # Galaxy extensions
+        "serviceOrderId",
+        "productOrderId",
+        "generation",
+        "jeopardy",
+        "cancellationRef",
+        "lastAppliedRevisionRef",
+        "job",
+    }
+)
+_JOB_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "state",
+        "processFlowId",
+        "serviceOrderItemId",
+        "patternId",
+        "patternVersion",
+        "stepId",
+        "stepName",
+        "siteId",
+        "dependsOn",
+        "ponr",
+        "pastPONR",
+        "attempt",
+        "executionGeneration",
+        "executionName",
+        "externalRefs",
+        "jeopardy",
+        "dueDate",
+        "lastError",
+        "completionMethod",
+        "startedAt",
+        "completedAt",
+        "stateChangedAt",
+    }
+)
+_FALLOUT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "state",
+        "planId",
+        "itemId",
+        "productOrderId",
+        "serviceOrderId",
+        "failureReason",
+        "failureCode",
+        "attempts",
+        "payload",
+        "lastAction",
+        "resolvedAt",
+        "createdAt",
+        "updatedAt",
+    }
+)
+
+#: The fallout task state enum (contract › listFalloutTask).
+_FALLOUT_STATES = frozenset({"open", "resolved", "cancelled"})
+
+
+# --------------------------------------------------------------------------
+# Request helpers (TMF630 conventions)
+# --------------------------------------------------------------------------
+
+
+def _authorize_view(resource: str, resource_id: str | None = None) -> None:
+    """One fail-closed Cedar decision per read (D14, m-1129 / TM-ORCH-01):
+    ``viewOrchestrationData`` — **not** customerProjectManager; VP unavailable
+    → 503, never access."""
+    authorize(
+        action=_VIEW_ACTION,
+        resource=resource,
+        resource_id=resource_id,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
+def path_id(request: TmfRequest, resource_name: str) -> str | None:
+    """The ``{id}`` path segment following ``resource_name`` (None if absent)."""
+    segments = [segment for segment in request.path.split("/") if segment]
+    for index, segment in enumerate(segments):
+        if segment == resource_name and index + 1 < len(segments):
+            return segments[index + 1]
+    return None
+
+
+def uuid_or_404(value: str | None) -> str:
+    """Parse a uuid path id; a malformed or absent id is a TMF-shaped 404
+    (no such resource — the id is never echoed raw beyond the TMF message)."""
+    if value is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    try:
+        uuid.UUID(value)
+    except ValueError as exc:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND) from exc
+    return value
+
+
+def parse_paging(request: TmfRequest) -> tuple[int, int]:
+    """``(offset, limit)`` from the query, validated against the contract
+    (offset ≥ 0; limit 1..100, default 50). A schema-violating value is
+    **rejected** with a TMF 400 — there is no silent clamping; an **empty**
+    value is a schema violation, not a silent coercion to the default."""
+    offset_raw = request.query.get("offset")
+    if offset_raw is None:
+        offset = 0
+    else:
+        try:
+            offset = int(offset_raw)
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
+    limit_raw = request.query.get("limit")
+    if limit_raw is None:
+        limit = _LIMIT_DEFAULT
+    else:
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from None
+    if offset < _OFFSET_MIN:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    if limit < _LIMIT_MIN or limit > _LIMIT_MAX:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    return offset, limit
+
+
+def page_headers(total: int, returned: int) -> dict[str, str]:
+    """The TMF630 paging response headers."""
+    return {"X-Total-Count": str(total), "X-Result-Count": str(returned)}
+
+
+def parse_fields(request: TmfRequest, allowed: frozenset[str]) -> set[str] | None:
+    """The ``fields=`` selection, validated against the allow-list.
+
+    Returns None when absent. An unknown attribute is rejected with a TMF 400
+    naming it. The selection is a **post-query projection** — it never reaches
+    the SQL text (TM-ORCH-09)."""
+    fields_raw = request.query.get("fields")
+    if not fields_raw:
+        return None
+    selected = {field.strip() for field in fields_raw.split(",") if field.strip()}
+    unknown = sorted(selected - allowed)
+    if unknown:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"Unknown fields attribute '{unknown[0]}'",
+        )
+    return selected
+
+
+def apply_fields(
+    items: list[dict[str, Any]],
+    fields: set[str] | None,
+    identity: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    """``fields=`` attribute selection over a collection (post-query). The
+    identity fields (the schema's ``required`` attributes) are always kept."""
+    if fields is None:
+        return items
+    keep = set(identity) | fields
+    return [{k: v for k, v in item.items() if k in keep} for item in items]
+
+
+def apply_fields_one(
+    item: dict[str, Any], fields: set[str] | None, identity: tuple[str, ...]
+) -> dict[str, Any]:
+    """``fields=`` attribute selection over a single resource."""
+    return apply_fields([item], fields, identity)[0]
+
+
+def _enum_filter(request: TmfRequest, name: str, allowed: frozenset[str]) -> str | None:
+    """An enum query filter, validated against the contract enum (an invalid
+    or empty value is a schema violation → 400)."""
+    if name not in request.query:
+        return None
+    value = request.query[name]
+    if value not in allowed:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} filter must be one of the {name} values",
+        )
+    return value
+
+
+def _text_filter(request: TmfRequest, name: str) -> str | None:
+    """A free-text query filter, bounded by the contract's ``maxLength``
+    (an over-length value is a schema violation → 400). The value is a bound
+    parameter — never interpolated into the SQL text (TM-ORCH-09)."""
+    if name not in request.query:
+        return None
+    value = request.query[name]
+    if len(value) > _MAX_FILTER_LEN:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} exceeds the {_MAX_FILTER_LEN} character bound",
+        )
+    return value
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+# --------------------------------------------------------------------------
+# Resource mapping (the plan tables ARE the projections — D10)
+# --------------------------------------------------------------------------
+
+
+def job_to_resource(item: dict[str, Any]) -> dict[str, Any]:
+    """Map an item row to the contract's ``Job`` shape (Galaxy-extension
+    resource under the TMF701 base path — D11)."""
+    body: dict[str, Any] = {
+        "id": item["id"],
+        "href": f"{config.API_BASE_PATH}/job/{item['id']}",
+        "@type": "Job",
+        "state": item["state"],
+        "processFlowId": item["plan_id"],
+        "serviceOrderItemId": item["service_order_item_id"],
+        "patternId": item["pattern_id"],
+        "patternVersion": item["pattern_version"],
+        "stepId": item["step_id"],
+        "dependsOn": list(item.get("depends_on") or []),
+        "ponr": bool(item["ponr"]),
+        "pastPONR": bool(item["past_ponr"]),
+        "attempt": item["attempt"],
+        "executionGeneration": item["execution_generation"],
+        "jeopardy": bool(item["jeopardy"]),
+    }
+    if item.get("step_name") is not None:
+        body["stepName"] = item["step_name"]
+    if item.get("site_id") is not None:
+        body["siteId"] = item["site_id"]
+    if item.get("execution_name") is not None:
+        body["executionName"] = item["execution_name"]
+    external_refs = item.get("external_refs") or {}
+    if external_refs:
+        body["externalRefs"] = external_refs
+    due_date = _iso(item.get("due_date"))
+    if due_date is not None:
+        body["dueDate"] = due_date
+    if item.get("last_error") is not None:
+        body["lastError"] = item["last_error"]
+    state_changed_at = _iso(item.get("state_changed_at"))
+    if state_changed_at is not None:
+        body["stateChangedAt"] = state_changed_at
+    return body
+
+
+def plan_to_resource(
+    plan: dict[str, Any], *, jobs: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Map a plan row to the contract's ``ProcessFlow`` shape (TMF701 v4 +
+    Galaxy extensions — D11). ``jobs`` embeds the dependency graph (the
+    retrieve view — spec scenario "Read plan by id returns the graph")."""
+    plan_id = plan["id"]
+    body: dict[str, Any] = {
+        "id": plan_id,
+        "href": f"{config.API_BASE_PATH}/processFlow/{plan_id}",
+        "@type": "ProcessFlow",
+        "state": plan["state"],
+        "serviceOrderId": plan["service_order_id"],
+        "productOrderId": plan["product_order_id"],
+        "generation": plan["generation"],
+        "jeopardy": bool(plan["jeopardy"]),
+    }
+    process_flow_date = _iso(plan.get("created_at"))
+    if process_flow_date is not None:
+        body["processFlowDate"] = process_flow_date
+    if plan.get("cancellation_ref") is not None:
+        body["cancellationRef"] = plan["cancellation_ref"]
+    if plan.get("last_applied_revision_ref") is not None:
+        body["lastAppliedRevisionRef"] = plan["last_applied_revision_ref"]
+    if jobs is not None:
+        body["job"] = [job_to_resource(job) for job in jobs]
+    return body
+
+
+def fallout_to_resource(task: dict[str, Any]) -> dict[str, Any]:
+    """Map a fallout-task row to the contract's ``FalloutTask`` shape."""
+    body: dict[str, Any] = {
+        "id": task["id"],
+        "href": f"{config.API_BASE_PATH}/falloutTask/{task['id']}",
+        "@type": "FalloutTask",
+        "state": task["state"],
+        "planId": task["plan_id"],
+        "itemId": task["item_id"],
+        "productOrderId": task["product_order_id"],
+        "serviceOrderId": task["service_order_id"],
+        "failureReason": task["failure_reason"],
+        "attempts": task["attempts"],
+        "payload": task.get("payload") or {},
+        "createdAt": task["created_at"],
+        "updatedAt": task["updated_at"],
+    }
+    if task.get("failure_code") is not None:
+        body["failureCode"] = task["failure_code"]
+    if task.get("last_action") is not None:
+        body["lastAction"] = task["last_action"]
+    resolved_at = _iso(task.get("resolved_at"))
+    if resolved_at is not None:
+        body["resolvedAt"] = resolved_at
+    return body
+
+
+def order_status_to_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """Map an ``orchestration_order_status`` row to the contract's
+    ``OrderStatus`` shape (the roll-up projection — D10)."""
+    body: dict[str, Any] = {
+        "productOrderId": row["product_order_id"],
+        "serviceOrderId": row["service_order_id"],
+        "planId": row["plan_id"],
+        "state": row["state"],
+        "jeopardy": bool(row["jeopardy"]),
+        "itemsTotal": row["items_total"],
+        "itemsCompleted": row["items_completed"],
+        "itemsRunning": row["items_running"],
+        "itemsPending": row["items_pending"],
+        "itemsFailed": row["items_failed"],
+        "updatedAt": row["updated_at"],
+    }
+    if row.get("last_signal") is not None:
+        body["lastSignal"] = row["last_signal"]
+    last_reported_at = _iso(row.get("last_reported_at"))
+    if last_reported_at is not None:
+        body["lastReportedAt"] = last_reported_at
+    return body
+
+
+# --------------------------------------------------------------------------
+# Read handlers (gated by viewOrchestrationData — D14, m-1129)
+# --------------------------------------------------------------------------
+
+
+def list_process_flows(request: TmfRequest) -> TmfResponse:
+    """``GET /processFlow`` — paginated, filterable collection (orderId /
+    serviceOrderId / state)."""
+    _authorize_view("ProcessFlow")
+    offset, limit = parse_paging(request)
+    state = _enum_filter(request, "state", domain.PLAN_STATES)
+    product_order_id = _text_filter(request, "orderId")
+    service_order_id = _text_filter(request, "serviceOrderId")
+    fields = parse_fields(request, _PLAN_FIELDS)
+    total, plans = db.transaction(
+        lambda conn: repository.list_plans(
+            conn,
+            product_order_id=product_order_id,
+            service_order_id=service_order_id,
+            state=state,
+            offset=offset,
+            limit=limit,
+        ),
+        provider=deps.get_provider(),
+    )
+    items = apply_fields(
+        [plan_to_resource(plan) for plan in plans], fields, _PLAN_IDENTITY_FIELDS
+    )
+    return TmfResponse(200, items, headers=page_headers(total, len(items)))
+
+
+def retrieve_process_flow(request: TmfRequest) -> TmfResponse:
+    """``GET /processFlow/{id}`` — the plan **with its embedded ``job[]``
+    graph** (item states, dependencies, PONR positions, jeopardy flags,
+    pattern versions). Unknown id → TMF-shaped 404 naming the id."""
+    _authorize_view("ProcessFlow")
+    plan_id = uuid_or_404(path_id(request, "processFlow"))
+    fields = parse_fields(request, _PLAN_FIELDS)
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        plan = repository.load_plan(conn, plan_id)
+        if plan is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"No processFlow with id {plan_id}.",
+            )
+        items = repository.load_items_for_plan(conn, plan_id)
+        return plan, items
+
+    plan, items = db.transaction(work, provider=deps.get_provider())
+    body = plan_to_resource(plan, jobs=items)
+    return TmfResponse(200, apply_fields_one(body, fields, _PLAN_IDENTITY_FIELDS))
+
+
+def list_process_flow_jobs(request: TmfRequest) -> TmfResponse:
+    """``GET /processFlow/{id}/job`` — the plan's items, paginated,
+    filterable by state and siteId. Unknown plan → TMF-shaped 404."""
+    _authorize_view("PlanItem")
+    plan_id = uuid_or_404(path_id(request, "processFlow"))
+    offset, limit = parse_paging(request)
+    state = _enum_filter(request, "state", domain.ITEM_STATES)
+    site_id = _text_filter(request, "siteId")
+    fields = parse_fields(request, _JOB_FIELDS)
+
+    def work(conn: Any) -> tuple[int, list[dict[str, Any]]]:
+        plan = repository.load_plan(conn, plan_id)
+        if plan is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"No processFlow with id {plan_id}.",
+            )
+        return repository.list_items(
+            conn,
+            plan_id=plan_id,
+            state=state,
+            site_id=site_id,
+            offset=offset,
+            limit=limit,
+        )
+
+    total, items = db.transaction(work, provider=deps.get_provider())
+    bodies = apply_fields(
+        [job_to_resource(item) for item in items], fields, _JOB_IDENTITY_FIELDS
+    )
+    return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
+
+
+def list_jobs(request: TmfRequest) -> TmfResponse:
+    """``GET /job`` — cross-plan item retrieval, filterable by planId /
+    orderId / state / siteId."""
+    _authorize_view("PlanItem")
+    offset, limit = parse_paging(request)
+    plan_id: str | None = None
+    if "planId" in request.query:
+        raw = request.query["planId"]
+        try:
+            uuid.UUID(raw)
+        except ValueError as exc:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message="planId filter must be a UUID",
+            ) from exc
+        plan_id = raw
+    product_order_id = _text_filter(request, "orderId")
+    state = _enum_filter(request, "state", domain.ITEM_STATES)
+    site_id = _text_filter(request, "siteId")
+    fields = parse_fields(request, _JOB_FIELDS)
+    total, items = db.transaction(
+        lambda conn: repository.list_items(
+            conn,
+            plan_id=plan_id,
+            product_order_id=product_order_id,
+            state=state,
+            site_id=site_id,
+            offset=offset,
+            limit=limit,
+        ),
+        provider=deps.get_provider(),
+    )
+    bodies = apply_fields(
+        [job_to_resource(item) for item in items], fields, _JOB_IDENTITY_FIELDS
+    )
+    return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
+
+
+def retrieve_job(request: TmfRequest) -> TmfResponse:
+    """``GET /job/{id}`` — one plan item. Unknown id → TMF-shaped 404."""
+    _authorize_view("PlanItem")
+    item_id = uuid_or_404(path_id(request, "job"))
+    fields = parse_fields(request, _JOB_FIELDS)
+    item = db.transaction(
+        lambda conn: repository.load_item(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    if item is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND, message=f"No job with id {item_id}.")
+    return TmfResponse(
+        200, apply_fields_one(job_to_resource(item), fields, _JOB_IDENTITY_FIELDS)
+    )
+
+
+def list_fallout_tasks(request: TmfRequest) -> TmfResponse:
+    """``GET /falloutTask`` — the operator fallout queue, filterable by
+    orderId and state."""
+    _authorize_view("FalloutTask")
+    offset, limit = parse_paging(request)
+    product_order_id = _text_filter(request, "orderId")
+    state = _enum_filter(request, "state", _FALLOUT_STATES)
+    fields = parse_fields(request, _FALLOUT_FIELDS)
+    total, tasks = db.transaction(
+        lambda conn: repository.list_fallout_tasks(
+            conn,
+            product_order_id=product_order_id,
+            state=state,
+            offset=offset,
+            limit=limit,
+        ),
+        provider=deps.get_provider(),
+    )
+    bodies = apply_fields(
+        [fallout_to_resource(task) for task in tasks],
+        fields,
+        _FALLOUT_IDENTITY_FIELDS,
+    )
+    return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
+
+
+def retrieve_fallout_task(request: TmfRequest) -> TmfResponse:
+    """``GET /falloutTask/{id}`` — one fallout task. Unknown id → TMF-shaped
+    404."""
+    _authorize_view("FalloutTask")
+    task_id = uuid_or_404(path_id(request, "falloutTask"))
+    fields = parse_fields(request, _FALLOUT_FIELDS)
+    task = db.transaction(
+        lambda conn: repository.load_fallout_task(conn, task_id),
+        provider=deps.get_provider(),
+    )
+    if task is None:
+        raise TmfApiError(
+            TmfErrorKind.NOT_FOUND, message=f"No fallout task with id {task_id}."
+        )
+    return TmfResponse(
+        200,
+        apply_fields_one(fallout_to_resource(task), fields, _FALLOUT_IDENTITY_FIELDS),
+    )
+
+
+def retrieve_order_status(request: TmfRequest) -> TmfResponse:
+    """``GET /orderStatus/{orderId}`` — the order-level roll-up projection,
+    served from event-fed projections only (D10). Unknown order → 404."""
+    _authorize_view("OrderStatus")
+    order_id = path_id(request, "orderStatus")
+    if order_id is None or len(order_id) > _MAX_FILTER_LEN:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    row = db.transaction(
+        lambda conn: repository.load_order_status(conn, order_id),
+        provider=deps.get_provider(),
+    )
+    if row is None:
+        raise TmfApiError(
+            TmfErrorKind.NOT_FOUND,
+            message=f"No order status for product order '{order_id}'.",
+        )
+    return TmfResponse(200, order_status_to_resource(row))
+
+
+# --------------------------------------------------------------------------
+# tmf_handler wiring (auth required-by-default; reads are never idempotency-
+# wrapped — ICA-13)
+# --------------------------------------------------------------------------
+
+list_process_flow_handler = tmf_handler(
+    list_process_flows,
+    handler_name="processFlow.list",
+    auth=config.auth_config(),
+)
+
+retrieve_process_flow_handler = tmf_handler(
+    retrieve_process_flow,
+    handler_name="processFlow.retrieve",
+    auth=config.auth_config(),
+)
+
+list_process_flow_job_handler = tmf_handler(
+    list_process_flow_jobs,
+    handler_name="processFlow.job.list",
+    auth=config.auth_config(),
+)
+
+list_job_handler = tmf_handler(
+    list_jobs,
+    handler_name="job.list",
+    auth=config.auth_config(),
+)
+
+retrieve_job_handler = tmf_handler(
+    retrieve_job,
+    handler_name="job.retrieve",
+    auth=config.auth_config(),
+)
+
+list_fallout_task_handler = tmf_handler(
+    list_fallout_tasks,
+    handler_name="falloutTask.list",
+    auth=config.auth_config(),
+)
+
+retrieve_fallout_task_handler = tmf_handler(
+    retrieve_fallout_task,
+    handler_name="falloutTask.retrieve",
+    auth=config.auth_config(),
+)
+
+retrieve_order_status_handler = tmf_handler(
+    retrieve_order_status,
+    handler_name="orderStatus.retrieve",
+    auth=config.auth_config(),
+)

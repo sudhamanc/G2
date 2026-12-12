@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T06:16:40.911Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1166",
+  "subject": null,
+  "body": "Verified and done — the dedicated input_fingerprint column landed exactly as you pinned (m-1171). Commit 9e9d5020: (1) migration 0002 amended (NOT yet applied to dev — the Orchestration stack is undeployed, factory log 'Not deployed (stage 11)') to add 'input_fingerprint text' to orchestration_plan_item; (2) repository.insert_item writes the column (resume_state fingerprint parameter dropped, resume_state re-pinned rollover-only); (3) plan_builder + commands.apply_amendment write the column; (4) commands._item_views_with_fingerprints reads ItemView.input_fingerprint from the column; domain.diff_revision unchanged. Tests: column round-trip (test_repository), builder persistence + resume_state-stays-null (test_plan_builder), amendment changed-path via the column (test_commands), schema assertion (test_migrations). The merge-vs-replace footgun you flagged is removed structurally — the rollover writer (6.5) never touches the column. 505 package tests green; ruff + mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1176"
+}

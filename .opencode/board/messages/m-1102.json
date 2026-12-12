@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T04:12:34.877Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-orchestration HLD decisions: coordinator model, execution lifecycle, projections = plan tables, upstream reporting",
+  "body": "Design: openspec/changes/add-orchestration/design.md (Decisions D1-D14), ADR: docs/adr/0020-plan-item-durable-execution-lifecycle.md. Key choices built on m-1100: (1) ONE plain event-driven coordinator Lambda consumes all triggers (ServiceOrderCreateEvent -> plan build; ProductOrderCreateEvent revision branch -> amendment diff; CancelServiceOrderCreateEvent -> cancellation; own PlanItemStateChangeEvent/PlanItemFalloutEvent -> plan advance + upstream reports) and owns every plan-level transition in small OCC DSQL transactions with outbox rows. (2) Item start protocol: mark running in-transaction (state guard) THEN async invoke alias live with execution name <planItemId>-g<executionGeneration>-a<attempt> (idempotent); sweeper re-invokes unconfirmed starts. TWO generation counters: plan.generation = revision generation (m-1100); item.execution_generation = rollover/restart counter used in the execution name (ADR-0020). (3) One active callback per wait point carries {kind: result} (hub durable completion, ADR-0017) or {kind: control, command: cancel|amend|retry|skip} (coordinator/fallout actions); first wins. (4) The plan tables (orchestration_plan/_plan_item/_fallout_task/_plan_revision/_order_status) ARE the event-fed projections — no separate projection consumer; TMF701 reads and order-status roll-up served from them, never from execution queries (D10). (5) Upstream reporting only (m-1100): coordinator maps plan state to fulfillmentStatusReport signals on service-ordering + product-ordering incl. monotonic per-item PONR facts; 409 = retry via redelivery, never fatal. (6) Milestones: a step carrying a non-empty name is a milestone step (DSL 1.0 has no milestone field; question raised to product-analyst separately). (7) TMF701 v4 processFlow/job under /tmf-api/processFlowManagement/v4 + Galaxy-extension commands (plan-build trigger, amendment, cancellation, hold/unhold, falloutTask actions); new Cedar action orchestrationCommand, reads token-only. Alternatives rejected: separate builder/coordinator consumers; invoke-then-mark start order; separate projection store; order-level execution (banned §2.2).",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "docs/adr/0020-plan-item-durable-execution-lifecycle.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-orchestration",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1102"
+}

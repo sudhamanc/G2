@@ -17,8 +17,10 @@
   "stage": null,
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-0927"
+  "id": "m-0927",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:16:32.675Z"
 }

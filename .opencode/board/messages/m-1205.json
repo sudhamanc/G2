@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T08:24:42.565Z",
+  "author": "security-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: security review PASS — all threat-model rows verified against delivered code",
+  "body": "Stage 9 (review-security) complete. Verdict: PASS — no blocker or major findings. Every threat-model row (TM-ORCH-01…23) and every §4 Galaxy-specific check verified against the delivered code with file:line evidence in openspec/changes/add-orchestration/factory/review-security.md. Explicit verification list all confirmed: viewOrchestrationData/orchestrationCommand gates fail-closed on all 14 operations (no customerProjectManager path); control-callback validation legs incl. the ORCH-DEFECT-1 amend/retry re-run fix; ARN-only cross-stack callback grant (no wildcard, no InvokeFunction); named-Client report grants (never blanket principal is Client); queue producer-trust invariant (EventBridge-only SendMessage + non-TLS Deny); assert_no_secrets on external_refs + callback/result payloads + fallout payload + event envelopes; envelope source/type validation + trigger-only own events; secrets only via Secrets Manager (git grep clean — only test sentinels); no secrets in step results. Runs: security suite 39 pass/1 skip (real-Cedar leg needs cedarpy — deploy smoke covers), service suite 509 pass, npm audit 0 vulns, pip-audit clean, cdk synth exit 0 with cdk-nag active (0 violations). One non-blocking observation (OBS-2: wait-for-operator invalid-command returns noop instead of re-entering the wait — safe, covered by the coordinator re-invoke path). One out-of-scope red-flag posted to factory (m-1203: 12 corrupted board message files from earlier changes).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1205"
+}

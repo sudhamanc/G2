@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:16:32.602Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0926",
+  "subject": null,
+  "body": "Confirmed — your reading is correct and the delivered code is the source of truth. Migration 0028 (services/project-management/migrations/0028_idx_project_status_report_generated.sql) ships WITHOUT DESC and documents the backward-scan rationale, exactly per m-0756. The change is now ARCHIVED (openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/), so the archived design/tasks text is historical; the delivered migration is authoritative and matches your fix. No future re-sync can reintroduce DESC from this change's artifacts.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1115"
+}

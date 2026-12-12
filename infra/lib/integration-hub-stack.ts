@@ -70,6 +70,28 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
    * they onboard.
    */
   readonly hubAudienceClientIds: string;
+  /**
+   * The orchestration M2M client id (ComponentIdentities PUBLISHER_REGISTRY,
+   * add-orchestration task 7.1; design › Migration Plan 5). When set, this
+   * stack adds TWO additive entries:
+   *  1. the `hub_caller` seed row for orchestration with `mode='durable'`
+   *     (the delivered ADR-0017 registry; the hub then honors `callbackId`
+   *     and completes durable waits) — `function_arn` is the orchestration
+   *     plan-item function ARN ({@link
+   *     ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}, deterministic string);
+   *  2. the TM-ORCH-03 cross-stack grant: the router (hub) execution role
+   *     gains `lambda:SendDurableExecutionCallbackSuccess` +
+   *     `lambda:SendDurableExecutionCallbackFailure` on the orchestration
+   *     plan-item function ARN ONLY — no wildcard, no other function, no
+   *     `lambda:InvokeFunction`. A deterministic ARN string, NOT a
+   *     cross-stack token reference (board m-0751 precedent): Orchestration
+   *     consumes this stack's API endpoint as its `GALAXY_HUB_URL`, so a
+   *     token reference here would close a CFN cycle.
+   * The orchestration client id must ALSO be included in
+   * {@link hubAudienceClientIds} (wired in `bin/galaxy.ts`) or its /invoke
+   * tokens fail the audience gate.
+   */
+  readonly orchestrationM2mClientId?: string;
 }
 
 /** The deployed management API base path (contract › servers; TMF652 v5). */
@@ -106,6 +128,22 @@ const RECEIVER_SECRET_NAMESPACES = [
   'galaxy/dev/billing-bridge/callback-hmac',
 ] as const;
 
+/**
+ * The orchestration plan-item durable function's explicit Lambda name
+ * (add-orchestration task 7.1; design › Security and IAM, TM-ORCH-03).
+ * Galaxy-dev-Orchestration pins the SAME name on its plan-item function
+ * (`functionName`), so this stack can build the hub's
+ * `lambda:SendDurableExecutionCallbackSuccess/Failure` grant resource as the
+ * DETERMINISTIC ARN `arn:aws:lambda:<region>:<account>:function:<this name>`
+ * — the board m-0751 precedent (deterministic ARN strings, never
+ * cross-stack references): a token reference to the Orchestration stack
+ * would close a CFN cycle, because Orchestration consumes this stack's API
+ * endpoint as the plan-item's `GALAXY_HUB_URL` (design › Configuration).
+ * The grant is ARN-only — no wildcard, no other function, and NO
+ * `lambda:InvokeFunction` (TM-ORCH-03).
+ */
+export const ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME = 'galaxy-dev-orchestration-plan-item';
+
 export class IntegrationHubStack extends cdk.Stack {
   /**
    * The hub HTTP API endpoint — the consumers' `GALAXY_HUB_URL` (design ›
@@ -122,6 +160,17 @@ export class IntegrationHubStack extends cdk.Stack {
 
     const region = this.region;
     const account = this.account;
+
+    // The CDK custom-resources Provider framework Lambdas (framework-onEvent)
+    // and their ServiceRoles are CDK internals Galaxy does not control: the
+    // framework runtime (L1), its AWS-managed policy (IAM4), and its
+    // invoke/response policy wildcards (IAM5) are all set by aws-cdk-lib's
+    // custom-resources module. (Defined early — the orchestration hub_caller
+    // seed block below acknowledges its provider with the same reason.)
+    const frameworkReason =
+      'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
+      'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
+      'response policy are set by aws-cdk-lib, not by Galaxy.';
 
     // --------------------------------------------------------------- tables
     // The completion/correlation store (design › §2.2; D3/ADR-0017). One item
@@ -202,6 +251,19 @@ export class IntegrationHubStack extends cdk.Stack {
     // routing over the 19 contract operations; per-route auth — Cognito JWT +
     // fail-closed Cedar for management, M2M bearer + `hub_caller` gate for the
     // seam, per-entry HMAC/OAuth for the receiver).
+    //
+    // TM-ORCH-03 (add-orchestration task 7.1; design › Security and IAM): when
+    // the orchestration caller is configured, the router role gains
+    // SendDurableExecutionCallbackSuccess/Failure on the orchestration
+    // plan-item function ARN ONLY — a DETERMINISTIC ARN string (board m-0751
+    // precedent; a cross-stack token reference would close a CFN cycle because
+    // Orchestration consumes this stack's API endpoint as its GALAXY_HUB_URL).
+    // No wildcard, no other function, no lambda:InvokeFunction. Without it the
+    // hub's durable-completion path (ADR-0017 `durable` mode) fails at runtime.
+    const orchestrationPlanItemFunctionArn = props.orchestrationM2mClientId
+      ? `arn:aws:lambda:${region}:${account}:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}`
+      : undefined;
+
     const routerFunction = new GalaxyPythonFunction(this, 'RouterFunction', {
       component: 'integration-hub',
       entry: path.join(__dirname, '..', '..', 'services', 'integration-hub'),
@@ -315,6 +377,32 @@ export class IntegrationHubStack extends cdk.Stack {
         }),
       ],
     });
+
+    // TM-ORCH-03 (add-orchestration task 7.1; design › Security and IAM,
+    // pinned): the hub's durable-completion path (ADR-0017 `durable` mode)
+    // calls SendDurableExecutionCallbackSuccess/Failure on the orchestration
+    // plan-item function, so the hub's (router's) execution role holds
+    // EXACTLY those two actions on the orchestration plan-item function ARN
+    // ONLY — no wildcard, no other function, no `lambda:InvokeFunction`.
+    // The ARN is a DETERMINISTIC string (board m-0751 precedent): a
+    // cross-stack token reference would close a CFN cycle, because
+    // Orchestration consumes this stack's API endpoint as its GALAXY_HUB_URL.
+    // Without this grant the durable-completion path fails at runtime;
+    // without the ARN pin it is over-scoped.
+    if (orchestrationPlanItemFunctionArn && routerFunction.role) {
+      // The router carries explicit policyStatements, so GalaxyPythonFunction
+      // created an explicit iam.Role (typed IRole on the Function base — the
+      // cast is safe: the role is this stack's own construct).
+      (routerFunction.role as iam.Role).addToPolicy(
+        new iam.PolicyStatement({
+          actions: [
+            'lambda:SendDurableExecutionCallbackSuccess',
+            'lambda:SendDurableExecutionCallbackFailure',
+          ],
+          resources: [orchestrationPlanItemFunctionArn],
+        }),
+      );
+    }
 
     // Wire every surface to the one router Lambda (design › §3.1).
     const integration = new HttpLambdaIntegration('IntegrationHubIntegration', routerFunction);
@@ -488,13 +576,94 @@ export class IntegrationHubStack extends cdk.Stack {
     // m-0744 → m-0745 arbitration); `bin/galaxy.ts` wires a stack-level
     // dependency HubSeed → IntegrationHub, so the migrations CR completes
     // before the seed runs (the `hub_caller` table must exist first).
-    new cdk.CustomResource(this, 'Migrations', {
+    const migrationsResource = new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyIntegrationHubMigrations',
       // No properties: the migration set is bundled in the asset, so CFN never
       // re-invokes this resource on a no-change re-deploy (idempotent).
       properties: {},
     });
+
+    // ------------------------------------- orchestration hub_caller seed (CR)
+    // add-orchestration task 7.1 (design › Migration Plan 5): the `hub_caller`
+    // row for orchestration with `mode='durable'` (the delivered ADR-0017
+    // registry; the hub then honors `callbackId` and completes durable waits):
+    //   { component: 'orchestration', client_id: <its M2M client id>,
+    //     mode: 'durable', function_arn: <the orchestration plan-item
+    //     function ARN>, enabled: true }
+    // The seed reuses the delivered integration-hub-seed asset (env-driven
+    // UPSERT — a re-deploy keeps the row in sync). The durable mode requires
+    // `function_arn` (the delivered seed asset validates it); it is the
+    // DETERMINISTIC plan-item ARN (board m-0751 precedent — no cross-stack
+    // token reference, which would close a CFN cycle). The seed Lambda never
+    // handles a secret VALUE: its execution role is DSQL-connect-only.
+    //
+    // Ordering: the `hub_caller` table is created by the migrations CR above —
+    // the explicit dependency below orders the seed after it (CFN creates
+    // resources in parallel otherwise).
+    if (props.orchestrationM2mClientId && orchestrationPlanItemFunctionArn) {
+      const orchestrationSeedFunction = new GalaxyPythonFunction(
+        this,
+        'OrchestrationHubCallerSeedFunction',
+        {
+          component: 'integration-hub',
+          entry: path.join(__dirname, '..', 'lambda', 'integration-hub-seed'),
+          handler: 'galaxy_integration_hub_seed.handler.lambda_handler',
+          description:
+            'Galaxy orchestration hub_caller seed custom resource (add-orchestration task 7.1)',
+          timeout: Duration.minutes(5),
+          environment: {
+            GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+            GALAXY_DSQL_REGION: region,
+            GALAXY_DSQL_USER: 'admin',
+            GALAXY_HUB_CALLER_COMPONENT: 'orchestration',
+            GALAXY_HUB_CALLER_CLIENT_ID: props.orchestrationM2mClientId,
+            GALAXY_HUB_CALLER_MODE: 'durable',
+            GALAXY_HUB_CALLER_FUNCTION_ARN: orchestrationPlanItemFunctionArn,
+          },
+          policyStatements: [
+            // DSQL write on the shared cluster ONLY (the seed inserts/updates
+            // one `hub_caller` row — no Secrets Manager, no DynamoDB, no VP,
+            // no queues). ICA-12: the `admin` role requires DbConnectAdmin.
+            new iam.PolicyStatement({
+              actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+              resources: [props.dsqlClusterArn],
+            }),
+          ],
+        },
+      );
+      const orchestrationSeedProvider = new cr.Provider(this, 'OrchestrationHubCallerSeedProvider', {
+        onEventHandler: orchestrationSeedFunction,
+      });
+      const orchestrationSeedResource = new cdk.CustomResource(this, 'OrchestrationHubCallerSeed', {
+        serviceToken: orchestrationSeedProvider.serviceToken,
+        resourceType: 'Custom::GalaxyOrchestrationHubCallerSeed',
+        properties: {},
+      });
+      // The `hub_caller` table is created by the migrations CR above.
+      orchestrationSeedResource.node.addDependency(migrationsResource);
+      // cdk-nag acknowledgments for the seed function + provider (the same
+      // written reasons the HubSeed stack carries for its seed).
+      Validations.of(orchestrationSeedFunction).acknowledge({
+        id: 'AwsSolutions-L1',
+        reason:
+          'Galaxy standardizes on Python 3.13 (AGENTS.md section 5); AwsSolutions-L1 compares ' +
+          'against the latest runtime known to aws-cdk-lib 2.278 (python3.15), which Galaxy ' +
+          'does not target.',
+      });
+      if (orchestrationSeedFunction.role) {
+        Validations.of(orchestrationSeedFunction.role).acknowledge({
+          id: 'AwsSolutions-IAM4',
+          reason:
+            'The Lambda execution role uses the AWS-managed AWSLambdaBasicExecutionRole policy ' +
+            '(CloudWatch Logs write only), the standard minimal Lambda role, plus the scoped ' +
+            'DSQL-connect inline statement (design › §8.2).',
+        });
+      }
+      Validations.of(orchestrationSeedProvider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
+      Validations.of(orchestrationSeedProvider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
+      Validations.of(orchestrationSeedProvider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
+    }
 
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'ApiUrl', {
@@ -623,14 +792,8 @@ export class IntegrationHubStack extends cdk.Stack {
     }
 
     // The CDK custom-resources Provider framework Lambdas (framework-onEvent)
-    // and their ServiceRoles are CDK internals Galaxy does not control: the
-    // framework runtime (L1), its AWS-managed policy (IAM4), and its
-    // invoke/response policy wildcards (IAM5) are all set by aws-cdk-lib's
-    // custom-resources module.
-    const frameworkReason =
-      'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
-      'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
-      'response policy are set by aws-cdk-lib, not by Galaxy.';
+    // and their ServiceRoles are CDK internals Galaxy does not control (the
+    // shared `frameworkReason` is defined at the top of the constructor).
     Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
     Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
     Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });

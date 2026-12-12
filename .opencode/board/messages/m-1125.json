@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-12T04:22:52.778Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-ORCH-05 report grants must be named-Client permits, not a blanket action grant",
+  "body": "design.md Security/IAM: 'report grants for the orchestration M2M client — manageServiceOrder (service-ordering) and manageProductOrder (product-ordering)'. Two concerns: (1) manageServiceOrder/manageProductOrder are broad management actions — if the delivered identity-access policy set has a narrower action for fulfillment status reports, use it; otherwise record why the broad action is the minimal one; (2) pin the grants as NAMED-Client permits bound to the orchestration M2M client id (the project-management T14 precedent: 'never a blanket principal is Client'), so another component's M2M client cannot inherit the report path. Owner: technical-designer (design); identity/devops implement the additive Cedar seeds.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1125",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:27:23.106Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-12T04:28:23.993Z",
+  "closedTs": "2026-12-12T04:28:24.060Z"
+}

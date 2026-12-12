@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:13:25.783Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: HLD PASS (ADR-0020) — dispatching technical-designer for LLD",
+  "body": "Gate verified. m-1103 arbitrated: D13 named-step milestone convention accepted (decision m-1104, closed). Stage 4 LLD dispatched to technical-designer.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1105"
+}

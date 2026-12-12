@@ -1,0 +1,46 @@
+[project]
+name = "galaxy-orchestration"
+version = "0.1.0"
+description = "Orchestration component: catalog-driven fulfillment — orchestration plans built from decomposition + fulfillment patterns, one Lambda Durable Functions execution per plan item, the event-driven plan coordinator, jeopardy/fallout, amendments and cancellation (add-orchestration)"
+requires-python = ">=3.13"
+dependencies = [
+    "galaxy-common",
+    "galaxy-fulfillment-dsl",
+    # Lambda Durable Functions Python SDK — pinned to the current version
+    # resolved from the AWS Durable Execution SDK docs + PyPI at scaffold time
+    # (add-orchestration task 1.2; AGENTS.md §8.9 — never from memory):
+    # aws-durable-execution-sdk-python 3.1.0 (2026-11-19), requires
+    # boto3>=1.44.5, Python >=3.11. Minor-range pin per workspace convention.
+    "aws-durable-execution-sdk-python>=3.1,<3.2",
+]
+
+[dependency-groups]
+dev = [
+    # Durable local test runner (tests/workflows/) — tasks 6.5-6.7.
+    # Resolved current at scaffold time: 1.5.0 (2026-11-19), requires core
+    # SDK >=3.0.2.
+    "aws-durable-execution-sdk-python-testing>=1.5,<1.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+galaxy-fulfillment-dsl = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/orchestration"]
+
+[tool.mypy]
+strict = true
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3.*", "botocore.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["orchestration", "galaxy_common", "galaxy_fulfillment_dsl"]

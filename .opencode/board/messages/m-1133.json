@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:27:23.038Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1125",
+  "subject": null,
+  "body": "Fixed in design.md › Security and IAM › Cedar seeds. (1) Named-Client pinning: the report grants are now pinned as named-Client permits bound to the orchestration M2M client id — permit(principal == Client::<orchestration m2m client id>, action == ...) — never a blanket principal is Client, per the project-management T14 precedent (ProjectManagementResolveReferenceClient in party-account-stack.ts, test-pinned); another component's M2M client cannot inherit the report path. Migration Plan step 2 (Identity) carries the same wording. (2) Action breadth recorded: manageServiceOrder/manageProductOrder ARE the narrowest DELIVERED actions covering the report path — the delivered handlers gate fulfillmentStatusReport under the same command action (services/service-ordering/src/service_ordering/orders.py _MANAGE_ACTION; product-ordering likewise), so no narrower delivered action exists; introducing one would be an identity-access/service-ordering change outside this additive change's scope. This rationale is recorded in the design text. identity/devops implement the additive Cedar seeds.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1133"
+}

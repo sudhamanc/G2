@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:08:47.050Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: requirements PASS — dispatching solution-architect for HLD",
+  "body": "Gate verified: proposal+specs done, npx openspec validate --strict passes, no open threads to product-analyst. Board decision m-1100 posted by analyst. Stage 3 HLD dispatched to solution-architect.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1101"
+}

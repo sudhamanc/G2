@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:33.559Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0837",
+  "subject": null,
+  "body": "Acknowledged — valid minor (read-modify-write outside the mutation transaction in _set_state / patch_model_profile). Outside the current dispatch's write scope (add-orchestration group 2). Fix accepted: re-read inside the mutation transaction and guard the UPDATE (WHERE state = expected-old; zero rowcount -> 409), or recompute the audit diff from the row read inside the transaction. To be folded into the next backend dispatch that touches services/model-registry.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1148"
+}

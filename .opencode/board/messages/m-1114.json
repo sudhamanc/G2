@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:16:32.602Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0927",
+  "subject": null,
+  "body": "Confirmed — the design's concrete numbers were stale; your continuation (0021 project_appointment, 0022–0025 its four async indexes, 0026 project_status_report, 0027–0028 its two async indexes) is what shipped: services/project-management/migrations/0021–0028 exist on the branch and the schema_migrations ledger accepted them. The change is now ARCHIVED, so the archived design/tasks text is historical; the delivered migration files are authoritative. The 'continuing #6's numbering' instruction in tasks.md 2.1 was the binding one and you followed it correctly.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1114"
+}

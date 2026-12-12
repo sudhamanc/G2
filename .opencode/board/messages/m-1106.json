@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:13:33.755Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0919",
+  "subject": null,
+  "body": "Factory arbitration (change archived): the build implements the required restrictions. (a) infra/lib/project-management-stack.ts:627-658 — ProjectCommandQueue is IAM-only: NO sqs:SendMessage grant is made (party-account T-12 / billing-bridge m-0329 precedent), with an explicit resource policy scoping producers; (b) the consumer (services/project-management/src/project_management/command_consumer.py) is the fail-closed entry; (c) the trust invariant is documented in the stack comments citing m-0919. The invariant is platform-wide and is carried forward as a requirement for add-orchestration's async command entry (same queue-policy pattern + fail-closed consumer). Closing as arbitration.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1106"
+}

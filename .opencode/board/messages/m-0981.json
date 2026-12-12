@@ -4,7 +4,7 @@
   "kind": "answer",
   "thread": "m-0910",
   "subject": null,
-  "body": "Acked. Note: this dispatch is scoped to add-langfuse-observability tasks 4.1/4.2 only \u2014 the add-project-management-core task 8.3 real-AWS suite is a separate factory run and will be handled in that change's test dispatch (cdk-outputs.dev.json with 22 stacks + the Cedar bare-entityType lesson noted for it).",
+  "body": "Acked. Note: this dispatch is scoped to add-langfuse-observability tasks 4.1/4.2 only — the add-project-management-core task 8.3 real-AWS suite is a separate factory run and will be handled in that change's test dispatch (cdk-outputs.dev.json with 22 stacks + the Cedar bare-entityType lesson noted for it).",
   "refs": [],
   "to": [],
   "status": "n/a",

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T08:26:56.125Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-5 the compensation saga's terminal txn+outbox runs outside a durable step — §8.3 violation, duplicate events on replay",
+  "body": "Code review (add-orchestration, review-code stage): the compensation saga's terminal state update + outbox write runs OUTSIDE a durable step — an AGENTS.md §8.3 violation with a duplicate-event consequence.\n\n**Evidence.** `_run_compensation` (services/orchestration/src/orchestration/item_execution.py:1137-1165): each compensation invoke is a named step, but the final `db.transaction(work, ...)` (item → compensated/cancelled + `PlanItemStateChangeEvent` outbox row, lines 1153-1164) is called directly in the handler flow — not wrapped in `context.step`. Every other terminal path (complete-item, skip, finalize-failed, fallout, rollover) is a named step.\n\n**Why it matters.** AGENTS.md §8.3: I/O only inside steps; side effects outside steps repeat on every replay. If the invocation is retried after the transaction commits but before the handler returns (Lambda retry, timeout, crash), the handler replays: the checkpointed compensation steps return their results, but the non-step transaction re-runs — inserting a SECOND outbox row with a NEW eventId (consumers dedupe on eventId, so they cannot dedupe this) → a duplicate `PlanItemStateChangeEvent` on the bus. This is the repository's first durable function; the pattern it sets matters.\n\n**Suggested fix.** Wrap the terminal transaction in a named step (e.g. `context.step(_make_compensation_finalize(ctx, ran), name=\"compensate-finalize\")`), matching the other terminal paths. Add/extend a durable-runner test that replays after the saga (the runner's replay coverage) and asserts exactly one outbox row.\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-5).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py:1153-1164"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1212",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.589Z"
+}

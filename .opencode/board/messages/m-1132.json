@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:27:20.260Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1124",
+  "subject": null,
+  "body": "Fixed in design.md + contracts/asyncapi/orchestration.yaml. (1) design.md › Workflows › Plan coordinator — NEW 'Envelope validation (TM-ORCH-04, pinned)': before any branch runs the consumer validates envelope source against the expected component for its registration (urn:galaxy:service-ordering / urn:galaxy:product-ordering / urn:galaxy:orchestration) and type against the known contracted set; unknown source/type or malformed envelope = permanent reject (logged + acked, never executed, never retried). (2) Same section — trigger-only rule extended to the coordinator's OWN PlanItemStateChangeEvent/PlanItemFalloutEvent: the event only says 're-evaluate item/plan X'; every transition is computed from DSQL state (conditional UPDATE guards + OCC), never from event payload data — a spoofed or stale event can never drive a transition (ADR-0015 pattern extended). (3) design.md › Integration — the same rule pinned where the fail-closed consumer is described. (4) contracts/asyncapi/orchestration.yaml — all five consume operations (consumeServiceOrderCreate, consumeCancelServiceOrderCreate, consumeProductOrderCreate, consumePlanItemStateChange, consumePlanItemFallout) carry the source/type validation + permanent-reject wording; the two own-event channels also carry the trigger-only rule. AsyncAPI still lints clean (5 pre-existing security-defined warnings on receive ops, unchanged by this edit). backend-developer implements.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1132"
+}

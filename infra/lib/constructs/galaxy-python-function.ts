@@ -169,6 +169,17 @@ export interface GalaxyPythonFunctionProps {
   readonly entry: string;
   /** Handler, e.g. `galaxy_health.handler.handler`. */
   readonly handler: string;
+  /**
+   * Explicit Lambda function name (add-orchestration task 7.2). Set by the
+   * orchestration plan-item durable function so its ARN is DETERMINISTIC —
+   * the IntegrationHub stack builds the TM-ORCH-03 grant as an ARN string
+   * (board m-0751 precedent; a cross-stack token reference would close a CFN
+   * cycle). Safe with `durableConfig` because the function is CREATED with
+   * its durable configuration (the AWS docs' replacement caveat applies only
+   * to ADDING durability to an existing function). Omitted everywhere else
+   * (CDK generates the name).
+   */
+  readonly functionName?: string;
   readonly description?: string;
   readonly environment?: Record<string, string>;
   /** Memory size in MB. Default 256. */
@@ -196,6 +207,24 @@ export interface GalaxyPythonFunctionProps {
    * them to.
    */
   readonly additionalManagedPolicies?: iam.IManagedPolicy[];
+  /**
+   * Lambda Durable Functions configuration (add-orchestration task 7.2;
+   * ADR-0020). When set, the function is created WITH durable execution
+   * enabled — it can only be enabled at creation, never added to an existing
+   * function (a replacement would be required, and the AWS docs forbid an
+   * explicit `functionName` in that path). Two effects:
+   *  1. the explicit execution role (created when {@link policyStatements} is
+   *     set) attaches the AWS-managed
+   *     `service-role/AWSLambdaBasicDurableExecutionRolePolicy` (the
+   *     checkpoint permissions — `lambda:CheckpointDurableExecution` +
+   *     `lambda:GetDurableExecutionState`) INSTEAD of the standard
+   *     `AWSLambdaBasicExecutionRole`;
+   *  2. the `durableConfig` is passed through to the Lambda function (CDK
+   *     renders `DurableConfig` on `AWS::Lambda::Function`).
+   * The `live` alias + qualified-ARN invocation convention lives in the
+   * {@link GalaxyDurableFunction} construct, which wraps this one.
+   */
+  readonly durableConfig?: lambda.DurableConfig;
 }
 
 /**
@@ -206,9 +235,13 @@ export interface GalaxyPythonFunctionProps {
  * with `uv` local bundling (manylinux aarch64 wheels) and falls back to Docker;
  * set `GALAXY_DOCKER_BUNDLING=1` (or `forceDockerBundling`) to force Docker.
  *
- * No alias is created here — the `live` qualified alias belongs to the future
- * `GalaxyDurableFunction` construct (AGENTS.md §8.3), so this stays alias-free
- * and is not mistaken for a durable function.
+ * No alias is created here — the `live` qualified alias belongs to the
+ * {@link GalaxyDurableFunction} construct (AGENTS.md §8.3), so this stays
+ * alias-free and is not mistaken for a durable function. The `durableConfig`
+ * prop (add-orchestration task 7.2) enables durable execution at creation and
+ * swaps the role's managed policy to
+ * `AWSLambdaBasicDurableExecutionRolePolicy`; the alias convention still lives
+ * in {@link GalaxyDurableFunction}.
  */
 export class GalaxyPythonFunction extends lambda.Function {
   constructor(scope: Construct, id: string, props: GalaxyPythonFunctionProps) {
@@ -229,6 +262,13 @@ export class GalaxyPythonFunction extends lambda.Function {
     // super(); otherwise CDK auto-creates the minimal default role. The role is
     // a sibling of the function under the same scope (same pattern as the log
     // group, since `this` is unavailable before super()).
+    //
+    // Durable functions (add-orchestration task 7.2; ADR-0020): when
+    // `durableConfig` is set, the role attaches the AWS-managed
+    // AWSLambdaBasicDurableExecutionRolePolicy (the checkpoint permissions)
+    // INSTEAD of the standard AWSLambdaBasicExecutionRole — CDK only
+    // auto-attaches the durable policy when it creates the role itself, so an
+    // explicit role must attach it explicitly (the durable IaC doc's pattern).
     let executionRole: iam.IRole | undefined;
     const policyStatements = props.policyStatements ?? [];
     if (policyStatements.length > 0) {
@@ -237,7 +277,11 @@ export class GalaxyPythonFunction extends lambda.Function {
         description: props.description ?? `Galaxy ${id} execution role`,
       });
       role.addManagedPolicy(
-        iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName(
+          props.durableConfig
+            ? 'service-role/AWSLambdaBasicDurableExecutionRolePolicy'
+            : 'service-role/AWSLambdaBasicExecutionRole',
+        ),
       );
       for (const statement of policyStatements) {
         role.addToPolicy(statement);
@@ -251,6 +295,7 @@ export class GalaxyPythonFunction extends lambda.Function {
     super(scope, id, {
       runtime: lambda.Runtime.PYTHON_3_13,
       architecture: lambda.Architecture.ARM_64,
+      functionName: props.functionName,
       memorySize: props.memorySize ?? 256,
       timeout: props.timeout ?? Duration.seconds(30),
       handler: props.handler,
@@ -267,6 +312,9 @@ export class GalaxyPythonFunction extends lambda.Function {
       },
       role: executionRole,
       logGroup,
+      // Durable execution (add-orchestration task 7.2; ADR-0020): rendered as
+      // `DurableConfig` on AWS::Lambda::Function — enabled AT CREATION only.
+      durableConfig: props.durableConfig,
       code: lambda.Code.fromAsset(props.entry, {
         bundling: {
           image: lambda.Runtime.PYTHON_3_13.bundlingImage,

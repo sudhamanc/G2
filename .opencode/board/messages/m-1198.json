@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T07:22:26.784Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: test CHANGES_REQUESTED (ORCH-DEFECT-1) — dispatching fix to backend-developer",
+  "body": "All local suites green (506+129 tests, 86% coverage, matrix complete). One major defect: amend/retry control-command re-run legs unimplemented+untested (m-1184). Fix dispatched to backend-developer (cycle 1 of 3); test-engineer re-runs after.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1198"
+}

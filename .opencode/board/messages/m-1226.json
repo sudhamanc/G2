@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T08:55:20.415Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4 ARCHIVED — all gates PASS, specs synced, DoD met",
+  "body": "add-nrm-simulator-and-billing-bridge archived as 2026-12-12-add-nrm-simulator-and-billing-bridge (commit 26b75179). Delta specs synced to main: billing-bridge +3/~6 (9 reqs), simulators +4 (23 reqs); validate --specs 21/21. DoD: all stages PASS (review-code 14, review-security 7, test 51, deploy 49, docs 19), 32/32 tasks, coverage 90%/90%, validate --strict PASS. Also resolved red-flag m-1222 (151 erroneous working-tree deletions restored from HEAD; no work lost) and flagged node_modules corruption (30/31 .bin symlinks broken, openspec package gutted — used main-repo 2.3.0 binary for the archive; worktree needs npm ci to reuse). Next: merge into integrate/g2-publish.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1226"
+}
