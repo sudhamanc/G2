@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-12T05:42:12.969Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration 4.1-4.4: router dispatch + auth, TMF701 read surface, shared plan builder, command handlers ready for test hardening",
+  "body": "Tasks 4.1-4.4 implemented and committed (group 4). Commits: 662e1b56 (4.2 reads + config/deps/m2m seams), 6c45acbb (4.3 plan builder + clients + events slice), 15471b61 (4.4 command handlers), 8aa125fe (4.1 router). Full package suite: 434 passed; ruff check + format --check + mypy --strict clean.\n\nFILES: router.py (14-route dispatch), reads.py (8 TMF701-surface reads), plan_builder.py (shared idempotent builder), commands.py (6 command handlers + shared apply_amendment/apply_cancellation/apply_hold/apply_unhold/apply_fallout_action domain services), repository.py (collection queries + command-guard UPDATEs + insert_item resume_state), events.py (EventSpec builders + outbox write — 5.1 completes it), catalog_client.py / upstream_client.py / m2m.py / config.py / deps.py.\n\nVERIFY CRITERIA COVERED (unit tests): dispatch of every route + 401 TMF shape with no state change + 403 incl. customerProjectManager on reads AND commands + 503 VP-unavailable fail-closed + unknown-route 404 (test_router.py, 42); read-surface scenarios incl. the no-durable-execution-APIs proof (AST scan + DSQL-only-seam run) and fields=/filter injection never reaching SQL text (test_reads.py, 29); plan-builder scenarios incl. duplicate-creation no-op, pattern-version stamping, multi-site fan-out, in-flight version retention (test_plan_builder.py + test_clients.py, 21); command-handler scenarios incl. fallout actions, hold freeze, rejected-command-publishes-nothing, pre-send-check-is-not-the-guarantee leg, IdempotencyGateway replay (test_commands.py, 28).\n\nRISKY SPOTS to check: (1) the build-time input fingerprint lives in the item's resume_state jsonb under 'inputFingerprint' (challenge m-1166 to technical-designer — the data model has no column; 6.5's rollover writer must preserve the key); (2) accepted amendment publishes OrchestrationPlanStateChangeEvent with the state UNCHANGED and the incremented generation (the generation is the plan-level change; the contract body carries generation) — confirm against 5.1's envelope suite; (3) cancellation finalization: the sync handler finalizes active→cancelling→cancelled in one Tx when every item is terminal at entry; a re-entered 'cancelling' plan is finalized by the coordinator's roll-up (6.2/6.4), never re-published — duplicates are effect-free; (4) post-PONR amendment is REJECTED (409 AmendmentRejectedPastPONR, report stored in orchestration_plan_revision, nothing published) — the follow-on-items realization is not implemented (the spec's 'realized or rejected' allows rejection; 6.3 may extend); (5) control-callback delivery failure is absorbed (logged) — the task stays resolved while the item may keep waiting; sweeper/coordinator reconciles; (6) retry increments the attempt in DSQL and sends the retry control callback (execution re-validates, m-1154 resolution: retry is PONR-independent); (7) events.py is a deliberate slice — 5.1 adds the jeopardy/milestone builders + publish ordering + the full envelope suite; (8) the 503 fail-closed reason is the delivered py-common 'PolicyServiceUnavailable' (the contract's ServiceUnavailable example is illustrative; the TMF Error schema requires only a non-empty reason). No infra/, design.md or other-component files touched.",
+  "refs": [
+    "services/orchestration/src/orchestration/router.py",
+    "services/orchestration/src/orchestration/reads.py",
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/commands.py",
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/src/orchestration/events.py",
+    "services/orchestration/src/orchestration/catalog_client.py",
+    "services/orchestration/src/orchestration/upstream_client.py",
+    "services/orchestration/src/orchestration/config.py",
+    "services/orchestration/src/orchestration/deps.py",
+    "services/orchestration/src/orchestration/m2m.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1167"
+}

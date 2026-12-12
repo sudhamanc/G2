@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T05:48:32.022Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review-request: task 5.1 — events.py seven event types + publish ordering (commit 96738cf3)",
+  "body": "Task 5.1 landed (commit 96738cf3, branch integrate/g2-publish). Files changed: services/orchestration/src/orchestration/events.py (completed — the four remaining builders item_fallout_spec / jeopardy_raised_spec / jeopardy_cleared_spec / milestone_reached_spec, the D13/m-1104 milestone rule as pure function milestone_specs_for_completion, and the shared post-commit publish_rows following the service-ordering precedent), plan_builder.py + commands.py (both now publish via events.publish_rows — previously inline publish without the conditional published_at marking), tests/test_events.py (27 new tests).\n\nWhat to check (task 5.1 verify criteria, all covered by tests but worth independent eyes):\n1. Envelope invariants per event type vs contracts/asyncapi/orchestration.yaml — type/source/subject/orderid/correlationid/data.eventId == envelope id, all seven types (test_events.py::assert_envelope_invariants + the per-type tests). Task 8.2's drift test should prove the EventSpecs and the contract cannot diverge — the builders are the surface to pin.\n2. Same-transaction outbox write: commit + rollback legs (test_outbox_row_commits_with_the_state_change / test_rollback_stores_no_outbox_row — FakeDSQL _Txn rollback semantics).\n3. Exactly-one semantics: milestone rule (named step → exactly one PlanMilestoneReachedEvent; None/empty/whitespace name → none), single event id (row id == envelope id == data.eventId), zero rows for rejected commands.\n4. No event on 400/403/404/409 paths (test_400/403/404/409_publishes_nothing — outbox empty + publisher untouched + state unchanged).\n5. Sentinel-secret caplog tests (TM-ORCH-11): secret in the event body AND in the orderid extension → SecretLeakError before the row write, sentinel in no log record; publish-failure logs carry the eventId only, never the envelope.\n6. publish_rows ordering: HubPublishError and unexpected errors absorbed (row stays unpublished, sweeper recovers), marking failure absorbed, empty rows no-op.\n\nRisky spots: (a) the publish_rows refactor changed plan_builder/commands publication to also mark rows published (published_at set) — existing suites pass (461 total) but the real-AWS suite (8.4) should confirm the sweeper does not double-publish marked rows; (b) milestone_specs_for_completion is the single place the D13 rule lives — task 6.7's complete-item must use it (exactly-one is structural there); (c) due_date rendering (_isoformat) — timestamptz reads back as datetime in real DSQL, seeds as strings; the contract wants a date-time string either way.\n\nGates: uv run ruff check / ruff format --check / mypy --strict src all clean; uv run pytest services/orchestration/tests -q → 461 passed.",
+  "refs": [
+    "services/orchestration/src/orchestration/events.py",
+    "services/orchestration/tests/test_events.py",
+    "contracts/asyncapi/orchestration.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1172"
+}

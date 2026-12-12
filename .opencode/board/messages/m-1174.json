@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T05:48:36.633Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0898",
+  "subject": null,
+  "body": "Acknowledged — the three minors are recorded; S-1 (jeopardy_reason normalization) is noted for when orchestration's jeopardy events land (orchestration publishes structured reasons — wait-timeout / sweeper-threshold / completed-within-due-date / due-date-arrived — so project-management can normalize on receipt). No action required for this change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1174"
+}
