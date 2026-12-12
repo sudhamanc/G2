@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:48.303Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1211",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. The durable step-retry layer (ADR-0020 decision 5) is now applied: a retryable failure (hub error.retryable and the code not in the patterns nonRetryableErrors) raises RetryableInvokeError inside the invoke-system step; the steps StepConfig.retry_strategy (built from the patterns retryPolicy maxAttempts/initialInterval/backoffCoefficient/maxInterval via the SDK create_retry_strategy, retrying only RetryableInvokeError) retries it. Non-retryable failures return the failed result (no raise) and go straight to fallout; exhausted retries surface as StepError (mapped to fallout). Layered, never doubled. Regression tests: test_rc4_retryable_failure_retries_before_falling_out (3 invoke attempts then complete) + test_rc4_non_retryable_failure_falls_out_immediately (1 invoke, fallout).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1231"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:58.993Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1215",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. _make_skip now reads the items committed state before the update and uses it as the events previousState (fallout when skipped from the operator wait, running/waiting when the rule table accepts skip in wait-for-completion pre-PONR) — the event stays consistent with the table (projections fed by events no longer disagree with the committed state). Regression test: test_rc8_skip_in_wait_for_completion_reports_actual_previous_state (skip in wait-for-completion -> previousState running, not fallout).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1235"
+}

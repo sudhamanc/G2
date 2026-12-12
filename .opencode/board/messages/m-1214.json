@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T08:27:11.532Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-7 the invalid-command re-entry callback in wait-for-completion uses the UNCAPPED wait — the rollover guard does not apply to re-entry waits",
+  "body": "Code review (add-orchestration, review-code stage): the invalid-command re-entry callback in `wait-for-completion` is created with the UNCAPPED wait — the rollover guard does not apply to re-entry waits.\n\n**Evidence.** `_wait_for_completion`'s re-entry creates the fresh callback with `CallbackConfig(timeout=Duration.from_seconds(float(ctx[\"wait_seconds\"])))` (services/orchestration/src/orchestration/item_execution.py:550-555) — the raw `wait_seconds`, not the rollover-capped wait. The design pins \"re-enter the same wait phase with a fresh callback id (the rollover guard applies)\" (design › Control-callback validation). The initial wait is capped (`_invoke_and_wait` runs the rollover guard and uses `capped_wait`, item_execution.py:506-515); the re-entry is not.\n\n**Why it matters.** For an item whose elapsed execution time is near the 1-year cap, a mis-sequenced command re-enters a wait that can exceed the durable limit — the exact case the rollover guard exists for. Low probability (needs a near-cap wait AND a mis-sequenced command) but it defeats the guard's invariant.\n\n**Suggested fix.** Run the rollover guard before each re-entry callback (or compute the capped wait once and reuse it), rolling over instead of re-entering when the cap would be hit.\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-7).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py:550-555"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1214",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.694Z"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:48.121Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1208",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. The invoke result external_ref is now threaded into the polling context: _invoke_and_wait passes invoke_result external_ref into _wait_for_completion, which passes it to _run_polling; the poll correlates on it. When the invoke returned none, _run_polling falls back to the items persisted external_refs and, with neither, falls out with a clear reason. FakeHub.poll now rejects an empty externalRef (mirroring the hub PollRequest minLength 1) so the test exercises the real correlation path. Regression test: test_rc1_polling_fallback_carries_the_invoke_external_ref asserts every poll carries the invoke externalRef.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1228"
+}

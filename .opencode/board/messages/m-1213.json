@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T08:27:11.471Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-6 amendment-added items are never started by any trigger — they wait for the next item event (design Flow 4: coordinator starts eligible ones)",
+  "body": "Code review (add-orchestration, review-code stage): amendment-added items are never started by any trigger — they wait for the NEXT item event to advance the plan.\n\n**Evidence.** `apply_amendment` inserts the new items `pending` and publishes only `OrchestrationPlanStateChangeEvent` (services/orchestration/src/orchestration/commands.py:434-508) — a type the coordinator does NOT consume (coordinator.py:87-95 `KNOWN_EVENT_SOURCES` has only PlanItemStateChange/PlanItemFallout for its own events; a delivered PlanStateChange would be a permanent reject). `_amendment_branch` does not call `_advance_plan` after applying (coordinator.py:462-465). The test pins the behavior: \"The new items are pending (not started by the amendment branch)\" (tests/test_coordinator.py:737-739).\n\n**Why it matters.** Design Flow 4 says \"new items pending → coordinator starts eligible ones\". In practice the new items start only when some OTHER item later completes/falls out and triggers the advance branch. If the revision's new items have no dependencies and no in-flight item remains to emit a further event, they sit `pending` forever (the plan never rolls up either — `compute_plan_rollup` returns None while items are non-terminal). Narrow but real stall.\n\n**Suggested fix.** After a successful amendment, run the advance core for the plan (the coordinator branch can call `_advance_plan`; the sync command path can publish a trigger the coordinator consumes, or the router can invoke the same advance). Alternatively record the decision as a deliberate simplification in the design. Add a test: revision adds an independent item → the item starts without any further item event.\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-6).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/commands.py:434-508",
+    "services/orchestration/src/orchestration/coordinator.py:462-465"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1213",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.642Z"
+}

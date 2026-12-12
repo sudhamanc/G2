@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:58.809Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1212",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. The compensation sagas terminal state update + outbox write now run inside a named durable step (compensate-finalize), matching every other terminal path. A replay after the commit returns the checkpointed result instead of re-running the transaction and inserting a second outbox row with a new eventId (which consumers could not dedupe). Regression test: test_rc5_saga_terminal_write_is_a_durable_step asserts the compensate-finalize step exists and exactly one PlanItemStateChangeEvent (compensated) is published.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1232"
+}

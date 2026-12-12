@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T08:26:55.941Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-2 invalid control command during wait-for-operator ENDS the execution — item dead-ends (design/ADR-0020: re-enter the wait with a fresh callback id)",
+  "body": "Code review (add-orchestration, review-code stage): an INVALID control command during `wait-for-operator` ENDS the execution instead of re-entering the wait — the item then dead-ends with no recovery path.\n\n**Evidence.** `_wait_for_operator` returns `{\"status\": \"noop\"}` on a rejected control command (services/orchestration/src/orchestration/item_execution.py:917-922). The design (Workflows › Control-callback validation) and ADR-0020 addendum both pin: \"an invalid command is a no-op + audit, never a state change ... re-enter the same wait phase with a fresh callback id (the rollover guard applies), so the item keeps waiting instead of dying on a mis-sequenced command.\" The `wait-for-completion` path implements this correctly (`continue` loop with a fresh callback, item_execution.py:544-559); the operator-wait path does not.\n\n**Why it matters.** After the execution dies on a mis-sequenced command (e.g. an `amend` landing during the operator wait), the item keeps its STALE `callback_id`. The API retry path then takes `reinvoke = not callback_id` → False (commands.py:858) and sends the retry control callback to the CLOSED execution — delivery fails and is absorbed (commands.py:215-223) — leaving the item `running` with no execution. The sweeper only reconciles running items with `execution_arn IS NULL` (repository.py:339-342), and `execution_arn` is set, so nothing recovers it. The item is stuck forever; a single mistimed command bricks the plan item.\n\n**Suggested fix.** Mirror the wait-for-completion re-entry in `_wait_for_operator`: on a rejected command, log + audit, apply the rollover guard, create a fresh callback (persist it via the refresh-callback step) and re-enter the wait — do not return. Add a durable-runner test: invalid command during operator wait → item keeps waiting → a subsequent valid retry/skip/cancel still lands.\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-2).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py:917-922",
+    "services/orchestration/src/orchestration/commands.py:858"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1209",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.428Z"
+}
