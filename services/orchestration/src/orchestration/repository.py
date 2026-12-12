@@ -35,8 +35,11 @@ __all__ = [
     "insert_plan",
     "insert_revision",
     "list_fallout_tasks",
+    "list_inflight_items",
     "list_items",
+    "list_jeopardy_items",
     "list_plans",
+    "list_unconfirmed_running_items",
     "load_fallout_task",
     "load_item",
     "load_items_for_plan",
@@ -303,6 +306,30 @@ _ITEM_LIST_CONDITION_ORDER: tuple[str, ...] = (
 )
 _ITEM_LIST_ORDER_BY = " ORDER BY created_at"
 
+# --------------------------------------------------------------------------
+# Sweeper queries (task 6.8 — the reconciliation function)
+# --------------------------------------------------------------------------
+# ``state = ANY(%s)`` / ``IS NULL`` conditions (the fake executor and DSQL both
+# support them); the values are always parameters.
+
+#: The in-flight items (running or waiting) — the jeopardy raise/clear scan.
+_SELECT_INFLIGHT_ITEMS = (
+    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
+    "WHERE state = ANY(%s) ORDER BY created_at"
+)
+#: The items currently in jeopardy — the jeopardy clear scan.
+_SELECT_JEOPARDY_ITEMS = (
+    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
+    "WHERE jeopardy = %s ORDER BY created_at"
+)
+#: The running items with no confirmed execution (``execution_arn`` is null —
+#: the D3 safety net: the coordinator marked them running but the start was
+#: never confirmed).
+_SELECT_UNCONFIRMED_RUNNING = (
+    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
+    "WHERE state = %s AND execution_arn IS NULL ORDER BY created_at"
+)
+
 _COUNT_FALLOUT_TASKS = "SELECT COUNT(*) FROM orchestration_fallout_task"
 _SELECT_FALLOUT_TASKS_BASE = (
     f"SELECT {_FALLOUT_COLUMNS} FROM orchestration_fallout_task"
@@ -401,6 +428,33 @@ def list_items(
         limit=limit,
         row_mapper=_item_from_row,
     )
+
+
+def list_inflight_items(conn: Executor) -> list[dict[str, Any]]:
+    """The running + waiting items (the sweeper's jeopardy scan)."""
+    return [
+        _item_from_row(row)
+        for row in _rows_of(
+            conn.execute(_SELECT_INFLIGHT_ITEMS, (["running", "waiting"],))
+        )
+    ]
+
+
+def list_jeopardy_items(conn: Executor) -> list[dict[str, Any]]:
+    """The items currently in jeopardy (the sweeper's clear scan)."""
+    return [
+        _item_from_row(row)
+        for row in _rows_of(conn.execute(_SELECT_JEOPARDY_ITEMS, (True,)))
+    ]
+
+
+def list_unconfirmed_running_items(conn: Executor) -> list[dict[str, Any]]:
+    """The running items with no confirmed execution (``execution_arn`` null —
+    the D3 safety net's re-invoke candidates)."""
+    return [
+        _item_from_row(row)
+        for row in _rows_of(conn.execute(_SELECT_UNCONFIRMED_RUNNING, ("running",)))
+    ]
 
 
 def list_fallout_tasks(
