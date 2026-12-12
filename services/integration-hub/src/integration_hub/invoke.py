@@ -355,12 +355,32 @@ def run_invoke(
             mode=caller.mode,
             callback_id=callback_id,
         )
+        # m-1269: route the row adopt_audit just wrote, NOT the stale
+        # register_pending snapshot. The audit-only row the late callback
+        # stored carries no callbackId (and no confirmationId — adopt_audit
+        # generates one); routing it made route_completion see a durable-mode
+        # row with callbackId=None and return False, so the caller's durable
+        # wait never completed. The inline-callback stub delivers before its
+        # 202, so ADOPT_AUDIT is the normal path for stub-routed durable
+        # invokes — this stalled every such item. Re-reading picks up the
+        # callbackId + confirmationId route_completion needs.
+        current = store.get(system_id=request.systemId, external_ref=external_ref)
+        routed_row = (
+            current
+            if current is not None
+            else {
+                **row,
+                "caller": caller.component,
+                "mode": caller.mode,
+                "callbackId": callback_id,
+            }
+        )
         from integration_hub import delivery
 
         delivery.route_completion(
             system_id=request.systemId,
             external_ref=external_ref,
-            row={**row, "caller": caller.component, "mode": caller.mode},
+            row=routed_row,
         )
     # Step 12: the result envelope.
     return ConnectorResult(status="accepted", externalRef=external_ref)
