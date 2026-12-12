@@ -18,10 +18,13 @@
   "stage": "build",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
   "id": "m-1166",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-12T05:47:07.065Z"
+  "fixedTs": "2026-12-12T05:47:07.065Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-12T06:17:21.735Z",
+  "closedTs": "2026-12-12T06:17:21.787Z"
 }

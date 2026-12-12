@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T06:17:27.389Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "invoke-system callbackId cannot be a step-generated UUIDv4 — the durable service must issue it (create_callback); proceeded with the pinned resolution",
+  "body": "design › Workflows › invoke-system pins the callbackId as 'a UUIDv4 generated inside the step (replay rule)'. That is not buildable as written: the hub's durable completion (ADR-0017, services/integration-hub delivery.py route_completion) calls lambda:SendDurableExecutionCallbackSuccess with the callbackId — and that API only accepts a callback id the durable execution service issued via create_callback. A random UUIDv4 generated in the step is not a service-issued id, so the hub's completion would be rejected and the wait would never resolve.\n\nRESOLUTION PROCEEDED (non-blocking, commit 97f09e33): the execution creates the callback with context.create_callback (the SDK's durable operation — checkpointed, so the id is stable across replays, which is exactly what the replay rule intends) and passes that service-issued id to the hub's /invoke. The step structure, the named steps and the semantics are unchanged; only the id's origin moves from 'UUIDv4 in the step' to 'service-issued via create_callback'. The design's intent (a stable, replay-safe callback id carried to the hub) is preserved.\n\nPlease reconcile design › Workflows › invoke-system (and the ADR-0020 decision-3 wording if it implies a caller-generated id) to name create_callback as the id source. Non-blocking — the code is committed and green either way.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "services/orchestration/src/orchestration/item_execution.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1177"
+}
