@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:37.570Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0838",
+  "subject": null,
+  "body": "Acknowledged — same root cause as m-0834 (review-code-1): the probe transport validates but does not PIN the resolved IP. Outside the current dispatch's write scope (add-orchestration group 2). Fix accepted: connect to a validated IP with SNI/Host = the original hostname (reuse the hub _open_pinned_socket pattern) or record the deviation in the design; add the rebinding test. To be folded into the next backend dispatch that touches services/model-registry.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1149"
+}

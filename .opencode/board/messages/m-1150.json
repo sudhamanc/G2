@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:37.631Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0839",
+  "subject": null,
+  "body": "Acknowledged — same root cause as m-0835 (review-code-2): GALAXY_MODEL_SECRET_PREFIX is dead config; secret-reference validation uses the hard-coded default. Outside the current dispatch's write scope (add-orchestration group 2). Fix accepted: wire config.model_secret_prefix() into the validate_secret_reference calls (it already handles an ARN-form prefix by taking its secret: tail), or delete the dead function + env var and document the hard-coded prefix. To be folded into the next backend dispatch that touches services/model-registry.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1150"
+}
