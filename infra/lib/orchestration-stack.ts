@@ -616,6 +616,49 @@ export class OrchestrationStack extends cdk.Stack {
       });
     });
 
+    // --------------------------------------------- deploy-time coordinator warm-up (CR)
+    // The m-1281 decision (board m-1270/m-1281): the LEG2 plan-build latency was
+    // event-delivery/processing latency on a COLD path, not a routing regression.
+    // This custom resource invokes the coordinator ONCE at deploy time with an
+    // empty SQS batch ({"Records": []} — the handler's no-op path) so a warm
+    // execution environment exists before the first real event; the first
+    // ServiceOrderCreateEvent consume no longer pays the coordinator's cold
+    // start. BEST EFFORT: the handler absorbs any invoke failure (logs + reports
+    // it in Data) — a warm-up blip never fails the deploy. The CloudWatch check
+    // in docs/runbooks/deploy-dev.md §3p confirms the warm-up ran.
+    const warmupFunction = new GalaxyPythonFunction(this, 'WarmupFunction', {
+      component: 'orchestration',
+      entry: path.join(__dirname, '..', 'lambda', 'orchestration-warmup'),
+      handler: 'galaxy_orchestration_warmup.handler.lambda_handler',
+      description:
+        'Galaxy orchestration deploy-time coordinator warm-up custom resource (add-orchestration)',
+      timeout: Duration.minutes(2),
+      environment: {
+        // The coordinator the warm-up invokes (an empty batch — a no-op).
+        GALAXY_COORDINATOR_FUNCTION_ARN: coordinatorFunction.functionArn,
+      },
+      policyStatements: [
+        // The warm-up invokes the coordinator ONLY (least privilege — no SQS,
+        // no DSQL, no Secrets Manager, no VP).
+        new iam.PolicyStatement({
+          actions: ['lambda:InvokeFunction'],
+          resources: [coordinatorFunction.functionArn],
+        }),
+      ],
+    });
+    const warmupProvider = new cr.Provider(this, 'WarmupProvider', {
+      onEventHandler: warmupFunction,
+    });
+    const warmupResource = new cdk.CustomResource(this, 'Warmup', {
+      serviceToken: warmupProvider.serviceToken,
+      resourceType: 'Custom::GalaxyOrchestrationWarmup',
+      // No properties: the warm-up is a fixed one-shot invoke, so CFN never
+      // re-invokes it on a no-change re-deploy (idempotent).
+      properties: {},
+    });
+    // The coordinator must exist before the warm-up invokes it.
+    warmupResource.node.addDependency(coordinatorFunction);
+
     // ------------------------------------------------------------- sweeper
     // The jeopardy/start reconciliation function (design › D6; task 6.8):
     // EventBridge Scheduler rate(5 min). Raises jeopardy for timer-less items
@@ -882,6 +925,7 @@ export class OrchestrationStack extends cdk.Stack {
       sweeperFunction,
       migrationFunction,
       hubRegistrationFunction,
+      warmupFunction,
     ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
@@ -926,7 +970,7 @@ export class OrchestrationStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [migrationProvider, hubRegistrationProvider]) {
+    for (const provider of [migrationProvider, hubRegistrationProvider, warmupProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });

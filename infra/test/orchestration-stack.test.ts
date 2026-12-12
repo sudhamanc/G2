@@ -622,6 +622,27 @@ describe('OrchestrationStack — HTTP API, custom resources, schedule and output
     expect(JSON.parse(props.LegacyConsumerIds!)).toEqual(['orchestration']);
   });
 
+  test('the deploy-time coordinator warm-up custom resource is created (m-1281)', () => {
+    synthOrchestration().hasResourceProperties('Custom::GalaxyOrchestrationWarmup', {});
+  });
+
+  test('the warm-up Lambda invokes ONLY the coordinator (least privilege)', () => {
+    const warmupId = functionIdOfHandler('galaxy_orchestration_warmup.handler.lambda_handler');
+    // The warm-up env carries the coordinator ARN it invokes (an empty batch) —
+    // rendered as Fn::GetAtt to the coordinator function.
+    const env = envOfHandler('galaxy_orchestration_warmup.handler.lambda_handler');
+    expect(JSON.stringify(env.GALAXY_COORDINATOR_FUNCTION_ARN)).toContain('Fn::GetAtt');
+    // The warm-up role grants lambda:InvokeFunction on the coordinator ONLY —
+    // no SQS, no DSQL, no Secrets Manager, no VP.
+    const policies = rolePoliciesJson('WarmupFunctionExecutionRole');
+    expect(policies).toContain('lambda:InvokeFunction');
+    expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('dsql:');
+    expect(policies).not.toContain('secretsmanager:');
+    expect(policies).not.toContain('verifiedpermissions:');
+    expect(warmupId).toBeDefined();
+  });
+
   test('the sweeper is scheduled at rate(5 minutes) targeting the sweeper Lambda', () => {
     const schedules = Object.values(
       synthOrchestration().findResources('AWS::Scheduler::Schedule'),
