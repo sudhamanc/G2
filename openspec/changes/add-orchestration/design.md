@@ -402,16 +402,28 @@ order:
    grant the durable-completion path needs** (TM-ORCH-03): the hub's execution
    role gains `lambda:SendDurableExecutionCallbackSuccess` and
    `lambda:SendDurableExecutionCallbackFailure` on the **orchestration
-   plan-item function ARN only** (`Galaxy-dev-Orchestration`'s
-   `orchestration-plan-item`, no wildcard, no other function) — implemented
-   as an additive IntegrationHub-stack entry built from the **deterministic
-   ARN string** of the plan-item function (explicit `functionName`
-   `galaxy-dev-orchestration-plan-item`, a shared exported constant; **never a
-   cross-stack token reference** — Orchestration consumes IntegrationHub's
-   endpoint (`GALAXY_HUB_URL`), so an IntegrationHub → Orchestration token
-   reference would close a CFN cycle; the delivered m-0751 precedent),
-   `cdk-nag` clean. Without it the durable-completion path
-   fails at runtime; without the ARN pin it is over-scoped.
+   plan-item function only** (`Galaxy-dev-Orchestration`'s
+   `orchestration-plan-item`) — implemented as an additive
+   IntegrationHub-stack entry built from the **deterministic function-name
+   string** (explicit `functionName` `galaxy-dev-orchestration-plan-item`, a
+   shared exported constant; **never a cross-stack token reference** —
+   Orchestration consumes IntegrationHub's endpoint (`GALAXY_HUB_URL`), so an
+   IntegrationHub → Orchestration token reference would close a CFN cycle; the
+   delivered m-0751 precedent). The grant resource is that function's ARN with
+   a **version/path wildcard scoped to the function name**
+   (`function:galaxy-dev-orchestration-plan-item:*`) — **required**, because
+   the durable callback targets the **version-qualified** execution resource
+   (`…:plan-item:<version>/durable-execution/<execution>/<callback>`; the
+   execution is started via the `live` alias, whose version changes each
+   deploy), and a bare function ARN would not match it (IAM exact-match →
+   AccessDenied, m-1283). The wildcard is scoped to the plan-item function's
+   name, so the grant **cannot reach any other function** — the "plan-item
+   function ONLY" intent is preserved (no wildcard beyond the plan-item
+   function's version/path, no `lambda:InvokeFunction`). The bare ARN is
+   unchanged for the `hub_caller` registry row
+   (`GALAXY_HUB_CALLER_FUNCTION_ARN`). `cdk-nag` clean. Without it the
+   durable-completion path fails at runtime; without the function-name pin it
+   is over-scoped.
 6. **Orchestration** (new stack `Galaxy-dev-Orchestration`) — DSQL migrations
    (`services/orchestration/migrations/NNNN_*.sql` + `outbox/`), the HTTP API +
    router Lambda, the coordinator consumer Lambda + SQS delivery queues + DLQs +
@@ -1606,15 +1618,25 @@ Least-privilege per function (all `us-east-2`, no VPC, `cdk-nag` clean, tagged
 on the orchestration plan-item function, so the **hub's execution role** (an
 IntegrationHub-stack role) holds exactly `lambda:SendDurableExecutionCallbackSuccess`
 + `lambda:SendDurableExecutionCallbackFailure` on the **orchestration
-plan-item function ARN only** — no wildcard, no other function, no
-`lambda:InvokeFunction`. Implemented as an additive IntegrationHub-stack
-entry (Migration Plan step 5) built from the **deterministic ARN string** of
-the plan-item function — explicit `functionName`
-`galaxy-dev-orchestration-plan-item`, a shared exported constant, **never a
-cross-stack token reference** (Orchestration consumes IntegrationHub's
-endpoint, so a token reference would close a CFN cycle; the delivered m-0751
-precedent) — `cdk-nag` clean; devops-engineer implements, and the deploy smoke
-exercises one hub-completed durable wait to prove the grant.
+plan-item function only** — no other function, no `lambda:InvokeFunction`. The
+grant resource is the plan-item function's ARN with a **version/path wildcard
+scoped to the function name** (`function:galaxy-dev-orchestration-plan-item:*`)
+— **required**, because the durable callback targets the **version-qualified**
+execution resource (`…:plan-item:<version>/durable-execution/<execution>/<callback>`;
+the execution is started via the `live` alias, whose version changes each
+deploy), and a bare function ARN would not match it (IAM exact-match →
+AccessDenied, m-1283). The wildcard is scoped to the plan-item function's name,
+so the grant **cannot reach any other function** — the "plan-item function
+ONLY" intent is preserved (no wildcard beyond the plan-item function's
+version/path). Implemented as an additive IntegrationHub-stack entry
+(Migration Plan step 5) built from the **deterministic function-name string** —
+explicit `functionName` `galaxy-dev-orchestration-plan-item`, a shared exported
+constant, **never a cross-stack token reference** (Orchestration consumes
+IntegrationHub's endpoint, so a token reference would close a CFN cycle; the
+delivered m-0751 precedent); the bare ARN is unchanged for the `hub_caller`
+registry row (`GALAXY_HUB_CALLER_FUNCTION_ARN`) — `cdk-nag` clean;
+devops-engineer implements, and the deploy smoke exercises one hub-completed
+durable wait to prove the grant.
 
 **Secrets (Secrets Manager only):** the `orchestration` M2M client secret at
 `galaxy/dev/orchestration/m2m-client-secret` (ComponentIdentities registry); no

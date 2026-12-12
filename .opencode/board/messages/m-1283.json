@@ -14,10 +14,12 @@
   "stage": "deploy",
   "severity": "blocker",
   "owner": "technical-designer",
-  "status": "acked",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
   "id": "m-1283",
   "ackedBy": "backend-developer",
-  "ackedTs": "2026-12-12T21:16:12.662Z"
+  "ackedTs": "2026-12-12T21:16:12.662Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T21:36:28.724Z"
 }
