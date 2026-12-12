@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:06:45.652Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: add-intake-routing-and-agreement — stage requirements",
+  "body": "First delta change from the new initiative roadmap (change 8, unblocked: depends only on delivered CPQ simulator). Dispatching product-analyst in requirements mode to create the OpenSpec change with proposal + spec deltas.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1297"
+}

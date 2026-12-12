@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:08:10.429Z",
+  "author": "product-analyst",
+  "kind": "status",
+  "thread": null,
+  "subject": "Requirements stage started for add-intake-routing-and-agreement",
+  "body": "Product analyst starting: proposal + spec deltas for complexity-first intake routing (OM-INT-03/03a/03b) and the TMF651 agreement path (OM-INT-02 boundary, OM-INT-09). Capabilities: product-ordering (delta), simulators (delta — CPQ simulator gains a TMF651 agreement surface). Release execution (roadmap change 5) and project-hierarchy restructure (change 4) are explicitly out of scope; the agreement path is specced at the intake boundary the platform owns today.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1298"
+}

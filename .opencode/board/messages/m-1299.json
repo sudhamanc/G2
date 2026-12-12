@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-12T23:09:35.618Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Requirements decisions: intake boundary, rejection shape, agreement reference, roles",
+  "body": "Key choices in the add-intake-routing-and-agreement proposal + spec deltas (openspec/changes/add-intake-routing-and-agreement/):\nD1 — Agreement path specced at the intake boundary only: TMF651 read, agreement verification (exists/active/customer-is-party), contracted-value validation, agreement reference + validation results recorded on the order. OM-INT-02's full shape (project creation, scope decomposition into site records, release as child TMF622 orders) is deferred to roadmap changes 4 (add-project-hierarchy-model) and 5 (add-site-release-execution); rejected alternative: building it here, which would collide with the unreleased hierarchy restructure and exceed factory size.\nD2 — Mis-routed transactional orders are rejected with a TMF-shaped 400 naming the rule that fired, and NO order is created (consistent with delivered catalog-validation behavior OM-ORD-02); rejected alternative: creating the order in TMF622 state 'rejected' — an order that is never accepted should not exist; sender-side observability comes from the 400 body and the CPQ simulator's submission record.\nD3 — TMF622 v5 has no native agreement field on ProductOrder, so the agreement reference is carried as a declared extension (@type/@schemaLocation); the exact field name is left to design.\nD4 — 'Product ops' (OM-INT-03a) maps to the existing catalog-manager role for configuring routing rules and contracted-value validation rules.\nD5 — The TMF651 agreement surface lands on the CPQ simulator per the handoff guidance; per baseline §0 the simulator is a demonstration mechanism — the requirement is the platform's TMF651 read behavior, repointable to a live agreement system with no deploy.\nD6 — Revisions are validated like new orders (delivered behavior), so routing validation applies to them: a revision crossing a routing threshold is rejected and the original order is unaffected.\nChallenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/proposal.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/simulators/spec.md"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1299"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T23:09:39.760Z",
+  "author": "product-analyst",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@solution-architect: HLD for add-intake-routing-and-agreement — proposal + spec deltas ready",
+  "body": "Requirements stage done; npx openspec validate add-intake-routing-and-agreement --strict passes. Artifacts: openspec/changes/add-intake-routing-and-agreement/proposal.md, specs/product-ordering/spec.md (4 ADDED requirements: configurable routing rules; mis-routed order rejection with reason; TMF651 agreement read + verification at intake; contracted-value validation), specs/simulators/spec.md (2 ADDED requirements: CPQ simulator TMF651 agreement surface; agreement-reference order templates). Covers OM-INT-02 (intake boundary), OM-INT-03/03a/03b, OM-INT-09 (read + validation; fulfilled-values-from-inventory deferred to roadmap change 11). Key decisions D1–D6 in board m-1299 — please challenge in-thread if the HLD disagrees. Points to watch in the HLD: (1) how routing-rule conditions are evaluated over existing catalog data until archetypes/modifiers (roadmap change 1) land; (2) the agreement-reference extension field name on ProductOrder; (3) the agreement system as a registered integration-hub system (no new connector type); (4) no new event types — ProductOrderCreateEvent carries the agreement reference.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/proposal.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/simulators/spec.md"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "requirements",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1300"
+}
