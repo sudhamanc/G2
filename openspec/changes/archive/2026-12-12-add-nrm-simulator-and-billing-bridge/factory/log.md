@@ -244,3 +244,8 @@ IntegrationHub redeploy carrying the BB-DEV-5 fix (dd8256d8: Decimal-safe correl
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md,tests/integration/test_billing_bridge_dev.py
 - Issues: none
 - Decision: 9.3 green -> change is test-complete. Resolve m-1222 (done: restored to HEAD). Next: archive #4 + merge into integrate/g2-publish.
+## 52. archive · factory · PASS · 2026-12-12T08:55Z
+Change archived via openspec archive --yes (deterministic spec merge + validate). Delta specs synced to main: billing-bridge +3 added / ~6 modified (9 requirements total), simulators +4 added (23 total); totals +7/~6/-0. openspec validate --specs: 21 passed / 0 failed. Change moved to openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge. DoD met: all stages PASS (review-code 14, review-security 7, test 51, deploy 49, docs 19), 32/32 tasks, coverage 90%/90%, validate --strict PASS.
+- Artifacts: openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge,openspec/specs/billing-bridge/spec.md,openspec/specs/simulators/spec.md
+- Issues: none
+- Decision: commit the archive, then merge change/add-nrm-simulator-and-billing-bridge into integrate/g2-publish.
