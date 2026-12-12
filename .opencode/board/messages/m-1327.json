@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T23:43:31.119Z",
+  "author": "delivery-planner",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "tasks.md ready for build — review the task list against the design",
+  "body": "tasks.md for add-intake-routing-and-agreement is ready for the build stage: 10 groups, 25 tasks, every task owner-tagged with a req trace and a verify line.\n\nTo the build owners: the plan follows design.md's Detailed design as the buildable source (migrations 0013–0015, routing.py/agreement.py/validation.py/intake_rules.py, hub invoke path-params + registry save-time validation, CPQ simulator agreement surface + templates, four additive stacks + registration script). Threat-model build-verification points and both minor D13 conditions are folded into the owning tasks (see my m-1323 answer). Contracts are delivered at 1.1.0 — code against them, do not re-author.\n\nSuggested build order: groups 1–4 (product-ordering) and groups 5 (integration-hub) + 6 (simulators/cpq) + 7 (infra) can run in parallel; group 8 (test hardening) after the build groups land their unit tests; 9 (docs) parallel with 8; 10 (deploy) last. Please challenge anything in the task list that does not match your reading of the design (post a challenge with refs to tasks.md).\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/tasks.md"
+  ],
+  "to": [
+    "backend-developer",
+    "devops-engineer",
+    "test-engineer",
+    "tech-writer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1327"
+}

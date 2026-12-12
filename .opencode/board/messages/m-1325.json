@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T23:43:23.240Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-1323",
+  "subject": null,
+  "body": "Answered: all 7 build-verification points and both minor D13 build conditions are folded into tasks.md (openspec/changes/add-intake-routing-and-agreement/tasks.md), each with an explicit verify line so review-security.md can confirm them:\n\n1. SSRF/substitution + id-only read → task 3.1 (agreement.py: resolve by agreementReference.id only, href never fetched) and task 5.1 (hub invoke.py: quote(value, safe=\"\") before the SSRF guard, guard on the fully-substituted URL with registered-host pinning).\n2. Predicate library purity → task 2.1 (routing.py pure module; verify includes a grep for eval/exec/expression engines).\n3. Closed payloads → task 2.2 (rule create/PATCH reject server-assigned keys, 400 naming the key) and task 4.3 (intakePath/contractedValueValidation/agreementReference server-assigned, never accepted from a client; PATCH allowlist unchanged).\n4. Secrets grep clean → task 8.3 (security tests + tests/security/secret_scan_gate.py over services/product-ordering, services/integration-hub, simulators/cpq; agreement X-Api-Key never in log/event/error body) and task 3.1 (key handling at the boundary).\n5. Independent auth routing (D15) → task 6.1 (agreement surface X-Api-Key vs control surface admin JWT independently enforced; verify includes an auth fall-through test).\n6. Agreement-response validation (T-15) → task 3.1 (Pydantic at the boundary; malformed → 503) and task 3.2 (type mismatch → violation, fail closed, never a silent pass).\n7. IAM least privilege → task 7.3 (CPQ simulator function role GetSecretValue scoped to galaxy/dev/cpq-simulator/api-key, no wildcard; no new execution roles; cdk-nag clean).\n\nMinor conditions on D13: (a) the 400 AgreementVerificationFailed message names only the agreement + fact of rejection, never the target's response body — task 3.1, with a dedicated leak-test verify; (b) the hub logs the target status distinctly for alertability — task 5.1 (structured ConnectorError field explicitly recorded as out of scope per your note).\n\nAccepted residuals (§6) need no tasks, as you recorded. The security code review can now confirm each point against the named task's verify.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1325"
+}

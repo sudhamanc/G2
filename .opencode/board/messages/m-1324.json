@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:43:19.388Z",
+  "author": "delivery-planner",
+  "kind": "status",
+  "thread": null,
+  "subject": "plan started for add-intake-routing-and-agreement",
+  "body": "Plan stage started for add-intake-routing-and-agreement. Inputs read: design.md (HLD + LLD, all open questions resolved), proposal.md, the three spec deltas, factory/threat-model.md (PASS, minor-only), the four contract files (already delivered at 1.1.0 — no contract-authoring tasks needed), and the repo layout. Writing tasks.md now: 10 groups, 25 tasks, owners backend-developer / devops-engineer / test-engineer / tech-writer. No agent/UI/workflow groups (design Non-Goals: no new agents, screens, event types, transports or durable executions).\n",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1324"
+}

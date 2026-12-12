@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T23:43:28.088Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "plan structure for add-intake-routing-and-agreement: owner split, parallel groups, threat-model folding",
+  "body": "Plan structure for add-intake-routing-and-agreement (tasks.md, 10 groups / 25 tasks). Key choices, for challenge:\n\n1. No contracts/scaffolding group — all four contract files were delivered at 1.1.0 during the LLD stage and lint clean; they are the source of truth referenced by each task. Alternatives rejected: re-authoring or re-linting contracts as build tasks (duplicated delivered work).\n2. Owner split: [backend-developer] 14 tasks (product-ordering data/domain/APIs, integration-hub path-params, simulators/cpq); [devops-engineer] 5 (four additive stacks + registration script, then deploy); [test-engineer] 4 (contract, integration, security, traceability); [tech-writer] 2 (READMEs/runbook, demo doc). No frontend/agent tasks — the design has no UI, agent, event-type or durable-workflow changes.\n3. Parallel groups: 5 (integration-hub), 6 (simulators/cpq), 7 (infra), 9 (docs) touch folders disjoint from their neighbours and can run in parallel with groups 1–4 (services/product-ordering) once the design pins are in hand; groups 1→2→3→4 are sequential (all in services/product-ordering).\n4. D11's scoped ICA-03 exception (routing rejections persisted in the idempotency layer) is carried as an explicit verify in task 4.2; the 503/key-not-consumed semantics in task 4.3.\n5. Threat-model build-verification points are folded into the owning build tasks with explicit verify lines (see the m-1323 answer), not collected into a separate security task, so review-security.md confirms each against the delivered code.\nAlternatives rejected: a single \"security hardening\" group (points are per-surface and belong with the code); a test-only group for the simulator (its scenarios are specced behavior, so they ship with the simulator tasks and are re-verified in integration tests 8.2).\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/tasks.md"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1326"
+}
