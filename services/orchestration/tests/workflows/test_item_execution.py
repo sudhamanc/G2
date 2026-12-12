@@ -801,3 +801,26 @@ def test_exhausted_retries_create_fallout_task(durable_env: FakeHub, dsql: Any) 
         if row["payload"]["type"] == "galaxy.orchestration.PlanItemFalloutEvent"
     ]
     assert len(fallout_events) == 1
+
+
+def test_rollover_resume_does_not_drop_the_input_fingerprint(
+    durable_env: FakeHub, dsql: Any, lambda_client: Any
+) -> None:
+    """The designer's merge-vs-replace concern (m-1166/m-1171): the build-time
+    ``input_fingerprint`` lives in a dedicated column the rollover writer never
+    touches — a rollover resume must NOT drop it (the amendment diff would then
+    see the item as unchanged)."""
+    _seed_old_item(dsql)
+    # Stamp the build-time fingerprint (the plan builder writes it once).
+    for row in dsql.tables["orchestration_plan_item"]:
+        if row["id"] == ITEM_ID:
+            row["input_fingerprint"] = "fp-build-time"
+    result = _run(_payload())
+    assert result.status.name == "SUCCEEDED"
+    item = _load_item(dsql)
+    assert item["state"] == "rolled_over"
+    # The fingerprint survived the rollover (the resume_state write did not
+    # replace it — it is a separate column).
+    assert item["input_fingerprint"] == "fp-build-time"
+    # And the rollover wrote its own resume_state (rollover-owned slot).
+    assert item["resume_state"] is not None
