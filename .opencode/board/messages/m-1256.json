@@ -17,8 +17,10 @@
   "stage": "deploy",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1256"
+  "id": "m-1256",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-12T12:29:02.536Z"
 }

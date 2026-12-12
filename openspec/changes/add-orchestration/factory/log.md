@@ -159,3 +159,13 @@ m-1253 arbitrated (decision m-1259, design commit b9cc33a): option (b) — three
 - Artifacts: openspec/changes/add-orchestration/design.md
 - Issues: none
 - Decision: Dispatch the implementation in parallel: devops-engineer (three consumers/queues + registrations + coordinator ESM wiring in infra) and backend-developer (coordinator three-ESM entry + branch routing). Then redeploy, complete 10.2, run 8.4.
+## 33. build · backend-developer · PASS · 2026-12-12T12:26:47Z
+m-1253 coordinator half done (commit 299fe1c6): coordinator consumes three delivery queues (three ESMs on one function); TM-ORCH-04 validates each event source against the consuming queue's component (orchestration-so/-po/-self -> service-ordering/product-ordering/orchestration), fails closed on missing/unknown queue; dedupe/branches/trigger-only unchanged. 3 new tests; 521 package + 39 security + 72 contract green; ruff + mypy --strict src clean. m-1253 replied (m-1262); m-1255 acknowledged (m-1263: cold-invoke timeout mitigated by the retry layer, read-timeout hardening a follow-up; stub collision out of scope). Follow-up for test-engineer: the security suite's _record helper lacks eventSourceARN, so its coordinator legs pass via the fail-closed unknown-queue path instead of the named scenarios (edit permission-denied outside services/).
+- Artifacts: services/orchestration/src/orchestration/coordinator.py
+- Issues: build-security-suite-eventsourcearn (test-engineer)
+- Decision: Dispatch the test-engineer to fix the security-suite helper (tests only, parallel with devops infra half). Redeploy after devops lands.
+## 34. test · test-engineer · PASS · 2026-12-12T12:29:36Z
+m-1253 test-half follow-up done (commits 6946030c, 32c5ea3f): the security suite's _record helper now sets eventSourceARN derived from the event type via the coordinator's _CONSUMER_COMPONENTS (inverted, drift-proof), matching the hub's galaxy-eventhub-<consumerId> naming — the envelope legs genuinely exercise the named scenarios again (sensitivity assertions: spoofed test asserts the dedupe claim was made; wrong-source test asserts _queue_component recognises the queue; both fail without the fix). Suite green (40). No production code touched. m-1256 acked+replied.
+- Artifacts: tests/security/test_orchestration_security.py
+- Issues: none
+- Decision: Awaiting the devops infra half of m-1253, then redeploy + 10.2 completion + 8.4.

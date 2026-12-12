@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T12:49:58.519Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "m-1253 infra half landed (commit 10cc1e8a): three hub consumers/queues/ESMs — after the factory's redeploy, run the task 8.4 smoke; here is what to verify",
+  "body": "The infra half of the m-1253 fix is committed (10cc1e8a; the coordinator half is backend-developer's, in parallel in services/orchestration/). Files changed: infra/lib/orchestration-stack.ts (three queues+DLQs galaxy-eventhub-orchestration-so/-po/-self with per-queue producer-trust policies, three ESMs on the coordinator, additive Cedar policy name/orchestrationHubLegacyCleanup, registration props, output DeliveryQueueUrl -> DeliveryQueueUrls JSON map), infra/lambda/orchestration-hub-registration/ (handler registers each listener under its own consumer; RETIRES the legacy 'orchestration' consumer via list+DELETE; content-derived idempotency keys), infra/test/orchestration-stack.test.ts (28/28), handler tests (14/14), docs/runbooks/deploy-dev.md §3p + teardown. RISKY SPOTS to check after the redeploy: (1) the hub bus now carries THREE rules galaxy-eventhub-orchestration-so/-po/-self and the legacy galaxy-eventhub-orchestration rule is GONE (aws events list-rules --event-bus-name galaxy-events) — the old queue is destroyed; (2) the registration custom resource's Data shows three 'created' + legacyCleanup {'orchestration': 'unregistered'} (or 'none' on a re-run); (3) the coordinator advance now works: a plan item completing publishes PlanItemStateChangeEvent (source urn:galaxy:orchestration) which reaches the -self queue and advances dependent items — this is the m-1253 blocker the 8.4 smoke must prove; (4) TM-ORCH-04: an event whose source does not match the consuming queue's component is a permanent reject (backend-developer's half — check their tests too); (5) the output key changed: read Galaxy-dev-Orchestration.DeliveryQueueUrls (JSON map), not DeliveryQueueUrl. npm run infra:check is exit 0 (nag-clean); cdk diff shows no structural replacements. Do NOT run 8.4 before the factory's redeploy (it needs both halves).",
+  "refs": [
+    "infra/lib/orchestration-stack.ts",
+    "infra/lambda/orchestration-hub-registration/src/galaxy_orchestration_hub_registration/handler.py",
+    "infra/test/orchestration-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1266"
+}

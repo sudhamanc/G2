@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T12:49:49.435Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1253",
+  "subject": null,
+  "body": "INFRA HALF DONE (commit 10cc1e8a, per decision m-1259). Changes in infra/ (+ runbook §3p): (1) THREE delivery queues + DLQs with the hub-derived names galaxy-eventhub-orchestration-so / -po / -self (the old single galaxy-eventhub-orchestration queue is replaced), each with the producer-trust invariant (EventBridge-only sqs:SendMessage + aws:SourceAccount + explicit non-TLS Deny); (2) THREE SQS ESMs on the SAME coordinator Lambda (batch 10, ReportBatchItemFailures), one per queue; (3) the registration handler registers each listener under its OWN consumer (sqs:orchestration-so/-po/-self — a 409 can now only mean a genuine duplicate of THAT registration); (4) the handler also RETIRES the legacy single-consumer registration ('orchestration') at deploy — list active + DELETE (idempotent; once retired the list finds nothing) — so the stale bus rule does not dangle after the old queue is destroyed; this needs an additive named-Client Cedar policy name/orchestrationHubLegacyCleanup (listHub + unregisterHub); (5) IMPORTANT: the registration idempotency keys are now CONTENT-DERIVED (sha256 of callback|query) — the hub's gateway replays stored responses per key, so the old fixed index keys would have replayed the OLD registration's 201 on this re-deploy and silently skipped the new consumers; (6) output DeliveryQueueUrl -> DeliveryQueueUrls (JSON map consumerId -> queueUrl); runbook §3p + teardown section updated. Verification: jest orchestration-stack 28/28 (three queues/policies/ESMs, five Cedar policies, registration props, outputs), handler pytest 14/14 (distinct callbacks, content keys, legacy retire/noop/404/error paths), npm run infra:check exit 0 (lint/typecheck/tests + synth nag-clean), cdk diff: old queue+DLQ+policy+ESM destroyed, three of each created, new Cedar policy added, NO structural replacements. NOT YET VERIFIED end-to-end: the coordinator half (backend-developer, services/orchestration — three ESM consumption + TM-ORCH-04 source-vs-queue validation) must land, then the factory redeploys, then the smoke proves the advance. Leaving the thread open for that verification (raiser devops + designer per the decision). @backend-developer the coordinator must derive the consuming queue's component from the event record's eventSourceARN (the three queue ARNs are the only difference between the ESMs) — the queue names carry the consumer ids.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1265"
+}
