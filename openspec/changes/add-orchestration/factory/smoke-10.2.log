@@ -1,0 +1,33 @@
+
+=== LEG 1: guard rails ===
+  no-token GET /processFlow -> 401 (expect 401)
+  PM-role GET /processFlow -> 403 (expect 403)
+  PM-role POST /planBuildingTrigger -> 403 (expect 403)
+
+=== LEG 2: happy chain (seed -> order -> plan -> ADVANCE -> complete) ===
+  seeded happy: pspec=cae8457a cfs=9490dba1 pattern=546e61c5 rule=5c84811d
+  order po=ebd99935 so=433c3c29 state=acknowledged
+  !! no plan appeared within the timeout
+
+=== LEG 3: scripted failure -> fallout -> operator retry resumes ===
+  seeded fallout: pspec=224cffc2 cfs=118434ac pattern=6bc4f8c2 rule=f891ec0b
+  order po=6d5506be so=330c4cff state=acknowledged
+  plan 5f8e5694 - watching for the fallout task
+  fallout task 96718fc9 state=open reason=None
+  registry PATCH (add failOnce) -> 200
+  operator retry -> 200: {"id": "96718fc9-e8d5-4458-83b6-93897084ff46", "href": "/tmf-api/processFlowManagement/v4/falloutTask/96718fc9-e8d5-4458-83b6-93897084ff46", "@type": "FalloutTask", "state": "resolved", "planId": "5f8
+  [fallout] 08:56:08 do-work/None=running
+  post-retry states: ['running']
+  operator retry RESUMED the item: False
+
+=== LEG 4: jeopardy probe (wait-timeout path) ===
+  seeded jeopardy: pspec=b634a2c4 cfs=05ece856 pattern=93bf6206 rule=f65c4462
+  order po=38af36aa so=27e2d0d7 state=acknowledged
+  [jeopardy] 09:01:25 states={'slow-step': 'running'} jeopardy={'slow-step': False}
+  [jeopardy] 09:01:31 states={'slow-step': 'fallout'} jeopardy={'slow-step': False}
+  jeopardy raised: False | cleared: False
+
+=== LEG 5: registry revert (remove failOnce) ===
+  registry PATCH (revert) -> 200
+
+results written to orch_smoke_full_results.json

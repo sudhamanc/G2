@@ -1,0 +1,103 @@
+{
+ "guard_401": 401,
+ "guard_403_read": 403,
+ "guard_403_cmd": 403,
+ "happy_po": "ebd99935-854f-46e6-9f00-1450e6b95d2e",
+ "happy_so": "433c3c29-bc93-4725-8d71-94eaad5eb216",
+ "happy_plan": null,
+ "fallout_task": {
+  "id": "96718fc9-e8d5-4458-83b6-93897084ff46",
+  "state": "open",
+  "reason": null
+ },
+ "fallout_registry_patch": 200,
+ "fallout_retry_action": {
+  "status": 200,
+  "body": {
+   "id": "96718fc9-e8d5-4458-83b6-93897084ff46",
+   "href": "/tmf-api/processFlowManagement/v4/falloutTask/96718fc9-e8d5-4458-83b6-93897084ff46",
+   "@type": "FalloutTask",
+   "state": "resolved",
+   "planId": "5f8e5694-fa0a-40eb-a847-fc0d10eb2e01",
+   "itemId": "e054e36c-67d0-424a-8c4c-9028fcf5451f",
+   "productOrderId": "6d5506be-b3d7-4a6d-a9bc-6f1745f56174",
+   "serviceOrderId": "330c4cff-8d6d-4e59-847c-2238ca7cabba",
+   "failureReason": "no operation 'failOnce' on 'integration-hub-stub'",
+   "attempts": 1,
+   "payload": {
+    "reason": "no operation 'failOnce' on 'integration-hub-stub'",
+    "stepId": "do-work"
+   },
+   "createdAt": "2026-12-12T13:56:00.770788+00:00",
+   "updatedAt": "2026-12-12T13:56:07.673567+00:00",
+   "lastAction": "retry",
+   "resolvedAt": "2026-12-12T13:56:07.673567+00:00"
+  }
+ },
+ "fallout_transitions": [
+  {
+   "at": "08:56:08",
+   "changed": {
+    "do-work/None": "running"
+   }
+  }
+ ],
+ "fallout_post_retry_states": [
+  "running"
+ ],
+ "fallout_resumed": false,
+ "fallout_order_status": {
+  "status": 200,
+  "body": {
+   "productOrderId": "6d5506be-b3d7-4a6d-a9bc-6f1745f56174",
+   "serviceOrderId": "330c4cff-8d6d-4e59-847c-2238ca7cabba",
+   "planId": "5f8e5694-fa0a-40eb-a847-fc0d10eb2e01",
+   "state": "active",
+   "jeopardy": false,
+   "itemsTotal": 1,
+   "itemsCompleted": 0,
+   "itemsRunning": 1,
+   "itemsPending": 0,
+   "itemsFailed": 0,
+   "updatedAt": "2026-12-12T13:57:48.633943+00:00"
+  }
+ },
+ "fallout_original_operations": [
+  {
+   "name": "activateService",
+   "path": "/services/activations",
+   "method": "POST",
+   "transport": "rest",
+   "completion": "callback",
+   "requestMapping": "it84-activate-req",
+   "externalRefPath": "$.activationId",
+   "responseMapping": "it84-activate-resp"
+  },
+  {
+   "name": "checkHealth",
+   "path": "/health",
+   "method": "GET",
+   "transport": "rest",
+   "completion": "sync"
+  }
+ ],
+ "jeopardy_raised": false,
+ "jeopardy_cleared": false,
+ "jeopardy_order_status": {
+  "status": 200,
+  "body": {
+   "productOrderId": "38af36aa-325c-425e-9336-01a880c68cb6",
+   "serviceOrderId": "27e2d0d7-2321-4d38-99ec-acc2fbc047dc",
+   "planId": "4b195647-2e22-47f3-a818-2d9d70c18ee9",
+   "state": "active",
+   "jeopardy": false,
+   "itemsTotal": 1,
+   "itemsCompleted": 0,
+   "itemsRunning": 0,
+   "itemsPending": 0,
+   "itemsFailed": 0,
+   "updatedAt": "2026-12-12T14:02:48.817880+00:00"
+  }
+ },
+ "registry_revert": 200
+}
