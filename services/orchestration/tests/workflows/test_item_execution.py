@@ -402,7 +402,7 @@ def test_invalid_control_command_is_noop_and_item_keeps_waiting(
         )
         # The execution re-enters the wait with a fresh callback id.
         callback_id2 = runner.wait_for_callback(
-            arn, name="wait-for-completion-i2", timeout=10
+            arn, name="wait-for-completion-2", timeout=10
         )
         item_mid = _load_item(dsql)
         assert item_mid["state"] in {"running", "waiting"}  # not cancelled

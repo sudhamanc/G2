@@ -544,15 +544,18 @@ def _wait_for_completion(
         if iteration > 1:
             # Re-enter with a fresh callback id (the invalid command consumed
             # the previous one); persist it so control commands reach this wait.
+            # The name is ``wait-for-completion-<iteration>`` (the iteration
+            # counter makes it unique within the loop; across re-entries the
+            # position-based operation id keeps replay deterministic).
             callback = context.create_callback(
-                name=f"wait-for-completion{suffix}-i{iteration}",
+                name=f"wait-for-completion-{iteration}",
                 config=CallbackConfig(
                     timeout=Duration.from_seconds(float(ctx["wait_seconds"]))
                 ),
             )
             context.step(
                 _make_update_callback(ctx, callback.callback_id),
-                name=f"refresh-callback{suffix}-i{iteration}",
+                name="refresh-callback",
             )
 
         try:
