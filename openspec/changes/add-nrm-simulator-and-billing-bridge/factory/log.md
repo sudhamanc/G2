@@ -239,3 +239,8 @@ IntegrationHub redeploy carrying the BB-DEV-5 fix (dd8256d8: Decimal-safe correl
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md
 - Issues: down-leg isolation (test-engineer, m-1186)
 - Decision: Dispatch test-engineer to harden the down leg's isolation (re-assert/reset simulator scenario + clear stale charge state at leg start) and re-run the full suite; if green, tick 9.3. Escalate to backend-developer only if it reproduces in isolation.
+## 51. test · test-engineer · PASS · 2026-12-12T08:52:06Z
+9.3 down-leg isolation hardened (test scope only, commit e537b7fb): final down leg now starts from a full simulator reset + re-asserts 'down' with an on_poll scenario guard — reliably green isolated (228.41s) AND in-suite. Full 9.3 re-run: 13 passed / 1 error, the single error being the happy-path event_listener fixture (POST /hub -> 503 DeliveryActivationTimeout) = established m-0082 environmental free-plan EventBridge activation latency (same signature ruled not-a-defect in §10.10; production activation code unchanged; carved out as non-blocking). Verdict PASS, task 9.3 TICKED. Separately resolved red-flag m-1222: ~151 erroneous working-tree deletions restored from HEAD via git restore (files were tracked in HEAD e537b7fb; no work lost; test-engineer commit confirmed clean).
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md,tests/integration/test_billing_bridge_dev.py
+- Issues: none
+- Decision: 9.3 green -> change is test-complete. Resolve m-1222 (done: restored to HEAD). Next: archive #4 + merge into integrate/g2-publish.
