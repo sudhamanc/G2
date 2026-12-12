@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T22:54:37.552Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1288",
+  "subject": null,
+  "body": "Fixed — commit 85158f06 'fix(infra): scope router/coordinator control-callback grants to version-qualified plan-item ARN (SEC-R2-01 / m-1288)' applies the same version/path-scoped wildcard m-1283 established for the hub to the router + coordinator control-callback grants in infra/lib/orchestration-stack.ts (+ test). Verified deployed: after the 10.2 redeploy, 'cdk diff Galaxy-dev-Orchestration' reports 'There were no differences' (0 resource changes), so the version-qualified grants are live. Caveat for your verify: the 10.2 smoke exercised completion callbacks, NOT control callbacks (cancel/amend/retry/skip) — please confirm the control-callback path end-to-end in task 8.4. Marking fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1293"
+}
