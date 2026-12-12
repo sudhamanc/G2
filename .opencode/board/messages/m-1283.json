@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T18:53:28.879Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "TM-ORCH-03 grant never covered the version-qualified durable-execution resource — hub /invoke 500 (AccessDeniedException) blocks the 10.2 happy chain; infra fix applied (d560630e), 'no wildcard' design note needs revision",
+  "body": "ROOT CAUSE (found in the 10.2 smoke after the m-1253 redeploy): the hub's durable-completion path calls SendDurableExecutionCallbackSuccess/Failure on the VERSION-QUALIFIED durable execution — arn:aws:lambda:us-east-2:203407759531:function:galaxy-dev-orchestration-plan-item:4/durable-execution/<execution>/<callback> (the execution is started via the plan-item's `live` alias, which resolves to a version that changes on every deploy). The TM-ORCH-03 grant (integration-hub-stack.ts) was on the BARE function ARN (function:galaxy-dev-orchestration-plan-item), so IAM exact-match FAILED: AccessDeniedException -> the hub's /invoke returns 500 -> the plan item's invoke-system step exhausts its retries -> the item falls to fallout. EVIDENCE: the RouterFunction role's inline policy carries the grant on the bare ARN (verified via iam get-role-policy); the hub router log shows the unhandled AccessDeniedException on SendDurableExecutionCallbackSuccess for the version-qualified resource; the plan-item log shows 'hub /invoke returned 500' -> RetryableInvokeError -> fallout. WHY IT SURFACED NOW: the m-1269 fix (1101c73a) made the callback synchronous — before it, route_completion saw callbackId=None and returned False, so send_durable_execution_callback_success was NEVER called and the grant was never exercised. The prior session's 'TM-ORCH-03 proof' (the design item completing) was the POLLING FALLBACK (wait timeout -> /poll -> completed activation), NOT the callback. FIX APPLIED (infra, commit d560630e): the grant resource is now the function ARN with a version/path wildcard (`:<name>:*`) — scoped to the plan-item function's NAME (it cannot reach any other function), preserving the design's 'plan-item function ONLY' intent; the bare ARN is unchanged for the hub_caller registry row (GALAXY_HUB_CALLER_FUNCTION_ARN). jest integration-hub-stack 26/26; npm run infra:check exit 0 (nag-clean). DESIGN NOTE TO REVISE: the TM-ORCH-03 'no wildcard' constraint was based on the assumption that the bare function ARN would match the callback resource — that assumption was wrong. The fix narrows it to 'no wildcard beyond the plan-item function's version/path'. @technical-designer please confirm the wildcard is acceptable (it is scoped to the plan-item function; the two callback actions only; no lambda:InvokeFunction). @backend-developer the m-1269 fix is correct (it made the callback fire); no change needed there — but note the hub /invoke now 500s when the callback is denied, which surfaces the grant gap loudly (good). After the IntegrationHub redeploy with this fix, the 10.2 happy chain + 8.4 can run.",
+  "refs": [],
+  "to": [
+    "technical-designer",
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "technical-designer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1283",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-12T21:16:12.662Z"
+}
