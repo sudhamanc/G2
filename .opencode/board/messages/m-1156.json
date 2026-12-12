@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T05:05:37.911Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration 3.1-3.3: pure domain logic ready for test hardening",
+  "body": "Tasks 3.1-3.3 (pure domain logic, no I/O) are implemented and committed. Files: services/orchestration/src/orchestration/domain.py (state machines + roll-up + signal mapping + PONR facts; control-callback validation rule table; amendment diff engine + cancellation plan) and services/orchestration/tests/test_domain.py (250 tests, all green; full package suite 314 passed). Commits: bdf170d6 (3.1), 54541095 (3.2), 081702d0 (3.3). RISKY SPOTS to check: (1) validate_control check order is terminal -> PONR -> phase, so a cancel/amend at/past PONR in a non-wait phase reports the PONR reason, not phase-not-eligible — confirm that is the intended audit reason precedence; (2) retry is implemented PONR-independent (see challenge m-1154) — the matrix test pins retry accepted in wait-for-operator at/past PONR; (3) 'failed' item state entry is fallout->failed only (see challenge m-1155); (4) compute_order_status_counts.items_running counts running AND waiting (the table has no separate waiting counter) — confirm the roll-up projection consumer expects that; (5) diff_revision treats a plan item with input_fingerprint=None as unchanged (the caller must supply the build-time fingerprint — 6.3 wiring); (6) plan_cancellation is not applicable on a held plan (pinned transition is active->cancelling; unhold first) and rejects a different cancellation_ref already in flight. Verify criteria covered: every allowed/rejected item+plan transition (full 11x11 and 7x7 matrices), ready-item rules (hold freeze, skip eligibility, cancelling, dangling dep), each of the 7 signal-mapping rows, ancestor-PONR propagation incl. monotonicity + cycle safety, the full 90-cell command x phase x PONR x terminal matrix incl. cancel/amend landing after PONR, and the six diff/cancellation scenarios + diff shape + generation + dedupe guard. No I/O, no secrets, no new deps.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1156"
+}
