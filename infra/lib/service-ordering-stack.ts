@@ -136,6 +136,14 @@ const HUB_CALLBACK = 'sqs:service-ordering';
 const HUB_QUERY = 'component=product-ordering';
 
 export class ServiceOrderingStack extends cdk.Stack {
+  /**
+   * The deployed API endpoint (add-orchestration task 7.2: the Orchestration
+   * stack consumes it as `GALAXY_SERVICE_ORDERING_API_URL` — the
+   * fulfillmentStatusReport receiver + service-order reads). A code-level
+   * exposure; the template is unchanged (the CfnOutput already renders it).
+   */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ServiceOrderingStackProps) {
     super(scope, id, props);
 
@@ -292,6 +300,7 @@ export class ServiceOrderingStack extends cdk.Stack {
       description: 'Galaxy service-ordering API (TMF641 service orders)',
       throttle: { rateLimit: 100, burstLimit: 50 },
     });
+    this.apiEndpoint = orderingApi.api.apiEndpoint;
 
     // The router Lambda (design › §5 — `service_ordering.router.handler`
     // dispatches by path to the per-route tmf_handler handlers; every command

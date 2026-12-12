@@ -16,6 +16,7 @@ import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
 import { InventorySyncStack } from '../lib/inventory-sync-stack';
 import { ModelRegistryStack } from '../lib/model-registry-stack';
 import { NrmSimulatorStack } from '../lib/nrm-simulator-stack';
+import { OrchestrationStack } from '../lib/orchestration-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
 import { PartySimulatorStack } from '../lib/party-simulator-stack';
@@ -272,7 +273,10 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
 // is the trust boundary). Deploy order: Foundation → Identity →
 // ComponentIdentities → EventHub → ProductCatalog → ProductOrdering →
 // ServiceCatalog → ServiceOrdering.
-new ServiceOrderingStack(app, 'Galaxy-dev-ServiceOrdering', {
+// assigned to a variable: add-orchestration task 7.2 consumes its apiEndpoint
+// (the Orchestration stack's GALAXY_SERVICE_ORDERING_API_URL — the
+// fulfillmentStatusReport receiver + service-order reads).
+const serviceOrdering = new ServiceOrderingStack(app, 'Galaxy-dev-ServiceOrdering', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -660,6 +664,56 @@ new NrmSimulatorStack(app, 'Galaxy-dev-NrmSimulator', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
+});
+
+// 4j-sexies. The orchestration stack (add-orchestration task 7.2; design ›
+// Migration Plan 6): the TMF701 orchestration component — HTTP API + router
+// Lambda, the plan coordinator consumer Lambda + SQS delivery queue + DLQ +
+// ESM (the hub-registered `sqs:orchestration` channel, THREE deploy-time
+// listener registrations), the plan-item DURABLE function (the repository's
+// first Lambda Durable Functions use — ADR-0020: durable execution at
+// creation, `live` alias, self-invoke rollover), the jeopardy/reconciliation
+// sweeper (Scheduler rate(5 min)), the DSQL-migration custom resource and the
+// four client-id-pinned Cedar policies (board m-1143: they live HERE, not in
+// Identity — an Identity reference to the ComponentIdentities client id would
+// close a CFN cycle). The dedicated M2M publisher client is CONSUMED from
+// ComponentIdentities (ADR-0004). The TM-ORCH-03 cross-stack grant (the hub's
+// SendDurableExecutionCallback* on the plan-item ARN) lives in the
+// IntegrationHub stack as a deterministic ARN (board m-0751 — a token
+// reference would close a CFN cycle: this stack consumes the hub's API
+// endpoint as GALAXY_HUB_URL). Deploy order: Foundation → Identity →
+// ComponentIdentities → EventHub → IntegrationHub → **Orchestration** (last).
+new OrchestrationStack(app, 'Galaxy-dev-Orchestration', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  // The shared dedupe table (EventHub) — the coordinator's dedupe-on-eventId.
+  dedupeTableName: eventHub.dedupeTableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus; the
+  // hub API endpoint is the deploy-time listener registration's target.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  hubApiUrl: eventHub.apiEndpoint,
+  // The hub seam (ADR-0016/0017): the plan-item's /invoke + /poll target
+  // (GALAXY_HUB_URL — fixed, no SSRF surface).
+  hubUrl: integrationHub.apiEndpoint,
+  // The upstream API base URLs (fixed — no SSRF surface): the fulfillmentStatusReport
+  // receiver + service-order reads (service-ordering), the product-order reads
+  // (product-ordering) and the published-pattern read (service-catalog).
+  serviceOrderingApiUrl: serviceOrdering.apiEndpoint,
+  productOrderingApiUrl: productOrdering.apiEndpoint,
+  serviceCatalogApiUrl: serviceCatalog.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the service-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated orchestration M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the four
+  // Cedar policy interpolations — board m-1143).
+  m2mClientId: componentIdentities.orchestrationClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one
