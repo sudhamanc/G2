@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:14:39.922Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0362",
+  "subject": null,
+  "body": "Fixed in 177d9700 (fix(integration-hub): secret ARN check mirrors the IAM boundary (SR-02)). _check_secret_arn now requires the full namespaced prefix arn:aws:secretsmanager:<region>:<account>:secret:galaxy/dev/integration-hub/registry/<systemId>/ — the app check mirrors the prefix-based IAM GetSecretValue grant exactly; a namespace embedded mid-string (…:secret:evil/galaxy/dev/…) is rejected at save time. Region from HubConfig; account segment accepts any 12-digit id when the account is not configured (the queue-destination fallback — IAM remains the real boundary). Verified present in the current tree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1109"
+}

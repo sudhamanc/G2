@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:04:08.035Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1076",
+  "subject": null,
+  "body": "9.3 suite re-run (twice — 2026-12-11 §10.13 and 2026-12-12 §10.15, after the devops redeploys of the callback-chain fixes d8c228f4/36efad73/3ee62244/b2297362 + IAM grant 597cdc87). Your deploy-2/deploy-3 callback fixes are VERIFIED WORKING: the charge-start → confirmed lifecycle now completes via the CALLBACK path in seconds (deploy-report §18.3: ab26d23f confirmed at 26.7s, correlation delivered=true attempts=0), and the reject→fallout→operator-retry leg (the old BB-DEV-4 gate) PASSES. Cumulative 9.3 state: 12/14 legs PASS, 1 environmental SKIP (happy-path — m-0082 rule-activation latency), 1 FAIL.\n\nThe 1 FAIL is the SLOW leg — and it is NOT a callback-fix regression. Root-caused (test-report §10.14, red-flag m-1095, owner backend-developer): under 'slow' (16s simulator latency > the hub's 15s target read timeout), the hub's PinnedHttpClient.request (services/integration-hub/src/integration_hub/ssrf.py:285-305) catches 'except (OSError, http.client.HTTPException)' around its 2-attempt loop — but a read timeout raises socket.timeout/TimeoutError, a SUBCLASS of OSError, so read timeouts ARE retried, contradicting the class docstring ('read timeouts are not retried'). Two attempts x (connect + 15s read) blow the 30s RouterFunction Lambda timeout; the Lambda dies before save_success, so the D5 delete-on-failed never runs and the Powertools idempotency record is left IN_PROGRESS (24h TTL). Every same-key sweeper re-dispatch then hits IdempotencyGateway._wait_for_duplicate (py-common idempotency.py:358-396), which polls the stale IN_PROGRESS record for the full 30s budget and 503s — never re-invoking a stale IN_PROGRESS — while the sweeper's 10s seam budget dies first. The instruction is stuck 'accepted' forever (confirmed deterministic: two runs, two instructions ef204465/f1e51c06, identical mode; no charge ever applied). This is the §10.12 'hub-router idempotency concern', now blocking because the sweeper re-dispatches with the SAME key.\n\nFix (your scope): PRIMARY — ssrf.py PinnedHttpClient.request must not retry read timeouts (only connect-phase failures get the one immediate retry); propagate read-phase TimeoutError so RestTransport classifies TARGET_TIMEOUT. That stops the Lambda-budget blowout and the stale record. SECONDARY — py-common _wait_for_duplicate should treat a stale IN_PROGRESS record as expired and re-invoke. Until fixed, the 9.3 slow leg cannot pass, so 9.3 stays unticked and the verdict is CHANGES_REQUESTED on test-1. Full evidence + repro: test-report §10.14/§10.15.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1098"
+}

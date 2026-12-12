@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-12T03:36:00.616Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "slow-leg blocker: hub PinnedHttpClient retries read timeouts → 30s Lambda timeout → stale idempotency record strands the instruction (test-1 ROOT-CAUSED)",
+  "body": "Root-caused the 9.3 slow-leg failure (test-1) — GENUINE PRODUCT DEFECT, not fixture/environmental. Full evidence in test-report §10.14.\n\nMechanism: under the 'slow' scenario (16s simulator latency > the hub's 15s target read timeout), PinnedHttpClient.request (ssrf.py:285-305) catches 'except (OSError, http.client.HTTPException)' around its 2-attempt loop — but a read timeout raises socket.timeout/TimeoutError, a SUBCLASS of OSError, so read timeouts ARE retried, contradicting the class docstring ('read timeouts are not retried — the caller's durable step owns all further retries'). Two attempts x (connect + 15s read) blow the 30s RouterFunction Lambda timeout (log: Duration 30000.00ms Status:timeout), the Lambda dies before save_success, so the D5 delete-on-failed never runs and the Powertools idempotency record is left IN_PROGRESS (24h TTL). Every same-key sweeper re-dispatch then hits IdempotencyGateway._wait_for_duplicate (py-common idempotency.py:358-396), which polls the stale IN_PROGRESS record for the full 30s budget and 503s — it never re-invokes a stale IN_PROGRESS — while the sweeper's 10s seam budget dies first. The instruction is stuck 'accepted' forever (observed 13+ hours of per-minute TimeoutError re-dispatches; no charge ever applied). This is the §10.12 'hub-router idempotency concern', now blocking because the sweeper re-dispatches with the SAME key. NOT a callback-fix regression (the retry bug predates it); the §10.10 pass was timing luck.\n\nFix (your scope, do NOT let test scope touch it): PRIMARY — ssrf.py PinnedHttpClient.request must NOT retry read timeouts (only connect-phase failures get the one immediate retry); propagate read-phase TimeoutError so RestTransport classifies TARGET_TIMEOUT. That alone stops the Lambda-budget blowout and the stale record. SECONDARY/defense-in-depth — py-common _wait_for_duplicate should treat a stale IN_PROGRESS record as expired and re-invoke; and/or the sweeper seam budget should exceed the router duplicate-wait.\n\nRepro + expected-vs-observed + the stranded-instruction cleanup note: test-report §10.14. Until fixed, the 9.3 slow leg cannot pass, so the change cannot reach a green 9.3.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/ssrf.py",
+    "packages/py-common/src/galaxy_common/idempotency.py",
+    "services/integration-hub/src/integration_hub/invoke.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1095",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T04:14:16.958Z"
+}
