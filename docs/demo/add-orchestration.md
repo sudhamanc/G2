@@ -321,23 +321,35 @@ design): `docs/runbooks/deploy-dev.md` §5 (orchestration teardown).
 
 ---
 
-*Status note (updated at the deploy dry-run, task 10.2): the `Galaxy-dev-
-Orchestration` stack and its four additive platform entries are deployed to dev
-and the walkthrough above was dry-run against them. **Verified live:** the guard
-rails (step 1 — no-token 401, customer-PM 403 on reads AND commands), the
-seed → order → decompose → plan-build chain (steps 2–3 — the plan and its
-embedded `job[]` graph read back from the projections), and the hub-completed
-durable wait (step 4 — a plan item's first step ran `running → completed` with
-the target's signed callback resolving the wait through the integration hub,
-exercising the TM-ORCH-03 cross-stack grant end to end). **Blocked at dry-run
-time:** the coordinator's advance to the dependent items does not fire — the
-hub listener-registration registers all three listeners under one consumer
-(`sqs:orchestration`), but the hub provisions one bus rule per consumer, so only
-the `component=service-ordering` rule exists and the orchestration self-events
-(`PlanItemStateChangeEvent`) are never routed to the coordinator queue (root
-cause + evidence in `factory/deploy-report.md` › Blockers; board m-1253). The
-stress-mechanics legs (fallout/retry, jeopardy) are exercised by the durable
-local runner today; the simulator-driven live matrix lands with change #8. The
-three additive infra gaps the dry-run surfaced (known-systems vocabulary,
-upstream audience, plan-item/router env) are fixed and recorded in
+*Status note (updated at the m-1253 redeploy, task 10.2): the `Galaxy-dev-
+Orchestration` stack and its four additive platform entries are deployed to dev,
+and the hub listener-registration defect (m-1253) is **fixed and redeployed** —
+three consumers with distinct consumer_ids (`orchestration-so` / `-po` / `-self`),
+three delivery queues, three ESMs on the coordinator, the legacy single-consumer
+registration retired (verified: three bus rules on the bus, the legacy rule gone,
+three ESMs Enabled; `factory/deploy-report.md` › Redeploy). **Verified live:**
+the guard rails (step 1 — no-token 401, customer-PM 403 on reads AND commands),
+the seed → order → decompose → plan-build chain through the new three-consumer
+layout (steps 2–3 — the `ServiceOrderCreateEvent` arrives on the `-so` queue and
+the coordinator builds the plan + starts the first items), the hub-completed
+durable wait (step 4 — proven in the first dry-run: a plan item's first step ran
+`running → completed` with the target's signed callback resolving the wait,
+exercising the TM-ORCH-03 cross-stack grant), and the fallout → operator-action
+path (a step on an unregistered operation fails deterministically → a fallout
+task → the operator registers the operation via the config-driven registry PATCH
+→ the retry is accepted). **Still blocked (m-1255, backend scope):** the items
+cannot COMPLETE — the stub's deterministic activation ids
+(`sha256(GALAXY_STUB_SEED:counter)`, counter resets per warm environment) collide
+with the hub's 7-day-TTL correlation store (`duplicate-external-ref`,
+non-retryable) on every cold start, and a cold `/invoke` (8.9–14.5 s) exceeds the
+5 s hub_client read timeout — so items fall to fallout instead of completing, and
+the coordinator's advance to the dependent items (the m-1253 end-to-end proof)
+cannot be demonstrated until the stub/hub fix lands (board m-1255; root cause +
+evidence in `factory/deploy-report.md` › Blockers). The jeopardy leg needs the
+change-#8 slow-timer / never-callback simulator hooks (the stub's synchronous
+callback resolves the wait before the `jeopardyAfter` window). The stress-
+mechanics legs (fallout/retry, jeopardy) are exercised by the durable local runner
+today; the simulator-driven live matrix lands with change #8. The three additive
+infra gaps the first dry-run surfaced (known-systems vocabulary, upstream
+audience, plan-item/router env) are fixed and recorded in
 `factory/deploy-report.md` (board m-1251/m-1252/m-1254).*

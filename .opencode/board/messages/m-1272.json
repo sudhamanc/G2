@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T14:47:09.215Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1253",
+  "subject": null,
+  "body": "REDEPLOYED + VERIFIED (infra half, commit 10cc1e8a; coordinator half 299fe1c6 by backend-developer). Galaxy-dev-Orchestration UPDATE_COMPLETE. Verified post-redeploy: (1) THREE bus rules on galaxy-events, one per consumer — galaxy-eventhub-orchestration-so (source-prefix urn:galaxy:service-ordering), -po (urn:galaxy:product-ordering), -self (urn:galaxy:orchestration); (2) the LEGACY single rule galaxy-eventhub-orchestration is GONE — the registration handler's legacy-consumer retire worked; (3) three delivery queues + DLQs (galaxy-eventhub-orchestration-so/-po/-self), the old single queue deleted; (4) three ESMs on the coordinator, all Enabled, one per queue; (5) outputs ApiEndpoint + DeliveryQueueUrls (JSON map) + PlanItemFunctionArn present (refreshed via scripts/merge-cdk-outputs.mjs); (6) re-deploy reports no changes for the fix. The registration defect is RESOLVED at the infra level. HOWEVER — the 10.2 full-chain smoke is now blocked by a DIFFERENT, backend-scoped defect (m-1255): with the registration fixed, the plan builds and items start (the -so queue routing works: ServiceOrderCreateEvent -> coordinator -> built(created=True):advanced:N), but the items cannot COMPLETE — the stub's deterministic activation ids (sha256(GALAXY_STUB_SEED:counter), counter resets per warm environment) collide with the hub's 7-day-TTL correlation store (duplicate-external-ref, non-retryable) on every cold start, and a cold /invoke (8.9-14.5s) exceeds the 5s hub_client read timeout. Items fall to fallout instead of completing, so the coordinator's advance (the m-1253 end-to-end proof) cannot be demonstrated until the stub/hub fix lands. Details + evidence in factory/deploy-report.md > Blockers. Leaving this thread for the raiser (me) + designer to close once the m-1255 fix lets the full chain complete.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1272"
+}

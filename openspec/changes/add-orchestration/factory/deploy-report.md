@@ -5,16 +5,34 @@
 ## Summary
 
 The `Galaxy-dev-Orchestration` stack and its four additive platform entries
-deployed cleanly (task 10.1 fully verified). The deploy smoke (task 10.2) proved
-the **guard rails** (401/403), the **seed → order → decompose → plan-build**
-chain, and — critically — the **hub-completed durable wait (TM-ORCH-03)**: a
-plan item's `design` step ran end to end (hub `/invoke` → integration-hub stub →
-the stub's signed callback completed the durable wait via
-`SendDurableExecutionCallbackSuccess`). The full multi-item plan completion,
-fallout/retry and jeopardy legs are **blocked by a hub listener-registration
-defect** (root-caused below) plus two code-level issues; those are raised on the
-board for their owners. Three genuine infra integration gaps were found and fixed
-additively during the dry-run (m-1251, m-1252, m-1254).
+deployed cleanly (task 10.1 fully verified). The first deploy smoke (task 10.2)
+proved the **guard rails** (401/403), the **seed → order → decompose →
+plan-build** chain, and the **hub-completed durable wait (TM-ORCH-03)**, but the
+full multi-item plan completion was **blocked by the hub listener-registration
+defect (m-1253)** — three listeners shared one consumer_id, so only the
+service-ordering bus rule existed and orchestration self-events never reached
+the coordinator.
+
+**The m-1253 fix (three consumers) was implemented (infra half, commit
+10cc1e8a) and REDEPLOYED + VERIFIED** (see "Redeploy" below): three bus rules
+(one per consumer), three delivery queues + DLQs, three ESMs on the coordinator,
+the legacy single-consumer registration retired. The registration defect is
+**RESOLVED at the infra level**.
+
+**The 10.2 full-chain smoke remains BLOCKED — by a different, backend-scoped
+defect (m-1255).** With the registration fixed, the plan builds and items start,
+but the items cannot COMPLETE: the hub `/invoke` path is unreliable — the stub's
+deterministic activation ids (`sha256(GALAXY_STUB_SEED:counter)`, counter resets
+per warm environment) collide with the hub's 7-day-TTL correlation store
+(`duplicate-external-ref`, non-retryable) on every cold start, and a cold
+`/invoke` (measured 8.9–14.5 s) exceeds the orchestration hub_client's 5 s read
+timeout. Items therefore fall to fallout instead of completing, so the
+coordinator's advance (dependents starting) and the full chain cannot be proven
+end to end. This is raised for backend-developer (the stub + hub are their
+scope; m-1255 was acknowledged in the coordinator half with the stub collision
+"out of scope" — it now blocks the deploy smoke). Three genuine infra integration
+gaps were found and fixed additively during the first dry-run (m-1251, m-1252,
+m-1254).
 
 ## Stacks and status
 
@@ -37,7 +55,11 @@ async indexes; the hub-registration custom resource ran (CREATE_COMPLETE).
 ## Outputs / endpoints (from infra/cdk-outputs.dev.json)
 
 - `Galaxy-dev-Orchestration.ApiEndpoint` = https://mcoxvpu404.execute-api.us-east-2.amazonaws.com
-- `Galaxy-dev-Orchestration.DeliveryQueueUrl` = https://sqs.us-east-2.amazonaws.com/203407759531/galaxy-eventhub-orchestration
+- `Galaxy-dev-Orchestration.DeliveryQueueUrls` (JSON map, post-m-1253) =
+  `{"orchestration-so": ".../galaxy-eventhub-orchestration-so",
+  "orchestration-po": ".../galaxy-eventhub-orchestration-po",
+  "orchestration-self": ".../galaxy-eventhub-orchestration-self"}`
+  (the single `DeliveryQueueUrl` output was replaced by this map).
 - `Galaxy-dev-Orchestration.PlanItemFunctionArn` = arn:aws:lambda:us-east-2:203407759531:function:galaxy-dev-orchestration-plan-item
 
 ## Task 10.1 verification — PASS
@@ -53,9 +75,40 @@ async indexes; the hub-registration custom resource ran (CREATE_COMPLETE).
 - Outputs refreshed via `node scripts/merge-cdk-outputs.mjs` (never
   `cdk deploy --outputs-file`, per the BB-DEV-2 lesson).
 
-## Task 10.2 smoke — partial (core proven; full chain blocked)
+## Redeploy — the m-1253 fix (three consumers) — VERIFIED
 
-Proven against dev:
+The infra half of the m-1253 decision (commit 10cc1e8a; coordinator half
+299fe1c6 by backend-developer) was redeployed to `Galaxy-dev-Orchestration`
+(human-approved via the opencode prompt; ~40 min; UPDATE_COMPLETE). Only the
+Orchestration stack changed — the other 21 stacks' `cdk diff` entries were
+asset-hash churn with **byte-identical content** (verified by diffing the
+deployed EventHub asset zip against the re-staged asset: 3484 files, identical
+content hash), so per "deploy only what changed" they were not redeployed.
+
+Verified after the redeploy:
+- **Three bus rules** on `galaxy-events`, one per consumer —
+  `galaxy-eventhub-orchestration-so` (`source prefix urn:galaxy:service-ordering`),
+  `-po` (`urn:galaxy:product-ordering`), `-self` (`urn:galaxy:orchestration`).
+  **The legacy single rule `galaxy-eventhub-orchestration` is GONE** — the
+  registration handler's legacy-consumer retire worked.
+- **Three delivery queues + DLQs** exist (`galaxy-eventhub-orchestration-so`
+  / `-po` / `-self`); the old single queue is deleted.
+- **Three ESMs** on the coordinator function, all `Enabled`, one per queue.
+- **Outputs** present: `ApiEndpoint`, `DeliveryQueueUrls` (JSON map),
+  `PlanItemFunctionArn`; refreshed via `scripts/merge-cdk-outputs.mjs`.
+- **Orphan cleanup:** the old plan-item Lambda version (CFN `DELETE_FAILED` —
+  NotStabilized during the code swap) was deleted manually; the `live` alias
+  points at the new version (3).
+- **Re-deploy reports no changes** for the m-1253 fix (the only pending diff is
+  the post-deploy registration-logging fix, commit e834ec89 — observability
+  only, lands with the next deploy).
+- The registration handler's INFO outcomes were previously swallowed (the Lambda
+  root logger defaults to WARNING); fixed in e834ec89 so future deploys log what
+  registered and what the legacy retire did.
+
+## Task 10.2 smoke — partial (core proven; full chain blocked by m-1255)
+
+Proven against dev (first dry-run + the post-redeploy smoke):
 - **Guard rails:** no-token GET /processFlow → **401** (TMF `MissingToken`);
   galaxy-pm GET /processFlow → **403**; galaxy-pm POST /planBuildingTrigger →
   **403** (reads AND commands gated — `viewOrchestrationData`/`orchestrationCommand`
@@ -71,40 +124,69 @@ Proven against dev:
 - **Readbacks:** `GET /processFlow/{id}` returns the plan + embedded `job[]`
   graph; `GET /orderStatus/{orderId}` returns the roll-up projection (200).
 
-Blocked / not fully proven (see Blockers):
-- Full multi-item plan completion (the coordinator's advance to `secure-site`/
-  `confirm` does not fire — the design-completion event is not delivered).
-- Scripted failure → fallout → operator retry (a cold-start hub timeout did land
-  an item in fallout, but that is not the clean scripted-failure leg).
-- Jeopardy raise/clear (the stub calls back synchronously; no delay to trigger it).
+Proven in the post-redeploy smoke (the m-1253 fix in action):
+- **The `-so` queue routing works:** a fresh order → `ServiceOrderCreateEvent`
+  (`source=urn:galaxy:service-ordering`) → the `galaxy-eventhub-orchestration-so`
+  queue → the coordinator consumed it and **built the plan + started the first
+  items** (`built(created=True):advanced:N`). The plan-build leg — which the
+  single-consumer defect also served — works through the new three-consumer
+  layout.
+- **The fallout mechanism works:** a step referencing an operation the stub
+  registry lacks fails deterministically (hub `unknown-operation`,
+  retryable=false) → the item lands in a **fallout task** → the operator
+  registers the operation via the config-driven registry PATCH (no deploy) →
+  the operator **retry** is accepted (task → resolved, item → running). The
+  fallout → operator-action path is exercised.
+
+Blocked / not fully proven (see Blockers — now m-1255, backend scope):
+- **Item completion → coordinator advance** (the m-1253 end-to-end proof): the
+  items cannot COMPLETE — the hub `/invoke` path is unreliable (m-1255 below),
+  so items fall to fallout instead of completing, and the advance (dependents
+  starting) never fires. The `-self` queue routing is verified at the infra
+  level (bus rule + ESM exist and are Enabled), but no self-event has flowed
+  end to end because no item completed.
+- **Full multi-item plan completion** — same root cause (items can't complete).
+- **Operator retry RESUMES the item to completion** — the retry is accepted and
+  the item goes `running`, but the re-invoke hits the same m-1255 wall (and the
+  retry defers the actual invoke to the sweeper's D3 safety net, which has not
+  re-invoked the stuck item — `reinvoked: 0` across passes; a retry-path state
+  question for backend-developer).
+- **Jeopardy raise/clear** — the wait-timeout path (`jeopardyAfter`) does not
+  fire: the stub's synchronous callback resolves the durable wait before the
+  2 s window, so jeopardy is never raised. The design's Integration section
+  defers the slow-timer / never-callback simulator hooks to change #8; the
+  mechanism is proven by the durable local runner (test-report), not live.
 
 ## Blockers (root-caused; raised on the board)
 
-1. **Hub listener-registration defect (major — blocks the coordinator advance).**
-   The orchestration stack registers THREE hub listeners, all with callback
-   `sqs:orchestration` (component=service-ordering, product-ordering,
-   orchestration). But the hub derives the bus-rule name from the **consumer_id**
-   (`rule_name_for` → `galaxy-eventhub-<consumerId>`, services/event-hub/
-   src/event_hub/provisioning.py:166-178) and enforces **one active registration
-   per consumer** (DB guard, migration 0008). All three listeners share
-   consumer_id `orchestration`, so only the FIRST (service-ordering) gets a bus
-   rule; the other two get 409 AlreadyRegistered — which the ensure-idempotent
-   registration handler treats as success, so they silently register nothing.
-   Evidence: the galaxy-events bus has exactly ONE rule for the orchestration
-   queue (`source prefix urn:galaxy:service-ordering`); there is NO rule for
-   `urn:galaxy:product-ordering` or `urn:galaxy:orchestration`. Consequence: the
-   plan-item completion event (`source=urn:galaxy:orchestration`) is never routed
-   to the coordinator queue (queue stays empty), so the advance branch never runs
-   and dependent items never start. Raised: board m-1253 (red-flag,
-   technical-designer + backend-developer).
-2. **Cold-start hub `/invoke` timeout (minor — code).** The orchestration
-   hub_client read timeout (5 s) is shorter than a cold `/invoke` chain
-   (hub → stub → stub's synchronous callback → hub receiver measured 6.66 s cold,
-   0.6 s warm), so a cold first invoke raises RetryableInvokeError. Raised on the
-   board for backend-developer.
-3. **Stub `duplicate-external-ref` (minor — code).** The stub's deterministic
-   seed (`GALAXY_STUB_SEED`) regenerates activation ids that collide with the
-   hub correlation store across stub restarts. Raised for backend-developer.
+1. **~~Hub listener-registration defect (m-1253)~~ — RESOLVED.** Three
+   consumers with distinct consumer_ids (`orchestration-so` / `-po` / `-self`),
+   three delivery queues, three ESMs on the coordinator; the legacy
+   single-consumer registration is retired at deploy. Verified post-redeploy
+   (three bus rules, legacy rule gone, three ESMs Enabled). Infra half commit
+   10cc1e8a; coordinator half 299fe1c6 (backend-developer).
+2. **Stub `duplicate-external-ref` (m-1255 #2 — major, NOW BLOCKING the smoke).**
+   The stub's activation ids are `sha256(GALAXY_STUB_SEED:counter)` where the
+   counter is **per warm environment** (resets on every cold start). The hub's
+   correlation store is DynamoDB with a **7-day TTL** keyed
+   `<systemId>#<externalRef>`. So every cold start regenerates ids the store
+   already holds → `duplicate-external-ref` (non-retryable) → the item falls to
+   fallout. Measured: a burst of invokes collided while the counter was ≤ the
+   store's registered max (M=4) and were ACCEPTED once the counter passed it —
+   proving the collision is counter-driven, and that a cold stub (counter reset)
+   re-collides. This blocks item completion, hence the coordinator advance and
+   the full chain. Raised: board m-1255 (backend-developer acknowledged the stub
+   collision "out of scope" for the coordinator half — it now blocks the deploy
+   smoke). Fix is in the stub (services/integration-hub-stub — backend scope):
+   make the activation id unique per invocation (or exclude regenerated ids from
+   the duplicate check).
+3. **Cold-start hub `/invoke` timeout (m-1255 #1 — major, contributing).** The
+   orchestration hub_client read timeout (5 s) is shorter than a cold `/invoke`
+   chain (measured 8.9–14.5 s cold vs ~0.7 s warm), so a cold first invoke raises
+   RetryableInvokeError; the retry layer was expected to absorb it, but the
+   retries also time out in practice (the cold chain spans several Lambdas).
+   Backend-developer noted "read-timeout hardening a follow-up". Contributes to
+   the same blocked legs.
 
 ## Infra gaps found and fixed (additive, this dry-run)
 
@@ -128,11 +210,14 @@ green, `cdk synth` nag-clean, env-only diffs (no replacements).
 
 ## Cost check
 
-No hourly-charged service added. The new stack is scale-to-zero Lambda
-(router/coordinator/sweeper/plan-item) + SQS (delivery queue + DLQ) +
-EventBridge Scheduler (sweeper) + EventBridge bus rules + DSQL tables + IAM —
-all within the free allowance. The three additive redeployments (ServiceCatalog,
-ServiceOrdering, ProductOrdering) are env/prop changes only.
+No hourly-charged service added. The stack is scale-to-zero Lambda
+(router/coordinator/sweeper/plan-item) + SQS (**three** delivery queues + three
+DLQs — the m-1253 fix; SQS pricing is per-request, the queue count adds no
+idle cost) + EventBridge Scheduler (sweeper) + EventBridge bus rules (three
+orchestration rules) + DSQL tables + IAM — all within the free allowance. The
+m-1253 redeploy touched only `Galaxy-dev-Orchestration` (the other stacks'
+diffs were byte-identical asset churn and were not redeployed). The orphaned
+old plan-item Lambda version was deleted (no storage cost either way).
 
 ## Rollback notes
 

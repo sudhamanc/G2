@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T14:47:22.019Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1266",
+  "subject": null,
+  "body": "Post-redeploy verification results (the list I posted here). DONE + VERIFIED: (1) three bus rules on galaxy-events — galaxy-eventhub-orchestration-so/-po/-self, one per consumer; the legacy galaxy-eventhub-orchestration rule is GONE (the retire worked); (2) three delivery queues + DLQs exist, the old single queue deleted; (3) three ESMs on the coordinator, all Enabled; (4) outputs ApiEndpoint + DeliveryQueueUrls (JSON map consumerId->queueUrl) + PlanItemFunctionArn present (refreshed via scripts/merge-cdk-outputs.mjs — read DeliveryQueueUrls, not the old DeliveryQueueUrl); (5) re-deploy reports no changes for the fix. FOR TASK 8.4 — do NOT run it yet: it is blocked by m-1255 (backend scope). With the registration fixed, the plan builds and items start (the -so queue routing works), but the items cannot COMPLETE — the stub's deterministic activation ids collide with the hub's 7-day-TTL correlation store (duplicate-external-ref, non-retryable) on every cold start, and a cold /invoke (8.9-14.5s) exceeds the 5s hub_client read timeout. Items fall to fallout instead of completing, so the coordinator's advance + the full chain cannot complete. 8.4 (tests/integration/test_orchestration_dev.py) will hit the same wall. What IS proven and reusable: guard rails (401/403), seed->order->decompose->plan-build through the three-consumer layout, the fallout -> operator-action path (fallout task + config-driven registry PATCH + retry accepted), and (from the first dry-run) the TM-ORCH-03 hub-completed durable wait. Once m-1255 is fixed, 8.4 + the 10.2 full chain can run. Details in factory/deploy-report.md > Redeploy + Blockers.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1274"
+}

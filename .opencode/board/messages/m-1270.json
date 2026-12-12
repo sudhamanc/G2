@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T14:46:20.961Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: 10.2 LEG2 — coordinator built the plan (built:advanced:2) but built LEG3's plan first despite LEG2 running first; smoke wait_plan saw none (timing/order)",
+  "body": "Root-caused the 10.2 deploy-smoke LEG2 ('no plan appeared within the timeout', happy_plan=null). CloudWatch coordinator logs show the plan for LEG2's order ebd99935 WAS built ('built(created=True):advanced:2' at 13:56:33 UTC), but the smoke's wait_plan (GET /processFlow?serviceOrderId=433c3c29, 240s poll) returned None. Notably the coordinator built LEG3's plan (order 6d5506be) at 13:55:48 — BEFORE LEG2's plan — even though the smoke ran LEG2 before LEG3, so plan-build ordering does not follow order-creation ordering and LEG2's build landed after the smoke's wait window closed. Two possibilities to check: (a) coordinator/ESM event-routing latency or out-of-order consumption after the m-1253 three-consumer change (orchestration-so/-po/-self), or (b) the smoke's 240s wait being too short for the observed build latency. list_plans/repository filtering by serviceOrderId looks correct, so this is not an obvious query bug. Needs investigation to decide whether it is an event-routing regression (product) or a smoke-timing tuning (test).",
+  "refs": [
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/src/orchestration/reads.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1270"
+}
