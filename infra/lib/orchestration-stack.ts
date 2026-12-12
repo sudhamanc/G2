@@ -20,17 +20,18 @@ import type { Construct } from 'constructs';
  * The orchestration stack (add-orchestration task 7.2; design › Security and
  * IAM / Migration Plan 6 — `Galaxy-dev-Orchestration`): the TMF701
  * orchestration component — the HTTP API + router Lambda (handler-side auth,
- * the delivered pattern), the plan coordinator consumer Lambda (SQS ESM over
- * the hub delivery queue, batch 10, ReportBatchItemFailures), the **plan-item
- * durable function** (the repository's FIRST Lambda Durable Functions use —
- * ADR-0020: durable execution enabled at creation, published version + `live`
- * alias, `AWSLambdaBasicDurableExecutionRolePolicy`, self-invoke for the
- * 1-year rollover, NO SendDurableExecutionCallback* — it is the waiter), the
- * jeopardy/reconciliation sweeper (EventBridge Scheduler rate(5 min)), the
- * delivery queue + DLQ (the producer-trust invariant m-0919/m-1119), the
- * DSQL-migration custom resource and the deploy-time hub listener
- * registration custom resource (THREE TMF688 registrations — design ›
- * Integration Q6).
+ * the delivered pattern), the plan coordinator consumer Lambda (THREE SQS
+ * ESMs — one per hub delivery queue, batch 10, ReportBatchItemFailures), the
+ * **plan-item durable function** (the repository's FIRST Lambda Durable
+ * Functions use — ADR-0020: durable execution enabled at creation, published
+ * version + `live` alias, `AWSLambdaBasicDurableExecutionRolePolicy`,
+ * self-invoke for the 1-year rollover, NO SendDurableExecutionCallback* — it
+ * is the waiter), the jeopardy/reconciliation sweeper (EventBridge Scheduler
+ * rate(5 min)), the THREE delivery queues + DLQs (the producer-trust
+ * invariant m-0919/m-1119), the DSQL-migration custom resource and the
+ * deploy-time hub listener registration custom resource (THREE TMF688
+ * registrations with DISTINCT consumer_ids — design › Integration Q6, the
+ * m-1253 decision m-1259).
  *
  * Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
  * IntegrationHub → **Orchestration** (the last; it consumes every platform
@@ -114,16 +115,27 @@ const SERVICE_CATALOG_API_BASE = '/tmf-api/serviceCatalogManagement/v5';
  * Security and IAM). The client itself is provisioned by the
  * ComponentIdentities registry (ADR-0004). */
 const M2M_SECRET_NAME = 'galaxy/dev/orchestration/m2m-client-secret';
-/** The async delivery queue + DLQ naming (design › Integration Q6 — the hub
- * derives the bus-rule queue name `galaxy-eventhub-<consumerId>` from the
- * registration callback `sqs:orchestration`; ALL THREE registrations target
- * this ONE queue and the coordinator branches on `detail.type`; the queue
- * carries NO `owner=event-hub` tag so the hub never deletes it on unregister). */
-const DELIVERY_QUEUE_NAME = 'galaxy-eventhub-orchestration';
-/** The deploy-time hub listener registration callback (design › Integration
- * Q6): all three registrations (component=service-ordering,
- * component=product-ordering, component=orchestration) use it. */
-const HUB_CALLBACK = 'sqs:orchestration';
+/** The THREE hub consumers (design › Integration Q6 — the m-1253 decision
+ * m-1259): DISTINCT consumer_ids, one delivery queue each. The hub derives
+ * BOTH the bus-rule name and the delivery-queue name from the consumer_id
+ * (`galaxy-eventhub-<consumerId>`) and enforces ONE active registration per
+ * consumer (migration-0008 `active_consumer_guard`), so each event family
+ * needs its own consumer_id — one consumer cannot hold three queries (the
+ * query grammar allows a single exact value per key). The ONE coordinator
+ * Lambda consumes all three queues (three SQS ESMs on one function) and
+ * branches on `detail.type`; TM-ORCH-04 validates each event's `source`
+ * against the consuming queue's component. The queues carry NO
+ * `owner=event-hub` tag so the hub never deletes them on unregister. */
+const HUB_CONSUMERS = [
+  { consumerId: 'orchestration-so', component: 'service-ordering' },
+  { consumerId: 'orchestration-po', component: 'product-ordering' },
+  { consumerId: 'orchestration-self', component: 'orchestration' },
+] as const;
+/** The legacy single-consumer registration (superseded by the three above —
+ * board m-1253): the registration handler RETIRES it at deploy (list +
+ * unregister, idempotent) so the stale bus rule and DB row do not dangle
+ * after the old `galaxy-eventhub-orchestration` queue is replaced. */
+const LEGACY_CONSUMER_IDS = ['orchestration'];
 /** The durable execution timeout (design › Workflows: the rollover guard caps
  * every wait at `365d − elapsed − 7d margin`, so an execution never exceeds
  * 365 days; the CDK maximum is 366 days). Async invocation
@@ -192,11 +204,23 @@ export class OrchestrationStack extends cdk.Stack {
       `permit(principal == Client::"${props.m2mClientId}", ` +
       'action == GalaxyIdentity::Action::"manageProductOrder", resource);';
 
+    // The legacy-consumer cleanup (board m-1253 decision m-1259): the
+    // registration handler retires the superseded single-consumer
+    // registration (`orchestration`) at deploy — it needs listHub (find the
+    // subscription id) + unregisterHub (DELETE it). Additive, client-id-pinned
+    // (the named-Client form, TM-ORCH-05); once retired the cleanup is a
+    // no-op (the list finds nothing).
+    const hubLegacyCleanupStatement =
+      `permit(principal == Client::"${props.m2mClientId}", ` +
+      'action in [GalaxyIdentity::Action::"listHub", ' +
+      'GalaxyIdentity::Action::"unregisterHub"], resource);';
+
     const cedarPolicies: Record<string, string> = {
       OrchestrationRegisterHub: registerHubStatement,
       OrchestrationPublishBinding: publishBindingStatement,
       OrchestrationServiceOrderReport: serviceOrderReportStatement,
       OrchestrationProductOrderReport: productOrderReportStatement,
+      OrchestrationHubLegacyCleanup: hubLegacyCleanupStatement,
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -412,61 +436,66 @@ export class OrchestrationStack extends cdk.Stack {
       integration,
     });
 
-    // --------------------------------------------- delivery queue + DLQ + ESM
-    // The async entry: a standard SQS queue (+ DLQ, maxReceiveCount 5 —
-    // AGENTS.md §2.4) and the coordinator Lambda (SQS event source). ONE
-    // pre-provisioned queue for ALL THREE hub registrations (design ›
-    // Integration Q6 — the hub derives the bus-rule queue name from the
-    // `sqs:orchestration` callback; the coordinator branches on
-    // `detail.type`). The queue carries NO `owner=event-hub` tag, so the hub
-    // never deletes it on unregister.
-    const deliveryDlq = new sqs.Queue(this, 'DeliveryDlq', {
-      queueName: `${DELIVERY_QUEUE_NAME}-dlq`,
-      retentionPeriod: Duration.days(14),
-    });
-    const deliveryQueue = new sqs.Queue(this, 'DeliveryQueue', {
-      queueName: DELIVERY_QUEUE_NAME,
-      retentionPeriod: Duration.days(4),
-      // The ESM's visibility timeout must exceed the worst-case batch
-      // invocation: batch 10 × the coordinator's 60 s timeout = 600 s
-      // ceiling; 300 s covers the realistic case and a redelivered in-flight
-      // message is safe — the dedupe claim + the state guards are the
-      // complete redelivery guard (design › Plan coordinator).
-      visibilityTimeout: Duration.seconds(300),
-      deadLetterQueue: { queue: deliveryDlq, maxReceiveCount: 5 },
-    });
+    // --------------------------------------- delivery queues + DLQs + ESMs
+    // The async entry: THREE standard SQS queues (+ DLQ each, maxReceiveCount
+    // 5 — AGENTS.md §2.4), one per hub consumer (design › Integration Q6 —
+    // the m-1253 decision m-1259: the hub derives the bus-rule AND queue name
+    // from the consumer_id and enforces one active registration per consumer,
+    // so each event family gets its own consumer_id/queue). The ONE
+    // coordinator Lambda consumes all three (three ESMs below) and branches on
+    // `detail.type`. The queues carry NO `owner=event-hub` tag, so the hub
+    // never deletes them on unregister.
+    const deliveryQueues = HUB_CONSUMERS.map(({ consumerId }) => {
+      const queueName = `galaxy-eventhub-${consumerId}`;
+      const dlq = new sqs.Queue(this, `DeliveryDlq${consumerId.toUpperCase()}`, {
+        queueName: `${queueName}-dlq`,
+        retentionPeriod: Duration.days(14),
+      });
+      const queue = new sqs.Queue(this, `DeliveryQueue${consumerId.toUpperCase()}`, {
+        queueName,
+        retentionPeriod: Duration.days(4),
+        // The ESM's visibility timeout must exceed the worst-case batch
+        // invocation: batch 10 × the coordinator's 60 s timeout = 600 s
+        // ceiling; 300 s covers the realistic case and a redelivered in-flight
+        // message is safe — the dedupe claim + the state guards are the
+        // complete redelivery guard (design › Plan coordinator).
+        visibilityTimeout: Duration.seconds(300),
+        deadLetterQueue: { queue: dlq, maxReceiveCount: 5 },
+      });
 
-    // Queue policy — the producer-trust invariant (m-0919/m-1119; the
-    // delivered service-ordering pattern): `SendMessage` ONLY from
-    // EventBridge (the hub's bus rule target; the hub creates the rule at
-    // registration time) from this account over TLS — plus the SSL-only
-    // enforcement (AwsSolutions-SQS4: an explicit Deny of non-TLS requests).
-    // No user-facing or cross-service principal can produce; the queue policy
-    // is the authorization boundary for the async entry (the bus registration
-    // is the trust boundary).
-    deliveryQueue.addToResourcePolicy(
-      new iam.PolicyStatement({
-        principals: [new iam.ServicePrincipal('events.amazonaws.com')],
-        actions: ['sqs:SendMessage'],
-        resources: [deliveryQueue.queueArn],
-        conditions: {
-          StringEquals: { 'aws:SourceAccount': account },
-          Bool: { 'aws:SecureTransport': 'true' },
-        },
-      }),
-    );
-    // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request. The
-    // EventBridge delivery and the ESM both use HTTPS, so this never blocks a
-    // legitimate caller.
-    deliveryQueue.addToResourcePolicy(
-      new iam.PolicyStatement({
-        effect: iam.Effect.DENY,
-        principals: [new iam.AnyPrincipal()],
-        actions: ['sqs:*'],
-        resources: [deliveryQueue.queueArn],
-        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
-      }),
-    );
+      // Queue policy — the producer-trust invariant (m-0919/m-1119; the
+      // delivered service-ordering pattern): `SendMessage` ONLY from
+      // EventBridge (the hub's bus rule target; the hub creates the rule at
+      // registration time) from this account over TLS — plus the SSL-only
+      // enforcement (AwsSolutions-SQS4: an explicit Deny of non-TLS requests).
+      // No user-facing or cross-service principal can produce; the queue
+      // policy is the authorization boundary for the async entry (the bus
+      // registration is the trust boundary).
+      queue.addToResourcePolicy(
+        new iam.PolicyStatement({
+          principals: [new iam.ServicePrincipal('events.amazonaws.com')],
+          actions: ['sqs:SendMessage'],
+          resources: [queue.queueArn],
+          conditions: {
+            StringEquals: { 'aws:SourceAccount': account },
+            Bool: { 'aws:SecureTransport': 'true' },
+          },
+        }),
+      );
+      // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request.
+      // The EventBridge delivery and the ESM both use HTTPS, so this never
+      // blocks a legitimate caller.
+      queue.addToResourcePolicy(
+        new iam.PolicyStatement({
+          effect: iam.Effect.DENY,
+          principals: [new iam.AnyPrincipal()],
+          actions: ['sqs:*'],
+          resources: [queue.queueArn],
+          conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+        }),
+      );
+      return { consumerId, queue, dlq };
+    });
 
     // ------------------------------------------------------- coordinator
     // The plan coordinator (design › Plan coordinator — plain, event-driven,
@@ -565,19 +594,26 @@ export class OrchestrationStack extends cdk.Stack {
     // mutates the coordinator's role directly).
     planItemFunction.alias.grantInvoke(coordinatorFunction);
 
-    // The coordinator's ESM grants: ReceiveMessage/DeleteMessage on the
-    // delivery queue + DLQ ONLY (design › Security and IAM).
-    deliveryQueue.grantConsumeMessages(coordinatorFunction);
-    deliveryDlq.grantConsumeMessages(coordinatorFunction);
+    // The coordinator's ESM grants: ReceiveMessage/DeleteMessage on the THREE
+    // delivery queues + their DLQs ONLY (design › Security and IAM — the
+    // coordinator row).
+    for (const { queue, dlq } of deliveryQueues) {
+      queue.grantConsumeMessages(coordinatorFunction);
+      dlq.grantConsumeMessages(coordinatorFunction);
+    }
 
-    // The event source mapping (design › Plan coordinator: batch size 10,
-    // ReportBatchItemFailures — one bad message must not redeliver the whole
-    // batch).
-    new lambda.EventSourceMapping(this, 'CoordinatorEsm', {
-      eventSourceArn: deliveryQueue.queueArn,
-      target: coordinatorFunction,
-      batchSize: 10,
-      reportBatchItemFailures: true,
+    // The THREE event source mappings — one per delivery queue (design › Plan
+    // coordinator: batch size 10, ReportBatchItemFailures — one bad message
+    // must not redeliver the whole batch). The coordinator branches on
+    // `detail.type`; TM-ORCH-04 validates each event's `source` against the
+    // consuming queue's component (the queue ARN is in the event record).
+    deliveryQueues.forEach(({ queue }, index) => {
+      new lambda.EventSourceMapping(this, `CoordinatorEsm${index + 1}`, {
+        eventSourceArn: queue.queueArn,
+        target: coordinatorFunction,
+        batchSize: 10,
+        reportBatchItemFailures: true,
+      });
     });
 
     // ------------------------------------------------------------- sweeper
@@ -682,20 +718,27 @@ export class OrchestrationStack extends cdk.Stack {
     });
 
     // -------------------------------------------- hub listener registration (CR)
-    // The deploy-time TMF688 listener registrations (design › Integration Q6):
-    // THREE registrations, all with callback `sqs:orchestration` (the hub
-    // derives the bus-rule queue name from the callback, so all three rules
-    // target the ONE delivery queue and the coordinator branches on
-    // `detail.type`): `component=service-ordering` (the plan-build trigger +
-    // cancellation), `component=product-ordering` (the revision branch) and
-    // `component=orchestration` (own item events — the plan-advance branch).
-    // The lambda uses the component's OWN M2M token (granted `registerHub` by
-    // the additive Cedar policy above). Ensure-idempotent per registration:
-    // 201 → done; 409 AlreadyRegistered → done (log + success); any other
-    // error → fail the deploy. The hub verifies the pre-provisioned queue's
-    // dead-letter policy (maxReceiveCount 5 — the producer-trust invariant)
-    // and never mutates a queue it does not own (the queue carries no
-    // `owner=event-hub` tag).
+    // The deploy-time TMF688 listener registrations (design › Integration Q6 —
+    // the m-1253 decision m-1259): THREE registrations with DISTINCT
+    // callbacks/consumer_ids — `sqs:orchestration-so`
+    // (`component=service-ordering`, the plan-build trigger + cancellation),
+    // `sqs:orchestration-po` (`component=product-ordering`, the revision
+    // branch) and `sqs:orchestration-self` (`component=orchestration`, own
+    // item events — the plan-advance branch). The hub derives the bus-rule
+    // AND delivery-queue name from the consumer_id and enforces one active
+    // registration per consumer (migration 0008), so each event family needs
+    // its own consumer_id. The lambda uses the component's OWN M2M token
+    // (granted `registerHub` + the legacy-cleanup `listHub`/`unregisterHub`
+    // by the additive Cedar policies above). Ensure-idempotent per
+    // registration: 201 → done; 409 AlreadyRegistered → done (log + success —
+    // with distinct consumer_ids a 409 can only mean a genuine duplicate of
+    // THAT registration); any other error → fail the deploy. The handler also
+    // retires the LEGACY single-consumer registration (`orchestration`,
+    // superseded — board m-1253) so the stale bus rule + DB row do not dangle
+    // once the old queue is replaced. The hub verifies each pre-provisioned
+    // queue's dead-letter policy (maxReceiveCount 5 — the producer-trust
+    // invariant) and never mutates a queue it does not own (the queues carry
+    // no `owner=event-hub` tag).
     const hubRegistrationFunction = new GalaxyPythonFunction(this, 'HubRegistrationFunction', {
       component: 'orchestration',
       entry: path.join(__dirname, '..', 'lambda', 'orchestration-hub-registration'),
@@ -732,25 +775,40 @@ export class OrchestrationStack extends cdk.Stack {
       // The registration parameters ride as resource properties (deploy-time
       // visibility in CFN events; the handler prefers them over its defaults).
       properties: {
-        Registrations: JSON.stringify([
-          { callback: HUB_CALLBACK, query: 'component=service-ordering' },
-          { callback: HUB_CALLBACK, query: 'component=product-ordering' },
-          { callback: HUB_CALLBACK, query: 'component=orchestration' },
-        ]),
+        Registrations: JSON.stringify(
+          HUB_CONSUMERS.map(({ consumerId, component }) => ({
+            callback: `sqs:${consumerId}`,
+            query: `component=${component}`,
+          })),
+        ),
+        // The superseded single-consumer registration (board m-1253): the
+        // handler retires it at deploy (idempotent — once retired the list
+        // finds nothing).
+        LegacyConsumerIds: JSON.stringify(LEGACY_CONSUMER_IDS),
       },
     });
-    // The hub verifies the pre-provisioned queue's dead-letter policy at
-    // registration time — the queue (and its DLQ policy) must exist first.
-    hubRegistrationResource.node.addDependency(deliveryQueue);
+    // The hub verifies each pre-provisioned queue's dead-letter policy at
+    // registration time — the queues (and their DLQ policies) must exist first.
+    for (const { queue } of deliveryQueues) {
+      hubRegistrationResource.node.addDependency(queue);
+    }
 
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'ApiEndpoint', {
       value: orchestrationApi.api.apiEndpoint,
       description: 'Orchestration HTTP API endpoint (TMF701 processFlowManagement v4)',
     });
-    new CfnOutput(this, 'DeliveryQueueUrl', {
-      value: deliveryQueue.queueUrl,
-      description: 'Orchestration delivery queue URL (the hub bus-rule target)',
+    new CfnOutput(this, 'DeliveryQueueUrls', {
+      // JSON map {consumerId: queueUrl} — the THREE hub delivery queues (the
+      // bus-rule targets; the coordinator consumes all three).
+      value: JSON.stringify(
+        Object.fromEntries(
+          deliveryQueues.map(({ consumerId, queue }) => [consumerId, queue.queueUrl]),
+        ),
+      ),
+      description:
+        'Orchestration delivery queue URLs (JSON map consumerId -> queueUrl; ' +
+        'the three hub bus-rule targets)',
     });
     new CfnOutput(this, 'PlanItemFunctionArn', {
       value: planItemFunction.functionArn,
@@ -777,17 +835,19 @@ export class OrchestrationStack extends cdk.Stack {
         '100 / burstLimit 50) and rejected with a TMF 401 in application code.',
     });
 
-    // SQS4 — the DLQ is internal: only SQS's own redrive writes to it and only
+    // SQS4 — each DLQ is internal: only SQS's own redrive writes to it and only
     // the coordinator's ESM reads from it; there is no external principal.
-    // SSL-only enforcement is applied to the delivery queue (the surface
+    // SSL-only enforcement is applied to each delivery queue (the surface
     // EventBridge writes to).
-    Validations.of(deliveryDlq).acknowledge({
-      id: 'AwsSolutions-SQS4',
-      reason:
-        'The DLQ is internal (only SQS redrive writes to it; no external principal can ' +
-        'reach it); SSL-only enforcement (aws:SecureTransport) is applied to the delivery ' +
-        'queue, the surface EventBridge writes to (design › Integration Q6).',
-    });
+    for (const { dlq } of deliveryQueues) {
+      Validations.of(dlq).acknowledge({
+        id: 'AwsSolutions-SQS4',
+        reason:
+          'The DLQ is internal (only SQS redrive writes to it; no external principal can ' +
+          'reach it); SSL-only enforcement (aws:SecureTransport) is applied to the delivery ' +
+          'queue, the surface EventBridge writes to (design › Integration Q6).',
+      });
+    }
 
     // L1 — Galaxy standardizes on Python 3.13 (AGENTS.md §5); AwsSolutions-L1
     // compares against the latest runtime known to aws-cdk-lib 2.278

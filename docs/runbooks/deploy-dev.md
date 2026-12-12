@@ -1743,12 +1743,19 @@ changes**; orchestration only reads their APIs and events):
    id as a prop).
 3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
    `orchestration_outbox` — redeploy EventHub **before** (or together with)
-   Orchestration. The component's three hub-listener registrations
-   (`component=service-ordering`, `component=product-ordering`,
-   `component=orchestration` — own item events; all callback `sqs:orchestration`)
-   run as a custom resource **inside** the Orchestration stack
-   (ensure-idempotent — re-registration reports AlreadyRegistered, creates no
-   duplicates).
+   Orchestration. The component's three hub-listener registrations run as a
+   custom resource **inside** the Orchestration stack, with **distinct**
+   consumer_ids (the m-1253 decision m-1259 — the hub derives the bus-rule AND
+   delivery-queue name from the consumer_id and enforces one active
+   registration per consumer, migration 0008): `sqs:orchestration-so`
+   (`component=service-ordering`), `sqs:orchestration-po`
+   (`component=product-ordering`) and `sqs:orchestration-self`
+   (`component=orchestration` — own item events). Ensure-idempotent —
+   re-registration reports AlreadyRegistered per consumer, creates no
+   duplicates. The handler also **retires the legacy single-consumer
+   registration** (`orchestration`, superseded) so the stale bus rule does not
+   dangle after the old queue is replaced (idempotent — once retired the list
+   finds nothing).
 4. `Galaxy-dev-IntegrationHub` — a `hub_caller` seed row for `orchestration`
    with `mode='durable'` (the delivered ADR-0017 registry; the hub then honors
    `callbackId` and completes durable waits), **plus the cross-stack IAM grant
@@ -1782,14 +1789,18 @@ npx cdk deploy Galaxy-dev-EventHub --profile aws-toolkit
 npx cdk deploy Galaxy-dev-IntegrationHub --profile aws-toolkit
 npx cdk deploy Galaxy-dev-Orchestration --profile aws-toolkit \
   --outputs-file cdk-outputs.dev.json
+node scripts/merge-cdk-outputs.mjs   # refresh infra/cdk-outputs.dev.json
 ```
 
 **`Galaxy-dev-Orchestration`** (new): HTTP API (base path
 `/tmf-api/processFlowManagement/v4`, handler-side auth — the authorizer seam is
 deliberately unset) + router Lambda (`orchestration.router.handler`, the 14
 contracted operations) + coordinator Lambda (`orchestration.coordinator.handler`,
-SQS ESM on the delivery queue `galaxy-eventhub-orchestration` + DLQ,
-`maxReceiveCount` 5, batch 10, `ReportBatchItemFailures`) + the **plan-item
+**THREE SQS ESMs** — one per hub delivery queue `galaxy-eventhub-orchestration-so`
+/ `-po` / `-self` (+ a DLQ each, `maxReceiveCount` 5, batch 10,
+`ReportBatchItemFailures`; the coordinator branches on `detail.type` and
+validates each event's `source` against the consuming queue's component,
+TM-ORCH-04) + the **plan-item
 durable function** (`orchestration.item_execution.handler`, the repository's
 first Lambda Durable Functions use — created **with durable execution enabled**
 via `durableConfig`, published version + alias **`live`**, execution role with
@@ -1803,15 +1814,21 @@ The migration custom resource applies the six DSQL tables
 parity-enforced; `schema_migrations` ledger — re-deploys are no-ops). The
 stack also carries the **client-id-pinned Cedar policies**
 (`name/orchestrationRegisterHub`, `name/orchestrationPublishBinding` pinned to
-`sourceComponent == "orchestration"`, and the named-Client report grants
+`sourceComponent == "orchestration"`, the named-Client report grants
 `name/orchestrationServiceOrderReport` / `name/orchestrationProductOrderReport`
-— TM-ORCH-05, `Client::<id>`-bound, never a blanket `principal is Client`),
-consuming the `m2mClientId` from ComponentIdentities as a prop. Outputs:
-`ApiEndpoint`, `DeliveryQueueUrl`, `PlanItemFunctionArn`.
+— TM-ORCH-05, `Client::<id>`-bound, never a blanket `principal is Client` —
+and `name/orchestrationHubLegacyCleanup` granting `listHub` +
+`unregisterHub` for the m-1253 legacy-consumer retire), consuming the
+`m2mClientId` from ComponentIdentities as a prop. Outputs: `ApiEndpoint`,
+`DeliveryQueueUrls` (JSON map consumerId → queueUrl — the three hub bus-rule
+targets), `PlanItemFunctionArn`.
 
 Verify: the stack's outputs are present; a re-deploy reports **no changes**
 (task 10.1); the hub-registration custom resource is ensure-idempotent (re-running
-reports AlreadyRegistered). Diagnose a failed migration or registration
+reports AlreadyRegistered per consumer); the galaxy-events bus carries the
+THREE rules `galaxy-eventhub-orchestration-so` / `-po` / `-self` (one per
+consumer — the m-1253 fix) and the legacy `orchestration` consumer is retired
+(the registration handler's cleanup; its rule is gone). Diagnose a failed migration or registration
 resource with:
 
 ```bash
@@ -1859,9 +1876,10 @@ resolving waits, saga compensation, fallout + operator retry, jeopardy) — is
 
 ### Operations knobs
 
-- **Delivery queue:** `galaxy-eventhub-orchestration` (+ `-dlq`,
-  `maxReceiveCount` 5) — the Studio DLQ redrive (change 9) picks up dead
-  letters; the coordinator dedupes on `eventId`, so a redrive is effect-free.
+- **Delivery queues:** `galaxy-eventhub-orchestration-so` / `-po` / `-self`
+  (+ a `-dlq` each, `maxReceiveCount` 5) — the Studio DLQ redrive (change 9)
+  picks up dead letters; the coordinator dedupes on `eventId`, so a redrive is
+  effect-free.
 - **Sweeper cadence:** the EventBridge Scheduler rule fires `rate(5 min)` —
   jeopardy for timer-less items can lag the threshold by up to 5 minutes
   (step-timer items raise jeopardy exactly at their `jeopardyAfter` wait
@@ -3032,11 +3050,12 @@ It must report **no changes** (idempotent re-deployment).
   `Galaxy-dev-IntegrationHub`, `Galaxy-dev-Identity` and `Galaxy-dev-Foundation`
   — it consumes their outputs (the M2M client id, the hub endpoint, the
   policy store). Most resources are CFN-managed and go with the stack: the
-  HTTP API + router/coordinator/plan-item/sweeper Lambdas, the delivery queue
-  `galaxy-eventhub-orchestration` + DLQ + ESM, the migration custom resource,
-  the hub-registration custom resource and the four client-id-pinned Cedar
-  policies (`name/orchestrationRegisterHub`, `name/orchestrationPublishBinding`,
-  `name/orchestrationServiceOrderReport`, `name/orchestrationProductOrderReport`
+  HTTP API + router/coordinator/plan-item/sweeper Lambdas, the THREE delivery
+  queues `galaxy-eventhub-orchestration-so` / `-po` / `-self` (+ a DLQ each +
+  ESM), the migration custom resource, the hub-registration custom resource
+  and the five client-id-pinned Cedar policies (`name/orchestrationRegisterHub`,
+  `name/orchestrationPublishBinding`, `name/orchestrationServiceOrderReport`,
+  `name/orchestrationProductOrderReport`, `name/orchestrationHubLegacyCleanup`
   — `CfnPolicy` resources of this stack, in the Identity stack's store).
 
   Three things are **not** CFN-managed and survive `cdk destroy`:
@@ -3062,10 +3081,11 @@ It must report **no changes** (idempotent re-deployment).
 
   2. **The three hub listener registrations** (the `event_subscription` rows +
      bus rules the deploy-time registration created for
-     `component=service-ordering` / `product-ordering` / `orchestration`, all
-     callback `sqs:orchestration`) — the registration custom resource's Delete
-     is a **no-op** (the queue is owned by this stack and is removed with it),
-     so unregister them **before** the destroy:
+     `component=service-ordering` / `product-ordering` / `orchestration`, with
+     distinct consumer_ids `orchestration-so` / `-po` / `-self` — the m-1253
+     decision) — the registration custom resource's Delete
+     is a **no-op** (the queues are owned by this stack and are removed with
+     them), so unregister them **before** the destroy:
 
        ```bash
        API_URL=<EventHubApiUrl output>
