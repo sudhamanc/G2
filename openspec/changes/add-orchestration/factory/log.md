@@ -179,3 +179,8 @@ Redeploy of the m-1253 fix verified at infra level: UPDATE_COMPLETE, three bus r
 - Artifacts: openspec/changes/add-orchestration/factory/deploy-report.md
 - Issues: deploy-1 (backend-developer, m-1255/m-1273: stub nonce + hub_client read-timeout)
 - Decision: Dispatch backend-developer for the m-1255 fix (stub activation-id nonce — services/integration-hub-stub is backend write scope per the roster — + hub_client read-timeout hardening). Then redeploy (picks up e834ec89), complete 10.2, run 8.4.
+## 37. build · backend-developer · PASS · 2026-12-12T15:16:02Z
+m-1255 both defects fixed (board m-1273 escalation): (1) stub activation ids now derived from the forwarded Idempotency-Key — unique per logical activation (no cold-start collision in the correlation store) and stable across retries of the same activation; resetting counter removed (commit 3db022b1). (2) durable hub invoke carries a 20s read budget (absorbs the 6.66-14.5s cold chain; header wait was governed by the 2s connect timeout — now the per-call read budget applies to header wait + body read); poll keeps 5s (commit 226305b1). Suites: stub 16 passed, orchestration 524 passed, ruff + mypy --strict src clean. Board m-1255 marked fixed for devops to verify; no redeploy/smoke per handoff.
+- Artifacts: services/integration-hub-stub/src/integration_hub_stub/handler.py,services/orchestration/src/orchestration/hub_client.py,services/orchestration/tests/test_hub_client.py
+- Issues: none
+- Decision: —

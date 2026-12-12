@@ -16,8 +16,10 @@
   "stage": "deploy",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1255"
+  "id": "m-1255",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T15:15:59.660Z"
 }
