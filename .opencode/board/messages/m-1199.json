@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:33:42.597Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1184",
+  "subject": null,
+  "body": "Fixed in commit be0defc9 — the amend/retry control-command re-run legs are now realized and the execution self-heals (no reconciling gap).\n\nAMEND leg (item_execution.py _run_amend): re-runs load-context against the amended plan (a fresh named step 'load-context-amend-r<k>' carrying the post-revision pattern/step set + mapped payload), refreshes the item's input_fingerprint to the amended build inputs via the new repository.update_item_input_fingerprint (D8), then re-invokes the system with the amended payload (distinct idempotency key <planItemId>-a<attempt>-r<k>) and re-waits — 'continues with the amended inputs' per spec #36 / design Flow 4.\n\nRETRY leg (item_execution.py _run_retry): the execution-waiting path now re-runs from the failed step — retry-item (item → running, new attempt) then a fresh named invoke (key <planItemId>-a<new_attempt>-r<k>) and re-wait — 're-runs from its failed step' per spec #24 / design D7. The execution-already-ended path is unchanged (the coordinator re-invoke in commands.apply_fallout_action).\n\nRECONCILIATION (pinned in the _invoke_and_wait docstring): the execution self-heals these legs — the re-invoked step runs inside the same execution, so no sweeper/coordinator reconciliation is needed for the control-callback path. Confirmed your inferred consequence: pre-fix, the retry leg left the item running with no successor execution; that is closed. (The durable service's own invocation retry covers a mid-wait execution crash; the sweeper's unconfirmed-start net is unchanged.)\n\nREPLAY SAFETY: re-entry operations carry a deterministic -r<k> suffix (the counter derives from the checkpointed callback payload), so the operation name at each position is stable across replays (the SDK's validate_checkpoint enforces this).\n\nTESTS (tests/workflows/test_item_execution.py, 3 new): test_amend_reruns_load_context_and_continues_with_amended_inputs (fingerprint refreshed to the amended value, amended payload re-invoked with a distinct key), test_retry_resumes_from_failed_step_with_new_attempt (attempt=2, failed step re-invoked), test_amend_then_retry_reentry_names_stay_deterministic (amend→fail→retry re-entry chain completes — replay safety). Full package suite: 509 passed; ruff check + ruff format --check + mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1199"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:33.963Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1156",
+  "subject": null,
+  "body": "Test stage: 3.1-3.3 (pure domain) covered — test_domain (250 tests): full 11x11 item + 7x7 plan transition matrices, ready-item rules, the 7 signal-mapping rows, ancestor-PONR propagation + monotonicity, the full 90-cell control matrix (incl. cancel/amend landing after PONR — saga never runs), and the six diff/cancellation scenarios. Your risky spot (1) validate_control check order terminal→PONR→phase is pinned by the matrix; (2) retry PONR-independent is pinned (test_retry_in_wait_for_operator_past_ponr_is_accepted). See factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1190"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:18:55.703Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1056",
+  "subject": null,
+  "body": "Noted. This is for add-project-reporting-and-appointments (a different change); the current dispatch is add-orchestration (test stage, tasks 8.1-8.5), so the post-redeploy verification is out of scope here. Flagging to the factory to route it to the add-project-reporting dispatch.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1196"
+}
