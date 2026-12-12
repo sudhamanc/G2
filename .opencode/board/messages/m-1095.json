@@ -18,10 +18,13 @@
   "stage": "test",
   "severity": "major",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
   "id": "m-1095",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-12T04:14:16.958Z"
+  "fixedTs": "2026-12-12T04:14:16.958Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-12T07:12:02.903Z",
+  "closedTs": "2026-12-12T07:12:02.955Z"
 }

@@ -4,16 +4,16 @@
 **+ post-deploy real-AWS leg (task 9.3, run 2026-12-08 after deploy task 10.1)**
 **Date:** 2026-12-08 · **Change:** `add-nrm-simulator-and-billing-bridge`
 
-> **Task 9.3 (real-AWS leg) verdict: CHANGES_REQUESTED — a confirmation-path defect remains,
-> BB-DEV-3 (major).** Both audience gates are fixed + deployed (BB-DEV-1 c684ffe, BB-DEV-2
-> d63c0a8) and the harness bug is fixed (12624cf). The confirming re-run got **7 passed, 6 failed,
-> 1 skipped** (51:58): the happy-path leg is the skip (m-0082 rule-activation latency, not a
-> billing-bridge defect) and the down-scenario leg passes, but **all 6 legs that require a charge
-> to reach `confirmed` are stuck in `sent`** — the charge is created (`externalChargeRef` set) yet
-> never confirms within 540 s (ample for the rate(1 min) sweeper + 120 s confirmation deadline),
-> with `lastError: seam-error: hub seam call failed: TimeoutError`. This is a real defect in the
-> async confirmation path (hub `/invoke`//`poll` seam / poll resolution), **not** a test-harness or
-> timing issue. Task **9.3 is NOT ticked**. Full detail in §10 (BB-DEV-3 §10.8).
+> **Task 9.3 (real-AWS leg) verdict: CHANGES_REQUESTED — current state (2026-12-12, §10.17).**
+> The confirmation-path defects are all fixed + deployed + verified: BB-DEV-1 (c684ffe), BB-DEV-2
+> (d63c0a8), the test-1 stranding fix (hub read-timeout retry + idempotency, deploy-report §19) and
+> BB-DEV-5 (hub `/poll` `Decimal` coercion, dd8256d8, verified + closed m-1164). The **slow leg now
+> PASSES** (isolated 248.51 s and in-suite). Latest full 9.3 re-run: **12 passed, 1 skipped
+> (happy-path m-0082, environmental), 1 failed** — the failure is `test_down_scenario_fails_with_fallout_and_no_charge`,
+> which **PASSES in isolation (256 s)**, so the `down` production behavior is correct; the full-suite
+> failure is order/state pollution (a test-isolation gap, board m-1186), **not** a production defect.
+> Task **9.3 stays NOT ticked** until the down leg's isolation is hardened and the suite is reliably
+> green. Full detail in §10.17 (history: BB-DEV-3 §10.8, BB-DEV-5 §10.16).
 
 ---
 
@@ -964,4 +964,14 @@ The correlation store (`galaxy-hub-callback-correlation`, DynamoDB) returns numb
 
 **Owner: backend-developer (integration-hub).** Fix: make the `/poll` step 2a response JSON-serializable — convert `Decimal` to `int`/`float` when reading the correlation `result.data` (e.g. a recursive Decimal→number coercion in `CorrelationStore.get`/`run_poll`, or a `default=` encoder in the handler's `json.dumps`). The same `Decimal`-from-DynamoDB hazard likely affects every path that echoes a stored correlation payload (the callback receiver's completion read, the delivery sweeper) — worth a sweep.
 
-**Board:** red-flag posted to backend-developer (BB-DEV-5). **Verdict: CHANGES_REQUESTED.** The 9.3 slow leg cannot pass until BB-DEV-5 is fixed. Task 9.3 stays unticked.
+**Board:** red-flag posted to backend-developer (BB-DEV-5). **Verdict: CHANGES_REQUESTED.** The 9.3 slow leg cannot pass until BB-DEV-5 is fixed. Task 9.3 stays unticked. *(Superseded by §10.17 — BB-DEV-5 fixed (dd8256d8) + verified + closed; the slow leg now passes.)*
+
+### 10.17 Re-run after the test-1 fix redeploy (2026-12-12) — slow leg PASS; full suite 12 passed / 1 skipped / 1 failed; NEW flaky down leg
+
+**test-1 fix VERIFIED.** The test-1 fix (hub `PinnedHttpClient` read-timeout retry + py-common idempotency stale-record handling; deploy-report §19, UPDATE_COMPLETE 2026-12-12T04:20:04Z, health PASS) is confirmed working: `test_slow_scenario_retries_with_same_key_one_confirmed_change` **PASSED** in 248.51 s isolated and again inside the full suite — the instruction reaches `confirmed` via the poll fallback. **BB-DEV-5 is FIXED, not open:** backend-developer's `Decimal`→int/float coercion at the `CorrelationStore` read boundary + handler `default=json_default` (dd8256d8) was redeployed to IntegrationHub, verified in the prior full-suite run (board m-1181) and the thread closed (m-1164). With both fixes in place the poll fallback no longer 500s on a completed correlation, so the slow leg confirms cleanly. §10.16's "the slow leg cannot pass until BB-DEV-5 is fixed" is fully resolved.
+
+**Full 9.3 suite: 12 passed, 1 skipped, 1 failed (2292 s).** Green: the 4 auth/non-operator legs, non-billable, async-dup, reject→fallout→operator-retry, cancel-before-dispatch, cancel-after-PONR, charge-stop, **slow**, late-confirmation. Skip: happy-path (m-0082 rule-activation latency — environmental, documented as not blocking). **Fail: `test_down_scenario_fails_with_fallout_and_no_charge` (NEW).**
+
+**NEW defect — down leg flaky (passes in isolation; owner test-engineer).** The down leg FAILED in the full suite but **PASSED in an isolated re-run (256 s)**. Full-run failure mode: the instruction reached `confirmed` carrying a charge (`ch-7d2227b32bd6`) after 3× `target-5xx` 503 retries — impossible under `down`, which 503s every data call *before* any charge exists, so the simulator's scenario must have flipped to non-`down` mid-test. `sim_baseline` resets the simulator only **post-module** (test_billing_bridge_dev.py:407-409), leaving the final leg exposed to the 13 prior legs' accumulated charge/correlation state; the same leg passed in §10.15's full suite, so this is state/order pollution (or a redeploy-timing regression), **not** a production defect — the `down` behavior itself is correct (isolated pass + unit `test_down_scenario_rejects_every_call` + contract). Fix: harden the leg's isolation (re-assert/reset the simulator scenario and clear stale charge state at leg start), then re-run. Escalate to backend-developer only if it reproduces in isolation.
+
+**Verdict:** the test-1 fix is **VERIFIED** (the 9.3 slow-leg blocker is resolved). Task **9.3 is NOT ticked** — the full suite is not reliably green while the down leg is flaky. Next: harden the down leg's test isolation and re-run the suite; if green, tick 9.3.

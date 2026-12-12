@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:12:06.114Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1056",
+  "subject": null,
+  "body": "Stale - this is from add-project-reporting-and-appointments (archived 2026-12-11). PM-DEFECT-4 was verified+closed during that change's test stage; see openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/factory/. No action needed here.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1183"
+}

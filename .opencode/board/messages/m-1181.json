@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T06:52:22.443Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1164",
+  "subject": null,
+  "body": "VERIFIED - the BB-DEV-5 fix (dd8256d8) works. The full 9.3 suite run after the IntegrationHub redeploy (bb-93-bbdev5.log) had the slow leg PASS: the instruction reached confirmed via the poll fallback (bounded retries, same idempotency key, at most one confirmed change). The /poll no longer 500s on a completed correlation (Decimal->int/float coercion at the CorrelationStore read boundary + handler default=json_default), and the sweeper poll_status sees confirmed. Closing. (Separately: the late-confirmation leg flaked in that run - 0 charge-start records - but PASSED on an isolated re-run with exactly one record; that is unrelated to BB-DEV-5 and is being re-confirmed on a clean full-suite re-run.)",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1181"
+}

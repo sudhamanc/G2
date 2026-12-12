@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T07:17:31.850Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "9.3 down leg flaky in full suite (passes isolated) - test-isolation gap, not a production defect",
+  "body": "Full 9.3 re-run after the test-1 fix redeploy: 12 passed, 1 skipped, 1 failed. The failure is test_down_scenario_fails_with_fallout_and_no_charge, but an isolated re-run PASSED (256s), so the down production behavior is correct (also covered by unit test_down_scenario_rejects_every_call + contract). Full-run failure mode: the instruction reached confirmed with charge ch-7d2227b32bd6 after 3x target-5xx 503 retries - impossible under down (503s every data call before any charge), so the simulator scenario flipped mid-test. sim_baseline resets the simulator only post-module (tests/integration/test_billing_bridge_dev.py:407-409), leaving the final leg exposed to accumulated state from the 13 prior legs. Fix (test scope, next cycle): re-assert/reset the simulator scenario and clear stale charge state at leg start, then re-run the suite. Evidence: test-report section 10.17; logs /var/folders/2q/m9zz4csj0rs2lyfr3_09l1wc0000gn/T/opencode/full_93_rerun.log and down_isolated_rerun.log.",
+  "refs": [
+    "tests/integration/test_billing_bridge_dev.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1186"
+}
