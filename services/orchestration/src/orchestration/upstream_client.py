@@ -1,25 +1,31 @@
-"""The upstream client (service-ordering / product-ordering).
+"""The upstream clients (service-ordering / product-ordering).
 
-Reads the current service order (the event is a trigger, not a data source —
-ADR-0015) and sends fulfillment reports (``firstActivity``, ``workComplete``,
-``workPartial``, ``workFailed``, ``workMustStop``, ``assessmentComplete``,
-``cancellationConfirmed``) with per-item ``pastPONR`` facts, keyed
-``<planId>-<signal>-<generation>``. A ``409`` from the owning component is
-logged and retried via redelivery, never fatal. Named-Client Cedar grants
+Reads the current service order / product order (the event is a trigger, not
+a data source — ADR-0015) and sends fulfillment reports (``firstActivity``,
+``workComplete``, ``workPartial``, ``workFailed``, ``workMustStop``,
+``assessmentComplete``, ``cancellationConfirmed``) with per-item ``pastPONR``
+facts, keyed ``<planId>-<signal>-<generation>``. A ``409`` from the owning
+component is logged and retried via redelivery, never fatal (the report never
+moves an order against its state machine — D9). Named-Client Cedar grants
 (TM-ORCH-05).
 
-**Scope of this slice (task 4.3):** the service-order read the plan builder
-and the amendment handler consume (``GET /serviceOrder/{id}`` with the
-component's M2M token). The report path (``fulfillmentStatusReport``) lands
-with the coordinator's advance branch (task 6.2) — the signal mapping and
-the 409-retry policy are pinned in design › Upstream reporting.
+Two clients share one bounded transport/token/request path:
+
+* :class:`ServiceOrderingClient` — ``GET /serviceOrder/{id}`` (the plan
+  builder and the amendment handler read it) and
+  ``POST /serviceOrder/{id}/fulfillmentStatusReport``;
+* :class:`ProductOrderingClient` — ``GET /productOrder/{id}`` (the revision
+  branch resolves the supplements reference) and
+  ``POST /productOrder/{id}/fulfillmentStatusReport``.
 
 The base URL is fixed stack configuration — never derived from request data
 (no SSRF surface). **Timeouts:** connect 2 s / read 5 s per call, no retries
 in the request path (retry ownership is layered). **503 mapping:**
 connection error, timeout, 5xx or an unexpected status (including 401/403 —
-our own token misconfiguration) → ``503 DependencyUnavailable``; a
-dependency **404** is *not* an outage → ``404``.
+our own token misconfiguration) → ``503 DependencyUnavailable``; a dependency
+**404** is *not* an outage → ``404``. A report **409** raises
+:class:`ReportRejected` (retryable via redelivery — the coordinator releases
+the dedupe claim and fails the batch item).
 """
 
 from __future__ import annotations
@@ -33,7 +39,12 @@ from urllib.parse import quote, urlsplit
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
-__all__ = ["ServiceOrderingClient", "ServiceOrderingTransport"]
+__all__ = [
+    "ProductOrderingClient",
+    "ReportRejected",
+    "ServiceOrderingClient",
+    "ServiceOrderingTransport",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +53,16 @@ _READ_TIMEOUT_S = 5.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 
 
+class ReportRejected(Exception):
+    """The owning component rejected a fulfillment report with a **409** —
+    its state machine disallows the mapped transition right now (e.g. the
+    order is ``held``). Retryable via SQS redelivery, never fatal (design ›
+    Upstream reporting › 409/held retry policy): the coordinator releases the
+    dedupe claim and fails the batch item so the message redelivers."""
+
+
 class ServiceOrderingTransport(Protocol):
-    """The HTTP surface :class:`ServiceOrderingClient` uses (injectable for
-    tests)."""
+    """The HTTP surface the upstream clients use (injectable for tests)."""
 
     def request(
         self,
@@ -56,8 +74,11 @@ class ServiceOrderingTransport(Protocol):
     ) -> tuple[int, bytes]: ...
 
 
-class ServiceOrderingClient:
-    """The bounded service-ordering read client."""
+class _BaseUpstreamClient:
+    """The shared bounded transport / token / request path."""
+
+    #: The resource segment each client's reads/reports address.
+    _resource: str = ""
 
     def __init__(
         self,
@@ -69,7 +90,7 @@ class ServiceOrderingClient:
         parts = urlsplit(base_url)
         if parts.scheme not in ("https", "http") or not parts.hostname:
             raise ValueError(
-                "GALAXY_SERVICE_ORDERING_API_URL must be an absolute http(s) URL"
+                "the upstream API base URL must be an absolute http(s) URL"
             )
         self._secure = parts.scheme == "https"
         self._host = parts.hostname
@@ -89,30 +110,78 @@ class ServiceOrderingClient:
             )
         )
 
-    def get_service_order(self, service_order_id: str) -> dict[str, Any]:
-        """The current service order (post-revision state when a revision
-        has been applied — the amendment handler reads it after the
-        notification)."""
-        encoded = quote(service_order_id, safe="")
+    # -- reads ---------------------------------------------------------------
+
+    def get_order(self, order_id: str) -> dict[str, Any]:
+        """The current order (post-revision state when a revision has been
+        applied — the amendment handler reads it after the notification)."""
+        encoded = quote(order_id, safe="")
         status, body = self._request(
             method="GET",
-            path=f"/serviceOrder/{encoded}",
+            path=f"/{self._resource}/{encoded}",
             payload=None,
-            what="service order",
+            what=self._resource,
         )
         if status == 404:
             raise TmfApiError(
                 TmfErrorKind.NOT_FOUND,
-                message=f"service order '{service_order_id}' does not exist",
+                message=f"{self._resource} '{order_id}' does not exist",
             )
         if status != 200:
-            self._raise_for_status(status, what="service order")
-        return self._parse(body, what="service order")
+            self._raise_for_status(status, what=self._resource)
+        return self._parse(body, what=self._resource)
+
+    # -- reports -------------------------------------------------------------
+
+    def report_fulfillment_status(
+        self,
+        order_id: str,
+        *,
+        signal: str,
+        items: list[dict[str, Any]] | None = None,
+        idempotency_key: str,
+    ) -> None:
+        """Deliver one fulfillment status report (the Galaxy extension
+        ``POST /<resource>/{id}/fulfillmentStatusReport``) with the required
+        ``Idempotency-Key`` (a redelivered report replays the original
+        result). Per-item ``items`` carry the ``pastPONR`` facts. A **409**
+        raises :class:`ReportRejected` (retryable); a **404** is a permanent
+        ``404``; any other non-2xx is an outage (``503``)."""
+        payload: dict[str, Any] = {"signal": signal}
+        if items:
+            payload["items"] = items
+        encoded = quote(order_id, safe="")
+        status, _ = self._request(
+            method="POST",
+            path=f"/{self._resource}/{encoded}/fulfillmentStatusReport",
+            payload=json.dumps(payload),
+            what="fulfillment status report",
+            extra_headers={"Idempotency-Key": idempotency_key},
+        )
+        if 200 <= status < 300:
+            return
+        if status == 409:
+            raise ReportRejected(
+                f"{self._resource} '{order_id}' rejected the '{signal}' report "
+                "(409 — its state machine disallows the transition now)"
+            )
+        if status == 404:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"{self._resource} '{order_id}' does not exist",
+            )
+        self._raise_for_status(status, what="fulfillment status report")
 
     # -- shared request path ------------------------------------------------
 
     def _request(
-        self, *, method: str, path: str, payload: str | None, what: str
+        self,
+        *,
+        method: str,
+        path: str,
+        payload: str | None,
+        what: str,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[int, bytes]:
         token = (
             self._token_provider()
@@ -122,6 +191,8 @@ class ServiceOrderingClient:
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         if payload is not None:
             headers["Content-Type"] = "application/json"
+        if extra_headers:
+            headers.update(extra_headers)
         try:
             return self._transport.request(
                 method=method,
@@ -132,7 +203,8 @@ class ServiceOrderingClient:
         except Exception as exc:  # noqa: BLE001 — any transport error is an
             # outage: the error names only the exception type.
             logger.warning(
-                "service-ordering %s failed",
+                "%s %s failed",
+                self._resource,
                 what,
                 extra={"failure": type(exc).__name__},
             )
@@ -141,7 +213,7 @@ class ServiceOrderingClient:
     @staticmethod
     def _raise_for_status(status: int, *, what: str) -> None:
         logger.warning(
-            "service-ordering %s failed", what, extra={"upstream_status": status // 100}
+            "%s %s failed", "upstream", what, extra={"upstream_status": status // 100}
         )
         raise _unavailable()
 
@@ -152,16 +224,42 @@ class ServiceOrderingClient:
             if not isinstance(data, dict):
                 raise TypeError("body is not a JSON object")
         except (ValueError, TypeError) as exc:
-            logger.warning("service-ordering returned a malformed %s body", what)
+            logger.warning("upstream returned a malformed %s body", what)
             raise _unavailable() from exc
         return data
+
+
+class ServiceOrderingClient(_BaseUpstreamClient):
+    """The bounded service-ordering read/report client."""
+
+    _resource = "serviceOrder"
+
+    def get_service_order(self, service_order_id: str) -> dict[str, Any]:
+        """The current service order (post-revision state when a revision has
+        been applied — the amendment handler reads it after the
+        notification)."""
+        return self.get_order(service_order_id)
+
+
+class ProductOrderingClient(_BaseUpstreamClient):
+    """The bounded product-ordering read/report client (the revision branch
+    resolves the supplements reference; reports roll up to the product
+    order)."""
+
+    _resource = "productOrder"
+
+    def get_product_order(self, product_order_id: str) -> dict[str, Any]:
+        """The current product order (the revised order when the event is a
+        revision — it carries the ``orderRelationship`` supplements
+        reference)."""
+        return self.get_order(product_order_id)
 
 
 def _unavailable() -> TmfApiError:
     return TmfApiError(
         TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
         reason="DependencyUnavailable",
-        message="Service ordering is unavailable; plan building not run, retry the trigger",
+        message="An upstream ordering component is unavailable; retry the trigger",
     )
 
 

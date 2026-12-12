@@ -42,11 +42,13 @@ __all__ = [
     "load_items_for_plan",
     "load_order_status",
     "load_plan",
+    "load_plan_by_product_order",
     "load_plan_by_service_order",
     "load_revisions_for_plan",
     "mark_outbox_published",
     "resolve_fallout_task",
     "retry_item",
+    "set_item_past_ponr",
     "set_plan_cancellation_ref",
     "set_plan_hold",
     "skip_item",
@@ -73,6 +75,9 @@ _INSERT_PLAN = (
 _SELECT_PLAN_BY_ID = f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan WHERE id = %s"
 _SELECT_PLAN_BY_SERVICE_ORDER = (
     f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan WHERE service_order_id = %s"
+)
+_SELECT_PLAN_BY_PRODUCT_ORDER = (
+    f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan WHERE product_order_id = %s"
 )
 #: Plan-row roll-up update (the OCC hot spot — the caller runs it in its own
 #: small transaction, separate from the item-row updates).
@@ -141,6 +146,16 @@ _UPDATE_ITEM_STATE = (
     "UPDATE orchestration_plan_item "
     "SET state = %s, past_ponr = past_ponr OR %s, last_error = %s, "
     "state_changed_at = now(), updated_at = now() "
+    "WHERE id = %s"
+)
+
+#: The PONR-fact persistence (the coordinator's ancestor propagation — D5/Q5):
+#: sets ``past_ponr`` **true-only** (monotonic; the ``OR`` guard can never
+#: clear an already-crossed fact) without touching the item's state.
+_SET_ITEM_PAST_PONR = (
+    "UPDATE orchestration_plan_item "
+    "SET past_ponr = past_ponr OR %s, state_changed_at = now(), "
+    "updated_at = now() "
     "WHERE id = %s"
 )
 
@@ -623,6 +638,19 @@ def load_plan_by_service_order(
     return _plan_from_row(rows[0])
 
 
+def load_plan_by_product_order(
+    conn: Executor, product_order_id: str
+) -> dict[str, Any] | None:
+    """The plan for a product order (the amendment branch resolves the
+    original product order → its plan; the ``product_order_id`` async index
+    serves the lookup). Returns the first match — one plan per service order,
+    and a product order maps to one service order (the walking skeleton)."""
+    rows = _rows_of(conn.execute(_SELECT_PLAN_BY_PRODUCT_ORDER, (product_order_id,)))
+    if not rows:
+        return None
+    return _plan_from_row(rows[0])
+
+
 def update_plan_state(
     conn: Executor, plan_id: str, *, state: str, jeopardy: bool
 ) -> None:
@@ -775,6 +803,15 @@ def update_item_state(
     a retry starts clean). The caller validated the transition against
     :mod:`orchestration.domain`."""
     conn.execute(_UPDATE_ITEM_STATE, (state, past_ponr, last_error, item_id))
+
+
+def set_item_past_ponr(conn: Executor, item_id: str) -> None:
+    """Persist the PONR fact **true-only** (monotonic — the ``OR`` guard can
+    never clear an already-crossed fact) without changing the item's state.
+    The coordinator's advance branch calls it when an item crosses its PONR
+    (own PONR-flagged step completed, or a transitive ancestor's) — design ›
+    Upstream reporting (Q5)."""
+    conn.execute(_SET_ITEM_PAST_PONR, (True, item_id))
 
 
 # --------------------------------------------------------------------------

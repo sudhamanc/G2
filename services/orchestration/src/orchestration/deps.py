@@ -23,7 +23,9 @@ from galaxy_common.policy import PolicyClient
 
 __all__ = [
     "get_catalog_client",
+    "get_dedupe_client",
     "get_lambda_client",
+    "get_product_ordering_client",
     "get_provider",
     "get_publisher",
     "get_secrets",
@@ -32,7 +34,9 @@ __all__ = [
     "plan_item_function_arn",
     "reset",
     "set_catalog_client",
+    "set_dedupe_client",
     "set_lambda_client",
+    "set_product_ordering_client",
     "set_provider",
     "set_publisher",
     "set_secrets",
@@ -47,6 +51,8 @@ _publisher: Publisher | None = None
 _upstream_client: Any | None = None
 _catalog_client: Any | None = None
 _lambda_client: Any | None = None
+_dedupe_client: Any | None = None
+_product_ordering_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -157,6 +163,42 @@ def set_lambda_client(client: Any | None) -> None:
     _lambda_client = client
 
 
+def get_dedupe_client() -> Any:
+    """The DynamoDB **resource** client for the shared event-dedupe table
+    (lazy boto3 in production; tests inject a fake — the raw-value item
+    surface the conditional-claim pattern uses)."""
+    global _dedupe_client
+    if _dedupe_client is None:
+        import boto3
+
+        _dedupe_client = boto3.resource("dynamodb", region_name="us-east-2")
+    return _dedupe_client
+
+
+def set_dedupe_client(client: Any | None) -> None:
+    global _dedupe_client
+    _dedupe_client = client
+
+
+def get_product_ordering_client() -> Any:
+    """The product-ordering client (lazy in production; tests inject a fake —
+    the revision branch reads the revised product order and sends product
+    fulfillment reports)."""
+    global _product_ordering_client
+    if _product_ordering_client is None:
+        from orchestration import upstream_client
+
+        _product_ordering_client = upstream_client.ProductOrderingClient(
+            base_url=os.environ.get("GALAXY_PRODUCT_ORDERING_API_URL", ""),
+        )
+    return _product_ordering_client
+
+
+def set_product_ordering_client(client: Any | None) -> None:
+    global _product_ordering_client
+    _product_ordering_client = client
+
+
 def plan_item_function_arn() -> str:
     """The plan-item durable function's **qualified alias** ARN
     (``GALAXY_PLAN_ITEM_FUNCTION_ARN`` — invocations use the qualified ARN,
@@ -171,6 +213,7 @@ def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher
     global _upstream_client, _catalog_client, _lambda_client
+    global _dedupe_client, _product_ordering_client
     _provider = None
     _vp_client = None
     _secrets_client = None
@@ -178,3 +221,5 @@ def reset() -> None:
     _upstream_client = None
     _catalog_client = None
     _lambda_client = None
+    _dedupe_client = None
+    _product_ordering_client = None

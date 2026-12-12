@@ -121,7 +121,7 @@ class FakeLambdaClient:
 
 class FakeUpstreamClient:
     """Scripted service-order reads (the event is a trigger, not a data
-    source — ADR-0015)."""
+    source — ADR-0015) + a recorded fulfillment-report path."""
 
     def __init__(
         self, orders: dict[str, Any] | None = None, raises: Exception | None = None
@@ -129,6 +129,10 @@ class FakeUpstreamClient:
         self.orders: dict[str, Any] = orders or {}
         self.raises = raises
         self.calls: list[str] = []
+        #: Recorded ``(order_id, signal, items, idempotency_key)`` reports.
+        self.reports: list[tuple[str, str, Any, str]] = []
+        #: A status code to force on the next report (409 → ReportRejected).
+        self.report_status: int | None = None
 
     def get_service_order(self, service_order_id: str) -> dict[str, Any]:
         self.calls.append(service_order_id)
@@ -143,6 +147,100 @@ class FakeUpstreamClient:
                 message=f"service order '{service_order_id}' does not exist",
             )
         return order
+
+    def report_fulfillment_status(
+        self,
+        order_id: str,
+        *,
+        signal: str,
+        items: list[dict[str, Any]] | None = None,
+        idempotency_key: str,
+    ) -> None:
+        from orchestration.upstream_client import ReportRejected
+
+        if self.report_status is not None:
+            status = self.report_status
+            self.report_status = None
+            if status == 409:
+                raise ReportRejected(f"forced 409 for {signal}")
+            if status == 404:
+                from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+                raise TmfApiError(TmfErrorKind.NOT_FOUND, message="gone")
+        self.reports.append((order_id, signal, items, idempotency_key))
+
+
+class FakeProductOrderingClient:
+    """Scripted product-order reads (the revision branch resolves the
+    supplements reference) + a recorded fulfillment-report path."""
+
+    def __init__(self, orders: dict[str, Any] | None = None) -> None:
+        self.orders: dict[str, Any] = orders or {}
+        self.calls: list[str] = []
+        self.reports: list[tuple[str, str, Any, str]] = []
+        self.report_status: int | None = None
+
+    def get_product_order(self, product_order_id: str) -> dict[str, Any]:
+        self.calls.append(product_order_id)
+        order = self.orders.get(product_order_id)
+        if order is None:
+            from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"product order '{product_order_id}' does not exist",
+            )
+        return order
+
+    def report_fulfillment_status(
+        self,
+        order_id: str,
+        *,
+        signal: str,
+        items: list[dict[str, Any]] | None = None,
+        idempotency_key: str,
+    ) -> None:
+        from orchestration.upstream_client import ReportRejected
+
+        if self.report_status is not None:
+            status = self.report_status
+            self.report_status = None
+            if status == 409:
+                raise ReportRejected(f"forced 409 for {signal}")
+        self.reports.append((order_id, signal, items, idempotency_key))
+
+
+class FakeDedupeTable:
+    """The raw-value DynamoDB table surface the conditional-claim pattern
+    uses (``put_item`` with a ConditionExpression, ``delete_item``)."""
+
+    def __init__(self) -> None:
+        self.items: dict[str, dict[str, Any]] = {}
+        self.raises_on_put: Exception | None = None
+
+    def put_item(self, *, Item: dict[str, Any], ConditionExpression: str) -> None:
+        from botocore.exceptions import ClientError
+
+        if self.raises_on_put is not None:
+            raise self.raises_on_put
+        key = str(Item["consumer_event_id"])
+        if "attribute_not_exists" in ConditionExpression and key in self.items:
+            response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+            raise ClientError(response, "PutItem")
+        self.items[key] = Item
+
+    def delete_item(self, *, Key: dict[str, Any]) -> None:
+        self.items.pop(str(Key["consumer_event_id"]), None)
+
+
+class FakeDedupeClient:
+    """The DynamoDB **resource** stand-in (``.Table(name)`` → table)."""
+
+    def __init__(self, table: FakeDedupeTable | None = None) -> None:
+        self._table = table or FakeDedupeTable()
+
+    def Table(self, name: str) -> FakeDedupeTable:
+        return self._table
 
 
 class FakeCatalogClient:
@@ -350,6 +448,20 @@ def upstream() -> FakeUpstreamClient:
     client = FakeUpstreamClient()
     deps.set_upstream_client(client)
     return client
+
+
+@pytest.fixture
+def product_ordering() -> FakeProductOrderingClient:
+    client = FakeProductOrderingClient()
+    deps.set_product_ordering_client(client)
+    return client
+
+
+@pytest.fixture
+def dedupe() -> FakeDedupeTable:
+    table = FakeDedupeTable()
+    deps.set_dedupe_client(FakeDedupeClient(table))
+    return table
 
 
 @pytest.fixture
