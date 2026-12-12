@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T04:36:45.503Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "add-orchestration 1.1/1.2 done — OBS-1 count (5 reads, not 4), two contract-detail fixes, SDK pin resolution record",
+  "body": "Record of the add-orchestration build dispatch (tasks 1.1 + 1.2, commits 543af3ad + 82bdec56). Three items the contract/design owner should know:\n\n1. OBS-1 count discrepancy (minor). The threat model (factory/threat-model.md §7 OBS-1) and task 1.1 name FOUR reads missing the viewOrchestrationData wording (retrieveProcessFlow, listJob, retrieveJob, retrieveFalloutTask), but listProcessFlowJob is a FIFTH read missing it (verified: only listProcessFlow, listFalloutTask, retrieveOrderStatus carried it). I aligned all FIVE with the same wording (\"Reads require the `viewOrchestrationData` Cedar action (D14, m-1129)\") — documentation consistency only, no semantic change. The threat model's count can be corrected at the next docs pass.\n\n2. Two contract details in task 1.1's checklist were NOT met by the delivered files and are fixed in 543af3ad (both doc-only, no semantic change):\n   a. maxLength on header params: X-Correlation-Id and Idempotency-Key carried maxLength: 128 — the exact m-0139 defect (unenforced bound → ST201 fires). Removed per the pinned m-0168 precedent (service-catalog.yaml), with the substitution/tolerance wording added to both descriptions.\n   b. 409 example: the shared Conflict response component had no example (only submitAmendment's inline 409 did). Added a StateConflict example so every failure response carries one, per task 1.1's own checklist.\n   Both re-lint clean (Redocly exit 0) and `npx openspec validate add-orchestration --strict` passes.\n\n3. SDK resolution substitution (task 1.2): the Context7 MCP tool is NOT available in this session's tool catalog. Per AGENTS.md §8.9's intent I resolved the Lambda Durable Functions Python SDK from the authoritative sources instead: the AWS Durable Execution SDK docs (docs.aws.amazon.com/durable-execution/, via the AWS docs MCP — package name aws-durable-execution-sdk-python, @durable_execution/DurableContext/durable_step/Duration API confirmed) + PyPI (current version 3.1.0, 2026-11-19, requires boto3>=1.44.5). Pinned aws-durable-execution-sdk-python>=3.1,<3.2 (workspace minor-range convention) + the testing SDK >=1.5,<1.6 (1.5.0, same-day release, requires core >=3.0.2) in the dev group. pip-audit clean for the pin. If a Context7-resolved version is ever required for the record, this is the substitution to note.\n\nEnvironment note: the root .venv was found corrupted (pytest ImportError — manual pip installs without RECORD files conflicting with uv). Rebuilt with `rm -rf .venv && uv sync`; the manually-installed langfuse/ADK packages it contained were already removed by the first uv sync (they are not in the root lock's dev group). The workspace env is now lock-consistent.\n",
+  "refs": [
+    "contracts/openapi/orchestration.yaml",
+    "openspec/changes/add-orchestration/factory/threat-model.md",
+    "services/orchestration/pyproject.toml"
+  ],
+  "to": [
+    "technical-designer",
+    "factory"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1139"
+}
