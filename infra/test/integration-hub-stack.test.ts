@@ -515,10 +515,16 @@ describe('IntegrationHubStack — orchestration additive entries (add-orchestrat
     );
     expect(doc).toContain('lambda:SendDurableExecutionCallbackSuccess');
     expect(doc).toContain('lambda:SendDurableExecutionCallbackFailure');
-    // ARN-only: the exact plan-item function ARN — no wildcard, no other
-    // function.
-    expect(doc).toContain(PLAN_ITEM_FUNCTION_ARN);
-    expect(doc).not.toContain('function:galaxy-dev-orchestration-plan-item*');
+    // Scoped to the plan-item function's durable-execution resources: the
+    // version/path wildcard (`:<name>:*`) is REQUIRED — the callback targets
+    // the version-qualified durable execution
+    // (`function:<name>:<version>/durable-execution/<execution>/<callback>`),
+    // and the version changes on every deploy (the `live` alias resolves to a
+    // new version), so the bare ARN would not match (IAM exact-match →
+    // AccessDeniedException). The wildcard is pinned to the plan-item
+    // function's NAME — it cannot reach any other function.
+    expect(doc).toContain(`${PLAN_ITEM_FUNCTION_ARN}:*`);
+    // No broader wildcard (any function, any resource).
     expect(doc).not.toContain('function:*');
     // NO lambda:InvokeFunction anywhere in the router role (TM-ORCH-03: the
     // hub completes waits via callbacks; it never invokes the function).

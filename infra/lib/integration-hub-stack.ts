@@ -255,11 +255,26 @@ export class IntegrationHubStack extends cdk.Stack {
     // TM-ORCH-03 (add-orchestration task 7.1; design › Security and IAM): when
     // the orchestration caller is configured, the router role gains
     // SendDurableExecutionCallbackSuccess/Failure on the orchestration
-    // plan-item function ARN ONLY — a DETERMINISTIC ARN string (board m-0751
-    // precedent; a cross-stack token reference would close a CFN cycle because
-    // Orchestration consumes this stack's API endpoint as its GALAXY_HUB_URL).
-    // No wildcard, no other function, no lambda:InvokeFunction. Without it the
-    // hub's durable-completion path (ADR-0017 `durable` mode) fails at runtime.
+    // plan-item function's durable-execution resources ONLY — a DETERMINISTIC
+    // ARN string (board m-0751 precedent; a cross-stack token reference would
+    // close a CFN cycle because Orchestration consumes this stack's API
+    // endpoint as its GALAXY_HUB_URL). No other function, no
+    // lambda:InvokeFunction. Without it the hub's durable-completion path
+    // (ADR-0017 `durable` mode) fails at runtime.
+    //
+    // This is the BARE function ARN — the hub_caller registry row's caller
+    // function (seeded below). The IAM GRANT resource is the version/path-
+    // wildcard form (`${...}:*`, applied at the grant site): the callback the
+    // hub sends targets the VERSION-QUALIFIED durable execution
+    // (`function:<name>:<version>/durable-execution/<execution>/<callback>` —
+    // the execution is started via the plan-item's `live` alias, which resolves
+    // to a version that changes on every deploy), so the bare ARN does NOT
+    // match it — IAM exact-match fails (AccessDeniedException), the hub's
+    // /invoke 500s, and the item falls out. Found in the 10.2 smoke after the
+    // m-1269 fix (1101c73a) made the callback synchronous (before it, the
+    // callback was never sent, so the grant was never exercised). The `:*`
+    // wildcard is scoped to the plan-item function's NAME — it cannot reach any
+    // other function — preserving the design's "plan-item function ONLY" intent.
     const orchestrationPlanItemFunctionArn = props.orchestrationM2mClientId
       ? `arn:aws:lambda:${region}:${account}:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}`
       : undefined;
@@ -382,8 +397,11 @@ export class IntegrationHubStack extends cdk.Stack {
     // pinned): the hub's durable-completion path (ADR-0017 `durable` mode)
     // calls SendDurableExecutionCallbackSuccess/Failure on the orchestration
     // plan-item function, so the hub's (router's) execution role holds
-    // EXACTLY those two actions on the orchestration plan-item function ARN
-    // ONLY — no wildcard, no other function, no `lambda:InvokeFunction`.
+    // EXACTLY those two actions on the orchestration plan-item function's
+    // durable-execution resources ONLY — no other function, no
+    // `lambda:InvokeFunction`. The resource is the function ARN with a
+    // version/path wildcard (`:*`) because the callback targets the
+    // version-qualified durable execution (see the ARN definition above).
     // The ARN is a DETERMINISTIC string (board m-0751 precedent): a
     // cross-stack token reference would close a CFN cycle, because
     // Orchestration consumes this stack's API endpoint as its GALAXY_HUB_URL.
@@ -399,7 +417,16 @@ export class IntegrationHubStack extends cdk.Stack {
             'lambda:SendDurableExecutionCallbackSuccess',
             'lambda:SendDurableExecutionCallbackFailure',
           ],
-          resources: [orchestrationPlanItemFunctionArn],
+          // The version/path wildcard (`:*`) is REQUIRED: the callback targets
+          // the version-qualified durable execution
+          // (`function:<name>:<version>/durable-execution/<execution>/<callback>`),
+          // and the version changes on every deploy (the `live` alias resolves
+          // to a new version) — the bare ARN would not match it (IAM
+          // exact-match → AccessDeniedException → the hub's /invoke 500s → the
+          // item falls out; found in the 10.2 smoke after m-1269 made the
+          // callback synchronous). Scoped to the plan-item function's NAME —
+          // it cannot reach any other function.
+          resources: [`${orchestrationPlanItemFunctionArn}:*`],
         }),
       );
     }
