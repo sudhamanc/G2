@@ -214,3 +214,8 @@ test-1 FIXED (m-1095). Primary (a0b55653): ssrf.py PinnedHttpClient.request no l
 - Artifacts: services/integration-hub/src/integration_hub/ssrf.py,packages/py-common/src/galaxy_common/idempotency.py,packages/py-common/src/galaxy_common/handler.py,packages/py-common/src/galaxy_common/invocation.py
 - Issues: test-1
 - Decision: —
+## 46. deploy · devops-engineer · PASS · 2026-12-12T04:20:58Z
+IntegrationHub redeploy carrying test-1 fixes (a0b55653 hub read-timeout + 91284fb5 py-common idempotency): diff gate PASS (0 structural; IntegrationHub Code.S3Key-only on Router/HealthSweeper/DeliverySweeper; other stacks = known-benign drift), UPDATE_COMPLETE 2026-12-12T04:20:04Z, outputs refreshed (22 stacks). Health PASS: unsigned POST /callbacks/nrm-simulator -> 401 (receiver live), benign RouterFunction invoke -> 200. deploy-report §19. Slow-leg re-run handed to test-engineer; py-common rollout to other services = separate follow-up.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: none
+- Decision: —

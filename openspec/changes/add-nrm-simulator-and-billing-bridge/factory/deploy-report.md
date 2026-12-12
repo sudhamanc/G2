@@ -506,3 +506,26 @@ Fresh charge-start (happy, `callbackDelayMs=500`, callbackUrl set AND surviving 
 - **m-1076 (9.3 re-run) is NOW actionable:** the callback path confirms in seconds, so the suite would exercise the intended path (not the poll fallback). Post the review-request to test-engineer.
 - **deploy-2 RESOLVED** (IAM grant + callback confirms). **deploy-4 RESOLVED** (observability intact; §17.4 was a misdiagnosis).
 - **New, minor (devops/infra, separate dispatch):** give `GalaxyPythonFunction` log groups conventional `/aws/lambda/<FunctionName>` physical names (or document the generated names) so log discovery is not error-prone. Non-blocking.
+
+## 19. test-1 fix redeploy (a0b55653 hub read-timeout + 91284fb5 py-common idempotency) — 2026-12-12 — deploy OK; hub healthy — PASS
+
+**Dispatch:** redeploy `Galaxy-dev-IntegrationHub` so the test-1 fixes reach the live hub (the hub bundles py-common, so this carries both fixes), then confirm the deploy is clean so the test-engineer can re-run the slow leg. IntegrationHub-only deploy (py-common rollout to other services = separate follow-up).
+
+### 19.1 Diff gate: PASS
+
+Full-graph `cdk diff`: **0 structural changes**. IntegrationHub diff is **Code.S3Key-only** on exactly the three service-bundle Lambdas — `RouterFunction`, `HealthSweeperFunction`, `DeliverySweeperFunction` (all bundle the fixed integration-hub + py-common code; same old→new asset zip `eeb00e2b…` → `80e67485…`). Every other diff in the graph is the known-benign `Code`/`.S3Key` py-common/langfuse bundle drift + Baseline `BUILD_VERSION` (m-1034/m-1061 precedent) on non-target stacks — recorded, non-blocking, not deployed.
+
+### 19.2 Deploy: SUCCESS
+
+`cdk deploy Galaxy-dev-IntegrationHub --require-approval never` → **UPDATE_COMPLETE 2026-12-12T04:20:04Z**, 0 failures (Foundation / Identity / ComponentIdentities no-changes). `cdk-outputs.dev.json` refreshed via `scripts/merge-cdk-outputs.mjs` (22 stacks; endpoints unchanged).
+
+### 19.3 Post-deploy health: PASS
+
+- Unsigned `POST /callbacks/nrm-simulator` → **HTTP 401** — the receiver is live and correctly rejecting unauthenticated deliveries.
+- Benign `GET` invoke of `RouterFunction` → **StatusCode 200**.
+- Deployed `CodeSha256` (RouterFunction): `y60ygHRp0EBSO2D2guQL1pwb4xaOnk9u6SCf2Q0fBrY=` (new asset from the current tree carrying a0b55653 + 91284fb5).
+
+### 19.4 Notes
+
+- The 9.3 slow-leg re-run was NOT run here (per dispatch) — the hub now carries the test-1 fixes; test-engineer re-runs the slow leg next.
+- py-common rollout to the other services remains a separate follow-up (stale-stacks refresh), per the dispatch and board m-1113.
