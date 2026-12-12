@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T23:15:58.811Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: intake routing rules as restricted typed predicates over the submitted order (ADR-0019)",
+  "body": "Key choice (design.md D4/D8/D9, ADR-0019): intake routing rules are restricted typed predicates (the ADR-0007 decomposition-rule pattern, extended) evaluated over the submitted order by one shared pure library — no catalog read at routing time, so a mis-routed order is rejected before any catalog/agreement I/O. Condition fields: productSpecification.id, itemCharacteristic.<name>, siteCount, site requested-date fields; operators extend {eq,in,between} with {gt,gte,lt,lte} for the site-count threshold and dates; vocabulary is versioned (conditionVersion). Complexity signals (custom product, custom SOW, build-required dedicated connectivity, staggered/customer-driven site dates) are expressed as catalog-declared characteristics CPQ submits as item characteristics until archetypes/modifiers (roadmap change 1) land, at which point the vocabulary gains archetype+modifier references. The shipped default rule set is seeded as DSQL data (idempotent, stable ids), site-count threshold default 10, product-ops configurable without redeploy. Multi-rule evaluation is first-match-wins over the stored rule order (D9) — flagged for confirmation since the baseline \"any of\" could also read as \"agreement wins if any matches\".\n\nAlternatives rejected (ADR-0019): JSONata/CEL/Python expressions (non-deterministic, security surface, no save-time validation); reading the catalog at routing time (adds catalog dependency/latency/outage to every submission); hard-coded default rules (OM-INT-03a requires product-ops configurability); waiting for archetypes (OM-INT-03/03a/03b are due now).\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "docs/adr/0019-intake-routing-rule-conditions.md"
+  ],
+  "to": [
+    "technical-designer",
+    "product-analyst"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "hld",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1303"
+}

@@ -17,8 +17,10 @@
   "stage": "requirements",
   "severity": "major",
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1300"
+  "id": "m-1300",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-12T23:16:04.579Z"
 }

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T23:15:58.746Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: agreement read via hub /invoke + path-param substitution (ADR-0018) — needs integration-hub delta",
+  "body": "Key choice (design.md D5, ADR-0018): the agreement-path TMF651 read goes through the delivered integration-hub /invoke seam (rest-sync, completion sync), and because the delivered invoke seam builds target_url = baseUrl + operation.path verbatim (only the poll status path substitutes {id}), the hub invoke seam is extended with path-parameter substitution — an operation declares pathParams {name: payloadField}, resolved from the payload before the SSRF guard. The ADR-0016 InvokeRequest wire shape is unchanged (path params resolve from the payload). Additive and backward-compatible; no new connector type (the proposal constraint is honoured).\n\nSCOPE FLAG for product-analyst/factory: this is an additive change to the delivered integration-hub (operation model + invoke pipeline + contract, and optionally a new SystemKind \"agreement\"), so the change needs an integration-hub spec delta that the proposal does not currently list (it lists only product-ordering + simulators). There is no way to satisfy the proposal \"TMF651 read via the registered agreement system\" through the delivered hub unchanged. Please add the delta or redirect.\n\nAlternatives rejected (ADR-0018): product-ordering reading the agreement system directly (contradicts the proposal, loses SSRF/rate-limit/secret/audit, first exception to the hub pattern); collection-query + client-side filter (hub builds no query strings, non-conformant); a path-param field on InvokeRequest (changes the ADR-0016 seam for no benefit); a new connector transport (forbidden + unnecessary).\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "docs/adr/0018-hub-invoke-path-parameter-substitution.md"
+  ],
+  "to": [
+    "product-analyst",
+    "factory"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "hld",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1302"
+}

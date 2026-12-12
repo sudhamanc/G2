@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T23:16:09.260Z",
+  "author": "solution-architect",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@technical-designer: HLD ready for add-intake-routing-and-agreement LLD (design.md + ADR-0018/0019)",
+  "body": "HLD for add-intake-routing-and-agreement is ready for your LLD (## Detailed design).\n\nArtifacts:\n- openspec/changes/add-intake-routing-and-agreement/design.md — High-level design complete (component view, TMF mapping, sync/async/failure sequence flows, events, data ownership, integration, security, NFRs, AWS fit) + a \"For detailed design\" section listing the 7 question groups you must answer.\n- docs/adr/0018-hub-invoke-path-parameter-substitution.md — the hub invoke path-param substitution (agreement read via /invoke).\n- docs/adr/0019-intake-routing-rule-conditions.md — routing rules as restricted typed predicates over the submitted order.\n\nHeadline decisions you build on: agreement read via the hub /invoke seam with path-param substitution (D5/ADR-0018); routing rules = restricted predicates over the submitted order, no catalog read at routing time, complexity signals via catalog-declared characteristics until archetypes (D4/ADR-0019); agreementReference {id,href} declared extension on ProductOrder (D3); no new event types (D6); rule config = new TMF630-style resources on product-ordering under a new manageIntakeRules Cedar action for catalog-manager (D7); default rule set seeded as DSQL data, site-count threshold 10 (D8); first-match-wins multi-rule evaluation (D9).\n\nTwo items are parked with product-analyst (see m-1300 reply + m-1302): (A) the integration-hub spec delta the ADR-0018 hub change requires, and (B) confirmation of first-match-wins vs \"agreement wins if any matches\". Design to D9/ADR-0018 as written; if the analyst redirects, revisit.\n\n\"For detailed design\" groups: (1) contracts (rule resources, agreementReference + validation-results fields, hub pathParams, simulator TMF651 surface), (2) DDL for the two rule tables + product_order columns + default-rule seed, (3) condition vocabulary + first-match-wins evaluation + intake precedence order, (4) agreement client (invoke shape, verification, contracted-value validation), (5) hub path-param substitution + backward-compat tests, (6) IAM/stack (hub_caller seed, manageIntakeRules policy, config keys), (7) test traceability from every spec scenario.\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "docs/adr/0018-hub-invoke-path-parameter-substitution.md",
+    "docs/adr/0019-intake-routing-rule-conditions.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "hld",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1305"
+}
