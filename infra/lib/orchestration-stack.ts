@@ -404,14 +404,21 @@ export class OrchestrationStack extends cdk.Stack {
         }),
         // The control-callback grants (design › Security and IAM): the router
         // sends cancel/amend/retry/skip control callbacks to the plan-item
-        // durable function via SendDurableExecutionCallbackSuccess/Failure —
-        // on the plan-item function ARN ONLY (least privilege, ADR-0020).
+        // durable function via SendDurableExecutionCallbackSuccess/Failure.
+        // Control callbacks target the VERSION-QUALIFIED durable-execution
+        // resource (function:<name>:<version>/durable-execution/<execution>/
+        // <callback> — the live alias resolves to a new version every deploy),
+        // so the grant must carry the version/path wildcard scoped to the
+        // plan-item function name (SEC-R2-01 / m-1288, same shape as the
+        // hub grant fix d560630e). No other function, no InvokeFunction.
         new iam.PolicyStatement({
           actions: [
             'lambda:SendDurableExecutionCallbackSuccess',
             'lambda:SendDurableExecutionCallbackFailure',
           ],
-          resources: [planItemFunction.functionArn],
+          resources: [
+            `arn:aws:lambda:${region}:${account}:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}:*`,
+          ],
         }),
         // The dedicated M2M client secret (hub publish auth — design ›
         // Security and IAM).
@@ -569,13 +576,19 @@ export class OrchestrationStack extends cdk.Stack {
         // The control-callback grants (design › Security and IAM): the
         // coordinator sends cancel/amend control callbacks (the pre-send
         // state check is an optimization — the execution re-validates on
-        // receipt, TM-ORCH-02) — on the plan-item function ARN ONLY.
+        // receipt, TM-ORCH-02). Version-qualified resource form: control
+        // callbacks target function:<name>:<version>/durable-execution/...,
+        // so the grant carries the version/path wildcard scoped to the
+        // plan-item function name (SEC-R2-01 / m-1288, same shape as the
+        // hub grant fix d560630e). No other function, no InvokeFunction.
         new iam.PolicyStatement({
           actions: [
             'lambda:SendDurableExecutionCallbackSuccess',
             'lambda:SendDurableExecutionCallbackFailure',
           ],
-          resources: [planItemFunction.functionArn],
+          resources: [
+            `arn:aws:lambda:${region}:${account}:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}:*`,
+          ],
         }),
         // The dedicated M2M client secret (upstream reports + catalog reads
         // — design › Security and IAM).

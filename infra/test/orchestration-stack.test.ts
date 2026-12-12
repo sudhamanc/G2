@@ -282,13 +282,17 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
       expect(policies).toContain(verb);
     }
     expect(policies).toContain('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-idempotency');
-    // The control-callback grants on the plan-item function ARN ONLY (the
-    // ARN renders as an Fn::GetAtt to the plan-item function — the grant
-    // targets exactly that function, no wildcard).
+    // The control-callback grants scoped to the plan-item function name with
+    // the version/path wildcard (SEC-R2-01 / m-1288 — control callbacks
+    // target the version-qualified durable-execution resource, so the bare
+    // ARN would fail IAM exact-match; same shape as the hub grant fix
+    // d560630e). The ARN is a deterministic string, not an Fn::GetAtt.
     expect(policies).toContain('lambda:SendDurableExecutionCallbackSuccess');
     expect(policies).toContain('lambda:SendDurableExecutionCallbackFailure');
-    expect(policies).toContain(planItemFunctionArnToken());
-    expect(policies).not.toContain('function:*');
+    expect(policies).toContain(
+      `arn:aws:lambda:us-east-2:123456789012:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}:*`,
+    );
+    expect(policies).not.toContain(planItemFunctionArnToken());
     expect(policies).toContain('secretsmanager:GetSecretValue');
     // No SQS (the router never touches the queue), no InvokeFunction.
     expect(policies).not.toContain('sqs:');
@@ -346,10 +350,15 @@ describe('OrchestrationStack — role/env split (7.2, design Security and IAM)',
     // as a Ref — the grant targets exactly the live alias).
     expect(policies).toContain('lambda:InvokeFunction');
     expect(policies).toContain(planItemAliasRefToken());
-    // The control-callback grants on the plan-item function ARN (Fn::GetAtt).
+    // The control-callback grants scoped to the plan-item function name with
+    // the version/path wildcard (SEC-R2-01 / m-1288 — control callbacks
+    // target the version-qualified durable-execution resource; same shape as
+    // the hub grant fix d560630e).
     expect(policies).toContain('lambda:SendDurableExecutionCallbackSuccess');
     expect(policies).toContain('lambda:SendDurableExecutionCallbackFailure');
-    expect(policies).toContain(planItemFunctionArnToken());
+    expect(policies).toContain(
+      `arn:aws:lambda:us-east-2:123456789012:function:${ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME}:*`,
+    );
     expect(policies).toContain('secretsmanager:GetSecretValue');
     // No VP on the queue path (the queue policy is the authorization
     // boundary) and no events:PutEvents (ADR-0001).
