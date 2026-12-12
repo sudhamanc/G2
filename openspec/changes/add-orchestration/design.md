@@ -1382,7 +1382,8 @@ phase → no-op + audit, no state change)**; the rollover guard.
 
 #### Plan coordinator (plain, event-driven — no durable execution)
 
-One consumer Lambda (SQS ESM over the hub delivery queue) branches on
+One consumer Lambda (three SQS ESMs over the three hub delivery queues —
+`orchestration-so` / `-po` / `-self`, Q6) branches on
 `detail.type` (D2). Every plan-level transition is **one small OCC-retried DSQL
 transaction that also writes its outbox row(s)**; publication is post-commit
 and the sweeper recovers stragglers.
@@ -1500,7 +1501,7 @@ product-ordering enforce it (D9).
 | Lambda | Trigger | Input → output | Domain service | Idempotency | Events emitted |
 |---|---|---|---|---|---|
 | `orchestration.router` | API Gateway HTTP API (proxy) | HTTP → TMF701 resources / commands | plan-build trigger, amendment, cancellation, hold/unhold, fallout actions | `Idempotency-Key` (shared `IdempotencyGateway`, principal-scoped) + natural keys | post-commit publish via outbox; control callbacks |
-| `orchestration.coordinator` | SQS ESM (hub delivery queue, batch 10, `ReportBatchItemFailures`) | CloudEvents envelope → plan transitions | plan build / advance / amend / cancel / roll-up / reports | dedupe claim `{coordinator}#{eventId}` + state guards + OCC | `OrchestrationPlanCreate/StateChange`, `PlanItemStateChange`, jeopardy roll-up; upstream reports |
+| `orchestration.coordinator` | SQS ESM (three hub delivery queues — `orchestration-so`/`-po`/`-self`, batch 10, `ReportBatchItemFailures`) | CloudEvents envelope → plan transitions | plan build / advance / amend / cancel / roll-up / reports | dedupe claim `{coordinator}#{eventId}` + state guards + OCC | `OrchestrationPlanCreate/StateChange`, `PlanItemStateChange`, jeopardy roll-up; upstream reports |
 | `orchestration.plan-item` (durable) | async invoke (qualified alias `live`, execution name) | stable tuple → item execution | the step machine above | execution name + hub idempotency key `<planItemId>-a<attempt>` | `PlanItemStateChange`, `PlanMilestoneReached`, `PlanItemFallout`, jeopardy raise |
 | `orchestration.sweeper` | EventBridge Scheduler `rate(5 min)` | schedule → reconciliation | jeopardy raise/clear (timer-less items), re-invoke unconfirmed starts | state guards + OCC | `PlanJeopardyRaised/Cleared` |
 | `orchestration.migrations` (CR) | CDK custom resource | — | applies `services/orchestration/migrations/` + `outbox/` | `schema_migrations` ledger | — |
@@ -1526,20 +1527,29 @@ callbacks with external refs, configurable callback delay (exercises the
 polling fallback), scripted first-failure scenarios (exercises saga/fallout),
 and a slow timer (exercises jeopardy raise/clear).
 
-**Hub listener registration + queue layout (Q6).** One pre-provisioned delivery
-queue `galaxy-eventhub-orchestration` (+ DLQ, `maxReceiveCount` 5) and **three**
-deploy-time TMF688 registrations, all with callback `sqs:orchestration`:
-`component=service-ordering`, `component=product-ordering`,
-`component=orchestration` (own item events) — the hub derives the bus-rule
-queue name from the callback, so all three rules target the one queue and the
-coordinator branches on `detail.type`. `GALAXY_OUTBOX_TABLES` gains
-`orchestration_outbox` (additive event-hub entry). The `hub_caller` registry
-gains an `orchestration` row with `mode='durable'` (additive IntegrationHub
-entry; the hub then honors `callbackId` and completes durable waits).
+**Hub listener registration + queue layout (Q6 — m-1253 decision: three consumers).**
+**Three** pre-provisioned delivery queues — one per event family — each with a
+DLQ (`maxReceiveCount` 5), and **three** deploy-time TMF688 registrations with
+**distinct** callbacks/consumer_ids: `sqs:orchestration-so`
+(`component=service-ordering` — the plan-build/cancellation trigger),
+`sqs:orchestration-po` (`component=product-ordering` — the revision branch),
+`sqs:orchestration-self` (`component=orchestration` — own item events). The hub
+derives **both** the bus-rule name and the delivery-queue name from the
+consumer_id (`galaxy-eventhub-<consumerId>`) and enforces **one active
+registration per consumer** (migration-0008 `active_consumer_guard`), so each
+event family needs its own consumer_id — one consumer cannot hold three queries
+(the query grammar allows a single exact value per key, so one query cannot
+match three sources). The **one coordinator Lambda** consumes all three queues
+(three SQS ESMs on one function) and branches on `detail.type`; TM-ORCH-04
+validates each event's `source` against the consuming queue's component.
+`GALAXY_OUTBOX_TABLES` gains `orchestration_outbox` (additive event-hub entry).
+The `hub_caller` registry gains an `orchestration` row with `mode='durable'`
+(additive IntegrationHub entry; the hub then honors `callbackId` and completes
+durable waits).
 
 **Async entry + producer-trust invariant (m-0919/m-1106).** Orchestration's
-async entry is the hub delivery queue consumed by the coordinator (commands are
-sync REST; there is no separate principal-scoped command queue). The queue
+async entry is the three hub delivery queues consumed by the coordinator (commands are
+sync REST; there is no separate principal-scoped command queue). Each queue
 follows the platform producer-trust invariant: it is **IAM-only** — `sqs:SendMessage`
 is granted **only** to EventBridge (the hub's bus-rule target) from this account
 over TLS, with an explicit Deny of non-TLS (the delivered service-ordering
@@ -1585,7 +1595,7 @@ Least-privilege per function (all `us-east-2`, no VPC, `cdk-nag` clean, tagged
 | Function | Grants |
 |---|---|
 | router | `dsql:DbConnect` on the cluster; Verified Permissions `IsAuthorized`; DynamoDB `Get/Put/Update/ConditionCheck/DeleteItem` on `galaxy-idempotency` (the shared gateway's five verbs — m-0015); `lambda:SendDurableExecutionCallbackSuccess/Failure` on the plan-item function ARN (control callbacks); M2M secret read (hub publish) |
-| coordinator | `dsql:DbConnect`; DynamoDB on `galaxy-idempotency` + `galaxy-event-dedupe` (five verbs); SQS `Receive/Delete` on the delivery queue + DLQ; `lambda:InvokeFunction` on the plan-item qualified alias; `lambda:SendDurableExecutionCallbackSuccess/Failure` on the plan-item ARN; M2M secret read |
+| coordinator | `dsql:DbConnect`; DynamoDB on `galaxy-idempotency` + `galaxy-event-dedupe` (five verbs); SQS `Receive/Delete` on the three delivery queues + DLQs; `lambda:InvokeFunction` on the plan-item qualified alias; `lambda:SendDurableExecutionCallbackSuccess/Failure` on the plan-item ARN; M2M secret read |
 | plan-item (durable) | `AWSLambdaBasicDurableExecutionRolePolicy`; `dsql:DbConnect`; `lambda:InvokeFunction` on **itself** (qualified alias — rollover self-invoke); M2M secret read (hub invoke/poll). **No** `SendDurableExecutionCallback*` (it is the waiter) |
 | sweeper | `dsql:DbConnect`; `lambda:InvokeFunction` on the plan-item qualified alias; M2M secret read |
 | migrations (CR) | `dsql:DbConnect`/`DbConnectAdmin` on the cluster only |
