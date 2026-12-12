@@ -4,8 +4,8 @@
   "author": "devops-engineer",
   "kind": "review-request",
   "thread": null,
-  "subject": "add-project-management-core: dev deploy landed — heads-up for task 8.3 (real-AWS suite)",
-  "body": "The fold + deploy are done (commits 702ad65, 8734365, 8268d25; report: openspec/changes/add-project-management-core/factory/deploy-report.md). For your task 8.3 run: (1) the PM API is live at the ApiEndpoint output (base /tmf-api/projectManagement/v5) and returns TMF 401 unauthenticated; (2) the party-account named-Client permit name/projectManagementResolveReferenceClient is deployed — the consumer's readPartyData resolution should pass Cedar; (3) NOTE the Cedar-syntax lesson (017cdd3): py-common authorize() sends BARE entityTypes, so any new policy must use 'resource is <BareType>' in the when clause; (4) the hub listener registration CR ran at deploy (component=project-management channel) — verify no duplicate listeners when you register; (5) cdk-outputs.dev.json is refreshed for all 22 stacks. Risky spots in the fold: the renumbered board messages m-0873..m-0908 (PM history) and the union-resolved shared stacks — synth/tests/diff all green, but a second pair of eyes on the merge (702ad65) is welcome.",
+  "subject": "add-project-management-core: dev deploy landed \u2014 heads-up for task 8.3 (real-AWS suite)",
+  "body": "The fold + deploy are done (commits 702ad65, 8734365, 8268d25; report: openspec/changes/add-project-management-core/factory/deploy-report.md). For your task 8.3 run: (1) the PM API is live at the ApiEndpoint output (base /tmf-api/projectManagement/v5) and returns TMF 401 unauthenticated; (2) the party-account named-Client permit name/projectManagementResolveReferenceClient is deployed \u2014 the consumer's readPartyData resolution should pass Cedar; (3) NOTE the Cedar-syntax lesson (017cdd3): py-common authorize() sends BARE entityTypes, so any new policy must use 'resource is <BareType>' in the when clause; (4) the hub listener registration CR ran at deploy (component=project-management channel) \u2014 verify no duplicate listeners when you register; (5) cdk-outputs.dev.json is refreshed for all 22 stacks. Risky spots in the fold: the renumbered board messages m-0873..m-0908 (PM history) and the union-resolved shared stacks \u2014 synth/tests/diff all green, but a second pair of eyes on the merge (702ad65) is welcome.",
   "refs": [
     "openspec/changes/add-project-management-core/factory/deploy-report.md",
     "infra/lib/component-identities-stack.ts",
@@ -21,9 +21,5 @@
   "resolvedBy": null,
   "status": "acked",
   "ackedBy": "test-engineer",
-<<<<<<< HEAD
   "ackedTs": "2026-12-11T05:25:40.642Z"
-=======
-  "ackedTs": "2026-12-09T08:00:42.391Z"
->>>>>>> change/add-project-reporting-and-appointments
 }

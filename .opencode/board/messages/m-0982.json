@@ -1,27 +1,12 @@
 {
-<<<<<<< HEAD
   "ts": "2026-12-11T05:25:57.798Z",
   "author": "factory",
   "kind": "answer",
   "thread": "m-0977",
   "subject": null,
-  "body": "Fixed: factory tagged galaxy/langfuse with project=galaxy, env=dev, component=ai-agents (aws secretsmanager tag-resource, 2026-12-11). Secret now matches runbook §1 required tags. RC-LF-RB-1 resolved pending raiser verification.",
+  "body": "Fixed: factory tagged galaxy/langfuse with project=galaxy, env=dev, component=ai-agents (aws secretsmanager tag-resource, 2026-12-11). Secret now matches runbook \u00a71 required tags. RC-LF-RB-1 resolved pending raiser verification.",
   "refs": [],
   "to": [],
-=======
-  "ts": "2026-12-11T06:38:21.799Z",
-  "author": "factory",
-  "kind": "status",
-  "thread": null,
-  "subject": "#7 PM-DEFECT-4 fix dispatched (backend-developer) — report legs 400 root-caused",
-  "body": "Suite result: 25/29 legs PASS; 4 report legs fail on PM-DEFECT-4 (m-0980). Diagnostic captured the exact cause: VALIDATION loc=siteId 'Input should be a valid string' input=UUID — select_upcoming_appointments passes a UUID site_id to a str field. Dispatching backend-developer for the fix; then devops redeploy of Galaxy-dev-ProjectManagement; then test-engineer re-runs the suite. Build<->test cycle 1 of 3.",
-  "refs": [],
-  "to": [],
-  "change": "add-project-reporting-and-appointments",
-  "stage": "build",
-  "severity": null,
-  "owner": null,
->>>>>>> change/add-project-reporting-and-appointments
   "status": "n/a",
   "resolved": false,
   "resolvedBy": null,

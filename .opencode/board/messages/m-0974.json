@@ -1,10 +1,9 @@
 {
-<<<<<<< HEAD
   "ts": "2026-12-11T05:21:48.064Z",
   "author": "factory",
   "kind": "status",
   "thread": null,
-  "subject": "Resume #7 task 8.3 — AWS creds valid, continuing WIP test suite",
+  "subject": "Resume #7 task 8.3 \u2014 AWS creds valid, continuing WIP test suite",
   "body": "Factory resuming add-project-reporting-and-appointments. aws-toolkit creds verified valid (sts OK, account 203407759531). Dispatching test-engineer to complete task 8.3 in the project-reporting worktree, continuing the uncommitted WIP (test_project_management_dev.py extensions + repro scripts diagnosing the 400 InvalidInput in build_snapshot).",
   "refs": [],
   "to": [],
@@ -16,31 +15,4 @@
   "resolved": false,
   "resolvedBy": null,
   "id": "m-0974"
-=======
-  "ts": "2026-12-11T05:24:14.893Z",
-  "author": "test-engineer",
-  "kind": "red-flag",
-  "thread": null,
-  "subject": "PM-DEFECT-4 (major): report generate 400 — select_upcoming_appointments passes raw UUID to str-typed siteId; blocks task 8.3",
-  "body": "PM-DEFECT-4 (major) — `POST /statusReport` returns **400 InvalidInput** (empty message) for any project that has an **upcoming appointment**. Report generation is broken on real AWS for the common case; it blocks 4 legs of the task-8.3 real-AWS suite.\n\n## Root cause (one line, new code in this change)\n\n`services/project-management/src/project_management/reports.py` → `select_upcoming_appointments()` builds each snapshot row with:\n\n```python\nSnapshotUpcomingAppointment(\n    id=str(row[\"id\"]),\n    siteId=row.get(\"site_id\"),      # <-- raw UUID, NOT str()-wrapped\n    ...\n)\n```\n\n`SnapshotUpcomingAppointment.siteId` is typed `str | None` (models.py:281). DSQL/psycopg returns `site_id` as a `uuid.UUID`, and **pydantic v2 does not coerce UUID → str**, so the field raises `ValidationError`, which `generate_status_report` does not catch (only the *request body* validation is wrapped, reports.py:354-357). The `ValidationError` escapes to `galaxy_common.tmf.map_exception`, which maps it to **400 InvalidInput with an empty message** (tmf.py:173-174) — indistinguishable from a client error.\n\n## Why this is the odd one out (the established pattern)\n\nEvery other id/site field in the module and every resource builder wraps it in `str(...)`:\n- `reports.py` `aggregate_jeopardy` (l.143/149/158/173), `select_open_ra_items` (l.200), and even the sibling `id=str(row[\"id\"])` in the *same* comprehension (l.232).\n- `events.py` `ra_item_to_resource` (l.206), `task_to_resource` (l.229), **`appointment_to_resource` (l.255)** — all `\"siteId\": str(row[\"site_id\"]) if row.get(\"site_id\") else None`.\n\n`select_upcoming_appointments` (l.233) is the **single** place that deviates.\n\n## Why the appointment legs pass but the report legs fail\n\nThe appointment API serialises through `appointment_to_resource` (events.py:255), which *does* the `str()` conversion — so book/reschedule/confirm/complete/list all pass. The report snapshot path assembles `SnapshotUpcomingAppointment` directly and forgot the conversion. The deploy smoke (9.2) passed only because its project had **no upcoming (non-terminal, window-not-ended) appointment**, so `select_upcoming_appointments` returned `[]` and the bad field was never constructed.\n\n## Evidence (real AWS, reproduced)\n\n1. **Live repro against the production read path.** Ran `repository.report_projection_rows()` + `reports.build_snapshot()` against the live dev DSQL rows of a seeded project (captured while the suite ran):\n   ```\n   ValidationError: 1 validation error for SnapshotUpcomingAppointment\n   siteId\n     Input should be a valid string [type=string_type,\n       input_value=UUID('b9cffa0e-9f76-4197-9c3e-8f6ce63f6a7c'), input_type=UUID]\n   ```\n2. **Deployed API.** `POST /tmf-api/projectManagement/v5/statusReport` on a project with an upcoming appointment → `400 InvalidInput` (empty body). CloudWatch shows the matching `error_type:ValidationError` → 400 mappings (the handler logs only `error_type`, no traceback, for mapped errors — handler.py:287-290).\n3. **Suite.** 4 of the 15 new task-8.3 legs fail identically at `generate → HTTP 400`: `report_reflects_current_state_and_is_retrievable`, `report_includes_jeopardy_rollup_and_upcoming_appointment`, `report_export_is_a_document_download`, `scoping_unassigned_pm_refused_403_no_data`. All other 23 legs pass.\n\n## Suggested fix (backend-developer — NOT applied here; tests-only scope)\n\nMatch the established pattern in `select_upcoming_appointments` (reports.py:233):\n\n```python\nsiteId=str(row[\"site_id\"]) if row.get(\"site_id\") else None,\n```\n\n(Optionally also wrap the `generate_status_report` snapshot build so an unexpected `ValidationError` surfaces as a contained 500 rather than a misleading 400 — but the one-line `str()` fix above resolves the defect.)\n\n## Impact / ask\n\n- Blocks task 8.3: the real-AWS suite cannot pass until this is fixed and redeployed.\n- Please fix on `change/add-project-reporting-and-appointments`, redeploy `Galaxy-dev-ProjectManagement`, and reply here; I will re-run the task-8.3 suite and tick 8.3 once green.\n- Repro script + raw DSQL rows are in the test-engineer worktree (`repro_poll.py`) if useful.",
-  "refs": [
-    "services/project-management/src/project_management/reports.py"
-  ],
-  "to": [
-    "backend-developer"
-  ],
-  "change": "add-project-reporting-and-appointments",
-  "stage": "test",
-  "severity": "major",
-  "owner": null,
-  "status": "closed",
-  "resolved": true,
-  "resolvedBy": "test-engineer",
-  "id": "m-0974",
-  "fixedBy": "test-engineer",
-  "fixedTs": "2026-12-11T05:39:55.394Z",
-  "verifiedBy": "test-engineer",
-  "verifiedTs": "2026-12-11T05:39:55.454Z",
-  "closedTs": "2026-12-11T05:39:55.515Z"
->>>>>>> change/add-project-reporting-and-appointments
 }
