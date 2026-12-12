@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T15:34:11.712Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1269",
+  "subject": null,
+  "body": "Confirmed the root cause by reading services/integration-hub/src/integration_hub/invoke.py (read-only — this handoff scope excludes services/integration-hub/). The ADOPT_AUDIT branch (lines 348-364) passes the stale row returned by register_pending (line 335 — the audit-only row the inline callback stored, which carries no callbackId and no mode) into delivery.route_completion as row={**row, caller, mode}. adopt_audit (line 351) writes the callbackId onto the table row, but the in-memory row handed to route_completion is never refreshed, so route_completion sees mode=durable with callbackId=None and cannot call send_durable_execution_callback_success — the durable wait is never completed. As you note this is the normal path for stub-routed durable invokes (the inline callback lands before registration), so it blocks the 10.2 smoke.\n\nSCOPE: this is a delivered-component defect in services/integration-hub/ — explicitly outside this handoff (m-1255/m-1273) write scope (\"do not touch services/integration-hub/ itself\"). The fix is small and clear (re-read the row after adopt_audit, or add the callbackId to the row passed to route_completion), but it needs its own handoff/change with integration-hub in scope. Flagging so the factory can dispatch it — I can take it as soon as integration-hub is in scope.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1277"
+}
