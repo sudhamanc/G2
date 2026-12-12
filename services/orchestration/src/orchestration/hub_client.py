@@ -13,8 +13,16 @@ is a ``200`` envelope ``{status, externalRef?, data?, error?}`` — a ``failed``
 outcome is a business result, never an HTTP error. An HTTP 5xx / unreachable
 hub maps to a **retryable** ``failed`` (the caller's layered retry owns it).
 
-**Timeouts:** connect 2 s / read 5 s per call, no retries in the request path
-(retry ownership is layered — durable step retries, SQS redelivery, fallout).
+**Timeouts:** connect 2 s per call; read 5 s for ``/poll`` and a longer
+**20 s read budget for the durable ``/invoke`` path** (m-1273): the cold
+invoke chain spans several Lambdas (hub router → invoke → stub → receiver,
+observed 6.66–14.5 s cold) and the hub's own target-read budget defaults to
+15 s, so a 5 s read timeout made every cold invoke fail — and the retry
+layer's first attempts failed the same way while the chain stayed cold.
+20 s absorbs the cold chain with headroom and stays far inside the durable
+step budget (execution timeout ≤ 1800 s; retry intervals ≥ 30 s). No retries
+in the request path (retry ownership is layered — durable step retries, SQS
+redelivery, fallout).
 """
 
 from __future__ import annotations
@@ -39,6 +47,13 @@ logger = logging.getLogger(__name__)
 
 _CONNECT_TIMEOUT_S = 2.0
 _READ_TIMEOUT_S = 5.0
+#: The durable ``/invoke`` read budget (m-1273): the cold chain spans several
+#: Lambdas (hub router → invoke → stub → receiver; observed 6.66–14.5 s cold)
+#: and the hub's own target-read budget defaults to 15 s — a 5 s read timeout
+#: failed every cold invoke (and the retry layer's attempts while the chain
+#: stayed cold). 20 s absorbs the cold chain with headroom, far inside the
+#: durable step budget (execution timeout ≤ 1800 s; retry intervals ≥ 30 s).
+_INVOKE_READ_TIMEOUT_S = 20.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 
 
@@ -74,7 +89,11 @@ class HubPollResult:
 
 
 class HubTransport(Protocol):
-    """The HTTP surface :class:`HubClient` uses (injectable for tests)."""
+    """The HTTP surface :class:`HubClient` uses (injectable for tests).
+
+    ``read_timeout_s`` is the per-call read budget (the transport applies it
+    to the response wait and the body read; ``None`` = the transport's own
+    default)."""
 
     def request(
         self,
@@ -83,6 +102,7 @@ class HubTransport(Protocol):
         path: str,
         headers: dict[str, str],
         body: str | None = None,
+        read_timeout_s: float | None = None,
     ) -> tuple[int, bytes]: ...
 
 
@@ -95,6 +115,7 @@ class HubClient:
         base_url: str,
         token_provider: Any | None = None,
         transport: HubTransport | None = None,
+        invoke_read_timeout_s: float | None = None,
     ) -> None:
         parts = urlsplit(base_url)
         if parts.scheme not in ("https", "http") or not parts.hostname:
@@ -104,6 +125,14 @@ class HubClient:
         self._port = parts.port or (443 if self._secure else 80)
         self._base_path = parts.path.rstrip("/")
         self._token_provider = token_provider
+        #: The per-call read budgets: the durable invoke path carries the
+        #: longer cold-chain budget (m-1273), poll the short one.
+        self._read_timeout_s = _READ_TIMEOUT_S
+        self._invoke_read_timeout_s = (
+            _INVOKE_READ_TIMEOUT_S
+            if invoke_read_timeout_s is None
+            else invoke_read_timeout_s
+        )
         self._transport: HubTransport = (
             transport
             if transport is not None
@@ -139,7 +168,7 @@ class HubClient:
         }
         if callback_id is not None:
             body["callbackId"] = callback_id
-        raw = self._post("/invoke", body)
+        raw = self._post("/invoke", body, self._invoke_read_timeout_s)
         if raw is None:
             return HubInvokeResult(
                 status="failed",
@@ -179,6 +208,7 @@ class HubClient:
                 "externalRef": external_ref,
                 "correlationId": correlation_id,
             },
+            self._read_timeout_s,
         )
         if raw is None:
             return HubPollResult(status="pending", data=None, error=None)
@@ -194,7 +224,9 @@ class HubClient:
 
     # -- shared request path ------------------------------------------------
 
-    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    def _post(
+        self, path: str, body: dict[str, Any], read_timeout_s: float
+    ) -> dict[str, Any] | None:
         """POST and parse the 200 envelope; ``None`` on a transport/5xx fault
         (the caller maps it to a retryable failure / pending)."""
         token = (
@@ -213,6 +245,7 @@ class HubClient:
                 path=f"{self._base_path}{path}",
                 headers=headers,
                 body=json.dumps(body),
+                read_timeout_s=read_timeout_s,
             )
         except Exception as exc:  # noqa: BLE001 — a transport fault is a
             # retryable failure / pending; the error names only the type.
@@ -250,8 +283,11 @@ def _default_token_provider() -> Any:
 
 
 class _BoundedTransport:
-    """The default ``http.client`` transport (connect 2 s / read 5 s, bounded
-    response, no retries)."""
+    """The default ``http.client`` transport (connect 2 s, bounded response,
+    no retries). The per-call ``read_timeout_s`` governs the response wait and
+    the body read (m-1273): the cold invoke chain spans several Lambdas, so
+    the header wait must carry the read budget — the connect timeout applies
+    to the TCP connect only."""
 
     def __init__(
         self,
@@ -277,18 +313,26 @@ class _BoundedTransport:
         path: str,
         headers: dict[str, str],
         body: str | None = None,
+        read_timeout_s: float | None = None,
     ) -> tuple[int, bytes]:
+        read = self._read if read_timeout_s is None else read_timeout_s
         cls = (
             http.client.HTTPSConnection if self._secure else http.client.HTTPConnection
         )
         conn = cls(self._host, self._port, timeout=self._connect)
         try:
             conn.request(method, path, body=body, headers=headers)
+            # The response-header wait is part of the READ budget (m-1273):
+            # the cold chain (hub router → invoke → stub → receiver) takes
+            # seconds before the first byte, and the connect timeout would
+            # otherwise cut it at 2 s.
+            if conn.sock is not None:
+                conn.sock.settimeout(read)
             response = conn.getresponse()
             status = response.status
             if status != 200:
                 return status, b""
-            deadline = time.monotonic() + self._read
+            deadline = time.monotonic() + read
             chunks: list[bytes] = []
             size = 0
             while True:
