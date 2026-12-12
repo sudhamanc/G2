@@ -1,0 +1,315 @@
+# Test report: add-orchestration
+
+Verdict: **CHANGES_REQUESTED**
+Run: 2026-12-12T07:08:32Z · git `0a9605cf` (branch `integrate/g2-publish`)
+
+The test-stage deliverables (tasks 8.1, 8.2, 8.3, 8.5) are complete: the contract,
+AsyncAPI-envelope and security suites are written and green, the 57-scenario
+traceability matrix below maps every scenario, coverage is 86% (≥ 80%), and the
+dependency audits are run. The verdict is **CHANGES_REQUESTED** because the
+build-2 assessment (task handoff, m-1178) found an open **major** defect: the
+simplified `amend`/`retry` control-command re-run legs do not realize the
+re-run the spec and design require (ORCH-DEFECT-1). Task 8.4 (real-AWS
+integration) is deploy-gated per tasks.md and is left unticked (see §6).
+
+---
+
+## 1. Suites
+
+| Suite | Command | Passed | Failed | Skipped | Notes |
+|---|---|---|---|---|---|
+| orchestration package (unit + durable local runner) | `uv run pytest services/orchestration/tests -q` | 506 | 0 | 0 | developer suites; `tests/workflows/` uses the Durable Functions SDK local runner |
+| contract (Schemathesis, task 8.1) | `uv run --with schemathesis pytest tests/contract/test_orchestration_contract.py -q` | 72 | 0 | 0 | 14 operations × generated cases + 38 explicit shape tests |
+| AsyncAPI envelope + drift (task 8.2) | `uv run --with schemathesis pytest tests/contract/test_orchestration_asyncapi.py -q` | 17 | 0 | 0 | 7 produced events validated + drift guards |
+| security (task 8.3) | `uv run --with cedarpy pytest tests/security/test_orchestration_security.py -q` | 40 | 0 | 0 | 39 always + 1 real-Cedar-engine (cedarpy); 39 pass + 1 skip without `--with cedarpy` |
+| `npx openspec validate add-orchestration --strict` | — | valid | — | — | passes |
+
+Pre-existing, out of scope: the full `tests/contract` run shows 4 failures in
+`test_party_account_contract.py` (cross-module caller-injection interference).
+They reproduce with the orchestration modules **ignored** (853 passed, same 4
+failures), so they pre-date this change and are not introduced by it; they are
+noted here for the factory's awareness only.
+
+## 2. Coverage (changed package: `orchestration`)
+
+`uv run pytest services/orchestration/tests -q --cov=orchestration` → **86% lines**
+(2835 stmts, 395 miss). Threshold ≥ 80% — **met**.
+
+| Module | Lines % | Note |
+|---|---|---|
+| domain.py | 100% | |
+| events.py | 99% | |
+| repository.py | 97% | |
+| reads.py | 95% | |
+| plan_builder.py | 94% | |
+| sweeper.py | 94% | |
+| commands.py | 91% | |
+| coordinator.py | 92% | |
+| router.py | 92% | |
+| item_execution.py | 84% | |
+| deps.py | 84% | |
+| catalog_client.py | 71% | client seam — below per-module ideal, package ≥ 80% |
+| upstream_client.py | 54% | client seam — exercised via fakes; real transport in 8.4 |
+| m2m.py | 47% | token provider — Secrets-Manager path, not unit-reachable |
+| hub_client.py | 33% | real hub transport — exercised via FakeHub in the durable tests; real `/invoke`+`/poll` in 8.4 |
+
+The package meets the ≥ 80% threshold. The four sub-80% modules are the network
+client seams (hub/upstream/catalog/m2m) whose real transports are exercised by
+the deploy-gated 8.4 suite and the client unit tests; the contract/security
+suites add further coverage of the router/read/command/coordinator/item paths
+through the real handlers.
+
+## 3. Traceability matrix (57 scenarios → tests)
+
+Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows/`,
+**ctr** = `tests/contract/test_orchestration_contract.py`, **aio** =
+`tests/contract/test_orchestration_asyncapi.py`, **sec** =
+`tests/security/test_orchestration_security.py`. All mapped tests pass.
+
+### Req 1 — An orchestration plan is built from decomposition and patterns and stored
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 1 | Plan is built and persisted | pkg/test_plan_builder.py::test_plan_is_built_and_persisted; ctr::test_orchestration__trigger__builds_and_returns_the_plan | pass |
+| 2 | Multi-site fan-out produces per-site items | pkg/test_plan_builder.py::test_multi_site_fan_out_produces_per_site_items | pass |
+| 3 | Service-order creation event triggers plan building asynchronously | pkg/test_coordinator.py::test_service_order_create_triggers_plan_building | pass |
+| 4 | Synchronous trigger returns the original result | pkg/test_plan_builder.py::test_synchronous_trigger_returns_the_original_result; ctr::test_orchestration__trigger__duplicate_returns_the_original | pass |
+| 5 | Duplicate creation event creates no duplicate plan | pkg/test_plan_builder.py::test_duplicate_creation_event_creates_no_duplicate_plan; pkg/test_coordinator.py::test_duplicate_creation_event_creates_no_duplicate_plan; ctr::test_orchestration__trigger__duplicate_returns_the_original | pass |
+
+### Req 2 — Each plan item runs as its own durable execution coordinated by events
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 6 | Completing an item starts its dependents | pkg/test_coordinator.py::test_completing_an_item_starts_its_dependents | pass |
+| 7 | An order open over 12 months keeps progressing | pkg/test_coordinator.py::test_order_open_over_12_months_keeps_progressing | pass |
+| 8 | A redelivered completion event does not double-start dependents | pkg/test_coordinator.py::test_redelivered_completion_event_does_not_double_start | pass |
+| 9 | Starting an item is idempotent | pkg/test_coordinator.py::test_starting_an_item_is_idempotent | pass |
+
+### Req 3 — Waits use callbacks with polling fallback and a one-year guardrail
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 10 | Callback completes the wait | wf/test_item_execution.py::test_callback_completes_the_wait; sec::test_c_invalid_control_command_is_noop_and_item_keeps_waiting | pass |
+| 11 | Late callback falls back to polling | wf/test_item_execution.py::test_late_callback_falls_back_to_polling_and_completes | pass |
+| 12 | Polling exhausted falls out | wf/test_item_execution.py::test_wait_timeout_raises_jeopardy_then_falls_out | pass |
+| 13 | Callback for an unknown item changes nothing | hub callback-correlation store (delivered, threat-model TM-ORCH-03 — an unmatched external-ref callback is stored for audit and never reaches an orchestration wait); orchestration-side no-op for a gone item: wf/test_item_execution.py load-context missing-item path. **No dedicated orchestration unit test** — see §5 note N-1 | covered (indirect) |
+| 14 | Wait near the one-year limit restarts safely | wf/test_item_execution.py::test_rollover_guard_persists_resume_state_and_self_invokes; wf/test_item_execution.py::test_rollover_continuation_g1_resumes_without_duplicated_work | pass |
+
+### Req 4 — PONR governs cancellation and amendment of plan items
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 15 | Pre-PONR item is cancelled in place | pkg/test_coordinator.py::test_cancellation_mid_flight; wf/test_item_execution.py::test_pre_ponr_cancellation_runs_compensations_in_reverse | pass |
+| 16 | Pre-PONR cancellation runs compensations in reverse order | wf/test_item_execution.py::test_pre_ponr_cancellation_runs_compensations_in_reverse; pkg/test_commands.py::test_compensate_pre_ponr_sends_the_control_callback | pass |
+| 17 | Post-PONR amendment creates follow-on work | pkg/test_domain.py::test_diff_post_ponr_change_is_follow_on_or_reject; pkg/test_commands.py::test_amendment_rejected_past_ponr_publishes_nothing (the delivered realization is the TMF-shaped rejection — m-1167 risky-spot 4; the spec's "realized **or** rejected" allows it) | pass |
+| 18 | Post-PONR cancellation is reported, not silently dropped | pkg/test_coordinator.py::test_post_ponr_cancellation_is_reported_not_cancelled; pkg/test_commands.py::test_cancellation_post_ponr_item_is_reported_not_cancelled; pkg/test_domain.py::test_post_ponr_cancellation_is_reported_not_silently_dropped | pass |
+
+### Req 5 — Jeopardy is raised on timers and visible
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 19 | At-risk item raises jeopardy | wf/test_item_execution.py::test_wait_timeout_raises_jeopardy_then_falls_out | pass |
+| 20 | Jeopardy clears on recovery | pkg/test_sweeper.py::test_jeopardy_clears_on_recovery_sweeper_leg | pass |
+| 21 | Scheduled check raises jeopardy for items without timers | pkg/test_sweeper.py::test_scheduled_check_raises_jeopardy_for_items_without_timers | pass |
+| 22 | Jeopardy transitions are published | pkg/test_events.py::test_jeopardy_raised_event_envelope; pkg/test_events.py::test_jeopardy_cleared_event_envelope | pass |
+
+### Req 6 — Failed items become fallout with human actions
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 23 | Exhausted retries create a fallout task | wf/test_item_execution.py::test_exhausted_retries_create_fallout_task | pass |
+| 24 | Operator retries a fallout item | pkg/test_commands.py::test_operator_retries_a_fallout_item; ctr::test_orchestration__fallout__operator_retries_a_fallout_item (API-level: attempt incremented, task resolved, event published). **The "re-runs from its failed step" control-callback leg is ORCH-DEFECT-1** (§4) | pass (re-run leg = defect) |
+| 25 | Operator skips a fallout item | pkg/test_commands.py::test_operator_skips_a_fallout_item; wf/test_item_execution.py::test_operator_skips_a_fallout_item; ctr::test_orchestration__fallout__operator_skips_a_fallout_item | pass |
+| 26 | Duplicate fallout action returns the original result | pkg/test_commands.py::test_duplicate_fallout_action_returns_the_original_result; ctr::test_orchestration__fallout__duplicate_action_returns_the_original | pass |
+| 27 | Action on an unknown fallout task is rejected | pkg/test_commands.py::test_action_on_unknown_fallout_task_is_404; ctr::test_orchestration__fallout__unknown_task_is_404 | pass |
+
+### Req 7 — Status comes from event-fed projections
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 28 | Status reflects events, not execution queries | pkg/test_reads.py::test_reads_module_never_references_durable_execution_apis; pkg/test_reads.py::test_reads_run_with_only_the_dsql_seam; ctr::test_orchestration__order_status__served_from_the_projection | pass |
+| 29 | Projection update is idempotent | pkg/test_coordinator.py::test_redelivered_completion_event_does_not_double_start; pkg/test_coordinator.py::test_redelivered_progress_report_key_is_stable | pass |
+| 30 | Plan graph is served from the projection | pkg/test_reads.py::test_retrieve_plan_by_id_returns_the_graph; ctr::test_orchestration__read__plan_by_id_returns_the_graph | pass |
+
+### Req 8 — Order state is rolled up from plan-item states
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 31 | All items complete and the order completes | pkg/test_coordinator.py::test_all_items_complete_and_order_completes; pkg/test_domain.py::test_rollup_all_completed | pass |
+| 32 | Failed items with no work left yield a partial order | pkg/test_coordinator.py::test_failed_items_with_no_work_left_yield_partial; pkg/test_domain.py::test_rollup_partial_with_failures | pass |
+| 33 | A hold freezes progress | pkg/test_commands.py::test_a_hold_freezes_progress; pkg/test_domain.py::test_hold_freezes_progress; ctr::test_orchestration__hold__freezes_progress | pass |
+| 34 | A redelivered progress report changes nothing | pkg/test_coordinator.py::test_redelivered_progress_report_key_is_stable; pkg/test_coordinator.py::test_report_409_is_retried_via_redelivery | pass |
+
+### Req 9 — Amendments diff against the running plan
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 35 | Revision adds a site | pkg/test_coordinator.py::test_revision_adds_a_site; pkg/test_domain.py::test_diff_revision_adds_a_site | pass |
+| 36 | Pre-PONR change amends in place | pkg/test_domain.py::test_diff_pre_ponr_change_amends_in_place (diff classification). **The "continues with the amended inputs" re-run leg is ORCH-DEFECT-1** (§4) | pass (re-run leg = defect) |
+| 37 | Post-PONR change is realized or rejected | pkg/test_domain.py::test_diff_post_ponr_change_is_follow_on_or_reject; pkg/test_commands.py::test_amendment_rejected_past_ponr_publishes_nothing | pass |
+| 38 | Duplicate revision notification changes nothing | pkg/test_coordinator.py::test_duplicate_revision_notification_changes_nothing; pkg/test_commands.py::test_amendment_duplicate_revision_changes_nothing; ctr::test_orchestration__amendment__duplicate_revision_changes_nothing | pass |
+| 39 | Sync and async entries share one result | pkg/test_coordinator.py::test_sync_and_async_entries_share_one_result | pass |
+
+### Req 10 — Cancellation stops the plan
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 40 | Cancellation before any item starts | pkg/test_coordinator.py::test_cancellation_before_any_item_starts; pkg/test_commands.py::test_cancellation_before_any_item_starts; pkg/test_domain.py::test_cancellation_before_any_item_starts | pass |
+| 41 | Cancellation mid-flight | pkg/test_coordinator.py::test_cancellation_mid_flight; pkg/test_commands.py::test_cancellation_mid_flight; pkg/test_domain.py::test_cancellation_mid_flight | pass |
+| 42 | Duplicate cancellation changes nothing | pkg/test_coordinator.py::test_duplicate_cancellation_changes_nothing; pkg/test_commands.py::test_duplicate_cancellation_changes_nothing; ctr::test_orchestration__cancellation__duplicate_changes_nothing | pass |
+
+### Req 11 — Plans and plan items are exposed as TMF701 resources with TMF630 retrieval
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 43 | Read plan by id returns the graph | pkg/test_reads.py::test_retrieve_plan_by_id_returns_the_graph; ctr::test_orchestration__read__plan_by_id_returns_the_graph | pass |
+| 44 | Collection retrieval is paginated with totals | pkg/test_reads.py::test_collection_retrieval_is_paginated_with_totals; ctr::test_orchestration__read__collection_is_paginated_with_totals | pass |
+| 45 | Collection is filterable by order | pkg/test_reads.py::test_collection_is_filterable_by_order; ctr::test_orchestration__read__collection_is_filterable_by_order | pass |
+| 46 | Unknown id returns 404 | pkg/test_reads.py::test_unknown_id_returns_404; ctr::test_orchestration__read__unknown_plan_id_is_404 | pass |
+
+### Req 12 — Orchestration publishes its events in the platform convention
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 47 | Item completion publishes exactly one event | wf/test_item_execution.py::test_item_completion_publishes_exactly_one_event; pkg/test_events.py::test_item_state_change_event_envelope | pass |
+| 48 | Plan completion publishes exactly one event | pkg/test_events.py::test_plan_state_change_event_envelope; pkg/test_coordinator.py::test_all_items_complete_and_order_completes (plan → completed roll-up) | pass |
+| 49 | A milestone step publishes a milestone event | wf/test_item_execution.py::test_milestone_step_publishes_exactly_one_milestone_event; pkg/test_events.py::test_named_step_publishes_exactly_one_milestone_event; aio::test_milestone_rule_is_the_single_source_of_the_d13_semantics | pass |
+| 50 | A rejected command publishes nothing | pkg/test_events.py::test_400_publishes_nothing / test_403_publishes_nothing / test_404_publishes_nothing / test_409_publishes_nothing; pkg/test_commands.py::test_amendment_rejected_past_ponr_publishes_nothing | pass |
+
+### Req 13 — Orchestration commands and reads require orchestration authorization
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 51 | Unauthenticated command is rejected | pkg/test_router.py::test_missing_token_is_401_tmf_shape_on_every_route; ctr::test_orchestration__auth__missing_token_is_401_on_every_route | pass |
+| 52 | Caller without orchestration authorization is forbidden | pkg/test_router.py::test_customer_project_manager_is_forbidden_on_commands; pkg/test_commands.py::test_customer_project_manager_is_denied_commands; ctr::test_orchestration__auth__customer_pm_is_forbidden_on_commands; sec::test_a_customer_pm_is_forbidden_on_commands | pass |
+| 53 | Authorized caller is accepted | pkg/test_router.py::test_authorized_caller_is_accepted; sec::test_a_order_operations_accepted_on_commands_and_reads | pass |
+| 54 | Caller without read authorization cannot read | pkg/test_router.py::test_customer_project_manager_is_forbidden_on_reads; pkg/test_reads.py::test_customer_project_manager_is_denied_every_read; ctr::test_orchestration__auth__customer_pm_is_forbidden_on_reads; sec::test_a_customer_pm_is_forbidden_on_every_read_with_no_data | pass |
+| 55 | Caller authorized for reads can read | sec::test_a_order_operations_accepted_on_commands_and_reads; ctr (Schemathesis generated reads answer 200 per contract) | pass |
+
+### Req 14 — New products need catalog data and patterns, not code
+
+| # | Scenario | Test(s) | Result |
+|---|---|---|---|
+| 56 | New pattern drives a new plan without deploy | pkg/test_plan_builder.py::test_new_pattern_drives_a_new_plan_without_deploy | pass |
+| 57 | In-flight plan keeps its pattern version | pkg/test_plan_builder.py::test_in_flight_plan_keeps_its_pattern_version | pass |
+
+**Coverage of the matrix:** 56 of 57 scenarios map directly to passing tests.
+Scenario 13 ("Callback for an unknown item changes nothing") is covered
+indirectly by the hub's delivered callback-correlation store (TM-ORCH-03) and
+the orchestration missing-item no-op path, but has **no dedicated orchestration
+unit test** (note N-1, §5). Scenarios 24 and 36 map to passing tests for their
+implemented legs, but their re-run legs are ORCH-DEFECT-1 (§4).
+
+## 4. Defects
+
+| Id | Severity | Scenario | Repro | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|
+| **ORCH-DEFECT-1** | **major** | "Pre-PONR change amends in place" (#36) and "Operator retries a fallout item" (#24) — the control-command **re-run** legs | See the build-2 assessment below | The item **continues with the amended inputs** (amend) / **re-runs from its failed step** (retry), per spec + design Flow 4 / D7-D8 | `amend` returns `{"status":"amended"}` without re-running `load-context`; `retry` (execution-waiting path) marks running + new attempt and ends the execution without re-invoking the failed step. Neither re-run leg has a test | `services/orchestration/src/orchestration/item_execution.py` (`_act_on_control` amend leg L569-572; `_run_retry` L576-582) | backend-developer |
+
+### Build-2 assessment (m-1178) — the simplified amend/retry control-command re-run legs
+
+The handoff asked whether the simplified `amend`/`retry` re-run legs are
+acceptable or a defect. **Assessment: defect (major).** Evidence:
+
+1. **Spec/design require the re-run.** Spec scenario "Pre-PONR change amends in
+   place": *"the item receives an amend control callback **and continues with the
+   amended inputs**."* Design Flow 4 sequence: `C->>DUR: control callback
+   {command: amend}` → `DUR->>DUR: continues with amended inputs`. Spec scenario
+   "Operator retries a fallout item": *"the item **re-runs from its failed
+   step**."* Design D7: retry *"re-runs the item from its failed step — via a
+   `retry` control callback when the execution is still waiting."*
+2. **The implementation does not re-run.** `_act_on_control`'s `amend` leg returns
+   `{"status": "amended"}` — the adjacent comment says *"Re-run load-context with
+   the amended inputs … continue from the fresh context"*, but the code does not.
+   `_run_retry` marks the item running + new attempt (`retry-item` step) and
+   returns; it does not re-invoke the failed step.
+3. **No reconciling mechanism closes the gap.** The coordinator's amendment
+   branch sends the `amend` control callback but never re-invokes the item. The
+   API retry path re-invokes only when the execution has **ended**
+   (`reinvoke = not callback_id`); when the execution is **waiting** (the
+   wait-for-operator case) it sends the `retry` control callback instead — and the
+   execution then ends without a successor. The sweeper re-invokes only *unconfirmed*
+   starts (`execution_arn` null), and `retry_item` does not clear `execution_arn`,
+   so a retried item whose execution ended is not reconciled. (The "item left
+   running with no execution" consequence is inferred from the code and should be
+   confirmed by the owner.)
+4. **No test covers the re-run.** The durable workflow tests cover
+   cancel/compensate/skip/invalid-control but not the amend or retry re-run.
+
+**Nuance (why this is not a blocker):** the state-marking, the auditable diff,
+the generation increment, the control-callback send and the events all work; the
+"execution has ended" retry path realizes the re-run via a fresh named invoke;
+and the core flows (plan build, execution, completion, cancellation, jeopardy,
+fallout) are green. The defect is specifically the **re-run** in the
+control-callback path. **Recommended resolution:** either implement the re-run
+(amend → re-run `load-context` and continue; retry → re-invoke from the failed
+step) **or** have technical-designer/product-analyst amend the spec/design to
+record the simplification — the current state leaves the spec unmet. Owner:
+backend-developer (board thread posted).
+
+## 5. Notes
+
+- **N-1 (scenario 13, minor):** "Callback for an unknown item changes nothing"
+  has no dedicated orchestration unit test. The behavior is delivered by the
+  integration-hub callback-correlation store (delivered component, TM-ORCH-03 —
+  an unmatched external-ref callback is stored for audit and never routed to an
+  orchestration wait) plus the orchestration missing-item no-op path. Not a
+  defect; flagged for completeness. The real-AWS leg (a late/unknown callback
+  against the deployed hub) belongs to the deploy-gated 8.4 suite.
+- **Threat-model remediations carried (task 8.3):** TM-ORCH-01 (real-Cedar
+  gates — `DeployedCedarSemantics` + cedarpy engine + drift guard), TM-ORCH-02
+  (control-callback rule table + durable no-op leg), TM-ORCH-04/06 (envelope
+  validation + spoofed-payload no-transition), TM-ORCH-05 (named-Client report
+  grants + queue-policy producer trust), TM-ORCH-06 (redaction), TM-ORCH-08/09
+  (mass assignment + injection). All carried in
+  `tests/security/test_orchestration_security.py`.
+- **Pre-existing mypy:** the 23 `mypy --strict` errors in
+  `services/orchestration/tests/` are known (src is clean) and were not touched.
+
+## 6. Deploy-gated (task 8.4 — NOT run, left unticked)
+
+Task 8.4 (`tests/integration/test_orchestration_dev.py`, real-AWS integration)
+is **deploy-gated** per tasks.md — it runs after task 10.1 in the deploy stage
+(moto cannot catch IAM gaps). It is deliberately **not** run here and its
+checkbox is left unticked. Planned legs (from tasks.md 8.4): seed a service
+order → published pattern (3 dependent steps, one PONR, one named milestone) +
+a multi-site order; sync trigger → plan built + `OrchestrationPlanCreateEvent`;
+duplicate trigger → original; item execution against the integration-hub stub
+(hub `/invoke` + stub callback completes the durable wait — proves the TM-ORCH-03
+cross-stack grant); callback delay > `jeopardyAfter` → jeopardy + polling
+fallback; scripted failure → retry exhaustion → fallout → operator retry resumes;
+slow timer → jeopardy raises and clears; amendment adds a site; cancellation
+mid-flight (pre-PONR compensated, post-PONR reported); plan graph + order status
+read back; auth legs (no token → 401, CPM → 403, order-operations → 200);
+teardown. Scenarios whose strongest evidence is the real stack (notably #13's
+hub-correlation leg and the TM-ORCH-03 grant) are marked here for 8.4.
+
+## 7. Dependency audits (task 8.5, AGENTS.md §8.6)
+
+- **pip-audit** (`uvx pip-audit`, uv workspace incl. the durable SDK pin
+  `aws-durable-execution-sdk-python>=3.1,<3.2`): **No known vulnerabilities.**
+- **npm audit** (npm workspaces): **22 vulnerabilities (1 low, 18 moderate,
+  3 high)** — all in **dev/build tooling** (`node-tar` via `skills` via
+  `@fission-ai/openspec`). `npm audit --omit=dev` → **0 vulnerabilities**. These
+  are **pre-existing** (identical count/severity to the set tracked in board
+  red-flag m-0941, verified against the merge-base lockfile) and are **not
+  introduced by this change** — the change touches no dependency manifest (only
+  test files). **Justified** as pre-existing dev-tooling; tracked in m-0941
+  (owner devops-engineer). No action within this change.
+
+## 8. Agent evals
+
+N/A — this change delivers no ADK agents (the orchestration agent + MCP tools
+are roadmap #10, per the proposal's Out of scope). No eval sets to run.
+
+---
+
+### Verdict rationale
+
+Tasks 8.1/8.2/8.3/8.5 are complete and green (contract 72, AsyncAPI 17,
+security 40, package 506; coverage 86%; audits run; `openspec validate --strict`
+passes). The verdict is **CHANGES_REQUESTED** solely because of the open **major**
+defect ORCH-DEFECT-1 (the amend/retry control-command re-run legs do not realize
+the spec/design re-run and are untested). Once ORCH-DEFECT-1 is resolved (fixed
+or the spec/design amended), a re-test of the affected legs plus the package
+regression should return PASS.
