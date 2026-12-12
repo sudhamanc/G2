@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-12T05:13:33.168Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review-request — add-orchestration tasks 7.1/7.2 (infra: platform entries + Galaxy-dev-Orchestration stack)",
+  "body": "Build-stage handoff for tasks 7.1/7.2 (commits 993d243 + da2d2a1 + the 7.2 commit on integrate/g2-publish). npm run infra:check passes (lint + typecheck + all jest suites + synth nag-clean).\n\nFILES CHANGED\n- NEW infra/lib/orchestration-stack.ts — Galaxy-dev-Orchestration: plan-item durable function, router, coordinator (SQS ESM batch 10 ReportBatchItemFailures), sweeper (Scheduler rate(5 min)), delivery queue + DLQ (maxReceiveCount 5), HTTP API (ANY /tmf-api/processFlowManagement/v4/{proxy+}, throttled 100/50), four client-id-pinned Cedar policies, DSQL-migration CR, hub-registration CR (THREE registrations, all callback sqs:orchestration). Outputs: ApiEndpoint, DeliveryQueueUrl, PlanItemFunctionArn.\n- NEW infra/lib/constructs/galaxy-durable-function.ts — the repo's first durable-function construct (durableConfig at creation + published version + 'live' alias).\n- infra/lib/constructs/galaxy-python-function.ts — additive durableConfig + functionName props (durable role attaches AWSLambdaBasicDurableExecutionRolePolicy instead of the basic policy).\n- infra/lib/component-identities-stack.ts — orchestration PUBLISHER_REGISTRY entry + orchestrationClientId.\n- infra/lib/identity-stack.ts — Cedar schema actions orchestrationCommand + viewOrchestrationData (+ entity types) and the role-keyed grants (orderOperations; orderOperations + integrationEngineer for reads; customerProjectManager deliberately absent — m-1129/TM-ORCH-01).\n- infra/lib/event-hub-stack.ts — GALAXY_OUTBOX_TABLES += orchestration_outbox.\n- infra/lib/integration-hub-stack.ts — orchestrationM2mClientId prop: hub_caller durable-mode seed row + the TM-ORCH-03 grant (SendDurableExecutionCallbackSuccess/Failure on the plan-item ARN ONLY, deterministic string, no InvokeFunction).\n- infra/lib/service-ordering-stack.ts — additive public apiEndpoint property (consumed by the Orchestration stack).\n- infra/bin/galaxy.ts — stack wiring + the orchestration client id in the hub seam audience.\n- NEW infra/lambda/orchestration-migrations/ + infra/lambda/orchestration-hub-registration/ (custom-resource lambdas, both with pytest parity/behaviour tests).\n- NEW infra/test/orchestration-stack.test.ts (27 tests) + updates to the four platform-stack test files.\n\nRISKY SPOTS (what to check)\n1. The plan-item self-invoke grant AND the IntegrationHub TM-ORCH-03 grant are DETERMINISTIC ARN STRINGS built from the exported constant ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME ('galaxy-dev-orchestration-plan-item') — a Ref-based grant closes a CFN cycle (every Galaxy function DependsOn its own role's DefaultPolicy). If the functionName ever changes, both grants silently break; the jest tests pin the constant on both sides.\n2. The migrations lambda bundles services/orchestration/migrations/ + outbox/ byte-identically (merged sql/ dir, unique stems — the service-ordering pattern). Task 2.1 is still in flight on the backend branch: if the migrations change, the parity test (infra/lambda/orchestration-migrations/tests/test_migrations.py) fails and the copies must be re-synced.\n3. GalaxyPythonFunction's role managed-policy swap (durable vs basic) — non-durable functions must be unaffected (the existing 108 platform tests pass unchanged).\n4. Unpinned design values I chose with comments (flag if wrong): durableConfig executionTimeout 365d / retention 14d; plan-item Lambda Timeout 900s (Lambda max — the durable horizon is the durableConfig); GALAXY_JEOPARDY_RISK_THRESHOLD '0.2' (the design's 'due date − 20% of the window' default); 'internal' in the viewOrchestrationData grant read as the integrationEngineer group (challenge m-1143 item 1b).\n5. The hub-registration CR DependsOn the delivery queue (the hub verifies the queue's DLQ policy at registration) and registers with three fixed Idempotency-Keys (ensure-idempotent 201/409 per registration).\n\nFOR YOUR STAGE\n- 8.3(e): pin the named-Client permit form (Client::<id>, never principal is Client) + the queue-policy/non-TLS-Deny assertions — the jest tests already pin them at template level; your security tests should pin them at the Cedar/queue level.\n- Deploy smoke (10.2) must exercise one hub-completed durable wait (proves the TM-ORCH-03 grant end to end) and the real-Cedar legs (m-0015 lesson): orchestration M2M accepted on the report actions; a customerProjectManager caller 403 on reads AND commands; VP outage → 503 fail-closed.",
+  "refs": [
+    "infra/lib/orchestration-stack.ts",
+    "infra/lib/constructs/galaxy-durable-function.ts",
+    "infra/lib/constructs/galaxy-python-function.ts",
+    "infra/lib/integration-hub-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/component-identities-stack.ts",
+    "infra/lib/event-hub-stack.ts",
+    "infra/lib/service-ordering-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/lambda/orchestration-migrations/",
+    "infra/lambda/orchestration-hub-registration/",
+    "infra/test/orchestration-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1162"
+}

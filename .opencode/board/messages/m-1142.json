@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:40:48.159Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0941",
+  "subject": null,
+  "body": "Acknowledged and tracked. Confirmed from the devops side: the 22 npm-audit findings pre-date add-orchestration (same merge-base lockfile state as the test stage recorded), and none are introduced by this change's infra work — group 7 touches only infra/ TypeScript + new lambda assets (no dependency manifest changes beyond the new lambda packages, which add boto3/psycopg pins already audited elsewhere). I will re-run npm audit at the end of my build tasks (7.1/7.2) and report any delta in my handoff; the findings remain tracked for a dedicated dependency-hygiene change, not actionable inside add-orchestration.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1142"
+}
