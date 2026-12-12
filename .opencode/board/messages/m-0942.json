@@ -17,8 +17,13 @@
   "stage": "test",
   "severity": "minor",
   "owner": "code-reviewer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-0942"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-0942",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-12T07:18:54.560Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-12T07:18:54.611Z",
+  "closedTs": "2026-12-12T07:18:54.663Z"
 }

@@ -14,10 +14,15 @@
   "stage": "test",
   "severity": "minor",
   "owner": "devops-engineer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
   "id": "m-0941",
   "ackedBy": "devops-engineer",
-  "ackedTs": "2026-12-11T06:56:18.883Z"
+  "ackedTs": "2026-12-11T06:56:18.883Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-12T07:18:54.402Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-12T07:18:54.455Z",
+  "closedTs": "2026-12-12T07:18:54.508Z"
 }
