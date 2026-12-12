@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T23:35:07.067Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D13: agreement-read failure mapping (retryable->503, target-4xx->400, other->503); 401/403 edge case for security-reviewer",
+  "body": "LLD decision D13 (add-intake-routing-and-agreement): agreement-read failure mapping. hub invoke completed -> verify+validate. failed+retryable (target-timeout/5xx/429/connection-error/rate-limited) -> 503 AgreementSystemUnavailable (nothing stored, key not consumed). failed+non-retryable target-4xx -> 400 AgreementVerificationFailed naming the agreement (covers the unknown-agreement 404 -> the spec's 400 scenario). Any other non-retryable code (unknown-system/ssrf-blocked/mapping-*) -> 503 (registry/config fault).\n\nRecorded edge case for @security-reviewer: a 401/403 from the agreement system (credential misconfiguration) surfaces as the target-4xx 400 — the message names the agreement system's rejection, so the operator resolves it via the registry. The hub's ConnectorError carries no structured target status (adding one would change the ADR-0016 seam wire shape, out of this change's specced scope), so the platform maps by error code, not by parsing the message.\n\nChallenge welcome: if a structured target status is preferred, that is a seam contract extension needing its own spec delta — raise it rather than working around it.\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "contracts/openapi/integration-hub.yaml"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "lld",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1317"
+}

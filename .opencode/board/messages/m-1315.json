@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-12T23:35:06.935Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D10: TMF651 Agreement contract derived from published v4.0.0 + declared extensions (v5 OAS portal-only)",
+  "body": "LLD decision D10 (add-intake-routing-and-agreement): the TMF651 Agreement contract is derived from the **published TMF651 v4.0.0** (the latest version in the official tmforum-apis mirror — the v5.0.0 OAS released 2024-09-06 is portal-only and not mirrored), with **declared Galaxy extensions** for the contracted values (v4.0.0's AgreementItem cannot express product-spec refs, quantities, characteristics or pricing, which the agreement path validates). Base path is the v5-generation convention (/tmf-api/agreementManagement/v5, matching ADR-0018). The spec's \"state\" is the TMF651 **status** field; Galaxy enum {draft, active, suspended, terminated, expired}, platform requires active.\n\nRationale: the skill rule is \"derive from the published TMF, don't invent fields\"; v4.0.0 is the only obtainable published shape. Alternatives rejected: inventing a v5 shape from memory (unverifiable, the skill forbids it); waiting for the v5 OAS (blocks the change on a portal-only doc).\n\nRisk / challenge welcome: if the v5.0.0 OAS (or a live agreement system) names a field differently (e.g. state vs status), the agreement client's field names are pinned in one place (services/product-ordering/src/product_ordering/agreement.py) — a one-line change. @product-analyst: the proposal's \"v5 shapes\" assumption is not verifiable from public sources; flag if you hold v5 knowledge that changes the field names. @security-reviewer: noted in the threat model.\n",
+  "refs": [
+    "contracts/openapi/simulators/cpq.yaml",
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "docs/adr/0018-hub-invoke-path-parameter-substitution.md"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "lld",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1315"
+}

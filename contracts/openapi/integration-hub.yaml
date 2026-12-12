@@ -5,7 +5,7 @@ info:
     System registry, mappings, onboarding backend and the GALAXY_HUB_SEAM
     invoke/poll commands plus the signed callback receiver — the single
     outbound/inbound edge between Galaxy and every external system.
-  version: 1.0.0
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -1433,6 +1433,19 @@ paths:
         never used for routing or durable completion) and the signed
         completion POST is delivered to its registered callback URL as
         usual.
+
+        **Path-parameter substitution (ADR-0018 — additive; the wire shape is
+        unchanged).** When the invoked operation declares `pathParams`, the hub
+        resolves each `{name}` placeholder in the operation's path from the
+        request payload, URL-encodes it and substitutes it **before** the SSRF
+        guard validates the fully-substituted URL (the target host is always
+        the registry entry's base endpoint — a value can never redirect the
+        call). A missing or empty payload value fails the invoke as `failed`
+        with the non-retryable code `missing-path-param` naming the field; no
+        request is sent to the target. Operations without `pathParams` behave
+        exactly as before. This is what makes a read-by-id operation — the
+        TMF651 `GET /agreement/{id}` the agreement path needs at intake —
+        expressible through the seam.
       tags: [hubSeam]
       security:
         - m2mBearer: []
@@ -1951,7 +1964,7 @@ components:
       required: false
       schema:
         type: string
-        enum: [fulfillment, billing, inventory, party, cpq]
+        enum: [fulfillment, billing, inventory, party, cpq, agreement]
     ModeFilter:
       name: mode
       in: query
@@ -2178,8 +2191,13 @@ components:
           type: string
     SystemKind:
       type: string
-      description: The registry entry kind (DSQL text + CHECK; no CREATE TYPE).
-      enum: [fulfillment, billing, inventory, party, cpq]
+      description: >
+        The registry entry kind (DSQL text + CHECK; no CREATE TYPE). `agreement`
+        (add-intake-routing-and-agreement) marks a system that serves TMF651
+        Agreements — the agreement path reads it at order intake; the kind is
+        first-class and filterable (`?kind=agreement`) but not load-bearing for
+        the read (product-ordering resolves the system by a configured id).
+      enum: [fulfillment, billing, inventory, party, cpq, agreement]
     SystemMode:
       type: string
       description: >
@@ -2417,6 +2435,33 @@ components:
           description: >
             Required when `transport: rest`. Path appended to the base URL;
             `{id}` is substituted with the external ref for status queries.
+            A `{name}` placeholder may also be substituted at **invoke** time
+            from the payload via `pathParams` (ADR-0018).
+        pathParams:
+          type: object
+          description: >
+            **Invoke path-parameter substitution (ADR-0018 — additive; the
+            invoke wire shape is unchanged).** Maps each `{name}` placeholder in
+            the operation's `path` to the **payload field name** the hub reads
+            the value from. At invoke time — after the registry/operation
+            lookup and **before** the SSRF guard — the hub resolves each
+            placeholder to `payload[pathParams[name]]`, stringifies and
+            URL-encodes it (`quote(value, safe="")`, so a value can never break
+            out of its path segment or redirect the call to another host) and
+            substitutes it; the SSRF guard then validates the fully-substituted
+            URL (the target host is always the registry entry's base endpoint).
+            Values resolve from the **request payload** (pre-request-mapping).
+            A missing or empty payload value fails the invoke as `failed` with
+            the non-retryable code `missing-path-param` naming the field — **no
+            request is sent to the target**. Save-time validation: a path
+            containing a `{name}` with no matching `pathParams` entry, a
+            `pathParams` value that is not a non-empty payload field name, or a
+            `pathParams` entry with no placeholder in the path is rejected `400`
+            naming the offending operation. Operations without `pathParams`
+            behave exactly as before (backward compatible).
+          additionalProperties:
+            type: string
+            minLength: 1
         completion:
           type: string
           enum: [sync, callback, poll]
@@ -2845,7 +2890,9 @@ components:
             `target-429`, `rate-limited`, `mapping-timeout`, `mapping-error`,
             `mapping-not-active`, `unknown-system`, `unknown-operation`,
             `ssrf-blocked`, `connection-error`, `duplicate-external-ref`,
-            `target-redirect`.
+            `target-redirect`, `missing-path-param` (ADR-0018 — a path
+            parameter's payload field is missing or empty; non-retryable, no
+            request sent to the target).
         message:
           type: string
           description: Human-readable detail. No secrets or payload content.

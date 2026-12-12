@@ -558,7 +558,11 @@ components:
         `ProductOrder` resource (state `acknowledged`), as returned by the
         create operation in `contracts/openapi/product-ordering.yaml`.
         Published exactly once per acceptance, through the transactional
-        outbox.
+        outbox. **For agreement-path orders the payload carries the
+        `agreementReference`, `intakePath` and `contractedValueValidation`
+        extension fields** (add-intake-routing-and-agreement — no new event
+        type; the payload schema is the OpenAPI `ProductOrder` schema, which
+        gains those fields). Rejected orders emit no event.
       required:
         - productOrder
       properties:

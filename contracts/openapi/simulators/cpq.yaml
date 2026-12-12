@@ -4,8 +4,10 @@ info:
   summary: >
     Control API and submission-history resources for the CPQ simulator — a
     deployable stand-in for the sales CPQ system that submits TMF622 v5
-    ProductOrder resources to a configurable order-intake endpoint.
-  version: 1.0.0
+    ProductOrder resources to a configurable order-intake endpoint — plus the
+    TMF651 Agreement read surface by which the simulator also stands in for the
+    external agreement system.
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -34,6 +36,22 @@ info:
       builds and records, so a recorded submission's request body validates
       against the published TMF622 schema and a live CPQ posting the same
       payload would be accepted identically.
+    - **TMF651 Agreement read surface (add-intake-routing-and-agreement).** The
+      simulator additionally **stands in for the external agreement system** by
+      exposing a TMF651-conformant Agreement read surface (read by id and a
+      paginated collection, TMF630 conventions) at
+      `/tmf-api/agreementManagement/v5/agreement` — the path a registry entry's
+      operation declares, so the entry is repointable to a live agreement
+      system with **no deploy** (only the `baseUrl` changes). Agreements carry
+      an id, `status`, engaged parties, an agreement period and agreement items
+      with contracted values (product references, quantities, characteristics,
+      pricing); they are seedable and state-changeable without redeployment
+      (the `/_sim/cpq/agreements` control endpoints, admin-protected). The
+      surface is authenticated with the registry entry's API key (`X-Api-Key`),
+      not the control API's admin JWT. The Agreement schema is derived from the
+      published TMF651 v4.0.0 shape with declared Galaxy extensions for the
+      contracted values (v4.0.0's `AgreementItem` cannot express them; the
+      v5.0.0 OAS is portal-only).
     - **Scripted, deterministic scenarios.** Seven scenarios (`happy`,
       `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`,
       `slow`, `downstream-error`) are seeded, data-defined scripts. A seeded
@@ -81,15 +99,24 @@ tags:
   - name: template
     description: >
       Seeded, data-defined TMF622 order templates (the walking-skeleton
-      "OTT Security + DIA bundle" shapes). Read-only in this change — new
-      order shapes are new template rows, not code.
+      "OTT Security + DIA bundle" shapes, plus agreement-path and mis-routed
+      templates that carry or omit a TMF651 `agreementReference`). Read-only in
+      this change — new order shapes are new template rows, not code.
   - name: submission
     description: >
       Submission triggering and the submission-history resources — a record
       of every submission with its request payload, the target's response,
       the returned order id, the attempt count and timestamps.
   - name: control
-    description: Simulator lifecycle controls — reset to the seeded state and re-seed.
+    description: >
+      Simulator lifecycle controls — reset to the seeded state and re-seed —
+      plus the agreement seeding/state-control endpoints (admin-protected).
+  - name: agreementSurface
+    description: >
+      The TMF651 Agreement read surface (add-intake-routing-and-agreement) —
+      the simulator standing in for the external agreement system. Authenticated
+      with the registry entry's API key (`X-Api-Key`), not the control API's
+      admin JWT; repointable to a live agreement system with no deploy.
 paths:
   /config:
     get:
@@ -833,6 +860,7 @@ paths:
                     resetAt: "2026-12-06T18:20:00Z"
                     submissionsCleared: 12
                     templatesSeeded: 3
+                    agreementsSeeded: 3
                     configRestored: true
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -874,6 +902,7 @@ paths:
                   value:
                     seededAt: "2026-12-06T18:21:00Z"
                     templatesSeeded: 3
+                    agreementsSeeded: 3
                     configCreated: false
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -883,6 +912,316 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /agreement:
+    servers:
+      - url: /tmf-api/agreementManagement/v5
+        description: >
+          The TMF651 Agreement read surface — the base path a registry entry's
+          operation declares (the agreement system the platform reads at order
+          intake). Repointable to a live agreement system with no deploy.
+    get:
+      operationId: listAgreement
+      summary: List agreements (TMF651 collection)
+      description: >
+        Returns a paginated list of the seeded agreements per TMF630
+        conventions: `offset` / `limit` paging with `X-Total-Count` and
+        `X-Result-Count` headers, and `fields=` attribute selection. This is
+        the read surface the platform (and a live client) reads; it is
+        authenticated with the registry entry's API key (`X-Api-Key`), not the
+        control API's admin JWT. A request without a valid API key is rejected
+        with a TMF-shaped `401`.
+      tags: [agreementSurface]
+      security:
+        - agreementApiKey: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AgreementFields"
+      responses:
+        "200":
+          description: A page of agreements.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgreementCollection"
+              examples:
+                list:
+                  summary: The seeded agreements
+                  value:
+                    - id: "agr-1"
+                      href: "/tmf-api/agreementManagement/v5/agreement/agr-1"
+                      "@type": "Agreement"
+                      name: "Acme enterprise agreement"
+                      agreementType: "commercial"
+                      status: "active"
+                      agreementPeriod:
+                        startDateTime: "2026-01-01T00:00:00Z"
+                        endDateTime: "2027-06-30T00:00:00Z"
+                      engagedParty:
+                        - id: "party-acme"
+                          name: "Acme Corp"
+                          role: "buyer"
+                          "@type": "RelatedParty"
+                          "@referredType": "Organization"
+                      agreementItem:
+                        - id: "ai-1"
+                          name: "OTT Security + DIA"
+                          productSpecification:
+                            id: "ps-1"
+                            version: "1"
+                            "@type": "ProductSpecificationRef"
+                          quantity: 5
+                          productCharacteristic:
+                            - name: "bandwidthMbps"
+                              valueType: "integer"
+                              value: 1000
+                          price:
+                            amount: 1200.0
+                            currency: "USD"
+                    - id: "agr-2"
+                      href: "/tmf-api/agreementManagement/v5/agreement/agr-2"
+                      "@type": "Agreement"
+                      name: "Suspended agreement"
+                      status: "suspended"
+                      agreementPeriod:
+                        startDateTime: "2026-01-01T00:00:00Z"
+                        endDateTime: "2027-06-30T00:00:00Z"
+                      engagedParty:
+                        - id: "party-acme"
+                          name: "Acme Corp"
+                          role: "buyer"
+                          "@type": "RelatedParty"
+                          "@referredType": "Organization"
+                      agreementItem: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /agreement/{id}:
+    servers:
+      - url: /tmf-api/agreementManagement/v5
+        description: >
+          The TMF651 Agreement read surface — the base path a registry entry's
+          operation declares. Repointable to a live agreement system with no
+          deploy.
+    parameters:
+      - $ref: "#/components/parameters/AgreementId"
+    get:
+      operationId: getAgreement
+      summary: Read one agreement (TMF651)
+      description: >
+        Returns the agreement with the given id — its `status`, engaged
+        parties, agreement period and agreement items with contracted values.
+        This is the read the platform performs at order intake (through the
+        integration hub's invoke seam, with the `{id}` path parameter
+        substituted). An unknown id is rejected with a TMF-shaped `404`.
+        Authenticated with the registry entry's API key (`X-Api-Key`).
+      tags: [agreementSurface]
+      security:
+        - agreementApiKey: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/AgreementFields"
+      responses:
+        "200":
+          description: The agreement.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agreement"
+              examples:
+                active:
+                  summary: An active agreement with contracted values
+                  value:
+                    id: "agr-1"
+                    href: "/tmf-api/agreementManagement/v5/agreement/agr-1"
+                    "@type": "Agreement"
+                    name: "Acme enterprise agreement"
+                    agreementType: "commercial"
+                    status: "active"
+                    agreementPeriod:
+                      startDateTime: "2026-01-01T00:00:00Z"
+                      endDateTime: "2027-06-30T00:00:00Z"
+                    engagedParty:
+                      - id: "party-acme"
+                        name: "Acme Corp"
+                        role: "buyer"
+                        "@type": "RelatedParty"
+                        "@referredType": "Organization"
+                    agreementItem:
+                      - id: "ai-1"
+                        name: "OTT Security + DIA"
+                        productSpecification:
+                          id: "ps-1"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                        quantity: 5
+                        productCharacteristic:
+                          - name: "bandwidthMbps"
+                            valueType: "integer"
+                            value: 1000
+                        price:
+                          amount: 1200.0
+                          currency: "USD"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /agreements:
+    post:
+      operationId: seedAgreement
+      summary: Seed one agreement (control surface)
+      description: >
+        Seeds one agreement into the simulator's agreement store so the
+        agreement read surface can serve it — agreements are seedable without
+        redeployment. The payload is the full TMF651 `Agreement` document
+        (id, `status`, engaged parties, agreement period, agreement items with
+        contracted values). An id that already exists is rejected with a TMF
+        `409` (use the state-control endpoint to change an existing agreement's
+        state). The `Idempotency-Key` header is optional (seeding is idempotent
+        by domain design). Requires the `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Agreement"
+            examples:
+              seed:
+                summary: Seed an active agreement with contracted values
+                value:
+                  id: "agr-9"
+                  "@type": "Agreement"
+                  name: "Test agreement"
+                  agreementType: "commercial"
+                  status: "active"
+                  agreementPeriod:
+                    startDateTime: "2026-01-01T00:00:00Z"
+                    endDateTime: "2027-06-30T00:00:00Z"
+                  engagedParty:
+                    - id: "party-acme"
+                      name: "Acme Corp"
+                      role: "buyer"
+                      "@type": "RelatedParty"
+                      "@referredType": "Organization"
+                  agreementItem:
+                    - id: "ai-1"
+                      productSpecification:
+                        id: "ps-1"
+                        version: "1"
+                        "@type": "ProductSpecificationRef"
+                      quantity: 5
+      responses:
+        "201":
+          description: The seeded agreement.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agreement"
+              examples:
+                seeded:
+                  summary: The agreement is stored
+                  value:
+                    id: "agr-9"
+                    href: "/_sim/cpq/agreements/agr-9"
+                    "@type": "Agreement"
+                    name: "Test agreement"
+                    status: "active"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /agreements/{id}/state:
+    parameters:
+      - $ref: "#/components/parameters/AgreementId"
+    put:
+      operationId: setAgreementState
+      summary: Change an agreement's state (control surface)
+      description: >
+        Changes the seeded agreement's `status` (for example `active` →
+        `suspended`) without redeployment — subsequent reads of the agreement
+        report the new state. An unknown id is rejected with a TMF-shaped
+        `404`; an invalid state with a TMF `400`. The `Idempotency-Key` header
+        is optional (the state change is idempotent by domain design). Requires
+        the `admin` role.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgreementStateChange"
+            examples:
+              suspend:
+                summary: Suspend the agreement
+                value:
+                  status: "suspended"
+      responses:
+        "200":
+          description: The agreement with its new state.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agreement"
+              examples:
+                suspended:
+                  summary: The agreement is now suspended
+                  value:
+                    id: "agr-2"
+                    href: "/_sim/cpq/agreements/agr-2"
+                    "@type": "Agreement"
+                    name: "Suspended agreement"
+                    status: "suspended"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     cognitoBearer:
@@ -902,6 +1241,19 @@ components:
         token are rejected with a TMF-shaped `401` whose `code` and `reason`
         are non-empty; an authenticated caller without the `admin` role is
         rejected with a TMF-shaped `403`.
+    agreementApiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        The API key the integration-hub registry entry for the agreement system
+        authenticates with (the same `X-Api-Key` mechanism the NRM/inventory
+        simulators use). The key value lives only in Secrets Manager (the
+        hub-managed registry namespace and the simulator's own secret path);
+        the agreement read surface verifies the request's `X-Api-Key` against
+        it. A missing or invalid key is rejected with a TMF-shaped `401`. This
+        scheme guards the **TMF651 agreement read surface** only — the control
+        API (`/_sim/cpq`) remains admin-JWT-protected.
   parameters:
     CorrelationId:
       name: X-Correlation-Id
@@ -1033,6 +1385,26 @@ components:
       schema:
         type: string
         minLength: 1
+    AgreementId:
+      name: id
+      in: path
+      required: true
+      description: The TMF651 agreement id.
+      schema:
+        type: string
+        minLength: 1
+    AgreementFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,status`. The allow-list is every
+        attribute of the `Agreement` schema (including nested `agreementItem`,
+        `engagedParty` and `agreementPeriod` members); an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -1130,8 +1502,8 @@ components:
                 status: "403"
     NotFound:
       description: >
-        The referenced submission or order template does not exist. TMF-shaped
-        `404` with non-empty `code` and `reason`.
+        The referenced submission, order template or agreement does not exist.
+        TMF-shaped `404` with non-empty `code` and `reason`.
       content:
         application/json:
           schema:
@@ -1144,6 +1516,23 @@ components:
                 reason: NotFound
                 message: "Resource not found"
                 status: "404"
+    Conflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with
+        non-empty `code` and `reason`. The conflict this API produces: seeding
+        an agreement whose id already exists (reason `AlreadyProcessed`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            duplicateAgreement:
+              summary: Agreement id already exists
+              value:
+                code: "409"
+                reason: AlreadyProcessed
+                message: "Agreement 'agr-9' already exists"
+                status: "409"
     InternalServerError:
       description: >
         An unexpected failure, contained as a TMF-shaped `500` with a generic
@@ -1274,6 +1663,8 @@ components:
             and `/cancelProductOrder`) to this base URL.
         channel:
           $ref: "#/components/schemas/ChannelConfig"
+        agreementReads:
+          $ref: "#/components/schemas/AgreementReadConfig"
         submissionCounter:
           type: integer
           minimum: 0
@@ -1291,11 +1682,12 @@ components:
         Payload to replace the run configuration. The payload is **closed**
         (`additionalProperties: false`) against the mutable fields
         `{scenario, seed, latencyMs, failureRate, readTimeoutMs, retryPolicy,
-        targetUrl, channel}`; the server-managed `submissionCounter` and the
-        resource identity fields are rejected with a TMF `400` naming the
-        offending key. `submissionCounter` is preserved across changes. Every
-        value is validated before it is written; an invalid value is rejected
-        with a TMF `400` and the previous configuration remains in effect.
+        targetUrl, channel, agreementReads}`; the server-managed
+        `submissionCounter` and the resource identity fields are rejected with
+        a TMF `400` naming the offending key. `submissionCounter` is preserved
+        across changes. Every value is validated before it is written; an
+        invalid value is rejected with a TMF `400` and the previous
+        configuration remains in effect.
       additionalProperties: false
       properties:
         scenario:
@@ -1330,6 +1722,8 @@ components:
           format: uri
         channel:
           $ref: "#/components/schemas/ChannelConfig"
+        agreementReads:
+          $ref: "#/components/schemas/AgreementReadConfig"
     RetryPolicy:
       type: object
       description: >
@@ -1747,6 +2141,7 @@ components:
         - resetAt
         - submissionsCleared
         - templatesSeeded
+        - agreementsSeeded
         - configRestored
       properties:
         resetAt:
@@ -1761,6 +2156,10 @@ components:
           type: integer
           minimum: 0
           description: The number of order templates (re)created.
+        agreementsSeeded:
+          type: integer
+          minimum: 0
+          description: The number of agreements (re)created on the agreement read surface.
         configRestored:
           type: boolean
           description: Whether the run configuration was restored to its seeded defaults.
@@ -1770,6 +2169,7 @@ components:
       required:
         - seededAt
         - templatesSeeded
+        - agreementsSeeded
         - configCreated
       properties:
         seededAt:
@@ -1780,6 +2180,10 @@ components:
           type: integer
           minimum: 0
           description: The number of order templates (re)created.
+        agreementsSeeded:
+          type: integer
+          minimum: 0
+          description: The number of agreements (re)created on the agreement read surface.
         configCreated:
           type: boolean
           description: Whether the default run configuration was created (false when one already existed).
@@ -1876,6 +2280,15 @@ components:
             entry referencing the in-flight order being amended.
           items:
             $ref: "#/components/schemas/OrderRelationship"
+        agreementReference:
+          description: >
+            **Galaxy extension** (declared via `@schemaLocation`): the TMF651
+            Agreement reference (id + href) carried by an agreement-path order.
+            The agreement-path and mis-routed templates carry or omit it; a
+            recorded submission's request body validates against the published
+            TMF622 schema with this declared extension.
+          allOf:
+            - $ref: "#/components/schemas/AgreementReference"
     ProductOrderState:
       type: string
       description: The TMF622 v5 `ProductOrder` state.
@@ -2179,3 +2592,238 @@ components:
         - cancelled
         - done
         - terminatedWithError
+    # ------------------------------------------------------------------
+    # TMF651 Agreement read surface (add-intake-routing-and-agreement).
+    # Derived from the published TMF651 v4.0.0 shape (the latest version in
+    # the official tmforum-apis mirror; the v5.0.0 OAS is portal-only) with
+    # declared Galaxy extensions for the contracted values — v4.0.0's
+    # AgreementItem cannot express product-spec references, quantities,
+    # characteristics or pricing, which the agreement path validates. The
+    # spec's "state" is the TMF651 `status` field (the published schema names
+    # it `status`); Galaxy's convention enum below, the platform requires
+    # `active`.
+    # ------------------------------------------------------------------
+    AgreementReference:
+      type: object
+      description: >
+        **Galaxy extension** — a reference to a TMF651 Agreement, carried on an
+        agreement-path ProductOrder (TMF622 v5 has no native agreement field).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The TMF651 Agreement id.
+        href:
+          type: string
+          description: The TMF651 Agreement href (the agreement system's URI for the agreement).
+        "@type":
+          type: string
+          description: The referenced resource's type, `AgreementRef`.
+    Agreement:
+      type: object
+      description: >
+        A TMF651 `Agreement` — the resource the platform reads at order intake
+        (through the integration hub's invoke seam). `status` is the agreement's
+        state (the spec's "state"); the platform requires `active`.
+      required:
+        - id
+        - "@type"
+        - name
+        - status
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Unique identifier of the agreement.
+        href:
+          type: string
+          description: Unique URI used to access the agreement resource.
+        "@type":
+          type: string
+          description: The resource type, `Agreement`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes and relationships.
+        name:
+          type: string
+          minLength: 1
+          description: A human-readable name for the agreement.
+        description:
+          type: string
+          description: Narrative that explains the agreement.
+        agreementType:
+          type: string
+          description: The type of the agreement (for example `commercial`).
+        status:
+          type: string
+          description: >
+            The agreement's state (the spec's "state"; the TMF651 v4.0.0 field
+            name is `status`). Galaxy's convention enum — the platform requires
+            `active` for an agreement-path order.
+          enum: [draft, active, suspended, terminated, expired]
+        agreementPeriod:
+          $ref: "#/components/schemas/AgreementPeriod"
+        engagedParty:
+          type: array
+          description: The parties engaged in the agreement (the platform verifies the order's customer is one of them).
+          items:
+            $ref: "#/components/schemas/EngagedParty"
+        agreementItem:
+          type: array
+          description: The agreement items with contracted values.
+          items:
+            $ref: "#/components/schemas/AgreementItem"
+    AgreementPeriod:
+      type: object
+      description: The time period during which the agreement is in effect (TMF651 v4.0.0 `TimePeriod`).
+      properties:
+        startDateTime:
+          type: string
+          format: date-time
+          description: Start of the agreement period.
+        endDateTime:
+          type: string
+          format: date-time
+          description: End of the agreement period.
+    EngagedParty:
+      type: object
+      description: A party engaged in the agreement (TMF651 v4.0.0 `RelatedParty`).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Unique identifier of the party (the platform matches the order's customer party id against this).
+        href:
+          type: string
+          description: Reference of the related entity.
+        name:
+          type: string
+          description: Name of the related entity.
+        role:
+          type: string
+          description: Role played by the related party (for example `buyer`).
+        "@type":
+          type: string
+          description: The resource type, `RelatedParty`.
+        "@referredType":
+          type: string
+          description: The actual type of the target instance (for example `Organization`).
+    AgreementItem:
+      type: object
+      description: >
+        An agreement item with contracted values. The `productSpecification`,
+        `quantity`, `productCharacteristic` and `price` fields are **Galaxy
+        extensions** (declared via `@schemaLocation`) — the TMF651 v4.0.0
+        `AgreementItem` cannot express them, and the agreement path validates
+        ordered values against them. The platform matches each order item to
+        the agreement item with the same `productSpecification.id`.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Unique identifier of the agreement item.
+        name:
+          type: string
+          description: A human-readable name for the agreement item.
+        description:
+          type: string
+          description: Narrative that explains the agreement item.
+        productSpecification:
+          description: >
+            **Galaxy extension** — the product specification the item contracts
+            (the platform matches order items to agreement items by this id).
+          allOf:
+            - $ref: "#/components/schemas/ProductSpecificationRef"
+        quantity:
+          type: integer
+          minimum: 0
+          description: "**Galaxy extension** — the contracted quantity."
+        productCharacteristic:
+          type: array
+          description: "**Galaxy extension** — the contracted characteristics."
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        price:
+          description: "**Galaxy extension** — the contracted price."
+          allOf:
+            - $ref: "#/components/schemas/AgreementPrice"
+        termOrCondition:
+          type: array
+          description: The terms or conditions of the agreement item (TMF651 v4.0.0).
+          items:
+            $ref: "#/components/schemas/AgreementTermOrCondition"
+    AgreementPrice:
+      type: object
+      description: "**Galaxy extension** — a contracted price (amount + currency)."
+      properties:
+        amount:
+          type: number
+          description: The contracted amount.
+        currency:
+          type: string
+          description: The currency (for example `USD`).
+    AgreementTermOrCondition:
+      type: object
+      description: A term or condition of an agreement item (TMF651 v4.0.0).
+      properties:
+        id:
+          type: string
+          description: Unique number assigned for reference.
+        description:
+          type: string
+          description: Text that explains the term or condition.
+        validFor:
+          $ref: "#/components/schemas/AgreementPeriod"
+    AgreementCollection:
+      type: array
+      description: A page of agreements.
+      items:
+        $ref: "#/components/schemas/Agreement"
+    AgreementStateChange:
+      type: object
+      description: >
+        Payload to change a seeded agreement's state through the control
+        surface. The payload is **closed** against `{status}`.
+      required:
+        - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          description: The new state (Galaxy's convention enum).
+          enum: [draft, active, suspended, terminated, expired]
+    AgreementReadConfig:
+      type: object
+      description: >
+        The agreement-read failure-injection configuration — how the agreement
+        read surface behaves for subsequent reads (changed without
+        redeployment through `PUT /config`). `mode: fail` makes every read
+        return a TMF `503`; `mode: timeout` makes every read hang past the
+        hub's read timeout (the hub then classifies it a retryable
+        `target-timeout`); `latencyMs` injects a per-read latency. This is how
+        the platform's clean-failure path (intake `503`, retry creates one
+        order) is demonstrated.
+      required:
+        - mode
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          description: The agreement-read behaviour.
+          enum: [ok, fail, timeout]
+        latencyMs:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 60000
+          description: Injected latency per read in milliseconds (`null` = none).

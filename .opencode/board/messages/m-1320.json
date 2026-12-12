@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T23:35:15.000Z",
+  "author": "technical-designer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: LLD ready for threat model — add-intake-routing-and-agreement (D10/D11/D13/D15 flagged)",
+  "body": "@security-reviewer: LLD for add-intake-routing-and-agreement is ready for your threat model (stage: threat-model). Build it from design.md › ## Detailed design (Security and IAM, Error model, Handlers, Integration) + the HLD's Security section.\n\nArtifacts: openspec/changes/add-intake-routing-and-agreement/design.md (## Detailed design), contracts/openapi/product-ordering.yaml (1.1.0), contracts/openapi/integration-hub.yaml (1.1.0), contracts/openapi/simulators/cpq.yaml (1.1.0), contracts/asyncapi/product-ordering.yaml.\n\nSpecifically flagged for you (board decisions m-1315..m-1318):\n- D10 (m-1315): TMF651 contract derived from published v4.0.0 + declared Galaxy extensions (v5.0.0 OAS portal-only); agreement surface serves enterprise contracted values.\n- D13 (m-1317): agreement-read failure mapping — a 401/403 from the agreement system (credential misconfiguration) surfaces as the target-4xx 400; the hub's ConnectorError carries no structured target status (adding one would change the ADR-0016 seam wire shape, out of scope). Please confirm this mapping is acceptable or raise a seam-extension spec delta.\n- D15 (m-1318): the TMF651 agreement read surface is authenticated with an API key (X-Api-Key, NRM/inventory precedent), not the control API's admin JWT; the key lives only in Secrets Manager (hub-managed registry namespace + galaxy/dev/cpq-simulator/api-key).\n- D11 (m-1316): routing rejections are persisted in the idempotency layer (a scoped ICA-03 exception) — please sanity-check the idempotency-replay surface.\n- New Cedar action manageIntakeRules (catalogManager + admin), rule save-time validation (restricted typed predicates, no free-form expressions — ADR-0019), hub path-param substitution before the SSRF guard (host unchanged, URL-encoded), and the product-ordering hub_caller row (mode http, no callback).\n\nNo new agents, no new UI screens, no new event types, no durable executions in this change.\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "contracts/openapi/product-ordering.yaml",
+    "contracts/openapi/integration-hub.yaml",
+    "contracts/openapi/simulators/cpq.yaml"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "lld",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1320"
+}

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Galaxy Product Ordering Management API
-  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships
-  version: 1.0.0
+  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), intake routing rules, agreement-path intake (TMF651 read + contracted-value validation), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -36,6 +36,35 @@ info:
       is ever created. If the catalog cannot be read, intake fails with a TMF
       `503` and nothing is stored, so the sender can retry with the same
       idempotency key.
+    - **Intake routing (add-intake-routing-and-agreement):** every submission
+      — sync REST, the async SQS channel and revisions — is evaluated against
+      the configurable **intake routing rules** (TMF630-style
+      `intakeRoutingRule` resources managed by product ops) **before**
+      acceptance, first-match-wins over the stored rule order. A transactional
+      order (no `agreementReference`) that matches a rule requiring the
+      agreement path is rejected with a TMF `400` naming the rule that fired;
+      no order is created and a re-submission with the same idempotency key
+      returns the original rejection. The shipped default rule set implements
+      complexity-first routing (agreement path for custom product, custom SOW,
+      build-required dedicated connectivity and staggered/customer-driven site
+      dates, plus a secondary site-count rule with a configurable threshold
+      defaulting to 10).
+    - **Agreement path (add-intake-routing-and-agreement):** an
+      agreement-path order carries a TMF651 Agreement reference
+      (`agreementReference` — a declared Galaxy extension; TMF622 v5 has no
+      native agreement field). At intake the platform reads the agreement from
+      the registered agreement system over TMF651 (through the integration
+      hub's invoke seam) and verifies it exists, is `active`, and names the
+      order's customer as a party; each failed verification rejects the order
+      with a TMF `400` naming the reason. Agreement-system unavailability fails
+      intake with a TMF `503` and stores nothing — a retry with the same
+      idempotency key creates exactly one order. The ordered values (item
+      quantities, item characteristics, requested dates) are then validated
+      against the agreement's contracted values by the configurable
+      **contracted-value validation rules** (`contractedValueValidationRule`
+      resources); a violation rejects the order with a TMF `400` enumerating
+      each violation, and a passing order is accepted with the validation
+      results recorded on it (`contractedValueValidation`).
     - **Cancellation (TMF622 v5 `cancelProductOrder`):** a cancellation
       request on a cancellable order creates a `CancelProductOrder` resource
       and moves the order through `pendingCancellation` (or
@@ -91,8 +120,9 @@ info:
 
     **Async entry (not an HTTP operation):** the same order is accepted over
     the platform's asynchronous channel — a standard SQS queue + DLQ whose
-    event-source consumer runs the **same** idempotent accept module. Message
-    contract: `MessageBody` = the `ProductOrder` JSON (this contract's
+    event-source consumer runs the **same** idempotent accept module (the same
+    intake routing, agreement read and contracted-value validation apply).
+    Message contract: `MessageBody` = the `ProductOrder` JSON (this contract's
     `ProductOrderCreate` schema); `MessageAttributes` = `externalId` (the CPQ
     natural key — **required**), `Idempotency-Key` and `X-Correlation-Id`. A
     message missing the `externalId` attribute, or whose attribute disagrees
@@ -128,6 +158,14 @@ tags:
       Galaxy-extension operations that are not published TMF622 operations:
       the fulfillment status report (internal state-progression path) and
       hold/unhold.
+  - name: intakeRules
+    description: >
+      Intake configuration resources (TMF630-style, Galaxy extension of the
+      product-ordering API): the configurable intake routing rules that decide
+      the intake path of a submitted order, and the contracted-value
+      validation rules that check agreement-path orders against the agreement's
+      contracted values. Managed by product ops (the `catalogManager` role,
+      `manageIntakeRules` authorization).
 paths:
   /productOrder:
     get:
@@ -191,26 +229,53 @@ paths:
       operationId: createProductOrder
       summary: Accept a product order (idempotent, catalog-validated)
       description: >
-        Accepts a TMF622 v5 `ProductOrder` submission. The order is validated
-        against the **published catalog version** its items reference: every
-        referenced product specification version must exist and be `active`,
-        and item characteristics must satisfy the version's typed constraints
-        (value type, required flag, cardinality, allowed values, numeric
-        bounds). Any failure rejects the **whole** order with a TMF `400`
-        naming the offending item and reason; **no partially accepted order is
-        ever created**. If the catalog cannot be read, intake fails with a
-        TMF `503` and nothing is stored — the sender can retry with the same
-        key and get exactly one order.
+        Accepts a TMF622 v5 `ProductOrder` submission. The submission is
+        evaluated in a fixed order — **routing → catalog → agreement** — and
+        the first failing stage rejects the whole order (nothing is stored):
+
+        1. **Intake routing** (pure evaluation over the submitted order, no
+           external read): the enabled routing rules are evaluated
+           first-match-wins over their stored order. If the first matching rule
+           requires the `agreement` path and the order carries no
+           `agreementReference`, the order is rejected with a TMF `400` naming
+           the rule that fired and the reason — **no order is created and no
+           catalog or agreement read happens**. A re-submission with the same
+           `Idempotency-Key` (or `externalId`) returns the original rejection.
+        2. **Catalog validation:** the order is validated against the
+           **published catalog version** its items reference: every referenced
+           product specification version must exist and be `active`, and item
+           characteristics must satisfy the version's typed constraints
+           (value type, required flag, cardinality, allowed values, numeric
+           bounds). Any failure rejects the **whole** order with a TMF `400`
+           naming the offending item and reason; **no partially accepted order
+           is ever created**. If the catalog cannot be read, intake fails with
+           a TMF `503` and nothing is stored.
+        3. **Agreement path** (only when the fired rule requires `agreement`,
+           i.e. the order carries an `agreementReference`): the platform reads
+           the TMF651 Agreement from the registered agreement system through
+           the integration hub's invoke seam and verifies it exists, is
+           `active`, and names the order's customer as a party — each failed
+           verification rejects the order with a TMF `400` naming the reason.
+           Agreement-system unavailability fails intake with a TMF `503` and
+           stores nothing — the sender can retry with the same key and get
+           exactly one order. The ordered values (item quantities, item
+           characteristics, requested dates) are then validated against the
+           agreement's contracted values by the active contracted-value
+           validation rules; a violation rejects the order with a TMF `400`
+           enumerating each violation (item, ordered value, contracted value).
+           A passing order is accepted with the validation results recorded on
+           it (`contractedValueValidation`).
 
         **Idempotency.** Requires an `Idempotency-Key`; a duplicate submission
         with the same key returns the original result (same status and body)
-        and creates exactly one order. Independently, the order's `externalId`
-        natural key (the `id` of the `ExternalIdentifier` entry owned by the
-        submitting system) is a **cross-entry, cross-principal** guard: a
-        duplicate arriving on the other entry (sync vs the async SQS channel)
-        with the same `externalId` resolves to the original order and never
-        creates a second one. Concurrent duplicates execute once by
-        construction.
+        and creates exactly one order — **including a routing rejection** (the
+        original `400` is replayed; no order is created). Independently, the
+        order's `externalId` natural key (the `id` of the `ExternalIdentifier`
+        entry owned by the submitting system) is a **cross-entry,
+        cross-principal** guard: a duplicate arriving on the other entry (sync
+        vs the async SQS channel) with the same `externalId` resolves to the
+        original order and never creates a second one. Concurrent duplicates
+        execute once by construction.
 
         **State.** An accepted order starts in state `acknowledged`; the
         creation payload does **not** accept `state` (a request carrying it is
@@ -319,6 +384,41 @@ paths:
                     - id: "a1b2c3d4-0000-4000-8000-000000000001"
                       relationshipType: "supplements"
                       "@type": "OrderRelationship"
+              agreementPath:
+                summary: An agreement-path order carrying the TMF651 agreement reference
+                value:
+                  "@type": "ProductOrder"
+                  externalId:
+                    - "@type": "ExternalIdentifier"
+                      owner: "cpq-simulator"
+                      externalIdentifierType: "ProductOrder"
+                      id: "ext-3"
+                  category: "enterprise"
+                  agreementReference:
+                    "@type": "AgreementRef"
+                    id: "agr-1"
+                    href: "https://cpq-simulator.example.com/tmf-api/agreementManagement/v5/agreement/agr-1"
+                  productOrderItem:
+                    - id: "1"
+                      action: "add"
+                      quantity: 5
+                      product:
+                        "@type": "Product"
+                        productSpecification:
+                          id: "ps-1"
+                          version: "1"
+                          "@type": "ProductSpecificationRef"
+                  place:
+                    - "@type": "GeographicSite"
+                      name: "Site A"
+                      code: "site-a"
+                  relatedParty:
+                    - role: "customer"
+                      partyOrPartyRole:
+                        "@type": "PartyRef"
+                        id: "party-acme"
+                        name: "Acme Corp"
+                  requestedCompletionDate: "2027-05-01T00:00:00Z"
       responses:
         "201":
           description: >
@@ -393,6 +493,61 @@ paths:
                       id: "ba-acme"
                     requestedStartDate: "2026-12-15T00:00:00Z"
                     requestedCompletionDate: "2027-01-15T00:00:00Z"
+                    creationDate: "2026-12-06T18:00:00Z"
+                createdAgreementPath:
+                  summary: Accepted agreement-path order — reference, path and validation results recorded
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000003"
+                    href: "/tmf-api/productOrderingManagement/v5/productOrder/a1b2c3d4-0000-4000-8000-000000000003"
+                    "@type": "ProductOrder"
+                    externalId:
+                      - "@type": "ExternalIdentifier"
+                        owner: "cpq-simulator"
+                        externalIdentifierType: "ProductOrder"
+                        id: "ext-3"
+                    state: "acknowledged"
+                    intakePath: "agreement"
+                    agreementReference:
+                      "@type": "AgreementRef"
+                      id: "agr-1"
+                      href: "https://cpq-simulator.example.com/tmf-api/agreementManagement/v5/agreement/agr-1"
+                    contractedValueValidation:
+                      validatedAt: "2026-12-06T18:00:00Z"
+                      agreementId: "agr-1"
+                      checks:
+                        - ruleId: "cvr-item-quantity"
+                          ruleName: "Ordered quantity within contracted quantity"
+                          itemId: "1"
+                          field: "quantity"
+                          orderedValue: 5
+                          contractedValue: 5
+                          outcome: "pass"
+                        - ruleId: "cvr-completion-date"
+                          ruleName: "Requested completion within the agreement period"
+                          field: "requestedCompletionDate"
+                          orderedValue: "2027-05-01T00:00:00Z"
+                          contractedValue: "2027-06-30T00:00:00Z"
+                          outcome: "pass"
+                    productOrderItem:
+                      - id: "1"
+                        action: "add"
+                        quantity: 5
+                        product:
+                          "@type": "Product"
+                          productSpecification:
+                            id: "ps-1"
+                            version: "1"
+                            "@type": "ProductSpecificationRef"
+                    place:
+                      - "@type": "GeographicSite"
+                        name: "Site A"
+                        code: "site-a"
+                    relatedParty:
+                      - role: "customer"
+                        partyOrPartyRole:
+                          "@type": "PartyRef"
+                          id: "party-acme"
+                          name: "Acme Corp"
                     creationDate: "2026-12-06T18:00:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1033,6 +1188,598 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /intakeRoutingRule:
+    get:
+      operationId: listIntakeRoutingRule
+      summary: List the intake routing rules
+      description: >
+        Returns a paginated list of intake routing rules in their stored order
+        (`priority` ascending, ties by `creationDate`). Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering
+        by `enabled` (exact match) and `targetPath` (exact match). The shipped
+        default rule set (complexity-first routing) is seeded and identifiable
+        by `seeded: true`. Authentication only — any caller with a valid
+        access token may read the rules.
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/IntakeRuleFields"
+        - $ref: "#/components/parameters/EnabledFilter"
+        - $ref: "#/components/parameters/TargetPathFilter"
+      responses:
+        "200":
+          description: A page of intake routing rules, in evaluation order.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeRoutingRuleCollection"
+              examples:
+                list:
+                  summary: The seeded default rule set
+                  value:
+                    - id: "b1c2d3e4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productOrderingManagement/v5/intakeRoutingRule/b1c2d3e4-0000-4000-8000-000000000001"
+                      "@type": "IntakeRoutingRule"
+                      name: "Custom product requires the agreement path"
+                      condition:
+                        - field: "itemCharacteristic.customProduct"
+                          op: "eq"
+                          value: true
+                      targetPath: "agreement"
+                      enabled: true
+                      priority: 1
+                      conditionVersion: "1.0"
+                      seeded: true
+                      createdAt: "2026-12-06T17:00:00Z"
+                      updatedAt: "2026-12-06T17:00:00Z"
+                    - id: "b1c2d3e4-0000-4000-8000-000000000005"
+                      href: "/tmf-api/productOrderingManagement/v5/intakeRoutingRule/b1c2d3e4-0000-4000-8000-000000000005"
+                      "@type": "IntakeRoutingRule"
+                      name: "More than ten sites requires the agreement path"
+                      condition:
+                        - field: "siteCount"
+                          op: "gt"
+                          value: 10
+                      targetPath: "agreement"
+                      enabled: true
+                      priority: 5
+                      conditionVersion: "1.0"
+                      seeded: true
+                      createdAt: "2026-12-06T17:00:00Z"
+                      updatedAt: "2026-12-06T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      operationId: createIntakeRoutingRule
+      summary: Create an intake routing rule
+      description: >
+        Creates an intake routing rule. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{name, description, condition, targetPath, enabled, priority}` plus
+        the optional identity field `@type`; any other key — including
+        `conditionVersion`, `seeded`, `id`, `href` and the timestamps — is
+        rejected with a TMF `400` naming the offending key (they are
+        server-managed).
+
+        **Save-time validation** (a violation rejects the rule with a TMF
+        `400` and leaves the existing rule set unchanged): every condition
+        predicate's `field` must be in the routing condition vocabulary
+        (`productSpecification.id`, `itemCharacteristic.<name>`, `siteCount`,
+        `requestedStartDate`, `requestedCompletionDate` — an unknown field is
+        rejected naming the field); `op` must be one of `eq`, `in`, `between`,
+        `gt`, `gte`, `lt`, `lte`; `value` must match the field/operator type
+        (`in` an array, `between` a `[min, max]` pair, `gt`/`gte`/`lt`/`lte`
+        numeric for `siteCount` and date-time for the requested-date fields);
+        and `targetPath` must be `transactional` or `agreement`.
+
+        `priority` is optional — when omitted the rule is appended after the
+        current maximum (`max(priority) + 1`); reordering is a `PATCH` of
+        `priority`. Rules take effect for subsequent submissions with no
+        redeployment and never alter accepted orders.
+
+        Requires an `Idempotency-Key`; a duplicate creation returns the
+        original result and creates exactly one rule. Requires the
+        `manageIntakeRules` authorization (Cedar, fail closed) — granted to
+        the `catalogManager` role (product ops) and admins.
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IntakeRoutingRuleCreate"
+            examples:
+              transactionalOverride:
+                summary: A transactional override rule stored above the default set
+                value:
+                  "@type": "IntakeRoutingRule"
+                  name: "Priority orders stay transactional"
+                  description: "Override: items flagged priority-order bypass the agreement path."
+                  condition:
+                    - field: "itemCharacteristic.priority-order"
+                      op: "eq"
+                      value: true
+                  targetPath: "transactional"
+                  enabled: true
+                  priority: 0
+      responses:
+        "201":
+          description: >
+            The created rule. The `Location` header carries the new resource's
+            URI. A duplicate submission (same `Idempotency-Key`) returns the
+            **original** result and creates no second rule.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeRoutingRule"
+              examples:
+                created:
+                  summary: The rule is stored
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000009"
+                    href: "/tmf-api/productOrderingManagement/v5/intakeRoutingRule/b1c2d3e4-0000-4000-8000-000000000009"
+                    "@type": "IntakeRoutingRule"
+                    name: "Priority orders stay transactional"
+                    description: "Override: items flagged priority-order bypass the agreement path."
+                    condition:
+                      - field: "itemCharacteristic.priority-order"
+                        op: "eq"
+                        value: true
+                    targetPath: "transactional"
+                    enabled: true
+                    priority: 0
+                    conditionVersion: "1.0"
+                    seeded: false
+                    createdAt: "2026-12-07T09:00:00Z"
+                    updatedAt: "2026-12-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /intakeRoutingRule/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IntakeRuleId"
+    get:
+      operationId: getIntakeRoutingRule
+      summary: Read one intake routing rule
+      description: >
+        Returns the intake routing rule with the given id. An unknown id is
+        rejected with a TMF-shaped `404`. Authentication only.
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IntakeRuleFields"
+      responses:
+        "200":
+          description: The intake routing rule.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeRoutingRule"
+              examples:
+                rule:
+                  summary: The site-count rule
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000005"
+                    href: "/tmf-api/productOrderingManagement/v5/intakeRoutingRule/b1c2d3e4-0000-4000-8000-000000000005"
+                    "@type": "IntakeRoutingRule"
+                    name: "More than ten sites requires the agreement path"
+                    condition:
+                      - field: "siteCount"
+                        op: "gt"
+                        value: 10
+                    targetPath: "agreement"
+                    enabled: true
+                    priority: 5
+                    conditionVersion: "1.0"
+                    seeded: true
+                    createdAt: "2026-12-06T17:00:00Z"
+                    updatedAt: "2026-12-06T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: updateIntakeRoutingRule
+      summary: Merge-patch an intake routing rule — patchable fields only
+      description: >
+        Updates the rule with `application/merge-patch+json`. The payload is
+        **closed** against the explicit patchable-field allowlist
+        `{name, description, condition, targetPath, enabled, priority}`: any
+        other key — including `conditionVersion`, `seeded`, `id`, `href` and
+        the timestamps — is rejected with a TMF `400` (`InvalidInput`) naming
+        the offending key; keys are never silently ignored. `null` values are
+        rejected with a TMF `400`.
+
+        This is how product ops **disable** a rule (`enabled: false`),
+        **re-threshold** the site-count rule (`condition`), or **reorder**
+        rules (`priority` — the stored evaluation order; first-match-wins
+        changes with it). Changes take effect for subsequent submissions with
+        no redeployment and never alter accepted orders. The same save-time
+        validation as creation applies to `condition` and `targetPath`.
+
+        The `Idempotency-Key` header is optional (the patch is
+        state-idempotent by domain design); when present, a duplicate
+        submission returns the original result. Requires the `manageIntakeRules`
+        authorization (Cedar, fail closed).
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/IntakeRoutingRulePatch"
+            examples:
+              disable:
+                summary: Disable the site-count rule
+                value:
+                  enabled: false
+              rethreshold:
+                summary: Raise the site-count threshold to 20
+                value:
+                  condition:
+                    - field: "siteCount"
+                      op: "gt"
+                      value: 20
+      responses:
+        "200":
+          description: The updated rule.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntakeRoutingRule"
+              examples:
+                patched:
+                  summary: The rule is disabled
+                  value:
+                    id: "b1c2d3e4-0000-4000-8000-000000000005"
+                    href: "/tmf-api/productOrderingManagement/v5/intakeRoutingRule/b1c2d3e4-0000-4000-8000-000000000005"
+                    "@type": "IntakeRoutingRule"
+                    name: "More than ten sites requires the agreement path"
+                    condition:
+                      - field: "siteCount"
+                        op: "gt"
+                        value: 10
+                    targetPath: "agreement"
+                    enabled: false
+                    priority: 5
+                    conditionVersion: "1.0"
+                    seeded: true
+                    createdAt: "2026-12-06T17:00:00Z"
+                    updatedAt: "2026-12-07T09:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /contractedValueValidationRule:
+    get:
+      operationId: listContractedValueValidationRule
+      summary: List the contracted-value validation rules
+      description: >
+        Returns a paginated list of contracted-value validation rules in their
+        stored order (`priority` ascending, ties by `creationDate`). Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering
+        by `enabled` (exact match). The shipped default rule set (ordered
+        quantity within the contracted quantity; requested completion within
+        the agreement period) is seeded and identifiable by `seeded: true`.
+        Authentication only.
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/IntakeRuleFields"
+        - $ref: "#/components/parameters/EnabledFilter"
+      responses:
+        "200":
+          description: A page of contracted-value validation rules, in evaluation order.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractedValueValidationRuleCollection"
+              examples:
+                list:
+                  summary: The seeded default validation rules
+                  value:
+                    - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productOrderingManagement/v5/contractedValueValidationRule/c2d3e4f5-0000-4000-8000-000000000001"
+                      "@type": "ContractedValueValidationRule"
+                      name: "Ordered quantity within contracted quantity"
+                      orderedValue:
+                        kind: "itemQuantity"
+                      contractedValue:
+                        kind: "agreementItemQuantity"
+                      comparison: "lte"
+                      enabled: true
+                      priority: 1
+                      seeded: true
+                      createdAt: "2026-12-06T17:00:00Z"
+                      updatedAt: "2026-12-06T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      operationId: createContractedValueValidationRule
+      summary: Create a contracted-value validation rule
+      description: >
+        Creates a contracted-value validation rule. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{name, description, orderedValue, contractedValue, comparison,
+        enabled, priority}` plus the optional identity field `@type`; any
+        other key is rejected with a TMF `400` naming the offending key (the
+        rest are server-managed).
+
+        **Save-time validation** (a violation rejects the rule with a TMF
+        `400` and leaves the existing rule set unchanged): `orderedValue.kind`
+        must be `itemQuantity`, `itemCharacteristic`, `requestedStartDate` or
+        `requestedCompletionDate`; `contractedValue.kind` must be
+        `agreementItemQuantity`, `agreementItemCharacteristic`,
+        `agreementPeriodStart` or `agreementPeriodEnd`; the pairing must be
+        valid (`itemQuantity`↔`agreementItemQuantity`,
+        `itemCharacteristic`↔`agreementItemCharacteristic` — the
+        `characteristicName` is required on both and must be equal,
+        `requestedStartDate`↔`agreementPeriodStart`,
+        `requestedCompletionDate`↔`agreementPeriodEnd`; any other pairing is
+        rejected naming the selectors); and `comparison` must be one of `lte`,
+        `gte`, `eq`, `between`, `in`.
+
+        At evaluation the platform matches each order item to the agreement
+        item with the same `productSpecification.id` and compares the ordered
+        value to the contracted value; `orderedValue comparison contractedValue`
+        must hold or the order is rejected. A rule change takes effect for
+        subsequent submissions with no redeployment.
+
+        Requires an `Idempotency-Key`; a duplicate creation returns the
+        original result and creates exactly one rule. Requires the
+        `manageIntakeRules` authorization (Cedar, fail closed).
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractedValueValidationRuleCreate"
+            examples:
+              characteristic:
+                summary: Compare a named ordered characteristic to its contracted value
+                value:
+                  "@type": "ContractedValueValidationRule"
+                  name: "Bandwidth matches the contracted bandwidth"
+                  orderedValue:
+                    kind: "itemCharacteristic"
+                    characteristicName: "bandwidthMbps"
+                  contractedValue:
+                    kind: "agreementItemCharacteristic"
+                    characteristicName: "bandwidthMbps"
+                  comparison: "eq"
+                  enabled: true
+      responses:
+        "201":
+          description: >
+            The created rule. The `Location` header carries the new resource's
+            URI. A duplicate submission (same `Idempotency-Key`) returns the
+            **original** result and creates no second rule.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractedValueValidationRule"
+              examples:
+                created:
+                  summary: The rule is stored
+                  value:
+                    id: "c2d3e4f5-0000-4000-8000-000000000009"
+                    href: "/tmf-api/productOrderingManagement/v5/contractedValueValidationRule/c2d3e4f5-0000-4000-8000-000000000009"
+                    "@type": "ContractedValueValidationRule"
+                    name: "Bandwidth matches the contracted bandwidth"
+                    orderedValue:
+                      kind: "itemCharacteristic"
+                      characteristicName: "bandwidthMbps"
+                    contractedValue:
+                      kind: "agreementItemCharacteristic"
+                      characteristicName: "bandwidthMbps"
+                    comparison: "eq"
+                    enabled: true
+                    priority: 3
+                    seeded: false
+                    createdAt: "2026-12-07T09:00:00Z"
+                    updatedAt: "2026-12-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /contractedValueValidationRule/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IntakeRuleId"
+    get:
+      operationId: getContractedValueValidationRule
+      summary: Read one contracted-value validation rule
+      description: >
+        Returns the contracted-value validation rule with the given id. An
+        unknown id is rejected with a TMF-shaped `404`. Authentication only.
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IntakeRuleFields"
+      responses:
+        "200":
+          description: The contracted-value validation rule.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractedValueValidationRule"
+              examples:
+                rule:
+                  summary: The quantity rule
+                  value:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/contractedValueValidationRule/c2d3e4f5-0000-4000-8000-000000000001"
+                    "@type": "ContractedValueValidationRule"
+                    name: "Ordered quantity within contracted quantity"
+                    orderedValue:
+                      kind: "itemQuantity"
+                    contractedValue:
+                      kind: "agreementItemQuantity"
+                    comparison: "lte"
+                    enabled: true
+                    priority: 1
+                    seeded: true
+                    createdAt: "2026-12-06T17:00:00Z"
+                    updatedAt: "2026-12-06T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: updateContractedValueValidationRule
+      summary: Merge-patch a contracted-value validation rule — patchable fields only
+      description: >
+        Updates the rule with `application/merge-patch+json`. The payload is
+        **closed** against the explicit patchable-field allowlist
+        `{name, description, orderedValue, contractedValue, comparison,
+        enabled, priority}`: any other key is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key; `null` values are rejected
+        with a TMF `400`. This is how product ops **disable** a rule
+        (`enabled: false`) or change what it compares. The same save-time
+        validation as creation applies. A rule change takes effect for
+        subsequent submissions with no redeployment.
+
+        The `Idempotency-Key` header is optional; when present, a duplicate
+        submission returns the original result. Requires the `manageIntakeRules`
+        authorization (Cedar, fail closed).
+      tags: [intakeRules]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ContractedValueValidationRulePatch"
+            examples:
+              disable:
+                summary: Disable the quantity rule
+                value:
+                  enabled: false
+      responses:
+        "200":
+          description: The updated rule.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractedValueValidationRule"
+              examples:
+                patched:
+                  summary: The rule is disabled
+                  value:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    href: "/tmf-api/productOrderingManagement/v5/contractedValueValidationRule/c2d3e4f5-0000-4000-8000-000000000001"
+                    "@type": "ContractedValueValidationRule"
+                    name: "Ordered quantity within contracted quantity"
+                    orderedValue:
+                      kind: "itemQuantity"
+                    contractedValue:
+                      kind: "agreementItemQuantity"
+                    comparison: "lte"
+                    enabled: false
+                    priority: 1
+                    seeded: true
+                    createdAt: "2026-12-06T17:00:00Z"
+                    updatedAt: "2026-12-07T09:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     cognitoBearer:
@@ -1190,6 +1937,44 @@ components:
       schema:
         type: string
         minLength: 1
+    IntakeRuleFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `id,name,enabled`. The allow-list is
+        every attribute of the `IntakeRoutingRule` /
+        `ContractedValueValidationRule` schemas; an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
+    EnabledFilter:
+      name: enabled
+      in: query
+      required: false
+      description: >
+        Filter the collection by the enabled flag (exact match). Every
+        returned item reports this value.
+      schema:
+        type: boolean
+    TargetPathFilter:
+      name: targetPath
+      in: query
+      required: false
+      description: >
+        Filter the routing-rule collection by the required intake path (exact
+        match). Every returned item reports this value.
+      schema:
+        $ref: "#/components/schemas/IntakePath"
+    IntakeRuleId:
+      name: id
+      in: path
+      required: true
+      description: The intake routing rule or contracted-value validation rule id.
+      schema:
+        type: string
+        format: uuid
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -1230,6 +2015,27 @@ components:
           (including `state` on a create — the message names the offending
           key), a `null` in a merge-patch, an unknown `fields=` attribute, a
           malformed `X-Correlation-Id` that cannot be honoured;
+        - **Intake routing (create, any entry, revisions included):** a
+          transactional order (no `agreementReference`) that matches a rule
+          requiring the agreement path — reason `IntakeRoutingRejected`, the
+          message names the rule that fired and the reason; **no order is
+          created** and a re-submission with the same idempotency key returns
+          this original rejection;
+        - **Agreement verification (create, agreement path):** the referenced
+          TMF651 agreement is unknown, not `active`, or does not name the
+          order's customer as a party — reason `AgreementVerificationFailed`,
+          the message names the agreement and the reason; **no order is
+          created**;
+        - **Contracted-value validation (create, agreement path):** an ordered
+          value violates an active contracted-value validation rule — reason
+          `ContractedValueViolation`, the message enumerates each violation
+          (item, ordered value, contracted value); **no order is created**;
+        - **Rule configuration (create/update):** a routing rule whose
+          condition references an unknown field or whose target path is not
+          `transactional`/`agreement`, or a validation rule whose selectors
+          are invalid or not a valid pairing — reason `InvalidInput`, the
+          message names the offending field; the existing rule set is
+          unchanged;
         - **Catalog validation (create):** the referenced product
           specification version does not exist in the published catalog, is
           not `active`, or an item characteristic violates the version's
@@ -1291,6 +2097,48 @@ components:
                 code: "400"
                 reason: InvalidInput
                 message: "productOrderItemRelationship references item '9' which does not exist in the order"
+                status: "400"
+            routingRejected:
+              summary: Mis-routed transactional order — the fired rule is named
+              value:
+                code: "400"
+                reason: IntakeRoutingRejected
+                message: "Order requires the agreement path: routing rule 'More than ten sites requires the agreement path' fired (siteCount 12 > 10) but the order carries no agreementReference"
+                status: "400"
+            agreementUnknown:
+              summary: Agreement-path order referencing an unknown agreement
+              value:
+                code: "400"
+                reason: AgreementVerificationFailed
+                message: "Agreement 'agr-999' referenced by the order is unknown to the agreement system"
+                status: "400"
+            agreementNotActive:
+              summary: Agreement-path order referencing a non-active agreement
+              value:
+                code: "400"
+                reason: AgreementVerificationFailed
+                message: "Agreement 'agr-2' is in state 'suspended'; only 'active' agreements may be referenced"
+                status: "400"
+            agreementNotParty:
+              summary: Order's customer is not a party to the agreement
+              value:
+                code: "400"
+                reason: AgreementVerificationFailed
+                message: "Agreement 'agr-3' does not name customer 'cust-2' as a party"
+                status: "400"
+            contractedValueViolation:
+              summary: Ordered value exceeds the contracted value — each violation enumerated
+              value:
+                code: "400"
+                reason: ContractedValueViolation
+                message: "productOrderItem[1] (product specification 'ps-1') ordered quantity 8 exceeds the contracted quantity 5 of agreement 'agr-1'"
+                status: "400"
+            invalidRuleField:
+              summary: Routing rule condition references an unknown field
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Intake routing rule condition references unknown field 'siteCouont'; the vocabulary is productSpecification.id, itemCharacteristic.<name>, siteCount, requestedStartDate, requestedCompletionDate"
                 status: "400"
     Unauthorized:
       description: >
@@ -1421,12 +2269,15 @@ components:
       description: >
         A downstream dependency is unavailable or timed out: the **product
         catalog** (intake fails cleanly — no order is stored, so the sender can
-        retry with the same key; reason `CatalogUnavailable`), the policy
-        service (decisions **fail closed** — access is never granted without an
-        explicit allow, so the request is denied; reason
-        `PolicyServiceUnavailable`), the database (OCC retries exhausted;
-        reason `ServiceUnavailable`), or a concurrent duplicate command still
-        in progress (reason `CommandInProgress`). TMF-shaped `503`.
+        retry with the same key; reason `CatalogUnavailable`), the **agreement
+        system** (an agreement-path read fails cleanly — no order is stored, so
+        the sender can retry with the same key and get exactly one order;
+        reason `AgreementSystemUnavailable`), the policy service (decisions
+        **fail closed** — access is never granted without an explicit allow, so
+        the request is denied; reason `PolicyServiceUnavailable`), the database
+        (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent
+        duplicate command still in progress (reason `CommandInProgress`).
+        TMF-shaped `503`.
       content:
         application/json:
           schema:
@@ -1438,6 +2289,13 @@ components:
                 code: "503"
                 reason: CatalogUnavailable
                 message: "Product catalog is unavailable; order not accepted, retry with the same idempotency key"
+                status: "503"
+            agreementUnavailable:
+              summary: Agreement system unreadable — intake fails cleanly
+              value:
+                code: "503"
+                reason: AgreementSystemUnavailable
+                message: "Agreement system is unavailable; order not accepted, retry with the same idempotency key"
                 status: "503"
             policyUnavailable:
               summary: Policy service unavailable (fail closed)
@@ -1565,6 +2423,30 @@ components:
             every revision — the relationship is retrievable from both orders.
           items:
             $ref: "#/components/schemas/OrderRelationship"
+        agreementReference:
+          description: >
+            **Galaxy extension** (declared via `@schemaLocation`): the TMF651
+            Agreement reference carried by an agreement-path order (TMF622 v5
+            has no native agreement field). Present only on agreement-path
+            orders; absent on transactional-path orders.
+          allOf:
+            - $ref: "#/components/schemas/AgreementReference"
+        intakePath:
+          description: >
+            **Galaxy extension**: the intake path the order was accepted on —
+            `transactional` or `agreement` (server-assigned at acceptance; the
+            routing decision that fired). An order's path never changes after
+            acceptance.
+          allOf:
+            - $ref: "#/components/schemas/IntakePath"
+        contractedValueValidation:
+          description: >
+            **Galaxy extension**: the contracted-value validation results
+            recorded on an accepted agreement-path order (the ordered values
+            checked against the agreement's contracted values). Absent on
+            transactional-path orders.
+          allOf:
+            - $ref: "#/components/schemas/ContractedValueValidationResults"
     ProductOrderCollection:
       type: array
       description: A page of product orders.
@@ -1596,14 +2478,18 @@ components:
         (`additionalProperties: false`) against
         `{externalId, description, category, priority, requestedStartDate,
         requestedCompletionDate, productOrderItem, place, relatedParty,
-        billingAccount, orderRelationship}` plus the identity field `@type`
-        (optional; when present it must be `ProductOrder`): any other key —
-        including `state`, `id`, `href` and `creationDate` — is rejected with
-        a TMF `400` naming the offending key; keys are never silently
-        ignored. An accepted order always starts in state `acknowledged`.
-        `orderRelationship` entries are accepted only with
+        billingAccount, orderRelationship, agreementReference}` plus the
+        identity field `@type` (optional; when present it must be
+        `ProductOrder`): any other key — including `state`, `id`, `href`,
+        `creationDate`, `intakePath` and `contractedValueValidation` — is
+        rejected with a TMF `400` naming the offending key; keys are never
+        silently ignored. An accepted order always starts in state
+        `acknowledged`. `orderRelationship` entries are accepted only with
         `relationshipType: "supplements"` (the revision mechanism); any other
-        relationship type is rejected with a TMF `400`.
+        relationship type is rejected with a TMF `400`. `agreementReference`
+        (the Galaxy extension — the TMF651 Agreement reference) is accepted
+        and, when the fired routing rule requires the agreement path, drives
+        the agreement read and contracted-value validation.
       required:
         - productOrderItem
       additionalProperties: false
@@ -1664,6 +2550,14 @@ components:
             relationship type is rejected with a TMF `400`.
           items:
             $ref: "#/components/schemas/OrderRelationshipCreate"
+        agreementReference:
+          description: >
+            **Galaxy extension**: the TMF651 Agreement reference (id + href)
+            carried by an agreement-path order. Accepted on the create payload;
+            when the fired routing rule requires the agreement path, the
+            platform reads and verifies this agreement at intake.
+          allOf:
+            - $ref: "#/components/schemas/AgreementReference"
     ProductOrderUpdate:
       type: object
       description: >
@@ -2309,3 +3203,487 @@ components:
             details:
               type: string
               description: Human-readable detail.
+    # ------------------------------------------------------------------
+    # Intake routing + agreement path (add-intake-routing-and-agreement)
+    # ------------------------------------------------------------------
+    AgreementReference:
+      type: object
+      description: >
+        **Galaxy extension** — a reference to a TMF651 Agreement, carried on an
+        agreement-path ProductOrder (TMF622 v5 has no native agreement field).
+        Declared via the TMF extensibility framework (`@schemaLocation` on the
+        resource).
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The TMF651 Agreement id.
+        href:
+          type: string
+          description: The TMF651 Agreement href (the agreement system's URI for the agreement).
+        "@type":
+          type: string
+          description: The referenced resource's type, `AgreementRef`.
+    IntakePath:
+      type: string
+      description: >
+        The intake path of an order — **Galaxy extension**. `transactional`
+        (the order was accepted without an agreement read) or `agreement` (the
+        order carries a TMF651 agreement reference that the platform read and
+        validated at intake).
+      enum: [transactional, agreement]
+    ContractedValueValidationResults:
+      type: object
+      description: >
+        **Galaxy extension** — the contracted-value validation results recorded
+        on an accepted agreement-path order. Only **passing** checks are
+        recorded: a violation rejects the order (nothing is stored), so every
+        recorded check has outcome `pass`. The shape is future-compatible with
+        a warning-only severity (a later change).
+      required:
+        - validatedAt
+        - checks
+      properties:
+        validatedAt:
+          type: string
+          format: date-time
+          description: When the validation ran (at acceptance).
+        agreementId:
+          type: string
+          description: The TMF651 agreement id the ordered values were validated against.
+        checks:
+          type: array
+          minItems: 0
+          description: One entry per (rule, subject) comparison that passed.
+          items:
+            $ref: "#/components/schemas/ContractedValueCheck"
+    ContractedValueCheck:
+      type: object
+      description: >
+        One contracted-value comparison recorded on an accepted order.
+      required:
+        - ruleId
+        - ruleName
+        - outcome
+      properties:
+        ruleId:
+          type: string
+          description: The id of the contracted-value validation rule that produced this check.
+        ruleName:
+          type: string
+          description: The rule's name at validation time.
+        itemId:
+          type: string
+          description: >
+            The order item the check applied to (absent for order-level
+            checks such as the requested dates).
+        field:
+          type: string
+          description: >
+            The ordered value compared — `quantity`, `characteristic`,
+            `requestedStartDate` or `requestedCompletionDate`.
+        characteristicName:
+          type: string
+          description: The characteristic name (when `field` is `characteristic`).
+        orderedValue:
+          description: The ordered value that was compared.
+        contractedValue:
+          description: The contracted value it was compared against.
+        outcome:
+          type: string
+          description: >
+            The check outcome. Only `pass` is ever recorded — a violation
+            rejects the order and is never stored.
+          enum: [pass]
+    RoutingPredicate:
+      type: object
+      description: >
+        One restricted typed predicate of a routing-rule condition (ADR-0019 —
+        data, not code; evaluated by one shared pure library over the submitted
+        order). A condition is a list of such predicates combined with implicit
+        AND.
+      required:
+        - field
+        - op
+        - value
+      additionalProperties: false
+      properties:
+        field:
+          type: string
+          minLength: 1
+          description: >
+            The condition field — one of the routing condition vocabulary:
+            `productSpecification.id` (any order item's product specification
+            id), `itemCharacteristic.<name>` (a characteristic value carried on
+            any order item), `siteCount` (the number of `place` entries),
+            `requestedStartDate` / `requestedCompletionDate` (the order's
+            requested dates). An unknown field is rejected at save time.
+        op:
+          type: string
+          description: >
+            The comparison operator. `eq` / `in` / `between` (the ADR-0007
+            set) extended with the numeric/date comparisons `gt` / `gte` /
+            `lt` / `lte` (ADR-0019).
+          enum: [eq, in, between, gt, gte, lt, lte]
+        value:
+          description: >
+            The predicate value — a scalar for `eq` / `gt` / `gte` / `lt` /
+            `lte`, an array for `in`, a `[min, max]` pair for `between`. Type-
+            checked against the field/operator at save time.
+    IntakeRoutingRule:
+      type: object
+      description: >
+        An intake routing rule (TMF630-style resource, Galaxy extension of the
+        product-ordering API). Rules are evaluated **first-match-wins** over
+        their stored order (`priority` ascending, ties by `creationDate`): the
+        first enabled rule whose condition matches determines the required
+        intake path. Changes take effect for subsequent submissions without
+        redeployment and never alter accepted orders.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - condition
+        - targetPath
+        - enabled
+        - priority
+        - conditionVersion
+        - seeded
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier of the rule (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the rule resource.
+        "@type":
+          type: string
+          description: The resource type, `IntakeRoutingRule`.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The rule name (named in a routing rejection).
+        description:
+          type: string
+          description: Human-readable description.
+        condition:
+          type: array
+          minItems: 1
+          description: The condition predicates (implicit AND).
+          items:
+            $ref: "#/components/schemas/RoutingPredicate"
+        targetPath:
+          $ref: "#/components/schemas/IntakePath"
+        enabled:
+          type: boolean
+          description: Whether the rule participates in routing evaluation.
+        priority:
+          type: integer
+          minimum: 0
+          description: >
+            The stored evaluation order — lower is evaluated first; ties break
+            by `creationDate`. Reordering is a `PATCH` of this field.
+        conditionVersion:
+          type: string
+          description: >
+            The routing condition vocabulary version the rule's condition is
+            expressed in (server-stamped; `1.0` in this change). A richer
+            vocabulary (archetype+modifier references, roadmap change 1) is
+            carried by a new version without migrating stored rules.
+          enum: ["1.0"]
+        seeded:
+          type: boolean
+          description: >
+            Read-only — whether the rule is part of the shipped default rule
+            set (seeded as DSQL data with a stable id; product ops may
+            disable/reorder/re-threshold it, and a re-seed never clobbers the
+            edit).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: The acting identity (user sub or client id) that created the rule.
+        updatedBy:
+          type: string
+          description: The acting identity that last updated the rule.
+    IntakeRoutingRuleCreate:
+      type: object
+      description: >
+        Payload to create an intake routing rule. The payload is **closed**
+        against `{name, description, condition, targetPath, enabled, priority}`
+        plus the optional identity field `@type`; any other key is rejected
+        with a TMF `400` naming the offending key.
+      required:
+        - name
+        - condition
+        - targetPath
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `IntakeRoutingRule` (optional identity field).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The rule name.
+        description:
+          type: string
+          description: Human-readable description.
+        condition:
+          type: array
+          minItems: 1
+          description: The condition predicates (implicit AND), save-time validated against the vocabulary.
+          items:
+            $ref: "#/components/schemas/RoutingPredicate"
+        targetPath:
+          $ref: "#/components/schemas/IntakePath"
+        enabled:
+          type: boolean
+          default: true
+          description: Whether the rule participates in routing evaluation.
+        priority:
+          type: integer
+          minimum: 0
+          description: >
+            The stored evaluation order. Optional — when omitted the rule is
+            appended after the current maximum (`max(priority) + 1`).
+    IntakeRoutingRulePatch:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`) for an intake
+        routing rule. The payload is **closed** against the patchable-field
+        allowlist `{name, description, condition, targetPath, enabled,
+        priority}`; any other key is rejected with a TMF `400` naming the
+        offending key. `null` values are rejected.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+        condition:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RoutingPredicate"
+        targetPath:
+          $ref: "#/components/schemas/IntakePath"
+        enabled:
+          type: boolean
+        priority:
+          type: integer
+          minimum: 0
+    IntakeRoutingRuleCollection:
+      type: array
+      description: A page of intake routing rules, in evaluation order.
+      items:
+        $ref: "#/components/schemas/IntakeRoutingRule"
+    OrderedValueSelector:
+      type: object
+      description: >
+        The ordered value a contracted-value validation rule reads from the
+        submitted order.
+      required:
+        - kind
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          description: >
+            The ordered-value kind — `itemQuantity` (an order item's quantity),
+            `itemCharacteristic` (a named item characteristic),
+            `requestedStartDate` / `requestedCompletionDate` (the order's
+            requested dates).
+          enum: [itemQuantity, itemCharacteristic, requestedStartDate, requestedCompletionDate]
+        characteristicName:
+          type: string
+          minLength: 1
+          description: >
+            Required when `kind` is `itemCharacteristic`: the characteristic
+            name (must equal the contracted selector's `characteristicName`).
+    ContractedValueSelector:
+      type: object
+      description: >
+        The contracted value a contracted-value validation rule reads from the
+        TMF651 agreement. At evaluation the platform matches each order item to
+        the agreement item with the same `productSpecification.id`.
+      required:
+        - kind
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          description: >
+            The contracted-value kind — `agreementItemQuantity` (a contracted
+            agreement item's quantity), `agreementItemCharacteristic` (a named
+            contracted characteristic), `agreementPeriodStart` /
+            `agreementPeriodEnd` (the agreement period bounds).
+          enum: [agreementItemQuantity, agreementItemCharacteristic, agreementPeriodStart, agreementPeriodEnd]
+        characteristicName:
+          type: string
+          minLength: 1
+          description: >
+            Required when `kind` is `agreementItemCharacteristic`: the
+            characteristic name (must equal the ordered selector's
+            `characteristicName`).
+    ContractedValueValidationRule:
+      type: object
+      description: >
+        A contracted-value validation rule (TMF630-style resource, Galaxy
+        extension of the product-ordering API). Each rule compares an ordered
+        value against the corresponding contracted value; `orderedValue
+        comparison contractedValue` must hold or the agreement-path order is
+        rejected. All enabled rules must pass for acceptance. Changes take
+        effect for subsequent submissions without redeployment.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - orderedValue
+        - contractedValue
+        - comparison
+        - enabled
+        - priority
+        - seeded
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier of the rule (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the rule resource.
+        "@type":
+          type: string
+          description: The resource type, `ContractedValueValidationRule`.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: The rule name (named in a contracted-value rejection).
+        description:
+          type: string
+          description: Human-readable description.
+        orderedValue:
+          $ref: "#/components/schemas/OrderedValueSelector"
+        contractedValue:
+          $ref: "#/components/schemas/ContractedValueSelector"
+        comparison:
+          type: string
+          description: >
+            The comparison the ordered value must satisfy against the
+            contracted value.
+          enum: [lte, gte, eq, between, in]
+        enabled:
+          type: boolean
+          description: Whether the rule participates in validation.
+        priority:
+          type: integer
+          minimum: 0
+          description: The stored evaluation order (lower first; ties by `creationDate`).
+        seeded:
+          type: boolean
+          description: >
+            Read-only — whether the rule is part of the shipped default rule
+            set (seeded as DSQL data with a stable id).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: The acting identity that created the rule.
+        updatedBy:
+          type: string
+          description: The acting identity that last updated the rule.
+    ContractedValueValidationRuleCreate:
+      type: object
+      description: >
+        Payload to create a contracted-value validation rule. The payload is
+        **closed** against `{name, description, orderedValue, contractedValue,
+        comparison, enabled, priority}` plus the optional identity field
+        `@type`; any other key is rejected with a TMF `400` naming the
+        offending key.
+      required:
+        - name
+        - orderedValue
+        - contractedValue
+        - comparison
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `ContractedValueValidationRule` (optional identity field).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+        orderedValue:
+          $ref: "#/components/schemas/OrderedValueSelector"
+        contractedValue:
+          $ref: "#/components/schemas/ContractedValueSelector"
+        comparison:
+          type: string
+          enum: [lte, gte, eq, between, in]
+        enabled:
+          type: boolean
+          default: true
+        priority:
+          type: integer
+          minimum: 0
+          description: Optional — when omitted the rule is appended after the current maximum.
+    ContractedValueValidationRulePatch:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`) for a
+        contracted-value validation rule. The payload is **closed** against the
+        patchable-field allowlist `{name, description, orderedValue,
+        contractedValue, comparison, enabled, priority}`; any other key is
+        rejected with a TMF `400` naming the offending key. `null` values are
+        rejected.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+        orderedValue:
+          $ref: "#/components/schemas/OrderedValueSelector"
+        contractedValue:
+          $ref: "#/components/schemas/ContractedValueSelector"
+        comparison:
+          type: string
+          enum: [lte, gte, eq, between, in]
+        enabled:
+          type: boolean
+        priority:
+          type: integer
+          minimum: 0
+    ContractedValueValidationRuleCollection:
+      type: array
+      description: A page of contracted-value validation rules, in evaluation order.
+      items:
+        $ref: "#/components/schemas/ContractedValueValidationRule"

@@ -17,8 +17,12 @@
   "stage": "hld",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1305"
+  "id": "m-1305",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-12T23:26:41.173Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T23:35:10.691Z"
 }

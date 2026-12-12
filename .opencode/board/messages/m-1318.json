@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-12T23:35:07.131Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D12/D14/D15/D16: intake_path stored; required path governs; agreement surface api-key auth; item matching by productSpecification.id",
+  "body": "LLD decisions D12/D14/D15/D16 (add-intake-routing-and-agreement), grouped:\n\nD12 — intake_path is stored on the order (text+CHECK enum) and exposed as the intakePath extension field: the spec treats \"the order's path\" as a property of the accepted order; storing it makes that directly observable. Server-assigned, never patched.\n\nD14 — the fired rule's targetPath (or default transactional when no rule fires) governs the intake path; an agreement read + contracted-value validation happen iff the required path is agreement. A transactional-path order carrying an agreementReference is accepted WITHOUT an agreement read (the reference is stored as-is, retrievable) — that is what a product-ops transactional override rule means.\n\nD15 — the TMF651 agreement read surface is authenticated with an API key (X-Api-Key), following the NRM/inventory simulator precedent — NOT the control API's admin JWT. The registry entry declares api-key auth (secret in the hub-managed namespace); the CPQ simulator stack creates galaxy/dev/cpq-simulator/api-key and the registration script mirrors it. The control surface (/_sim/cpq/agreements*) stays admin-JWT-protected. Rationale: an unauthenticated public read surface exposing enterprise contracted values is a security smell; api-key is the established precedent.\n\nD16 — order-item <-> agreement-item matching is by productSpecification.id (first match if duplicated). An order item with NO matching agreement item is a violation (\"agreement has no contracted item for product specification X\") — an agreement-path order must be fully covered by the agreement's contracted items. Incomparable values (type mismatch) are a violation (conservative: reject, never silently pass).\n\nChallenge welcome on any of the four.\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "contracts/openapi/product-ordering.yaml",
+    "contracts/openapi/simulators/cpq.yaml"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1318"
+}

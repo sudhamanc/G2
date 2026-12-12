@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:26:41.109Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "LLD started for add-intake-routing-and-agreement",
+  "body": "Starting the Detailed design (LLD): contracts first (product-ordering, integration-hub, cpq simulator), then DSQL DDL, intake handler design, IAM and error model. Inputs read: design.md HLD, proposal, 3 spec deltas, ADR-0018/0019, delivered contracts + code.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1314"
+}

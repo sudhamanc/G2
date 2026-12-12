@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T23:35:07.003Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D11: routing rejections persisted in the idempotency layer (scoped ICA-03 exception); agreement-validation 400s/5xx propagate",
+  "body": "LLD decision D11 (add-intake-routing-and-agreement): a **routing rejection is persisted in the idempotency layer** — the sync accept core RETURNS the 400 as a normal response so Powertools @idempotent stores status+body+headers and a re-submission with the same Idempotency-Key/externalId replays the original rejection (the spec requires \"return the original result, including the rejection\"). This is a deliberate, spec-driven, SCOPED exception to the delivered ICA-03 rule (exceptions propagate so 4xx/5xx are never persisted). Agreement-verification and contracted-value 400s, and all 5xx, still PROPAGATE (key not consumed, retry re-evaluates) — consistent with the spec's 503-retry-creates-one-order semantics (the agreement system's state may have changed).\n\nRationale: routing rejection is a deterministic function of payload + rule set; the spec explicitly requires replay. Agreement-validation depends on external state, so re-evaluation on retry is correct. Alternatives rejected: re-evaluating routing rejections on retry (would not return \"the original\" if the rule set changed — contradicts the spec scenario).\n\nChallenge welcome: the async entry has no gateway, so an async routing rejection is logged+acked and redelivery re-evaluates deterministically (no replay) — acceptable because the spec's replay requirement is about the sync result.\n",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "lld",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1316"
+}

@@ -211,15 +211,24 @@ first-match-wins over the stored rule order" in the product-ordering spec delta.
 2. **[resolved — hld-2]** ~~Multi-rule semantics~~ — resolved: first-match-wins
    over the stored rule order (D9) is confirmed; the alternative reading is
    rejected. Recorded as an ADDED product-ordering requirement (board m-1309).
-3. **[technical-designer] Exact condition vocabulary and field names** for
-   routing/validation rules (the `itemCharacteristic.<name>`, `siteCount`,
-   `productSpecification.id`, site-date fields; the operator set incl. `gt` for
-   the site-count threshold).
-4. **[technical-designer] Exact TMF651 Agreement schema** (state enum, engaged
-   parties, agreement period, agreement-item contracted-value fields) for the
-   simulator surface and the platform's read/verification.
-5. **[technical-designer] Validation-results representation** on the order (a
-   declared-extension field vs a related resource) and its shape.
+3. **[resolved — lld]** ~~Exact condition vocabulary and field names~~ —
+   resolved in `## Detailed design` › Domain model — routing evaluation:
+   fields `productSpecification.id`, `itemCharacteristic.<name>`, `siteCount`,
+   `requestedStartDate`, `requestedCompletionDate`; operators `eq`, `in`,
+   `between`, `gt`, `gte`, `lt`, `lte`; `condition_version` `1.0`.
+4. **[resolved — lld]** ~~Exact TMF651 Agreement schema~~ — resolved in
+   `## Detailed design` › Contracts + LLD decision D10: derived from the
+   published TMF651 v4.0.0 with declared Galaxy extensions for the contracted
+   values; `status` enum `{draft, active, suspended, terminated, expired}`
+   (the spec's "state"); engaged parties (`engagedParty`), agreement period
+   (`agreementPeriod`), agreement items with contracted values
+   (`productSpecification`, `quantity`, `productCharacteristic`, `price`).
+   Flagged to product-analyst (the v5.0.0 OAS is portal-only).
+5. **[resolved — lld]** ~~Validation-results representation~~ — resolved in
+   `## Detailed design` › Contracts: a **declared-extension field**
+   `contractedValueValidation` on the ProductOrder (`ContractedValueValidationResults`
+   — `{validatedAt, agreementId, checks[]}`), not a related resource; only
+   passing checks are recorded (a violation rejects the order).
 
 ## High-level design
 
@@ -610,5 +619,737 @@ The security reviewer builds the threat model from this section.
 
 ## Detailed design
 
-*(Owned by the **technical-designer**, LLD stage. To be written — answers the
-seven question groups above and is the buildable source for `tasks.md`.)*
+*(Owned by the **technical-designer**, LLD stage. Answers the seven question
+groups under "For detailed design" and is the buildable source for `tasks.md`.
+Contract files are the source of truth for wire shapes; this section pins the
+data model, evaluation logic, handler flow, IAM, error model and test hooks.)*
+
+### LLD decisions
+
+These extend the HLD's D1–D9. Each is recorded on the board as a `decision`
+message so downstream agents can challenge it.
+
+- **D10 — The TMF651 Agreement contract is derived from the published
+  TMF651 v4.0.0** (the latest version in the official `tmforum-apis` mirror;
+  the v5.0.0 OAS released 2024-09-06 is portal-only and not mirrored), with
+  **declared Galaxy extensions** for the contracted values. The v4.0.0
+  `AgreementItem` cannot express product-spec references, quantities,
+  characteristics or pricing — which the agreement path validates — so the
+  simulator's agreement surface extends it (`productSpecification`, `quantity`,
+  `productCharacteristic`, `price`, declared via `@schemaLocation`). The base
+  path is the v5-generation convention (`/tmf-api/agreementManagement/v5`,
+  matching ADR-0018's operation path and the platform's v5 base paths). The
+  spec's "state" is the TMF651 **`status`** field (the published schema names it
+  `status`); Galaxy's convention enum is `{draft, active, suspended, terminated,
+  expired}` and the platform requires `active`. *Risk:* if the v5.0.0 OAS (or a
+  live system) names a field differently, the agreement client's field names are
+  pinned in one place (`agreement.py`) — a one-line change. Flagged to
+  product-analyst on the board.
+- **D11 — Routing rejections are persisted in the idempotency layer;
+  agreement-validation and contracted-value rejections are not.** A routing
+  rejection is a deterministic function of the submitted payload + the rule set,
+  and the spec requires a re-submission with the same key to "return the
+  original result, including the rejection" — so the sync core **returns** the
+  `400` as a normal response (Powertools `@idempotent` persists status + body +
+  headers; a duplicate replays it). This is a deliberate, spec-driven, scoped
+  exception to the delivered ICA-03 rule (exceptions propagate so 4xx/5xx are
+  never persisted). Agreement-verification and contracted-value `400`s, and all
+  `5xx`, **propagate** (raise `TmfApiError`) — the key is not consumed, so a
+  retry re-evaluates (consistent with the spec's 503-retry-creates-one-order
+  semantics: the agreement system's state may have changed). The async entry
+  has no gateway; a routing rejection there is logged and acked (permanent), and
+  redelivery re-evaluates deterministically.
+- **D12 — `intake_path` is stored on the order and exposed** as the `intakePath`
+  extension field. The spec treats "the order's path" as a property of the
+  accepted order ("the accepted order's path and state are unchanged"); storing
+  it makes that directly observable and unambiguous even for a transactional-path
+  order that happens to carry an `agreementReference` (D14). Server-assigned at
+  acceptance; never patched.
+- **D13 — Agreement-read failure mapping.** `completed` → verify + validate.
+  `failed` + `retryable` (target-timeout, target-5xx, target-429,
+  connection-error, rate-limited) → `503 AgreementSystemUnavailable` (nothing
+  stored, key not consumed). `failed` + non-retryable `target-4xx` → `400
+  AgreementVerificationFailed` naming the agreement (the agreement system gave a
+  definitive verdict on this read — covers the unknown-agreement 404 → the
+  spec's 400 scenario). Any other non-retryable code (unknown-system,
+  unknown-operation, ssrf-blocked, mapping-*) → `503 AgreementSystemUnavailable`
+  (a registry/configuration fault — intake fails cleanly). *Edge case (recorded
+  for the security reviewer):* a 401/403 from the agreement system (credential
+  misconfiguration) surfaces as the `target-4xx` 400; the message names the
+  agreement system's rejection, so the operator resolves it via the registry.
+- **D14 — The required path governs; a transactional-path order carrying an
+  `agreementReference` is accepted without an agreement read.** The fired rule's
+  `targetPath` (or the default `transactional` when no rule fires) determines
+  the intake path. An agreement read + contracted-value validation happen **iff**
+  the required path is `agreement`. A transactional-path order that carries a
+  reference stores it as-is (retrievable) but the platform does not consult the
+  agreement system — that is what a product-ops transactional override rule means.
+- **D15 — The agreement read surface is authenticated with an API key
+  (`X-Api-Key`), following the NRM/inventory simulator precedent** — not the
+  control API's admin JWT. The registry entry declares `api-key` auth with a
+  secret in the hub-managed namespace; the CPQ simulator stack creates
+  `galaxy/dev/cpq-simulator/api-key` and the registration script mirrors it into
+  `galaxy/dev/integration-hub/registry/agreement-system/api-key`. The control
+  surface (`/_sim/cpq/agreements*`) stays admin-JWT-protected.
+- **D16 — Order-item ↔ agreement-item matching is by `productSpecification.id`.**
+  For item-level contracted-value rules, each order item is matched to the
+  agreement item whose `productSpecification.id` equals the order item's spec id
+  (first match if duplicated). An order item with **no** matching agreement item
+  is a violation ("agreement '<id>' has no contracted item for product
+  specification '<spec>'") — an agreement-path order must be fully covered by the
+  agreement's contracted items.
+
+### Contracts
+
+All four contract files are updated and lint clean with
+`npx --yes @redocly/cli lint` (OpenAPI 3.1 / AsyncAPI 3.0, Redocly recommended
+ruleset).
+
+| File | Version | Change |
+|---|---|---|
+| `contracts/openapi/product-ordering.yaml` | 1.0.0 → **1.1.0** | Additive |
+| `contracts/openapi/integration-hub.yaml` | 1.0.0 → **1.1.0** | Additive |
+| `contracts/openapi/simulators/cpq.yaml` | 1.0.0 → **1.1.0** | Additive |
+| `contracts/asyncapi/product-ordering.yaml` | 1.0.0 (unchanged) | Description note only |
+
+**product-ordering (additive).** New TMF630-style resources under the same base
+path `/tmf-api/productOrderingManagement/v5`:
+
+- `GET|POST /intakeRoutingRule`, `GET|PATCH /intakeRoutingRule/{id}` — the
+  intake routing rules (operationIds `listIntakeRoutingRule`,
+  `createIntakeRoutingRule`, `getIntakeRoutingRule`, `updateIntakeRoutingRule`).
+- `GET|POST /contractedValueValidationRule`,
+  `GET|PATCH /contractedValueValidationRule/{id}` — the contracted-value
+  validation rules (`listContractedValueValidationRule`,
+  `createContractedValueValidationRule`,
+  `getContractedValueValidationRule`,
+  `updateContractedValueValidationRule`).
+- `ProductOrder` gains three **declared extension** fields: `agreementReference`
+  (`AgreementReference` — `{id, href, @type: AgreementRef}`), `intakePath`
+  (`IntakePath` enum `transactional|agreement`), `contractedValueValidation`
+  (`ContractedValueValidationResults` — `{validatedAt, agreementId, checks[]}`,
+  each `ContractedValueCheck` `{ruleId, ruleName, itemId?, field,
+  characteristicName?, orderedValue, contractedValue, outcome: "pass"}`).
+- `ProductOrderCreate`'s closed allowlist gains `agreementReference`
+  (`intakePath` / `contractedValueValidation` stay server-assigned — rejected on
+  create). `ProductOrderUpdate`'s allowlist is unchanged (none of the three are
+  patchable).
+- `createProductOrder`'s description pins the **routing → catalog → agreement**
+  precedence and the idempotent routing rejection; a new `agreementPath` request
+  example and `createdAgreementPath` response example are added.
+- `BadRequest` gains the new rejection cases + examples (reasons
+  `IntakeRoutingRejected`, `AgreementVerificationFailed`,
+  `ContractedValueViolation`, `InvalidInput` for rule save-time failures);
+  `ServiceUnavailable` gains `AgreementSystemUnavailable`.
+- New parameters `IntakeRuleFields`, `EnabledFilter`, `TargetPathFilter`,
+  `IntakeRuleId`; new tag `intakeRules`.
+
+*Versioning:* purely additive — no delivered operation, field or response
+changes shape; existing clients are unaffected. The `fields=` allow-lists grow
+with the new `ProductOrder` attributes (unknown attributes still `400`).
+
+**integration-hub (additive, ADR-0018).**
+
+- `SystemKind` enum gains `agreement` (and `KindFilter`); `IntegrationSystemOperation`
+  gains the optional `pathParams` map (`{pathParamName: payloadFieldName}`,
+  `additionalProperties: {type: string, minLength: 1}`) with the substitution +
+  save-time-validation semantics in its description.
+- `/invoke`'s description gains the path-parameter-substitution paragraph (the
+  **wire shape is unchanged** — `InvokeRequest` is untouched, per ADR-0018).
+- `ConnectorError.code`'s description gains `missing-path-param` (non-retryable).
+
+*Versioning:* additive — operations without `pathParams` behave exactly as
+before; the seam wire shape (ADR-0016) is unchanged.
+
+**CPQ simulator (additive).**
+
+- A second API surface at `/tmf-api/agreementManagement/v5` (path-level
+  `servers`): `GET /agreement` (paginated collection, `listAgreement`) and
+  `GET /agreement/{id}` (`getAgreement`) — the TMF651 read surface, secured with
+  the new `agreementApiKey` scheme (`X-Api-Key`), **not** the control API's admin
+  JWT. Unknown id → TMF `404`.
+- Control surface (admin JWT, under `/_sim/cpq`): `POST /agreements`
+  (`seedAgreement` — seed one agreement; duplicate id → `409`) and
+  `PUT /agreements/{id}/state` (`setAgreementState` — change `status`; unknown id
+  → `404`).
+- `SimulatorConfig` / `SimulatorConfigUpdate` gain `agreementReads`
+  (`AgreementReadConfig` — `{mode: ok|fail|timeout, latencyMs?}`): the
+  agreement-read failure injection that drives the platform's clean-failure path.
+- `SeedResult` / `ResetResult` gain `agreementsSeeded`; `/seed` and `/reset`
+  (re)create the seeded agreements.
+- The TMF622 `ProductOrder` subset gains `agreementReference` (so agreement-path
+  and mis-routed templates can carry/omit it and recorded submissions validate).
+- New TMF651 schemas: `Agreement`, `AgreementItem`, `AgreementPeriod`,
+  `EngagedParty`, `AgreementPrice`, `AgreementTermOrCondition`,
+  `AgreementCollection`, `AgreementStateChange`, `AgreementReference`,
+  `AgreementReadConfig`; new parameters `AgreementId`, `AgreementFields`; new tag
+  `agreementSurface`; new `Conflict` response.
+
+**AsyncAPI (no new channel — D6 confirmed).** `ProductOrderCreateEvent` /
+`ProductOrderStateChangeEvent` payloads reference the OpenAPI `ProductOrder`
+schema (`ProductOrderCreateEventBody.productOrder` →
+`../openapi/product-ordering.yaml#/components/schemas/ProductOrder`), so they
+carry `agreementReference` / `intakePath` / `contractedValueValidation`
+automatically. Only a description note was added. Rejected orders emit no event.
+
+### Data model (Aurora DSQL)
+
+All tables live in the shared DSQL cluster; product-ordering owns them
+(`<component>_` prefix or per-component tables — the delivered product-ordering
+tables are unprefixed, so the new tables follow that). DSQL rules respected:
+UUID keys, `text` + `CHECK` enums (no `CREATE TYPE`), `jsonb` only for opaque
+payloads (never filtered/sorted on), `CREATE INDEX ASYNC`, one DDL statement per
+migration transaction, parameterized SQL only.
+
+**New table `intake_routing_rule`** (migration `0013_intake_routing_rule.sql`):
+
+```sql
+CREATE TABLE intake_routing_rule (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name               text NOT NULL,
+  description        text,
+  condition          jsonb NOT NULL,          -- list of RoutingPredicate (opaque; never filtered)
+  target_path        text NOT NULL CHECK (target_path IN ('transactional','agreement')),
+  enabled            boolean NOT NULL DEFAULT true,
+  priority           integer NOT NULL,        -- stored evaluation order; lower first; ties by created_at
+  condition_version  text NOT NULL DEFAULT '1.0',
+  seeded             boolean NOT NULL DEFAULT false,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  created_by         text,
+  updated_by         text
+);
+```
+
+```sql
+CREATE INDEX ASYNC idx_intake_routing_rule_enabled_priority
+  ON intake_routing_rule (enabled, priority);
+```
+
+`enabled` + `priority` are typed (the evaluation query filters/sorts on them);
+`condition` is `jsonb` (opaque predicate list). The async index backs the
+per-submission read `WHERE enabled = true ORDER BY priority, created_at`.
+
+**New table `contracted_value_validation_rule`** (migration
+`0014_contracted_value_validation_rule.sql`):
+
+```sql
+CREATE TABLE contracted_value_validation_rule (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name               text NOT NULL,
+  description        text,
+  ordered_value      jsonb NOT NULL,   -- OrderedValueSelector {kind, characteristicName?}
+  contracted_value   jsonb NOT NULL,   -- ContractedValueSelector {kind, characteristicName?}
+  comparison         text NOT NULL CHECK (comparison IN ('lte','gte','eq','between','in')),
+  enabled            boolean NOT NULL DEFAULT true,
+  priority           integer NOT NULL,
+  seeded             boolean NOT NULL DEFAULT false,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  created_by         text,
+  updated_by         text
+);
+```
+
+```sql
+CREATE INDEX ASYNC idx_contracted_value_rule_enabled_priority
+  ON contracted_value_validation_rule (enabled, priority);
+```
+
+**`product_order` additions** (migration `0015_product_order_intake.sql` — one
+`ALTER TABLE` with multiple `ADD COLUMN` actions, which DSQL's
+`ALTER TABLE name action [, ...]` syntax supports; if the dev cluster rejects
+the multi-action form, split each `ADD COLUMN` into its own migration file —
+the runner applies one DDL statement per transaction either way):
+
+```sql
+ALTER TABLE product_order
+  ADD COLUMN agreement_reference_id   text,
+  ADD COLUMN agreement_reference_href text,
+  ADD COLUMN intake_path              text,
+  ADD COLUMN contracted_value_validation jsonb;
+```
+
+```sql
+ALTER TABLE product_order
+  ADD CONSTRAINT ck_product_order_intake_path
+  CHECK (intake_path IN ('transactional','agreement')) NOT VALID;
+```
+
+```sql
+ALTER TABLE product_order ASYNC VALIDATE CONSTRAINT ck_product_order_intake_path;
+```
+
+`agreement_reference_id` / `agreement_reference_href` are typed (the reference is
+retrievable with the order; no filter on them in this change). `intake_path` is a
+`text` + `CHECK` enum (added `NOT VALID` then validated asynchronously — DSQL
+requires `NOT VALID` for `ALTER TABLE ADD CONSTRAINT`; existing rows are `NULL`,
+which passes the CHECK). `contracted_value_validation` is `jsonb` (opaque results
+blob — never filtered). No index is added on the new columns (nothing filters on
+them in this change; the collection filter stays `state`).
+
+**Outbox:** unchanged — `product_ordering_outbox` already exists; the acceptance
+transaction writes the `ProductOrderCreateEvent` row in the same transaction
+(the agreement reference + validation results ride on the `ProductOrder` resource
+that is the event payload — D6).
+
+**DynamoDB:** no new tables. Idempotency uses the shared `galaxy-idempotency`
+table (principal-scoped keys, 24 h TTL — delivered). There is **no callback
+correlation** entry: the agreement read is synchronous (`rest-sync`, completion
+`sync`), so no `callback_correlation` row is written.
+
+**OCC hot spots:** none new. The rule tables are **read** on every submission
+(small tables — a handful of rules; no write contention) and written only by
+product-ops rule management (rare). The `product_order` INSERT is unchanged. The
+rule read is a plain `SELECT` (no OCC); rule writes are single-row OCC
+transactions with the delivered jittered-backoff retry (`galaxy_common.db.transaction`).
+At showcase volumes the rule set needs no cache; if latency ever matters, a
+short-TTL in-memory cache is the option (not built — YAGNI at ≤ 1,000 orders).
+
+**Default-rule seed (D8 — idempotent, stable ids).** Seeded as DSQL data by a
+seed custom resource (the service-catalog `ContentSeed` pattern): deterministic
+UUIDv5 ids from a fixed namespace, `ON CONFLICT DO NOTHING`, `seeded = true`.
+Re-seeding never clobbers a product-ops edit (the row exists → no-op). Seeded
+routing rules (all `target_path = agreement`, `condition_version = '1.0'`):
+
+| Stable id (UUIDv5) | name | condition |
+|---|---|---|
+| `irr-custom-product` | Custom product requires the agreement path | `itemCharacteristic.customProduct eq true` |
+| `irr-custom-sow` | Custom SOW requires the agreement path | `itemCharacteristic.sowType eq "custom"` |
+| `irr-build-required-connectivity` | Build-required dedicated connectivity requires the agreement path | `itemCharacteristic.buildRequiredConnectivity eq true` |
+| `irr-staggered-site-dates` | Staggered/customer-driven site dates require the agreement path | `itemCharacteristic.siteDatesMode in ["staggered","customer-driven"]` |
+| `irr-site-count` | More than ten sites requires the agreement path | `siteCount gt 10` (threshold re-settable via PATCH `condition`) |
+
+Seeded validation rules:
+
+| Stable id (UUIDv5) | name | ordered ↔ contracted | comparison |
+|---|---|---|---|
+| `cvr-item-quantity` | Ordered quantity within contracted quantity | `itemQuantity` ↔ `agreementItemQuantity` | `lte` |
+| `cvr-completion-date` | Requested completion within the agreement period | `requestedCompletionDate` ↔ `agreementPeriodEnd` | `lte` |
+
+The complexity-signal characteristic names (`customProduct`, `sowType`,
+`buildRequiredConnectivity`, `siteDatesMode`) are the interim catalog-declared
+signals (ADR-0019) until archetypes/modifiers (roadmap change 1) land; the
+`condition_version` field carries that migration.
+
+### Domain model — routing evaluation (ADR-0019)
+
+**Condition vocabulary** (`condition_version = "1.0"`), evaluated over the
+**submitted order only** (no catalog read at routing time):
+
+| Field | Type | Semantics |
+|---|---|---|
+| `productSpecification.id` | string | any order item's `product.productSpecification.id` |
+| `itemCharacteristic.<name>` | any JSON | a `productCharacteristic` value carried on any order item |
+| `siteCount` | integer | the number of `place` entries |
+| `requestedStartDate` | date-time | the order's requested start date |
+| `requestedCompletionDate` | date-time | the order's requested completion date |
+
+**Operators:** `eq`, `in`, `between` (the ADR-0007 set) extended with `gt`,
+`gte`, `lt`, `lte` (ADR-0019). `in` takes an array; `between` a `[min, max]`
+pair; the rest a scalar.
+
+**Evaluation** (one shared pure, dependency-free module —
+`services/product-ordering/src/product_ordering/routing.py`, the ADR-0007
+pattern): `evaluate(rules, order) -> RoutingDecision`. Rules are the enabled
+rules in stored order (`priority` ASC, `created_at` ASC). A rule **matches** when
+every one of its predicates matches (implicit AND). **First-match-wins** (D9):
+the first matching rule's `target_path` is the required path; if no rule matches,
+the default path is `transactional`. The decision carries the fired rule (id +
+name) for the rejection message. Pure — no I/O, no clock/randomness, no catalog
+dependency — so a mis-routed order is rejected before any catalog or agreement
+read (fast, and a catalog outage cannot affect routing).
+
+**Save-time validation** (rule create/PATCH — a vocabulary check, not a catalog
+check): unknown condition field → `400` naming the field; `op` outside the
+operator set → `400`; `value` type mismatched to field/operator (`gt` on a
+string field, `in` with a non-array, `between` with a non-pair) → `400`;
+`target_path` outside `{transactional, agreement}` → `400`. For validation
+rules: `ordered_value.kind` / `contracted_value.kind` outside their enums →
+`400`; an invalid pairing (see the contract's `createContractedValueValidationRule`)
+or a mismatched/missing `characteristicName` → `400`; `comparison` outside
+`{lte, gte, eq, between, in}` → `400`. The existing rule set is unchanged on any
+`400`.
+
+**Intake precedence** (the shared accept module): **routing → catalog →
+agreement**. Routing is pure and runs first (a mis-routed order is rejected
+without a catalog read); catalog validation is the delivered stage; the
+agreement read + contracted-value validation run only on the agreement path.
+Both routing and catalog failures are TMF `400`; a mis-routed **and**
+catalog-invalid order reports the routing error (it fires first).
+
+### Domain model — agreement client + contracted-value validation
+
+**Agreement client** (`services/product-ordering/src/product_ordering/agreement.py`):
+reads the agreement through the hub's `/invoke` seam (D5). Call shape:
+
+```text
+POST {GALAXY_HUB_URL}/invoke
+Authorization: Bearer <product-ordering M2M token>
+X-Correlation-Id: <request correlation id>
+{
+  "systemId": "<GALAXY_AGREEMENT_SYSTEM_ID>",   // e.g. "agreement-system"
+  "operation": "getAgreement",
+  "payload": { "agreementId": "<agreementReference.id>" },
+  "idempotencyKey": "agreement-read:<resolved order idempotency key>",
+  "correlationId": "<request correlation id>"
+}
+```
+
+The hub substitutes `{id}` ← `payload.agreementId` (URL-encoded), SSRF-guards the
+substituted URL, and `GET`s the agreement (`rest-sync`, completion `sync`). The
+invoke `idempotencyKey` is derived from the order's resolved idempotency key
+(deterministic, principal-scoped): a retry of the same order re-invokes (a
+`failed` result does not consume the hub's key); a `completed` result is replayed
+within the hub's idempotency window (the agreement is read-only external data).
+
+**Verification** (after `completed`), each failure a TMF `400
+AgreementVerificationFailed` naming the reason, nothing stored:
+
+1. **Parse** the agreement from `data`. A malformed payload (missing `id` /
+   `status` / `engagedParty` / `agreementPeriod` / `agreementItem`) → `503
+   AgreementSystemUnavailable` (the agreement system returned unusable data —
+   defensive; nothing stored).
+2. **Exists** — the hub returned the agreement for the referenced id (a `404`
+   from the target is the `target-4xx` → 400 path, D13).
+3. **Active** — `status == "active"`; else `400` naming the agreement + its
+   state.
+4. **Customer-is-party** — the order's `relatedParty` entry with `role:
+   "customer"` names a party id present in the agreement's `engagedParty[].id`.
+   An order with no customer `relatedParty` → `400` ("order names no customer
+   party"). A mismatch → `400` naming the reason.
+
+**Contracted-value validation** (`validation.py`), after verification, only on
+the agreement path. The active validation rules (enabled, `priority` order) are
+loaded; for each rule, the ordered value is resolved from the submitted order and
+the contracted value from the agreement (order items matched to agreement items
+by `productSpecification.id`, D16). `orderedValue comparison contractedValue`
+must hold; a failing comparison is a **violation**. All violations are collected
+and, if any, reject the order with a TMF `400 ContractedValueViolation`
+**enumerating each** (item, ordered value, contracted value); nothing is stored.
+An order item with no matching agreement item (for an item-level rule) is a
+violation (D16). Incomparable values (type mismatch) are a violation
+("values not comparable") — conservative (reject, never silently pass); the
+rejection names the rule. On success, the passing checks are recorded on the
+order (`contractedValueValidation` — D12's companion field).
+
+### Hub path-parameter substitution (ADR-0018)
+
+**Substitution algorithm** (`services/integration-hub/src/integration_hub/invoke.py`,
+a new step between registry/operation lookup and the SSRF guard):
+
+1. After the registry read + operation lookup, if `operation.pathParams` is
+   present: for each `{name}` placeholder in `operation.path`, resolve
+   `value = payload[pathParams[name]]` (the **request payload**, pre-request-
+   mapping — the seam contract says the payload carries the id).
+2. A missing or empty (`""` / `null`) value → `200 {status: "failed", error:
+   {retryable: false, code: "missing-path-param", message: "path parameter
+   '<name>' has no value in payload field '<field>'"}}` — **no request sent**.
+3. Otherwise stringify + `urllib.parse.quote(str(value), safe="")` (encodes
+   `/`, `?`, `#`, `:` … so a value can never break out of its path segment or
+   redirect the call) and substitute into the path.
+4. The SSRF guard then validates the **fully-substituted** URL (host unchanged —
+   the registry entry's base endpoint), preserving the guard semantics.
+
+**Save-time validation** (`registry.py`): an operation whose `path` contains a
+`{name}` with no matching `pathParams` entry, or whose `pathParams` value is not
+a non-empty string field name, or whose `pathParams` has an entry with no
+placeholder in the path → `400 InvalidInput` naming the offending operation; no
+entry is created or changed.
+
+**Backward compatibility:** an operation with no `pathParams` (or a path with no
+placeholders) is untouched — `target_url = base_url + path` verbatim, exactly as
+delivered. The `InvokeRequest` wire shape (ADR-0016) is unchanged. The poll
+status path's `{id}` ← external-ref substitution (`poll.py`) is a separate,
+unchanged mechanism.
+
+### Handlers
+
+No new Lambda functions — the change is additive to three delivered functions
+plus the CPQ simulator. No **durable** execution is introduced (the agreement
+read is a synchronous REST call in the request path, bounded by the hub's read
+timeout); the "Workflows" concern of the LLD template is therefore **N/A** for
+this change — there are no durable steps, callbacks, waits, compensation, PONR,
+jeopardy timers or rollover guards here (those belong to orchestration, change 6).
+
+**product-ordering router Lambda** (`Galaxy-dev-ProductOrdering`, sync REST —
+delivered function, additive logic). Trigger: API Gateway HTTP API proxy. The
+shared idempotent accept module (`accept.py`) gains, in order: routing
+evaluation (D11 — a mis-routed order **returns** a `400` response so
+`@idempotent` persists it), then the delivered catalog validation, then — on the
+agreement path — the agreement client + contracted-value validation (D13 —
+failures **raise**, key not consumed). New domain services: `routing.py` (pure
+evaluation), `agreement.py` (hub invoke + verification), `validation.py`
+(contracted-value checks), `intake_rules.py` (rule CRUD + save-time validation +
+seed). The rule-management endpoints (`intake_rules.py`) authorize with the new
+`manageIntakeRules` Cedar action (fail closed); reads are auth-only. Idempotency:
+order creation unchanged (`Idempotency-Key` or `externalId`); rule creation
+requires `Idempotency-Key`. Events: unchanged (`ProductOrderCreateEvent` /
+`ProductOrderStateChangeEvent`; the agreement reference + results ride on the
+`ProductOrder` payload; rejected orders emit nothing).
+
+**product-ordering consumer Lambda** (async SQS — delivered function, additive
+logic): the **same** accept module (routing → catalog → agreement). A routing
+rejection is a permanent `400`-class result — logged and acked (never
+redelivered); a `503` agreement-read failure raises → redelivery → DLQ after 5.
+No Cedar step (the queue policy is the authorization boundary — delivered AR-1).
+
+**integration-hub invoke Lambda** (delivered function, additive logic): the
+path-parameter-substitution step above. No new trigger, no wire-shape change.
+
+**CPQ simulator Lambda** (delivered function, additive logic): the TMF651
+agreement read surface (`GET /tmf-api/agreementManagement/v5/agreement[/{id}]`,
+`X-Api-Key` auth, `agreementReads` failure injection) + the agreement control
+endpoints (`POST /_sim/cpq/agreements`, `PUT /_sim/cpq/agreements/{id}/state`,
+admin JWT) + agreement seeding in `/seed` and `/reset` + the new agreement-path
+and mis-routed order templates. Agreements are stored in the simulator's existing
+on-demand DynamoDB table under a new key pattern (`pk = AGREEMENT#<id>`,
+`sk = AGREEMENT`). Rejection recording is the delivered behavior (a non-retryable
+target `4xx` is recorded with its TMF error body, not retried).
+
+### Integration
+
+| System | Direction | Transport | Auth | Behavior |
+|---|---|---|---|---|
+| **Agreement system** (CPQ simulator stands in; repointable to live) | outbound | hub `/invoke` seam, `rest-sync`, completion `sync`, operation `getAgreement` with `pathParams: {id: agreementId}` | registry entry `api-key` (`X-Api-Key`), secret in the hub-managed namespace | TMF651 read at intake; unreachable/timeout/5xx → hub `failed` (retryable) → intake `503`, nothing stored |
+| product-catalog API | outbound | sync REST (delivered) | product-ordering M2M (ADR-0009) | catalog validation — unchanged |
+| Event hub publish boundary | outbound | sync HTTP (delivered) | M2M | unchanged event types |
+
+**Connector type:** `rest-sync` (delivered) — **no new transport** (the
+proposal's constraint). **Mapping templates:** the `getAgreement` operation needs
+**no request mapping** (the payload `{agreementId}` is consumed by path-param
+substitution; a GET has no body) and **no response mapping** (the raw TMF651
+Agreement response is returned as `data` — the agreement client parses it). If a
+live system's Agreement dialect differs, a response mapping is the place to
+normalize it (registry configuration, no deploy).
+
+**Registry entry** `agreement-system` (seeded by
+`scripts/register-agreement-simulator.py`, the NRM/inventory precedent):
+`kind: agreement`, `mode: simulator`, `baseUrl` = the CPQ simulator API endpoint,
+`auth: {type: api-key, headerName: X-Api-Key, secretArn: …/registry/agreement-system/api-key}`,
+`callback: {mode: webhook, verification: hmac-sha256, secretArn: …}` (the
+precedent's shape; unused for a sync read), `timeouts: {connectMs: 3000,
+readMs: 15000}`, one operation `getAgreement` (`GET
+/tmf-api/agreementManagement/v5/agreement/{id}`, completion `sync`,
+`pathParams: {id: agreementId}`). Repointable to a live URL with no deploy
+(change `baseUrl` + `mode`).
+
+**Simulator scenarios for tests/demos:** agreement seeding (`agr-1` active with
+contracted values, `agr-2` suspended, `agr-3` naming `cust-1`), agreement
+state-change control, `agreementReads` failure injection (`fail` / `timeout`),
+and the agreement-path / mis-routed / over-quantity order templates (below).
+
+### MCP and agents
+
+No new agents (proposal scope). The seam: product-ordering's OpenAPI contract is
+the future MCP tool surface via AgentCore Gateway, and the `order-intake` agent
+consumes those tools — the new rejection reasons (`IntakeRoutingRejected`,
+`AgreementVerificationFailed`, `ContractedValueViolation`,
+`AgreementSystemUnavailable`) surface through the same TMF-shaped `Error` the
+agent's tools already return. The contract is kept strictly TMF-conformant
+(Galaxy extensions clearly marked) so it doubles as the tool schema without
+rework. No model-profile, guardrail or eval changes in this change.
+
+### UI
+
+No new screens (proposal scope). The order representation read by Studio's
+order-operations cockpit carries `agreementReference`, `intakePath` and
+`contractedValueValidation` (the `ProductOrder` resource grew those fields); rule
+configuration is an API surface this change (a Studio screen for it is a later
+change). No AppSync Events channel changes (the existing order-state channels are
+unchanged; rejected orders emit no event).
+
+### Security and IAM
+
+- **Trust boundaries** (HLD Security, unchanged): internet → API Gateway
+  (handler-side auth); SQS → consumer (IAM-only); Lambda → DSQL (IAM auth
+  token); Lambda → product-catalog (M2M); **Lambda → hub `/invoke` (M2M token,
+  `hub_caller` gate)**; **hub → agreement system (SSRF-guarded, registry
+  credentials)**; Lambda → hub publish boundary; Lambda → Cognito JWKS / Verified
+  Permissions.
+- **AuthN:** Cognito JWT (delivered). The agreement read surface uses the
+  registry entry's API key (`X-Api-Key`, D15) — the key lives only in Secrets
+  Manager (the hub-managed registry namespace + the simulator's own secret path),
+  never in code, the repo, the database, logs or step results.
+- **AuthZ:** order commands require `manageProductOrder` (delivered); **rule
+  configuration requires the new `manageIntakeRules` action** (Cedar, fail
+  closed), granted to the `catalogManager` role (product ops) and admins. Rule
+  **reads** are auth-only (consistent with the delivered read posture). A
+  customer-project-manager attempting a rule command → `403`; no token → `401`.
+- **Cedar:** add `manageIntakeRules` to the reference schema
+  (`appliesTo: {principalTypes: [User], resourceTypes: [IntakeRoutingRule,
+  ContractedValueValidationRule]}`) + a `catalogManagerManageIntakeRules` policy
+  (`permit(principal, action == GalaxyIdentity::Action::"manageIntakeRules",
+  resource) when { principal is User && principal.roles.contains("catalogManager") };`)
+  — the `catalogManagerManageProductSpecification` pattern. Admins traverse the
+  delivered `adminFullAccess` blanket permit. The `catalogManager` Cognito group
+  already exists (product-catalog stack) — no new group.
+- **SSRF:** the agreement read goes through the hub's SSRF guard (https only,
+  registered host, no private/link-local/metadata ranges, re-checked per DNS
+  resolution); path-param substitution happens **before** the guard, on the
+  fully-substituted URL (host unchanged — a value can never redirect the call).
+  No caller-supplied URL is ever fetched by product-ordering.
+- **Input validation:** every payload (orders, rules, agreement reads, rule
+  conditions) validated at the boundary (Pydantic v2); invalid → TMF `400`
+  naming the field; SQL parameterized only. Routing/validation rule conditions
+  are restricted typed predicates (no free-form expressions, no code — ADR-0019).
+- **Data classification:** order payloads + agreement data carry enterprise
+  customer references and contracted commercial values — business-confidential,
+  not natural-person PII. Agreement payloads are never logged in full (redacted
+  summaries + hashes, the hub's pattern).
+- **Idempotency:** creation requires `Idempotency-Key` or `externalId`; a failed
+  command (incl. a `503` agreement-read failure) does not consume its key, so a
+  retry creates exactly one order; a routing rejection **is** persisted and
+  replayed (D11).
+- **Least-privilege IAM:** no new execution roles. The product-ordering function
+  role gains nothing new for the hub call (it is an HTTPS call with the existing
+  M2M bearer; egress needs no IAM grant). The CPQ simulator function role gains a
+  scoped `GetSecretValue` on `galaxy/dev/cpq-simulator/api-key` (to verify
+  `X-Api-Key`). The `hub_caller` row is data, not an IAM user.
+
+### Configuration
+
+**product-ordering** (additive env vars on the delivered function):
+
+| Env var | Value | Source |
+|---|---|---|
+| `GALAXY_HUB_URL` | the IntegrationHub API base (`/invoke` + management) | `Galaxy-dev-IntegrationHub` `ApiUrl` output (the billing-bridge precedent) |
+| `GALAXY_AGREEMENT_SYSTEM_ID` | `agreement-system` | deploy-time constant (the registry entry id) |
+
+**integration-hub:** no new env vars (the substitution reads the registry
+entry's `pathParams`).
+
+**CPQ simulator:** no new env vars; the `agreementReads` config + agreements are
+runtime data (DynamoDB), changed without redeployment. The stack creates the
+`galaxy/dev/cpq-simulator/api-key` secret.
+
+**SSM / feature flags:** none. The routing/agreement logic is behind the rule
+set — disabling all rules restores accept-all (the HLD rollback path); no
+deploy-time flag is needed.
+
+**Stack changes (deploy order `IntegrationHub → ComponentIdentities →
+ProductOrdering`, plus the CPQ simulator):**
+
+- `Galaxy-dev-IntegrationHub` [additive]: invoke path-param substitution +
+  save-time validation; `SystemKind` `agreement` (the `hub_system.kind` CHECK
+  constraint gains `agreement` via `DROP CONSTRAINT` + `ADD CONSTRAINT … NOT
+  VALID` + `ALTER TABLE ASYNC VALIDATE CONSTRAINT` — DSQL requires `NOT VALID`).
+- `Galaxy-dev-ComponentIdentities` [additive]: a product-ordering `hub_caller`
+  row (`component: product-ordering`, `client_id` = product-ordering's M2M
+  client, `mode: http`, `callback_url` null — the agreement read is synchronous,
+  no callback; `enabled: true`), the billing-bridge seed pattern.
+- `Galaxy-dev-ProductOrdering` [additive]: the rule tables + migrations +
+  default-rule seed CR, the `manageIntakeRules` Cedar policy, `GALAXY_HUB_URL` +
+  `GALAXY_AGREEMENT_SYSTEM_ID`.
+- `Galaxy-dev-CpqSimulator` [additive]: the agreement read surface (a second API
+  route `/tmf-api/agreementManagement/v5/{proxy+}` → the same Lambda), the
+  `api-key` secret, agreement seeding/control, the new templates.
+- Registry entry `agreement-system` (seeded by the registration script, not CDK).
+
+### Error model
+
+TMF `Error` schema (`code` + `reason` required, non-empty). New reasons:
+
+| Reason | Status | When |
+|---|---|---|
+| `IntakeRoutingRejected` | 400 | a transactional order matches an agreement-path rule (message names the fired rule + reason) |
+| `AgreementVerificationFailed` | 400 | unknown / non-active agreement, customer not a party, no customer party, agreement system rejected the read (`target-4xx`) |
+| `ContractedValueViolation` | 400 | an ordered value violates an active validation rule (message enumerates each: item, ordered, contracted) |
+| `AgreementSystemUnavailable` | 503 | agreement system unreachable/timeout/5xx, malformed agreement payload, or a registry/configuration fault (unknown-system, ssrf-blocked, mapping-*) |
+| `InvalidInput` | 400 | rule save-time validation (unknown condition field, invalid target path, invalid selector/pairing/comparison), payload validation (delivered) |
+
+**Downstream → TMF mapping** (the agreement client, D13): hub `completed` →
+proceed; hub `failed` + retryable → `503 AgreementSystemUnavailable`; hub
+`failed` + non-retryable `target-4xx` → `400 AgreementVerificationFailed`; hub
+`failed` + other non-retryable → `503 AgreementSystemUnavailable`. The hub's
+`missing-path-param` (non-retryable) → `503 AgreementSystemUnavailable` (a
+registry misconfiguration — the operation declares a path param the payload
+lacks). Catalog failures keep the delivered `CatalogUnavailable` (503) /
+`InvalidInput` (400) mapping.
+
+### Test design hooks
+
+**Simulator controls + seed data the tests need:**
+
+- **Agreements:** seeded `agr-1` (active, contracted quantity 5 for `ps-1`,
+  period ending 2027-06-30), `agr-2` (suspended), `agr-3` (names `cust-1`);
+  `POST /_sim/cpq/agreements` to seed ad-hoc agreements;
+  `PUT /_sim/cpq/agreements/{id}/state` to change state; `agreementReads.mode`
+  (`fail` / `timeout`) + `latencyMs` for the clean-failure path.
+- **Order templates:** `tpl-agreement-5site` (agreement-path, carries
+  `agreementReference` → `agr-1`, quantity within contracted),
+  `tpl-misrouted-12site` (12 sites, no reference — fires the site-count rule),
+  `tpl-agreement-overqty` (agreement-path, quantity 8 > contracted 5).
+  Submitted via `POST /_sim/cpq/submissions` with a `templateId` override over
+  both sync and async channels (the delivered identity resolution keeps one
+  `externalId` / `Idempotency-Key` per template across channels).
+- **Catalog seed:** the product specifications the templates + agreements
+  reference (`ps-1`, …) must exist and be `active` (the catalog-validation
+  seed), so agreement-path orders pass catalog validation.
+- **Routing/validation rules:** the seeded default set (read via the rule
+  collections); disable / re-threshold / reorder via `PATCH` for the
+  no-redeploy scenarios.
+
+**Traceability plan** (every spec scenario → an automated test; the test-engineer
+builds these — the hooks above are what they need):
+
+- *Routing rules configurable:* create (201 + retrievable), no-redeploy disable
+  (12-site accepted after disable), accepted-orders-keep-path, invalid-rule
+  (400, rule set unchanged), duplicate create (idempotent), unauthorized
+  (403/401), default-rule-set coverage.
+- *Mis-routed rejection:* sync 400 naming the rule, async rejection, revision
+  crossing the threshold (400, original unchanged), custom-product rejection,
+  idempotent re-submission returns the original rejection.
+- *Agreement path:* accept with reference recorded (+ event carries it), unknown
+  agreement (400), non-active (400), not-a-party (400), 503-retry-creates-one-order.
+- *Contracted-value validation:* over-quantity rejection (enumerated), date
+  outside term (400), fully-contracted accept (results recorded), rule-change
+  no-redeploy, invalid-rule (400).
+- *Hub path-params (ADR-0018):* substitution, URL-encoding, no-path-params
+  unchanged, save-time 400, missing-payload non-retryable failure, no host
+  redirect (SSRF guard on the substituted URL).
+- *Simulator agreement surface:* seeded read (200 + contracted values),
+  paginated collection (totals), unknown id (404), state change (no redeploy),
+  repoint-to-live (registry config), read-failure → platform 503, admin-protected
+  control (401/403), surface matches its published description.
+- *Simulator templates:* agreement-path submitted + recorded, mis-routed
+  recorded with the rejection reason (no retry), same identity over both channels.
+
+**Test levels** (AGENTS.md §8.7): unit (pure routing/validation evaluation,
+agreement-client mapping, hub substitution — the substitution is a pure string
+operation testable in isolation); contract (Schemathesis against the updated
+OpenAPI); integration (against the simulators — the agreement surface + the
+hub seam); durable-workflow runner **N/A** (no durable execution in this change);
+UI e2e unchanged; ADK evals unchanged.
+
+### Resolved "For detailed design" questions
+
+1. **Contracts** — pinned above: TMF630 shapes for both rule resources (paths,
+   closed create/patch allowlists, `fields=` allow-lists, pagination headers),
+   the `agreementReference` / `intakePath` / `contractedValueValidation`
+   extension declarations on `ProductOrder`, the hub `pathParams` operation field
+   + `SystemKind agreement` + `missing-path-param`, the CPQ simulator's TMF651
+   read surface + seeding/control, and the AsyncAPI confirmation (no new channel;
+   the payload schema reference carries the new fields).
+2. **Data model** — DDL above for both rule tables + the `product_order` columns
+   (DSQL rules respected: text+CHECK enums, async indexes, `NOT VALID` + async
+   validate for the added CHECK), the default-rule seed shape (stable UUIDv5 ids,
+   idempotent `ON CONFLICT DO NOTHING`), outbox unchanged, no new DynamoDB
+   tables, no new OCC hot spots.
+3. **Domain model** — the condition vocabulary (fields, operators incl. `gt`/
+   `gte`/`lt`/`lte`, `condition_version`), first-match-wins evaluation (D9),
+   save-time validation (unknown field → 400, invalid target path → 400), and
+   the routing → catalog → agreement precedence.
+4. **Agreement client** — the hub `/invoke` call shape (systemId resolution via
+   `GALAXY_AGREEMENT_SYSTEM_ID`, operation `getAgreement`, payload
+   `{agreementId}`, derived idempotency/correlation), the verification logic
+   (exists/active/customer-is-party) and the 400/503 mapping (D13), and the
+   contracted-value validation evaluation (D16 matching, violation enumeration).
+5. **Hub path-params (ADR-0018)** — the substitution algorithm (resolve from the
+   request payload, URL-encode with `quote(safe="")`, substitute before the SSRF
+   guard), save-time validation, and the backward-compatibility behavior.
+6. **IAM/stack** — the product-ordering `hub_caller` seed (`mode: http`, no
+   callback), the `manageIntakeRules` Cedar action + `catalogManager` policy, and
+   the additive stack config keys (`GALAXY_HUB_URL`, `GALAXY_AGREEMENT_SYSTEM_ID`).
+7. **Tests** — the traceability plan above maps every spec scenario to an
+   automated test, with the simulator controls + seed data the tests need.
