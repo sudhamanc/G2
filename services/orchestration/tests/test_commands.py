@@ -153,6 +153,54 @@ def test_retry_without_a_waiting_execution_reinvokes(
     assert payload == {"planItemId": ITEM_ID, "executionGeneration": 1, "attempt": 3}
 
 
+def test_retry_reinvoke_degrades_when_the_router_lacks_the_arn(
+    dsql: Any,
+    lambda_client: Any,
+    moto_table: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-1244: the router's env does not set ``GALAXY_PLAN_ITEM_FUNCTION_ARN``
+    (and its IAM lacks ``lambda:InvokeFunction`` on the plan-item alias). A
+    fallout retry that reaches the re-invoke path (the execution ended — the
+    item carries no active ``callback_id``) degrades to a **logged no-op**
+    instead of a contained 500: the retry transaction has already committed
+    (item → running, new attempt; task resolved; outbox) and the sweeper
+    re-invokes the running-unconfirmed start — the retry is effectively
+    applied."""
+    # Simulate the router's env: the plan-item function ARN is absent.
+    monkeypatch.delenv("GALAXY_PLAN_ITEM_FUNCTION_ARN", raising=False)
+    seed_plan(dsql)
+    seed_item(
+        dsql, state="fallout", callback_id=None, attempt=2, execution_generation=1
+    )
+    seed_fallout_task(dsql)
+    result = commands.act_on_fallout_task_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/falloutTask/{TASK_ID}/actions",
+            headers={"Idempotency-Key": "key-1"},
+            body={"action": "retry"},
+        ),
+        None,
+    )
+    # The retry is applied (200, not a contained 500): the transaction committed.
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["state"] == "resolved"
+    assert body["lastAction"] == "retry"
+    item = db.transaction(
+        lambda conn: repository.load_item(conn, ITEM_ID),
+        provider=deps.get_provider(),
+    )
+    assert item is not None
+    assert item["state"] == "running"
+    assert item["attempt"] == 3
+    # The re-invoke degraded to a logged no-op (no invoke — the ARN is absent;
+    # the sweeper reconciles the running-unconfirmed start).
+    assert lambda_client.invokes == []
+    assert lambda_client.callbacks == []
+
+
 # ==========================================================================
 # Operator skips a fallout item (dependents become eligible)
 # ==========================================================================

@@ -227,8 +227,22 @@ def _send_control_callback(item_id: str, command: str) -> bool:
 def _reinvoke_item(item: dict[str, Any], attempt: int) -> None:
     """Coordinator re-invoke with the new attempt (the execution ended — a
     fresh execution name ``<planItemId>-g<gen>-a<attempt>``; the stable-tuple
-    payload keeps the named-execution idempotency, design › Workflows)."""
-    arn = deps.plan_item_function_arn()
+    payload keeps the named-execution idempotency, design › Workflows).
+
+    **Degrades to a logged no-op (m-1244):** the ARN resolution and the invoke
+    both run inside the absorber below. The router's env does not set
+    ``GALAXY_PLAN_ITEM_FUNCTION_ARN`` and its IAM grants
+    ``SendDurableExecutionCallback*`` but **not** ``lambda:InvokeFunction`` on
+    the plan-item alias, so a fallout retry that reaches this path (the item
+    carries no active ``callback_id`` — the execution ended) would otherwise
+    raise ``RuntimeError`` from :func:`deps.plan_item_function_arn` **outside**
+    the absorber and surface as a contained 500. Degrading to a no-op is safe:
+    the retry transaction (item → running, new attempt; task resolved; outbox)
+    has **already committed** by the time this runs, and the sweeper re-invokes
+    the running-unconfirmed start (D3/D6 safety net) — the retry is effectively
+    applied; the operator simply gets a 200 instead of a 500 in that rare
+    window. The coordinator's env **does** set the ARN, so its re-invoke is
+    unaffected."""
     generation = int(item["execution_generation"])
     execution_name = f"{item['id']}-g{generation}-a{attempt}"
     payload = json.dumps(
@@ -239,6 +253,10 @@ def _reinvoke_item(item: dict[str, Any], attempt: int) -> None:
         }
     ).encode("utf-8")
     try:
+        # The ARN resolution is INSIDE the try (m-1244): a missing
+        # GALAXY_PLAN_ITEM_FUNCTION_ARN (the router) raises RuntimeError here
+        # and is absorbed like any other re-invoke failure.
+        arn = deps.plan_item_function_arn()
         deps.get_lambda_client().invoke(
             FunctionName=arn,
             InvocationType="Event",
@@ -247,8 +265,10 @@ def _reinvoke_item(item: dict[str, Any], attempt: int) -> None:
         )
     except Exception as exc:  # noqa: BLE001 — DurableExecutionAlreadyStarted
         # Exception is a benign no-op (the state guard is the primary
-        # defense, design D3); any other failure is absorbed — the sweeper
-        # re-invokes unconfirmed starts.
+        # defense, design D3); a missing ARN / InvokeFunction grant (the
+        # router — m-1244) and any other failure are absorbed — the retry
+        # transaction has committed and the sweeper re-invokes unconfirmed
+        # starts, so the retry is effectively applied.
         logger.warning(
             "item re-invoke failed; absorbed (the sweeper reconciles)",
             extra={"itemId": item["id"], "failure": type(exc).__name__},
