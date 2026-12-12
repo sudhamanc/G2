@@ -29,7 +29,10 @@ import { IntegrationHubStack } from '../lib/integration-hub-stack';
  * The `hub_caller` seed (D16) lives in the standalone HubSeed stack since the
  * m-0745 arbitration (it moved out of this stack to break the CFN cycle task
  * 10.3's seam flip would create); its assertions live in
- * `hub-seed-stack.test.ts`.
+ * `hub-seed-stack.test.ts`. The ORCHESTRATION `hub_caller` durable-mode seed
+ * (add-orchestration task 7.1) stays in THIS stack (no cycle: it references
+ * only the ComponentIdentities client id + the deterministic plan-item ARN) —
+ * asserted in the `orchestration additive entries` describe below.
  */
 
 // Synth once and reuse: the stack bundles four Python Lambdas (uv), so
@@ -406,5 +409,132 @@ describe('IntegrationHubStack — no InventorySync cross-stack edge (RR-01, m-07
     };
     walk(synthIntegrationHub().toJSON());
     expect(imports.filter((i) => i.includes('InventorySync'))).toEqual([]);
+  });
+});
+
+describe('IntegrationHubStack — orchestration additive entries (add-orchestration 7.1, TM-ORCH-03)', () => {
+  /**
+   * A second synth WITH the orchestration caller configured (the cached
+   * template above is the prop-absent path). The plan-item function ARN is
+   * the DETERMINISTIC string built from the exported function-name constant
+   * (board m-0751 precedent — a cross-stack token reference would close a CFN
+   * cycle: Orchestration consumes this stack's API endpoint as its
+   * GALAXY_HUB_URL).
+   */
+  const PLAN_ITEM_FUNCTION_ARN =
+    'arn:aws:lambda:us-east-2:123456789012:function:galaxy-dev-orchestration-plan-item';
+  let orchestrationTemplate: Template | undefined;
+
+  function synthWithOrchestration(): Template {
+    if (orchestrationTemplate) {
+      return orchestrationTemplate;
+    }
+    const app = new cdk.App({
+      outdir: fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-integration-hub-orch-test-')),
+    });
+    cdk.Tags.of(app).add('project', 'galaxy');
+    cdk.Tags.of(app).add('env', 'dev');
+    const stack = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub-OrchTest', {
+      env: { account: '123456789012', region: 'us-east-2' },
+      dsqlClusterEndpoint: 'cluster-endpoint.example',
+      dsqlClusterArn: 'arn:aws:dsql:us-east-2:123456789012:cluster/abc123',
+      idempotencyTableName: 'galaxy-idempotency',
+      policyStoreId: 'policy-store-id-1234',
+      policyStoreArn:
+        'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+      userPoolId: 'user-pool-id-1234',
+      webClientClientId: 'web-client-id-1234',
+      hubAudienceClientIds: 'inventory-sync-m2m-id-1234,orchestration-m2m-id-5678',
+      orchestrationM2mClientId: 'orchestration-m2m-id-5678',
+    });
+    orchestrationTemplate = Template.fromStack(stack);
+    return orchestrationTemplate;
+  }
+
+  // The stack bundles five Python Lambdas (uv) + the seed asset; one-time synth.
+  beforeAll(() => {
+    synthWithOrchestration();
+  }, 300_000);
+
+  test('the hub_caller durable-mode seed row is created for orchestration', () => {
+    synthWithOrchestration().hasResourceProperties('Custom::GalaxyOrchestrationHubCallerSeed', {});
+    const seedFunctions = Object.entries(
+      synthWithOrchestration().findResources('AWS::Lambda::Function'),
+    ).filter(([, f]) =>
+      ((f.Properties as { Handler?: string }).Handler ?? '').startsWith(
+        'galaxy_integration_hub_seed.handler',
+      ),
+    );
+    // The delivered seed asset is reused (env-driven UPSERT).
+    expect(seedFunctions.length).toBeGreaterThanOrEqual(1);
+    const env =
+      (seedFunctions[0][1].Properties as {
+        Environment?: { Variables?: Record<string, unknown> };
+      }).Environment?.Variables ?? {};
+    expect(env.GALAXY_HUB_CALLER_COMPONENT).toBe('orchestration');
+    expect(env.GALAXY_HUB_CALLER_CLIENT_ID).toBe('orchestration-m2m-id-5678');
+    expect(env.GALAXY_HUB_CALLER_MODE).toBe('durable');
+    // The durable mode requires the plan-item function ARN (the delivered seed
+    // asset validates it) — the deterministic ARN, never a cross-stack token.
+    expect(env.GALAXY_HUB_CALLER_FUNCTION_ARN).toBe(PLAN_ITEM_FUNCTION_ARN);
+    // No http-mode delivery fields (durable completion goes through
+    // SendDurableExecutionCallback*, not a receiver URL/secret).
+    expect(env.GALAXY_HUB_CALLER_CALLBACK_URL).toBeUndefined();
+    expect(env.GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN).toBeUndefined();
+  });
+
+  test('the seed custom resource depends on the migrations CR (the hub_caller table)', () => {
+    // CFN creates resources in parallel; the seed writes the `hub_caller` row
+    // the migrations CR creates. The explicit addDependency renders as a
+    // DependsOn on the seed CustomResource referencing the migrations CR's
+    // logical ID.
+    const template = synthWithOrchestration().toJSON();
+    const resources = (template.Resources ?? {}) as Record<
+      string,
+      { Type?: string; DependsOn?: string[] }
+    >;
+    const [seedId] = Object.keys(resources).filter((id) =>
+      resources[id].Type === 'Custom::GalaxyOrchestrationHubCallerSeed',
+    );
+    const [migrationId] = Object.keys(resources).filter((id) =>
+      resources[id].Type === 'Custom::GalaxyIntegrationHubMigrations',
+    );
+    expect(seedId).toBeDefined();
+    expect(migrationId).toBeDefined();
+    expect(resources[seedId!].DependsOn ?? []).toContain(migrationId!);
+  });
+
+  test('TM-ORCH-03: the router role gains SendDurableExecutionCallback* on the plan-item ARN ONLY', () => {
+    const policies = synthWithOrchestration().findResources('AWS::IAM::Policy');
+    const routerPolicy = Object.entries(policies).find(([pid]) =>
+      pid.includes('RouterFunctionExecutionRole'),
+    );
+    expect(routerPolicy).toBeDefined();
+    const doc = JSON.stringify(
+      (routerPolicy![1].Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {},
+    );
+    expect(doc).toContain('lambda:SendDurableExecutionCallbackSuccess');
+    expect(doc).toContain('lambda:SendDurableExecutionCallbackFailure');
+    // ARN-only: the exact plan-item function ARN — no wildcard, no other
+    // function.
+    expect(doc).toContain(PLAN_ITEM_FUNCTION_ARN);
+    expect(doc).not.toContain('function:galaxy-dev-orchestration-plan-item*');
+    expect(doc).not.toContain('function:*');
+    // NO lambda:InvokeFunction anywhere in the router role (TM-ORCH-03: the
+    // hub completes waits via callbacks; it never invokes the function).
+    expect(doc).not.toContain('lambda:InvokeFunction');
+  });
+
+  test('the prop-absent path adds NEITHER the seed NOR the callback grant', () => {
+    // The cached template (synthIntegrationHub) has no orchestrationM2mClientId.
+    const seedResources = synthIntegrationHub().findResources('Custom::GalaxyOrchestrationHubCallerSeed');
+    expect(seedResources).toEqual({});
+    const policies = synthIntegrationHub().findResources('AWS::IAM::Policy');
+    for (const policy of Object.values(policies)) {
+      const doc = JSON.stringify(
+        (policy.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {},
+      );
+      expect(doc).not.toContain('SendDurableExecutionCallback');
+    }
   });
 });

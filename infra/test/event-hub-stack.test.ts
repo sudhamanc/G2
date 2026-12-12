@@ -317,8 +317,11 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // add-project-management-core task 7.1: project_outbox joins it
     // (additive; the ProjectManagement stack's migration CR creates the
     // table — the sweeper republishes its unpublished rows).
+    // add-orchestration task 7.1: orchestration_outbox joins it (additive;
+    // the Orchestration stack's migration CR creates the table — the sweeper
+    // republishes its unpublished rows).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox',
     );
   });
 

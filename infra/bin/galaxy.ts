@@ -467,9 +467,18 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   // ComponentIdentities (merged — D16 coordination point resolved);
   // billing-bridge onboarded as the second caller (change/add-nrm-simulator-
   // and-billing-bridge; board m-0857 / BB-DEV-1: without its client id here
-  // the bridge's registry read is rejected 401 InvalidAudience). Add further
-  // caller ids as they onboard.
-  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId}`,
+  // the bridge's registry read is rejected 401 InvalidAudience);
+  // orchestration onboarded as the third caller (add-orchestration task 7.1;
+  // its plan-item durable executions call /invoke + /poll with their own M2M
+  // token — without its client id here the hub seam 401s every durable
+  // wait). Add further caller ids as they onboard.
+  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId},${componentIdentities.orchestrationClientId}`,
+  // add-orchestration task 7.1 (design › Migration Plan 5): the orchestration
+  // hub_caller durable-mode seed row + the TM-ORCH-03 ARN-only
+  // SendDurableExecutionCallback* grant on the hub router role (deterministic
+  // plan-item function ARN — board m-1143/m-0751: never a cross-stack token
+  // reference, which would close a CFN cycle).
+  orchestrationM2mClientId: componentIdentities.orchestrationClientId,
   // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
   // receiver-secret grants are deterministic ARN strings built inside the
   // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack

@@ -100,10 +100,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the six Cedar policies are created', () => {
+  test('the eight Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(6);
+    expect(Object.keys(policies)).toHaveLength(8);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -117,7 +117,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
-    expect(roleKeyed.length).toBe(4);
+    expect(roleKeyed.length).toBe(6);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -130,7 +130,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
       expect(name).toBe(`name/${id}`);
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
-    expect(actionStatements.length).toBe(4);
+    expect(actionStatements.length).toBe(6);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
@@ -588,6 +588,116 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     }
   });
 
+  test('registers the two orchestration actions (add-orchestration 7.1, m-1129/TM-ORCH-01)', () => {
+    // design › D14 / Migration Plan 2: orchestrationCommand (order-operations
+    // write) and the NEW read action viewOrchestrationData (every read on the
+    // TMF701 surface + the falloutTask resource). User principals only — the
+    // orchestration M2M client publishes/reports, it never calls the API.
+    // Resource types match the backend's authorize() resource= strings (task
+    // 4.1; the design does not pin them — the role-keyed policies use the
+    // bare `resource` slot, so they match any of these types).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Record<string, { principals: string[]; resources: string[] }> = {
+      orchestrationCommand: {
+        principals: ['User'],
+        resources: ['ProcessFlow', 'PlanItem', 'FalloutTask'],
+      },
+      viewOrchestrationData: {
+        principals: ['User'],
+        resources: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus'],
+      },
+    };
+    for (const [name, spec] of Object.entries(expected)) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(spec.principals);
+      expect(action.appliesTo.resourceTypes).toEqual(spec.resources);
+      for (const r of action.appliesTo.resourceTypes) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
+    }
+  });
+
+});
+
+describe('IdentityStack — orchestration Cedar grants (add-orchestration 7.1, m-1129/TM-ORCH-01)', () => {
+  function orchestrationPolicyStatement(name: string): string {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const policy = Object.values(policies).find(
+      (p) => (p.Properties as { Name?: string }).Name === `name/${name}`,
+    );
+    expect(policy).toBeDefined();
+    return (
+      (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+        ?.Static?.Statement ?? ''
+    );
+  }
+
+  test('orderOperations is granted orchestrationCommand (admin rides the delivered blanket)', () => {
+    const statement = orchestrationPolicyStatement('orchestrationCommandAccess');
+    expect(statement).toContain('orchestrationCommand');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("orderOperations")');
+    // Fail closed: exactly the orderOperations role (admin via adminFullAccess).
+    expect(statement).not.toContain('customerProjectManager');
+    expect(statement).not.toContain('principal is Client');
+  });
+
+  test('orderOperations + internal (integrationEngineer) are granted viewOrchestrationData', () => {
+    const statement = orchestrationPolicyStatement('orchestrationReadAccess');
+    expect(statement).toContain('viewOrchestrationData');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("orderOperations")');
+    expect(statement).toContain('principal.roles.contains("integrationEngineer")');
+  });
+
+  test('m-1129/TM-ORCH-01: NO policy grants the orchestration actions to customerProjectManager', () => {
+    // Every policy in the Identity stack is scanned: the two orchestration
+    // actions appear ONLY in the two role-keyed grants above (orderOperations
+    // + integrationEngineer). A PM sees orchestration data only through the
+    // project-management projections (row-filtered by assignment,
+    // add-vertical-slice-ui) — never through the TMF701 surface.
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const statements = Object.values(policies).map(
+      (p) =>
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    );
+    const orchestrationStatements = statements.filter(
+      (s) => s.includes('orchestrationCommand') || s.includes('viewOrchestrationData'),
+    );
+    expect(orchestrationStatements).toHaveLength(2);
+    for (const statement of orchestrationStatements) {
+      expect(statement).not.toContain('customerProjectManager');
+      expect(statement).not.toContain('principal is Client');
+    }
+  });
+
+  test('board m-1143: the client-id-pinned orchestration policies are NOT in Identity (CFN cycle)', () => {
+    // registerHub / publishEvent / manageServiceOrder / manageProductOrder
+    // grants for the orchestration M2M client live in the
+    // Galaxy-dev-Orchestration stack (the delivered service-ordering
+    // precedent): Identity deploys BEFORE ComponentIdentities provisions the
+    // client, so a client-id interpolation here would close a CFN cycle.
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const statements = Object.values(policies).map(
+      (p) =>
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    );
+    for (const action of ['registerHub', 'publishEvent', 'manageServiceOrder', 'manageProductOrder']) {
+      expect(statements.some((s) => s.includes(`"${action}"`))).toBe(false);
+    }
+  });
 });
 
 describe('IdentityStack — integration-hub Cedar grant (add-integration-hub 7.1, F-01)', () => {
