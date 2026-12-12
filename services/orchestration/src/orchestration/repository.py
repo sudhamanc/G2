@@ -27,11 +27,16 @@ from typing import Any
 from galaxy_common.db import Executor
 
 __all__ = [
+    "cancel_pending_item",
     "compare_and_set_revision_ref",
+    "increment_plan_generation",
     "insert_fallout_task",
     "insert_item",
     "insert_plan",
     "insert_revision",
+    "list_fallout_tasks",
+    "list_items",
+    "list_plans",
     "load_fallout_task",
     "load_item",
     "load_items_for_plan",
@@ -41,8 +46,10 @@ __all__ = [
     "load_revisions_for_plan",
     "mark_outbox_published",
     "resolve_fallout_task",
+    "retry_item",
     "set_plan_cancellation_ref",
     "set_plan_hold",
+    "skip_item",
     "start_item",
     "update_item_state",
     "update_plan_state",
@@ -104,8 +111,8 @@ _INSERT_ITEM = (
     "INSERT INTO orchestration_plan_item "
     "(id, plan_id, service_order_id, product_order_id, service_order_item_id, "
     "pattern_id, pattern_version, step_id, step_name, site_id, depends_on, "
-    "ponr, due_date) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "ponr, due_date, resume_state) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_ITEM_BY_ID = (
     f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item WHERE id = %s"
@@ -205,6 +212,247 @@ _MARK_OUTBOX_PUBLISHED = (
     "UPDATE orchestration_outbox SET published_at = now() "
     "WHERE id = %s AND published_at IS NULL"
 )
+
+# --------------------------------------------------------------------------
+# Collection queries (task 4.2 — the TMF701 read surface)
+# --------------------------------------------------------------------------
+# Fixed condition literals per filter (the values are always parameters —
+# TM-ORCH-09); ``fields=`` is **not** applied here — it is a post-query
+# projection in the read handlers and never reaches the SQL text.
+
+_COUNT_PLANS = "SELECT COUNT(*) FROM orchestration_plan"
+_SELECT_PLANS_BASE = f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan"
+_PLAN_LIST_CONDITIONS: dict[str, str] = {
+    "product_order_id": "product_order_id = %s",
+    "service_order_id": "service_order_id = %s",
+    "state": "state = %s",
+}
+_PLAN_LIST_CONDITION_ORDER: tuple[str, ...] = (
+    "product_order_id",
+    "service_order_id",
+    "state",
+)
+_PLAN_LIST_ORDER_BY = " ORDER BY created_at DESC"
+_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+
+_COUNT_ITEMS = "SELECT COUNT(*) FROM orchestration_plan_item"
+_SELECT_ITEMS_BASE = f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item"
+_ITEM_LIST_CONDITIONS: dict[str, str] = {
+    "plan_id": "plan_id = %s",
+    "product_order_id": "product_order_id = %s",
+    "state": "state = %s",
+    "site_id": "site_id = %s",
+}
+_ITEM_LIST_CONDITION_ORDER: tuple[str, ...] = (
+    "plan_id",
+    "product_order_id",
+    "state",
+    "site_id",
+)
+_ITEM_LIST_ORDER_BY = " ORDER BY created_at"
+
+_COUNT_FALLOUT_TASKS = "SELECT COUNT(*) FROM orchestration_fallout_task"
+_SELECT_FALLOUT_TASKS_BASE = (
+    f"SELECT {_FALLOUT_COLUMNS} FROM orchestration_fallout_task"
+)
+_FALLOUT_LIST_CONDITIONS: dict[str, str] = {
+    "product_order_id": "product_order_id = %s",
+    "state": "state = %s",
+}
+_FALLOUT_LIST_CONDITION_ORDER: tuple[str, ...] = ("product_order_id", "state")
+_FALLOUT_LIST_ORDER_BY = " ORDER BY created_at DESC"
+
+
+def _list_page(
+    conn: Executor,
+    *,
+    count_sql: str,
+    select_sql: str,
+    conditions: dict[str, str],
+    condition_order: tuple[str, ...],
+    values: dict[str, Any],
+    order_by: str,
+    offset: int,
+    limit: int,
+    row_mapper: Any,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page plus the total count for a filtered collection (the
+    service-ordering list pattern — fixed condition literals, bound values)."""
+    active = [key for key in condition_order if values.get(key) is not None]
+    where_parts = [conditions[key] for key in active]
+    params: tuple[Any, ...] = tuple(values[key] for key in active)
+    where = " WHERE " + " AND ".join(where_parts) if where_parts else ""
+
+    count_rows = _rows_of(conn.execute(count_sql + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(
+        conn.execute(
+            select_sql + where + order_by + _LIST_LIMIT_OFFSET, params + (limit, offset)
+        )
+    )
+    return total, [row_mapper(row) for row in rows]
+
+
+def list_plans(
+    conn: Executor,
+    *,
+    product_order_id: str | None = None,
+    service_order_id: str | None = None,
+    state: str | None = None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the plan collection (newest first) plus the total count."""
+    return _list_page(
+        conn,
+        count_sql=_COUNT_PLANS,
+        select_sql=_SELECT_PLANS_BASE,
+        conditions=_PLAN_LIST_CONDITIONS,
+        condition_order=_PLAN_LIST_CONDITION_ORDER,
+        values={
+            "product_order_id": product_order_id,
+            "service_order_id": service_order_id,
+            "state": state,
+        },
+        order_by=_PLAN_LIST_ORDER_BY,
+        offset=offset,
+        limit=limit,
+        row_mapper=_plan_from_row,
+    )
+
+
+def list_items(
+    conn: Executor,
+    *,
+    plan_id: str | None = None,
+    product_order_id: str | None = None,
+    state: str | None = None,
+    site_id: str | None = None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the plan-item collection (build order) plus the total."""
+    return _list_page(
+        conn,
+        count_sql=_COUNT_ITEMS,
+        select_sql=_SELECT_ITEMS_BASE,
+        conditions=_ITEM_LIST_CONDITIONS,
+        condition_order=_ITEM_LIST_CONDITION_ORDER,
+        values={
+            "plan_id": plan_id,
+            "product_order_id": product_order_id,
+            "state": state,
+            "site_id": site_id,
+        },
+        order_by=_ITEM_LIST_ORDER_BY,
+        offset=offset,
+        limit=limit,
+        row_mapper=_item_from_row,
+    )
+
+
+def list_fallout_tasks(
+    conn: Executor,
+    *,
+    product_order_id: str | None = None,
+    state: str | None = None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the fallout queue (newest first) plus the total count."""
+    return _list_page(
+        conn,
+        count_sql=_COUNT_FALLOUT_TASKS,
+        select_sql=_SELECT_FALLOUT_TASKS_BASE,
+        conditions=_FALLOUT_LIST_CONDITIONS,
+        condition_order=_FALLOUT_LIST_CONDITION_ORDER,
+        values={
+            "product_order_id": product_order_id,
+            "state": state,
+        },
+        order_by=_FALLOUT_LIST_ORDER_BY,
+        offset=offset,
+        limit=limit,
+        row_mapper=_fallout_from_row,
+    )
+
+
+# --------------------------------------------------------------------------
+# Command guards (task 4.4 — conditional UPDATEs; rowcount 0 ⇒ a concurrent
+# actor won the race and the caller treats it as a no-op or a 409)
+# --------------------------------------------------------------------------
+
+#: The revision-generation increment, OCC-guarded on the expected generation
+#: (rowcount 0 ⇒ a concurrent amendment changed the generation — the caller
+#: raises a retryable serialization conflict so the whole transaction retries).
+_INCREMENT_PLAN_GENERATION = (
+    "UPDATE orchestration_plan SET generation = %s, updated_at = now() "
+    "WHERE id = %s AND generation = %s"
+)
+
+#: The fallout retry: ``fallout → running`` with the new attempt, conditional
+#: on the item still being in fallout (rowcount 0 ⇒ someone else already
+#: retried it). ``last_error`` clears (a retry starts clean).
+_RETRY_ITEM = (
+    "UPDATE orchestration_plan_item "
+    "SET state = %s, attempt = %s, last_error = %s, "
+    "state_changed_at = now(), updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+
+#: The fallout skip: ``fallout → skipped``, conditional on the item still
+#: being in fallout (the coordinator makes dependents eligible from the
+#: committed row — skip satisfies a dependency edge).
+_SKIP_ITEM = (
+    "UPDATE orchestration_plan_item "
+    "SET state = %s, state_changed_at = now(), updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+
+#: The cancellation's in-transaction pending cancel: ``pending → cancelled``,
+#: conditional on the item still being pending (an item that started since
+#: the plan was loaded is not cancelled in place — it takes the control-
+#: callback path).
+_CANCEL_PENDING_ITEM = (
+    "UPDATE orchestration_plan_item "
+    "SET state = %s, state_changed_at = now(), updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+
+
+def increment_plan_generation(conn: Executor, plan_id: str, *, generation: int) -> bool:
+    """OCC-guarded generation increment: returns ``True`` when the UPDATE
+    landed (the expected generation still held), ``False`` on a concurrent
+    change (the caller retries the whole transaction)."""
+    cursor = conn.execute(
+        _INCREMENT_PLAN_GENERATION, (generation, plan_id, generation - 1)
+    )
+    return bool(getattr(cursor, "rowcount", 1))
+
+
+def retry_item(conn: Executor, item_id: str, *, attempt: int) -> bool:
+    """The conditional fallout retry (``fallout → running``, attempt set,
+    ``last_error`` cleared). Returns ``False`` (rowcount 0) when the item is
+    no longer in fallout — the caller answers 409."""
+    cursor = conn.execute(_RETRY_ITEM, ("running", attempt, None, item_id, "fallout"))
+    return bool(getattr(cursor, "rowcount", 1))
+
+
+def skip_item(conn: Executor, item_id: str) -> bool:
+    """The conditional fallout skip (``fallout → skipped``). Returns
+    ``False`` when the item is no longer in fallout — the caller answers
+    409."""
+    cursor = conn.execute(_SKIP_ITEM, ("skipped", item_id, "fallout"))
+    return bool(getattr(cursor, "rowcount", 1))
+
+
+def cancel_pending_item(conn: Executor, item_id: str) -> bool:
+    """The conditional cancellation cancel (``pending → cancelled``,
+    in-transaction — no execution exists yet). Returns ``False`` when the
+    item is no longer pending (it started since the plan was loaded — the
+    control-callback path owns it)."""
+    cursor = conn.execute(_CANCEL_PENDING_ITEM, ("cancelled", item_id, "pending"))
+    return bool(getattr(cursor, "rowcount", 1))
 
 
 # --------------------------------------------------------------------------
@@ -436,12 +684,17 @@ def insert_item(
     depends_on: list[str],
     ponr: bool,
     due_date: datetime | None,
+    resume_state: dict[str, Any] | None = None,
 ) -> str:
     """Insert one plan item in state ``pending``; return its row id.
 
     ``depends_on`` is the opaque jsonb edge list (resolved in Python, never
     filtered in SQL); ``pattern_version`` is stamped from the published read
     at build time (an in-flight plan keeps its version — D1).
+    ``resume_state`` carries the build-time input fingerprint
+    (``{"inputFingerprint": …}``) the amendment diff compares against — the
+    item table's only opaque slot readable at diff time (the rollover resume
+    reads its own keys; see the board challenge to technical-designer).
     """
     item_id = str(uuid.uuid4())
     conn.execute(
@@ -460,6 +713,7 @@ def insert_item(
             json.dumps(depends_on),
             ponr,
             due_date,
+            json.dumps(resume_state) if resume_state is not None else None,
         ),
     )
     return item_id
