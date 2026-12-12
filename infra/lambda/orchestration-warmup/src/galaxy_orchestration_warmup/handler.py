@@ -31,8 +31,12 @@ import os
 from typing import Any
 
 logger = logging.getLogger()
-# The Lambda Python runtime leaves the root logger at WARNING; set INFO so the
-# warm-up outcome is visible in CloudWatch Logs (the deploy-runbook check).
+# The Lambda Python runtime pre-configures the root logger (it already has a
+# handler), which makes ``basicConfig`` a no-op — it does NOT set the level then,
+# so INFO outcomes would be swallowed at the default WARNING. Set the level
+# explicitly (works whether or not the runtime added a handler), then let
+# basicConfig add a handler only if none exists.
+logger.setLevel(logging.INFO)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
 __all__ = ["lambda_handler"]

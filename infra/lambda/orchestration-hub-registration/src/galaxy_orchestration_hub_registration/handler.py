@@ -73,9 +73,13 @@ import urllib.request
 from typing import Any
 
 logger = logging.getLogger()
-# The Lambda Python runtime leaves the root logger at WARNING, which would
-# swallow the registration outcomes (INFO) — the deploy-time evidence of what
-# registered and what the legacy cleanup retired. Set INFO explicitly.
+# The Lambda Python runtime pre-configures the root logger (it already has a
+# handler), which makes ``basicConfig`` a no-op — it does NOT set the level then,
+# so the registration outcomes (INFO) — the deploy-time evidence of what
+# registered and what the legacy cleanup retired — would be swallowed at the
+# default WARNING. Set the level explicitly (works whether or not the runtime
+# added a handler), then let basicConfig add a handler only if none exists.
+logger.setLevel(logging.INFO)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
 __all__ = ["lambda_handler"]
