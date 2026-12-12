@@ -1712,6 +1712,168 @@ directly (ledger-idempotent; a second invocation reports `applied: 0`).
 Rollback of these additions: §5 "add-project-reporting-and-appointments (#7)
 rollback".
 
+## 3p. Orchestration stack — deploy (add-orchestration)
+
+One new stack plus **four additive entries** (design › Migration Plan 2–5; all
+are config/registry additions — **no delivered component's data or behavior
+changes**; orchestration only reads their APIs and events):
+
+1. `Galaxy-dev-Identity` — the **client-id-independent** Cedar entries only:
+   the two Cedar **schema actions** `orchestrationCommand` and the **new read
+   action `viewOrchestrationData`** (+ their entity types) in
+   `buildCedarSchema()`, and the two **role-keyed grants**
+   (`name/orchestrationCommandAccess` → order-operations;
+   `name/orchestrationReadAccess` → order-operations + integrationEngineer,
+   admin riding the delivered `adminFullAccess` blanket; **not**
+   customerProjectManager; fail closed like commands — m-1129/TM-ORCH-01). The
+   **client-id-pinned** policies (`registerHub`, the `publishEvent` binding,
+   the named-Client report grants) live in the **Orchestration** stack (entry
+   4 below), **not** here: they interpolate the orchestration M2M client id,
+   which ComponentIdentities provisions, and ComponentIdentities depends on
+   Identity — pinning them in Identity would close a CFN cycle (m-1143; the
+   delivered `serviceOrderingCommand`/`serviceOrderingRegisterHub`/
+   `serviceOrderingPublishBinding` precedent). Deploy Identity **before**
+   Orchestration.
+2. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'orchestration', clientName:
+   'galaxy-dev-orchestration-m2m', secretName:
+   'galaxy/dev/orchestration/m2m-client-secret'}` — its client id folds into
+   the **hub's** `GALAXY_AUTH_AUDIENCE` automatically (ADR-0004); deploy
+   ComponentIdentities **before** Orchestration (the stack consumes the client
+   id as a prop).
+3. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `orchestration_outbox` — redeploy EventHub **before** (or together with)
+   Orchestration. The component's three hub-listener registrations
+   (`component=service-ordering`, `component=product-ordering`,
+   `component=orchestration` — own item events; all callback `sqs:orchestration`)
+   run as a custom resource **inside** the Orchestration stack
+   (ensure-idempotent — re-registration reports AlreadyRegistered, creates no
+   duplicates).
+4. `Galaxy-dev-IntegrationHub` — a `hub_caller` seed row for `orchestration`
+   with `mode='durable'` (the delivered ADR-0017 registry; the hub then honors
+   `callbackId` and completes durable waits), **plus the cross-stack IAM grant
+   the durable-completion path needs** (TM-ORCH-03): the hub's execution role
+   gains `lambda:SendDurableExecutionCallbackSuccess` +
+   `lambda:SendDurableExecutionCallbackFailure` on the **orchestration
+   plan-item function ARN only** (`galaxy-dev-orchestration-plan-item`, no
+   wildcard, no other function, no `lambda:InvokeFunction`), as an additive
+   IntegrationHub-stack entry built from the **deterministic ARN string** of
+   the plan-item function (explicit `functionName`, a shared exported constant;
+   **never a cross-stack token reference** — Orchestration consumes
+   IntegrationHub's endpoint, so an IntegrationHub → Orchestration token
+   reference would close a CFN cycle; the delivered m-0751 precedent). Deploy
+   IntegrationHub **before** Orchestration. Without the grant the
+   durable-completion path fails at runtime; without the ARN pin it is
+   over-scoped.
+
+Full deploy order (Foundation is delivered; the additive updates to the
+existing stacks go first):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub
+           → IntegrationHub → Orchestration
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-Identity --profile aws-toolkit
+npx cdk deploy Galaxy-dev-ComponentIdentities --profile aws-toolkit
+npx cdk deploy Galaxy-dev-EventHub --profile aws-toolkit
+npx cdk deploy Galaxy-dev-IntegrationHub --profile aws-toolkit
+npx cdk deploy Galaxy-dev-Orchestration --profile aws-toolkit \
+  --outputs-file cdk-outputs.dev.json
+```
+
+**`Galaxy-dev-Orchestration`** (new): HTTP API (base path
+`/tmf-api/processFlowManagement/v4`, handler-side auth — the authorizer seam is
+deliberately unset) + router Lambda (`orchestration.router.handler`, the 14
+contracted operations) + coordinator Lambda (`orchestration.coordinator.handler`,
+SQS ESM on the delivery queue `galaxy-eventhub-orchestration` + DLQ,
+`maxReceiveCount` 5, batch 10, `ReportBatchItemFailures`) + the **plan-item
+durable function** (`orchestration.item_execution.handler`, the repository's
+first Lambda Durable Functions use — created **with durable execution enabled**
+via `durableConfig`, published version + alias **`live`**, execution role with
+`AWSLambdaBasicDurableExecutionRolePolicy` + self-invoke for the rollover +
+`SendDurableExecutionCallback*` for the coordinator/fallout path) + sweeper
+Lambda (`orchestration.sweeper.handler`, EventBridge Scheduler `rate(5 min)`).
+The migration custom resource applies the six DSQL tables
+(`orchestration_plan`, `orchestration_plan_item`, `orchestration_fallout_task`,
+`orchestration_plan_revision`, `orchestration_order_status`,
+`orchestration_outbox`) + async indexes (byte-identical bundled copies,
+parity-enforced; `schema_migrations` ledger — re-deploys are no-ops). The
+stack also carries the **client-id-pinned Cedar policies**
+(`name/orchestrationRegisterHub`, `name/orchestrationPublishBinding` pinned to
+`sourceComponent == "orchestration"`, and the named-Client report grants
+`name/orchestrationServiceOrderReport` / `name/orchestrationProductOrderReport`
+— TM-ORCH-05, `Client::<id>`-bound, never a blanket `principal is Client`),
+consuming the `m2mClientId` from ComponentIdentities as a prop. Outputs:
+`ApiEndpoint`, `DeliveryQueueUrl`, `PlanItemFunctionArn`.
+
+Verify: the stack's outputs are present; a re-deploy reports **no changes**
+(task 10.1); the hub-registration custom resource is ensure-idempotent (re-running
+reports AlreadyRegistered). Diagnose a failed migration or registration
+resource with:
+
+```bash
+aws cloudformation describe-stack-events --stack-name Galaxy-dev-Orchestration \
+  --profile aws-toolkit --region us-east-2
+```
+
+Already-applied migrations are skipped on retry, so a re-deploy resumes where
+the failure stopped.
+
+### Smoke (deploy verification, Migration Plan step 7 / task 10.2)
+
+```bash
+ORCH_URL=<Orchestration ApiEndpoint output>
+# 1. Unauthenticated read → TMF-shaped 401 (no token).
+curl -si "$ORCH_URL/tmf-api/processFlowManagement/v4/processFlow" | head -1
+# 2. CPM-role caller (galaxy-pm) → 403 on reads AND commands (viewOrchestrationData
+#    / orchestrationCommand are not granted to customerProjectManager).
+# 3. Accept a CPQ order → service orders → plans built (ServiceOrderCreateEvent)
+#    → items execute against the integration-hub stub: ONE hub-completed durable
+#    wait (the stub's signed callback completes the wait via the callbackId —
+#    proves the TM-ORCH-03 cross-stack grant end to end).
+# 4. A scripted failure lands in fallout and an operator retry resumes it;
+#    jeopardy raises and clears.
+# 5. The plan graph (GET /processFlow/{id}) and the order status
+#    (GET /orderStatus/{orderId}) read back from the projections.
+# 6. Real-AWS suite (task 8.4 — run AFTER this deploy):
+GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_orchestration_dev.py -q
+```
+
+The full walkthrough — including the demo story (plan graph, callbacks
+resolving waits, saga compensation, fallout + operator retry, jeopardy) — is
+`docs/demo/add-orchestration.md`.
+
+### Common failures
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| A hub-completed durable wait never completes (the item stays `waiting`) | The TM-ORCH-03 cross-stack grant missing, or the `hub_caller` row not in `durable` mode | Check the IntegrationHub stack's grant on `galaxy-dev-orchestration-plan-item` and the `hub_caller` seed row (`mode='durable'`); redeploy IntegrationHub |
+| Publish rejected 403 at the hub boundary | Wrong M2M client, or the publish binding not yet resolved | Check `GALAXY_M2M_CLIENT_ID` matches the ComponentIdentities entry and the `name/orchestrationPublishBinding` policy exists in the store |
+| Upstream report denied (Cedar) | The named-Client report grant missing | Redeploy `Galaxy-dev-Orchestration` (the `name/orchestrationServiceOrderReport` / `name/orchestrationProductOrderReport` permits are Orchestration-stack resources) |
+| `503 PolicyServiceUnavailable` on reads/commands | Verified Permissions unreachable | Fail closed by design — retry; the coordinator/sweeper are unaffected (no Cedar call on those paths) |
+| Events never reach a registered listener | Listener registered with `eventType=` instead of `component=` (m-0082) | Register with `component=orchestration` |
+| Plan-item invoke fails with an unqualified-ARN error | The durable function invoked unqualified | Invocations use the **qualified alias** `live` ARN (`GALAXY_PLAN_ITEM_FUNCTION_ARN`); unqualified fails for durable functions |
+
+### Operations knobs
+
+- **Delivery queue:** `galaxy-eventhub-orchestration` (+ `-dlq`,
+  `maxReceiveCount` 5) — the Studio DLQ redrive (change 9) picks up dead
+  letters; the coordinator dedupes on `eventId`, so a redrive is effect-free.
+- **Sweeper cadence:** the EventBridge Scheduler rule fires `rate(5 min)` —
+  jeopardy for timer-less items can lag the threshold by up to 5 minutes
+  (step-timer items raise jeopardy exactly at their `jeopardyAfter` wait
+  timeout); the risk fraction is `GALAXY_JEOPARDY_RISK_THRESHOLD` (default
+  `0.2`).
+- **Forward seam:** the jeopardy signal's consumer is project-management
+  (§3o "Forward seam") — orchestration's `PlanJeopardyRaisedEvent` /
+  `PlanJeopardyClearedEvent` carry the pinned payload, so the reconciliation
+  needs no change there.
+
+Rollback of this change: §5 "Orchestration stack teardown".
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -2864,12 +3026,138 @@ It must report **no changes** (idempotent re-deployment).
   stack is destroyed with the commands above. It must never become a
   de-facto simulator.
 
+- **Orchestration stack teardown** (`Galaxy-dev-Orchestration`, added by
+  `add-orchestration`; design › Migration Plan (Rollback)). Destroy it
+  **before** `Galaxy-dev-ComponentIdentities`, `Galaxy-dev-EventHub`,
+  `Galaxy-dev-IntegrationHub`, `Galaxy-dev-Identity` and `Galaxy-dev-Foundation`
+  — it consumes their outputs (the M2M client id, the hub endpoint, the
+  policy store). Most resources are CFN-managed and go with the stack: the
+  HTTP API + router/coordinator/plan-item/sweeper Lambdas, the delivery queue
+  `galaxy-eventhub-orchestration` + DLQ + ESM, the migration custom resource,
+  the hub-registration custom resource and the four client-id-pinned Cedar
+  policies (`name/orchestrationRegisterHub`, `name/orchestrationPublishBinding`,
+  `name/orchestrationServiceOrderReport`, `name/orchestrationProductOrderReport`
+  — `CfnPolicy` resources of this stack, in the Identity stack's store).
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `orchestration_plan`, `orchestration_plan_item`,
+     `orchestration_fallout_task`, `orchestration_plan_revision`,
+     `orchestration_order_status` (and their async indexes) and
+     `orchestration_outbox` are DDL applied by
+     `Custom::GalaxyOrchestrationMigrations`, not CFN resources. If you are
+     also destroying `Galaxy-dev-Foundation` (full teardown), the shared
+     cluster goes with it and this step is moot. If you keep the cluster, drop
+     the tables with any DSQL client (`admin` role), children before parents:
+
+       ```sql
+       DROP TABLE IF EXISTS orchestration_fallout_task;
+       DROP TABLE IF EXISTS orchestration_plan_revision;
+       DROP TABLE IF EXISTS orchestration_plan_item;
+       DROP TABLE IF EXISTS orchestration_order_status;
+       DROP TABLE IF EXISTS orchestration_plan;
+       DROP TABLE IF EXISTS orchestration_outbox;
+       ```
+
+  2. **The three hub listener registrations** (the `event_subscription` rows +
+     bus rules the deploy-time registration created for
+     `component=service-ordering` / `product-ordering` / `orchestration`, all
+     callback `sqs:orchestration`) — the registration custom resource's Delete
+     is a **no-op** (the queue is owned by this stack and is removed with it),
+     so unregister them **before** the destroy:
+
+       ```bash
+       API_URL=<EventHubApiUrl output>
+       ADMIN_TOKEN=<admin access token>
+       BASE="$API_URL/tmf-api/event/v4"
+       curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub?state=active&limit=50"
+       curl -s -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" "$BASE/hub/<subscription-id>"
+       # repeat for each of the three registrations
+       ```
+
+  3. **The dedicated M2M client and its secret.** The provisioner's Delete is
+     a **no-op** (ADR-0004) — the client `galaxy-dev-orchestration-m2m` and
+     the secret `galaxy/dev/orchestration/m2m-client-secret` survive every
+     destroy and the secret is **valid credentials** (~$0.40/month). Remove
+     them explicitly after the stack destroys (the commands also work if the
+     stack was already destroyed — look up the user pool id in the Cognito
+     console):
+
+       ```bash
+       USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+       M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+         --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+         --query "UserPoolClients[?ClientName=='galaxy-dev-orchestration-m2m'].ClientId" --output text)
+       aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+         --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+       aws secretsmanager delete-secret \
+         --secret-id "galaxy/dev/orchestration/m2m-client-secret" \
+         --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+       ```
+
+  **Revert the additive entries** (design › Migration Plan 2–5 — all are
+  config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `orchestration` entry
+     (`{component: 'orchestration', clientName:
+     'galaxy-dev-orchestration-m2m', secretName:
+     'galaxy/dev/orchestration/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy — the client id
+     then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the `orchestrationCommand` /
+     `viewOrchestrationData` action registrations (and their entity types) and
+     the `orchestrationCommandAccess` / `orchestrationReadAccess` policies from
+     `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper loses
+     `orchestration_outbox` — redeploy.
+  4. `Galaxy-dev-IntegrationHub`: the `hub_caller` **durable-mode row** for
+     `orchestration` is a DSQL row the seed custom resource UPSERTs — removing
+     the ComponentIdentities entry and redeploying IntegrationHub stops
+     re-seeding it but does **not** delete an existing row, so delete it
+     explicitly (any DSQL client, `admin` role):
+     `DELETE FROM hub_caller WHERE component = 'orchestration';` — and the
+     TM-ORCH-03 cross-stack grant (the hub execution role's
+     `SendDurableExecutionCallback*` on the plan-item ARN) is an
+     IntegrationHub-stack entry that goes away when the orchestration caller is
+     no longer configured.
+
+  Then destroy the stack (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-Orchestration --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-Orchestration \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/orchestration \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+  **Rollback of a failed deploy:** CloudFormation rolls back automatically —
+  diagnose with the `describe-stack-events` command in §3p. The change is
+  purely additive (new tables, a new stack, additive Cedar/identity/registry
+  entries); **no delivered component's data or behavior changes** (orchestration
+  only reads their APIs and events), so rolling back = redeploying the previous
+  template per stack (or reverting the four additive entries above). To redeploy
+  after a rollback, use the deploy order
+  `Foundation → Identity → ComponentIdentities → EventHub → IntegrationHub →
+  Orchestration` (§3p).
+
 - **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
   added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**
   `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` (after
-  `Galaxy-dev-ProductOrdering`, `Galaxy-dev-ProductCatalog`,
-  `Galaxy-dev-ServiceCatalog`, `Galaxy-dev-PartyAccount` and
-  `Galaxy-dev-EventHub`, which consume its
+  `Galaxy-dev-Orchestration` — added by `add-orchestration`, consumes the
+  orchestration publisher client id, and its own M2M client pair is removed by
+  the orchestration teardown above — and after `Galaxy-dev-ProductOrdering`,
+  `Galaxy-dev-ProductCatalog`, `Galaxy-dev-ServiceCatalog`,
+  `Galaxy-dev-PartyAccount` and `Galaxy-dev-EventHub`, which consume its
   client ids — and after `Galaxy-dev-ServiceOrdering`, which consumes its
   publisher client id, and after `Galaxy-dev-CpqSimulator` /
   `Galaxy-dev-OrderIntakeStub`, which consume the simulator client id). The

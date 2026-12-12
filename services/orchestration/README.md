@@ -1,61 +1,350 @@
-# orchestration
+# `services/orchestration` — the orchestration component (TMF701)
 
-The catalog-driven orchestration component (change `add-orchestration`).
+The Galaxy catalog-driven orchestration core (change `add-orchestration`,
+change 6 of the order-walking-skeleton initiative). It turns catalog data into
+running fulfillment: decomposition output (delivered service-ordering) plus
+each service item's **published** fulfillment pattern (delivered
+service-catalog) build a persisted **orchestration plan** — the dependency
+graph of **plan items** — and **each plan item runs as its own AWS Lambda
+Durable Functions execution** (the repository's first durable function,
+ADR-0020). A plain, event-driven **plan coordinator** starts newly eligible
+items, rolls order state up from committed rows and reports progress upstream;
+**no execution lives at order level**, so an order can stay open past 12
+months. Waits use callbacks with a polling fallback, a one-year rollover
+guard restarts long waits as a fresh generation, failures land in **fallout**
+with human actions, and jeopardy is raised on timers and a scheduled sweeper.
 
-Turns catalog data into running fulfillment:
+This is the heart of Galaxy: **new products need catalog data and patterns,
+not code** — the plan builder runs the same pure expander
+(`galaxy_fulfillment_dsl.expand()`) the dry run uses, so preview and execution
+cannot drift.
 
-- **Plans** — decomposition + fulfillment patterns build an orchestration
-  plan (stored in Aurora DSQL); one plan per service order, keyed on the
-  service order id, built by one shared idempotent module (sync REST
-  trigger and the coordinator's async entry share one result).
-- **Plan items** — each item runs as its own **Lambda Durable Functions**
-  execution (the repo's first durable function, ADR-0020): steps call
-  external systems through the integration hub, waits use callbacks with a
-  polling fallback, a one-year rollover guard restarts long waits as
-  generation `g+1`, and failures land in **fallout** with human actions
-  (retry / skip / compensate / cancel).
-- **Coordinator** — a plain, event-driven Lambda (no order-level execution,
-  so orders can stay open past 12 months) that starts newly eligible items,
-  rolls order state up from committed rows and sends upstream reports.
-- **Reads** — TMF701-surface projections (`processFlow` with the embedded
-  `job[]` graph, `job`, `falloutTask`, `orderStatus`) served from the plan
-  tables and event-fed roll-ups, never by querying durable executions.
+Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml)
+(the API) and [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
+(the seven produced + five consumed event types). Spec delta:
+[`openspec/changes/add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/add-orchestration/specs/orchestration/spec.md).
+Design: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/add-orchestration/design.md).
+ADR: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md).
+Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md).
 
-## Layout
+## API surface — 14 operations (base path `/tmf-api/processFlowManagement/v4`)
 
-| Path | Role |
-|---|---|
-| `src/orchestration/router.py` | HTTP API entry — 14 operations, JWT + Cedar gates |
-| `src/orchestration/reads.py` / `commands.py` | read surface / command handlers |
-| `src/orchestration/plan_builder.py` | shared idempotent plan building (D1) |
-| `src/orchestration/coordinator.py` | SQS ESM coordinator (envelope validation, TM-ORCH-04) |
-| `src/orchestration/item_execution.py` | the plan-item durable execution (ADR-0020) |
-| `src/orchestration/sweeper.py` | jeopardy reconciliation + unconfirmed-start re-invoke |
-| `src/orchestration/domain.py` | pure state machines, roll-up, rule tables |
-| `src/orchestration/repository.py` | parameterized SQL work functions (OCC-retried) |
-| `src/orchestration/events.py` | the seven `galaxy.orchestration.*` events + outbox |
-| `src/orchestration/hub_client.py` / `upstream_client.py` / `catalog_client.py` / `m2m.py` | client seams |
-| `src/orchestration/config.py` / `deps.py` | env configuration / DI seams |
-| `migrations/` | DSQL migrations (task 2.1) |
-| `outbox/` | `orchestration_outbox` DDL derived from py-common's `OUTBOX_DDL` (task 2.2) |
-| `tests/` | unit tests; `tests/workflows/` for the durable local runner |
+TMF701 **v4** (the published version): plans are `processFlow` resources and
+plan items `job` resources; `job`, `falloutTask` and `orderStatus` are
+**Galaxy-extension resources** under the TMF701 base path. Every operation
+follows TMF630 conventions (`id`/`href`/`@type`, TMF `Error` bodies,
+`offset`/`limit` + `X-Total-Count`/`X-Result-Count` on collections, `fields=`
+allow-list, TMF-shaped 404). Authentication is handler-side (Cognito JWT,
+RS256/JWKS) on **every** route; the **Cedar gate runs on all 14** and both
+gates **fail closed** (policy service unavailable → `503 ServiceUnavailable`,
+never access).
 
-## Contracts
+**Reads — gated by `viewOrchestrationData`** (granted to order-operations +
+integrationEngineer + admin; deliberately **not** customerProjectManager —
+orchestration exposes no customer-scoped read surface; the Project Portal's
+customer-scoped status comes from project-management projections, change
+`add-vertical-slice-ui`):
 
-- REST: `contracts/openapi/orchestration.yaml` (TMF701 v4 reads + Galaxy
-  extension commands under `/tmf-api/processFlowManagement/v4`).
-- Events: `contracts/asyncapi/orchestration.yaml` (seven produced, five
-  consumed; envelope = platform `CloudEventsEnvelope`).
+| Operation | Method + path | Notes |
+|---|---|---|
+| `listProcessFlow` | `GET /processFlow` | filters `orderId`/`serviceOrderId`/`state`; paging + totals headers; `fields=` allow-list |
+| `retrieveProcessFlow` | `GET /processFlow/{id}` | the plan **with the embedded `job[]` graph** — dependencies, item states, pattern version, PONR positions, jeopardy flags |
+| `listProcessFlowJob` | `GET /processFlow/{id}/job` | TMF701 sub-resource pattern |
+| `listJob` | `GET /job` | cross-plan collection; filters `planId`/`orderId`/`state`/`siteId` |
+| `retrieveJob` | `GET /job/{id}` | service-order-item ref, pattern version, attempt, external refs, last error, `rolled_over` surfaced |
+| `listFalloutTask` | `GET /falloutTask` | the fallout queue |
+| `retrieveFalloutTask` | `GET /falloutTask/{id}` | failure reason, attempts, redacted payload |
+| `retrieveOrderStatus` | `GET /orderStatus/{orderId}` | the order-level roll-up projection (`orchestration_order_status`) |
 
-## Local checks
+**Commands — gated by `orchestrationCommand`** (order-operations + admin;
+`Idempotency-Key` **required** — resubmission returns the original result;
+closed payloads, `additionalProperties: false`, no PATCH surface):
 
-```bash
-uv sync
-uv run ruff check services/orchestration
-uv run ruff format --check services/orchestration
-uv run mypy --strict services/orchestration
-uv run pytest services/orchestration/tests -q
+| Operation | Method + path | Payload | Notes |
+|---|---|---|---|
+| `triggerPlanBuilding` | `POST /planBuildingTrigger` | `{serviceOrderId}` | the sync entry; returns the plan, the **original** when one already exists (one plan per service order) |
+| `submitAmendment` | `POST /processFlow/{id}/amendment` | `{revisionRef}` | diffs the revision against the running plan; past-PONR → `409 AmendmentRejectedPastPONR` naming the item, **publishes nothing** |
+| `submitCancellation` | `POST /processFlow/{id}/cancellation` | `{cancellationRef}` | stops the plan; post-PONR items are reported upstream, not silently cancelled |
+| `holdProcessFlow` | `POST /processFlow/{id}/hold` | — | `active → hold`; a held plan is **frozen** (no new item starts) |
+| `unholdProcessFlow` | `POST /processFlow/{id}/unhold` | — | `hold → active` |
+| `actOnFalloutTask` | `POST /falloutTask/{id}/actions` | `{action: retry\|skip\|compensate\|cancel, comment?}` | unknown task → TMF `404` with non-empty `code`/`reason` |
+
+Reads are served from the plan tables and the order-status roll-up **only,
+never by querying durable executions** (design D10). Error model: `400`
+`InvalidInput`/`MissingIdempotencyKey`, `401` `Unauthorized`, `403`
+`Forbidden`, `404` `NotFound`, `409` `StateConflict`/`AmendmentRejectedPastPONR`,
+`503` `ServiceUnavailable` (fail closed), contained `500`.
+
+## State machines
+
+**Plan** (`orchestration_plan.state`): `active ↔ hold`, `active → completed`,
+`active → partial | failed` (terminal-with-failures), `active → cancelling →
+cancelled`. A hold freezes progress; `cancelling` reaches `cancelled` only once
+every item is terminal, traceable to `cancellation_ref`.
+
+**Plan item** (`orchestration_plan_item.state`, 11 states — the pinned machine
+in `domain.py › ITEM_TRANSITIONS`):
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> running: coordinator starts it (state guard)
+    pending --> cancelled: cancellation before any item starts
+    running --> waiting: callback / poll wait
+    running --> completed: sync completion
+    running --> rolled_over: 1-year rollover guard
+    running --> compensating: cancel control callback (pre-PONR)
+    running --> cancelled: cancel control callback (pre-PONR)
+    running --> fallout: retries exhausted
+    rolled_over --> running: g+1 execution continues from resume_state
+    waiting --> completed: result callback / poll confirmed
+    waiting --> fallout: retries exhausted / polling timed out
+    waiting --> skipped: skip (pre-PONR)
+    waiting --> compensating: cancel control callback (pre-PONR)
+    waiting --> cancelled: cancel control callback (pre-PONR)
+    fallout --> running: operator retry (new attempt, PONR-independent)
+    fallout --> skipped: operator skip (dependents eligible)
+    fallout --> compensating: operator compensate (pre-PONR)
+    fallout --> cancelled: operator cancel (pre-PONR)
+    fallout --> failed: operator window expired, no action (terminal)
+    compensating --> compensated: saga ends
+    compensating --> cancelled: saga ends
+    completed --> [*]
+    failed --> [*]
+    skipped --> [*]
+    compensated --> [*]
+    cancelled --> [*]
 ```
 
-The full operational README (API surface, state machines, env vars, runbook
-links) is written by the docs stage (task 9.1).
+`rolled_over` continuation (ADR-0020): `rolled_over` is the **execution's
+terminal result**, surfaced as an internal item state. The item transitions
+`running → rolled_over` (outbox-committed), the coordinator treats it as
+**continuation** (no dependent start, no upstream report, no re-publish), and
+the `g+1` execution's `load-context` transitions `rolled_over → running` and
+continues from `resume_state` — no duplicated work, none lost. `failed` is
+**terminal** with a single entry path (`fallout → failed`, the failure
+finalized when the operator window expires); the roll-up counts `failed` (a
+finalized failure), not `fallout` (work still in flight).
+
+## Item-start protocol and the two generation counters
+
+**Start protocol (design D3 / ADR-0020):** transaction first, named async
+invoke second, reconciliation sweeper as the safety net.
+
+1. The coordinator marks an eligible item `pending → running` in the **same
+   DSQL transaction** that writes its outbox row — a conditional
+   `UPDATE … WHERE state='pending'` state guard (rowcount 0 ⇒ someone else
+   started it — no-op).
+2. **After commit**, it asynchronously invokes the plan-item durable function
+   (qualified alias `live`) with **execution name
+   `<planItemId>-g<executionGeneration>-a<attempt>`** and the stable-tuple
+   payload `{planItemId, executionGeneration, attempt}` — the execution name is
+   the idempotency key, so a duplicate invoke is a no-op at the Lambda layer
+   (`DurableExecutionAlreadyStartedException` is caught as benign).
+3. If a crash leaves an item `running`-unconfirmed, the scheduled sweeper
+   re-invokes it; the name and the state guard make the re-invoke safe.
+
+**Two generation counters (ADR-0020 decision 2):**
+`orchestration_plan.generation` is the **revision** generation (incremented on
+each accepted revision — one plan per service order = one product order
+revision); `orchestration_plan_item.execution_generation` counts **execution
+restarts** of that item (rollover, and what the execution name uses).
+Conflating them would let a revision re-open an already-started item or let a
+rollover collide with a revision's name.
+
+## Control-callback validation (the PONR TOCTOU rule, TM-ORCH-02)
+
+Each wait exposes **one active callback** carrying `{kind:"result", …}` (the
+hub's durable completion, ADR-0017) **or** `{kind:"control", command}` (the
+coordinator / fallout action). First completion wins; late duplicates are
+no-ops. The coordinator's pre-send state check is an **optimization, not the
+guarantee** — between that check and the callback landing the item can complete
+and cross PONR. Therefore **the execution re-validates every control callback
+against its own phase and PONR position on receipt** before acting. "At PONR" =
+the current step is the PONR-flagged step; "past PONR" = the monotonic
+`past_ponr` fact (its own PONR-flagged step completed, or a PONR-flagged
+ancestor completed).
+
+| Command | Accepted only in | Rejected (no-op + audit) when |
+|---|---|---|
+| `cancel` | `wait-for-completion` (pre-PONR) or `wait-for-operator` | at/past PONR, or terminal state |
+| `compensate` | `wait-for-completion` (pre-PONR) or `wait-for-operator` | at/past PONR, or terminal state |
+| `amend` | `wait-for-completion` (pre-PONR) only | at/past PONR, terminal state, or any other phase |
+| `retry` | `wait-for-operator` only — **PONR-independent** (a post-PONR fallout item stays recoverable) | any other phase, or terminal state |
+| `skip` | `wait-for-operator` or a pre-PONR `wait-for-completion` | at/past PONR, terminal state, or any other phase |
+
+An **invalid command is a no-op + structured audit, never a state change** —
+the item state, `past_ponr`, the plan and the outbox are untouched, and the
+execution re-enters the same wait with a fresh callback id. This is what makes
+"items past PONR MUST NOT be changed in place" hold even when a cancel/amend
+callback lands after the item crossed PONR — the saga simply never runs.
+
+## Events — seven produced, envelope invariants
+
+All seven are CloudEvents 1.0, `type = galaxy.orchestration.<EventType>`,
+`source = urn:galaxy:orchestration`, written through the transactional outbox
+(`orchestration_outbox`, same DSQL transaction as the change) and published
+after commit through the hub boundary with the dedicated `orchestration`
+publisher client bound to `sourceComponent == "orchestration"`.
+
+| Event | Subject | Producer |
+|---|---|---|
+| `OrchestrationPlanCreateEvent` | plan id | plan builder |
+| `OrchestrationPlanStateChangeEvent` | plan id | coordinator |
+| `PlanItemStateChangeEvent` | item id | coordinator (start) + item execution (waiting/completed/failed/skipped/compensated/rolled_over) |
+| `PlanItemFalloutEvent` | item id | item execution |
+| `PlanJeopardyRaisedEvent` | item id | item execution (timer) or sweeper |
+| `PlanJeopardyClearedEvent` | item id | item execution, sweeper or coordinator |
+| `PlanMilestoneReachedEvent` | item id | item execution (a **named** step completed — D13/m-1104) |
+
+**Envelope invariants (contract-pinned):** `subject` = the affected resource
+id; the `correlationid` extension is **always** present (the acting request's
+correlation id, preserved end to end); the `orderid` extension is **always**
+present and equals the **product order** id (every orchestration event is
+order-scoped); `data.eventId` equals the envelope `id` (consumers deduplicate
+on it). Exactly one event per effect, **zero for a rejected command**.
+
+**Consumed** (triggers, not data sources — the coordinator re-reads item/plan
+state from DSQL for every branch, including its own item events):
+`ServiceOrderCreateEvent` and `CancelServiceOrderCreateEvent`
+(service-ordering), `ProductOrderCreateEvent` revision branch
+(product-ordering), and orchestration's own `PlanItemStateChangeEvent` /
+`PlanItemFalloutEvent`. Envelope validation is pinned (TM-ORCH-04): `source`
+must equal the expected component for the registration it arrived on and
+`type` must be in the known contracted set — any other failure is a **permanent
+reject** (logged + acked, never executed, never retried).
+
+## Upstream reporting seam (design D9)
+
+Orchestration **reports, never writes**, order state (board m-1100). The
+coordinator maps plan roll-up to the delivered `fulfillmentStatusReport`
+signals — `POST /serviceOrder/{id}/fulfillmentStatusReport` and
+`POST /productOrder/{id}/fulfillmentStatusReport` — with an `Idempotency-Key`
+`<planId>-<signal>-<generation>` (a redelivered report replays the original
+result):
+
+| Plan roll-up condition | Signal |
+|---|---|
+| first item starts | `firstActivity` |
+| all items `completed` | `workComplete` |
+| all terminal, ≥1 completed, some failed/skipped, no work left | `workPartial` |
+| all terminal, 0 completed, failures, no work left | `workFailed` |
+| cancellation accepted, running items exist | `workMustStop` |
+| all pre-PONR items compensated/cancelled, post-PONR reported | `assessmentComplete` |
+| plan `cancelled` (all items terminal) | `cancellationConfirmed` |
+
+**PONR facts:** an item is past PONR when its own step is PONR-flagged and
+completed, or any transitive `depends_on` ancestor is PONR-flagged and
+completed; the coordinator sets `past_ponr` (monotonic, true-only) and includes
+per-item `items[].pastPONR = true` facts in the next report when an item
+crosses. A report whose transition the owning component's state machine
+disallows returns **409** — logged and retried via SQS redelivery, never fatal
+(a report never moves an order against its state machine).
+
+## Configuration (environment variables, design › Configuration)
+
+Set by the `Galaxy-dev-Orchestration` stack; no SSM parameters, no secret
+values in config. The JWT/Cedar/idempotency vars are the **router's**; the
+coordinator and the durable plan-item function read only the DSQL / dedupe /
+function-ARN / client vars (the delivered service-ordering split).
+
+| Variable | Set on | Purpose |
+|---|---|---|
+| `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | all four | DSQL connection; user `admin` (ICA-12) |
+| `GALAXY_VP_POLICY_STORE_ID` | router | Cedar policy store |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | router | JWT verification; audience = PKCE web client + the orchestration M2M client id |
+| `IDEMPOTENCY_TABLE_NAME` | router + coordinator | shared `galaxy-idempotency` table |
+| `GALAXY_DEDUPE_TABLE` | coordinator | shared `galaxy-event-dedupe` table (claim `{coordinator}#<eventId>`) |
+| `GALAXY_HUB_PUBLISH_URL` | router + coordinator | hub-boundary publish endpoint (ADR-0001) |
+| `GALAXY_HUB_URL` | plan-item | the hub seam (`/invoke` with `callbackId`, `/poll`) — fixed target, no SSRF surface |
+| `GALAXY_SERVICE_ORDERING_API_URL` | coordinator | service-order read + `fulfillmentStatusReport` receiver (fixed base) |
+| `GALAXY_PRODUCT_ORDERING_API_URL` | coordinator | product-order progress reports (fixed base) |
+| `GALAXY_SERVICE_CATALOG_API_URL` | coordinator + plan-item | published-pattern read (fixed base) |
+| `GALAXY_M2M_CLIENT_ID` | all four | the dedicated client (hub publish, reports, catalog read) |
+| `GALAXY_AUTH_TOKEN_ENDPOINT` | all four | client-credentials token exchange |
+| `GALAXY_M2M_SECRET_NAME` | all four | the M2M secret's name (value never an env var) |
+| `GALAXY_PLAN_ITEM_FUNCTION_ARN` | coordinator + sweeper | the plan-item **qualified alias** ARN (async invoke target; unqualified fails for durable functions) |
+| `GALAXY_JEOPARDY_RISK_THRESHOLD` | sweeper | the jeopardy risk fraction (default `0.2` — due date − 20% of the item's window, or the pattern's `jeopardyAfter` when present) |
+| `GALAXY_ROLLOVER_MARGIN_DAYS` | plan-item | the 1-year rollover guard margin (`cap = 365d − elapsed − 7d`) |
+| `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
+
+**Secrets (by name only):** `galaxy/dev/orchestration/m2m-client-secret`
+(Secrets Manager; provisioned by the `Galaxy-dev-ComponentIdentities` registry,
+read at run time by `m2m.py`, never logged, cached or returned). **External-origin
+data redaction (TM-ORCH-06):** `assert_no_secrets` runs before `external_refs`
+is persisted and before any callback/result payload is logged.
+
+## Module layout (design › Handlers)
+
+```text
+src/orchestration/
+  config.py             env-var configuration (API base path, auth config)
+  deps.py               injectable seams (DSQL provider, VP client, secrets,
+                        publisher, hub/upstream/catalog clients, Lambda client)
+  router.py             path dispatch → per-route tmf_handlers (14 operations)
+  reads.py              the TMF701 read surface (plan graph, job, fallout, order status)
+  commands.py           command handlers (trigger, amendment, cancellation, hold, fallout actions)
+  plan_builder.py       the shared idempotent plan-building module (D1)
+  coordinator.py        the SQS ESM coordinator (envelope validation, TM-ORCH-04)
+  item_execution.py     the plan-item durable execution (ADR-0020)
+  sweeper.py            jeopardy reconciliation + unconfirmed-start re-invoke
+  domain.py             pure state machines, roll-up, rule tables
+  repository.py         parameterized SQL work functions (OCC-retried)
+  events.py             the seven galaxy.orchestration.* events + outbox
+  hub_client.py         the hub seam (/invoke with callbackId, /poll)
+  upstream_client.py    service-ordering + product-ordering clients (reports)
+  catalog_client.py     published-pattern resolution (cached, immutable)
+  m2m.py                the dedicated M2M token provider
+migrations/             six orchestration_* tables + async indexes
+outbox/                 orchestration_outbox (derived from py-common OUTBOX_DDL)
+tests/                  unit tests; tests/workflows/ for the durable local runner
+```
+
+## Build entry points
+
+- `orchestration.router.handler` — the API Lambda (HTTP API proxy).
+- `orchestration.coordinator.handler` — the consumer Lambda (SQS ESM,
+  `ReportBatchItemFailures`, batch 10).
+- `orchestration.item_execution.handler` — the plan-item **durable** function
+  (`@durable_execution`, alias `live`, async invoke).
+- `orchestration.sweeper.handler` — the EventBridge Scheduler reconciliation
+  function (`rate(5 min)`).
+
+## Run and test locally
+
+Lint, typecheck and the unit/durable suites run from the component directory
+(the repo's per-workspace convention — `npm run lint` / `npm run typecheck`
+drive these; the mypy overrides for the boto3/botocore stubs live in this
+component's `pyproject.toml`, so run mypy here, not from the repo root):
+
+```bash
+uv sync                                        # repo root (uv workspace)
+cd services/orchestration
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy --strict src
+uv run pytest tests -q                          # unit + durable local runner (no AWS)
+uv run pytest tests/workflows -q                # the durable plan-item tests alone
+```
+
+The contract, AsyncAPI-envelope, security and integration suites live at the
+repo root (they drive the real handlers across components):
+
+```bash
+# from the repo root
+uv run --with schemathesis pytest tests/contract/test_orchestration_contract.py -q
+uv run --with schemathesis pytest tests/contract/test_orchestration_asyncapi.py -q
+uv run --with cedarpy pytest tests/security/test_orchestration_security.py -q
+GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_orchestration_dev.py -q   # after deploy
+```
+
+The unit suite runs entirely against fakes (no AWS, no network).
+`tests/workflows/` drives the `@durable_execution` handler through the
+Durable Functions SDK's `DurableFunctionTestRunner` (`skip_time=True` — the
+virtual clock advances waits instantly) and looks the named steps up by name;
+it covers the happy path, replay after each wait, callback success/failure/
+timeout, the polling fallback, retry exhaustion → fallout, compensation order,
+the control-callback legs (including invalid commands → no-op + audit) and the
+rollover guard. The integration suite (task 8.4, deploy-gated) seeds catalog
+and order data through the delivered APIs and exercises one hub-completed
+durable wait against the deployed stack.

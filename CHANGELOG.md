@@ -3,6 +3,79 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-orchestration (2026-12-12)
+
+### Added
+
+- **orchestration** (§2.1 capability — roadmap #6, the catalog-driven
+  orchestration core; new `services/orchestration` component and the new
+  `Galaxy-dev-Orchestration` stack — the repository's **first Lambda Durable
+  Functions** use, ADR-0020):
+  - **Plan building** — each created service order becomes a persisted
+    orchestration plan (the dependency graph of plan items) by expanding each
+    service item's **published** fulfillment-pattern version with the shared
+    pure expander (`galaxy_fulfillment_dsl.expand()` — the same function the
+    catalog dry run uses, so preview and execution cannot drift), including
+    per-site fan-out. Triggered asynchronously from the
+    `ServiceOrderCreateEvent` and synchronously over REST, sharing **one
+    idempotent handler** keyed on the service order id (one plan per service
+    order; a duplicate returns the original and publishes nothing further).
+    **New products need catalog data and patterns, not code.**
+  - **Plan-item durable executions** — one long-lived durable execution per
+    plan item (never one at order level, so orders stay open past 12 months):
+    invoke the target system through the integration hub, wait for a callback
+    with a polling fallback, honour the one-year rollover guard (persist state
+    and restart as a fresh generation `g+1`, `rolled_over` continuation), and
+    run saga compensations in reverse order before PONR. Named-execution
+    idempotency + the coordinator's state guard make duplicate starts
+    structurally impossible.
+  - **Plan coordinator** — a plain, event-driven Lambda (SQS ESM) that starts
+    newly eligible items, rolls plan/order state up from committed rows
+    (OCC-retried, outbox-committed), diffs revisions and cancellations against
+    the running plan (generation increment, PONR-aware), and reports progress
+    upstream. **Events are triggers, not data sources** — every branch re-reads
+    state from DSQL; envelope validation is pinned (TM-ORCH-04).
+  - **Upstream reporting** — orchestration **reports, never writes**, order
+    state: `fulfillmentStatusReport` signals (`firstActivity`, `workComplete`,
+    `workPartial`/`workFailed`, `workMustStop` → `assessmentComplete` →
+    `cancellationConfirmed`) with per-item PONR facts and an `Idempotency-Key`;
+    a `409` is retried via redelivery, never fatal (the owning component's
+    state machine is the authority).
+  - **Amendments and cancellation** — on a revision, diff against the running
+    plan (unchanged items untouched, new items added, pre-PONR items amended or
+    cancelled in place via control callbacks, post-PONR changes realized as
+    follow-on items or rejected with a TMF-shaped report); on cancellation,
+    stop the plan, cancelling pre-PONR items in place and **reporting post-PONR
+    items rather than silently dropping them**.
+  - **Jeopardy and fallout** — jeopardy raised on step timers and a scheduled
+    sweeper (rate 5 min), cleared on recovery, rolled up to plan and order;
+    items that exhaust their step retries become fallout tasks with retry /
+    skip / compensate / cancel actions (idempotent, `Idempotency-Key`
+    required). Retries are layered (durable step retries → SQS redelivery →
+    fallout), never doubled.
+  - **Control-callback validation** — every control callback is re-validated by
+    the execution against its own phase and PONR position on receipt (the PONR
+    TOCTOU rule, TM-ORCH-02); an invalid command is a no-op + audit, never a
+    state change.
+  - **TMF701 exposure** — plans as `processFlow` resources and plan items as
+    `job` resources under `/tmf-api/processFlowManagement/v4` (TMF701 v4,
+    TMF630 conventions), with Galaxy-extension commands (plan-building trigger,
+    amendment, cancellation, hold/unhold, `falloutTask` + actions). **14
+    operations**; reads gated by the new `viewOrchestrationData` Cedar action
+    and commands by `orchestrationCommand` (both fail closed; reads
+    deliberately **not** granted to customerProjectManager — m-1129/TM-ORCH-01).
+  - **Seven events** (`galaxy.orchestration.*`: plan create/state change, item
+    state change, fallout, jeopardy raised/cleared, milestone reached) in the
+    platform convention — CloudEvents 1.0, `source=urn:galaxy:orchestration`,
+    `correlationid` **and** `orderid` always, outbox-committed in the same
+    transaction as the change; status served from event-fed projections, never
+    by querying executions.
+  - **Security** — external-origin data redacted before persistence/logging
+    (TM-ORCH-06); named-Client report grants (never a blanket `principal is
+    Client`, TM-ORCH-05); the cross-stack hub→plan-item callback grant is
+    ARN-only (TM-ORCH-03); the delivery queue follows the producer-trust
+    invariant (m-0919/m-1119).
+
 ## add-project-reporting-and-appointments (2026-12-11)
 
 ### Added
