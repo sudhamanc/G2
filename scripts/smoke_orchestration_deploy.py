@@ -242,9 +242,12 @@ def leg_happy_chain(admin):
     states = [j.get("state") for j in jobs]
     log(f"  final states: {states}")
     RESULTS["happy_final_states"] = states
+    # Each transition is {"at": ..., "changed": {"stepId/siteId": state}} —
+    # check the CHANGED dict's values (a prior version unpacked the dict's
+    # keys, so `ch` was the string "changed" and this was always False).
     advanced = any(
-        "secure-site" in str(ch) or "confirm" in str(ch)
-        for _, ch in RESULTS["happy_transitions"]
+        "secure-site" in str(t["changed"]) or "confirm" in str(t["changed"])
+        for t in RESULTS["happy_transitions"]
     )
     RESULTS["happy_advanced"] = advanced
     log(f"  coordinator ADVANCE observed (dependents started): {advanced}")
@@ -255,6 +258,17 @@ def leg_happy_chain(admin):
 
 def leg_fallout_retry(admin):
     log("\n=== LEG 3: scripted failure -> fallout -> operator retry resumes ===")
+    # Ensure a CLEAN registry first: `failOnce` must be ABSENT so the step
+    # fails with the hub's unknown-operation (non-retryable) -> fallout. A
+    # leftover from an interrupted prior run (whose LEG 5 revert never ran)
+    # would let the invoke succeed and skip the fallout leg entirely.
+    st, sys_now, _ = call("GET", f"{HUB}/integrationSystem/{STUB_SYSTEM}", admin)
+    if st == 200 and any(op.get("name") == "failOnce" for op in sys_now.get("operations", [])):
+        ops = [op for op in sys_now.get("operations", []) if op.get("name") != "failOnce"]
+        st2, _, _ = call("PATCH", f"{HUB}/integrationSystem/{STUB_SYSTEM}", admin,
+                         {"operations": ops}, ctype="application/merge-patch+json",
+                         idem=str(uuid.uuid4()))
+        log(f"  pre-clean: removed leftover failOnce -> {st2}")
     steps = [stub_step("do-work", [], operation="failOnce")]
     seed = seed_pattern(admin, steps, "fallout")
     po_id, so_id = create_order(admin, seed, sites=1)
@@ -317,8 +331,19 @@ def leg_fallout_retry(admin):
 
 
 def leg_jeopardy(admin):
-    log("\n=== LEG 4: jeopardy probe (wait-timeout path) ===")
-    steps = [stub_step("slow-step", [], jeopardy="PT2S")]
+    # The wait-timeout jeopardy path CANNOT be exercised through the hub with
+    # the current stub: it delivers its callback INLINE before its 202
+    # (IH-8.4-1), so the callback resolves the durable wait before any
+    # jeopardyAfter window elapses. A window SHORTER than the cold invoke+
+    # callback chain (PT2S) instead makes the callback delivery itself fail
+    # (CallbackTimeoutException -> the hub's /invoke 500s). So this leg uses a
+    # window the inline callback beats (PT60S): the item completes via the
+    # callback and jeopardy is NOT raised — documenting that the raise/clear
+    # path needs the change-#8 slow-timer / never-callback simulator hook (the
+    # design's Integration section defers it). The mechanism is proven by the
+    # durable local runner (factory/test-report.md).
+    log("\n=== LEG 4: jeopardy probe (inline-callback stub resolves the wait — raise/clear needs the #8 hook) ===")
+    steps = [stub_step("slow-step", [], jeopardy="PT60S")]
     seed = seed_pattern(admin, steps, "jeopardy")
     due = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     po_id, so_id = create_order(admin, seed, sites=1, requested_completion=due)
