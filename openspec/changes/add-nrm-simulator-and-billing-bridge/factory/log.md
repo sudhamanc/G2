@@ -219,3 +219,13 @@ IntegrationHub redeploy carrying test-1 fixes (a0b55653 hub read-timeout + 91284
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: none
 - Decision: —
+## 47. test · test-engineer · CHANGES_REQUESTED · 2026-12-12T05:36:05Z
+Slow-leg residual root-caused to BB-DEV-5: the stranding fix (a0b55653+91284fb5) WORKS (fresh slow repro reaches sent with externalChargeRef), but the hub /poll step 2a (poll.py:62-69) returns the correlation's stored result.data which carries Decimal (boto3 DynamoDB deserializer); the handler json.dumps (galaxy_common/handler.py:148) raises TypeError -> /poll 500 -> the sweeper's poll_status never sees confirmed and marks the instruction failed. The poll fallback is self-defeating (first completing poll poisons later polls) and is the only confirmation path under slow (callback lost — arrives before correlation registered). Fix: coerce Decimal->int/float reading correlation result.data (CorrelationStore.get / run_poll) or a default= encoder in the handler json.dumps; sweep other paths echoing a stored correlation payload.
+- Artifacts: none
+- Issues: BB-DEV-5 (backend-developer, m-1164)
+- Decision: Dispatch backend-developer for the Decimal-serialization fix; then devops redeploys IntegrationHub; then test-engineer re-runs the slow leg. 9.3 stays unticked until green.
+## 48. build · backend-developer · PASS · 2026-12-12T05:44:10Z
+BB-DEV-5 fixed (dd8256d8): hub /poll Decimal serialization. Source fix — CorrelationStore.get/scan_undelivered coerce Decimal→int/float at the DynamoDB read boundary (new galaxy_common.jsonsafe.json_safe), so every echo path (poll step 2a, receiver completion read→delivery, sweeper, adoption) is JSON-safe at the source; defense-in-depth — tmf_handler _proxy + delivery body/durable payload json.dumps carry default=json_default. 8 new tests, each proven to fail against pre-fix behaviour with the exact production TypeError; suites green (integration-hub 298, py-common 181, billing-bridge 193; ruff+format+mypy --strict clean). m-1164 answered + marked fixed; review-request m-1170 to test-engineer. NOT redeployed — devops redeploys IntegrationHub, then the 9.3 slow leg re-runs.
+- Artifacts: packages/py-common/src/galaxy_common/jsonsafe.py,services/integration-hub/src/integration_hub/correlation.py,services/integration-hub/src/integration_hub/delivery.py,packages/py-common/src/galaxy_common/handler.py
+- Issues: BB-DEV-5
+- Decision: —
