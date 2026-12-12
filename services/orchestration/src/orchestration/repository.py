@@ -60,6 +60,7 @@ __all__ = [
     "update_item_callback",
     "update_item_execution",
     "update_item_external_refs",
+    "update_item_input_fingerprint",
     "update_item_rollover",
     "update_item_state",
     "update_plan_state",
@@ -179,6 +180,16 @@ _UPDATE_ITEM_EXECUTION = (
 )
 _UPDATE_ITEM_CALLBACK = (
     "UPDATE orchestration_plan_item SET callback_id = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+#: The amend leg's fingerprint refresh (D8): after an in-place amendment the
+#: item's build inputs are the post-revision characteristics, so the
+#: build-time ``input_fingerprint`` is updated to the amended fingerprint —
+#: otherwise the next revision's diff would compare against the stale
+#: build-time fingerprint and re-flag an already-amended item as changed.
+_UPDATE_ITEM_INPUT_FINGERPRINT = (
+    "UPDATE orchestration_plan_item SET input_fingerprint = %s, "
+    "updated_at = now() "
     "WHERE id = %s"
 )
 _UPDATE_ITEM_EXTERNAL_REFS = (
@@ -917,6 +928,16 @@ def update_item_callback(conn: Executor, item_id: str, *, callback_id: str) -> N
     it to the hub; a wait re-entry refreshes it so control commands reach the
     fresh wait)."""
     conn.execute(_UPDATE_ITEM_CALLBACK, (callback_id, item_id))
+
+
+def update_item_input_fingerprint(
+    conn: Executor, item_id: str, *, input_fingerprint: str
+) -> None:
+    """Refresh the item's build-time ``input_fingerprint`` after an in-place
+    amendment (the amend leg — D8): the item's build inputs are now the
+    post-revision characteristics, so the next revision's diff compares against
+    the amended fingerprint (not the stale build-time one)."""
+    conn.execute(_UPDATE_ITEM_INPUT_FINGERPRINT, (input_fingerprint, item_id))
 
 
 def update_item_external_refs(

@@ -57,7 +57,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from galaxy_common import db
 from galaxy_common.secrets import assert_no_secrets
-from orchestration import deps, domain, events, repository
+from orchestration import deps, domain, events, plan_builder, repository
 
 __all__ = ["handler"]
 
@@ -241,7 +241,7 @@ def handler(event: Any, context: DurableContext) -> dict[str, Any]:
 
     if ctx["completion_mode"] == "sync":
         return _run_sync(context, ctx)
-    return _run_callback_or_poll(context, ctx)
+    return _invoke_and_wait(context, ctx, attempt=attempt, reentry=0)
 
 
 # --------------------------------------------------------------------------
@@ -331,6 +331,13 @@ def _make_load_context(
             "siteId": item.get("site_id"),
             "serviceCharacteristic": service.get("serviceCharacteristic") or [],
         }
+        # The current build-input fingerprint (the same SHA-256 the plan builder
+        # stamps at build time). The amend leg refreshes the item's
+        # ``input_fingerprint`` column with it (D8) so the next revision's diff
+        # compares against the amended build inputs.
+        current_fingerprint = (
+            plan_builder.input_fingerprint(soi) if soi is not None else None
+        )
 
         # The PONR position (the control-callback rule table classifies
         # against it) over the plan's items.
@@ -398,6 +405,7 @@ def _make_load_context(
                 _parse_iso(item.get("state_changed_at")) or _now()
             ).isoformat(),
             "payload": mapped_payload,
+            "current_fingerprint": current_fingerprint,
             "compensations": compensations,
             "phase": phase,
             "attempt": attempt,
@@ -449,12 +457,16 @@ def _compensations_for(
 
 
 def _run_sync(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
-    """``completion_mode: sync`` — invoke, then complete (or fallout)."""
-    invoke_result = context.step(_make_invoke_system(ctx, None), name="invoke-system")
+    """``completion_mode: sync`` — invoke, then complete (or fallout). Sync
+    items complete without a wait, so the amend/retry control-callback legs do
+    not apply to them (there is no active callback to receive a command)."""
+    invoke_result = context.step(
+        _make_invoke_system(ctx, None, int(ctx["attempt"]), 0), name="invoke-system"
+    )
     if invoke_result["status"] == "completed":
         context.step(_make_complete_item(ctx), name="complete-item")
         return {"status": "completed"}
-    return _handle_failure(context, ctx, invoke_result)
+    return _handle_failure(context, ctx, invoke_result, 0)
 
 
 # --------------------------------------------------------------------------
@@ -462,36 +474,70 @@ def _run_sync(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
-def _run_callback_or_poll(
-    context: DurableContext, ctx: dict[str, Any]
+def _suffix(reentry: int) -> str:
+    """The operation-name suffix for a re-entry (amend / retry). Re-entry 0 is
+    the initial run (no suffix); each amend/retry re-entry gets ``-r<k>``. The
+    counter is derived from the checkpointed callback payload, so the name at
+    every operation position is deterministic across replays (the SDK validates
+    the name per position)."""
+    return "" if reentry == 0 else f"-r{reentry}"
+
+
+def _invoke_and_wait(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    attempt: int,
+    reentry: int,
 ) -> dict[str, Any]:
-    """``completion_mode: callback|poll`` — the rollover guard, the callback,
-    the invoke, then the wait (with the polling fallback)."""
+    """The invoke + wait-for-completion flow — shared by the initial run
+    (``reentry=0``) and the amend/retry re-entries (``reentry=k``). The
+    rollover guard, the callback and the invoke carry the re-entry suffix so
+    every re-run is a distinct, deterministically-named operation.
+
+    **Reconciliation (pinned):** the execution **self-heals** the amend/retry
+    re-run legs — the re-invoked step runs inside THIS execution (a fresh named
+    invoke + wait), so no sweeper/coordinator reconciliation is needed for the
+    control-callback path. The coordinator's re-invoke (``commands``) only
+    covers the *execution-already-ended* retry path; the sweeper only covers
+    *unconfirmed starts* (``execution_arn`` null)."""
+    suffix = _suffix(reentry)
     wait_seconds = float(ctx["wait_seconds"])
-    guard = context.step(_make_rollover_guard(ctx, wait_seconds), name="rollover-guard")
+    guard = context.step(
+        _make_rollover_guard(ctx, wait_seconds), name=f"rollover-guard{suffix}"
+    )
     if guard.get("rollover"):
         return _run_rollover(context, ctx)
     capped = float(guard.get("capped_wait", wait_seconds))
 
     callback = context.create_callback(
-        name="wait-for-completion",
+        name=f"wait-for-completion{suffix}",
         config=CallbackConfig(timeout=Duration.from_seconds(capped)),
     )
     invoke_result = context.step(
-        _make_invoke_system(ctx, callback.callback_id), name="invoke-system"
+        _make_invoke_system(ctx, callback.callback_id, attempt, reentry),
+        name=f"invoke-system{suffix}",
     )
     if invoke_result["status"] == "failed":
-        return _handle_failure(context, ctx, invoke_result)
+        return _handle_failure(context, ctx, invoke_result, reentry)
 
-    return _wait_for_completion(context, ctx, callback)
+    return _wait_for_completion(
+        context, ctx, callback, attempt=attempt, reentry=reentry
+    )
 
 
 def _wait_for_completion(
-    context: DurableContext, ctx: dict[str, Any], callback: Any
+    context: DurableContext,
+    ctx: dict[str, Any],
+    callback: Any,
+    *,
+    attempt: int,
+    reentry: int,
 ) -> dict[str, Any]:
     """Wait for the one active callback (result or control). First completion
     wins; an invalid control command is a no-op + audit and re-enters the wait
     with a fresh callback id."""
+    suffix = _suffix(reentry)
     iteration = 0
     while True:
         iteration += 1
@@ -499,24 +545,24 @@ def _wait_for_completion(
             # Re-enter with a fresh callback id (the invalid command consumed
             # the previous one); persist it so control commands reach this wait.
             callback = context.create_callback(
-                name=f"wait-for-completion-{iteration}",
+                name=f"wait-for-completion{suffix}-i{iteration}",
                 config=CallbackConfig(
                     timeout=Duration.from_seconds(float(ctx["wait_seconds"]))
                 ),
             )
             context.step(
                 _make_update_callback(ctx, callback.callback_id),
-                name="refresh-callback",
+                name=f"refresh-callback{suffix}-i{iteration}",
             )
 
         try:
             raw = callback.result()
         except CallbackTimeoutError:
             # Wait timeout → raise jeopardy, then switch to polling.
-            context.step(_make_raise_jeopardy(ctx), name="raise-jeopardy")
-            return _run_polling(context, ctx)
+            context.step(_make_raise_jeopardy(ctx), name=f"raise-jeopardy{suffix}")
+            return _run_polling(context, ctx, reentry)
         except CallbackExternalError:
-            return _handle_fallout(context, ctx, "callback failed externally")
+            return _handle_fallout(context, ctx, "callback failed externally", reentry)
 
         # Validate against the closed models; assert_no_secrets before logging
         # (TM-ORCH-06).
@@ -545,41 +591,118 @@ def _wait_for_completion(
                     },
                 )
                 continue
-            return _act_on_control(context, ctx, payload.command)
+            return _act_on_control(
+                context, ctx, payload.command, attempt=attempt, reentry=reentry
+            )
 
         # kind == "result"
         if payload.error is None:
-            context.step(_make_complete_item(ctx), name="complete-item")
+            context.step(_make_complete_item(ctx), name=f"complete-item{suffix}")
             return {"status": "completed"}
-        return _handle_failure(context, ctx, _result_to_invoke_result(payload))
+        return _handle_failure(context, ctx, _result_to_invoke_result(payload), reentry)
 
 
 def _act_on_control(
-    context: DurableContext, ctx: dict[str, Any], command: str
+    context: DurableContext,
+    ctx: dict[str, Any],
+    command: str,
+    *,
+    attempt: int,
+    reentry: int,
 ) -> dict[str, Any]:
     """Act on an accepted control command (the rule table already validated
     it against the execution's phase + PONR position)."""
     if command in ("cancel", "compensate"):
         return _run_compensation(context, ctx)
     if command == "skip":
-        context.step(_make_skip(ctx), name="skip")
+        context.step(_make_skip(ctx), name=f"skip{_suffix(reentry)}")
         return {"status": "skipped"}
     if command == "retry":
-        return _run_retry(context, ctx)
+        return _run_retry(context, ctx, reentry)
     if command == "amend":
-        # Re-run load-context with the amended inputs (the coordinator has
-        # updated the plan); continue from the fresh context.
-        return {"status": "amended"}
+        return _run_amend(context, ctx, attempt=attempt, reentry=reentry)
     return {"status": "noop"}
 
 
-def _run_retry(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
-    """``retry`` — re-run from the failed step with a new attempt (the item
-    goes back to running; the coordinator's re-invoke or this execution's
-    retry leg owns the new attempt)."""
+def _run_amend(
+    context: DurableContext,
+    ctx: dict[str, Any],
+    *,
+    attempt: int,
+    reentry: int,
+) -> dict[str, Any]:
+    """The ``amend`` leg (design Flow 4 / spec "Pre-PONR change amends in
+    place"): **re-run ``load-context``** against the amended plan — the fresh
+    context carries the post-revision pattern/step set and mapped payload —
+    refresh the item's ``input_fingerprint`` to the amended build inputs (D8),
+    then **continue** by re-invoking the system and re-waiting (``reentry+1``).
+
+    The execution **self-heals** this leg (pinned in :func:`_invoke_and_wait`):
+    the re-invoked step runs inside this execution, so there is no reconciling
+    gap."""
+    next_reentry = reentry + 1
+    suffix = _suffix(next_reentry)
+    # Re-run load-context against the amended plan (a fresh named step — the
+    # coordinator's apply_amendment has committed the revision).
+    fresh = context.step(
+        _make_load_context(
+            str(ctx["item_id"]),
+            int(ctx["execution_generation"]),
+            attempt,
+            str(ctx["execution_name"]),
+            str(ctx["execution_arn"]),
+        ),
+        name=f"load-context-amend{suffix}",
+    )
+    if fresh.get("item_state") in domain.ITEM_TERMINAL_STATES:
+        # The item reached a terminal state while the amendment was in flight.
+        return {"status": "noop", "itemState": fresh.get("item_state")}
+    # Refresh the build-time fingerprint to the amended build inputs.
+    fingerprint = fresh.get("current_fingerprint")
+    if isinstance(fingerprint, str) and fingerprint:
+        context.step(
+            _make_update_input_fingerprint(fresh, fingerprint),
+            name=f"refresh-input-fingerprint{suffix}",
+        )
+    # Continue from the correct phase: re-invoke + re-wait with the fresh
+    # context (the post-revision payload).
+    return _invoke_and_wait(context, fresh, attempt=attempt, reentry=next_reentry)
+
+
+def _make_update_input_fingerprint(
+    ctx: dict[str, Any], fingerprint: str
+) -> Callable[[StepContext], dict[str, Any]]:
+    def update(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> None:
+            repository.update_item_input_fingerprint(
+                conn, str(ctx["item_id"]), input_fingerprint=fingerprint
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"input_fingerprint": fingerprint}
+
+    return update
+
+
+def _run_retry(
+    context: DurableContext, ctx: dict[str, Any], reentry: int
+) -> dict[str, Any]:
+    """The ``retry`` leg (design D7 / spec "Operator retries a fallout item"):
+    **re-run from the failed step** with a new attempt. The item goes back to
+    ``running`` (``retry-item``), then the failed step is re-invoked with the
+    new attempt (a fresh idempotency key ``<planItemId>-a<new_attempt>`` so the
+    hub does not replay the failed call) and the execution re-waits
+    (``reentry+1``).
+
+    The execution **self-heals** this leg (pinned in :func:`_invoke_and_wait`):
+    the re-invoked step runs inside this execution, closing the
+    execution-waiting retry path without a coordinator re-invoke."""
     new_attempt = int(ctx["attempt"]) + 1
-    context.step(_make_retry_item(ctx, new_attempt), name="retry-item")
-    return {"status": "retry", "attempt": new_attempt}
+    next_reentry = reentry + 1
+    context.step(
+        _make_retry_item(ctx, new_attempt), name=f"retry-item{_suffix(next_reentry)}"
+    )
+    return _invoke_and_wait(context, ctx, attempt=new_attempt, reentry=next_reentry)
 
 
 # --------------------------------------------------------------------------
@@ -588,21 +711,29 @@ def _run_retry(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 def _make_invoke_system(
-    ctx: dict[str, Any], callback_id: str | None
+    ctx: dict[str, Any],
+    callback_id: str | None,
+    attempt: int,
+    reentry: int,
 ) -> Callable[[StepContext], dict[str, Any]]:
     """The ``invoke-system`` step: ``POST {hub}/invoke`` with the idempotency
-    key ``<planItemId>-a<attempt>``, the correlation id and (callback/poll
-    mode) the ``callbackId``. Persists ``external_ref`` + ``callback_id`` —
-    ``assert_no_secrets`` runs **before** ``external_refs`` is persisted
-    (TM-ORCH-06)."""
+    key ``<planItemId>-a<attempt>`` (plus a ``-r<reentry>`` suffix on a re-run
+    so an amend/retry re-invoke is a **distinct** hub call — the hub would
+    otherwise replay the original result for the same key), the correlation id
+    and (callback/poll mode) the ``callbackId``. Persists ``external_ref`` +
+    ``callback_id`` — ``assert_no_secrets`` runs **before** ``external_refs`` is
+    persisted (TM-ORCH-06)."""
 
     def invoke_system(step_ctx: StepContext) -> dict[str, Any]:
         hub = deps.get_hub_client()
+        idempotency_key = f"{ctx['item_id']}-a{attempt}"
+        if reentry > 0:
+            idempotency_key = f"{idempotency_key}-r{reentry}"
         result = hub.invoke(
             system_id=str(ctx["system"]),
             operation=str(ctx["operation"]),
             payload=dict(ctx["payload"]),
-            idempotency_key=f"{ctx['item_id']}-a{ctx['attempt']}",
+            idempotency_key=idempotency_key,
             correlation_id=str(ctx["correlation_id"]),
             callback_id=callback_id,
         )
@@ -650,7 +781,10 @@ def _result_to_invoke_result(payload: ResultCallback) -> dict[str, Any]:
 
 
 def _handle_failure(
-    context: DurableContext, ctx: dict[str, Any], invoke_result: dict[str, Any]
+    context: DurableContext,
+    ctx: dict[str, Any],
+    invoke_result: dict[str, Any],
+    reentry: int,
 ) -> dict[str, Any]:
     """A failed invoke: retryable → the SDK retries the step per the pattern's
     RetryPolicy (layered, never doubled); non-retryable → straight to fallout.
@@ -662,16 +796,18 @@ def _handle_failure(
         # failure goes straight to fallout. Here the invoke already returned a
         # failed business outcome — exhausted retries fall out.
         pass
-    return _handle_fallout(context, ctx, str(error.get("message", "invoke failed")))
+    return _handle_fallout(
+        context, ctx, str(error.get("message", "invoke failed")), reentry
+    )
 
 
 def _handle_fallout(
-    context: DurableContext, ctx: dict[str, Any], reason: str
+    context: DurableContext, ctx: dict[str, Any], reason: str, reentry: int
 ) -> dict[str, Any]:
     """``fallout`` (item → fallout, last_error redacted, INSERT fallout task,
     outbox PlanItemFalloutEvent — one transaction), then ``wait-for-operator``."""
-    context.step(_make_fallout(ctx, reason), name="fallout")
-    return _wait_for_operator(context, ctx)
+    context.step(_make_fallout(ctx, reason), name=f"fallout{_suffix(reentry)}")
+    return _wait_for_operator(context, ctx, reentry)
 
 
 def _make_fallout(
@@ -724,33 +860,39 @@ def _redact(text: str) -> str:
 # --------------------------------------------------------------------------
 
 
-def _wait_for_operator(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+def _wait_for_operator(
+    context: DurableContext, ctx: dict[str, Any], reentry: int
+) -> dict[str, Any]:
     """``wait-for-operator`` — a long wait for the operator's control callback
-    (the rollover guard applies). ``retry`` → re-run; ``skip`` → skip;
-    ``compensate``/``cancel`` → the saga (pre-PONR only); an invalid command is
-    a no-op + audit. Wait timeout → the failure is finalized (item → failed)."""
+    (the rollover guard applies). ``retry`` → re-run from the failed step;
+    ``skip`` → skip; ``compensate``/``cancel`` → the saga (pre-PONR only); an
+    invalid command is a no-op + audit. Wait timeout → the failure is finalized
+    (item → failed)."""
+    suffix = _suffix(reentry)
     operator_window = float(ctx["timeout_seconds"])
     guard = context.step(
-        _make_rollover_guard(ctx, operator_window), name="rollover-guard-operator"
+        _make_rollover_guard(ctx, operator_window),
+        name=f"rollover-guard-operator{suffix}",
     )
     if guard.get("rollover"):
         return _run_rollover(context, ctx)
 
     callback = context.create_callback(
-        name="wait-for-operator",
+        name=f"wait-for-operator{suffix}",
         config=CallbackConfig(timeout=Duration.from_seconds(operator_window)),
     )
     context.step(
-        _make_update_callback(ctx, callback.callback_id), name="refresh-callback"
+        _make_update_callback(ctx, callback.callback_id),
+        name=f"refresh-callback{suffix}",
     )
     try:
         raw = callback.result()
     except CallbackTimeoutError:
         # The operator window expired with no action → finalize the failure.
-        context.step(_make_finalize_failed(ctx), name="finalize-failed")
+        context.step(_make_finalize_failed(ctx), name=f"finalize-failed{suffix}")
         return {"status": "failed"}
     except CallbackExternalError:
-        context.step(_make_finalize_failed(ctx), name="finalize-failed")
+        context.step(_make_finalize_failed(ctx), name=f"finalize-failed{suffix}")
         return {"status": "failed"}
 
     payload = _parse_callback_payload(raw)
@@ -777,9 +919,9 @@ def _wait_for_operator(context: DurableContext, ctx: dict[str, Any]) -> dict[str
         return {"status": "noop"}
 
     if payload.command == "retry":
-        return _run_retry(context, ctx)
+        return _run_retry(context, ctx, reentry)
     if payload.command == "skip":
-        context.step(_make_skip(ctx), name="skip")
+        context.step(_make_skip(ctx), name=f"skip{suffix}")
         return {"status": "skipped"}
     if payload.command in ("cancel", "compensate"):
         return _run_compensation(context, ctx)
@@ -924,10 +1066,13 @@ def _make_raise_jeopardy(
 # --------------------------------------------------------------------------
 
 
-def _run_polling(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+def _run_polling(
+    context: DurableContext, ctx: dict[str, Any], reentry: int
+) -> dict[str, Any]:
     """``poll-for-completion`` — ``wait_for_condition`` against the hub
     ``/poll`` at the operation's ``pollInterval`` until the step ``timeout``.
     ``confirmed`` → complete; ``failed``/timeout → fallout."""
+    suffix = _suffix(reentry)
     poll_interval = float(ctx["poll_interval"])
     timeout_seconds = float(ctx["timeout_seconds"])
     max_attempts = max(1, int(timeout_seconds // poll_interval))
@@ -967,16 +1112,18 @@ def _run_polling(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]
         final_state = context.wait_for_condition(
             check,
             WaitForConditionConfig(wait_strategy=strategy, initial_state=initial_state),
-            name="poll-for-completion",
+            name=f"poll-for-completion{suffix}",
         )
     except WaitForConditionError:
-        return _handle_fallout(context, ctx, "polling exhausted (step timeout)")
+        return _handle_fallout(
+            context, ctx, "polling exhausted (step timeout)", reentry
+        )
 
     status = final_state.get("status")
     if status == "confirmed":
-        context.step(_make_complete_item(ctx), name="complete-item")
+        context.step(_make_complete_item(ctx), name=f"complete-item{suffix}")
         return {"status": "completed"}
-    return _handle_fallout(context, ctx, "polling reported failure")
+    return _handle_fallout(context, ctx, "polling reported failure", reentry)
 
 
 # --------------------------------------------------------------------------

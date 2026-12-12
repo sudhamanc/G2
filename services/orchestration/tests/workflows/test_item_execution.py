@@ -402,7 +402,7 @@ def test_invalid_control_command_is_noop_and_item_keeps_waiting(
         )
         # The execution re-enters the wait with a fresh callback id.
         callback_id2 = runner.wait_for_callback(
-            arn, name="wait-for-completion-2", timeout=10
+            arn, name="wait-for-completion-i2", timeout=10
         )
         item_mid = _load_item(dsql)
         assert item_mid["state"] in {"running", "waiting"}  # not cancelled
@@ -824,3 +824,214 @@ def test_rollover_resume_does_not_drop_the_input_fingerprint(
     assert item["input_fingerprint"] == "fp-build-time"
     # And the rollover wrote its own resume_state (rollover-owned slot).
     assert item["resume_state"] is not None
+
+
+# ==========================================================================
+# ORCH-DEFECT-1 — the amend / retry control-command re-run legs
+# ==========================================================================
+
+
+def _result_payload() -> bytes:
+    return json.dumps(
+        {
+            "kind": "result",
+            "externalRef": "ext-1",
+            "confirmationId": "c1",
+            "data": {},
+            "error": None,
+        }
+    ).encode()
+
+
+def test_amend_reruns_load_context_and_continues_with_amended_inputs(
+    durable_env: FakeHub, dsql: Any, upstream: Any
+) -> None:
+    """ORCH-DEFECT-1 amend leg (spec "Pre-PONR change amends in place", design
+    Flow 4): the ``amend`` control callback **re-runs load-context** against the
+    amended plan (the post-revision characteristics), refreshes the item's
+    ``input_fingerprint`` to the amended build inputs (D8), re-invokes the
+    system with the amended payload (a distinct idempotency key) and continues
+    to completion — the execution self-heals (no reconciling gap)."""
+    from orchestration import plan_builder
+
+    original_soi = service_order_item(
+        spec_id=SPEC_ID, sites=["site-a"], characteristics={"bandwidthMbps": 100}
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[original_soi])
+    dsql.tables["orchestration_plan_item"] = []  # replace the durable_env seed
+    seed_item(
+        dsql,
+        item_id=ITEM_ID,
+        state="running",
+        step_id="design-connectivity",
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        input_fingerprint=plan_builder.input_fingerprint(original_soi),
+    )
+    original_fp = plan_builder.input_fingerprint(original_soi)
+
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=15)
+        callback_id = runner.wait_for_callback(
+            arn, name="wait-for-completion", timeout=10
+        )
+
+        # The revision lands: the service order's characteristics change.
+        amended_soi = service_order_item(
+            spec_id=SPEC_ID, sites=["site-a"], characteristics={"bandwidthMbps": 900}
+        )
+        upstream.orders[SERVICE_ORDER_ID] = service_order(items=[amended_soi])
+
+        # The amend control callback → the execution re-runs load-context.
+        runner.send_callback_success(
+            callback_id,
+            result=json.dumps({"kind": "control", "command": "amend"}).encode(),
+        )
+        # The re-entry waits on a fresh callback (reentry 1).
+        callback_id2 = runner.wait_for_callback(
+            arn, name="wait-for-completion-r1", timeout=10
+        )
+        # The amended invoke completed the wait.
+        runner.send_callback_success(callback_id2, result=_result_payload())
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+
+    item = _load_item(dsql)
+    assert item["state"] == "completed"
+    # The input_fingerprint was refreshed to the amended build inputs (D8).
+    amended_fp = plan_builder.input_fingerprint(amended_soi)
+    assert item["input_fingerprint"] == amended_fp
+    assert item["input_fingerprint"] != original_fp
+
+    # The system was invoked twice: the original + the amended re-run, with
+    # distinct idempotency keys, and the amended invoke carried the new
+    # characteristics.
+    assert len(durable_env.invokes) == 2
+    first, second = durable_env.invokes
+    assert first["idempotencyKey"] == f"{ITEM_ID}-a1"
+    assert second["idempotencyKey"] == f"{ITEM_ID}-a1-r1"
+    assert second["payload"]["serviceCharacteristic"] == [
+        {"name": "bandwidthMbps", "value": 900}
+    ]
+
+
+def test_retry_resumes_from_failed_step_with_new_attempt(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """ORCH-DEFECT-1 retry leg (spec "Operator retries a fallout item", design
+    D7): the ``retry`` control callback during the operator wait **re-runs from
+    the failed step** with a new attempt — the item goes back to running, the
+    failed step is re-invoked (a distinct idempotency key) and the execution
+    continues to completion (the execution self-heals; no coordinator re-invoke
+    needed for the execution-waiting path)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    # The first invoke fails (non-retryable → fallout); the retry's re-invoke
+    # succeeds.
+    durable_env.queue_invoke(
+        HubInvokeResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=HubError(retryable=False, code="VALIDATION_ERROR", message="bad"),
+        )
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(status="accepted", external_ref="ext-2", data=None, error=None)
+    )
+
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=15)
+        # The item falls out; the operator wait opens.
+        op_callback = runner.wait_for_callback(
+            arn, name="wait-for-operator", timeout=10
+        )
+        assert _load_item(dsql)["state"] == "fallout"
+
+        # The operator retries → the execution re-runs the failed step.
+        runner.send_callback_success(
+            op_callback,
+            result=json.dumps({"kind": "control", "command": "retry"}).encode(),
+        )
+        # The re-entry waits on a fresh callback (reentry 1).
+        callback_id2 = runner.wait_for_callback(
+            arn, name="wait-for-completion-r1", timeout=10
+        )
+        runner.send_callback_success(callback_id2, result=_result_payload())
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+
+    item = _load_item(dsql)
+    assert item["state"] == "completed"
+    assert item["attempt"] == 2  # the new attempt
+
+    # The failed step was re-invoked with a distinct idempotency key (attempt 2).
+    assert len(durable_env.invokes) == 2
+    first, second = durable_env.invokes
+    assert first["idempotencyKey"] == f"{ITEM_ID}-a1"
+    assert second["idempotencyKey"] == f"{ITEM_ID}-a2-r1"
+
+
+def test_amend_then_retry_reentry_names_stay_deterministic(
+    durable_env: FakeHub, dsql: Any, upstream: Any
+) -> None:
+    """Replay safety of the new steps: an amend followed by a retry produces
+    distinct, deterministically-named operations (the runner replays the
+    execution after each wait — a non-deterministic name would raise
+    NonDeterministicExecutionError). The item completes through both re-entries."""
+    from orchestration import plan_builder
+
+    soi = service_order_item(
+        spec_id=SPEC_ID, sites=["site-a"], characteristics={"bandwidthMbps": 100}
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi])
+    dsql.tables["orchestration_plan_item"] = []  # replace the durable_env seed
+    seed_item(
+        dsql,
+        item_id=ITEM_ID,
+        state="running",
+        step_id="design-connectivity",
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        input_fingerprint=plan_builder.input_fingerprint(soi),
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=15)
+        cb1 = runner.wait_for_callback(arn, name="wait-for-completion", timeout=10)
+        # Amend (reentry 1) — the service order is unchanged (same fingerprint).
+        runner.send_callback_success(
+            cb1, result=json.dumps({"kind": "control", "command": "amend"}).encode()
+        )
+        cb2 = runner.wait_for_callback(arn, name="wait-for-completion-r1", timeout=10)
+        # A failed result on the re-entry → fallout → operator wait.
+        runner.send_callback_success(
+            cb2,
+            result=json.dumps(
+                {
+                    "kind": "result",
+                    "externalRef": "ext-1",
+                    "confirmationId": "c1",
+                    "data": None,
+                    "error": {"retryable": False, "code": "X", "message": "boom"},
+                }
+            ).encode(),
+        )
+        op_cb = runner.wait_for_callback(arn, name="wait-for-operator-r1", timeout=10)
+        # Retry (reentry 2) — the re-invoked step succeeds.
+        durable_env.queue_invoke(
+            HubInvokeResult(
+                status="accepted", external_ref="ext-3", data=None, error=None
+            )
+        )
+        runner.send_callback_success(
+            op_cb, result=json.dumps({"kind": "control", "command": "retry"}).encode()
+        )
+        cb3 = runner.wait_for_callback(arn, name="wait-for-completion-r2", timeout=10)
+        runner.send_callback_success(cb3, result=_result_payload())
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+
+    assert _load_item(dsql)["state"] == "completed"
+    assert _load_item(dsql)["attempt"] == 2
