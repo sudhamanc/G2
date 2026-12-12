@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:21:05.968Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: HLD PASS — dispatching technical-designer (LLD)",
+  "body": "Gate verified. Dispatching detailed design.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1313"
+}
