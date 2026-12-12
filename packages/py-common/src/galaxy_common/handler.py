@@ -39,6 +39,7 @@ from urllib.parse import parse_qs
 
 from galaxy_common.auth import AuthConfig, authenticate, use_caller
 from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
+from galaxy_common.invocation import use_lambda_context
 from galaxy_common.observability import (
     new_correlation_id,
     resolve_correlation_id,
@@ -236,7 +237,15 @@ def tmf_handler(
 
         # use_caller(None): the verified caller never leaks across invocations
         # in a warm environment (authenticate() sets it inside this scope).
-        with use_correlation(correlation_id), use_caller(None):
+        # use_lambda_context: the invocation context is invocation-scoped
+        # state (test-1) — the idempotency gateway reads it when a seam calls
+        # it without the context, so in-progress records carry the
+        # invocation's deadline.
+        with (
+            use_correlation(correlation_id),
+            use_caller(None),
+            use_lambda_context(context),
+        ):
             metrics.add_metric("HandlerInvocation", "Count", 1)
             try:
                 request = parse_request(event)

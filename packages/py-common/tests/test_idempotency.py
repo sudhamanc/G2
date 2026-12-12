@@ -29,6 +29,7 @@ from galaxy_common.idempotency import (
     resolve_idempotency_key,
     resolve_principal,
 )
+from galaxy_common.invocation import use_lambda_context
 from galaxy_common.secrets import SecretLeakError
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
@@ -674,6 +675,166 @@ def test_wait_budget_exceeded_returns_503(
     assert status == 503
     assert body["code"] and body["reason"]
     assert elapsed < 5.0  # bounded by the wait budget, not the default 30 s
+
+
+class _DeadlineContext:
+    """A Lambda context whose remaining time is a fixed short deadline — the
+    invocation is killed when it passes (test-1: a killed invocation must not
+    strand its idempotency record)."""
+
+    function_name = "test-func"
+
+    def __init__(self, remaining_ms: int) -> None:
+        self._remaining_ms = remaining_ms
+
+    def get_remaining_time_in_millis(self) -> int:
+        return self._remaining_ms
+
+
+def test_stranded_in_progress_record_self_heals_on_redispatch(
+    moto_table: str,
+) -> None:
+    """test-1 regression: an invocation killed at its own timeout used to
+    strand the key IN_PROGRESS for the full 24 h TTL — no in-progress expiry
+    was recorded (the Lambda context was never registered), so every
+    same-key re-dispatch was blocked with 503 (test-report §10.14). With the
+    context registered, the record carries ``in_progress_expiry`` = the
+    invocation's deadline; once it passes, the next re-dispatch's conditional
+    write overwrites the stranded record and re-invokes."""
+    counter = [0]
+    started = threading.Event()
+    release = threading.Event()
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        if counter[0] == 1:
+            started.set()
+            release.wait(timeout=5)  # the first invocation dies at its deadline
+        return {
+            "statusCode": 201,
+            "body": json.dumps({"n": counter[0]}),
+            "headers": {},
+        }
+
+    gateway = _gateway(core)
+    event = _api_event(headers={"Idempotency-Key": "key-stranded"}, body={})
+    request = _request({"Idempotency-Key": "key-stranded"}, {})
+
+    holder = threading.Thread(
+        target=lambda: gateway.execute(event, _DeadlineContext(100), request)
+    )
+    holder.start()
+    assert started.wait(timeout=5), "first execution did not start"
+    # Wait past the first invocation's deadline: its record is stranded
+    # IN_PROGRESS (the invocation is dead; the thread still holds the core).
+    time.sleep(0.3)
+
+    # The sweeper's same-key re-dispatch must re-invoke, not 503.
+    result = gateway.execute(event, FakeLambdaContext(), request)
+    assert result["statusCode"] == 201
+    assert counter[0] == 2  # re-invoked — the stranded record did not block
+
+    release.set()
+    holder.join(timeout=5)
+
+
+def test_wait_for_duplicate_reinvokes_when_in_progress_expiry_passes(
+    moto_table: str,
+) -> None:
+    """test-1 regression (defense in depth): a duplicate arriving while the
+    first execution is still within its deadline waits; when the first
+    execution's deadline passes during the wait (the invocation is dead — the
+    record is stranded, not in flight), the wait loop re-invokes instead of
+    polling the full budget and 503ing."""
+    counter = [0]
+    started = threading.Event()
+    release = threading.Event()
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        if counter[0] == 1:
+            started.set()
+            release.wait(timeout=5)
+        return {
+            "statusCode": 201,
+            "body": json.dumps({"n": counter[0]}),
+            "headers": {},
+        }
+
+    gateway = _gateway(core)
+    event = _api_event(headers={"Idempotency-Key": "key-race"}, body={})
+    request = _request({"Idempotency-Key": "key-race"}, {})
+
+    # The first execution has a short deadline (200 ms) and blocks in the
+    # core. The duplicate arrives inside the deadline window: its conditional
+    # write fails (the record is not yet stale) → the wait loop starts. When
+    # the deadline passes during the wait, the loop must see the stranded
+    # record and re-invoke. (If the machine is slow enough that the deadline
+    # already passed before the duplicate's write, the write succeeds
+    # directly — either path must re-invoke, never 503.)
+    holder = threading.Thread(
+        target=lambda: gateway.execute(event, _DeadlineContext(200), request)
+    )
+    holder.start()
+    assert started.wait(timeout=5), "first execution did not start"
+
+    result = gateway.execute(event, FakeLambdaContext(), request)
+    assert result["statusCode"] == 201
+    assert counter[0] == 2
+
+    release.set()
+    holder.join(timeout=5)
+
+
+def test_gateway_falls_back_to_invocation_context_for_seam_callers(
+    moto_table: str,
+) -> None:
+    """test-1 regression (the production path): the hub's invoke seam calls
+    ``gateway.execute({}, None, request)`` — it sits below the handler's
+    parsed-request core and has no Lambda context. The gateway must fall back
+    to the invocation context ``tmf_handler`` stamped, so the record carries
+    ``in_progress_expiry`` and a killed invocation self-heals on re-dispatch.
+    Without the fallback the record is stranded with no expiry — the exact
+    §10.14 failure (every same-key re-dispatch blocked)."""
+    counter = [0]
+    started = threading.Event()
+    release = threading.Event()
+
+    def core(event: dict[str, Any]) -> dict[str, Any]:
+        counter[0] += 1
+        if counter[0] == 1:
+            started.set()
+            release.wait(timeout=5)
+        return {
+            "statusCode": 200,
+            "body": json.dumps({"n": counter[0]}),
+            "headers": {},
+        }
+
+    gateway = _gateway(core)
+    event = _api_event(headers={"Idempotency-Key": "key-seam"}, body={})
+    request = _request({"Idempotency-Key": "key-seam"}, {})
+
+    def holder() -> None:
+        # The seam caller runs inside a handler invocation: the contextvar is
+        # stamped, but the seam itself passes None as the context.
+        with use_lambda_context(_DeadlineContext(100)):
+            gateway.execute(event, None, request)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    assert started.wait(timeout=5), "first execution did not start"
+    # Past the first invocation's deadline: the record is stranded.
+    time.sleep(0.3)
+
+    # The sweeper's same-key re-dispatch must re-invoke, not 503 — which
+    # requires the stranded record to carry the (passed) in-progress expiry.
+    result = gateway.execute(event, FakeLambdaContext(), request)
+    assert result["statusCode"] == 200
+    assert counter[0] == 2
+
+    release.set()
+    thread.join(timeout=5)
 
 
 # --------------------------------------------------------------------------
