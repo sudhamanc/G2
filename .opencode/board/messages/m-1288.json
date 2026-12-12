@@ -17,8 +17,10 @@
   "stage": "review-security",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1288"
+  "id": "m-1288",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-12T22:54:37.618Z"
 }
