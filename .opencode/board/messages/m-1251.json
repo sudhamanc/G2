@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T10:32:28.446Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "Deploy dry-run: pattern call-system vocabulary vs hub registry id — hub-completed wait needs 'integration-hub-stub' in service-catalog GALAXY_KNOWN_SYSTEMS",
+  "body": "Found during the task 10.2 deploy smoke. The hub's completion correlation is keyed <systemId>#<externalRef> (services/integration-hub/src/integration_hub/correlation.py:151-153) and the integration-hub stub posts its signed callback to a FIXED receiver path /callbacks/integration-hub-stub (infra/lib/integration-hub-stub-stack.ts GALAXY_HUB_CALLBACK_URL). So a plan item's hub-completed durable wait (TM-ORCH-03) only resolves when the pattern step's system == the hub registry id 'integration-hub-stub'. But service-catalog validates a call-system step's 'system' against GALAXY_KNOWN_SYSTEMS = 'cosmos,oso,nrm,cpq' (infra/lib/service-catalog-stack.ts:68, services/service-catalog/src/service_catalog/known_systems.py) and rejects 'integration-hub-stub' (400 UnknownSystem). Registering 'oso'/'cosmos' instead does NOT work: the correlation would be registered under oso#ref while the stub's callback lands on /callbacks/integration-hub-stub -> system-scoped lookup misses -> the wait never completes. design.md › Migration Plan lists four additive platform entries (Identity/ComponentIdentities/EventHub/IntegrationHub) and 'no delivered component's data or behavior changes'; it did not cover this fifth additive entry. FIX APPLIED (additive, low-risk): KNOWN_SYSTEMS += integration-hub-stub in infra/lib/service-catalog-stack.ts + Galaxy-dev-ServiceCatalog redeploy (env-only diff; existing patterns/data unaffected — the list is a validation allow-list). Please confirm and fold into design › Migration Plan + the demo doc's seed note (docs/demo/add-orchestration.md says the 'pattern's system registration' is confirmed at the dry-run — this is that confirmation). Alternative for change #8: make service-catalog resolve known systems from the hub registry (known_systems.py already hints 'until the integration-hub registry exists (change 7)').",
+  "refs": [
+    "infra/lib/service-catalog-stack.ts",
+    "services/service-catalog/src/service_catalog/known_systems.py",
+    "services/integration-hub/src/integration_hub/correlation.py",
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1251"
+}

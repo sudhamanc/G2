@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T11:36:15.784Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Deploy smoke: two code-level issues on the hub-completed path — cold /invoke exceeds the 5s hub_client read timeout; stub deterministic-seed activation ids collide with the correlation store",
+  "body": "Two minor code issues observed during the task 10.2 deploy smoke (both on the hub-completed durable-wait path; the grant itself is proven — see m-1253 for the registration blocker). (1) COLD /invoke TIMEOUT: the orchestration hub_client read timeout is 5s (services/orchestration/src/orchestration/hub_client.py _READ_TIMEOUT_S=5.0), but a COLD /invoke chain (hub -> integration-hub-stub -> the stub's synchronous signed callback -> hub receiver) measured 6.66s cold vs 0.6s warm. A cold first invoke therefore raises RetryableInvokeError 'hub unreachable' and, with the pattern retryPolicy exhausted, can land the item in fallout before the warm path succeeds. Consider a longer read timeout for the durable invoke, or a warm-up, or classifying the cold timeout as retryable-with-backoff so the warm retry lands. (2) STUB duplicate-external-ref: the integration-hub-stub's deterministic seed (GALAXY_STUB_SEED, services/integration-hub-stub/src/integration_hub_stub/handler.py _activation_id) regenerates activation ids across stub restarts (the per-environment counter resets), and the hub rejects a regenerated id still present in the correlation store with 'duplicate-external-ref' (non-retryable). Observed live on repeated /invoke probes. Consider a per-invocation nonce in the activation id, or a correlation-store TTL/keying that does not collide across stub restarts. Neither blocks the TM-ORCH-03 proof (the warm path completes the wait), but both affect a clean full-chain smoke. Raising rather than working around.",
+  "refs": [
+    "services/orchestration/src/orchestration/hub_client.py",
+    "services/integration-hub-stub/src/integration_hub_stub/handler.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1255"
+}

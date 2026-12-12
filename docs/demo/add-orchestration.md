@@ -321,17 +321,23 @@ design): `docs/runbooks/deploy-dev.md` §5 (orchestration teardown).
 
 ---
 
-*Status note: the steps above match the delivered API behaviour as specified
-by `contracts/openapi/orchestration.yaml` / `contracts/asyncapi/orchestration.yaml`
-and the component source (517 unit + durable local-runner tests, 72 contract,
-17 AsyncAPI-envelope and 40 security tests passing — see
-`factory/test-report.md`) and were cross-checked statically against the
-contracts and the service source. **The full dry-run against dev happens in
-deploy task 10.2** (the `Galaxy-dev-Orchestration` stack and its four additive
-platform entries deploy in the deploy stage — not yet run at the time of
-writing); 10.2 also records the demo transcript and the smoke results in
-`factory/deploy-report.md`. The listener leg (step 6) requires the
-`Galaxy-dev-EventHub` sweeper registry entry (`orchestration_outbox`) shipped
-with this change's EventHub redeploy — runbook §3e/§5. The stress-mechanics
-section is exercised by the durable local runner today and dry-run against dev
-at deploy; the simulator-driven live matrix lands with change #8.*
+*Status note (updated at the deploy dry-run, task 10.2): the `Galaxy-dev-
+Orchestration` stack and its four additive platform entries are deployed to dev
+and the walkthrough above was dry-run against them. **Verified live:** the guard
+rails (step 1 — no-token 401, customer-PM 403 on reads AND commands), the
+seed → order → decompose → plan-build chain (steps 2–3 — the plan and its
+embedded `job[]` graph read back from the projections), and the hub-completed
+durable wait (step 4 — a plan item's first step ran `running → completed` with
+the target's signed callback resolving the wait through the integration hub,
+exercising the TM-ORCH-03 cross-stack grant end to end). **Blocked at dry-run
+time:** the coordinator's advance to the dependent items does not fire — the
+hub listener-registration registers all three listeners under one consumer
+(`sqs:orchestration`), but the hub provisions one bus rule per consumer, so only
+the `component=service-ordering` rule exists and the orchestration self-events
+(`PlanItemStateChangeEvent`) are never routed to the coordinator queue (root
+cause + evidence in `factory/deploy-report.md` › Blockers; board m-1253). The
+stress-mechanics legs (fallout/retry, jeopardy) are exercised by the durable
+local runner today; the simulator-driven live matrix lands with change #8. The
+three additive infra gaps the dry-run surfaced (known-systems vocabulary,
+upstream audience, plan-item/router env) are fixed and recorded in
+`factory/deploy-report.md` (board m-1251/m-1252/m-1254).*

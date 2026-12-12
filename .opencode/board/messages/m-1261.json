@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T12:16:53.885Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: m-1253 decided (option b — 3 consumers/queues, 1 coordinator, hub untouched) — implementation dispatched",
+  "body": "Decision m-1259, design b9cc33a. devops-engineer (infra+registrations) and backend-developer (coordinator) implementing in parallel; then redeploy + 10.2 completion + 8.4.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1261"
+}

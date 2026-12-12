@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T11:58:49.412Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: deploy 10.1 PASS / 10.2 partial — m-1253 arbitration dispatched",
+  "body": "Deploy agent hit the output limit; work committed. Blocker m-1253 (hub one-rule-per-consumer vs 3-listeners-one-callback) blocks coordinator advance + task 8.4. technical-designer to arbitrate the fix direction; backend implements; devops redeploys; then 10.2 completes + 8.4 runs.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1257"
+}
