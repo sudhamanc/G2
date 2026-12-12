@@ -943,3 +943,25 @@ latent hub-router idempotency concern worth a follow-up. Cleanup: delete the row
 **Verdict: CHANGES_REQUESTED.** The single production blocker is **test-1** (the slow-leg hub retry/idempotency defect, §10.14, owner backend-developer). Task 9.3 stays **unticked** until the slow leg passes, which requires the backend-developer fix (primary: `ssrf.py PinnedHttpClient.request` must not retry read timeouts). The happy-path skip is environmental (m-0082) and does not block; the async leg is green. No test-fixture change can make the slow leg pass — the defect is in production code (the hub), which test scope must not touch.
 
 **Next:** backend-developer fixes test-1 → redeploy IntegrationHub → re-run the slow leg (and the full 9.3 suite for regression) → then 9.3 can be ticked and the change archived.
+
+### 10.16 test-1 residual root-cause (2026-12-12) — hub `/poll` step 2a crashes on `Decimal` from the correlation store — NEW defect BB-DEV-5 (major, backend-developer) — OPEN
+
+**Context:** the test-1 stranding fix (a0b55653 + 91284fb5, deployed) **works** — a fresh `slow` repro shows the instruction now reaches `sent` with an `externalChargeRef` (attempts=2), no longer stuck `accepted`/attempts=1. But the slow leg still fails: the instruction never reaches `confirmed`.
+
+**Repro (controlled, `bb-slow-repro`):** seeded a billable spec, switched to `slow`, submitted a charge-start (instruction `035ed2bd`, order `bb-repro-ad4ce4558f`, item `item-5eff026634`, charge `ch-1c15b5e6e8ac`). Observed: the charge is created and **`active`** (`GET /v1/charges/ch-1c15b5e6e8ac` → `{"status":"active", ...}`); a **direct `POST /poll`** for the charge returns `{"status":"confirmed"}`; the correlation row reaches `state=completed, delivered=true, confirmedAt=05:08:50`. **Yet the instruction stays `sent` and ends `failed`** (attempts=4, last_error "billing system reported the charge 'ch-1c15b5e6e8ac' as failed").
+
+**Root cause — the hub `/poll` crashes on `Decimal`.** The integration-hub RouterFunction log for the sweeper's `/poll` calls (05:11:36, 05:12:36) shows an **unhandled exception**:
+```
+TypeError: Object of type Decimal is not JSON serializable
+  File "galaxy_common/handler.py", line 148, in _proxy
+    body_str = json.dumps(body_dict) ...
+```
+The correlation store (`galaxy-hub-callback-correlation`, DynamoDB) returns numbers as **`Decimal`** (boto3's default deserializer). Once the correlation is `completed`, `run_poll` step 2a (poll.py:62-69) returns `ConnectorResult(status="confirmed", data=result.get("data"), ...)` where `result.data` is the **stored** payload — carrying `Decimal` values. The handler's `json.dumps(body_dict)` then raises `TypeError`, so `/poll` returns a 500 instead of `confirmed`. The billing-bridge sweeper's `poll_status` never sees `confirmed`; it treats the failed poll as a definitive failure (`poll-failed->policy`, sweeper.py:124-134) and, with attempts exhausted, marks the instruction `failed`.
+
+**Why the direct poll "worked" but the sweeper's didn't:** the direct poll ran while the correlation was still `pending` (step 2b — status query → the charge from the **transport** response, `json.loads`-parsed → `int` values → serializes fine) and *it* recorded the completion. Every **subsequent** poll (the sweeper's) hits step 2a — the correlation is now `completed` — returns the **stored** `result.data` (with `Decimal`) → `json.dumps` crashes. So the poll fallback is self-defeating: the first poll that completes the correlation poisons every later poll.
+
+**This is a genuine product defect in the integration-hub** (the `/poll` step 2a path returns non-JSON-serializable `Decimal` values from the correlation store). It is **not** a fixture issue, **not** environmental, and **not** a regression from the test-1 fix (the fix resolved the stranding; this is the next defect down the confirmation path). It also explains why the `slow` leg cannot pass: the poll fallback — the only confirmation path under `slow` (the callback is lost, arriving before the correlation) — crashes on every poll once the correlation completes.
+
+**Owner: backend-developer (integration-hub).** Fix: make the `/poll` step 2a response JSON-serializable — convert `Decimal` to `int`/`float` when reading the correlation `result.data` (e.g. a recursive Decimal→number coercion in `CorrelationStore.get`/`run_poll`, or a `default=` encoder in the handler's `json.dumps`). The same `Decimal`-from-DynamoDB hazard likely affects every path that echoes a stored correlation payload (the callback receiver's completion read, the delivery sweeper) — worth a sweep.
+
+**Board:** red-flag posted to backend-developer (BB-DEV-5). **Verdict: CHANGES_REQUESTED.** The 9.3 slow leg cannot pass until BB-DEV-5 is fixed. Task 9.3 stays unticked.
