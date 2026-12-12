@@ -1178,7 +1178,17 @@ def _make_retry_item(
 ) -> Callable[[StepContext], dict[str, Any]]:
     def retry_item(step_ctx: StepContext) -> dict[str, Any]:
         def work(conn: Any) -> None:
-            repository.retry_item(conn, str(ctx["item_id"]), attempt=new_attempt)
+            # This leg runs INSIDE the still-live execution (the operator's
+            # retry landed as a control callback), so the execution stamp is
+            # kept — clearing it would make the sweeper read a running item
+            # with a null stamp as an unconfirmed start and re-invoke a second
+            # named execution while this one self-heals (repository.retry_item).
+            repository.retry_item(
+                conn,
+                str(ctx["item_id"]),
+                attempt=new_attempt,
+                clear_execution_stamp=False,
+            )
 
         db.transaction(work, provider=deps.get_provider())
         return {"status": "retry", "attempt": new_attempt}

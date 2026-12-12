@@ -848,7 +848,17 @@ def apply_fallout_action(
         new_attempt = int(item["attempt"]) + 1
 
         def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]]:
-            if not repository.retry_item(conn, item["id"], attempt=new_attempt):
+            # Clear the execution stamp ONLY when the execution has ended (no
+            # active callback_id) — the LEG3 reconciliation path. When the
+            # execution is still waiting (callback_id present) the retry routes
+            # through a control callback and the live execution self-heals, so
+            # its stamp is kept (see repository.retry_item / _RETRY_ITEM).
+            if not repository.retry_item(
+                conn,
+                item["id"],
+                attempt=new_attempt,
+                clear_execution_stamp=not item.get("callback_id"),
+            ):
                 raise TmfApiError(
                     TmfErrorKind.STATE_CONFLICT,
                     reason="StateConflict",

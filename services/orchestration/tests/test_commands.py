@@ -153,6 +153,56 @@ def test_retry_without_a_waiting_execution_reinvokes(
     assert payload == {"planItemId": ITEM_ID, "executionGeneration": 1, "attempt": 3}
 
 
+def test_retry_with_a_waiting_execution_keeps_the_execution_stamp(
+    dsql: Any, lambda_client: Any, moto_table: Any
+) -> None:
+    """The retry when the execution is STILL WAITING (the item carries an
+    active ``callback_id``): the retry routes through a control callback (the
+    live execution self-heals the retry in place), NOT a re-invoke — and the
+    execution stamp is KEPT.
+
+    This is the complement of the LEG3 path (the execution ENDED → the stamp
+    clears so the sweeper reconciles). Clearing the stamp here would leave a
+    ``running`` item with a null ``execution_arn`` that the sweeper reads as an
+    unconfirmed start and re-invokes as a SECOND named execution while the first
+    is still live (see :func:`orchestration.repository.retry_item`)."""
+    seed_plan(dsql)
+    seed_item(
+        dsql,
+        state="fallout",
+        callback_id="cb-1",
+        attempt=2,
+        execution_generation=1,
+        execution_arn="arn:aws:lambda:us-east-2:123:function:live:live",
+        execution_name=f"{ITEM_ID}-g1-a2",
+    )
+    seed_fallout_task(dsql)
+    result = commands.act_on_fallout_task_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/falloutTask/{TASK_ID}/actions",
+            headers={"Idempotency-Key": "key-1"},
+            body={"action": "retry"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    # The retry routed through the control callback, not a re-invoke.
+    assert lambda_client.invokes == []
+    assert len(lambda_client.callbacks) == 1
+    assert lambda_client.callbacks[0]["CallbackId"] == "cb-1"
+    # The execution stamp is KEPT (the execution is alive and self-heals).
+    item = db.transaction(
+        lambda conn: repository.load_item(conn, ITEM_ID),
+        provider=deps.get_provider(),
+    )
+    assert item is not None
+    assert item["state"] == "running"
+    assert item["attempt"] == 3
+    assert item["execution_arn"] == "arn:aws:lambda:us-east-2:123:function:live:live"
+    assert item["execution_name"] == f"{ITEM_ID}-g1-a2"
+
+
 def test_retry_reinvoke_degrades_when_the_router_lacks_the_arn(
     dsql: Any,
     lambda_client: Any,

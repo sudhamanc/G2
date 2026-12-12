@@ -581,6 +581,8 @@ def seed_item(
     last_error: str | None = None,
     resume_state: dict[str, Any] | None = None,
     due_date: str | None = None,
+    execution_arn: str | None = None,
+    execution_name: str | None = None,
 ) -> None:
     conn.seed(
         "orchestration_plan_item",
@@ -605,8 +607,8 @@ def seed_item(
                 "execution_generation": execution_generation,
                 "started_execution_generation": None,
                 "started_attempt": None,
-                "execution_arn": None,
-                "execution_name": None,
+                "execution_arn": execution_arn,
+                "execution_name": execution_name,
                 "callback_id": callback_id,
                 "external_refs": {},
                 "jeopardy": jeopardy,
