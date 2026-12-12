@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T21:23:55.220Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the LEG3 retry fix (commits a7b6b230 + 7afe7ea4) — path-specific execution-stamp clear in orchestration",
+  "body": "LEG3 deploy-blocker fix for the 10.2 smoke, ready for test/review.\n\nCHANGED FILES:\n- services/orchestration/src/orchestration/repository.py — retry_item now takes clear_execution_stamp (default True); SQL split into _RETRY_ITEM (keep stamp) / _RETRY_ITEM_CLEAR_STAMP (clear), both parameterized; rationale pinned in the _RETRY_ITEM note.\n- services/orchestration/src/orchestration/commands.py — act_on_fallout_task retry passes clear_execution_stamp='not callback_id' (clear only when the execution has ended).\n- services/orchestration/src/orchestration/item_execution.py — _run_retry (the live wait-for-operator self-heal leg) passes clear_execution_stamp=False (stamp kept).\n- services/orchestration/tests/fakedb.py — _parse_literal maps SQL NULL -> None (harness fix; the SET stored the string 'NULL' so an IS NULL guard never matched).\n- services/orchestration/tests/test_sweeper.py — regression: fallout -> retry -> execution_arn cleared -> sweeper re-invokes -> item resumes (verified to fail pre-fix).\n- services/orchestration/tests/test_commands.py — regression: control-callback leg (execution alive -> control callback, no re-invoke, stamp kept) (verified to fail against the unconditional clear).\n- services/orchestration/tests/conftest.py — seed_item gains execution_arn/execution_name params (default None).\n\nRISKY SPOTS / WHAT TO CHECK:\n1. The path-specific clear: the stamp clears ONLY when the execution has ended (no active callback_id). Verify the execution-ended retry is reconciled by the sweeper (LEG3) AND the execution-alive control-callback retry keeps the stamp (no duplicate named execution).\n2. The sweeper's unconfirmed-running query (state=running AND execution_arn IS NULL) now selects a retried execution-ended item — confirm it re-invokes with the fresh attempt's execution name.\n3. callback_id is never cleared on either leg (the retry routes through it).\n4. Gates already green locally: orchestration suite 526 passed; ruff check + format clean; mypy --strict src clean (17 files).\n\nCommits: a7b6b230 (initial fix), 7afe7ea4 (path-specific refinement). Board: m-1285, m-1286.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": null,
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1287"
+}
