@@ -83,6 +83,7 @@ from orchestration_wsgi import (  # noqa: I001
     TASK_ID,
     call,
     caller_injection,
+    dedupe,
     dsql,
     idempotency_table_env,
     reset_harness,
@@ -368,16 +369,44 @@ BASE_DETAIL = {
 }
 
 
+#: The component → consumer_id mapping (inverts the coordinator's
+#: ``_CONSUMER_COMPONENTS`` — the source of truth, so this cannot drift). The
+#: hub derives the delivery-queue name from the consumer_id
+#: (``galaxy-eventhub-<consumerId>``), so the SQS ``eventSourceARN`` the
+#: coordinator reads (``_queue_component``) carries the consumer_id as its
+#: suffix (design › Integration Q6 / the m-1253 decision: three delivery
+#: queues, one registration each).
+_COMPONENT_CONSUMER: dict[str, str] = {
+    component: consumer_id
+    for consumer_id, component in coordinator._CONSUMER_COMPONENTS.items()
+}
+
+
 def _record(detail: Any, *, message_id: str | None = None) -> dict[str, Any]:
-    """Wrap an EventBridge ``detail`` in the SQS record shape (or a raw body)."""
+    """Wrap an EventBridge ``detail`` in the SQS record shape (or a raw body).
+
+    The ``eventSourceARN`` names the hub delivery queue the event arrives on —
+    derived from the detail's TYPE (the event arrives on the queue registered
+    for its type's source component, Q6 / m-1253). Without it the coordinator's
+    ``_queue_component`` fails closed (unknown queue) and the named envelope
+    scenarios (wrong-source permanent reject, spoofed payload → DSQL re-read)
+    would never be exercised — they would all pass via the fail-closed path."""
     if isinstance(detail, str):
         body = detail
+        # A raw (non-JSON) body fails the JSON parse before the queue check, so
+        # the ARN is unused; name a known queue for shape fidelity.
+        consumer_id = "orchestration-so"
     else:
         body = json.dumps({"detail": detail})
+        event_type = detail.get("type", "")
+        source = coordinator.KNOWN_EVENT_SOURCES.get(event_type, "")
+        consumer_id = _COMPONENT_CONSUMER.get(source, "orchestration-so")
+    arn = f"arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-{consumer_id}"
     return {
         "messageId": message_id or str(uuid.uuid4()),
         "body": body,
         "attributes": {"approximateReceiveCount": "1"},
+        "eventSourceARN": arn,
     }
 
 
@@ -418,7 +447,13 @@ def test_b_wrong_source_for_registration_is_permanent_reject() -> None:
         source="urn:galaxy:orchestration",  # wrong for this type
         subject=SERVICE_ORDER_ID,
     )
-    result = _run_coordinator(detail)
+    record = _record(detail)
+    # Sensitivity: the record names a KNOWN queue (the type's source component's
+    # delivery queue — orchestration-so), so the coordinator recognises the
+    # registration and rejects on the SOURCE mismatch — not the fail-closed
+    # unknown-queue path (which a missing eventSourceARN would take).
+    assert coordinator._queue_component(record) == "urn:galaxy:service-ordering"
+    result = coordinator.handler({"Records": [record]}, None)
     assert result == {"batchItemFailures": []}  # acked, not retried
     assert len(dsql().tables.get("orchestration_plan", [])) == before
 
@@ -459,6 +494,11 @@ def test_b_spoofed_event_payload_drives_no_transition() -> None:
         planItem={"id": ITEM_B_ID, "planId": PLAN_ID, "state": "completed"},
     )
     _run_coordinator(spoofed)
+    # Sensitivity: the event passed envelope validation (it arrived on the queue
+    # its type's source registers — orchestration-self) and reached the dedupe
+    # claim + the DSQL re-read, NOT the fail-closed unknown-queue path (which
+    # rejects before the claim is made). The claim proves the named path ran.
+    assert f"{coordinator.CONSUMER_ID}#{spoofed['data']['eventId']}" in dedupe().items
     item_b = next(
         row
         for row in dsql().tables["orchestration_plan_item"]
