@@ -37,6 +37,7 @@ import time
 from typing import Any
 
 from aws_lambda_powertools import Metrics
+from galaxy_common.jsonsafe import json_default
 
 from integration_hub import deps
 from integration_hub.correlation import CorrelationStore
@@ -90,7 +91,9 @@ def _delivery_body(row: dict[str, Any]) -> bytes:
         "confirmationId": row.get("confirmationId", ""),
         "result": result,
     }
-    return json.dumps(body, sort_keys=True).encode("utf-8")
+    # default=json_default: defense-in-depth for Decimal numbers (BB-DEV-5) —
+    # the store's read boundary already coerces them.
+    return json.dumps(body, sort_keys=True, default=json_default).encode("utf-8")
 
 
 def _caller_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -145,7 +148,8 @@ def route_completion(
                 "confirmationId": row.get("confirmationId", ""),
                 "data": result.get("data"),
                 "error": result.get("error"),
-            }
+            },
+            default=json_default,  # Decimal-safe (BB-DEV-5).
         ).encode("utf-8")
         client = deps.get_lambda_client()
         client.send_durable_execution_callback_success(

@@ -9,6 +9,7 @@ unknown-system leg.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -222,3 +223,45 @@ def test_status_mapping_via_response_mapping(
     monkeypatch.setattr(transports, "RestTransport", lambda **kw: _Wrap(client))
     result = poll.run_poll(_poll_request())
     assert result.status == "confirmed"
+
+
+def test_poll_step2a_echoes_stored_result_data_json_safely(
+    db: FakeDSQL, hub_env: dict[str, Any]
+) -> None:
+    """BB-DEV-5 (test-report §10.16): a completed correlation's stored
+    ``result.data`` reads back from DynamoDB with **Decimal** numbers (boto3's
+    default deserializer); step 2a must return JSON-serializable data
+    (int/float), not Decimal — pre-fix the handler's ``json.dumps`` raised
+    ``TypeError`` and ``/poll`` answered 500, so the sweeper's poll fallback
+    poisoned itself (the first poll that completed the correlation broke
+    every later poll)."""
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    store.register_pending(
+        system_id="cosmos",
+        external_ref="act-456",
+        caller="inventory-sync",
+        mode="http",
+        operation="activateService",
+    )
+    store.complete(
+        system_id="cosmos",
+        external_ref="act-456",
+        result={"data": {"amount": 19.99, "count": 3}},
+    )
+    # The hazard is real at the DynamoDB level: the raw stored item carries
+    # Decimal numbers (the test table is a real moto DynamoDB table).
+    raw = hub_env["corr"].get_item(Key={"pk": "cosmos#act-456"})["Item"]
+    assert isinstance(raw["result"]["data"]["count"], Decimal)
+    assert isinstance(raw["result"]["data"]["amount"], Decimal)
+
+    # Step 2a: the store holds the result — confirmed, no target call.
+    result = poll.run_poll(_poll_request())
+    assert result.status == "confirmed"
+    assert result.data == {"amount": 19.99, "count": 3}
+    assert not isinstance(result.data["count"], Decimal)
+    assert not isinstance(result.data["amount"], Decimal)
+    # The seam envelope serializes cleanly (pre-fix: TypeError → /poll 500).
+    body = json.loads(json.dumps(result.to_envelope()))
+    assert body["status"] == "confirmed"
+    assert body["data"]["amount"] == 19.99
+    assert body["data"]["count"] == 3

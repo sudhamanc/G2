@@ -20,6 +20,7 @@ these tests prove it at the DynamoDB level, not just in the state machine.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from decimal import Decimal
 from typing import Any
 
 import boto3
@@ -425,6 +426,60 @@ def test_confirmation_id_is_stable_across_redeliveries(aws: Any) -> None:
     second = store.get(system_id="cosmos", external_ref="act-1")
     assert first is not None and second is not None
     assert first["confirmationId"] == second["confirmationId"]
+
+
+def test_reads_coerce_decimal_numbers_to_json_safe(aws: Any) -> None:
+    """BB-DEV-5 (test-report §10.16): DynamoDB reads numbers back as
+    **Decimal** (boto3's default deserializer). ``get`` and
+    ``scan_undelivered`` coerce Decimal → int/float at the read boundary, so
+    every echo path (poll step 2a, the delivery sweeper, the late-registration
+    adoption) is JSON-safe at the source — pre-fix the rows carried Decimal
+    and ``json.dumps`` raised ``TypeError`` (the hub ``/poll`` 500)."""
+    table, _ = aws
+    store = _store(table)
+    store.register_pending(
+        system_id="cosmos",
+        external_ref="act-1",
+        caller="inventory-sync",
+        mode="http",
+        operation="activateService",
+    )
+    store.complete(
+        system_id="cosmos",
+        external_ref="act-1",
+        result={"data": {"amount": 19.99, "count": 3, "nested": [1.5]}},
+    )
+
+    # The hazard is real at the DynamoDB level: the raw item carries Decimal
+    # numbers (the fixture table is a real moto DynamoDB table).
+    raw = table.get_item(Key={"pk": "cosmos#act-1"})["Item"]
+    assert isinstance(raw["result"]["data"]["count"], Decimal)
+    assert isinstance(raw["result"]["data"]["amount"], Decimal)
+
+    # get() coerces at the read boundary: integral → int, fractional → float.
+    row = store.get(system_id="cosmos", external_ref="act-1")
+    assert row is not None
+    assert not _has_decimal(row)
+    assert row["result"]["data"] == {"amount": 19.99, "count": 3, "nested": [1.5]}
+    assert isinstance(row["result"]["data"]["count"], int)
+    assert isinstance(row["result"]["data"]["amount"], float)
+    assert isinstance(row["result"]["data"]["nested"][0], float)
+
+    # scan_undelivered (the delivery sweeper's read) coerces too.
+    due = store.scan_undelivered(now=FIXED_NOW)
+    assert [r["pk"] for r in due] == ["cosmos#act-1"]
+    assert not _has_decimal(due[0])
+
+
+def _has_decimal(value: Any) -> bool:
+    """True when any nested value is a Decimal."""
+    if isinstance(value, Decimal):
+        return True
+    if isinstance(value, dict):
+        return any(_has_decimal(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_has_decimal(item) for item in value)
+    return False
 
 
 # --------------------------------------------------------------------------

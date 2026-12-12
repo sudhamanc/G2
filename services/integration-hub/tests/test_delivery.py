@@ -9,6 +9,8 @@ rows (an http-mode row never completes a durable wait — F-06).
 from __future__ import annotations
 
 import json
+import time
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -183,6 +185,85 @@ def test_durable_routing_only_for_durable_rows(
     assert payload["externalRef"] == "act-456"
     # No HTTP delivery happened for the durable row.
     assert not hub_env["poster"].posts
+
+
+def test_delivery_body_with_decimal_numbers_is_json_safe(
+    db: FakeDSQL, hub_env: dict[str, Any]
+) -> None:
+    """BB-DEV-5 sweep: the delivery body (fast path + sweeper) must serialize
+    a stored result carrying **Decimal** numbers (DynamoDB's default
+    deserializer). Two layers: the sweeper's rows are coerced at the
+    correlation-store read boundary, and the delivery body's own ``json.dumps``
+    carries a Decimal-safe ``default=`` encoder — pre-fix, ``json.dumps``
+    raised ``TypeError`` and the delivery never reached the caller."""
+    # A raw row exactly as DynamoDB reads it back (Decimal numbers).
+    raw_row = {
+        "pk": "cosmos#act-456",
+        "state": "completed",
+        "mode": "http",
+        "caller": "inventory-sync",
+        "confirmationId": "conf-1",
+        "result": {"data": {"amount": Decimal("19.99"), "count": Decimal(3)}},
+    }
+    body = json.loads(delivery._delivery_body(raw_row))
+    assert body["result"]["data"] == {"amount": 19.99, "count": 3}
+
+    # The sweeper path: scan rows are coerced at the read boundary, and the
+    # signed POST body serializes cleanly.
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    store.register_pending(
+        system_id="cosmos",
+        external_ref="act-789",
+        caller="inventory-sync",
+        mode="http",
+        operation="activateService",
+    )
+    store.complete(
+        system_id="cosmos",
+        external_ref="act-789",
+        result={"data": {"amount": 19.99, "count": 3}},
+    )
+    rows = store.scan_undelivered(now=time.time())
+    assert len(rows) == 1
+    delivered = delivery.route_completion(
+        system_id="cosmos", external_ref="act-789", row=rows[0]
+    )
+    assert delivered is True
+    payload = json.loads(hub_env["poster"].posts[0][1])
+    assert payload["result"]["data"] == {"amount": 19.99, "count": 3}
+
+
+def test_durable_callback_payload_with_decimal_numbers_is_json_safe(
+    db: FakeDSQL, hub_env: dict[str, Any]
+) -> None:
+    """BB-DEV-5 sweep: the durable completion payload
+    (``send_durable_execution_callback_success``) serializes a stored result
+    carrying Decimal numbers — pre-fix ``json.dumps`` raised ``TypeError``."""
+    calls: list[dict[str, Any]] = []
+
+    class _FakeLambda:
+        def send_durable_execution_callback_success(
+            self, **kwargs: Any
+        ) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {}
+
+    deps.set_lambda_client(_FakeLambda())
+    raw_row = {
+        "pk": "cosmos#act-456",
+        "state": "completed",
+        "mode": "durable",
+        "caller": "billing-bridge",
+        "callbackId": "durable-cb-1",
+        "confirmationId": "conf-1",
+        "result": {"data": {"amount": Decimal("19.99"), "count": Decimal(3)}},
+    }
+    delivered = delivery.route_completion(
+        system_id="cosmos", external_ref="act-456", row=raw_row
+    )
+    assert delivered is True
+    payload = json.loads(calls[0]["Result"])
+    assert payload["data"] == {"amount": 19.99, "count": 3}
 
 
 def test_http_mode_row_never_completes_a_durable_wait(

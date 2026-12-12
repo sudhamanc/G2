@@ -40,6 +40,7 @@ from urllib.parse import parse_qs
 from galaxy_common.auth import AuthConfig, authenticate, use_caller
 from galaxy_common.idempotency import IdempotencyGateway, IdempotencySpec
 from galaxy_common.invocation import use_lambda_context
+from galaxy_common.jsonsafe import json_default
 from galaxy_common.observability import (
     new_correlation_id,
     resolve_correlation_id,
@@ -143,9 +144,17 @@ def parse_request(event: dict[str, Any]) -> TmfRequest:
 
 
 def _proxy(status: int, body: Any, headers: dict[str, str]) -> dict[str, Any]:
-    """Build an API Gateway proxy-response dict (body serialized to JSON)."""
+    """Build an API Gateway proxy-response dict (body serialized to JSON).
+
+    ``default=json_default`` is defense-in-depth for Decimal values (DynamoDB
+    reads / DSQL NUMERIC columns — BB-DEV-5): they serialize as numbers
+    instead of raising ``TypeError`` into a contained 500. Any other
+    non-serializable type still raises (a bug must surface).
+    """
     body_dict = body.to_tmf_dict() if isinstance(body, TmfResource) else body
-    body_str = json.dumps(body_dict) if body_dict is not None else ""
+    body_str = (
+        json.dumps(body_dict, default=json_default) if body_dict is not None else ""
+    )
     return {"statusCode": status, "body": body_str, "headers": dict(headers)}
 
 
