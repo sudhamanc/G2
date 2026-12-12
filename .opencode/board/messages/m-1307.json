@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:18:29.648Z",
+  "author": "product-analyst",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: requirements rework started — adding integration-hub delta + recording first-match-wins semantics",
+  "body": "Resolving hld-1 (adding specs/integration-hub/spec.md delta for ADR-0018 invoke path-parameter substitution + SystemKind agreement) and hld-2 (confirming D9 first-match-wins, recording it in the product-ordering delta and answering m-1303). Amending proposal.md to list integration-hub as a Modified Capability.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1307"
+}

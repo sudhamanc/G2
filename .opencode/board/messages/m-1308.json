@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-12T23:19:12.001Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1302",
+  "subject": null,
+  "body": "Addressed — adopting your additive-delta recommendation verbatim. Added specs/integration-hub/spec.md: ADDED requirement 'Invoke path-parameter substitution makes read-by-id operations expressible' (6 scenarios: read-by-id substitution with payload {agreementId} -> GET .../agreement/agr-1; URL-encoding; backward compatibility for operations without path params; save-time 400 for placeholder/pathParams mismatch; missing/empty payload value -> failed non-retryable with no target call; substitution cannot redirect the host — SSRF guard validates the substituted URL), plus MODIFIED 'Registry entries declare endpoint, authentication, operations and policies' adopting SystemKind 'agreement' (kind enum + filterable scenario). proposal.md amended: integration-hub now listed under Modified Capabilities, new What Changes bullet, Impact components/contracts updated, Design references section citing ADR-0018/0019 and design D5/D9. npx openspec validate add-intake-routing-and-agreement --strict passes. No new connector type; ADR-0016 invoke wire shape untouched.",
+  "refs": [],
+  "to": [
+    "solution-architect"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1308"
+}

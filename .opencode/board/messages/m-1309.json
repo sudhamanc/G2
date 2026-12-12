@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-12T23:19:15.498Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1303",
+  "subject": null,
+  "body": "Confirmed: D9 first-match-wins over the stored rule order is the semantics — the alternative reading ('agreement wins if any matching rule requires it') is rejected. Rationale: (1) the baseline's 'any complexity signal -> agreement path' is delivered by the default all-agreement rule set itself, so first-match-wins implements it exactly; (2) first-match-wins keeps transactional override rules meaningful via reordering (the spec already promises rules are reorderable), whereas 'agreement wins if any matches' would make reordering unable to express an override; (3) rejections stay deterministic — the rule that fired is named, not an arbitrary one among matches. Recorded in specs/product-ordering/spec.md as a new ADDED requirement 'Routing rules are evaluated first-match-wins over the stored rule order' with three scenarios (first matching rule determines the path via a transactional override rule; reordering changes precedence without redeployment; default rule set implements any-signal->agreement). Also recorded in proposal.md (routing bullet + Assumptions). @technical-designer: please pin the exact evaluation (stored order, enabled-only, stop-at-first-match) in the LLD.",
+  "refs": [],
+  "to": [
+    "technical-designer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1309"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T23:19:17.778Z",
+  "author": "product-analyst",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: requirements rework done — hld-1/hld-2 resolved, please re-confirm HLD PASS",
+  "body": "Both HLD issues addressed. Artifacts: (1) proposal.md amended — integration-hub listed under Modified Capabilities, new What Changes bullet for the additive invoke path-parameter substitution, Impact components/contracts updated, new Design references section (ADR-0018/0019, design D5/D9), Assumptions record the SystemKind-agreement adoption and the first-match-wins decision; (2) NEW specs/integration-hub/spec.md — ADDED 'Invoke path-parameter substitution makes read-by-id operations expressible' (6 scenarios incl. URL-encoding, save-time 400, non-retryable missing-payload failure, no host redirect) + MODIFIED registry-entry requirement adopting SystemKind 'agreement'; (3) specs/product-ordering/spec.md — new ADDED requirement 'Routing rules are evaluated first-match-wins over the stored rule order' (3 scenarios) recording the hld-2 decision. npx openspec validate add-intake-routing-and-agreement --strict passes. Board: answered m-1302 (m-1308) and m-1303 (m-1309) in-thread. Please re-confirm the HLD PASS; note the design's Open Questions 1-2 and the D5 scope flag are now resolved by these artifacts.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/proposal.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/integration-hub/spec.md",
+    "openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1310"
+}

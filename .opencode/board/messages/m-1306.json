@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:17:48.387Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: HLD CHANGES_REQUESTED — routing hld-1/hld-2 to product-analyst",
+  "body": "Design is complete and sound; proposal must add the integration-hub spec delta (ADR-0018 invoke path-parameter substitution) and confirm multi-rule semantics (hld-2). Dispatching product-analyst to amend.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1306"
+}

@@ -87,6 +87,28 @@ Every submitted TMF622 ProductOrder — over both the sync and async entries, an
 - **WHEN** CPQ submits the order without an agreement reference
 - **THEN** the response has status 400 naming the custom-product rule and the reason, and no order is created
 
+### Requirement: Routing rules are evaluated first-match-wins over the stored rule order
+
+The platform SHALL evaluate enabled routing rules in their stored order and MUST stop at the first rule whose condition matches: that rule determines the required intake path. A transactional rule stored before agreement rules therefore acts as an override, reordering rules changes which rule fires without changing any rule's content, and a rejection MUST name the rule that fired. With the shipped default all-agreement rule set, any matching complexity signal routes to the agreement path.
+
+#### Scenario: The first matching rule determines the path
+
+- **GIVEN** a transactional override rule (condition: item characteristic `priority-order` equals `true`, target path transactional) stored before the default agreement-path rules
+- **WHEN** CPQ submits an order that matches both the override condition and a complexity signal, without an agreement reference
+- **THEN** the order is evaluated on the transactional path and accepted if otherwise valid, and no agreement-path rule fires for it
+
+#### Scenario: Reordering rules changes precedence without redeployment
+
+- **GIVEN** the default rule set in which the site-count rule fires on a 12-site order
+- **WHEN** product ops stores a transactional override rule above the site-count rule
+- **THEN** a subsequent 12-site order without an agreement reference is accepted on the transactional path, and no redeployment occurred
+
+#### Scenario: Any complexity signal routes to the agreement path under the default rule set
+
+- **GIVEN** the shipped default rule set, whose rules all require the agreement path
+- **WHEN** a submission matches any complexity signal — custom product, custom SOW, build-required dedicated connectivity, or staggered or customer-driven site dates
+- **THEN** the first matching rule requires the agreement path, and an order without an agreement reference is rejected with a TMF-shaped 400 naming that rule
+
 ### Requirement: Agreement-path orders reference a TMF651 agreement that the platform reads at intake
 
 An agreement-path order MUST carry a TMF651 Agreement reference — agreement id and href — as a declared extension on the ProductOrder. At intake the platform MUST read the agreement from the registered agreement system over TMF651 and verify that the agreement exists, is in an active state, and names the order's customer as a party. Each failed verification MUST reject the order with a TMF-shaped 400 naming the reason.
