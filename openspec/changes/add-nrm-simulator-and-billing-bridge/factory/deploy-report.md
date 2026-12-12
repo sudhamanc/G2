@@ -529,3 +529,26 @@ Full-graph `cdk diff`: **0 structural changes**. IntegrationHub diff is **Code.S
 
 - The 9.3 slow-leg re-run was NOT run here (per dispatch) — the hub now carries the test-1 fixes; test-engineer re-runs the slow leg next.
 - py-common rollout to the other services remains a separate follow-up (stale-stacks refresh), per the dispatch and board m-1113.
+
+## 20. BB-DEV-5 fix redeploy (dd8256d8: Decimal-safe correlation reads + JSON-safe encoders) — 2026-12-12 — deploy OK; hub healthy — PASS
+
+**Dispatch:** redeploy `Galaxy-dev-IntegrationHub` carrying the BB-DEV-5 fix (dd8256d8: integration-hub correlation.py/delivery.py/poll path + new py-common jsonsafe.py + handler.py encoder) so the test-engineer can re-run the 9.3 slow leg. The hub bundles py-common, so both halves reach it. IntegrationHub-only deploy.
+
+### 20.1 Diff gate: PASS
+
+Full-graph `cdk diff`: **0 structural changes**. IntegrationHub diff is **Code.S3Key-only** on exactly the three service-bundle Lambdas — `RouterFunction`, `HealthSweeperFunction`, `DeliverySweeperFunction` (asset `80e67485…` → `8e1b5be4…`, the bundle carrying dd8256d8). Every other diff in the graph is the known-benign `Code`/`.S3Key` py-common/langfuse bundle drift + Baseline `BUILD_VERSION` (m-1034/m-1061 precedent) on non-target stacks — recorded, non-blocking, not deployed.
+
+### 20.2 Deploy: SUCCESS
+
+`cdk deploy Galaxy-dev-IntegrationHub --require-approval never` → **UPDATE_COMPLETE 2026-12-12T05:49:49Z**, 0 failures (Foundation / Identity / ComponentIdentities no-changes). `cdk-outputs.dev.json` refreshed via `scripts/merge-cdk-outputs.mjs` (22 stacks; endpoints unchanged).
+
+### 20.3 Post-deploy health: PASS
+
+- Unsigned `POST /callbacks/nrm-simulator` → **HTTP 401** — the receiver is live and correctly rejecting unauthenticated deliveries.
+- Benign `GET` invoke of `RouterFunction` → **StatusCode 200**.
+- Deployed `CodeSha256` (RouterFunction): `6ufJleG20QpxVtXLDIiy3ZvuCebX5OsrbBMIY7FC0Dk=` — new vs the previous deploy (`y60ygHRp…`), confirming the dd8256d8 bundle is live.
+
+### 20.4 Notes
+
+- The 9.3 slow-leg re-run was NOT run here (per dispatch) — the hub now carries the BB-DEV-5 fixes; test-engineer re-runs the slow leg next.
+- py-common rollout to the other services remains a separate follow-up (stale-stacks refresh).

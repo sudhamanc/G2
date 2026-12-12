@@ -229,3 +229,8 @@ BB-DEV-5 fixed (dd8256d8): hub /poll Decimal serialization. Source fix — Corre
 - Artifacts: packages/py-common/src/galaxy_common/jsonsafe.py,services/integration-hub/src/integration_hub/correlation.py,services/integration-hub/src/integration_hub/delivery.py,packages/py-common/src/galaxy_common/handler.py
 - Issues: BB-DEV-5
 - Decision: —
+## 49. deploy · devops-engineer · PASS · 2026-12-12T05:50:41Z
+IntegrationHub redeploy carrying the BB-DEV-5 fix (dd8256d8: Decimal-safe correlation reads + JSON-safe encoders): diff gate PASS (0 structural; Code.S3Key-only on Router/HealthSweeper/DeliverySweeper; other stacks = known-benign drift), UPDATE_COMPLETE 2026-12-12T05:49:49Z, outputs refreshed (22 stacks). Health PASS: unsigned POST /callbacks/nrm-simulator -> 401 (receiver live), benign RouterFunction invoke -> 200, new CodeSha256 6ufJleG2... deployed. deploy-report §20. Slow-leg re-run handed to test-engineer.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
+- Issues: none
+- Decision: —
