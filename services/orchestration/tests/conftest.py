@@ -580,6 +580,7 @@ def seed_item(
     pattern_version: int = 1,
     last_error: str | None = None,
     resume_state: dict[str, Any] | None = None,
+    due_date: str | None = None,
 ) -> None:
     conn.seed(
         "orchestration_plan_item",
@@ -610,7 +611,7 @@ def seed_item(
                 "external_refs": {},
                 "jeopardy": jeopardy,
                 "jeopardy_raised_at": None,
-                "due_date": None,
+                "due_date": due_date,
                 "resume_state": resume_state,
                 "last_error": last_error,
                 "state_changed_at": "2026-12-11T08:00:00+00:00",

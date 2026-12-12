@@ -39,10 +39,16 @@ from aws_durable_execution_sdk_python import (
     WaitForConditionError,
     durable_execution,
 )
-from aws_durable_execution_sdk_python.config import CallbackConfig, Duration
+from aws_durable_execution_sdk_python.config import CallbackConfig, Duration, StepConfig
 from aws_durable_execution_sdk_python.exceptions import (
     CallbackExternalError,
     CallbackTimeoutError,
+    StepError,
+)
+from aws_durable_execution_sdk_python.retries import (
+    RetryDecision,
+    RetryStrategyConfig,
+    create_retry_strategy,
 )
 from aws_durable_execution_sdk_python.types import (
     StepContext,
@@ -70,6 +76,45 @@ DEFAULT_MARGIN_DAYS = 7
 #: The two wait phases a control callback can land in (the domain's constants).
 WAIT_FOR_COMPLETION = domain.WAIT_FOR_COMPLETION
 WAIT_FOR_OPERATOR = domain.WAIT_FOR_OPERATOR
+
+
+class RetryableInvokeError(Exception):
+    """A **retryable** invoke failure (the hub's ``error.retryable`` is true and
+    the code is not in the pattern's ``nonRetryableErrors``). Raising it inside
+    the ``invoke-system`` step lets the SDK's durable step-retry layer retry the
+    step per the pattern's ``retryPolicy`` (ADR-0020 decision 5 — the first
+    retry layer). A non-retryable failure never raises this — it returns the
+    failed result and goes straight to fallout — so the strategy retries **only**
+    this exception type (layered, never doubled)."""
+
+    def __init__(self, code: str | None, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+
+def _make_retry_strategy(
+    retry_policy: dict[str, Any],
+) -> Callable[[Exception, int], RetryDecision]:
+    """Map the pattern's ``retryPolicy`` (``maxAttempts``, ``initialInterval``,
+    ``backoffCoefficient``, ``maxInterval``) onto the SDK's durable step-retry
+    strategy (ADR-0020 decision 5). Only :class:`RetryableInvokeError` is
+    retried (the invoke step raises it only for a retryable failure whose code
+    is not in ``nonRetryableErrors``); with no ``retryPolicy`` the max attempts
+    is 1, so a failure falls out without a retry."""
+    max_attempts = int(retry_policy.get("maxAttempts", 1))
+    initial = _parse_duration_seconds(retry_policy.get("initialInterval")) or 30.0
+    max_delay = _parse_duration_seconds(retry_policy.get("maxInterval")) or 900.0
+    backoff = float(retry_policy.get("backoffCoefficient", 2.0))
+    return create_retry_strategy(
+        RetryStrategyConfig(
+            max_attempts=max_attempts,
+            initial_delay=Duration.from_seconds(initial),
+            max_delay=Duration.from_seconds(max_delay),
+            backoff_rate=backoff,
+            retryable_error_types=[RetryableInvokeError],
+        )
+    )
 
 
 # --------------------------------------------------------------------------
@@ -514,15 +559,38 @@ def _invoke_and_wait(
         name=f"wait-for-completion{suffix}",
         config=CallbackConfig(timeout=Duration.from_seconds(capped)),
     )
-    invoke_result = context.step(
-        _make_invoke_system(ctx, callback.callback_id, attempt, reentry),
-        name=f"invoke-system{suffix}",
-    )
+    # The durable step-retry layer (ADR-0020 decision 5): the invoke step's
+    # retry_strategy retries a RetryableInvokeError per the pattern's
+    # retryPolicy; exhausted retries surface as StepError → fallout.
+    retry_strategy = _make_retry_strategy(ctx.get("retry_policy") or {})
+    try:
+        invoke_result = context.step(
+            _make_invoke_system(ctx, callback.callback_id, attempt, reentry),
+            name=f"invoke-system{suffix}",
+            config=StepConfig(retry_strategy=retry_strategy),
+        )
+    except StepError as exc:
+        return _handle_failure(
+            context,
+            ctx,
+            {
+                "status": "failed",
+                "external_ref": None,
+                "data": None,
+                "error": {"retryable": False, "message": str(exc)},
+            },
+            reentry,
+        )
     if invoke_result["status"] == "failed":
         return _handle_failure(context, ctx, invoke_result, reentry)
 
     return _wait_for_completion(
-        context, ctx, callback, attempt=attempt, reentry=reentry
+        context,
+        ctx,
+        callback,
+        attempt=attempt,
+        reentry=reentry,
+        external_ref=invoke_result.get("external_ref"),
     )
 
 
@@ -533,29 +601,39 @@ def _wait_for_completion(
     *,
     attempt: int,
     reentry: int,
+    external_ref: str | None,
 ) -> dict[str, Any]:
     """Wait for the one active callback (result or control). First completion
     wins; an invalid control command is a no-op + audit and re-enters the wait
-    with a fresh callback id."""
+    with a fresh callback id — **the rollover guard applies to the re-entry
+    wait** (design › Control-callback validation), rolling over instead of
+    re-entering when the cap would be hit."""
     suffix = _suffix(reentry)
     iteration = 0
     while True:
         iteration += 1
         if iteration > 1:
             # Re-enter with a fresh callback id (the invalid command consumed
-            # the previous one); persist it so control commands reach this wait.
-            # The name is ``wait-for-completion-<iteration>`` (the iteration
-            # counter makes it unique within the loop; across re-entries the
-            # position-based operation id keeps replay deterministic).
+            # the previous one). The rollover guard applies (RC-7): the re-entry
+            # wait is capped like the initial one, and a near-cap execution rolls
+            # over instead of re-entering. The name is
+            # ``wait-for-completion-<iteration>`` (the iteration counter makes
+            # it unique; across re-entries the position-based operation id keeps
+            # replay deterministic).
+            guard = context.step(
+                _make_rollover_guard(ctx, float(ctx["wait_seconds"])),
+                name=f"rollover-guard-reentry-{iteration}",
+            )
+            if guard.get("rollover"):
+                return _run_rollover(context, ctx)
+            capped = float(guard.get("capped_wait", ctx["wait_seconds"]))
             callback = context.create_callback(
                 name=f"wait-for-completion-{iteration}",
-                config=CallbackConfig(
-                    timeout=Duration.from_seconds(float(ctx["wait_seconds"]))
-                ),
+                config=CallbackConfig(timeout=Duration.from_seconds(capped)),
             )
             context.step(
                 _make_update_callback(ctx, callback.callback_id),
-                name="refresh-callback",
+                name=f"refresh-callback-{iteration}",
             )
 
         try:
@@ -563,7 +641,7 @@ def _wait_for_completion(
         except CallbackTimeoutError:
             # Wait timeout → raise jeopardy, then switch to polling.
             context.step(_make_raise_jeopardy(ctx), name=f"raise-jeopardy{suffix}")
-            return _run_polling(context, ctx, reentry)
+            return _run_polling(context, ctx, reentry, external_ref)
         except CallbackExternalError:
             return _handle_fallout(context, ctx, "callback failed externally", reentry)
 
@@ -725,7 +803,14 @@ def _make_invoke_system(
     otherwise replay the original result for the same key), the correlation id
     and (callback/poll mode) the ``callbackId``. Persists ``external_ref`` +
     ``callback_id`` — ``assert_no_secrets`` runs **before** ``external_refs`` is
-    persisted (TM-ORCH-06)."""
+    persisted (TM-ORCH-06).
+
+    **The durable step-retry layer (ADR-0020 decision 5):** a **retryable**
+    failure (the hub's ``error.retryable`` and the code not in the pattern's
+    ``nonRetryableErrors``) raises :class:`RetryableInvokeError`, which the
+    step's ``StepConfig.retry_strategy`` retries per the pattern's ``retryPolicy``
+    — the first retry layer. A **non-retryable** failure returns the failed
+    result (no raise) and goes straight to fallout. Layered, never doubled."""
 
     def invoke_system(step_ctx: StepContext) -> dict[str, Any]:
         hub = deps.get_hub_client()
@@ -740,6 +825,12 @@ def _make_invoke_system(
             correlation_id=str(ctx["correlation_id"]),
             callback_id=callback_id,
         )
+        if result.status == "failed" and _is_retryable_failure(result, ctx):
+            error = result.error
+            raise RetryableInvokeError(
+                code=error.code if error else None,
+                message=error.message if error else "invoke failed",
+            )
         external_refs: dict[str, Any] = {}
         if result.external_ref:
             external_refs["externalRef"] = result.external_ref
@@ -769,6 +860,20 @@ def _make_invoke_system(
     return invoke_system
 
 
+def _is_retryable_failure(result: Any, ctx: dict[str, Any]) -> bool:
+    """A failed invoke is retryable when the hub classifies it retryable **and**
+    its code is not in the pattern's ``nonRetryableErrors`` (the design's
+    RetryPolicy field; ``nonRetryable`` accepted as a fallback)."""
+    error = result.error
+    if error is None or not error.retryable:
+        return False
+    retry_policy = ctx.get("retry_policy") or {}
+    non_retryable = set(
+        retry_policy.get("nonRetryableErrors") or retry_policy.get("nonRetryable") or []
+    )
+    return error.code not in non_retryable
+
+
 def _result_to_invoke_result(payload: ResultCallback) -> dict[str, Any]:
     return {
         "status": "failed" if payload.error else "completed",
@@ -789,16 +894,13 @@ def _handle_failure(
     invoke_result: dict[str, Any],
     reentry: int,
 ) -> dict[str, Any]:
-    """A failed invoke: retryable → the SDK retries the step per the pattern's
-    RetryPolicy (layered, never doubled); non-retryable → straight to fallout.
-    Retries exhausted → fallout."""
+    """A failed invoke that has reached the fallout layer. The durable
+    step-retry layer (ADR-0020 decision 5) has already retried a retryable
+    failure per the pattern's ``retryPolicy`` — exhausted retries surface as
+    ``StepError`` (mapped to a failed result by :func:`_invoke_and_wait`) — so
+    what reaches here is a **non-retryable** failure or exhausted retries →
+    straight to fallout (layered, never doubled)."""
     error = invoke_result.get("error") or {}
-    retryable = bool(error.get("retryable", False))
-    if retryable:
-        # The step's retry policy owns the retry (StepConfig); a non-retryable
-        # failure goes straight to fallout. Here the invoke already returned a
-        # failed business outcome — exhausted retries fall out.
-        pass
     return _handle_fallout(
         context, ctx, str(error.get("message", "invoke failed")), reentry
     )
@@ -868,67 +970,101 @@ def _wait_for_operator(
 ) -> dict[str, Any]:
     """``wait-for-operator`` — a long wait for the operator's control callback
     (the rollover guard applies). ``retry`` → re-run from the failed step;
-    ``skip`` → skip; ``compensate``/``cancel`` → the saga (pre-PONR only); an
-    invalid command is a no-op + audit. Wait timeout → the failure is finalized
+    ``skip`` → skip; ``compensate``/``cancel`` → the saga (pre-PONR only).
+
+    **RC-2 (m-1209):** a **rejected** control command (or a stray result
+    callback) is a no-op + audit and **re-enters the wait** with a fresh
+    callback id (the rollover guard applies) — it does NOT end the execution.
+    Ending it would leave the item with a stale ``callback_id`` that the API
+    retry path sends to a closed execution (delivery absorbed) — bricking the
+    item, since the sweeper only reconciles ``execution_arn``-null starts. The
+    fresh callback id is persisted, so the recovery path (the operator's next
+    command) reaches the live wait. Wait timeout → the failure is finalized
     (item → failed)."""
     suffix = _suffix(reentry)
     operator_window = float(ctx["timeout_seconds"])
-    guard = context.step(
-        _make_rollover_guard(ctx, operator_window),
-        name=f"rollover-guard-operator{suffix}",
-    )
-    if guard.get("rollover"):
-        return _run_rollover(context, ctx)
-
-    callback = context.create_callback(
-        name=f"wait-for-operator{suffix}",
-        config=CallbackConfig(timeout=Duration.from_seconds(operator_window)),
-    )
-    context.step(
-        _make_update_callback(ctx, callback.callback_id),
-        name=f"refresh-callback{suffix}",
-    )
-    try:
-        raw = callback.result()
-    except CallbackTimeoutError:
-        # The operator window expired with no action → finalize the failure.
-        context.step(_make_finalize_failed(ctx), name=f"finalize-failed{suffix}")
-        return {"status": "failed"}
-    except CallbackExternalError:
-        context.step(_make_finalize_failed(ctx), name=f"finalize-failed{suffix}")
-        return {"status": "failed"}
-
-    payload = _parse_callback_payload(raw)
-    assert_no_secrets(payload.model_dump(), context="callback payload")
-    if payload.kind != "control":
-        # A result callback during the operator wait — ignore (no-op + audit).
-        logger.warning(
-            "result callback during operator wait (no-op)",
-            extra={"itemId": ctx["item_id"]},
+    iteration = 0
+    while True:
+        iteration += 1
+        # The rollover guard applies to the initial wait AND every re-entry.
+        guard_name = (
+            f"rollover-guard-operator{suffix}"
+            if iteration == 1
+            else f"rollover-guard-operator-reentry-{iteration}"
         )
-        return {"status": "noop"}
-
-    decision = domain.validate_control(
-        payload.command,
-        WAIT_FOR_OPERATOR,
-        ctx["ponr_position"],
-        False,
-    )
-    if not decision.accepted:
-        logger.warning(
-            "invalid control command during operator wait (no-op + audit)",
-            extra={"command": payload.command, "reason": decision.reason},
+        guard = context.step(
+            _make_rollover_guard(ctx, operator_window), name=guard_name
         )
-        return {"status": "noop"}
+        if guard.get("rollover"):
+            return _run_rollover(context, ctx)
+        capped = float(guard.get("capped_wait", operator_window))
 
-    if payload.command == "retry":
-        return _run_retry(context, ctx, reentry)
-    if payload.command == "skip":
-        context.step(_make_skip(ctx), name=f"skip{suffix}")
-        return {"status": "skipped"}
-    if payload.command in ("cancel", "compensate"):
-        return _run_compensation(context, ctx)
-    return {"status": "noop"}
+        if iteration == 1:
+            callback = context.create_callback(
+                name=f"wait-for-operator{suffix}",
+                config=CallbackConfig(timeout=Duration.from_seconds(capped)),
+            )
+            context.step(
+                _make_update_callback(ctx, callback.callback_id),
+                name=f"refresh-callback{suffix}",
+            )
+        else:
+            # Re-entry: a fresh callback id (the previous one was consumed by
+            # the mis-sequenced command), persisted so the recovery path reaches
+            # this live wait.
+            callback = context.create_callback(
+                name=f"wait-for-operator-{iteration}",
+                config=CallbackConfig(timeout=Duration.from_seconds(capped)),
+            )
+            context.step(
+                _make_update_callback(ctx, callback.callback_id),
+                name=f"refresh-callback-operator-{iteration}",
+            )
+
+        try:
+            raw = callback.result()
+        except CallbackTimeoutError:
+            # The operator window expired with no action → finalize the failure.
+            context.step(_make_finalize_failed(ctx), name=f"finalize-failed{suffix}")
+            return {"status": "failed"}
+        except CallbackExternalError:
+            context.step(_make_finalize_failed(ctx), name=f"finalize-failed{suffix}")
+            return {"status": "failed"}
+
+        payload = _parse_callback_payload(raw)
+        assert_no_secrets(payload.model_dump(), context="callback payload")
+        if payload.kind != "control":
+            # A stray result callback during the operator wait — no-op + audit,
+            # then RE-ENTER (do not end the execution; RC-2).
+            logger.warning(
+                "result callback during operator wait (no-op + re-enter)",
+                extra={"itemId": ctx["item_id"]},
+            )
+            continue
+
+        decision = domain.validate_control(
+            payload.command,
+            WAIT_FOR_OPERATOR,
+            ctx["ponr_position"],
+            False,
+        )
+        if not decision.accepted:
+            # No-op + audit, never a state change; RE-ENTER the wait with a
+            # fresh callback id (RC-2) — do not end the execution.
+            logger.warning(
+                "invalid control command during operator wait (no-op + audit + re-enter)",
+                extra={"command": payload.command, "reason": decision.reason},
+            )
+            continue
+
+        if payload.command == "retry":
+            return _run_retry(context, ctx, reentry)
+        if payload.command == "skip":
+            context.step(_make_skip(ctx), name=f"skip{suffix}")
+            return {"status": "skipped"}
+        if payload.command in ("cancel", "compensate"):
+            return _run_compensation(context, ctx)
+        return {"status": "noop"}
 
 
 # --------------------------------------------------------------------------
@@ -959,6 +1095,26 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
                 events.write_outbox(
                     conn, spec, correlation_id=str(ctx["correlation_id"])
                 )
+            # RC-3 (m-1210): clear jeopardy on recovery — an item that was in
+            # jeopardy and now completes is recovered, so its flag clears (with
+            # a PlanJeopardyClearedEvent). The coordinator's roll-up then drops
+            # the plan + order-status jeopardy flags naturally (they derive from
+            # the item rows). Spec: "Jeopardy clears on recovery".
+            if item.get("jeopardy"):
+                repository.set_item_jeopardy(
+                    conn, str(ctx["item_id"]), jeopardy=False, raised_at=None
+                )
+                due = _parse_iso(item.get("due_date"))
+                reason = (
+                    "completed-within-due-date"
+                    if due is None or _now() <= due
+                    else "completed"
+                )
+                events.write_outbox(
+                    conn,
+                    events.jeopardy_cleared_spec(item, reason=reason),
+                    correlation_id=str(ctx["correlation_id"]),
+                )
 
         db.transaction(work, provider=deps.get_provider())
         return {"status": "completed"}
@@ -969,12 +1125,20 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
 def _make_skip(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
     def skip(step_ctx: StepContext) -> dict[str, Any]:
         def work(conn: Any) -> None:
+            # RC-8 (m-1215): previousState is the item's ACTUAL committed prior
+            # state — ``fallout`` when skipped from the operator wait, but
+            # ``running``/``waiting`` when the rule table accepts skip in
+            # wait-for-completion (pre-PONR). Reading the row keeps the event
+            # consistent with the table (the projections fed by events must not
+            # disagree with the committed state).
+            before = repository.load_item(conn, str(ctx["item_id"]))
+            previous = str(before["state"]) if before is not None else "fallout"
             repository.update_item_state(conn, str(ctx["item_id"]), state="skipped")
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
             events.write_outbox(
                 conn,
-                events.item_state_change_spec(item, previous_state="fallout"),
+                events.item_state_change_spec(item, previous_state=previous),
                 correlation_id=str(ctx["correlation_id"]),
             )
 
@@ -1070,15 +1234,41 @@ def _make_raise_jeopardy(
 
 
 def _run_polling(
-    context: DurableContext, ctx: dict[str, Any], reentry: int
+    context: DurableContext,
+    ctx: dict[str, Any],
+    reentry: int,
+    external_ref: str | None,
 ) -> dict[str, Any]:
     """``poll-for-completion`` — ``wait_for_condition`` against the hub
     ``/poll`` at the operation's ``pollInterval`` until the step ``timeout``.
-    ``confirmed`` → complete; ``failed``/timeout → fallout."""
+    ``confirmed`` → complete; ``failed``/timeout → fallout.
+
+    The poll correlates on the invoke result's ``externalRef`` (RC-1) — falling
+    back to the item's persisted ``external_refs`` when the invoke did not
+    return one; with neither, the work cannot be correlated and the item falls
+    out with a clear reason (the hub's ``PollRequest.externalRef`` is
+    ``minLength: 1``)."""
     suffix = _suffix(reentry)
     poll_interval = float(ctx["poll_interval"])
     timeout_seconds = float(ctx["timeout_seconds"])
     max_attempts = max(1, int(timeout_seconds // poll_interval))
+
+    # Resolve the external ref to poll on (RC-1): the invoke result's ref, else
+    # the item's persisted external_refs.
+    ref = external_ref
+    if not ref:
+
+        def load_refs(conn: Any) -> dict[str, Any]:
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            return (item or {}).get("external_refs") or {}
+
+        persisted = db.transaction(load_refs, provider=deps.get_provider())
+        persisted_ref = persisted.get("externalRef")
+        ref = str(persisted_ref) if persisted_ref else None
+    if not ref:
+        return _handle_fallout(
+            context, ctx, "no external ref to poll (invoke returned none)", reentry
+        )
 
     initial_state = {"status": "pending", "attempts": 0, "data": None, "error": None}
 
@@ -1089,7 +1279,7 @@ def _run_polling(
         result = hub.poll(
             system_id=str(ctx["system"]),
             operation=str(ctx["operation"]),
-            external_ref=str(ctx.get("external_ref") or ""),
+            external_ref=str(ref),
             correlation_id=str(ctx["correlation_id"]),
         )
         return {
@@ -1138,7 +1328,13 @@ def _run_compensation(context: DurableContext, ctx: dict[str, Any]) -> dict[str,
     """The saga: the pattern's compensation steps as **named steps
     ``compensate-<stepId>``, in reverse order** of the completed forward steps,
     each an idempotent hub invoke keyed ``<planItemId>-a<attempt>-comp-
-    <stepId>``; then item → ``compensated``/``cancelled`` + outbox."""
+    <stepId>``; then item → ``compensated``/``cancelled`` + outbox.
+
+    **RC-5 (m-1212):** the terminal state update + outbox write run **inside a
+    named durable step** (``compensate-finalize``), like every other terminal
+    path — a replay after the commit returns the checkpointed result instead of
+    re-running the transaction and inserting a second outbox row with a new
+    eventId (which consumers could not dedupe)."""
     compensations = list(ctx.get("compensations") or [])
     ran = False
     for comp in reversed(compensations):
@@ -1146,23 +1342,31 @@ def _run_compensation(context: DurableContext, ctx: dict[str, Any]) -> dict[str,
             _make_compensate_step(ctx, comp), name=f"compensate-{comp['step_id']}"
         )
         ran = True
-    if not ran:
-        # No compensation to run — the item is cancelled directly.
-        pass
-
-    def work(conn: Any) -> None:
-        target = "compensated" if ran else "cancelled"
-        repository.update_item_state(conn, str(ctx["item_id"]), state=target)
-        item = repository.load_item(conn, str(ctx["item_id"]))
-        assert item is not None
-        events.write_outbox(
-            conn,
-            events.item_state_change_spec(item, previous_state="running"),
-            correlation_id=str(ctx["correlation_id"]),
-        )
-
-    db.transaction(work, provider=deps.get_provider())
+    # The terminal write is a durable step (RC-5) — no duplicate events on replay.
+    context.step(_make_compensation_finalize(ctx, ran), name="compensate-finalize")
     return {"status": "compensated" if ran else "cancelled"}
+
+
+def _make_compensation_finalize(
+    ctx: dict[str, Any], ran: bool
+) -> Callable[[StepContext], dict[str, Any]]:
+    def finalize(step_ctx: StepContext) -> dict[str, Any]:
+        target = "compensated" if ran else "cancelled"
+
+        def work(conn: Any) -> None:
+            repository.update_item_state(conn, str(ctx["item_id"]), state=target)
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="running"),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"status": target}
+
+    return finalize
 
 
 def _make_compensate_step(

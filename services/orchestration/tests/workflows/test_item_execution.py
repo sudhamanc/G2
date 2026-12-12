@@ -91,6 +91,20 @@ class FakeHub:
         self.polls.append(
             {"systemId": system_id, "operation": operation, "externalRef": external_ref}
         )
+        # RC-1: the real hub rejects an empty externalRef (PollRequest
+        # minLength 1) — mirror that so a test exercising the polling fallback
+        # exercises the real correlation path (an empty ref fails, never
+        # silently "pending"s).
+        if not external_ref:
+            return HubPollResult(
+                status="failed",
+                data=None,
+                error=HubError(
+                    retryable=False,
+                    code="invalid-request",
+                    message="externalRef is required",
+                ),
+            )
         if self._poll_results:
             return self._poll_results.pop(0)
         return HubPollResult(status="pending", data=None, error=None)
@@ -1035,3 +1049,284 @@ def test_amend_then_retry_reentry_names_stay_deterministic(
 
     assert _load_item(dsql)["state"] == "completed"
     assert _load_item(dsql)["attempt"] == 2
+
+
+# ==========================================================================
+# Review-fix cycle 1 — RC-1..RC-8 regression tests (m-1208..m-1215)
+# ==========================================================================
+
+
+def test_rc1_polling_fallback_carries_the_invoke_external_ref(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-1 (m-1208): the polling fallback correlates on the invoke result's
+    ``externalRef`` (the real hub's PollRequest requires minLength 1). The
+    callback times out → jeopardy → polling, and every poll carries the
+    invoke's non-empty externalRef."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [
+            _single_step(
+                completion_mode="callback",
+                jeopardy_after="PT1S",
+                poll_interval="PT1S",
+                timeout="PT10S",
+            )
+        ]
+    )
+    durable_env.queue_poll(HubPollResult(status="confirmed", data={}, error=None))
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=30)
+        result = runner.wait_for_result(arn, timeout=30)
+        assert result.status.name == "SUCCEEDED"
+    assert _load_item(dsql)["state"] == "completed"
+    assert durable_env.polls, "the polling fallback ran"
+    for poll in durable_env.polls:
+        # The poll carries the invoke's externalRef (FakeHub.invoke returns
+        # "ext-1") — never the empty string the defect produced.
+        assert poll["externalRef"] == "ext-1"
+
+
+def test_rc2_invalid_control_during_operator_wait_reenters(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-2 (m-1209): an invalid control command during wait-for-operator is a
+    no-op + audit and RE-ENTERS the wait (a fresh callback id) — it does not end
+    the execution (which would brick the item with a stale callback_id). A
+    subsequent valid command still lands."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=HubError(retryable=False, code="VALIDATION_ERROR", message="bad"),
+        )
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        op_cb = runner.wait_for_callback(arn, name="wait-for-operator", timeout=10)
+        assert _load_item(dsql)["state"] == "fallout"
+        # "amend" is accepted only in wait-for-completion → invalid here.
+        runner.send_callback_success(
+            op_cb, result=json.dumps({"kind": "control", "command": "amend"}).encode()
+        )
+        # The execution RE-ENTERED the wait (fresh callback) — not ended.
+        op_cb2 = runner.wait_for_callback(arn, name="wait-for-operator-2", timeout=10)
+        assert _load_item(dsql)["state"] == "fallout"  # still waiting, not bricked
+        # A valid skip on the re-entered wait still lands.
+        runner.send_callback_success(
+            op_cb2, result=json.dumps({"kind": "control", "command": "skip"}).encode()
+        )
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+    assert _load_item(dsql)["state"] == "skipped"
+
+
+def test_rc3_jeopardy_clears_on_recovery(durable_env: FakeHub, dsql: Any) -> None:
+    """RC-3 (m-1210): an item in jeopardy that completes within its due date is
+    recovered — its jeopardy flag clears and exactly one
+    PlanJeopardyClearedEvent is published (the coordinator's roll-up then drops
+    the plan/order flags)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    dsql.tables["orchestration_plan_item"] = []
+    seed_item(
+        dsql,
+        item_id=ITEM_ID,
+        state="running",
+        step_id="design-connectivity",
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        jeopardy=True,
+        due_date=(datetime.now(UTC) + timedelta(days=10)).isoformat(),
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+    item = _load_item(dsql)
+    assert item["state"] == "completed"
+    assert item["jeopardy"] is False  # cleared on recovery
+    cleared = [
+        row
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == "galaxy.orchestration.PlanJeopardyClearedEvent"
+    ]
+    assert len(cleared) == 1
+    assert cleared[0]["payload"]["subject"] == ITEM_ID
+
+
+def test_rc4_retryable_failure_retries_before_falling_out(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-4 (m-1211): the durable step-retry layer (ADR-0020 decision 5) — a
+    retryable failure is retried per the pattern's retryPolicy (maxAttempts=3)
+    before the item completes; the invoke is attempted until it succeeds."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=HubError(retryable=True, code="TRANSIENT", message="blip"),
+        )
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=HubError(retryable=True, code="TRANSIENT", message="blip"),
+        )
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(status="accepted", external_ref="ext-1", data=None, error=None)
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=30)
+        callback_id = runner.wait_for_callback(
+            arn, name="wait-for-completion", timeout=15
+        )
+        runner.send_callback_success(callback_id, result=_result_payload())
+        result = runner.wait_for_result(arn, timeout=15)
+        assert result.status.name == "SUCCEEDED"
+    assert _load_item(dsql)["state"] == "completed"
+    # Two retryable failures + the success = three invoke attempts (the retry
+    # layer ran; a non-retryable failure would have fallen out after one).
+    assert len(durable_env.invokes) == 3
+
+
+def test_rc4_non_retryable_failure_falls_out_immediately(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-4 (m-1211): a non-retryable failure goes straight to fallout (no
+    step retries — layered, never doubled)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    durable_env.queue_invoke(
+        HubInvokeResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=HubError(retryable=False, code="VALIDATION_ERROR", message="bad"),
+        )
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        runner.wait_for_callback(arn, name="wait-for-operator", timeout=10)
+    item = _load_item(dsql)
+    assert item["state"] == "fallout"
+    assert len(durable_env.invokes) == 1  # no retries
+
+
+def test_rc5_saga_terminal_write_is_a_durable_step(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-5 (m-1212): the compensation saga's terminal state update + outbox
+    write run inside a named durable step (``compensate-finalize``) — a replay
+    returns the checkpointed result instead of re-running the transaction and
+    duplicating the outbox row (exactly one event)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [
+            _single_step(
+                completion_mode="callback",
+                ponr=False,
+                compensate={"operation": "cancelDesign"},
+            )
+        ]
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        callback_id = runner.wait_for_callback(
+            arn, name="wait-for-completion", timeout=10
+        )
+        runner.send_callback_success(
+            callback_id,
+            result=json.dumps({"kind": "control", "command": "cancel"}).encode(),
+        )
+        result = runner.wait_for_result(arn, timeout=15)
+        assert result.status.name == "SUCCEEDED"
+    assert _load_item(dsql)["state"] == "compensated"
+    # The terminal write is a named durable step (checkpointed → replay-safe).
+    assert result.get_step("compensate-finalize") is not None
+    # Exactly one PlanItemStateChangeEvent (compensated) — no duplicate.
+    state_events = [
+        row
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == "galaxy.orchestration.PlanItemStateChangeEvent"
+    ]
+    assert len(state_events) == 1
+    assert (
+        state_events[0]["payload"]["data"]["event"]["planItem"]["state"]
+        == "compensated"
+    )
+
+
+def test_rc7_invalid_command_reentry_applies_the_rollover_guard(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-7 (m-1214): the invalid-command re-entry wait in wait-for-completion
+    runs the rollover guard (the guard step precedes the fresh callback) — the
+    re-entry wait is subject to the same 1-year cap as the initial wait."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        cb1 = runner.wait_for_callback(arn, name="wait-for-completion", timeout=10)
+        # "retry" is accepted only in wait-for-operator → invalid here → re-entry.
+        runner.send_callback_success(
+            cb1, result=json.dumps({"kind": "control", "command": "retry"}).encode()
+        )
+        cb2 = runner.wait_for_callback(arn, name="wait-for-completion-2", timeout=10)
+        runner.send_callback_success(cb2, result=_result_payload())
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+    # The re-entry ran the rollover guard (RC-7).
+    assert result.get_step("rollover-guard-reentry-2") is not None
+    assert _load_item(dsql)["state"] == "completed"
+
+
+def test_rc8_skip_in_wait_for_completion_reports_actual_previous_state(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """RC-8 (m-1215): a skip accepted in wait-for-completion (pre-PONR) reports
+    the item's ACTUAL committed prior state (``running``), not always
+    ``fallout`` — the event stays consistent with the table."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", ponr=False)]
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=20)
+        cb1 = runner.wait_for_callback(arn, name="wait-for-completion", timeout=10)
+        # "skip" is accepted in wait-for-completion (pre-PONR).
+        runner.send_callback_success(
+            cb1, result=json.dumps({"kind": "control", "command": "skip"}).encode()
+        )
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+    assert _load_item(dsql)["state"] == "skipped"
+    state_events = [
+        row
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == "galaxy.orchestration.PlanItemStateChangeEvent"
+        and row["payload"]["data"]["event"]["planItem"]["state"] == "skipped"
+    ]
+    assert len(state_events) == 1
+    # The committed prior state was "running" (not "fallout").
+    assert (
+        state_events[0]["payload"]["data"]["event"]["planItem"]["previousState"]
+        == "running"
+    )
