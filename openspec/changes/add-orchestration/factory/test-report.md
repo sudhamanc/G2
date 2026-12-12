@@ -1,8 +1,9 @@
 # Test report: add-orchestration
 
-Verdict: **PASS** (test-stage gate met; ORCH-DEFECT-1 fixed + verified — see §4)
+Verdict: **PASS** (test-stage gate met; ORCH-DEFECT-1 fixed + verified — see §4;
+regression after review fixes RC-1..RC-8 clean — see §9)
 Run: 2026-12-12T07:08:32Z (initial) · re-test cycle 1 2026-12-12 · git `b9f313e4`
-(branch `integrate/g2-publish`)
+· regression after review fixes 2026-12-12 · git `6b609ac2` (branch `integrate/g2-publish`)
 
 The test-stage deliverables (tasks 8.1, 8.2, 8.3, 8.5) are complete: the contract,
 AsyncAPI-envelope and security suites are written and green, the 57-scenario
@@ -21,7 +22,7 @@ integration) is deploy-gated per tasks.md and is left unticked (see §6).
 
 | Suite | Command | Passed | Failed | Skipped | Notes |
 |---|---|---|---|---|---|
-| orchestration package (unit + durable local runner) | `uv run pytest services/orchestration/tests -q` | 506 | 0 | 0 | developer suites; `tests/workflows/` uses the Durable Functions SDK local runner |
+| orchestration package (unit + durable local runner) | `uv run pytest services/orchestration/tests -q` | 517 | 0 | 0 | developer suites; `tests/workflows/` uses the Durable Functions SDK local runner; includes the 8 RC-1..RC-8 regression tests (§9) |
 | contract (Schemathesis, task 8.1) | `uv run --with schemathesis pytest tests/contract/test_orchestration_contract.py -q` | 72 | 0 | 0 | 14 operations × generated cases + 38 explicit shape tests |
 | AsyncAPI envelope + drift (task 8.2) | `uv run --with schemathesis pytest tests/contract/test_orchestration_asyncapi.py -q` | 17 | 0 | 0 | 7 produced events validated + drift guards |
 | security (task 8.3) | `uv run --with cedarpy pytest tests/security/test_orchestration_security.py -q` | 40 | 0 | 0 | 39 always + 1 real-Cedar-engine (cedarpy); 39 pass + 1 skip without `--with cedarpy` |
@@ -112,7 +113,7 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
 | 19 | At-risk item raises jeopardy | wf/test_item_execution.py::test_wait_timeout_raises_jeopardy_then_falls_out | pass |
-| 20 | Jeopardy clears on recovery | pkg/test_sweeper.py::test_jeopardy_clears_on_recovery_sweeper_leg | pass |
+| 20 | Jeopardy clears on recovery | wf/test_item_execution.py::test_rc3_jeopardy_clears_on_recovery (completion leg — completes within due date, the branch the scenario names); related: pkg/test_sweeper.py::test_jeopardy_clears_on_recovery_sweeper_leg (overdue leg) | pass |
 | 21 | Scheduled check raises jeopardy for items without timers | pkg/test_sweeper.py::test_scheduled_check_raises_jeopardy_for_items_without_timers | pass |
 | 22 | Jeopardy transitions are published | pkg/test_events.py::test_jeopardy_raised_event_envelope; pkg/test_events.py::test_jeopardy_cleared_event_envelope | pass |
 
@@ -359,19 +360,101 @@ are roadmap #10, per the proposal's Out of scope). No eval sets to run.
 
 ---
 
+## 9. Regression after review fixes (RC-1..RC-8) — 2026-12-12
+
+The code review (`factory/review-code.md`) raised **RC-1..RC-8** (board
+m-1208..m-1215, all raised by code-reviewer, owned by backend-developer). The owner
+fixed them in `72d7419c` + `6b609ac2`. This section records the regression run and
+the spot-checks required by the regression handoff.
+
+### 9.1 Suite results (all green)
+
+| Suite | Command | Result |
+|---|---|---|
+| orchestration package | `uv run pytest services/orchestration/tests -q` | **517 passed** (509 + 8 RC regression tests) |
+| security | `uv run --with cedarpy pytest tests/security/test_orchestration_security.py -q` | **40 passed** |
+| contract + AsyncAPI | `uv run --with schemathesis pytest tests/contract/test_orchestration_contract.py tests/contract/test_orchestration_asyncapi.py -q` | **89 passed** (72 + 17) |
+| ruff (lint + format) | `uv run ruff check services/orchestration/src` / `ruff format --check` | clean (17 files) |
+| mypy --strict (src) | `uv run mypy --strict src` (from `services/orchestration/`, package config) | **Success: no issues in 17 source files** |
+
+Note: a root-level `uv run mypy --strict services/orchestration/src` reports 2
+`[import-untyped]` errors for `botocore` — an artifact of the root invocation not
+picking up the package's `ignore_missing_imports` override for `boto3.*`/`botocore.*`
+(`services/orchestration/pyproject.toml`). Run from the package directory it is
+clean; this is an environment/invocation detail, not a code defect.
+
+### 9.2 RC-3 fix verified against the spec scenario (matrix corrected)
+
+The reviewer flagged that the traceability matrix mapped scenario 20 "Jeopardy clears
+on recovery" to the **wrong branch**. The spec scenario is:
+
+> GIVEN an item in jeopardy WHEN the item **completes within its due date** THEN
+> jeopardy is cleared on the item and its order.
+
+That is the **completion** leg, not the sweeper's overdue leg. The prior mapping
+(`pkg/test_sweeper.py::test_jeopardy_clears_on_recovery_sweeper_leg`) exercises the
+OVERDUE branch (`now > due_date`), so it overstated coverage.
+
+**Fix verified.** `item_execution.py::_make_complete_item` now clears the item's
+jeopardy (`repository.set_item_jeopardy(..., jeopardy=False, raised_at=None)`) and
+writes exactly one `PlanJeopardyClearedEvent` outbox row when the completing item was
+in jeopardy; the coordinator's roll-up then drops the plan/order flags naturally. The
+regression test `wf/test_item_execution.py::test_rc3_jeopardy_clears_on_recovery`
+seeds `jeopardy=True` with a **future** due date (+10 days), completes the item within
+it, and asserts the flag clears with exactly one cleared event — the branch the
+scenario names. **Matrix row 20 corrected** to map to this test (sweeper leg kept as a
+related secondary for the overdue branch).
+
+### 9.3 RC-1..RC-8 regression tests — present and sensitive
+
+All eight fixes carry a dedicated regression test; spot-checks confirm sensitivity:
+
+| RC | Board | Regression test | Sensitivity check |
+|---|---|---|---|
+| RC-1 empty `externalRef` on poll | m-1208 | `wf/test_item_execution.py::test_rc1_polling_fallback_carries_the_invoke_external_ref` | **FakeHub now rejects an empty `externalRef`** (mirrors the real hub's `PollRequest` minLength 1, `test_item_execution.py:94-107`), closing the reviewer's blind spot; the test asserts every poll carries the invoke's non-empty `ext-1`. |
+| RC-2 invalid control ends the wait | m-1209 | `wf/test_item_execution.py::test_rc2_invalid_control_during_operator_wait_reenters` | Asserts the execution **re-enters** the wait (fresh `wait-for-operator-2` callback) and a later valid command still lands — not bricked. |
+| RC-3 jeopardy never cleared | m-1210 | `wf/test_item_execution.py::test_rc3_jeopardy_clears_on_recovery` | See §9.2 — completion-within-due-date leg. |
+| RC-4 step-retry layer missing | m-1211 | `wf/test_item_execution.py::test_rc4_retryable_failure_retries_before_falling_out` + `test_rc4_non_retryable_failure_falls_out_immediately` | Retryable failure retries then completes; non-retryable falls out immediately. |
+| RC-5 saga terminal write outside a step | m-1212 | `wf/test_item_execution.py::test_rc5_saga_terminal_write_is_a_durable_step` | Terminal state + outbox run inside a durable step. |
+| RC-6 amendment-added items never started | m-1213 | `test_coordinator.py::test_revision_adds_a_site` | Asserts the ready added item is `running` (advance core starts it after `apply_amendment`), dependents stay `pending`, existing item untouched. |
+| RC-7 re-entry wait uncapped | m-1214 | `wf/test_item_execution.py::test_rc7_invalid_command_reentry_applies_the_rollover_guard` | Re-entry wait applies the rollover guard. |
+| RC-8 skip always reports `previousState: fallout` | m-1215 | `wf/test_item_execution.py::test_rc8_skip_in_wait_for_completion_reports_actual_previous_state` | Skip in wait-for-completion reports the actual previous state. |
+
+Targeted re-run of the RC tests: `8 passed` (RC-1, RC-2, RC-3, RC-4 ×2, RC-5, RC-7,
+RC-8) + `1 passed` (RC-6 coordinator).
+
+**RC-6 sync-path note (m-1236).** The owner raised an open challenge (m-1236) that
+the **sync REST** amendment path lacks the plan-item `InvokeFunction` grant, so the
+advance-after-apply fix covers the **async** revision branch only; the sync path needs
+an out-of-scope change. That thread is addressed to **code-reviewer** for a decision —
+not to test-engineer — so it is recorded here for awareness and does not block this
+regression verdict. The async path (the normal amendment route) is verified green.
+
+### 9.4 Regression verdict
+
+**PASS.** All affected suites green after RC-1..RC-8 (package 517, security 40,
+contract+AsyncAPI 89; ruff + mypy --strict clean), the RC-3 fix implements the spec
+scenario with the traceability mapping corrected, and the RC regression tests are
+present and sensitive. No new defects.
+
+---
+
 ### Verdict rationale
 
 Tasks 8.1/8.2/8.3/8.5 are complete and green (contract 72, AsyncAPI 17,
-security 40, package 509 after the ORCH-DEFECT-1 fix; coverage 86%; audits run;
-`openspec validate --strict` passes). The initial **CHANGES_REQUESTED** was solely
-because of the **major** defect ORCH-DEFECT-1 (the amend/retry control-command
-re-run legs did not realize the spec/design re-run and were untested). The owner
-fixed it in `be0defc9` + `b9f313e4`; I independently verified the fix (the amend
-leg re-runs `load-context` + refreshes the fingerprint + re-invokes with the
-amended payload; the retry leg re-runs the failed step; the execution self-heals;
-the `-r<k>` naming is replay-safe — confirmed by a handler-invocation probe and
-the SDK's `validate_checkpoint`) and re-ran the affected suites (package 509,
-security 40, contract+AsyncAPI 89 — all green; ruff + mypy --strict clean).
-ORCH-DEFECT-1 is **resolved** (board m-1184 verified + closed by the raiser). The
-verdict is **PASS** — the test-stage gate is met. Task 8.4 (real-AWS integration)
-remains deploy-gated per tasks.md (runs after task 10.1 in the deploy stage).
+security 40, package 517 after the ORCH-DEFECT-1 fix and the RC-1..RC-8 review
+fixes; coverage 86%; audits run; `openspec validate --strict` passes). The initial
+**CHANGES_REQUESTED** was solely because of the **major** defect ORCH-DEFECT-1 (the
+amend/retry control-command re-run legs did not realize the spec/design re-run and
+were untested). The owner fixed it in `be0defc9` + `b9f313e4`; I independently
+verified the fix (the amend leg re-runs `load-context` + refreshes the fingerprint +
+re-invokes with the amended payload; the retry leg re-runs the failed step; the
+execution self-heals; the `-r<k>` naming is replay-safe — confirmed by a
+handler-invocation probe and the SDK's `validate_checkpoint`) and re-ran the
+affected suites (package 509, security 40, contract+AsyncAPI 89 — all green; ruff +
+mypy --strict clean). ORCH-DEFECT-1 is **resolved** (board m-1184 verified + closed
+by the raiser). The code review then raised RC-1..RC-8; the owner fixed them
+(`72d7419c`, `6b609ac2`) and I regression-verified them (§9 — all green, the RC-3
+traceability mapping corrected). The verdict is **PASS** — the test-stage gate is
+met. Task 8.4 (real-AWS integration) remains deploy-gated per tasks.md (runs after
+task 10.1 in the deploy stage).
