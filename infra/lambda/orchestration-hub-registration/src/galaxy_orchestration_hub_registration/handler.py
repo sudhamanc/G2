@@ -73,6 +73,10 @@ import urllib.request
 from typing import Any
 
 logger = logging.getLogger()
+# The Lambda Python runtime leaves the root logger at WARNING, which would
+# swallow the registration outcomes (INFO) — the deploy-time evidence of what
+# registered and what the legacy cleanup retired. Set INFO explicitly.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
 __all__ = ["lambda_handler"]
 
