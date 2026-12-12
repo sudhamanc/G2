@@ -19,12 +19,14 @@ from galaxy_common.events import HubPublisher, Publisher
 from galaxy_common.policy import PolicyClient
 
 __all__ = [
+    "get_agreement_client",
     "get_catalog_client",
     "get_provider",
     "get_publisher",
     "get_secrets",
     "get_vp_client",
     "reset",
+    "set_agreement_client",
     "set_catalog_client",
     "set_provider",
     "set_publisher",
@@ -37,6 +39,7 @@ _vp_client: PolicyClient | None = None
 _secrets_client: Any | None = None
 _publisher: Publisher | None = None
 _catalog_client: Any | None = None
+_agreement_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -116,11 +119,34 @@ def set_catalog_client(client: Any | None) -> None:
     _catalog_client = client
 
 
+def get_agreement_client() -> Any:
+    """The agreement read client (lazy in production: the hub ``/invoke`` seam
+    with the M2M bearer; tests inject a fake — design D5)."""
+    global _agreement_client
+    if _agreement_client is None:
+        from product_ordering import agreement, m2m
+        from product_ordering.config import agreement_system_id, hub_url
+
+        _agreement_client = agreement.AgreementClient(
+            base_url=hub_url(),
+            system_id=agreement_system_id(),
+            token_provider=m2m.m2m_token_provider(),
+        )
+    return _agreement_client
+
+
+def set_agreement_client(client: Any | None) -> None:
+    global _agreement_client
+    _agreement_client = client
+
+
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher, _catalog_client
+    global _agreement_client
     _provider = None
     _vp_client = None
     _secrets_client = None
     _publisher = None
     _catalog_client = None
+    _agreement_client = None

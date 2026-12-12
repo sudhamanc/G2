@@ -10,6 +10,12 @@ The consumer function's env drops **only** the JWT/Cedar/idempotency vars
 ``GALAXY_HUB_PUBLISH_URL`` and ``GALAXY_CATALOG_API_URL`` — the shared accept
 module reads the M2M secret for catalog validation and post-commit hub publish
 on the queue path too.
+
+The agreement path (add-intake-routing-and-agreement) adds two stack-config
+env vars: ``GALAXY_HUB_URL`` (the IntegrationHub API base — the ``/invoke``
+seam; the billing-bridge precedent) and ``GALAXY_AGREEMENT_SYSTEM_ID`` (the
+agreement-system registry entry id). Both are fixed stack config — **no
+caller-supplied URL is ever fetched** (threat-model T-4).
 """
 
 from __future__ import annotations
@@ -18,7 +24,12 @@ import os
 
 from galaxy_common.auth import AuthConfig
 
-__all__ = ["API_BASE_PATH", "auth_config"]
+__all__ = [
+    "API_BASE_PATH",
+    "agreement_system_id",
+    "auth_config",
+    "hub_url",
+]
 
 #: Base path of the deployed product-ordering HTTP API (contract › servers).
 API_BASE_PATH = "/tmf-api/productOrderingManagement/v5"
@@ -39,3 +50,15 @@ def auth_config() -> AuthConfig:
     audience_raw = os.environ.get("GALAXY_AUTH_AUDIENCE", "")
     audience = tuple(part.strip() for part in audience_raw.split(",") if part.strip())
     return AuthConfig(issuer=issuer, audience=audience, jwks_url=jwks_url or "")
+
+
+def hub_url() -> str:
+    """The IntegrationHub API base (``GALAXY_HUB_URL`` — the ``/invoke`` seam;
+    empty when unset, which fails the agreement path cleanly with a 503)."""
+    return os.environ.get("GALAXY_HUB_URL", "")
+
+
+def agreement_system_id() -> str:
+    """The agreement-system registry entry id (``GALAXY_AGREEMENT_SYSTEM_ID``;
+    empty when unset — the agreement path fails cleanly with a 503)."""
+    return os.environ.get("GALAXY_AGREEMENT_SYSTEM_ID", "")
