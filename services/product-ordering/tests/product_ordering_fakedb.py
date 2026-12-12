@@ -26,7 +26,18 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: The jsonb columns of this schema. psycopg deserializes jsonb to Python
 #: objects on read, so the fake parses the JSON string on write — a SELECT then
 #: returns a dict, exactly as the real DSQL connector does.
-_JSONB_COLUMNS = frozenset({"order_payload", "item_payload", "ponr_report", "payload"})
+_JSONB_COLUMNS = frozenset(
+    {
+        "order_payload",
+        "item_payload",
+        "ponr_report",
+        "payload",
+        "condition",
+        "ordered_value",
+        "contracted_value",
+        "contracted_value_validation",
+    }
+)
 
 _INSERT_RE = re.compile(
     r"INSERT INTO (?P<table>\w+)\s*\((?P<cols>[^)]*)\)\s*VALUES\s*\((?P<ph>[^)]*)\)",
@@ -35,10 +46,13 @@ _INSERT_RE = re.compile(
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
+    r"(?:\s+ORDER\s+BY\s+(?P<order>.+?))?"
     r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+#: One ORDER BY term: ``col [ASC|DESC]`` (comma-separated terms are applied
+#: as successive stable sorts — the rule tables order by ``priority, created_at``).
+_ORDER_TERM_RE = re.compile(r"(\w+)(?:\s+(ASC|DESC))?", re.IGNORECASE)
 _COUNT_RE = re.compile(
     r"SELECT\s+COUNT\(\*\)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?\s*$",
@@ -211,6 +225,13 @@ class FakeDSQL:
                 param_idx += 1
             else:
                 row[col] = _parse_literal(expr)
+        # ``ON CONFLICT DO NOTHING`` (the idempotent seed pattern): skip when
+        # a row with the same ``id`` already exists (the fake has no real
+        # unique constraints, so the seed's conflict target is honoured here).
+        if "on conflict do nothing" in match.string.lower() and "id" in cols:
+            existing = self.tables.get(table, [])
+            if any(str(existing_row.get("id")) == str(row.get("id")) for existing_row in existing):
+                return _Result([])
         self.tables.setdefault(table, []).append(row)
         return _Result([])
 
@@ -225,8 +246,17 @@ class FakeDSQL:
 
         order = match.group("order")
         if order:
-            reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+            terms: list[tuple[str, bool]] = []
+            for part in order.split(","):
+                term = _ORDER_TERM_RE.match(part.strip())
+                if term:
+                    terms.append(
+                        (term.group(1), (term.group(2) or "ASC").upper() == "DESC")
+                    )
+            # Successive stable sorts, last key first — the standard
+            # multi-column ORDER BY semantics.
+            for col, reverse in reversed(terms):
+                rows.sort(key=lambda row: _sort_key(row.get(col)), reverse=reverse)
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)
