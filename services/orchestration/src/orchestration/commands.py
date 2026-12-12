@@ -174,14 +174,7 @@ def _publish_outbox_rows(rows: list[OutboxRow]) -> None:
     """Post-commit publication with absorbed failure (the outbox sweeper
     republishes anything unpublished — D12). A rejected command never reaches
     here: its transaction wrote no outbox row."""
-    for row in rows:
-        try:
-            deps.get_publisher().publish(row.envelope)
-        except Exception as exc:  # noqa: BLE001 — publication is at-least-once
-            logger.warning(
-                "post-commit publish failed; the outbox sweeper republishes",
-                extra={"failure": type(exc).__name__},
-            )
+    events.publish_rows(rows, provider=deps.get_provider())
 
 
 # --------------------------------------------------------------------------

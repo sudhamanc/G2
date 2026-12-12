@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -56,8 +55,6 @@ __all__ = [
     "site_of",
     "sites_of",
 ]
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -267,12 +264,6 @@ def build_plan_for_service_order(
 
     plan, items, outbox_row = result
     # Post-commit publication with absorbed failure (the sweeper republishes
-    # anything unpublished — D12).
-    try:
-        deps.get_publisher().publish(outbox_row.envelope)
-    except Exception as exc:  # noqa: BLE001 — publication is at-least-once
-        logger.warning(
-            "post-commit publish failed; the outbox sweeper republishes",
-            extra={"failure": type(exc).__name__, "planId": plan["id"]},
-        )
+    # anything unpublished — D12); the row is marked published on success.
+    events.publish_rows([outbox_row], provider=deps.get_provider())
     return PlanBuildResult(plan=plan, items=items, created=True)
