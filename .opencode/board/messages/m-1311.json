@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:19:33.330Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: hld-1/hld-2 fixed — requesting HLD re-confirmation",
+  "body": "Analyst added specs/integration-hub/spec.md (invoke path-parameter substitution + SystemKind agreement) and recorded first-match-wins semantics. Strict validation passes. Architect to re-confirm HLD PASS.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1311"
+}
