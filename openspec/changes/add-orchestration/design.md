@@ -294,7 +294,9 @@ callback primitive, the 1-year rollover) is new and is recorded as ADR-0020.
   too (m-1129 / TM-ORCH-01):** every read on the TMF701 surface and the
   `falloutTask` resource requires the new Cedar read action
   `viewOrchestrationData` — an additive Identity entry granted to
-  order-operations/admin/internal and **not** to customerProjectManager,
+  order-operations + integrationEngineer (the "internal" engineering persona —
+  m-1143 (1b); admin via the delivered blanket) and **not** to
+  customerProjectManager,
   fail-closed exactly like commands (VP outage → 503, never access). Rationale:
   §8.6 "a PM sees only assigned customers"; orchestration plans/items carry no
   customer row key, so row-filtering is not implementable at this layer, and
@@ -305,7 +307,8 @@ callback primitive, the 1-year rollover) is new and is recorded as ADR-0020.
   Component-to-component: orchestration's M2M client publishes events
   (publisher binding) and is granted the report actions on
   service-ordering/product-ordering as **named-Client** permits (TM-ORCH-05 —
-  additive Identity entries, Migration Plan).
+  client-id-pinned Cedar policies in the **Orchestration** stack, Migration
+  Plan step 6; m-1143).
 
 ## Risks / Trade-offs
 
@@ -366,14 +369,21 @@ order:
 
 1. **Foundation** (delivered) — shared DSQL cluster, `galaxy-idempotency`,
    event-dedupe tables. No change.
-2. **Identity** (additive) — the `orchestrationCommand` Cedar action and
-   policies (order-operations write), the **new read action
-   `viewOrchestrationData`** (granted to order-operations/admin/internal,
-   **not** customerProjectManager; fail closed like commands — m-1129), and
-   **named-Client** report grants for orchestration's M2M client to submit
-   fulfillment status reports to service-ordering and product-ordering
-   (TM-ORCH-05 — bound to the orchestration M2M client id, never a blanket
-   `principal is Client`).
+2. **Identity** (additive) — the **client-id-independent** Cedar entries only:
+   the two Cedar **schema actions** `orchestrationCommand` and the **new read
+   action `viewOrchestrationData`** (+ their entity types), and the
+   **role-keyed grants** (`orchestrationCommand` for order-operations;
+   `viewOrchestrationData` for order-operations + integrationEngineer, admin
+   riding the delivered `adminFullAccess` blanket; **not**
+   customerProjectManager; fail closed like commands — m-1129/TM-ORCH-01). The
+   **client-id-pinned** policies (registerHub, the publishEvent binding, the
+   named-Client report grants) live in the **Orchestration** stack (step 6),
+   **not** here: they interpolate the orchestration M2M client id, which
+   ComponentIdentities provisions, and ComponentIdentities depends on Identity
+   (userPoolId/Arn), so pinning them in Identity would close a CFN cycle
+   (m-1143; the delivered service-ordering precedent —
+   `serviceOrderingCommand`/`serviceOrderingRegisterHub`/
+   `serviceOrderingPublishBinding` live in `Galaxy-dev-ServiceOrdering`).
 3. **ComponentIdentities** (additive) — the `orchestration` M2M publisher
    client (secret at `galaxy/dev/orchestration/m2m-client-secret`); folds into
    the hub audience automatically.
@@ -390,8 +400,13 @@ order:
    `lambda:SendDurableExecutionCallbackFailure` on the **orchestration
    plan-item function ARN only** (`Galaxy-dev-Orchestration`'s
    `orchestration-plan-item`, no wildcard, no other function) — implemented
-   as an additive IntegrationHub-stack entry referencing the orchestration
-   function ARN, `cdk-nag` clean. Without it the durable-completion path
+   as an additive IntegrationHub-stack entry built from the **deterministic
+   ARN string** of the plan-item function (explicit `functionName`
+   `galaxy-dev-orchestration-plan-item`, a shared exported constant; **never a
+   cross-stack token reference** — Orchestration consumes IntegrationHub's
+   endpoint (`GALAXY_HUB_URL`), so an IntegrationHub → Orchestration token
+   reference would close a CFN cycle; the delivered m-0751 precedent),
+   `cdk-nag` clean. Without it the durable-completion path
    fails at runtime; without the ARN pin it is over-scoped.
 6. **Orchestration** (new stack `Galaxy-dev-Orchestration`) — DSQL migrations
    (`services/orchestration/migrations/NNNN_*.sql` + `outbox/`), the HTTP API +
@@ -401,7 +416,12 @@ order:
    `AWSLambdaBasicDurableExecutionRolePolicy` + self-invoke for rollover +
    `SendDurableExecutionCallback*` for the coordinator/fallout path), the
    sweeper Lambda + EventBridge Scheduler schedules, the DSQL-migration custom
-   resource, the deploy-time listener registrations.
+   resource, the deploy-time listener registrations, **and the
+   client-id-pinned Cedar policies** (registerHub for the orchestration M2M
+   client, the publishEvent binding `sourceComponent == "orchestration"`, and
+   the named-Client report grants `manageServiceOrder`/`manageProductOrder` —
+   TM-ORCH-05), consuming the `m2mClientId` from ComponentIdentities as a prop
+   (deployed after it, so no CFN cycle — m-1143).
 7. **Smoke** — accept a CPQ order → service orders → plans built → items
    execute against a hub stub (callback completes a wait) → a scripted failure
    lands in fallout and an operator retry resumes it → jeopardy raises and
@@ -1206,8 +1226,15 @@ duplicate).
 9. **`wait-for-operator`** (`wait_for_callback`) — `{kind:"control"}`, each
    re-validated against the execution's own state first (Control-callback
    validation below — TM-ORCH-02): `retry` → re-run from the failed step
-   (new attempt); `skip` → `skip`; `compensate`/`cancel` → the saga
-   (pre-PONR only); an invalid command is a no-op + audit.
+   (new attempt; **PONR-independent** — a post-PONR fallout item stays
+   recoverable); `skip` → `skip`; `compensate`/`cancel` → the saga
+   (pre-PONR only); an invalid command is a no-op + audit. **Wait timeout
+   (the operator window expires with no operator action)** → the failure is
+   finalized: item → `failed` (terminal) + outbox
+   `PlanItemStateChangeEvent(failed)`; the coordinator rolls the plan up
+   (`workPartial`/`workFailed`, `items_failed`). The window is bounded and
+   must stay below the rollover cap (the rollover guard applies first if the
+   wait would exceed it — continuation, not failure).
 10. **`skip`** (step/transaction) — item → `skipped`; outbox
     `PlanItemStateChangeEvent(skipped)`; the coordinator makes dependents
     eligible.
@@ -1235,6 +1262,26 @@ scenario "Wait near the one-year limit restarts safely". The TMF701 job view
 surfaces `rolled_over` as a distinct state (answering the HLD open question:
 yes — it is informative for operations).
 
+**`failed` semantics (pinned, m-1155).** `failed` is a **terminal** item state
+with a **single entry path: `fallout → failed`** (the failure is *finalized*).
+It is entered when the operator window (`wait-for-operator`) expires with no
+operator action — no further recovery is expected — and the execution commits
+`failed` + `PlanItemStateChangeEvent(failed)` in one transaction; the
+coordinator then rolls the plan up (`workPartial`/`workFailed`,
+`orchestration_order_status.items_failed`), which is what makes the spec
+requirement "items failed with no work left implies `partial` or `failed`" and
+the scenario "Failed items with no work left yield a partial order" reachable.
+Every other entry into `failed` is **rejected** by the item state machine:
+cancellation never enters `failed` (post-PONR items are **reported upstream,
+not silently cancelled**; pre-PONR items end `compensated`/`cancelled`), and a
+retry that falls out again creates a **new fallout task** (the item stays in
+`fallout`, genuinely partial) rather than finalizing. A post-PONR item in
+fallout is finalized the same way (window expiry → `failed`) — `retry` remains
+available to it regardless of PONR (m-1154), so an operator can still recover
+it before the window closes. The roll-up rules count `failed` (not `fallout`):
+a `fallout` item is work still in flight (an operator can act), a `failed` item
+is a finalized failure.
+
 **Compensation ordering.** Compensations are named steps run in **reverse
 order** of the completed forward steps (saga), each an idempotent hub invoke
 keyed `<planItemId>-a<attempt>-comp-<stepId>`.
@@ -1259,8 +1306,21 @@ completed, or a PONR-flagged ancestor completed).
 | `cancel` | `wait-for-completion` (pre-PONR) or `wait-for-operator` | at/past PONR, or the item is already in a terminal state |
 | `compensate` | `wait-for-completion` (pre-PONR) or `wait-for-operator` | at/past PONR, or the item is already in a terminal state |
 | `amend` | `wait-for-completion` (pre-PONR) only | at/past PONR, terminal state, or any other phase |
-| `retry` | `wait-for-operator` only (the item is in fallout) | any other phase, at/past PONR, or terminal state |
+| `retry` | `wait-for-operator` only (the item is in fallout) — **PONR-independent** | any other phase, or terminal state |
 | `skip` | `wait-for-operator` or a pre-PONR `wait-for-completion` | at/past PONR, terminal state, or any other phase |
+
+**`retry` is PONR-independent (pinned, m-1154).** PONR governs **cancellation
+and amendment** of plan items (spec requirement "PONR governs cancellation and
+amendment of plan items") — operator `retry` is neither: it re-runs the item's
+own failed step, it does not change the plan's outcome or cancel it. A
+post-PONR item in fallout must therefore remain recoverable; rejecting `retry`
+at/past PONR would strand every post-PONR fallout item forever (retry, skip,
+compensate and cancel all rejected) and the plan could never complete. This
+matches the task 3.2 enumeration ("`retry` accepted only in
+`wait-for-operator`", no PONR qualifier) and the security-pinned rule (m-1122:
+"`retry`/`skip` accepted only in their applicable wait phase"). `skip`, by
+contrast, keeps its pre-PONR requirement in both wait phases (it changes the
+plan's outcome — a skipped item's dependents become eligible).
 
 An **invalid command is a no-op + audit, never a state change**: the item
 state, `past_ponr`, the plan and the outbox are untouched; the execution
@@ -1357,7 +1417,9 @@ guard), then invoke after commit.
 `active → partial|failed` (terminal-with-failures); `active → cancelling →
 cancelled`. Item: `pending → running → waiting → completed`; side branches
 `running → fallout → running` (retry) / `skipped` / `compensating →
-compensated` / `cancelled`; `running → rolled_over → running` (rollover).
+compensated` / `cancelled`; `running → rolled_over → running` (rollover);
+`fallout → failed` (failure finalization — the operator window expired with no
+operator action; `failed` is terminal and its **only** entry, see below).
 
 **Upstream reporting (Q5).** After the transaction commits, the coordinator
 maps plan state to the delivered `fulfillmentStatusReport` signals
@@ -1493,9 +1555,13 @@ IntegrationHub-stack role) holds exactly `lambda:SendDurableExecutionCallbackSuc
 + `lambda:SendDurableExecutionCallbackFailure` on the **orchestration
 plan-item function ARN only** — no wildcard, no other function, no
 `lambda:InvokeFunction`. Implemented as an additive IntegrationHub-stack
-entry (Migration Plan step 5) that references the orchestration function ARN,
-`cdk-nag` clean; devops-engineer implements, and the deploy smoke exercises
-one hub-completed durable wait to prove the grant.
+entry (Migration Plan step 5) built from the **deterministic ARN string** of
+the plan-item function — explicit `functionName`
+`galaxy-dev-orchestration-plan-item`, a shared exported constant, **never a
+cross-stack token reference** (Orchestration consumes IntegrationHub's
+endpoint, so a token reference would close a CFN cycle; the delivered m-0751
+precedent) — `cdk-nag` clean; devops-engineer implements, and the deploy smoke
+exercises one hub-completed durable wait to prove the grant.
 
 **Secrets (Secrets Manager only):** the `orchestration` M2M client secret at
 `galaxy/dev/orchestration/m2m-client-secret` (ComponentIdentities registry); no
@@ -1522,22 +1588,29 @@ before insert). **Callback
 authentication:** system callbacks are authenticated and correlated by the
 **hub** (HMAC-SHA256, 5-minute replay window — delivered); orchestration's
 control callbacks are internal (Lambda IAM permissions, no public endpoint).
-**Cedar seeds (additive Identity entries):**
+**Cedar seeds (pinned placement, m-1143).** Split by whether the statement
+interpolates the orchestration M2M **client id**:
 
-- `orchestrationCommand` — granted to the order-operations role + admin via
-  the delivered blanket permit, fail closed (policy service unavailable →
-  503, never access).
-- **`viewOrchestrationData` (new read action — m-1129 / TM-ORCH-01):** every
-  read on the TMF701 surface and the `falloutTask` resource requires it.
-  Granted to order-operations/admin/internal roles; **not** granted to
-  customerProjectManager (a PM sees only assigned customers via the
-  project-management projections, row-filtered by assignment —
-  `add-vertical-slice-ui`). Fail closed exactly like commands: Verified
-  Permissions outage → 503, never access; unauthorized → 403 TMF-shaped, no
-  data. Rationale: orchestration plans/items carry no customer row key, so
-  row-filtering is not implementable at this layer; token-only reads would
-  expose every customer's plans to any authenticated caller (contradicts
-  §8.6).
+*Identity stack — client-id-independent entries only:*
+
+- **Schema actions:** `orchestrationCommand` and the **new read action
+  `viewOrchestrationData`** (+ their entity types).
+- **Role-keyed grants:** `orchestrationCommand` → order-operations (admin rides
+  the delivered `adminFullAccess` blanket); `viewOrchestrationData` →
+  order-operations + **integrationEngineer** (the "internal" engineering
+  persona — m-1143 (1b)); **not** customerProjectManager (a PM sees only
+  assigned customers via the project-management projections, row-filtered by
+  assignment — `add-vertical-slice-ui`). Both fail closed (policy service
+  unavailable → 503, never access; unauthorized → 403 TMF-shaped, no data).
+  Rationale for the read gate: orchestration plans/items carry no customer row
+  key, so row-filtering is not implementable at this layer; token-only reads
+  would expose every customer's plans to any authenticated caller
+  (contradicts §8.6).
+
+*Orchestration stack (`Galaxy-dev-Orchestration`) — client-id-pinned policies*
+(consume the `m2mClientId` from ComponentIdentities as a prop; deployed after
+it, so no CFN cycle — the delivered service-ordering precedent):
+
 - `registerHub` for the orchestration M2M client.
 - `publishEvent` binding pinned to `context.sourceComponent == "orchestration"`.
 - **Report grants (TM-ORCH-05, pinned):** `manageServiceOrder`
@@ -1546,12 +1619,12 @@ control callbacks are internal (Lambda IAM permissions, no public endpoint).
   orchestration M2M client id** — `permit(principal == Client::"<orchestration
   m2m client id>", action == …)` — **never a blanket `principal is Client`**
   (the project-management T14 precedent: `ProjectManagementResolveReferenceClient`
-  in `party-account-stack.ts`; a test pins the named-Client form). Another
-  component's M2M client therefore cannot inherit the report path. **Action
-  breadth recorded:** `manageServiceOrder`/`manageProductOrder` are the
-  narrowest **delivered** actions covering the report path — the delivered
-  handlers gate `fulfillmentStatusReport` under the same command action
-  (`services/service-ordering/src/service_ordering/orders.py`
+  in `party-account-stack.ts`; a test pins the named-Client form wherever the
+  policies land). Another component's M2M client therefore cannot inherit the
+  report path. **Action breadth recorded:** `manageServiceOrder`/`manageProductOrder`
+  are the narrowest **delivered** actions covering the report path — the
+  delivered handlers gate `fulfillmentStatusReport` under the same command
+  action (`services/service-ordering/src/service_ordering/orders.py`
   `_MANAGE_ACTION`; product-ordering likewise), so no narrower delivered
   action exists; introducing one would be an identity-access/service-ordering
   change outside this additive change's scope.
