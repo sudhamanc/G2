@@ -198,7 +198,7 @@ callback primitive, the 1-year rollover) is new and is recorded as ADR-0020.
   increments `plan.generation`, and diffs: service order items with no plan
   item → new plan items (expanded, `pending`); plan items whose service order
   item **changed** — the post-revision item's fingerprint differs from the
-  item's persisted build-time `input_fingerprint` (Data model ›
+  item's persisted `input_fingerprint` (its current build inputs; Data model ›
   `input_fingerprint`) — **or was removed**, and are **before PONR** → an
   `amend`/`cancel`
   control callback (the execution continues with amended inputs or compensates);
@@ -976,7 +976,7 @@ CREATE TABLE IF NOT EXISTS orchestration_plan_item (
   step_id                    text NOT NULL,
   step_name                  text,                 -- non-empty ⇒ milestone (D13/m-1104)
   site_id                    text,                 -- per-site fan-out
-  input_fingerprint          text,                 -- build-time input fingerprint (D8 change detection; plan builder writes it once)
+  input_fingerprint          text,                 -- build-input fingerprint (D8 change detection; builder writes it, amend leg refreshes it)
   depends_on                 jsonb NOT NULL DEFAULT '[]',  -- item-id edges (opaque; computed in Python)
   state                      text NOT NULL DEFAULT 'pending'
     CHECK (state IN ('pending','running','waiting','completed','failed','fallout',
@@ -1027,13 +1027,21 @@ item's build inputs (service specification id, site id, service
 characteristics — `plan_builder.input_fingerprint`) and is **not derivable
 from committed state**: the plan item does not store the characteristics, and
 by diff time the service order is already post-revision. It is therefore
-persisted as its own typed column, written **once** by the plan builder at
-build time and never overwritten. It is *not* stored in `resume_state`: that
-column is rollover-owned, and orders in this domain routinely stay open past
-the one-year rollover guard **and** are amended mid-flight, so a shared slot
-would force the rollover writer to merge-preserve a build-time key — a
-replace-instead-of-merge would silently drop the fingerprint and make the diff
-see the item as unchanged. A dedicated column removes that footgun entirely.
+persisted as its own typed column. **Lifecycle:** the plan builder writes it at
+build time, and the **amend leg refreshes it** — a pre-PONR `amend` re-runs the
+item against the amended plan and writes the amended build inputs back
+(`refresh-input-fingerprint` step / `repository.update_item_input_fingerprint`),
+so the column tracks the item's **current** build inputs and the next
+revision's diff compares against the amended inputs instead of re-flagging an
+already-amended item. The column is *not* `resume_state`: that column is
+rollover-owned, and orders in this domain routinely stay open past the one-year
+rollover guard **and** are amended mid-flight, so a shared slot would force the
+rollover writer to merge-preserve a build-time key — a replace-instead-of-merge
+would silently drop the fingerprint and make the diff see the item as unchanged.
+The dedicated column removes that footgun: the **rollover writer never touches
+the fingerprint column** (it persists `resume_state` only) — the "never
+overwritten" guarantee binds the rollover writer, not the amend leg, which
+deliberately refreshes the fingerprint.
 The diff engine treats a `null` fingerprint as "not comparable → unchanged"
 (defensive; a builder always writes one).
 
@@ -1229,7 +1237,9 @@ duplicate).
    `data` in the first place).
    - `{kind:"result"}` success → `complete-item`; failure → retry/fallout;
    - `{kind:"control"}` → validated first; then `cancel`/`compensate` → the
-     saga; `amend` → re-run `load-context` with amended inputs; `retry` →
+     saga; `amend` → re-run `load-context` with amended inputs **and refresh
+     `input_fingerprint` to the amended build inputs** (Data model ›
+     `input_fingerprint`); `retry` →
      re-run from the failed step; `skip` → `skip`; an invalid command is a
      no-op + audit (never a state change);
    - **wait timeout** (no callback by `jeopardyAfter`) → `raise-jeopardy`, then

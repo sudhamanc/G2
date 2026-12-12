@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T08:27:11.653Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: RC-9 design says input_fingerprint is written once and never overwritten — the ORCH-DEFECT-1 fix deliberately refreshes it on the amend leg; reconcile the design text",
+  "body": "Code review (add-orchestration, review-code stage): design-doc reconciliation — the design says `input_fingerprint` is \"written once by the plan builder at build time and never overwritten\", but the ORCH-DEFECT-1 fix deliberately refreshes it on the amend leg.\n\n**Evidence.** design.md › Data model (input_fingerprint paragraph): \"persisted as its own typed column, written **once** by the plan builder at build time and never overwritten.\" The fix (commit be0defc9, documented in factory/test-report.md §4) added `repository.update_item_input_fingerprint` and the amend leg calls it (services/orchestration/src/orchestration/item_execution.py:663-669) — correctly, so the next revision's diff compares against the AMENDED build inputs instead of re-flagging an already-amended item.\n\n**Why it matters.** The behavior is right; the design text now contradicts the delivered behavior. A future reader (or agent) reconciling against the design would \"fix\" the amend leg back to the broken state.\n\n**Suggested fix.** technical-designer: amend the design paragraph to record the amend-leg refresh (the fingerprint tracks the item's current build inputs; the \"never overwritten\" guarantee applies to the rollover writer, which must not touch the column — that is the footgun the dedicated column removes).\n\nOwner: technical-designer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-9).\n",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "services/orchestration/src/orchestration/item_execution.py:663-669"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1216",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T08:45:51.502Z"
+}
