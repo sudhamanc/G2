@@ -229,6 +229,78 @@ def test_connection_retries_at_most_once(monkeypatch: pytest.MonkeyPatch) -> Non
     assert attempts["count"] == 2  # one attempt + one immediate retry
 
 
+def test_read_timeout_is_not_retried_and_propagates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """test-1 regression: a **read-phase** timeout is never retried — it
+    propagates as ``TimeoutError`` so the transport classifies it as
+    ``target-timeout``. Retrying it doubled the wall time and blew the
+    caller's Lambda budget before it could clear its idempotency record
+    (test-report §10.14). The connect phase is attempted exactly once."""
+    opens = {"count": 0}
+
+    class _FakeSocket:
+        def settimeout(self, _t: float) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    def _fake_open(_target: Any, _ip: str, *, connect_timeout_s: float) -> _FakeSocket:
+        opens["count"] += 1
+        return _FakeSocket()
+
+    monkeypatch.setattr(ssrf, "_open_pinned_socket", _fake_open)
+
+    class _TimeoutConnection:
+        """A connection whose response read times out (socket.timeout is
+        TimeoutError on Python 3.10+)."""
+
+        def __init__(self, host: str, sock: Any, timeout: float) -> None:
+            pass
+
+        def putrequest(self, method: str, path: str, **kwargs: Any) -> None:
+            pass
+
+        def putheader(self, key: str, value: str) -> None:
+            pass
+
+        def endheaders(self, body: bytes | None = None) -> None:
+            pass
+
+        def getresponse(self) -> Any:
+            raise TimeoutError("the read operation timed out")
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(ssrf, "_PinnedHTTPSConnection", _TimeoutConnection)
+
+    client = PinnedHttpClient(resolver=_resolver_for([PUBLIC_IP]))
+    with pytest.raises(TimeoutError):
+        client.request("POST", "https://cosmos-sim.test/charges", body=b"{}")
+    assert opens["count"] == 1  # read timeout: no retry, no second connect
+
+
+def test_connect_timeout_is_retried_once_then_connection_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A **connect-phase** timeout keeps the one-immediate-retry rule: two
+    attempts, then the connect failure surfaces as ``ConnectionError``
+    (classified connection-error, retryable) — never as a read timeout."""
+    opens = {"count": 0}
+
+    def _fake_open(_target: Any, _ip: str, *, connect_timeout_s: float) -> Any:
+        opens["count"] += 1
+        raise TimeoutError("connection timed out")
+
+    monkeypatch.setattr(ssrf, "_open_pinned_socket", _fake_open)
+    client = PinnedHttpClient(resolver=_resolver_for([PUBLIC_IP]))
+    with pytest.raises(ConnectionError):
+        client.request("GET", "https://cosmos-sim.test/api")
+    assert opens["count"] == 2  # one attempt + one immediate retry
+
+
 def test_request_rejects_http_before_any_socket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

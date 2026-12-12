@@ -107,6 +107,27 @@ def test_rest_connection_failure_is_retryable(monkeypatch: pytest.MonkeyPatch) -
     assert outcome.error.retryable is True
 
 
+def test_rest_read_timeout_classifies_target_timeout() -> None:
+    """test-1 regression: a read-phase TimeoutError propagated by
+    PinnedHttpClient (never retried — proven in test_ssrf) is classified
+    ``target-timeout`` (retryable), not wrapped as a connection error."""
+
+    class _TimingOutPinned:
+        calls = 0
+
+        def request(self, *args: Any, **kwargs: Any) -> ssrf.HttpResponse:
+            type(self).calls += 1
+            raise TimeoutError("the read operation timed out")
+
+    transport = RestTransport(http_client=_TimingOutPinned())  # type: ignore[arg-type]
+    outcome = transport.execute(_req())
+    assert outcome.status == "failed"
+    assert outcome.error is not None
+    assert outcome.error.code == ErrorCode.TARGET_TIMEOUT.value
+    assert outcome.error.retryable is True
+    assert _TimingOutPinned.calls == 1
+
+
 def test_rest_forwards_idempotency_and_correlation_headers() -> None:
     """The forwarded Idempotency-Key + X-Correlation-Id ride the request."""
     captured: dict[str, Any] = {}
