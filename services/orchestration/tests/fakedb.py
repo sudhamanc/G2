@@ -240,6 +240,11 @@ def _parse_literal(expr: str) -> Any:
         return expr[1:-1]
     if expr.lower() == "now()":
         return datetime.now(UTC)
+    if expr.upper() == "NULL":
+        # SQL ``NULL`` literal → Python ``None`` (real DSQL stores it as NULL;
+        # without this the SET would store the string ``'NULL'`` and an
+        # ``IS NULL`` guard would never match it).
+        return None
     return expr
 
 

@@ -510,9 +510,23 @@ _INCREMENT_PLAN_GENERATION = (
 #: The fallout retry: ``fallout → running`` with the new attempt, conditional
 #: on the item still being in fallout (rowcount 0 ⇒ someone else already
 #: retried it). ``last_error`` clears (a retry starts clean).
+#:
+#: The execution stamp (``execution_arn`` + ``execution_name``) clears too
+#: (LEG3 / m-1255-era deploy smoke): the previous execution ENDED when the
+#: item fell into fallout, and the retry starts a fresh one. The sweeper's D3
+#: safety net re-invokes ``running`` items whose ``execution_arn`` is null (an
+#: *unconfirmed* start); without clearing the stamp the retried item keeps the
+#: dead execution's ARN and is invisible to that query, so a retry whose
+#: re-invoke degrades to a logged no-op (the router's, m-1244 — no
+#: ``GALAXY_PLAN_ITEM_FUNCTION_ARN`` / ``InvokeFunction``) is never reconciled
+#: and the item bricks in ``running``. The fresh execution's ``load-context``
+#: re-stamps the ARN + name on start (``update_item_execution``). The control
+#: callback (``callback_id``) is deliberately NOT cleared — the wait-for-
+#: operator retry leg routes through it (``_send_control_callback``).
 _RETRY_ITEM = (
     "UPDATE orchestration_plan_item "
     "SET state = %s, attempt = %s, last_error = %s, "
+    "execution_arn = NULL, execution_name = NULL, "
     "state_changed_at = now(), updated_at = now() "
     "WHERE id = %s AND state = %s"
 )
@@ -549,8 +563,15 @@ def increment_plan_generation(conn: Executor, plan_id: str, *, generation: int) 
 
 def retry_item(conn: Executor, item_id: str, *, attempt: int) -> bool:
     """The conditional fallout retry (``fallout → running``, attempt set,
-    ``last_error`` cleared). Returns ``False`` (rowcount 0) when the item is
-    no longer in fallout — the caller answers 409."""
+    ``last_error`` cleared, the execution stamp cleared). Returns ``False``
+    (rowcount 0) when the item is no longer in fallout — the caller answers
+    409.
+
+    The execution stamp (``execution_arn``/``execution_name``) clears so the
+    sweeper's unconfirmed-running query (``execution_arn IS NULL``) can
+    reconcile the retried item — the previous execution ended in fallout and
+    the retry starts a fresh one (LEG3; see the ``_RETRY_ITEM`` note). The
+    fresh execution's ``load-context`` re-stamps the ARN + name on start."""
     cursor = conn.execute(_RETRY_ITEM, ("running", attempt, None, item_id, "fallout"))
     return bool(getattr(cursor, "rowcount", 1))
 

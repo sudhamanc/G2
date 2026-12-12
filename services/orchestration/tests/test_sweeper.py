@@ -7,7 +7,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from orchestration import sweeper
+from galaxy_common import db
+from orchestration import deps, repository, sweeper
 
 from .conftest import (
     ITEM_ID,
@@ -179,3 +180,50 @@ def test_unconfirmed_start_is_reinvoked_confirmed_is_not(
     ]
     assert len(invokes) == 1
     assert invokes[0]["InvocationType"] == "Event"
+
+
+def test_fallout_retry_clears_execution_arn_so_the_sweeper_reconciles(
+    dsql: Any, lambda_client: Any
+) -> None:
+    """LEG3 regression (the 10.2 deploy-smoke blocker): a fallout item the
+    operator retries must be reconcilable by the sweeper's unconfirmed-start
+    safety net.
+
+    The retry (``repository.retry_item`` — the operator-retry core) clears the
+    execution stamp (``execution_arn``/``execution_name``): the previous
+    execution ended when the item fell into fallout, and the retry starts a
+    fresh one. The item is then ``running`` with ``execution_arn IS NULL``, so
+    the sweeper's unconfirmed-running query selects it and re-invokes it.
+
+    Without the clear, the retried item kept the dead execution's ARN and was
+    invisible to that query — and because the router's re-invoke degrades to a
+    logged no-op (m-1244: no ``GALAXY_PLAN_ITEM_FUNCTION_ARN`` /
+    ``InvokeFunction``), the sweeper is the ONLY reconciliation path, so the
+    item bricked in ``running`` and never resumed."""
+    seed_plan(dsql)
+    _seed_item_row(
+        dsql,
+        state="fallout",
+        execution_arn="arn:aws:lambda:us-east-2:123:function:stale:live",
+        execution_generation=1,
+        attempt=2,
+    )
+    # The operator retry: fallout → running, new attempt, execution stamp cleared.
+    retried = db.transaction(
+        lambda conn: repository.retry_item(conn, ITEM_ID, attempt=3),
+        provider=deps.get_provider(),
+    )
+    assert retried is True
+    item = db.transaction(
+        lambda conn: repository.load_item(conn, ITEM_ID),
+        provider=deps.get_provider(),
+    )
+    assert item is not None
+    assert item["state"] == "running"
+    assert item["attempt"] == 3
+    # The execution stamp is cleared — the item is now an unconfirmed start.
+    assert item["execution_arn"] is None
+    assert item["execution_name"] is None
+    # The sweeper's unconfirmed-start safety net re-invokes the retried item.
+    result = sweeper.handler({}, None)
+    assert ITEM_ID in result["reinvoked"]
