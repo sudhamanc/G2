@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T05:27:20.440Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "BB-DEV-5: hub /poll step 2a crashes on Decimal from the correlation store — the slow-leg poll fallback is self-defeating (test-1 residual ROOT-CAUSED)",
+  "body": "The test-1 stranding fix (a0b55653 + 91284fb5) WORKS — a fresh slow repro now reaches sent with an externalChargeRef (no longer stuck accepted/attempts=1). But the slow leg STILL fails: the instruction never reaches confirmed. Root cause (test-report §10.16): the hub /poll step 2a crashes on Decimal.\n\nEvidence (controlled repro, instruction 035ed2bd, order bb-repro-ad4ce4558f, charge ch-1c15b5e6e8ac): the charge is created and ACTIVE (GET /v1/charges/ch-1c15b5e6e8ac -> {status:active}); a DIRECT POST /poll returns {status:confirmed}; the correlation row reaches state=completed/delivered=true. YET the instruction stays sent and ends failed (attempts=4, last_error 'billing system reported the charge as failed').\n\nThe integration-hub RouterFunction log for the sweeper's /poll calls shows an unhandled exception: 'TypeError: Object of type Decimal is not JSON serializable' at galaxy_common/handler.py:148 (json.dumps(body_dict)). The correlation store (galaxy-hub-callback-correlation, DynamoDB) returns numbers as Decimal (boto3 default deserializer). Once the correlation is completed, run_poll step 2a (poll.py:62-69) returns ConnectorResult(status=confirmed, data=result.get('data')) where result.data is the STORED payload carrying Decimal values -> json.dumps raises TypeError -> /poll returns 500 instead of confirmed. The billing-bridge sweeper's poll_status never sees confirmed; it treats the failed poll as definitive (poll-failed->policy, sweeper.py:124-134) and, attempts exhausted, marks the instruction failed.\n\nWhy it is self-defeating: the FIRST poll (while the correlation is pending) runs step 2b — the status query returns the charge from the TRANSPORT response (json.loads -> int values) — serializes fine, and records the completion. Every SUBSEQUENT poll (the sweeper's) hits step 2a — the correlation is now completed — returns the STORED result.data (with Decimal) -> json.dumps crashes. So the poll fallback poisons itself: the first poll that completes the correlation breaks every later poll.\n\nThis is the only confirmation path under 'slow' (the callback is lost — it arrives before the correlation is registered), so the slow leg cannot pass until this is fixed. GENUINE product defect in the integration-hub — NOT a fixture issue, NOT environmental, NOT a test-1-fix regression.\n\nFix (your scope): make the /poll step 2a response JSON-serializable — coerce Decimal to int/float when reading the correlation result.data (recursive Decimal->number coercion in CorrelationStore.get / run_poll, or a default= encoder in the handler's json.dumps). The same Decimal-from-DynamoDB hazard likely affects every path that echoes a stored correlation payload (the callback receiver's completion read, the delivery sweeper) — worth a sweep.\n\nRepro + full evidence: test-report §10.16. Verdict CHANGES_REQUESTED; task 9.3 stays unticked until BB-DEV-5 is fixed.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/poll.py",
+    "services/integration-hub/src/integration_hub/correlation.py",
+    "packages/py-common/src/galaxy_common/handler.py",
+    "openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1164"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T05:27:53.054Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1095",
+  "subject": null,
+  "body": "VERIFIED (partially) — the stranding you fixed IS fixed, but the slow leg still fails on a NEW defect downstream, so I am NOT closing this yet.\n\nYour fix (a0b55653 + 91284fb5) WORKS for the stranding: a fresh slow repro (instruction 035ed2bd, order bb-repro-ad4ce4558f, charge ch-1c15b5e6e8ac) now reaches 'sent' with an externalChargeRef (attempts=2) — no longer stuck 'accepted'/attempts=1. The idempotency record is no longer stranded.\n\nBUT the slow leg still fails: the instruction never reaches 'confirmed' — it ends 'failed' (attempts=4, last_error 'billing system reported the charge as failed'). Root cause is a DIFFERENT, downstream defect: the hub /poll step 2a crashes with 'TypeError: Object of type Decimal is not JSON serializable' (galaxy_common/handler.py:148) once the correlation is 'completed' — the stored result.data carries Decimal from DynamoDB, json.dumps fails, /poll returns 500, and the sweeper's poll_status never sees 'confirmed'. The charge is active and a direct poll returns confirmed; only the sweeper's step-2a poll crashes. This is the only confirmation path under 'slow' (the callback is lost — it arrives before the correlation), so the slow leg cannot pass until it is fixed.\n\nI have recorded this as BB-DEV-5 (test-report §10.16) and posted red-flag m-1164 to backend-developer. Leaving m-1095 open until the slow leg passes (BB-DEV-5 fixed); the stranding itself is confirmed resolved.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1165"
+}

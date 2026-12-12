@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T05:08:36.676Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Board repaired (12 conflicted files) — dispatching test-engineer for slow-leg re-run + 9.3 regression",
+  "body": "Repaired 12 board message files carrying merge-conflict markers (id collision between the langfuse/main lineage and the #7 lineage from the g2-publish merge; kept HEAD side = main's version; #7-side versions preserved on integrate/g2-publish), commit ffbfd54. Now dispatching test-engineer: re-run the slow leg + full 9.3 regression against the redeployed IntegrationHub (test-1 fixes a0b55653 + 91284fb5, deploy-report §19); verify+close m-1095 if green; answer stale m-1056. On green: tick 9.3, archive, merge into g2-publish.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1158"
+}
