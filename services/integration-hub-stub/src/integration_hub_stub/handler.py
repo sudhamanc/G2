@@ -21,10 +21,16 @@ Behaviour (the registry entry points at it):
 Scenario controls ride on request headers (the same vocabulary the skill
 fixes for real simulators, so tests port to change 8 unchanged):
 ``X-Stub-Scenario: happy|reject|never-callback|slow|flaky``,
-``X-Stub-Callback-Delay-Ms``, ``X-Stub-Latency-Ms`` — plus a deterministic
-seed env (``GALAXY_STUB_SEED``, design D15: reproducible activation ids).
-The stub dedupes on the forwarded ``Idempotency-Key`` (the spec scenario's
-stub target).
+``X-Stub-Callback-Delay-Ms``, ``X-Stub-Latency-Ms`` — plus a seed env
+(``GALAXY_STUB_SEED``, design D15) mixed into the id digest for
+traceability. The activation id is **derived from the forwarded
+``Idempotency-Key``** (m-1255/m-1273): unique per logical activation, so two
+cold starts can never regenerate an id the hub's correlation store still
+holds (the seeded counter alone reset per cold start and regenerated held
+ids → ``duplicate-external-ref``), and stable across retries of the same
+activation — the dedupe intent survives the cold start that wiped the
+in-memory map. The stub dedupes on the forwarded ``Idempotency-Key`` (the
+spec scenario's stub target).
 
 The deployed wiring (integration-hub-stub-stack.ts) sets ``GALAXY_*`` env
 names — the handler reads exactly those (CR-02): ``GALAXY_HUB_CALLBACK_URL``
@@ -85,7 +91,6 @@ class StubState:
     activations: dict[str, dict[str, Any]] = field(default_factory=dict)
     idempotency: dict[str, dict[str, Any]] = field(default_factory=dict)
     flaky_attempts: dict[str, int] = field(default_factory=dict)
-    activation_counter: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -95,18 +100,35 @@ def _seed() -> str:
     return os.environ.get("GALAXY_STUB_SEED", "")
 
 
-def _activation_id(state: StubState) -> str:
-    """The activation id: with a seed, derived from the seed + a per-
-    environment counter (reproducible ids — the stack's documented intent);
-    without one, a uuid (the local suites' path)."""
-    seed = _seed()
-    if not seed:
-        return f"act-{uuid.uuid4().hex[:12]}"
-    with state.lock:
-        counter = state.activation_counter
-        state.activation_counter += 1
-    digest = hashlib.sha256(f"{seed}:{counter}".encode()).hexdigest()
-    return f"act-{digest[:12]}"
+def _activation_id(idempotency_key: str) -> str:
+    """The activation id (m-1255/m-1273).
+
+    **Derived from the forwarded ``Idempotency-Key``** — the logical
+    activation's identity (the orchestration key is ``<planItemId>-a<attempt>``
+    plus a reentry suffix) — so the id is:
+
+    - **unique per logical activation**: distinct activations carry distinct
+      keys, so two cold starts can never regenerate an id the hub's
+      correlation store (keyed ``<systemId>#<externalRef>``, 7-day TTL) still
+      holds. That collision — the seeded ``sha256(GALAXY_STUB_SEED:counter)``
+      whose counter reset on every cold start — was the deploy blocker: the
+      hub rejected the regenerated ids non-retryably
+      (``duplicate-external-ref``) and the item fell to fallout instead of
+      completing;
+    - **stable across retries of the same activation**: a retry carries the
+      same key, so it resolves to the same id even when it lands on a
+      different (cold) stub instance — the dedupe intent survives the cold
+      start that wiped the in-memory map.
+
+    The seed (``GALAXY_STUB_SEED``, design D15) is mixed into the digest for
+    traceability. Without a key (direct local calls) the id falls back to a
+    per-invocation uuid4 nonce."""
+    if idempotency_key:
+        seed = _seed()
+        material = f"{seed}:{idempotency_key}" if seed else idempotency_key
+        digest = hashlib.sha256(material.encode()).hexdigest()
+        return f"act-{digest[:12]}"
+    return f"act-{uuid.uuid4().hex[:12]}"
 
 
 def _sign(secret: str, timestamp: str, body: bytes) -> str:
@@ -270,7 +292,7 @@ def _accept(
         if attempts == 0:
             return _tmf_error(503, "ServiceUnavailable", "the stub target is flaky")
 
-    activation_id = _activation_id(state)
+    activation_id = _activation_id(idempotency_key)
     body: dict[str, Any] = {"activationId": activation_id, "state": "pending"}
     with state.lock:
         state.activations[activation_id] = {"state": "pending"}
