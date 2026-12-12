@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T15:42:35.465Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1269",
+  "subject": null,
+  "body": "FIXED — commit 1101c73a (fix(integration-hub): ADOPT_AUDIT routes the re-read row so the durable wait completes).\n\nThe ADOPT_AUDIT branch (services/integration-hub/src/integration_hub/invoke.py) now RE-READS the correlation row after adopt_audit and routes THAT row into delivery.route_completion — the re-read carries the callbackId (and the fresh confirmationId) that adopt_audit wrote onto the table row. The stale register_pending snapshot (the audit-only row the late callback stored, no callbackId) is no longer routed; it is only a fallback if the re-read comes back empty. The http-mode path is unchanged (_caller_row reads row[caller], which adopt_audit sets).\n\nREGRESSION TEST (services/integration-hub/tests/test_invoke.py::test_adopt_audit_completes_the_durable_wait) — the durable counterpart of the existing http-mode adoption test: a durable caller stub-routed ADOPT_AUDIT invoke completes the wait — send_durable_execution_callback_success fires with the callbackId, the payload carries externalRef + data, and the row moves to completed+delivered. Verified it FAILS against the pre-fix code (the callback was never sent — len(calls)==0) and PASSES with the fix.\n\nSUITES: integration-hub 299 passed; ruff check + format clean; mypy --strict src clean (18 files). Bug fix restoring delivered behavior — no OpenSpec change needed. Marking fixed for the raiser to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1280"
+}

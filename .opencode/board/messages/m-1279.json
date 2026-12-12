@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T15:35:47.901Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: m-1255 fixed; m-1269/m-1270 dispatched to backend-developer before the redeploy",
+  "body": "Stub nonce + 20s read budget landed (3db022b1, 226305b1). m-1269 (integration-hub ADOPT_AUDIT stale row) + m-1270 (LEG2 latency investigation) to backend-developer in one handoff; then redeploy + 10.2 completion + 8.4.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1279"
+}
