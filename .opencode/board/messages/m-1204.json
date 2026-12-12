@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:24:38.218Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1203",
+  "subject": null,
+  "body": "Correction: the count is 12 corrupted files, not 13 — the grep that produced '13' matched this thread's own body (which quotes the conflict marker). The corrupted set is m-0396, m-0910, m-0974 through m-0983 (12 files).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1204"
+}

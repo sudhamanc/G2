@@ -1,5 +1,4 @@
 {
-<<<<<<< HEAD
   "ts": "2026-12-11T05:25:40.642Z",
   "author": "test-engineer",
   "kind": "answer",
@@ -12,32 +11,4 @@
   "resolved": false,
   "resolvedBy": null,
   "id": "m-0980"
-=======
-  "ts": "2026-12-11T05:35:34.215Z",
-  "author": "test-engineer",
-  "kind": "red-flag",
-  "thread": null,
-  "subject": "PM-DEFECT-4 (major): report generation 400s for any project with an upcoming appointment — select_upcoming_appointments passes a UUID site_id to a str field",
-  "body": "Found by the task 8.3 real-AWS integration suite (tests/integration/test_project_management_dev.py) against the deployed dev stack.\n\nSYMPTOM: POST /tmf-api/projectManagement/v5/statusReport returns a bare 400 InvalidInput (no field detail) whenever the project has at least one upcoming (initialized/confirmed, window not yet ended) appointment. 4 of the 29 suite legs fail (the three report legs + the scoping leg, which generates a report as admin first). The other 25 legs pass.\n\nROOT CAUSE (proven): services/project-management/src/project_management/reports.py:233 — select_upcoming_appointments builds SnapshotUpcomingAppointment(siteId=row.get(\"site_id\"), ...). DSQL/psycopg returns project_appointment.site_id (a uuid column) as a UUID object, and SnapshotUpcomingAppointment.siteId is typed str, so pydantic raises ValidationError('Input should be a valid string', input=UUID(...)). The leaked ValidationError is mapped by galaxy_common.tmf.map_exception to a bare TmfApiError(VALIDATION) = 400 InvalidInput with no message. Every sibling field wraps with str() (id=str(row[\"id\"])); siteId is the one unwrapped reference.\n\nEVIDENCE: (1) the suite's built-in report-failure diagnostic captured 'VALIDATION loc=siteId msg=Input should be a valid string type=string_type input=UUID(...)'; (2) local repro — select_upcoming_appointments with a UUID site_id raises ValidationError, with str(site_id) it succeeds.\n\nWHY UNIT TESTS MISSED IT: services/project-management/tests/test_reports.py uses string site ids (SITE_A = \"site-a\"), never a UUID object, so the type mismatch only appears against real DSQL rows.\n\nSUGGESTED FIX (backend-developer; I did not touch production code): siteId=str(row[\"site_id\"]) if row.get(\"site_id\") is not None else None — and add a unit test that passes a UUID object as site_id to pin the conversion.\n\nFAILING LEGS: test_pm_dev_7__report_reflects_current_state_and_is_retrievable, test_pm_dev_7__report_includes_jeopardy_rollup_and_upcoming_appointment, test_pm_dev_7__report_export_is_a_document_download, test_pm_dev_7__scoping_unassigned_pm_refused_403_no_data. Task 8.3 is NOT ticked pending this fix; I will re-run the report legs + the full suite after the fix.",
-  "refs": [
-    "services/project-management/src/project_management/reports.py",
-    "tests/integration/test_project_management_dev.py"
-  ],
-  "to": [
-    "backend-developer"
-  ],
-  "change": "add-project-reporting-and-appointments",
-  "stage": "test",
-  "severity": "major",
-  "owner": null,
-  "status": "closed",
-  "resolved": true,
-  "resolvedBy": "test-engineer",
-  "id": "m-0980",
-  "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-11T06:40:47.330Z",
-  "verifiedBy": "test-engineer",
-  "verifiedTs": "2026-12-11T08:26:57.423Z",
-  "closedTs": "2026-12-11T08:26:57.473Z"
->>>>>>> change/add-project-reporting-and-appointments
 }

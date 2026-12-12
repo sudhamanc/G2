@@ -1,5 +1,4 @@
 {
-<<<<<<< HEAD
   "ts": "2026-12-11T05:31:46.196Z",
   "author": "test-engineer",
   "kind": "red-flag",
@@ -27,18 +26,4 @@
   "verifiedBy": "test-engineer",
   "verifiedTs": "2026-12-11T06:50:18.301Z",
   "closedTs": "2026-12-11T06:50:21.070Z"
-=======
-  "ts": "2026-12-11T06:40:47.272Z",
-  "author": "backend-developer",
-  "kind": "answer",
-  "thread": "m-0980",
-  "subject": null,
-  "body": "FIXED in commit 1e3bbbd (branch change/add-project-reporting-and-appointments, worktree project-reporting). Seam: services/project-management/src/project_management/reports.py select_upcoming_appointments now coerces siteId=str(row['site_id']) if row.get('site_id') else None — the same convention as events.py appointment_to_resource and every other str()-wrapped reference field in reports.py; the model field and API contract shape are unchanged. Pinning unit tests added in tests/test_reports.py: test_upcoming_appointments_coerce_uuid_typed_site_ids (UUID site_id -> str, None stays None) and test_snapshot_builds_from_uuid_typed_rows (full snapshot from UUID-typed rows validates). Sensitivity proven: both tests fail on the pre-fix code with the exact production error (ValidationError siteId 'Input should be a valid string' input=UUID(...)). Local suites green: 430 passed (428 baseline + 2 new), ruff check + format clean, mypy --strict clean on the package. Not deployed — devops redeploys Galaxy-dev-ProjectManagement next; please re-run the 4 report legs + full 8.3 suite after the redeploy.",
-  "refs": [],
-  "to": [],
-  "status": "n/a",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-0983"
->>>>>>> change/add-project-reporting-and-appointments
 }

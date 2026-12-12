@@ -1,5 +1,4 @@
 {
-<<<<<<< HEAD
   "ts": "2026-12-11T05:23:04.943Z",
   "author": "factory",
   "kind": "status",
@@ -12,16 +11,6 @@
   "stage": "test",
   "severity": null,
   "owner": null,
-=======
-  "ts": "2026-12-11T05:29:12.937Z",
-  "author": "test-engineer",
-  "kind": "answer",
-  "thread": "m-0931",
-  "subject": null,
-  "body": "Reviewed/tested in the test stage (group 8): the appointment TMF646 state machine, the report snapshot/roll-up aggregation and the fpdf2 renderer are covered by unit tests (services/project-management/tests/test_appointments.py, test_reports.py, test_pdf.py) and mapped in the factory/test-report.md traceability matrix. The real-AWS leg (task 8.3) is being completed now.",
-  "refs": [],
-  "to": [],
->>>>>>> change/add-project-reporting-and-appointments
   "status": "n/a",
   "resolved": false,
   "resolvedBy": null,
