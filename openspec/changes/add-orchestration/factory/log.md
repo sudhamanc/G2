@@ -169,3 +169,8 @@ m-1253 test-half follow-up done (commits 6946030c, 32c5ea3f): the security suite
 - Artifacts: tests/security/test_orchestration_security.py
 - Issues: none
 - Decision: Awaiting the devops infra half of m-1253, then redeploy + 10.2 completion + 8.4.
+## 35. deploy · devops-engineer · PASS · 2026-12-12T12:50:17Z
+m-1253 infra half done (commits 10cc1e8a, 65f04242): three delivery queues + DLQs with hub-derived names (orchestration-so/-po/-self), each with the producer-trust invariant; three SQS ESMs on the one coordinator Lambda; registration handler registers each listener under its own consumer, retires the legacy single-consumer registration at deploy (idempotent), content-derived idempotency keys (fixed keys would have replayed the old registration's 201 on re-deploy); additive named-Client Cedar policy for the legacy cleanup. jest 28/28, handler pytest 14/14, infra:check exit 0 nag-clean, cdk diff no structural replacements. Runbook §3p updated. m-1253 replied (m-1265), review-request m-1266 to test-engineer. Both halves of the decision now landed.
+- Artifacts: infra/lib/orchestration-stack.ts,infra/lambda/orchestration-hub-registration/
+- Issues: none
+- Decision: Dispatch the redeploy (Orchestration stack) + complete the 10.2 smoke (full plan-advance chain) + then task 8.4 real-AWS suite.
