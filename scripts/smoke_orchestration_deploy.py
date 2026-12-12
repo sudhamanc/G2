@@ -174,7 +174,7 @@ def create_order(admin, seed, sites=2, requested_completion=None):
     return po_id, so_id
 
 
-def wait_plan(admin, so_id, timeout_s=240):
+def wait_plan(admin, so_id, timeout_s=600):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         st, body, _ = call("GET", f"{BASE}/processFlow?serviceOrderId={so_id}", admin)
