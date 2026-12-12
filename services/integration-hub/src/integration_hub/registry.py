@@ -183,6 +183,12 @@ class Operation(BaseModel):
     transport: Literal["rest", "queue"] = "rest"
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None = None
     path: str | None = None
+    #: ADR-0018: maps each ``{name}`` placeholder in ``path`` to the payload
+    #: field name the hub reads the value from at invoke time. Typed ``Any``
+    #: so a non-string value reaches the save-time check (``_check_path_params``)
+    #: and is rejected ``400`` naming the offending operation, instead of a
+    #: generic schema error.
+    pathParams: dict[str, Any] | None = None
     completion: Literal["sync", "callback", "poll"]
     requestMapping: str | None = None
     responseMapping: str | None = None
@@ -198,7 +204,9 @@ class SystemCreate(BaseModel):
     id: str
     name: str = Field(min_length=1)
     description: str | None = None
-    kind: Literal["fulfillment", "billing", "inventory", "party", "cpq"]
+    #: ``agreement`` (add-intake-routing-and-agreement) marks a system that
+    #: serves TMF651 Agreements — the agreement path reads it at order intake.
+    kind: Literal["fulfillment", "billing", "inventory", "party", "cpq", "agreement"]
     mode: Literal["simulator", "live"]
     baseUrl: str
     auth: SystemAuth
@@ -311,6 +319,51 @@ def _check_mapping_ref(ref: str | None, *, system_id: str, where: str) -> None:
         raise _invalid(where, "mapping ref must be a kebab-case mapping id")
 
 
+#: ADR-0018: a ``{name}`` placeholder in an operation's path.
+_PATH_PLACEHOLDER_RE = re.compile(r"\{([^{}]+)\}")
+
+
+def _check_path_params(operation: Operation, *, where: str) -> None:
+    """ADR-0018 save-time validation of an operation's ``pathParams`` against
+    its ``path`` placeholders. Rejects ``400 InvalidInput`` naming the
+    offending operation when:
+
+    - the path contains a ``{name}`` with no matching ``pathParams`` entry;
+    - a ``pathParams`` value is not a non-empty payload field name;
+    - a ``pathParams`` entry has no placeholder in the path (orphan);
+    - ``pathParams`` is declared on an operation with no path (queue transport).
+
+    Operations whose path has no placeholder and declare no ``pathParams`` are
+    untouched (backward compatible)."""
+    path = operation.path
+    if path is None:
+        # A rest operation always has a path; a queue transport has none (the
+        # caller rejects pathParams there before this runs). Defensive guard.
+        if operation.pathParams is not None:
+            raise _invalid(
+                where, "pathParams requires an operation path (rest transport only)"
+            )
+        return
+    placeholders = set(_PATH_PLACEHOLDER_RE.findall(path))
+    path_params = operation.pathParams or {}
+    declared = set(path_params)
+    for name in sorted(placeholders - declared):
+        raise _invalid(
+            where,
+            f"path placeholder '{name}' has no matching pathParams entry",
+        )
+    for name in sorted(declared - placeholders):
+        raise _invalid(
+            where,
+            f"pathParams entry '{name}' has no matching placeholder in the path",
+        )
+    for name, field in path_params.items():
+        if not isinstance(field, str) or not field:
+            raise _invalid(
+                where, f"pathParams '{name}' must be a non-empty payload field name"
+            )
+
+
 def validate_entry_payload(
     payload: dict[str, Any],
     *,
@@ -416,7 +469,17 @@ def validate_entry_payload(
                 )
             if not operation.path.startswith("/"):
                 raise _invalid(f"operations.{operation.name}.path", "must start with /")
+            # ADR-0018: pathParams must match the path's placeholders.
+            _check_path_params(
+                operation, where=f"operations.{operation.name}.pathParams"
+            )
         else:
+            # A queue transport has no path; pathParams is meaningless there.
+            if operation.pathParams is not None:
+                raise _invalid(
+                    f"operations.{operation.name}.pathParams",
+                    "pathParams requires a rest operation with a path",
+                )
             if entry.queue is None:
                 raise _invalid(
                     f"operations.{operation.name}",

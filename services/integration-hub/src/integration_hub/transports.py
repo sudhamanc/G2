@@ -253,7 +253,13 @@ class RestTransport:
             )
         if not 200 <= response.status < 300:
             classified = classify_http_status(response.status)
-            return TransportOutcome(status="failed", error=classified.error)
+            # Carry the target's HTTP status on the failed outcome so the
+            # invoke pipeline can log it distinctly (threat-model-2: a
+            # credential-misconfig 401/403 must be alertable). The target's
+            # response body is never carried or logged.
+            return TransportOutcome(
+                status="failed", http_status=response.status, error=classified.error
+            )
         try:
             body: Any = (
                 json.loads(response.body.decode("utf-8")) if response.body else None

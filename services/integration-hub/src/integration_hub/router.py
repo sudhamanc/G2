@@ -86,7 +86,9 @@ _FAMILIES = ("integrationSystem", "mapping", "openApiDescription", "testCall")
 #: KindFilter/ModeFilter/MappingStatusFilter/MappingDirectionFilter) and the
 #: ``limit`` maximum. Out-of-contract filter values are a 400 (IH-03/04), not a
 #: silently-accepted 200.
-_KIND_FILTER_VALUES = frozenset({"fulfillment", "billing", "inventory", "party", "cpq"})
+_KIND_FILTER_VALUES = frozenset(
+    {"fulfillment", "billing", "inventory", "party", "cpq", "agreement"}
+)
 _MODE_FILTER_VALUES = frozenset({"simulator", "live"})
 _MAPPING_STATUS_FILTER_VALUES = frozenset({"proposed", "active", "retired"})
 _MAPPING_DIRECTION_FILTER_VALUES = frozenset({"request", "response"})

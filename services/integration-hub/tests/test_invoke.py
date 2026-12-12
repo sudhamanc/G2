@@ -126,7 +126,11 @@ class _FixedTransport:
             from integration_hub.domain import classify_http_status
 
             classified = classify_http_status(response.status)
-            return transports.TransportOutcome(status="failed", error=classified.error)
+            # Mirror the real RestTransport: carry the target's HTTP status on
+            # the failed outcome (threat-model-2 — the pipeline logs it).
+            return transports.TransportOutcome(
+                status="failed", http_status=response.status, error=classified.error
+            )
         return transports.TransportOutcome(
             status="completed",
             http_status=response.status,
@@ -496,3 +500,163 @@ def test_failed_result_does_not_consume_the_key(hub_env: dict[str, Any]) -> None
     assert calls["n"] == 2  # the failure released the key; the retry re-invoked
     assert json.loads(first["body"])["status"] == "failed"
     assert json.loads(second["body"])["status"] == "failed"
+
+
+# ---------------------------------------------------------------------------
+# ADR-0018 — invoke path-parameter substitution (task 5.1)
+# ---------------------------------------------------------------------------
+
+#: The agreement read operation the registry entry declares (design ›
+#: Integration): ``GET /tmf-api/agreementManagement/v5/agreement/{id}`` with
+#: ``pathParams: {id: agreementId}``.
+_GET_AGREEMENT_OP: dict[str, Any] = {
+    "name": "getAgreement",
+    "method": "GET",
+    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+    "completion": "sync",
+    "pathParams": {"id": "agreementId"},
+}
+
+
+def _agreement_request(agreement_id: Any) -> invoke.InvokeRequestModel:
+    return _invoke_request(
+        operation="getAgreement",
+        payload={"agreementId": agreement_id},
+    )
+
+
+def test_path_param_is_substituted_into_the_path(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "A read-by-id operation is invoked with the payload value
+    substituted into the path" — ``GET <base>/…/agreement/agr-1``."""
+    seed_system(
+        db,
+        base_url="https://agreement-sim.test",
+        operations=[dict(_GET_AGREEMENT_OP)],
+    )
+    fake = FakeHttpClient(body={"id": "agr-1", "status": "active"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(request=_agreement_request("agr-1"), caller=CALLER)
+    assert result.status == "completed"
+    assert (
+        fake.requests[0]["url"]
+        == "https://agreement-sim.test/tmf-api/agreementManagement/v5/agreement/agr-1"
+    )
+    assert fake.requests[0]["method"] == "GET"
+
+
+def test_substituted_value_is_url_encoded(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "A substituted value is URL-encoded" — ``agr 1`` → ``agr%201``."""
+    seed_system(
+        db,
+        base_url="https://agreement-sim.test",
+        operations=[dict(_GET_AGREEMENT_OP)],
+    )
+    fake = FakeHttpClient(body={"id": "agr 1"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(request=_agreement_request("agr 1"), caller=CALLER)
+    assert "/agreement/agr%201" in fake.requests[0]["url"]
+    assert " " not in fake.requests[0]["url"].split("/agreement/", 1)[1]
+
+
+def test_operation_without_path_params_is_unchanged(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Operations without path parameters are unchanged" — the target
+    URL is the base endpoint + the operation path verbatim."""
+    seed_system(
+        db,
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+            }
+        ],
+    )
+    fake = FakeHttpClient(body={"state": "active"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(request=_invoke_request(operation="getStatus"), caller=CALLER)
+    assert fake.requests[0]["url"] == "https://cosmos-sim.test/status"
+
+
+@pytest.mark.parametrize("payload", [{}, {"agreementId": ""}, {"agreementId": None}])
+def test_missing_or_empty_path_param_fails_without_calling_the_target(
+    db: FakeDSQL,
+    hub_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, Any],
+) -> None:
+    """Spec: "A missing or empty payload value fails the invoke without calling
+    the target" — ``failed`` / ``missing-path-param`` / non-retryable, no
+    request sent."""
+    seed_system(
+        db,
+        base_url="https://agreement-sim.test",
+        operations=[dict(_GET_AGREEMENT_OP)],
+    )
+    fake = FakeHttpClient()
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(
+        request=_invoke_request(operation="getAgreement", payload=payload),
+        caller=CALLER,
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == ErrorCode.MISSING_PATH_PARAM.value
+    assert result.error.retryable is False
+    assert "agreementId" in result.error.message
+    assert fake.requests == []  # no request was sent to the target
+
+
+def test_substitution_cannot_redirect_to_another_host(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Substitution cannot redirect the call to another host" — a
+    ``//evil.example.com/x`` value is substituted as an encoded path segment
+    only; the call stays on the registered host (SSRF guard on the substituted
+    URL)."""
+    seed_system(
+        db,
+        base_url="https://agreement-sim.test",
+        operations=[dict(_GET_AGREEMENT_OP)],
+    )
+    fake = FakeHttpClient(body={"id": "x"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(request=_agreement_request("//evil.example.com/x"), caller=CALLER)
+    url = fake.requests[0]["url"]
+    # The host is still the registered base endpoint …
+    assert url.startswith("https://agreement-sim.test/")
+    # … and the value is a single encoded path segment (no host breakout).
+    assert "%2F%2Fevil.example.com%2Fx" in url
+    assert "://evil.example.com" not in url
+
+
+def test_target_http_status_is_logged_distinctly_on_failure(
+    db: FakeDSQL,
+    hub_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """threat-model-2: a credential-misconfig 401/403 (classified
+    ``target-4xx``) logs the target's HTTP status distinctly so an operator can
+    alert on it — the target's response body is never logged."""
+    seed_system(db)  # default callback operation
+    fake = FakeHttpClient(status=401, body={"detail": "secret-credential-detail"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    with caplog.at_level(logging.WARNING, logger="integration_hub.invoke"):
+        result = invoke.run_invoke(request=_invoke_request(), caller=CALLER)
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.code == ErrorCode.TARGET_4XX.value
+    failure_logs = [r for r in caplog.records if r.getMessage() == "target-call-failed"]
+    assert failure_logs, "a distinct target-failure log record is expected"
+    record = failure_logs[0]
+    assert getattr(record, "targetHttpStatus", None) == 401
+    assert getattr(record, "errorCode", None) == ErrorCode.TARGET_4XX.value
+    # The target's response body never reaches the log.
+    assert "secret-credential-detail" not in caplog.text

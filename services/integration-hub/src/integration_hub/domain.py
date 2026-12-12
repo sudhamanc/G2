@@ -5,7 +5,7 @@ The retryable/non-retryable table (``connection-error``,
 ``mapping-timeout``, ``mapping-error``, ``hub-unavailable`` →
 retryable; ``target-4xx``, ``target-redirect``, ``unknown-system``,
 ``unknown-operation``, ``ssrf-blocked``, ``mapping-not-active``,
-``duplicate-external-ref`` → non-retryable) and the
+``duplicate-external-ref``, ``missing-path-param`` → non-retryable) and the
 ``ConnectorResult``/``ConnectorError`` envelope models mirroring the
 contract's seam schemas (business outcomes are ``200`` envelopes on the
 seam, TMF ``Error`` on management).
@@ -48,6 +48,10 @@ class ErrorCode(str, Enum):
     SSRF_BLOCKED = "ssrf-blocked"
     MAPPING_NOT_ACTIVE = "mapping-not-active"
     DUPLICATE_EXTERNAL_REF = "duplicate-external-ref"
+    #: ADR-0018: an operation's ``pathParams`` placeholder resolved to a
+    #: missing/empty payload value — the invoke fails without calling the
+    #: target (non-retryable; not in :data:`RETRYABLE_CODES`).
+    MISSING_PATH_PARAM = "missing-path-param"
 
 
 #: The retryable half of the §3.5 table (every other code is non-retryable).

@@ -425,3 +425,165 @@ def test_fields_selection(provider: FakeDSQL) -> None:
     registry.create_system(dict(VALID_CREATE), actor="engineer-1")
     resource = registry.get_system("cosmos", fields="name,mode")
     assert set(resource) == {"id", "href", "@type", "name", "mode"}
+
+
+# ---------------------------------------------------------------------------
+# ADR-0018 — pathParams save-time validation + the agreement kind (task 5.2)
+# ---------------------------------------------------------------------------
+
+#: The default pathParams for the agreement read operation (a module constant,
+#: not a mutable default argument — ruff B006).
+_AGREEMENT_PATH_PARAMS: dict[str, Any] = {"id": "agreementId"}
+
+
+#: A valid create payload for an agreement-kind system whose operation is the
+#: TMF651 read-by-id the agreement path needs (design › Integration).
+#: ``path_params=None`` omits pathParams entirely (the missing-mapping case).
+def _agreement_create(
+    *,
+    path: str = "/tmf-api/agreementManagement/v5/agreement/{id}",
+    path_params: Any = _AGREEMENT_PATH_PARAMS,
+    system_id: str = "agreement-system",
+) -> dict[str, Any]:
+    operation: dict[str, Any] = {
+        "name": "getAgreement",
+        "method": "GET",
+        "path": path,
+        "completion": "sync",
+    }
+    if path_params is not None:
+        operation["pathParams"] = dict(path_params)
+    payload = dict(VALID_CREATE)
+    payload["id"] = system_id
+    payload["kind"] = "agreement"
+    payload["auth"] = dict(
+        VALID_CREATE["auth"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/{system_id}/api-key-AbCdEf",
+    )
+    payload["callback"] = dict(
+        VALID_CREATE["callback"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/{system_id}/callback-hmac-AbCdEf",
+    )
+    payload["operations"] = [operation]
+    return payload
+
+
+def test_agreement_kind_entry_is_created_and_readable(provider: FakeDSQL) -> None:
+    """Spec: "An agreement-kind entry is created and readable" — kind
+    ``agreement`` is accepted (201) and the operation's pathParams round-trip."""
+    resource = registry.create_system(_agreement_create(), actor="engineer-1")
+    assert resource["kind"] == "agreement"
+    assert resource["operations"][0]["pathParams"] == {"id": "agreementId"}
+
+
+def test_collection_filters_by_agreement_kind(provider: FakeDSQL) -> None:
+    """Spec: "An agreement-kind entry is created and filterable" — a
+    ``kind=agreement`` filter returns only agreement-kind entries."""
+    registry.create_system(_agreement_create(), actor="engineer-1")
+    registry.create_system(dict(VALID_CREATE), actor="engineer-1")  # fulfillment
+    items, total = registry.list_systems(kind="agreement")
+    assert total == 1
+    assert [item["id"] for item in items] == ["agreement-system"]
+    # The unfiltered collection still sees both.
+    _, all_total = registry.list_systems()
+    assert all_total == 2
+
+
+def test_path_placeholder_without_path_params_entry_is_rejected(
+    provider: FakeDSQL,
+) -> None:
+    """A path ``{name}`` with no matching ``pathParams`` entry → 400 naming the
+    offending operation; no entry created."""
+    payload = _agreement_create(path_params=None)  # path has {id}, no pathParams
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "getAgreement" in (excinfo.value.message or "")
+    assert "pathParams" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_path_params_value_must_be_a_non_empty_field_name(
+    provider: FakeDSQL,
+) -> None:
+    """A ``pathParams`` value that is not a non-empty string field name → 400
+    naming the offending operation; no entry created."""
+    for bad in ("", 5, None, ["agreementId"], {"nested": "x"}):
+        payload = _agreement_create(path_params={"id": bad})
+        with pytest.raises(TmfApiError) as excinfo:
+            registry.create_system(payload, actor="engineer-1")
+        assert excinfo.value.kind == TmfErrorKind.VALIDATION, f"bad={bad!r}"
+        assert "getAgreement" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_orphan_path_params_entry_is_rejected(provider: FakeDSQL) -> None:
+    """A ``pathParams`` entry with no placeholder in the path → 400 naming the
+    offending operation; no entry created."""
+    # Path has {id}; pathParams declares {id} and an orphan {siteId}.
+    payload = _agreement_create(path_params={"id": "agreementId", "siteId": "site"})
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "getAgreement" in (excinfo.value.message or "")
+    assert "siteId" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_path_params_on_a_path_without_placeholders_is_rejected(
+    provider: FakeDSQL,
+) -> None:
+    """pathParams declared on a path with no placeholder → every entry is an
+    orphan → 400 naming the offending operation."""
+    payload = _agreement_create(
+        path="/tmf-api/agreementManagement/v5/agreement",
+        path_params={"id": "agreementId"},
+    )
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "getAgreement" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_path_params_on_a_queue_operation_is_rejected(provider: FakeDSQL) -> None:
+    """pathParams requires a rest operation with a path; a queue transport has
+    none → 400."""
+    payload = _agreement_create()
+    payload["queue"] = {
+        "type": "sqs",
+        "destination": f"arn:aws:sqs:us-east-2:{ACCOUNT}:galaxy-agreement",
+    }
+    payload["operations"] = [
+        {
+            "name": "enqueueAgreement",
+            "transport": "queue",
+            "completion": "callback",
+            "externalRefPath": "$.MessageId",
+            "pathParams": {"id": "agreementId"},
+        }
+    ]
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "enqueueAgreement" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_valid_path_params_entry_is_accepted(provider: FakeDSQL) -> None:
+    """A consistent pathParams declaration (every placeholder mapped, every
+    value a non-empty field name, no orphans) is accepted."""
+    payload = _agreement_create(
+        path="/tmf-api/agreementManagement/v5/agreement/{id}/items/{itemId}",
+        path_params={"id": "agreementId", "itemId": "itemId"},
+    )
+    resource = registry.create_system(payload, actor="engineer-1")
+    assert resource["operations"][0]["pathParams"] == {
+        "id": "agreementId",
+        "itemId": "itemId",
+    }

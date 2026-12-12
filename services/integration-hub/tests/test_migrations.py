@@ -276,3 +276,78 @@ def test_migrations_are_applied_in_version_order() -> None:
     ]
     assert inserts == sorted(inserts), "versions must be recorded in file order"
     assert len(inserts) == len(_migration_files())
+
+
+# ---------------------------------------------------------------------------
+# The hub_system.kind CHECK widening (add-intake-routing-and-agreement, task
+# 5.2): the enum gains ``agreement`` via DROP CONSTRAINT + ADD CONSTRAINT …
+# NOT VALID + ALTER TABLE ASYNC VALIDATE CONSTRAINT (DSQL cannot alter a CHECK
+# in place and has no CREATE TYPE).
+# ---------------------------------------------------------------------------
+
+
+def _hub_system_kind_alter_statements() -> list[str]:
+    return [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("alter table") and "hub_system" in stmt.lower()
+    ]
+
+
+def test_kind_check_is_widened_to_include_agreement() -> None:
+    """The kind enum migration adds ``agreement`` (the agreement path reads
+    TMF651 Agreements at order intake)."""
+    add_statements = [
+        stmt
+        for stmt in _hub_system_kind_alter_statements()
+        if "add constraint" in stmt.lower() and "check" in stmt.lower()
+    ]
+    assert add_statements, "no ADD CONSTRAINT … CHECK migration for hub_system.kind"
+    joined = " ".join(" ".join(s.lower().split()) for s in add_statements)
+    for kind in ("fulfillment", "billing", "inventory", "party", "cpq", "agreement"):
+        assert f"'{kind}'" in joined, f"kind enum migration missing '{kind}'"
+
+
+def test_kind_check_widening_follows_the_dsql_not_valid_pattern() -> None:
+    """DSQL requires CHECK constraints added via ALTER TABLE to be NOT VALID,
+    then validated asynchronously — the drop / add-NOT-VALID / async-validate
+    triple is present."""
+    alters = _hub_system_kind_alter_statements()
+    lowered = [" ".join(s.lower().split()) for s in alters]
+    assert any("drop constraint" in s for s in lowered), "no DROP CONSTRAINT migration"
+    assert any("add constraint" in s and "not valid" in s for s in lowered), (
+        "no ADD CONSTRAINT … NOT VALID migration"
+    )
+    assert any("validate constraint" in s for s in lowered), (
+        "no VALIDATE CONSTRAINT migration"
+    )
+
+
+def test_kind_widening_keeps_the_original_enum_values() -> None:
+    """The widened CHECK is a superset of the original enum — no existing kind
+    value is dropped (backward compatibility)."""
+    original = {
+        "fulfillment",
+        "billing",
+        "inventory",
+        "party",
+        "cpq",
+    }
+    add_statements = [
+        stmt
+        for stmt in _hub_system_kind_alter_statements()
+        if "add constraint" in stmt.lower() and "check" in stmt.lower()
+    ]
+    assert add_statements
+    import re as _re
+
+    values: set[str] = set()
+    for stmt in add_statements:
+        match = _re.search(r"kind in \(([^)]*)\)", stmt.lower())
+        assert match, "no kind IN (…) CHECK found"
+        values.update(
+            part.strip().strip("'")
+            for part in match.group(1).split(",")
+            if part.strip()
+        )
+    assert original <= values, f"widened enum dropped values: {original - values}"
