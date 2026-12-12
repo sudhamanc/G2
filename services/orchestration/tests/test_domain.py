@@ -3,6 +3,10 @@
 Task 3.1: every allowed and every rejected item/plan transition, the
 ready-item rules (hold freeze, skip eligibility, cancelling), each
 signal-mapping row, and the ancestor-PONR propagation incl. monotonicity.
+
+Task 3.2: the full command × phase × PONR × terminal matrix (every accept
+window and every reject condition, incl. cancel/amend landing after the
+item crossed PONR — the saga never runs).
 """
 
 from __future__ import annotations
@@ -19,6 +23,11 @@ from orchestration.domain import (
     ITEM_TRANSITIONS,
     PLAN_STATES,
     PLAN_TRANSITIONS,
+    REASON_AT_PONR,
+    REASON_PAST_PONR,
+    REASON_PHASE_NOT_ELIGIBLE,
+    REASON_TERMINAL,
+    REASON_UNKNOWN_COMMAND,
     REPORT_SIGNALS,
     SIGNAL_ASSESSMENT_COMPLETE,
     SIGNAL_CANCELLATION_CONFIRMED,
@@ -27,6 +36,9 @@ from orchestration.domain import (
     SIGNAL_WORK_FAILED,
     SIGNAL_WORK_MUST_STOP,
     SIGNAL_WORK_PARTIAL,
+    WAIT_FOR_COMPLETION,
+    WAIT_FOR_OPERATOR,
+    ControlDecision,
     ItemView,
     PlanView,
     can_transition_item,
@@ -45,6 +57,7 @@ from orchestration.domain import (
     signal_work_failed,
     signal_work_must_stop,
     signal_work_partial,
+    validate_control,
 )
 
 
@@ -648,3 +661,220 @@ def test_plan_view_from_row() -> None:
     view = PlanView.from_row(row)
     assert view.generation == 2
     assert view.last_applied_revision_ref == "rev-1"
+
+
+# --------------------------------------------------------------------------
+# Task 3.2 — control-callback validation rule table (TM-ORCH-02)
+# --------------------------------------------------------------------------
+
+ACCEPT = ControlDecision(accepted=True)
+
+
+def reject(reason: str) -> ControlDecision:
+    return ControlDecision(accepted=False, reason=reason)
+
+
+# The full command × phase × PONR × terminal matrix, with the expected
+# decision for every cell (terminal=False). An "other phase" leg uses a
+# phase the execution is never eligible for a control callback in
+# (e.g. ``invoke-system``). Check order: terminal → PONR → phase.
+EXPECTED_MATRIX: dict[str, dict[str, dict[str, ControlDecision]]] = {
+    "cancel": {
+        WAIT_FOR_COMPLETION: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        WAIT_FOR_OPERATOR: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        "invoke-system": {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+    },
+    "compensate": {
+        WAIT_FOR_COMPLETION: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        WAIT_FOR_OPERATOR: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        "invoke-system": {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+    },
+    "amend": {
+        WAIT_FOR_COMPLETION: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        WAIT_FOR_OPERATOR: {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        "invoke-system": {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+    },
+    # retry: accepted in wait-for-operator regardless of PONR position (the
+    # task text + board m-1122 — PONR governs cancel/amend, not operator
+    # retry; the design table's "at/past PONR" wording is challenged on the
+    # board). Rejected in every other phase.
+    "retry": {
+        WAIT_FOR_COMPLETION: {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "past": reject(REASON_PHASE_NOT_ELIGIBLE),
+        },
+        WAIT_FOR_OPERATOR: {
+            "pre": ACCEPT,
+            "at": ACCEPT,
+            "past": ACCEPT,
+        },
+        "invoke-system": {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "past": reject(REASON_PHASE_NOT_ELIGIBLE),
+        },
+    },
+    "skip": {
+        WAIT_FOR_COMPLETION: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        WAIT_FOR_OPERATOR: {
+            "pre": ACCEPT,
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+        "invoke-system": {
+            "pre": reject(REASON_PHASE_NOT_ELIGIBLE),
+            "at": reject(REASON_AT_PONR),
+            "past": reject(REASON_PAST_PONR),
+        },
+    },
+}
+
+MATRIX_COMMANDS = sorted(EXPECTED_MATRIX)
+MATRIX_PHASES = [WAIT_FOR_COMPLETION, WAIT_FOR_OPERATOR, "invoke-system"]
+MATRIX_PONR = ["pre", "at", "past"]
+
+
+@pytest.mark.parametrize("command", MATRIX_COMMANDS)
+@pytest.mark.parametrize("phase", MATRIX_PHASES)
+@pytest.mark.parametrize("ponr_position", MATRIX_PONR)
+def test_control_matrix_terminal_false(
+    command: str, phase: str, ponr_position: str
+) -> None:
+    expected = EXPECTED_MATRIX[command][phase][ponr_position]
+    assert validate_control(command, phase, ponr_position, terminal=False) == expected  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("command", MATRIX_COMMANDS)
+@pytest.mark.parametrize("phase", MATRIX_PHASES)
+@pytest.mark.parametrize("ponr_position", MATRIX_PONR)
+def test_control_matrix_terminal_true_rejects_everything(
+    command: str, phase: str, ponr_position: str
+) -> None:
+    # a terminal item has no active wait — every command is a no-op + audit
+    assert validate_control(command, phase, ponr_position, terminal=True) == reject(  # type: ignore[arg-type]
+        REASON_TERMINAL
+    )
+
+
+def test_control_matrix_size_is_the_full_product() -> None:
+    # 5 commands × 3 phases × 3 PONR positions × 2 terminal = 90 cells
+    assert len(MATRIX_COMMANDS) == 5
+    assert len(MATRIX_PHASES) * len(MATRIX_PONR) * 2 * len(MATRIX_COMMANDS) == 90
+
+
+# The pinned legs called out by the task's verify criteria.
+
+
+def test_cancel_landing_after_crossing_ponr_is_rejected_saga_never_runs() -> None:
+    # the TOCTOU leg: the coordinator's pre-check passed, but the item
+    # crossed PONR before the callback landed
+    decision = validate_control("cancel", WAIT_FOR_COMPLETION, "past", terminal=False)
+    assert decision.accepted is False
+    assert decision.reason == REASON_PAST_PONR
+
+
+def test_amend_landing_after_crossing_ponr_is_rejected() -> None:
+    decision = validate_control("amend", WAIT_FOR_COMPLETION, "past", terminal=False)
+    assert decision.accepted is False
+    assert decision.reason == REASON_PAST_PONR
+
+
+def test_cancel_at_ponr_is_rejected() -> None:
+    decision = validate_control("cancel", WAIT_FOR_COMPLETION, "at", terminal=False)
+    assert decision.accepted is False
+    assert decision.reason == REASON_AT_PONR
+
+
+def test_amend_accepted_only_in_wait_for_completion() -> None:
+    assert validate_control("amend", WAIT_FOR_COMPLETION, "pre", False).accepted
+    assert not validate_control("amend", WAIT_FOR_OPERATOR, "pre", False).accepted
+    assert (
+        validate_control("amend", WAIT_FOR_OPERATOR, "pre", False).reason
+        == REASON_PHASE_NOT_ELIGIBLE
+    )
+
+
+def test_retry_accepted_only_in_wait_for_operator() -> None:
+    assert validate_control("retry", WAIT_FOR_OPERATOR, "pre", False).accepted
+    assert not validate_control("retry", WAIT_FOR_COMPLETION, "pre", False).accepted
+    # retry in the wrong phase is rejected even at/past PONR
+    assert (
+        validate_control("retry", WAIT_FOR_COMPLETION, "past", False).reason
+        == REASON_PHASE_NOT_ELIGIBLE
+    )
+
+
+def test_retry_in_wait_for_operator_past_ponr_is_accepted() -> None:
+    # the documented resolution (task text + m-1122): PONR governs
+    # cancellation and amendment, not operator retry — a post-PONR item in
+    # fallout must remain recoverable, not stuck forever
+    assert validate_control("retry", WAIT_FOR_OPERATOR, "past", False).accepted
+    assert validate_control("retry", WAIT_FOR_OPERATOR, "at", False).accepted
+
+
+def test_skip_accepted_in_both_waits_pre_ponr() -> None:
+    assert validate_control("skip", WAIT_FOR_COMPLETION, "pre", False).accepted
+    assert validate_control("skip", WAIT_FOR_OPERATOR, "pre", False).accepted
+    assert not validate_control("skip", WAIT_FOR_COMPLETION, "at", False).accepted
+
+
+def test_compensate_follows_cancel_window() -> None:
+    assert validate_control("compensate", WAIT_FOR_COMPLETION, "pre", False).accepted
+    assert validate_control("compensate", WAIT_FOR_OPERATOR, "pre", False).accepted
+    assert not validate_control(
+        "compensate", WAIT_FOR_COMPLETION, "past", False
+    ).accepted
+
+
+def test_unknown_command_is_rejected_never_guessed() -> None:
+    decision = validate_control("explode", WAIT_FOR_OPERATOR, "pre", False)
+    assert decision.accepted is False
+    assert decision.reason == REASON_UNKNOWN_COMMAND
+
+
+def test_decision_is_frozen_and_carry_reason() -> None:
+    decision = validate_control("cancel", WAIT_FOR_COMPLETION, "pre", False)
+    assert decision == ControlDecision(accepted=True, reason=None)
+    with pytest.raises(Exception):  # noqa: B017 — frozen dataclass
+        decision.accepted = False  # type: ignore[misc]

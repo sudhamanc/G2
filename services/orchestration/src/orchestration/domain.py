@@ -44,6 +44,11 @@ __all__ = [
     "ITEM_TRANSITIONS",
     "PLAN_STATES",
     "PLAN_TRANSITIONS",
+    "REASON_AT_PONR",
+    "REASON_PAST_PONR",
+    "REASON_PHASE_NOT_ELIGIBLE",
+    "REASON_TERMINAL",
+    "REASON_UNKNOWN_COMMAND",
     "REPORT_SIGNALS",
     "SIGNAL_ASSESSMENT_COMPLETE",
     "SIGNAL_CANCELLATION_CONFIRMED",
@@ -52,6 +57,10 @@ __all__ = [
     "SIGNAL_WORK_FAILED",
     "SIGNAL_WORK_MUST_STOP",
     "SIGNAL_WORK_PARTIAL",
+    "WAIT_FOR_COMPLETION",
+    "WAIT_FOR_OPERATOR",
+    "ControlCommand",
+    "ControlDecision",
     "OrderStatusCounts",
     "PlanView",
     "PonrPosition",
@@ -71,6 +80,7 @@ __all__ = [
     "signal_work_failed",
     "signal_work_must_stop",
     "signal_work_partial",
+    "validate_control",
 ]
 
 # --------------------------------------------------------------------------
@@ -547,3 +557,109 @@ def compute_ponr_position(*, item: ItemView, items: Sequence[ItemView]) -> PonrP
     if item.ponr and item.state != "pending" and item.state in ITEM_IN_FLIGHT_STATES:
         return "at"
     return "pre"
+
+
+# --------------------------------------------------------------------------
+# Control-callback validation (task 3.2; TM-ORCH-02 — the PONR TOCTOU rule)
+# --------------------------------------------------------------------------
+
+#: The two wait phases a control callback can land in. Any other phase (the
+#: execution's own phase name from ``load-context``) is never eligible.
+WAIT_FOR_COMPLETION: Final = "wait-for-completion"
+WAIT_FOR_OPERATOR: Final = "wait-for-operator"
+
+#: The control commands (ADR-0020 decision 3: one active callback per wait
+#: carries result **or** control).
+ControlCommand = Literal["cancel", "compensate", "amend", "retry", "skip"]
+
+# Stable rejection reason codes (audit-friendly; the caller logs them with
+# the correlation id — design › Workflows › Control-callback validation).
+REASON_TERMINAL: Final = "terminal"
+REASON_AT_PONR: Final = "at-ponr"
+REASON_PAST_PONR: Final = "past-ponr"
+REASON_PHASE_NOT_ELIGIBLE: Final = "phase-not-eligible"
+REASON_UNKNOWN_COMMAND: Final = "unknown-command"
+
+
+@dataclass(frozen=True)
+class ControlDecision:
+    """The rule table's verdict: ``accept``, or ``reject(reason)`` with a
+    stable reason code. A rejection is **no-op + audit, never a state
+    change** — the caller re-enters the same wait with a fresh callback id
+    (the rollover guard applies), so the item keeps waiting instead of dying
+    on a mis-sequenced command."""
+
+    accepted: bool
+    reason: str | None = None
+
+
+#: The pinned rule table (design › Workflows › Control-callback validation;
+#: TM-ORCH-02; board m-1122). Command → (accepted phases, requires pre-PONR):
+#:
+#: | Command      | Accepted only in                                      |
+#: |--------------|-------------------------------------------------------|
+#: | ``cancel``   | ``wait-for-completion`` (pre-PONR) or ``wait-for-operator`` |
+#: | ``compensate`` | ``wait-for-completion`` (pre-PONR) or ``wait-for-operator`` |
+#: | ``amend``    | ``wait-for-completion`` (pre-PONR) only               |
+#: | ``retry``    | ``wait-for-operator`` only (the item is in fallout)   |
+#: | ``skip``     | ``wait-for-operator`` or a pre-PONR ``wait-for-completion`` |
+#:
+#: ``retry`` carries ``requires_pre_ponr=False`` per the task text and the
+#: security-pinned rule (m-1122: "retry/skip accepted only in their
+#: applicable wait phase") — PONR governs cancellation and amendment (spec:
+#: "PONR governs cancellation and amendment of plan items"), not operator
+#: retry; the design table's "at/past PONR" wording on retry is raised as a
+#: challenge to technical-designer (see the module docstring).
+_CONTROL_RULES: Final[dict[str, tuple[frozenset[str], bool]]] = {
+    "cancel": (frozenset({WAIT_FOR_COMPLETION, WAIT_FOR_OPERATOR}), True),
+    "compensate": (frozenset({WAIT_FOR_COMPLETION, WAIT_FOR_OPERATOR}), True),
+    "amend": (frozenset({WAIT_FOR_COMPLETION}), True),
+    "retry": (frozenset({WAIT_FOR_OPERATOR}), False),
+    "skip": (frozenset({WAIT_FOR_COMPLETION, WAIT_FOR_OPERATOR}), True),
+}
+
+
+def validate_control(
+    command: str,
+    phase: str,
+    ponr_position: PonrPosition,
+    terminal: bool,
+) -> ControlDecision:
+    """The control-callback validation rule table as a pure function
+    (TM-ORCH-02 — the pinned PONR TOCTOU rule).
+
+    The execution is the authoritative state machine: on receipt of **any**
+    ``{kind: "control"}`` callback it re-validates the command against its
+    own current phase and PONR position **before** acting — the coordinator's
+    pre-send state check is an optimization, not the guarantee, because
+    between that check and the callback landing the item can complete and
+    cross PONR.
+
+    ``ponr_position`` comes from :func:`compute_ponr_position` (``load-context``
+    knows the pattern's PONR-flagged step): ``"at"`` means the current step
+    **is** the PONR-flagged step; ``"past"`` is the monotonic fact. Check
+    order: terminal → PONR (for PONR-governed commands) → phase. An unknown
+    command is rejected, never guessed.
+
+    A rejection is **no-op + audit, never a state change**: the item state,
+    ``past_ponr``, the plan and the outbox are untouched; the caller writes a
+    structured audit entry (Powertools, correlation id, command, reason) and
+    re-enters the same wait phase with a fresh callback id. This is what
+    makes "items past PONR MUST NOT be changed in place" hold even when a
+    cancel/amend control callback lands after the item crossed PONR — the
+    saga simply never runs.
+    """
+    rule = _CONTROL_RULES.get(command)
+    if rule is None:
+        return ControlDecision(accepted=False, reason=REASON_UNKNOWN_COMMAND)
+    allowed_phases, requires_pre_ponr = rule
+    if terminal:
+        return ControlDecision(accepted=False, reason=REASON_TERMINAL)
+    if requires_pre_ponr:
+        if ponr_position == "past":
+            return ControlDecision(accepted=False, reason=REASON_PAST_PONR)
+        if ponr_position == "at":
+            return ControlDecision(accepted=False, reason=REASON_AT_PONR)
+    if phase not in allowed_phases:
+        return ControlDecision(accepted=False, reason=REASON_PHASE_NOT_ELIGIBLE)
+    return ControlDecision(accepted=True)
