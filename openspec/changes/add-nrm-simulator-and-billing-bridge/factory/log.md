@@ -234,3 +234,8 @@ IntegrationHub redeploy carrying the BB-DEV-5 fix (dd8256d8: Decimal-safe correl
 - Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md
 - Issues: none
 - Decision: —
+## 50. test · test-engineer · CHANGES_REQUESTED · 2026-12-12T07:21:12Z
+9.3 re-run after test-1+BB-DEV-5 fixes: test-1 fix VERIFIED (slow leg PASSED isolated 248.51s and in-suite via poll fallback); BB-DEV-5 Decimal fix verified+closed (m-1164/m-1181). Full suite 12 passed / 1 skipped (happy-path m-0082 environmental) / 1 failed: down leg failed in-suite but PASSED in isolation (256s) -> order/state pollution (test-isolation gap, m-1186), NOT a production defect. 9.3 stays unticked until the down leg's isolation is hardened and the suite is reliably green.
+- Artifacts: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md
+- Issues: down-leg isolation (test-engineer, m-1186)
+- Decision: Dispatch test-engineer to harden the down leg's isolation (re-assert/reset simulator scenario + clear stale charge state at leg start) and re-run the full suite; if green, tick 9.3. Escalate to backend-developer only if it reproduces in isolation.

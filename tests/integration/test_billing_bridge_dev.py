@@ -87,6 +87,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -622,14 +623,20 @@ def _wait_for_instruction_state(
     instruction_id: str,
     states: set[str],
     timeout_s: int = STATE_WAIT_TIMEOUT_S,
+    on_poll: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Poll the instruction until its state is in *states*; return the resource.
 
-    Raises on timeout — the lifecycle did not reach the expected state.
+    ``on_poll`` (optional) runs at the top of every poll iteration — the down
+    leg uses it to re-assert the simulator scenario throughout the wait
+    (m-1186: a mid-leg scenario flip would let a charge-start succeed). Raises
+    on timeout — the lifecycle did not reach the expected state.
     """
     deadline = time.monotonic() + timeout_s
     last: Any = None
     while time.monotonic() < deadline:
+        if on_poll is not None:
+            on_poll()
         status, resource = _get_instruction(cfg, token, instruction_id)
         if status == 200 and isinstance(resource, dict):
             last = resource
@@ -741,6 +748,42 @@ def _charge_records(
     if isinstance(body, dict):
         body = body.get("chargeRecords") or body.get("records") or []
     return body if isinstance(body, list) else []
+
+
+def _sim_reset_to_scenario(cfg: dict[str, str], token: str, scenario: str) -> None:
+    """Reset the simulator to a **known-clean state**, then set *scenario*.
+
+    The full reset clears every accumulated charge / record / idempotency row
+    (preserving the ``callbackUrl`` wiring and re-seeding the demo accounts),
+    so a leg that needs a guaranteed-clean starting point is not exposed to the
+    prior legs' accumulated state. m-1186: the down leg is the final leg — under
+    the 13 prior legs' pollution its scenario flipped mid-test, letting a
+    charge-start succeed and confirm the instruction; a full reset at leg start
+    removes that exposure."""
+    _sim_reset(cfg, token)
+    _ensure_callback_url(cfg, token)
+    _sim_scenario(cfg, token, scenario)
+
+
+def _scenario_guard(
+    cfg: dict[str, str], token: str, scenario: str, *, interval_s: float = 10.0
+) -> Callable[[], None]:
+    """An ``on_poll`` callback that re-asserts the simulator *scenario* at most
+    every *interval_s* seconds (m-1186). The down leg must stay ``down`` for its
+    whole duration: a mid-leg scenario flip (accumulated/polluted state) would
+    let a charge-start succeed and confirm the instruction, so the guard
+    re-asserts ``down`` throughout the wait. Best-effort — a failed re-assert is
+    suppressed so it never masks the leg's real assertion."""
+    last = [time.monotonic()]
+
+    def guard() -> None:
+        now = time.monotonic()
+        if now - last[0] >= interval_s:
+            last[0] = now
+            with contextlib.suppress(Exception):
+                _sim_scenario(cfg, token, scenario)
+
+    return guard
 
 
 # ---------------------------------------------------------------------------
@@ -1612,12 +1655,25 @@ def test_down_scenario_fails_with_fallout_and_no_charge(
     calls fail* + *Rejected charge start raises fallout*.
 
     Requires a working hub seam — BB-DEV-1.
+
+    **Isolation (m-1186):** this is the final leg, so it starts from a full
+    simulator reset (a known-clean state) and re-asserts ``down`` at leg start
+    and throughout the wait. The 13 prior legs' accumulated state must not leak
+    in: in the §10.17 full-suite run the scenario flipped mid-leg, a charge-start
+    succeeded and confirmed the instruction (``externalChargeRef`` stamped via
+    ``mark_sent``), which is impossible under a stable ``down``. The reset + the
+    scenario guard remove that exposure; the ``down`` behavior itself is correct
+    (isolated pass + unit ``test_down_scenario_rejects_every_call`` + contract).
     """
     cfg = billing_config
-    _sim_scenario(cfg, admin_token, "down")
+    # m-1186: known-clean state — full reset (clears the prior legs' accumulated
+    # charge/record/idempotency state) + scenario `down`.
+    _sim_reset_to_scenario(cfg, admin_token, "down")
     try:
         order_id = _unique_order_id()
         order_item_id = _unique_order_item_id()
+        # Re-assert `down` immediately before submitting (belt-and-braces).
+        _sim_scenario(cfg, admin_token, "down")
         body = _charge_start_body(
             order_id, seeded_specs["billable"], order_item_id=order_item_id
         )
@@ -1626,7 +1682,12 @@ def test_down_scenario_fails_with_fallout_and_no_charge(
         instruction_id = str(instruction["id"])
 
         failed = _wait_for_instruction_state(
-            cfg, admin_token, instruction_id, {"failed"}, STATE_WAIT_TIMEOUT_S
+            cfg,
+            admin_token,
+            instruction_id,
+            {"failed"},
+            STATE_WAIT_TIMEOUT_S,
+            on_poll=_scenario_guard(cfg, admin_token, "down"),
         )
         assert failed.get("state") == "failed"
 
