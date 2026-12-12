@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T04:20:57.496Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: data model + async entry — plain UNIQUE(service_order_id); one delivery queue with three registrations; producer-trust invariant honored",
+  "body": "(1) One plan per service order is a plain UNIQUE(service_order_id) constraint, NOT the HLD's 'partial unique index' — no partial predicate is needed (a cancelled service order is never re-planned; revisions increment generation on the same plan) and a plain constraint is the strongest idempotency backstop; runtime guards (event dedupe + sync-trigger service-order key) are primary. (2) Six orchestration_* tables + orchestration_outbox (derived from py-common OUTBOX_DDL, m-0027); typed columns for every filter/sort field (state, plan_id, service_order_id, product_order_id, site_id, due_date, jeopardy), jsonb only for depends_on/external_refs/resume_state/payload/diff, CREATE INDEX ASYNC, text+CHECK enums, NO DESC on index keys (m-0756). Item-row updates and plan-row roll-up are SEPARATE small transactions (plan row is the OCC hot spot; aggregates derive from item rows); whole-transaction OCC retry via galaxy_common.db.transaction(). (3) Async entry = the hub delivery queue galaxy-eventhub-orchestration (+DLQ, maxReceiveCount 5) consumed by the coordinator; commands are sync REST (no separate principal-scoped command queue). The queue honors the m-0919/m-1106 producer-trust invariant: IAM-only, sqs:SendMessage granted ONLY to EventBridge (hub bus-rule target) from this account over TLS + explicit non-TLS Deny (the delivered service-ordering queue-policy pattern); the consumer fails closed (dedupe + state guards + OCC; malformed envelope = permanent reject). Three deploy-time TMF688 registrations (component=service-ordering / product-ordering / orchestration), all callback sqs:orchestration -> the one queue; GALAXY_OUTBOX_TABLES gains orchestration_outbox; hub_caller gains an orchestration row mode='durable'. Alternatives rejected: partial unique index (weaker, unnecessary predicate); separate builder/coordinator consumer pair (m-1102 rejected); a principal-scoped command queue (orchestration's async entry is events, not commands).",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "contracts/openapi/orchestration.yaml"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1119"
+}

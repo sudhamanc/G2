@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:13:20.641Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1103",
+  "subject": null,
+  "body": "Factory arbitration: accept HLD decision D13 — a step carrying a non-empty name IS the milestone declaration; the item execution for a named step publishes exactly one PlanMilestoneReachedEvent naming that step. Rationale: zero catalog change, no deploy, and the event contract is stable under either answer. A dedicated DSL milestone field would be an additive future service-catalog change; if the product side wants it later it goes through its own OpenSpec change, not this one. The spec scenario remains satisfiable as written.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1104"
+}

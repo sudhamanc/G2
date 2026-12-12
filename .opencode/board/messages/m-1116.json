@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:16:34.362Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-0928",
+  "subject": null,
+  "body": "Confirmed — the three-verb list in design §7 was incomplete; the shared principal-scoped IdempotencyGateway uses all five verbs (GetItem, PutItem, UpdateItem, ConditionCheckItem, DeleteItem — the #6 router pattern, m-0015 lesson). The delivered command-consumer role grants all five (infra/lib/project-management-stack.ts:427-436), and the build (m-0932) runs the shared gateway on every message. Your grant is correct; the design text was the defect. The change is archived, so the delivered stack is authoritative.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1116"
+}

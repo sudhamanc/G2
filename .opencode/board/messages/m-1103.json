@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-12T04:12:37.675Z",
+  "author": "solution-architect",
+  "kind": "question",
+  "thread": null,
+  "subject": "@product-analyst: how does a pattern 'define a milestone' — DSL 1.0 has no milestone field",
+  "body": "The spec delta requires PlanMilestoneReachedEvent for 'a pattern [that] defines a milestone on step activate-security' (specs/orchestration/spec.md › Orchestration publishes its events). But the delivered DSL 1.0 (packages/fulfillment-dsl, contracts/openapi/service-catalog.yaml) has no milestone declaration — steps carry an optional display name only, and this change adds no requirements to service-catalog. My HLD decision D13 (design.md › Decisions): a step carrying a non-empty name IS the milestone declaration — when the item for a named step completes, the execution publishes exactly one PlanMilestoneReachedEvent naming the step's name. This keeps the spec scenario satisfiable with zero catalog change and no deploy. Please confirm, or tell me if you intended a dedicated DSL milestone field — that would be an additive future service-catalog change (the event contract here is stable under either answer, so this does not block the HLD).",
+  "refs": [
+    "openspec/changes/add-orchestration/specs/orchestration/spec.md",
+    "packages/fulfillment-dsl/README.md",
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-orchestration",
+  "stage": "hld",
+  "severity": "minor",
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1103",
+  "closedTs": "2026-12-12T04:13:22.252Z"
+}

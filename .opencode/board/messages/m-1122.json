@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T04:22:45.925Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-ORCH-02 PONR race — the execution must validate control callbacks against its own state, not rely on the coordinator's pre-check",
+  "body": "design.md D4/ADR-0020 §3 and the wait-for-completion step: 'the coordinator checks item state before sending a control callback and treats a lost race as a no-op'. That check is a TOCTOU: between the coordinator's read and the callback arriving, the item can complete and cross PONR (past_ponr is monotonic precisely because it is irreversible). The execution would then run a cancel/amend saga on an item that is past its point of no return — violating the spec requirement 'items past PONR MUST NOT be changed in place' and D8's PONR discipline. The execution is the authoritative state machine and knows its own PONR position from load-context. Required fix (design): state that on receiving ANY control callback the execution re-validates it against its current phase and PONR position — cancel/compensate/amend rejected when the item is at/past PONR or already completed; retry/skip accepted only in the applicable wait phase (wait-for-operator / pre-PONR wait); invalid command = no-op + audit, never a state change. The coordinator pre-check stays as an optimization, not the guarantee. Owner: technical-designer (design.md + ADR-0020 note); backend-developer implements.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "docs/adr/0020-plan-item-durable-execution-lifecycle.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1122",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:27:16.953Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-12T04:28:23.557Z",
+  "closedTs": "2026-12-12T04:28:23.629Z"
+}

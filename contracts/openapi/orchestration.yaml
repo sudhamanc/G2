@@ -1,0 +1,1525 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Orchestration — TMF701 process flows (orchestration plans) and Galaxy-extension commands
+  version: 1.0.0
+  description: |
+    The `orchestration` component's REST surface: orchestration **plans** exposed
+    as TMF701 v4 `processFlow` resources and **plan items** exposed as `job`
+    resources, plus the Galaxy-extension commands (plan-building trigger,
+    amendment, cancellation, hold/unhold) and the `falloutTask` resource with
+    its actions. Base path `/tmf-api/processFlowManagement/v4` (TMF701 v4 —
+    the published version; TMF630 conventions throughout: `offset`/`limit`
+    paging with `X-Total-Count`/`X-Result-Count`, `fields=` attribute
+    selection, the TMF `Error` schema, `Idempotency-Key` on every command and
+    `X-Correlation-Id` on every request/response).
+
+    **Resource mapping (design › D11).**
+
+    - `processFlow` — one orchestration plan (one per service order = one
+      product order revision; each accepted revision increments
+      `generation`). The TMF701 v4 `ProcessFlow` shape (`id`, `href`, `@type`,
+      `state`, `processFlowSpecification`, `relatedEntity`, `relatedParty`,
+      `characteristic`, `channel`) **plus Galaxy-extension attributes**
+      (`serviceOrderId`, `productOrderId`, `generation`, `jeopardy`, `job[]`
+      — the embedded dependency graph, `cancellationRef`,
+      `lastAppliedRevisionRef`). The plan view carries the dependency graph,
+      item states, PONR positions, jeopardy flags and pattern versions
+      (spec: "Plans and plan items are exposed as TMF701 resources").
+    - `job` — one plan item. **Galaxy-extension resource** under the TMF701
+      base path (TMF701 v4's published sub-resource is `taskFlow`; the spec
+      and board decision m-1102 name plan items `job`, so `job` is delivered
+      as a documented Galaxy extension in the TMF701 style — `id`, `href`,
+      `@type`, `state`, TMF630 retrieval). A `job` is unique to one
+      `processFlow` and cannot exist independently of it.
+    - `falloutTask` — Galaxy-extension resource: the operator task created
+      when a plan item exhausts its step retries, with the `retry | skip |
+      compensate | cancel` actions.
+    - `orderStatus` — Galaxy-extension read model: the order-level roll-up
+      projection (`orchestration_order_status`), served from event-fed
+      projections only — never by querying durable executions.
+
+    **State enums (design › "For detailed design" Q1).**
+
+    - `processFlow.state` — the TMF701 v4 `ProcessFlowStateType` values
+      (`active`, `hold`, `completed`, `cancelled`) **extended by Galaxy** with
+      `partial`, `failed` and `cancelling` (TMF701 v4 has no partial/failed
+      flow state; the extension is additive and documented here). Mapping:
+      internal plan states `active`→`active`, `held`→`hold`, `completed`→
+      `completed`, `partial`→`partial`, `failed`→`failed`, `cancelling`→
+      `cancelling`, `cancelled`→`cancelled`.
+    - `job.state` — Galaxy-defined (the `job` resource is a Galaxy extension):
+      `pending`, `running`, `waiting`, `completed`, `failed`, `fallout`,
+      `skipped`, `compensating`, `compensated`, `cancelled`, `rolled_over`.
+      The TMF701 v4 `taskFlow` subset maps `pending`→`new`,
+      `running|waiting|compensating|rolled_over|fallout`→`active`,
+      `cancelled`→`cancelled`, `completed`→`completed`.
+
+    **Authorization (design › D14; board decision m-1129).** Every operation
+    requires a valid Cognito JWT (401 TMF-shaped when missing/invalid).
+    **Commands** (plan-building trigger, amendment, cancellation, hold/unhold,
+    fallout actions) additionally require the `orchestrationCommand` Cedar
+    action (fail closed: policy service unavailable → 503, never access;
+    unauthorized → 403 TMF-shaped, no state change). **Reads** (plans, jobs,
+    fallout tasks, order status) require the distinct `viewOrchestrationData`
+    Cedar read action — granted to order-operations/admin/internal and NOT to
+    customerProjectManager; fail closed exactly like commands (VP outage →
+    503, never access; unauthorized → 403 TMF-shaped, no data).
+
+    **Idempotency (AGENTS.md §8.2).** Every command requires an
+    `Idempotency-Key` header (400 `MissingIdempotencyKey` when absent); a
+    resubmission returns the original result. Plan building is additionally
+    keyed on the service order id (a duplicate trigger returns the original
+    plan and publishes nothing further).
+
+    **Events.** The seven `galaxy.orchestration.*` events are contracted in
+    `contracts/asyncapi/orchestration.yaml` (not here). The TMF688 hub/listener
+    endpoints live on the event-hub API (`contracts/openapi/event-hub.yaml`).
+  contact:
+    name: Galaxy factory
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+
+servers:
+  - url: https://{apiRoot}/tmf-api/processFlowManagement/v4
+    variables:
+      apiRoot:
+        default: "galaxy-dev.example.com"
+    description: |
+      The orchestration HTTP API (API Gateway HTTP API, us-east-2), fronting
+      the router Lambda. Handler-side Cognito JWT verification (the delivered
+      `tmf_handler` auth seam).
+
+tags:
+  - name: processFlow
+    description: Orchestration plans as TMF701 v4 process-flow resources (reads)
+  - name: job
+    description: Plan items as Galaxy-extension job resources (reads)
+  - name: galaxyExtensions
+    description: Galaxy-extension commands and resources (plan-building trigger, amendment, cancellation, hold/unhold, falloutTask, orderStatus)
+  - name: errors
+    description: TMF Error responses (shared)
+
+security:
+  - bearerJWT: []
+
+paths:
+  /processFlow:
+    get:
+      operationId: listProcessFlow
+      summary: List or find orchestration plans (processFlow)
+      description: |
+        TMF701 v4 collection retrieval with TMF630 conventions: `offset`/
+        `limit` paging, `fields=` attribute selection, `X-Total-Count` and
+        `X-Result-Count` headers, and filtering by **order id** and **state**
+        (Galaxy-extension query parameters `orderId`, `serviceOrderId`,
+        `state`). Served from the event-fed plan projections — never from
+        durable-execution queries. Reads require the `viewOrchestrationData`
+        Cedar action (D14, m-1129).
+      tags: [processFlow]
+      parameters:
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: orderId
+          in: query
+          required: false
+          description: Filter by the **product order** id (Galaxy extension).
+          schema: { type: string, maxLength: 128 }
+        - name: serviceOrderId
+          in: query
+          required: false
+          description: Filter by the service order id (Galaxy extension).
+          schema: { type: string, maxLength: 128 }
+        - name: state
+          in: query
+          required: false
+          description: Filter by plan state (TMF701 v4 values + Galaxy extensions).
+          schema:
+            type: string
+            enum: [active, hold, completed, partial, failed, cancelling, cancelled]
+      responses:
+        "200":
+          description: A page of orchestration plans.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProcessFlow"
+              examples:
+                page:
+                  summary: One plan for order po-1
+                  value:
+                    - id: "f1e2d3c4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/processFlowManagement/v4/processFlow/f1e2d3c4-0000-4000-8000-000000000001"
+                      "@type": "ProcessFlow"
+                      state: "active"
+                      processFlowSpecification: "CFS_SDWAN_SITE"
+                      serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      generation: 1
+                      jeopardy: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /processFlow/{id}:
+    get:
+      operationId: retrieveProcessFlow
+      summary: Retrieve an orchestration plan (processFlow) by id
+      description: |
+        Returns the plan **with its embedded dependency graph** (`job[]`):
+        item states, dependencies, PONR positions, jeopardy flags and pattern
+        versions (spec scenario "Read plan by id returns the graph").
+        Attribute selection is enabled for first-level attributes. Unknown id
+        → TMF-shaped 404.
+      tags: [processFlow]
+      parameters:
+        - $ref: "#/components/parameters/ProcessFlowId"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The plan with its graph.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessFlow"
+              examples:
+                graph:
+                  summary: A three-step plan with a PONR step
+                  value:
+                    id: "f1e2d3c4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/processFlowManagement/v4/processFlow/f1e2d3c4-0000-4000-8000-000000000001"
+                    "@type": "ProcessFlow"
+                    state: "active"
+                    processFlowSpecification: "CFS_SDWAN_SITE"
+                    serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    generation: 2
+                    jeopardy: true
+                    lastAppliedRevisionRef: "rev-2"
+                    job:
+                      - id: "9a8b7c6d-0000-4000-8000-00000000000a"
+                        href: "/tmf-api/processFlowManagement/v4/job/9a8b7c6d-0000-4000-8000-00000000000a"
+                        "@type": "Job"
+                        state: "completed"
+                        processFlowId: "f1e2d3c4-0000-4000-8000-000000000001"
+                        patternId: "sdwan-site-activation"
+                        patternVersion: 1
+                        stepId: "design-connectivity"
+                        stepName: "Design complete"
+                        dependsOn: []
+                        ponr: false
+                        pastPONR: false
+                        attempt: 1
+                        executionGeneration: 1
+                      - id: "9a8b7c6d-0000-4000-8000-00000000000b"
+                        href: "/tmf-api/processFlowManagement/v4/job/9a8b7c6d-0000-4000-8000-00000000000b"
+                        "@type": "Job"
+                        state: "waiting"
+                        processFlowId: "f1e2d3c4-0000-4000-8000-000000000001"
+                        patternId: "sdwan-site-activation"
+                        patternVersion: 1
+                        stepId: "activate-security"
+                        stepName: "Service live"
+                        dependsOn: ["9a8b7c6d-0000-4000-8000-00000000000a"]
+                        ponr: true
+                        pastPONR: false
+                        jeopardy: true
+                        attempt: 1
+                        executionGeneration: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /processFlow/{id}/job:
+    get:
+      operationId: listProcessFlowJob
+      summary: List the plan items (jobs) of a process flow
+      description: |
+        The TMF701 v4 sub-resource pattern (as `taskFlow`): the jobs of one
+        plan, paginated with TMF630 conventions. Filterable by `state` and
+        `siteId`.
+      tags: [job]
+      parameters:
+        - $ref: "#/components/parameters/ProcessFlowId"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, running, waiting, completed, failed, fallout, skipped, compensating, compensated, cancelled, rolled_over]
+        - name: siteId
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+      responses:
+        "200":
+          description: A page of the plan's jobs.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Job"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /job:
+    get:
+      operationId: listJob
+      summary: List or find plan items (jobs) across plans
+      description: |
+        Galaxy-extension top-level collection (the ops-cockpit and fallout
+        views need cross-plan item retrieval): filterable by `planId`,
+        `orderId`, `state` and `siteId`, paginated with TMF630 conventions.
+        Served from the event-fed projections.
+      tags: [job]
+      parameters:
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: planId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: orderId
+          in: query
+          required: false
+          description: Filter by the product order id.
+          schema: { type: string, maxLength: 128 }
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, running, waiting, completed, failed, fallout, skipped, compensating, compensated, cancelled, rolled_over]
+        - name: siteId
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+      responses:
+        "200":
+          description: A page of jobs.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Job"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /job/{id}:
+    get:
+      operationId: retrieveJob
+      summary: Retrieve a plan item (job) by id
+      description: >
+        Returns the job with its service-order-item ref, pattern version,
+        attempt, execution refs, external refs, jeopardy flag and last error.
+        Unknown id → TMF-shaped 404.
+      tags: [job]
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The job.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /planBuildingTrigger:
+    post:
+      operationId: triggerPlanBuilding
+      summary: (Galaxy extension) Trigger plan building for a service order
+      description: |
+        **Galaxy extension — not a published TMF701 operation.** The sync
+        twin of the `ServiceOrderCreateEvent` consumer: builds (or returns the
+        existing) orchestration plan for the given service order, sharing the
+        one idempotent handler (design › D1). Idempotency: keyed on the
+        `Idempotency-Key` **and** on the service order id — a plan already
+        exists for `so-1` → the **original plan** is returned and no second
+        plan is created and no further event published (spec scenario
+        "Synchronous trigger returns the original result").
+
+        Requires the `orchestrationCommand` Cedar action (fail closed). A
+        rejected command publishes nothing.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanBuildingTrigger"
+            examples:
+              trigger:
+                summary: Build the plan for so-1
+                value:
+                  serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+      responses:
+        "200":
+          description: >
+            The plan for the service order — newly built, or the original
+            when one already existed (idempotent).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessFlow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /processFlow/{id}/amendment:
+    post:
+      operationId: submitAmendment
+      summary: (Galaxy extension) Submit an amendment (revision) for a running plan
+      description: |
+        **Galaxy extension — not a published TMF701 operation.** The sync
+        twin of the hub's revision notification (`ProductOrderCreateEvent`
+        referencing an original): the coordinator diffs the revision against
+        the running plan — unchanged items untouched, new items added as
+        pending, pre-PONR items amended/cancelled in place via control
+        callbacks, post-PONR changes realized as follow-on items **or the
+        amendment rejected with a TMF-shaped report naming the item** (design
+        › D8). The plan `generation` increments on each accepted revision;
+        the diff is stored in `orchestration_plan_revision` (auditable).
+
+        Sync and async entries share one result: a revision already processed
+        from the hub notification returns the original result and the plan is
+        not diffed twice (spec scenario "Sync and async entries share one
+        result"). Requires `orchestrationCommand`; a rejected command
+        publishes nothing.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/ProcessFlowId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AmendmentCommand"
+            examples:
+              amend:
+                summary: Apply revision rev-2 (adds a site)
+                value:
+                  revisionRef: "rev-2"
+      responses:
+        "200":
+          description: >
+            The plan after the amendment was diffed and applied (or the
+            original result on a duplicate submission).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessFlow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            The amendment was **rejected** with a TMF-shaped error naming the
+            item (post-PONR change with no follow-on realization possible),
+            or the plan is in a state that cannot accept an amendment
+            (e.g. `cancelled`). No event is published for a rejected command.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                ponrRejected:
+                  summary: Post-PONR amendment rejected
+                  value:
+                    code: "409"
+                    reason: "AmendmentRejectedPastPONR"
+                    message: "Amendment rev-2 rejected: item 9a8b7c6d-0000-4000-8000-00000000000b (step activate-security) is past its point of no return and no follow-on realization is possible."
+                    status: "409"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /processFlow/{id}/cancellation:
+    post:
+      operationId: submitCancellation
+      summary: (Galaxy extension) Submit a cancellation for a running plan
+      description: |
+        **Galaxy extension — not a published TMF701 operation.** The sync
+        twin of `CancelServiceOrderCreateEvent`: stops the plan — pending
+        items cancelled in-transaction, running pre-PONR items receive a
+        `cancel` control callback and run their compensations in reverse
+        order, post-PONR items are **reported upstream, not silently
+        cancelled** (`workMustStop` signal + per-item PONR facts). The plan
+        ends `cancelled` only once every item has reached a terminal state,
+        traceable to the cancellation request (`cancellationRef`). Duplicate
+        cancellations are deduped and change nothing. Requires
+        `orchestrationCommand`.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/ProcessFlowId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancellationCommand"
+            examples:
+              cancel:
+                summary: Cancel the plan
+                value:
+                  cancellationRef: "cancel-req-1"
+      responses:
+        "200":
+          description: >
+            The plan after the cancellation was accepted (`cancelling`, or
+            `cancelled` when every item was already terminal).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessFlow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /processFlow/{id}/hold:
+    post:
+      operationId: holdProcessFlow
+      summary: (Galaxy extension) Place a hold on a plan
+      description: |
+        **Galaxy extension.** Moves the plan `active → hold`. A held plan is
+        **frozen**: no new item is started while the hold is in place (an item
+        completing during the hold does not start its dependents — spec
+        scenario "A hold freezes progress"). Requires `orchestrationCommand`.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/ProcessFlowId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The plan, now `hold`.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessFlow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /processFlow/{id}/unhold:
+    post:
+      operationId: unholdProcessFlow
+      summary: (Galaxy extension) Release a hold on a plan
+      description: |
+        **Galaxy extension.** Moves the plan `hold → active` and the
+        coordinator starts newly eligible items. Requires
+        `orchestrationCommand`.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/ProcessFlowId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The plan, now `active`.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessFlow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /falloutTask:
+    get:
+      operationId: listFalloutTask
+      summary: List or find fallout tasks
+      description: |
+        Galaxy-extension collection: the operator fallout queue — items that
+        exhausted their step retries, with failure reason, attempts and
+        redacted payloads. Filterable by `orderId` and `state`, paginated
+        with TMF630 conventions. Reads require the `viewOrchestrationData`
+        Cedar action (D14, m-1129).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: orderId
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [open, resolved, cancelled]
+      responses:
+        "200":
+          description: A page of fallout tasks.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FalloutTask"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /falloutTask/{id}:
+    get:
+      operationId: retrieveFalloutTask
+      summary: Retrieve a fallout task by id
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/FalloutTaskId"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The fallout task.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FalloutTask"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /falloutTask/{id}/actions:
+    post:
+      operationId: actOnFalloutTask
+      summary: (Galaxy extension) Act on a fallout task (retry, skip, compensate, cancel)
+      description: |
+        **Galaxy extension.** The operator actions on a fallout task
+        (design › D7):
+
+        | action | effect |
+        |---|---|
+        | `retry` | increments the attempt and re-runs the item from its failed step — via a `retry` control callback when the execution is still waiting, or a coordinator re-invoke with the new attempt (fresh execution name) when it has ended |
+        | `skip` | marks the item `skipped` and makes its dependents eligible to start |
+        | `compensate` | runs the saga (pre-PONR only) via a `compensate` control callback |
+        | `cancel` | follows the cancellation path (D8) |
+
+        Requires `Idempotency-Key` — a resubmission returns the original
+        result and the item is not restarted twice (spec scenario "Duplicate
+        fallout action returns the original result"). Unknown task id → TMF
+        **404** with a TMF-shaped body whose `code` and `reason` are
+        non-empty (spec scenario "Action on an unknown fallout task is
+        rejected"). Requires `orchestrationCommand`; each action is reflected
+        in the plan and published as an event.
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/FalloutTaskId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FalloutAction"
+            examples:
+              retry:
+                summary: Retry the failed item
+                value:
+                  action: "retry"
+                  comment: "Target recovered; retrying."
+      responses:
+        "200":
+          description: >
+            The fallout task after the action was applied (or the original
+            result on a resubmission).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FalloutTask"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Unknown fallout task id — TMF-shaped 404.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                unknownTask:
+                  summary: Unknown task
+                  value:
+                    code: "404"
+                    reason: "NotFound"
+                    message: "No fallout task with id 00000000-0000-4000-8000-0000000000ff."
+                    status: "404"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /orderStatus/{orderId}:
+    get:
+      operationId: retrieveOrderStatus
+      summary: (Galaxy extension) Read the order-level status roll-up projection
+      description: |
+        **Galaxy extension.** The order status projection
+        (`orchestration_order_status`), maintained by the coordinator's
+        roll-up step and served from event-fed projections only — never by
+        querying durable executions (spec requirement "Status comes from
+        event-fed projections"). Carries the roll-up state, jeopardy flag,
+        per-state item counts and the last upstream report signal. Reads
+        require the `viewOrchestrationData` Cedar action (D14, m-1129).
+      tags: [galaxyExtensions]
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The order status projection.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderStatus"
+              examples:
+                inProgress:
+                  summary: An order in progress with one item in jeopardy
+                  value:
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    state: "active"
+                    jeopardy: true
+                    itemsTotal: 3
+                    itemsCompleted: 1
+                    itemsRunning: 1
+                    itemsPending: 1
+                    itemsFailed: 0
+                    lastSignal: "firstActivity"
+                    lastReportedAt: "2026-12-11T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    bearerJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified handler-side).
+        Reads additionally require the `viewOrchestrationData` Cedar action and
+        commands the `orchestrationCommand` Cedar action (both fail closed —
+        see the operation descriptions; board decision m-1129).
+
+  parameters:
+    ProcessFlowId:
+      name: id
+      in: path
+      required: true
+      description: The processFlow (plan) id.
+      schema: { type: string, format: uuid }
+    JobId:
+      name: id
+      in: path
+      required: true
+      description: The job (plan item) id.
+      schema: { type: string, format: uuid }
+    FalloutTaskId:
+      name: id
+      in: path
+      required: true
+      description: The fallout task id.
+      schema: { type: string, format: uuid }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: The product order id.
+      schema: { type: string, maxLength: 128 }
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated properties to be provided in response (TMF630 attribute selection).
+      schema: { type: string }
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Requested index for start of resources to be provided in response.
+      schema: { type: integer, minimum: 0, default: 0 }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Requested number of resources to be provided in response.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        The caller's correlation id; propagated end to end and echoed in the
+        `X-Correlation-Id` response header (substituted, never echoed raw).
+      schema: { type: string, maxLength: 128 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Required on every command (AGENTS.md §8.2). A resubmission with the
+        same key returns the original result; absent → 400
+        `MissingIdempotencyKey`.
+      schema: { type: string, minLength: 1, maxLength: 128 }
+
+  headers:
+    XTotalCount:
+      description: Total number of items matching criteria.
+      schema: { type: integer }
+    XResultCount:
+      description: Actual number of items returned in the response body.
+      schema: { type: integer }
+    XCorrelationId:
+      description: The request's correlation id (end-to-end trace).
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Malformed request (validation failure, missing Idempotency-Key).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missingIdempotencyKey:
+              summary: Command without Idempotency-Key
+              value:
+                code: "400"
+                reason: "MissingIdempotencyKey"
+                message: "The Idempotency-Key header is required on this command."
+                status: "400"
+    Unauthorized:
+      description: Missing or invalid access token (TMF-shaped; no state change).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            noToken:
+              summary: No token
+              value:
+                code: "401"
+                reason: "Unauthorized"
+                message: "A valid access token is required."
+                status: "401"
+    Forbidden:
+      description: >
+        Authenticated caller without the `orchestrationCommand` authorization
+        (commands) — TMF-shaped 403, no state change.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notAuthorized:
+              summary: Caller lacks orchestrationCommand
+              value:
+                code: "403"
+                reason: "Forbidden"
+                message: "The caller is not authorized for orchestration commands."
+                status: "403"
+    NotFound:
+      description: Unknown resource id — TMF-shaped 404 with non-empty code and reason.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unknownPlan:
+              summary: Unknown plan id
+              value:
+                code: "404"
+                reason: "NotFound"
+                message: "No processFlow with id 00000000-0000-4000-8000-0000000000ff."
+                status: "404"
+    Conflict:
+      description: State conflict (TMF-shaped 409) — e.g. an amendment rejected past PONR, or a transition the state machine does not allow.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalServerError:
+      description: Internal server error (contained — never carries exception text).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            contained:
+              summary: Contained 500
+              value:
+                code: "500"
+                reason: "InternalServerError"
+                message: "The service encountered an internal error."
+                status: "500"
+    ServiceUnavailable:
+      description: >
+        Downstream dependency unavailable — notably the Cedar policy service
+        (authorization is fail closed: a policy outage is 503, never access).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            policyOutage:
+              summary: Policy service unavailable
+              value:
+                code: "503"
+                reason: "ServiceUnavailable"
+                message: "Authorization is temporarily unavailable."
+                status: "503"
+
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always present and
+        non-empty; `message`, `status`, `referenceError` and `@type` carry detail.
+        There is no field that can carry exception text or stack traces.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Application error code (mirrors the HTTP status here).
+        reason:
+          type: string
+          minLength: 1
+          description: Short machine-readable reason phrase.
+        message:
+          type: string
+          description: Human-readable detail. Never contains secrets or PII.
+        status:
+          type: string
+          description: HTTP status as a string, per the TMF Error schema.
+        referenceError:
+          type: string
+          description: URI referencing further error detail.
+        "@type":
+          type: string
+          description: When sub-classing, the sub-class entity name.
+
+    ProcessFlow:
+      title: Orchestration plan (TMF701 v4 processFlow + Galaxy extensions)
+      description: |
+        One orchestration plan. TMF701 v4 `ProcessFlow` shape plus the
+        Galaxy-extension attributes (design › D11). The embedded `job[]` is
+        the dependency graph the plan view must carry (item states,
+        dependencies, PONR positions, jeopardy flags, pattern versions).
+      type: object
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: ProcessFlow
+        "@baseType":
+          type: string
+        "@schemaLocation":
+          type: string
+        state:
+          type: string
+          description: |
+            TMF701 v4 `ProcessFlowStateType` (`active`, `hold`, `completed`,
+            `cancelled`) extended by Galaxy with `partial`, `failed` and
+            `cancelling`.
+          enum: [active, hold, completed, partial, failed, cancelling, cancelled]
+        processFlowSpecification:
+          type: string
+          description: The service specification the plan was built from (TMF701 v4 — optional since v4.1).
+        processFlowDate:
+          type: string
+          format: date-time
+          description: When the plan was built.
+        relatedEntity:
+          type: array
+          description: TMF701 v4 related entities (the product/service order refs).
+          items:
+            $ref: "#/components/schemas/RelatedEntityRef"
+        relatedParty:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelatedPartyRef"
+        characteristic:
+          type: array
+          description: Opaque characteristics (TMF701 v4).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        channel:
+          type: string
+        # ---- Galaxy extensions ----
+        serviceOrderId:
+          type: string
+          description: The service order this plan was built for (one plan per service order).
+        productOrderId:
+          type: string
+          description: The product order (root order) this plan rolls up to.
+        generation:
+          type: integer
+          minimum: 1
+          description: The **revision** generation — incremented on each accepted revision (m-1100).
+        jeopardy:
+          type: boolean
+          description: Rolled-up jeopardy flag (any item in jeopardy).
+        cancellationRef:
+          type: ["string", "null"]
+          description: The cancellation request reference this plan's cancellation is traceable to.
+        lastAppliedRevisionRef:
+          type: ["string", "null"]
+          description: The last applied revision reference (dedupe guard for revision notifications).
+        job:
+          type: array
+          description: The dependency graph — the plan's items (embedded in the plan view).
+          items:
+            $ref: "#/components/schemas/Job"
+
+    Job:
+      title: Plan item (Galaxy-extension job resource, TMF701 taskFlow style)
+      description: |
+        One unit of fulfillment work, executed as one durable execution.
+        Galaxy-extension resource under the TMF701 base path (the spec and
+        board decision m-1102 name plan items `job`; TMF701 v4's published
+        sub-resource is `taskFlow`). Unique to one `processFlow`.
+      type: object
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+        - processFlowId
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: Job
+        "@baseType":
+          type: string
+        "@schemaLocation":
+          type: string
+        state:
+          type: string
+          description: |
+            Galaxy-defined job state (the `job` resource is a Galaxy
+            extension). TMF701 v4 `taskFlow` subset mapping: `pending`→`new`,
+            `running|waiting|compensating|rolled_over|fallout`→`active`,
+            `cancelled`→`cancelled`, `completed`→`completed`.
+          enum: [pending, running, waiting, completed, failed, fallout, skipped, compensating, compensated, cancelled, rolled_over]
+        processFlowId:
+          type: string
+          format: uuid
+          description: The plan (processFlow) this item belongs to.
+        serviceOrderItemId:
+          type: string
+          description: The service order item (TMF641) this item fulfills.
+        patternId:
+          type: string
+          description: The fulfillment pattern id.
+        patternVersion:
+          type: integer
+          description: The **published** pattern version the item was expanded from (immutable; in-flight plans keep it).
+        stepId:
+          type: string
+          description: The pattern step id this item executes.
+        stepName:
+          type: ["string", "null"]
+          description: The step's `name` — a non-empty name makes the step a **milestone** (D13/m-1104).
+        siteId:
+          type: ["string", "null"]
+          description: The site for per-site fan-out items.
+        dependsOn:
+          type: array
+          description: The ids of the items this item depends on (the graph edges).
+          items:
+            type: string
+            format: uuid
+        ponr:
+          type: boolean
+          description: "The step is PONR-flagged (past this step: no in-place cancel/amend)."
+        pastPONR:
+          type: boolean
+          description: >
+            Monotonic fact — this item (or a completed ancestor) is past its
+            point of no return. Reported upstream; never un-reported.
+        attempt:
+          type: integer
+          minimum: 1
+          description: The current attempt (incremented on fallout retry).
+        executionGeneration:
+          type: integer
+          minimum: 1
+          description: The execution restart counter (rollover); used in the execution name.
+        executionName:
+          type: ["string", "null"]
+          description: The current durable-execution name (`<planItemId>-g<gen>-a<attempt>`).
+        externalRefs:
+          type: object
+          description: Opaque external system references (e.g. the hub's externalRef).
+          additionalProperties: true
+        jeopardy:
+          type: boolean
+          description: Item-level jeopardy flag.
+        dueDate:
+          type: ["string", "null"]
+          format: date-time
+          description: The item's due date (jeopardy threshold reference).
+        lastError:
+          type: ["string", "null"]
+          description: The redacted last failure reason.
+        completionMethod:
+          type: string
+          description: The pattern step's completion mode.
+          enum: [sync, callback, poll]
+        startedAt:
+          type: ["string", "null"]
+          format: date-time
+        completedAt:
+          type: ["string", "null"]
+          format: date-time
+        stateChangedAt:
+          type: ["string", "null"]
+          format: date-time
+
+    FalloutTask:
+      title: Fallout task (Galaxy extension)
+      description: >
+        The operator task created when a plan item exhausts its step retries
+        (design › D7), carrying the failure reason, attempts and redacted
+        payloads.
+      type: object
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+        - planId
+        - itemId
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: FalloutTask
+        state:
+          type: string
+          enum: [open, resolved, cancelled]
+        planId:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        productOrderId:
+          type: string
+        serviceOrderId:
+          type: string
+        failureReason:
+          type: string
+          description: The failure reason (e.g. the polling timeout, or the classified target error).
+        failureCode:
+          type: ["string", "null"]
+          description: The classified failure code (e.g. `target-4xx`, `poll-timeout`).
+        attempts:
+          type: integer
+          minimum: 1
+          description: The step attempts consumed before fallout.
+        payload:
+          type: object
+          description: Redacted failure payload (never secrets or PII).
+          additionalProperties: true
+        lastAction:
+          type: ["string", "null"]
+          description: The last operator action applied.
+          enum: [retry, skip, compensate, cancel, null]
+        resolvedAt:
+          type: ["string", "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    OrderStatus:
+      title: Order status roll-up projection (Galaxy extension)
+      description: >
+        The order-level roll-up (`orchestration_order_status`), maintained by
+        the coordinator and served from event-fed projections only.
+      type: object
+      required:
+        - productOrderId
+        - planId
+        - state
+      properties:
+        productOrderId:
+          type: string
+        serviceOrderId:
+          type: string
+        planId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          description: The roll-up state (mirrors the plan state).
+          enum: [active, hold, completed, partial, failed, cancelling, cancelled]
+        jeopardy:
+          type: boolean
+        itemsTotal:
+          type: integer
+        itemsCompleted:
+          type: integer
+        itemsRunning:
+          type: integer
+        itemsPending:
+          type: integer
+        itemsFailed:
+          type: integer
+        lastSignal:
+          type: ["string", "null"]
+          description: The last fulfillmentStatusReport signal reported upstream.
+          enum: [firstActivity, workComplete, workFailed, workPartial, informationRequired, informationProvided, orderRejected, workMustStop, assessmentComplete, cancellationConfirmed, null]
+        lastReportedAt:
+          type: ["string", "null"]
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PlanBuildingTrigger:
+      title: Plan-building trigger command
+      type: object
+      required:
+        - serviceOrderId
+      additionalProperties: false
+      properties:
+        serviceOrderId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The service order to build the plan for.
+
+    AmendmentCommand:
+      title: Amendment (revision) command
+      type: object
+      required:
+        - revisionRef
+      additionalProperties: false
+      properties:
+        revisionRef:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >
+            The revision reference (the product order revision id / the
+            revision notification's identity). Shared with the async entry —
+            the same revision processed from either entry returns the same
+            result.
+
+    CancellationCommand:
+      title: Cancellation command
+      type: object
+      required:
+        - cancellationRef
+      additionalProperties: false
+      properties:
+        cancellationRef:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The cancellation request reference (traceable on the plan).
+
+    FalloutAction:
+      title: Fallout task action
+      type: object
+      required:
+        - action
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [retry, skip, compensate, cancel]
+        comment:
+          type: ["string", "null"]
+          maxLength: 500
+          description: Optional operator comment (audited).
+
+    RelatedEntityRef:
+      title: Related entity reference (TMF701 v4)
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          description: The related entity role (e.g. `productOrder`, `serviceOrder`).
+        id:
+          type: string
+        href:
+          type: string
+        "@type":
+          type: string
+        "@referredType":
+          type: string
+        name:
+          type: string
+
+    RelatedPartyRef:
+      title: Related party reference (TMF701 v4)
+      type: object
+      properties:
+        role:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        "@referredType":
+          type: string
+        "@type":
+          type: string
+
+    Characteristic:
+      title: Characteristic (TMF701 v4, opaque)
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        value:
+          description: The characteristic value (opaque).
+        valueType:
+          type: string

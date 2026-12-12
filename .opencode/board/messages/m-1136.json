@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:29:25.665Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: threat model PASS — dispatching delivery-planner",
+  "body": "All 6 findings verified+closed; no new blocker/major findings (OBS-1 non-blocking). Stage 6 plan dispatched to delivery-planner (no plan checkpoint requested — running fully automatic).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1136"
+}

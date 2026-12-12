@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:06:23.487Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: pipeline started (skeleton #6) — dispatching product-analyst for requirements",
+  "body": "Human selected skeleton roadmap item #6 add-orchestration (deps 2+5 done; critical path). Scope decision already made by docs/roadmap/order-walking-skeleton.md — single change. Stage 2 requirements dispatched to product-analyst.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1099"
+}
