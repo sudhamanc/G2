@@ -7,6 +7,12 @@ signal-mapping row, and the ancestor-PONR propagation incl. monotonicity.
 Task 3.2: the full command × phase × PONR × terminal matrix (every accept
 window and every reject condition, incl. cancel/amend landing after the
 item crossed PONR — the saga never runs).
+
+Task 3.3: the six diff/cancellation scenarios — "Revision adds a site",
+"Pre-PONR change amends in place", "Post-PONR change is realized or
+rejected", "Cancellation before any item starts", "Cancellation mid-flight",
+"Post-PONR cancellation is reported, not silently dropped" — plus the diff
+shape, the generation-increment rule and the revision dedupe guard.
 """
 
 from __future__ import annotations
@@ -16,7 +22,14 @@ import itertools
 import pytest
 
 from orchestration.domain import (
+    CANCEL_REASON_ALREADY_CANCELLED,
+    CANCEL_REASON_DIFFERENT_IN_FLIGHT,
+    CANCEL_REASON_PLAN_NOT_ACTIVE,
     DEPENDENCY_SATISFIED_STATES,
+    DIFF_ACTION_AMEND,
+    DIFF_ACTION_CANCEL,
+    DIFF_ACTION_EXPAND_AND_ADD,
+    DIFF_ACTION_FOLLOW_ON_OR_REJECT,
     ITEM_IN_FLIGHT_STATES,
     ITEM_STATES,
     ITEM_TERMINAL_STATES,
@@ -38,18 +51,28 @@ from orchestration.domain import (
     SIGNAL_WORK_PARTIAL,
     WAIT_FOR_COMPLETION,
     WAIT_FOR_OPERATOR,
+    CancellationPlan,
     ControlDecision,
+    DiffEntry,
     ItemView,
     PlanView,
+    RevisionDiff,
+    ServiceOrderItemView,
+    build_amendment_rejection_report,
     can_transition_item,
     can_transition_plan,
+    cancellation_finalizable,
     compute_order_status_counts,
     compute_past_ponr,
     compute_plan_jeopardy,
     compute_plan_rollup,
     compute_ponr_position,
     compute_ready_items,
+    diff_revision,
     map_report_signals,
+    next_revision_generation,
+    plan_cancellation,
+    revision_already_applied,
     signal_assessment_complete,
     signal_cancellation_confirmed,
     signal_first_activity,
@@ -878,3 +901,395 @@ def test_decision_is_frozen_and_carry_reason() -> None:
     assert decision == ControlDecision(accepted=True, reason=None)
     with pytest.raises(Exception):  # noqa: B017 — frozen dataclass
         decision.accepted = False  # type: ignore[misc]
+
+
+# --------------------------------------------------------------------------
+# Task 3.3 — amendment diff engine + cancellation plan
+# --------------------------------------------------------------------------
+
+
+def plan(
+    plan_id: str = "plan-1",
+    *,
+    state: str = "active",
+    generation: int = 1,
+    cancellation_ref: str | None = None,
+    last_applied_revision_ref: str | None = None,
+    hold_reason: str | None = None,
+) -> PlanView:
+    return PlanView(
+        id=plan_id,
+        state=state,
+        generation=generation,
+        cancellation_ref=cancellation_ref,
+        last_applied_revision_ref=last_applied_revision_ref,
+        hold_reason=hold_reason,
+    )
+
+
+def soi(
+    item_id: str,
+    fingerprint: str = "fp-1",
+    *,
+    site_id: str | None = None,
+) -> ServiceOrderItemView:
+    return ServiceOrderItemView(id=item_id, fingerprint=fingerprint, site_id=site_id)
+
+
+def planned_item(
+    item_id: str,
+    soi_id: str,
+    state: str = "running",
+    *,
+    input_fingerprint: str | None = "fp-1",
+    depends_on: tuple[str, ...] = (),
+    ponr: bool = False,
+    past_ponr: bool = False,
+    step_id: str = "",
+    site_id: str | None = None,
+) -> ItemView:
+    return ItemView(
+        id=item_id,
+        state=state,
+        depends_on=depends_on,
+        ponr=ponr,
+        past_ponr=past_ponr,
+        service_order_item_id=soi_id,
+        step_id=step_id,
+        site_id=site_id,
+        input_fingerprint=input_fingerprint,
+    )
+
+
+# --- Scenario: "Revision adds a site" -------------------------------------
+
+
+def test_diff_revision_adds_a_site() -> None:
+    # a running plan; the revision adds one site (a new service order item)
+    service_order = [soi("soi-1"), soi("soi-2", site_id="site-b")]
+    items = [planned_item("pi-1", "soi-1")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    # the new item is flagged expand-and-add; the existing item is untouched
+    assert [entry.service_order_item_id for entry in diff.added] == ["soi-2"]
+    assert diff.added[0].action == DIFF_ACTION_EXPAND_AND_ADD
+    assert diff.added[0].site_id == "site-b"
+    assert diff.changed == ()
+    assert diff.removed == ()
+    # the plan generation is incremented (OCC-guarded by the caller's Tx)
+    p = plan(generation=3)
+    assert next_revision_generation(plan=p) == 4
+
+
+def test_diff_added_entries_carry_no_plan_item() -> None:
+    diff = diff_revision(service_order_items=[soi("soi-new")], plan_items=[])
+    assert diff.added[0].item_id is None
+    assert diff.added[0].state is None
+    assert diff.added[0].ponr_position is None
+
+
+# --- Scenario: "Pre-PONR change amends in place" ---------------------------
+
+
+def test_diff_pre_ponr_change_amends_in_place() -> None:
+    service_order = [soi("soi-1", fingerprint="fp-2")]  # characteristics changed
+    items = [planned_item("pi-1", "soi-1", state="running", input_fingerprint="fp-1")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert len(diff.changed) == 1
+    entry = diff.changed[0]
+    assert entry.action == DIFF_ACTION_AMEND
+    assert entry.item_id == "pi-1"
+    assert entry.ponr_position == "pre"
+    assert diff.added == ()
+    assert diff.removed == ()
+
+
+def test_diff_pre_ponr_pending_change_amends() -> None:
+    # a pending item has no execution yet — the caller amends before start
+    service_order = [soi("soi-1", fingerprint="fp-2")]
+    items = [planned_item("pi-1", "soi-1", state="pending")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.changed[0].action == DIFF_ACTION_AMEND
+
+
+# --- Scenario: "Post-PONR change is realized or rejected" ------------------
+
+
+def test_diff_post_ponr_change_is_follow_on_or_reject() -> None:
+    service_order = [soi("soi-1", fingerprint="fp-2")]
+    items = [planned_item("pi-1", "soi-1", state="running", past_ponr=True, ponr=True)]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert len(diff.changed) == 1
+    entry = diff.changed[0]
+    assert entry.action == DIFF_ACTION_FOLLOW_ON_OR_REJECT
+    assert entry.ponr_position == "past"
+    # the existing item is unchanged — the diff only classifies
+    assert items[0].state == "running"
+
+
+def test_diff_at_ponr_change_is_follow_on_or_reject() -> None:
+    service_order = [soi("soi-1", fingerprint="fp-2")]
+    # the item's own step IS the PONR-flagged step, in flight
+    items = [planned_item("pi-1", "soi-1", state="running", ponr=True)]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.changed[0].action == DIFF_ACTION_FOLLOW_ON_OR_REJECT
+    assert diff.changed[0].ponr_position == "at"
+
+
+def test_diff_terminal_item_change_is_follow_on_or_reject() -> None:
+    # a completed item can never be amended in place — the work is done
+    service_order = [soi("soi-1", fingerprint="fp-2")]
+    items = [
+        planned_item("pi-1", "soi-1", state="completed", past_ponr=True, ponr=True)
+    ]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.changed[0].action == DIFF_ACTION_FOLLOW_ON_OR_REJECT
+
+
+def test_diff_unchanged_item_produces_no_entry() -> None:
+    service_order = [soi("soi-1", fingerprint="fp-1")]
+    items = [planned_item("pi-1", "soi-1")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.is_empty
+
+
+def test_diff_without_input_fingerprint_treats_item_as_unchanged() -> None:
+    service_order = [soi("soi-1", fingerprint="fp-2")]
+    items = [planned_item("pi-1", "soi-1", input_fingerprint=None)]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.is_empty
+
+
+# --- Removed items ----------------------------------------------------------
+
+
+def test_diff_removed_item_before_ponr_cancels() -> None:
+    service_order: list[ServiceOrderItemView] = []  # the item was removed
+    items = [planned_item("pi-1", "soi-1", state="running")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert len(diff.removed) == 1
+    assert diff.removed[0].action == DIFF_ACTION_CANCEL
+    assert diff.removed[0].ponr_position == "pre"
+
+
+def test_diff_removed_item_past_ponr_is_follow_on_or_reject() -> None:
+    service_order: list[ServiceOrderItemView] = []
+    items = [planned_item("pi-1", "soi-1", state="running", past_ponr=True)]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.removed[0].action == DIFF_ACTION_FOLLOW_ON_OR_REJECT
+
+
+def test_diff_removed_pending_item_cancels() -> None:
+    service_order: list[ServiceOrderItemView] = []
+    items = [planned_item("pi-1", "soi-1", state="pending")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    assert diff.removed[0].action == DIFF_ACTION_CANCEL
+
+
+# --- Diff shape / generation / dedupe guard ---------------------------------
+
+
+def test_diff_shape_is_the_auditable_triple() -> None:
+    service_order = [soi("soi-new"), soi("soi-1", fingerprint="fp-2")]
+    items = [planned_item("pi-1", "soi-1")]
+    diff = diff_revision(service_order_items=service_order, plan_items=items)
+    shape = diff.to_dict()
+    assert set(shape) == {"added", "changed", "removed"}
+    assert len(shape["added"]) == 1
+    assert len(shape["changed"]) == 1
+    assert shape["removed"] == []
+    entry = shape["added"][0]
+    assert set(entry) == {
+        "service_order_item_id",
+        "action",
+        "item_id",
+        "step_id",
+        "state",
+        "ponr_position",
+        "site_id",
+    }
+
+
+def test_diff_empty() -> None:
+    diff = RevisionDiff()
+    assert diff.is_empty
+    assert diff.to_dict() == {"added": [], "changed": [], "removed": []}
+
+
+def test_revision_dedupe_guard() -> None:
+    p = plan(last_applied_revision_ref="rev-2")
+    assert revision_already_applied(plan=p, revision_ref="rev-2") is True
+    assert revision_already_applied(plan=p, revision_ref="rev-3") is False
+    fresh = plan()
+    assert fresh.last_applied_revision_ref is None
+    assert revision_already_applied(plan=fresh, revision_ref="rev-1") is False
+
+
+def test_rejection_report_is_tmf_shaped_and_names_the_item() -> None:
+    entries = [
+        DiffEntry(
+            service_order_item_id="soi-1",
+            action=DIFF_ACTION_FOLLOW_ON_OR_REJECT,
+            item_id="pi-1",
+            step_id="activate-security",
+            state="running",
+            ponr_position="past",
+        )
+    ]
+    report = build_amendment_rejection_report(revision_ref="rev-2", entries=entries)
+    assert report["code"] == "409"
+    assert report["reason"] == "AmendmentRejectedPastPONR"
+    assert report["status"] == "409"
+    assert "pi-1" in report["message"]
+    assert "activate-security" in report["message"]
+    assert "rev-2" in report["message"]
+    # code + reason non-empty per the TMF Error schema
+    assert report["code"] and report["reason"]
+
+
+# --- Scenario: "Cancellation before any item starts" ------------------------
+
+
+def test_cancellation_before_any_item_starts() -> None:
+    items = [
+        planned_item("pi-1", "soi-1", state="pending"),
+        planned_item("pi-2", "soi-2", state="pending"),
+    ]
+    result = plan_cancellation(plan=plan(), items=items, cancellation_ref="cancel-1")
+    assert result.applicable is True
+    assert result.plan_target_state == "cancelling"
+    assert result.cancellation_ref == "cancel-1"
+    # every item cancelled in-transaction; no execution started
+    assert result.cancel_pending == ("pi-1", "pi-2")
+    assert result.cancel_callbacks == ()
+    assert result.report_items == ()
+    # once the in-transaction cancels land, every item is terminal and the
+    # plan may end 'cancelled'
+    cancelled = [ItemView(id=item.id, state="cancelled") for item in items]
+    assert cancellation_finalizable(items=cancelled) is True
+
+
+# --- Scenario: "Cancellation mid-flight" ------------------------------------
+
+
+def test_cancellation_mid_flight() -> None:
+    items = [
+        planned_item("pi-1", "soi-1", state="running"),  # pre-PONR, in flight
+        planned_item("pi-2", "soi-2", state="pending"),
+        planned_item("pi-3", "soi-3", state="waiting"),  # pre-PONR, in flight
+    ]
+    result = plan_cancellation(plan=plan(), items=items, cancellation_ref="cancel-1")
+    assert result.applicable is True
+    assert result.cancel_pending == ("pi-2",)
+    # running pre-PONR items get a cancel control callback + compensations
+    assert result.cancel_callbacks == ("pi-1", "pi-3")
+    assert result.report_items == ()
+    assert result.all_terminal is False
+
+
+def test_cancellation_mid_flight_with_post_ponr_item() -> None:
+    items = [
+        planned_item("pi-1", "soi-1", state="running", past_ponr=True),
+        planned_item("pi-2", "soi-2", state="pending"),
+    ]
+    result = plan_cancellation(plan=plan(), items=items, cancellation_ref="cancel-1")
+    assert result.cancel_pending == ("pi-2",)
+    assert result.cancel_callbacks == ()
+    # the post-PONR item is reported, never silently cancelled
+    assert result.report_items == ("pi-1",)
+    assert result.all_terminal is False
+
+
+def test_cancellation_compensating_item_gets_no_callback() -> None:
+    # already on the saga path — reaches a terminal state on its own
+    items = [
+        planned_item("pi-1", "soi-1", state="compensating"),
+        planned_item("pi-2", "soi-2", state="pending"),
+    ]
+    result = plan_cancellation(plan=plan(), items=items, cancellation_ref="cancel-1")
+    assert result.cancel_callbacks == ()
+    assert result.report_items == ()
+    assert result.cancel_pending == ("pi-2",)
+
+
+def test_cancellation_terminal_items_need_no_action() -> None:
+    items = [
+        planned_item("pi-1", "soi-1", state="completed"),
+        planned_item("pi-2", "soi-2", state="skipped"),
+    ]
+    result = plan_cancellation(plan=plan(), items=items, cancellation_ref="cancel-1")
+    assert result.cancel_pending == ()
+    assert result.cancel_callbacks == ()
+    assert result.report_items == ()
+    assert result.all_terminal is True
+
+
+# --- Scenario: "Post-PONR cancellation is reported, not silently dropped" ---
+
+
+def test_post_ponr_cancellation_is_reported_not_silently_dropped() -> None:
+    items = [planned_item("pi-1", "soi-1", state="running", past_ponr=True, ponr=True)]
+    result = plan_cancellation(plan=plan(), items=items, cancellation_ref="cancel-1")
+    # NOT cancelled in place — reported upstream (workMustStop + PONR facts)
+    assert "pi-1" not in result.cancel_pending
+    assert "pi-1" not in result.cancel_callbacks
+    assert result.report_items == ("pi-1",)
+    # the plan does not end 'cancelled' until the item is terminal
+    assert result.all_terminal is False
+    finished = [ItemView(id="pi-1", state="completed", past_ponr=True)]
+    assert cancellation_finalizable(items=finished) is True
+
+
+# --- Duplicate cancellation / inapplicability -------------------------------
+
+
+def test_duplicate_cancellation_changes_nothing() -> None:
+    # a cancelling plan with the same ref re-enters idempotently; the
+    # caller's transaction guards make the re-entry effect-free
+    p = plan(state="cancelling", cancellation_ref="cancel-1")
+    items = [planned_item("pi-1", "soi-1", state="cancelled")]
+    result = plan_cancellation(plan=p, items=items, cancellation_ref="cancel-1")
+    assert result.applicable is True
+    assert result.cancel_pending == ()
+    assert result.cancel_callbacks == ()
+    assert result.report_items == ()
+    assert result.all_terminal is True
+    # a cancelled plan is already done
+    done = plan(state="cancelled", cancellation_ref="cancel-1")
+    again = plan_cancellation(plan=done, items=items, cancellation_ref="cancel-1")
+    assert again.applicable is False
+    assert again.reason == CANCEL_REASON_ALREADY_CANCELLED
+
+
+def test_cancellation_not_applicable_on_hold() -> None:
+    # the pinned plan transition is active → cancelling; unhold first
+    held = plan(state="hold", hold_reason="ops hold")
+    result = plan_cancellation(
+        plan=held, items=[planned_item("pi-1", "soi-1")], cancellation_ref="cancel-1"
+    )
+    assert result.applicable is False
+    assert result.reason == CANCEL_REASON_PLAN_NOT_ACTIVE
+
+
+def test_cancellation_different_ref_in_flight_is_rejected() -> None:
+    p = plan(state="cancelling", cancellation_ref="cancel-1")
+    result = plan_cancellation(
+        plan=p, items=[planned_item("pi-1", "soi-1")], cancellation_ref="cancel-2"
+    )
+    assert result.applicable is False
+    assert result.reason == CANCEL_REASON_DIFFERENT_IN_FLIGHT
+
+
+def test_cancellation_finalizable_requires_items() -> None:
+    assert cancellation_finalizable(items=[]) is False
+    assert cancellation_finalizable(items=[ItemView(id="a", state="running")]) is False
+
+
+def test_cancellation_plan_is_frozen() -> None:
+    result = plan_cancellation(
+        plan=plan(),
+        items=[planned_item("pi-1", "soi-1", state="pending")],
+        cancellation_ref="cancel-1",
+    )
+    assert isinstance(result, CancellationPlan)
+    with pytest.raises(Exception):  # noqa: B017 — frozen dataclass
+        result.applicable = False  # type: ignore[misc]

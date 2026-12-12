@@ -37,7 +37,15 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 __all__ = [
+    "CANCEL_REASON_ALREADY_CANCELLED",
+    "CANCEL_REASON_DIFFERENT_IN_FLIGHT",
+    "CANCEL_REASON_PLAN_NOT_ACTIVE",
     "DEPENDENCY_SATISFIED_STATES",
+    "DIFF_ACTIONS",
+    "DIFF_ACTION_AMEND",
+    "DIFF_ACTION_CANCEL",
+    "DIFF_ACTION_EXPAND_AND_ADD",
+    "DIFF_ACTION_FOLLOW_ON_OR_REJECT",
     "ITEM_IN_FLIGHT_STATES",
     "ITEM_STATES",
     "ITEM_TERMINAL_STATES",
@@ -59,20 +67,30 @@ __all__ = [
     "SIGNAL_WORK_PARTIAL",
     "WAIT_FOR_COMPLETION",
     "WAIT_FOR_OPERATOR",
+    "CancellationPlan",
     "ControlCommand",
     "ControlDecision",
+    "DiffEntry",
     "OrderStatusCounts",
     "PlanView",
     "PonrPosition",
+    "RevisionDiff",
+    "ServiceOrderItemView",
+    "build_amendment_rejection_report",
     "can_transition_item",
     "can_transition_plan",
+    "cancellation_finalizable",
     "compute_order_status_counts",
     "compute_past_ponr",
     "compute_plan_jeopardy",
     "compute_plan_rollup",
     "compute_ponr_position",
     "compute_ready_items",
+    "diff_revision",
     "map_report_signals",
+    "next_revision_generation",
+    "plan_cancellation",
+    "revision_already_applied",
     "signal_assessment_complete",
     "signal_cancellation_confirmed",
     "signal_first_activity",
@@ -663,3 +681,354 @@ def validate_control(
     if phase not in allowed_phases:
         return ControlDecision(accepted=False, reason=REASON_PHASE_NOT_ELIGIBLE)
     return ControlDecision(accepted=True)
+
+
+# --------------------------------------------------------------------------
+# Amendment diff engine (task 3.3; design › D8 / Flow 4)
+# --------------------------------------------------------------------------
+
+#: The diff entry actions. ``expand-and-add`` — the caller expands the new
+#: service order item through the shared expander and inserts ``pending``
+#: items with dependencies. ``amend`` / ``cancel`` — control-callback
+#: actions for items **before PONR**. ``follow-on-or-reject`` — items at/
+#: past PONR (or already terminal): the caller realizes the change as
+#: follow-on items per pattern rules, or rejects the amendment with the
+#: TMF-shaped report below (a rejected amendment publishes nothing).
+DIFF_ACTION_EXPAND_AND_ADD: Final = "expand-and-add"
+DIFF_ACTION_AMEND: Final = "amend"
+DIFF_ACTION_CANCEL: Final = "cancel"
+DIFF_ACTION_FOLLOW_ON_OR_REJECT: Final = "follow-on-or-reject"
+
+DIFF_ACTIONS: Final[frozenset[str]] = frozenset(
+    {
+        DIFF_ACTION_EXPAND_AND_ADD,
+        DIFF_ACTION_AMEND,
+        DIFF_ACTION_CANCEL,
+        DIFF_ACTION_FOLLOW_ON_OR_REJECT,
+    }
+)
+
+
+@dataclass(frozen=True)
+class ServiceOrderItemView:
+    """A service order item as the diff engine sees it (post-revision, read
+    from service-ordering — the event is a trigger, not a data source)."""
+
+    id: str
+    #: A stable fingerprint of the item's current characteristics. The diff
+    #: engine compares it against the plan item's ``input_fingerprint``.
+    fingerprint: str
+    site_id: str | None = None
+
+
+@dataclass(frozen=True)
+class DiffEntry:
+    """One auditable diff entry (stored in
+    ``orchestration_plan_revision.diff``)."""
+
+    service_order_item_id: str
+    action: str
+    #: The plan item the entry concerns (``None`` for ``added``).
+    item_id: str | None = None
+    step_id: str | None = None
+    #: The plan item's state at diff time (``None`` for ``added``).
+    state: str | None = None
+    #: The item's PONR position at diff time (``None`` for ``added``).
+    ponr_position: PonrPosition | None = None
+    site_id: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "service_order_item_id": self.service_order_item_id,
+            "action": self.action,
+            "item_id": self.item_id,
+            "step_id": self.step_id,
+            "state": self.state,
+            "ponr_position": self.ponr_position,
+            "site_id": self.site_id,
+        }
+
+
+@dataclass(frozen=True)
+class RevisionDiff:
+    """The auditable diff ``{added, changed, removed}`` (the shape stored in
+    ``orchestration_plan_revision.diff``)."""
+
+    added: tuple[DiffEntry, ...] = ()
+    changed: tuple[DiffEntry, ...] = ()
+    removed: tuple[DiffEntry, ...] = ()
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.added or self.changed or self.removed)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "added": [entry.to_dict() for entry in self.added],
+            "changed": [entry.to_dict() for entry in self.changed],
+            "removed": [entry.to_dict() for entry in self.removed],
+        }
+
+
+def _diff_action(item: ItemView, *, kind: str, items: Sequence[ItemView]) -> DiffEntry:
+    """Classify one changed/removed plan item: before PONR → ``amend``
+    (change) / ``cancel`` (removal); at/past PONR **or already terminal** →
+    ``follow-on-or-reject`` (a terminal item can never be amended or
+    cancelled in place — the work is done or finalized)."""
+    position = compute_ponr_position(item=item, items=items)
+    if item.state in ITEM_TERMINAL_STATES or position != "pre":
+        action = DIFF_ACTION_FOLLOW_ON_OR_REJECT
+    elif kind == "change":
+        action = DIFF_ACTION_AMEND
+    else:
+        action = DIFF_ACTION_CANCEL
+    return DiffEntry(
+        service_order_item_id=item.service_order_item_id,
+        action=action,
+        item_id=item.id,
+        step_id=item.step_id or None,
+        state=item.state,
+        ponr_position=position,
+        site_id=item.site_id,
+    )
+
+
+def diff_revision(
+    *,
+    service_order_items: Sequence[ServiceOrderItemView],
+    plan_items: Sequence[ItemView],
+) -> RevisionDiff:
+    """The amendment diff engine (design › D8) — pure.
+
+    Diffs the current (post-revision) service order against the plan's
+    items:
+
+    - **added** — service order items with no plan item → ``expand-and-add``
+      (the caller expands through the shared expander and inserts ``pending``
+      items with dependencies; the diff itself only classifies);
+    - **changed** — service order items whose plan item's characteristics
+      changed (the item's ``fingerprint`` differs from the plan item's
+      ``input_fingerprint``): before PONR → ``amend`` control callback;
+      at/past PONR or terminal → ``follow-on-or-reject``;
+    - **removed** — plan items whose service order item no longer exists:
+      before PONR → ``cancel``; at/past PONR or terminal →
+      ``follow-on-or-reject``.
+
+    A plan item with ``input_fingerprint = None`` cannot be compared — it is
+    treated as unchanged (the caller supplies the fingerprint it was built
+    from). Unchanged items produce **no entry** (untouched). The caller
+    decides, for ``follow-on-or-reject`` entries, between follow-on items
+    (pattern rules) and the TMF-shaped rejection report
+    (:func:`build_amendment_rejection_report`); a rejected amendment
+    publishes nothing.
+    """
+    soi_by_id = {soi.id: soi for soi in service_order_items}
+    plan_by_soi: dict[str, list[ItemView]] = {}
+    for plan_item in plan_items:
+        plan_by_soi.setdefault(plan_item.service_order_item_id, []).append(plan_item)
+
+    added: list[DiffEntry] = []
+    changed: list[DiffEntry] = []
+    removed: list[DiffEntry] = []
+
+    for soi in service_order_items:
+        matched = plan_by_soi.get(soi.id, [])
+        if not matched:
+            added.append(
+                DiffEntry(
+                    service_order_item_id=soi.id,
+                    action=DIFF_ACTION_EXPAND_AND_ADD,
+                    site_id=soi.site_id,
+                )
+            )
+            continue
+        for plan_item in matched:
+            if (
+                plan_item.input_fingerprint is not None
+                and soi.fingerprint != plan_item.input_fingerprint
+            ):
+                changed.append(_diff_action(plan_item, kind="change", items=plan_items))
+
+    for plan_item in plan_items:
+        if plan_item.service_order_item_id not in soi_by_id:
+            removed.append(_diff_action(plan_item, kind="remove", items=plan_items))
+
+    return RevisionDiff(
+        added=tuple(added), changed=tuple(changed), removed=tuple(removed)
+    )
+
+
+def next_revision_generation(*, plan: PlanView) -> int:
+    """The generation-increment rule: ``plan.generation + 1`` (m-1100 — one
+    plan per service order, each accepted revision increments the
+    generation). The increment is applied OCC-guarded by the caller's
+    transaction; :func:`revision_already_applied` is the dedupe guard and
+    the ``(plan_id, revision_ref)`` unique index the backstop."""
+    return plan.generation + 1
+
+
+def revision_already_applied(*, plan: PlanView, revision_ref: str) -> bool:
+    """The revision dedupe guard: the coordinator compares
+    ``last_applied_revision_ref`` before diffing — a redelivered revision
+    notification finds the ref already applied and changes nothing (design ›
+    Data model; the unique ``(plan_id, revision_ref)`` index is the
+    backstop)."""
+    return plan.last_applied_revision_ref == revision_ref
+
+
+def build_amendment_rejection_report(
+    *, revision_ref: str, entries: Sequence[DiffEntry]
+) -> dict[str, Any]:
+    """The TMF-shaped 409 rejection report naming the item(s) (design ›
+    Error model: "Amendment rev-2 rejected: item <id> (step <stepId>) is
+    past its point of no return…"). ``code`` + ``reason`` are non-empty per
+    the TMF `Error` schema; no field carries exception text. The full
+    auditable diff + this report is stored in
+    ``orchestration_plan_revision``; a rejected amendment publishes
+    nothing."""
+    named = "; ".join(
+        f"item {entry.item_id} (step {entry.step_id}) is past its point of no return"
+        if entry.step_id
+        else f"item {entry.item_id} is past its point of no return"
+        for entry in entries
+    )
+    message = (
+        f"Amendment {revision_ref} rejected: {named}. The change cannot be "
+        "applied in place; follow-on items or a new order are required."
+    )
+    return {
+        "code": "409",
+        "reason": "AmendmentRejectedPastPONR",
+        "message": message,
+        "status": "409",
+    }
+
+
+# --------------------------------------------------------------------------
+# Cancellation plan (task 3.3; design › D8 / Flow 3)
+# --------------------------------------------------------------------------
+
+#: Cancellation-plan inapplicability reasons (stable codes).
+CANCEL_REASON_ALREADY_CANCELLED: Final = "already-cancelled"
+CANCEL_REASON_PLAN_NOT_ACTIVE: Final = "plan-not-active"
+CANCEL_REASON_DIFFERENT_IN_FLIGHT: Final = "different-cancellation-in-flight"
+
+
+@dataclass(frozen=True)
+class CancellationPlan:
+    """The cancellation plan (design › D8 / Flow 3) — pure.
+
+    - ``cancel_pending`` — pending items cancelled **in-transaction** (no
+      execution exists yet);
+    - ``cancel_callbacks`` — running/waiting/fallout items **before PONR**
+      that receive a ``cancel`` control callback and run their compensations
+      (the execution re-validates on receipt — TM-ORCH-02);
+    - ``report_items`` — items at/past PONR: reported upstream
+      (``workMustStop`` + per-item PONR facts), **never silently cancelled**;
+    - ``all_terminal`` — every item is terminal, so the plan may end
+      ``cancelled`` (traceable to ``cancellation_ref``). The plan ends
+      ``cancelled`` only once every item is terminal.
+    """
+
+    applicable: bool
+    reason: str | None
+    cancellation_ref: str
+    plan_target_state: str
+    cancel_pending: tuple[str, ...]
+    cancel_callbacks: tuple[str, ...]
+    report_items: tuple[str, ...]
+    all_terminal: bool
+
+
+def plan_cancellation(
+    *,
+    plan: PlanView,
+    items: Sequence[ItemView],
+    cancellation_ref: str,
+) -> CancellationPlan:
+    """Build the cancellation plan (design › D8 / Flow 3) — pure.
+
+    Applicable from ``active`` (the pinned plan transition is
+    ``active → cancelling → cancelled``); a ``cancelling`` plan with the
+    **same** ``cancellation_ref`` re-enters idempotently (the caller's
+    transaction guards make the re-entry effect-free — duplicates dedupe and
+    change nothing). A ``cancelled`` plan, a plan on ``hold`` (unhold first)
+    or a different cancellation already in flight is **not applicable**.
+
+    Items already ``compensating`` are on the saga path and reach a terminal
+    state on their own — no control callback (the rule table does not accept
+    one outside a wait phase). Pending items are cancelled in-transaction;
+    in-flight pre-PONR items get a ``cancel`` control callback; at/past PONR
+    items are reported upstream, never silently cancelled.
+    """
+    if plan.state == "cancelled":
+        return CancellationPlan(
+            applicable=False,
+            reason=CANCEL_REASON_ALREADY_CANCELLED,
+            cancellation_ref=cancellation_ref,
+            plan_target_state=plan.state,
+            cancel_pending=(),
+            cancel_callbacks=(),
+            report_items=(),
+            all_terminal=cancellation_finalizable(items=items),
+        )
+    if plan.state not in {"active", "cancelling"}:
+        return CancellationPlan(
+            applicable=False,
+            reason=CANCEL_REASON_PLAN_NOT_ACTIVE,
+            cancellation_ref=cancellation_ref,
+            plan_target_state=plan.state,
+            cancel_pending=(),
+            cancel_callbacks=(),
+            report_items=(),
+            all_terminal=cancellation_finalizable(items=items),
+        )
+    if (
+        plan.state == "cancelling"
+        and plan.cancellation_ref is not None
+        and plan.cancellation_ref != cancellation_ref
+    ):
+        return CancellationPlan(
+            applicable=False,
+            reason=CANCEL_REASON_DIFFERENT_IN_FLIGHT,
+            cancellation_ref=cancellation_ref,
+            plan_target_state=plan.state,
+            cancel_pending=(),
+            cancel_callbacks=(),
+            report_items=(),
+            all_terminal=cancellation_finalizable(items=items),
+        )
+
+    cancel_pending: list[str] = []
+    cancel_callbacks: list[str] = []
+    report_items: list[str] = []
+    for item in items:
+        if item.state == "pending":
+            cancel_pending.append(item.id)
+        elif item.state == "compensating" or item.state in ITEM_TERMINAL_STATES:
+            # already on the saga path / already terminal — no action
+            continue
+        else:
+            position = compute_ponr_position(item=item, items=items)
+            if position == "pre":
+                cancel_callbacks.append(item.id)
+            else:
+                report_items.append(item.id)
+
+    return CancellationPlan(
+        applicable=True,
+        reason=None,
+        cancellation_ref=cancellation_ref,
+        plan_target_state="cancelling",
+        cancel_pending=tuple(cancel_pending),
+        cancel_callbacks=tuple(cancel_callbacks),
+        report_items=tuple(report_items),
+        all_terminal=cancellation_finalizable(items=items),
+    )
+
+
+def cancellation_finalizable(*, items: Sequence[ItemView]) -> bool:
+    """The plan ends ``cancelled`` only once **every** item is terminal
+    (design › D8). An empty item list is not finalizable — a plan always
+    has items."""
+    return bool(items) and all(item.state in ITEM_TERMINAL_STATES for item in items)
