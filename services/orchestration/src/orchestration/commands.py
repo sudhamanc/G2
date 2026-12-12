@@ -3,8 +3,1063 @@
 ``POST /planBuildingTrigger`` (thin wrapper over the shared plan-building
 module), amendment and cancellation (PONR-aware; control callbacks via
 ``lambda:SendDurableExecutionCallbackSuccess`` on the item's ``callback_id``
-— the execution re-validates on receipt, TM-ORCH-02), hold/unhold and the
-fallout actions (``retry``/``skip``/``compensate``/``cancel``). All commands
-through the shared ``IdempotencyGateway``; all state changes in one
-OCC-retried transaction with their outbox rows. Implemented in task 4.4.
+— the coordinator's pre-send state check is an **optimization**, the
+execution re-validates on receipt, TM-ORCH-02), hold/unhold and the fallout
+actions (``retry``/``skip``/``compensate``/``cancel``). All commands through
+the shared ``IdempotencyGateway`` (``Idempotency-Key`` required — a
+resubmission returns the original result); all state changes in one
+OCC-retried transaction with their outbox rows.
+
+**The core functions are the shared domain service** (design › Handlers:
+"the router and the coordinator share the same command handlers — one domain
+service, one result"): the coordinator's async branches (tasks 6.3/6.4) call
+the same ``apply_amendment`` / ``apply_cancellation`` / plan-build module, so
+a sync and an async entry for the same revision/cancellation return the same
+result and the plan is never diffed twice.
+
+**Rejected commands publish nothing** (D12): every rejection path (400/403/
+404/409) raises before any outbox row is written; the amendment rejection
+stores its auditable report in ``orchestration_plan_revision`` (an audit
+write, not a publication).
 """
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, replace
+from typing import Any, Literal
+
+import psycopg.errors
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from galaxy_common import (
+    IdempotencySpec,
+    OutboxRow,
+    TmfApiError,
+    TmfErrorKind,
+    TmfRequest,
+    TmfResponse,
+    db,
+    tmf_handler,
+)
+from galaxy_common.observability import get_correlation, new_correlation_id
+from galaxy_common.policy import authorize
+from galaxy_fulfillment_dsl.expand import InvalidSampleError, Sample, expand
+from orchestration import (
+    config,
+    deps,
+    domain,
+    events,
+    plan_builder,
+    reads,
+    repository,
+)
+
+__all__ = [
+    "act_on_fallout_task_handler",
+    "apply_amendment",
+    "apply_cancellation",
+    "apply_fallout_action",
+    "apply_hold",
+    "apply_unhold",
+    "hold_process_flow_handler",
+    "submit_amendment_handler",
+    "submit_cancellation_handler",
+    "trigger_plan_building",
+    "trigger_plan_building_handler",
+    "unhold_process_flow_handler",
+]
+
+logger = logging.getLogger(__name__)
+
+#: The Cedar command action gating every command (D14, m-1129).
+_COMMAND_ACTION = "orchestrationCommand"
+
+#: The plan states that accept an amendment (a running plan; a held plan is
+#: unheld first — the same stance the cancellation plan pins).
+_AMENDABLE_STATES = frozenset({"active"})
+
+#: The plan states that accept a cancellation (``plan_cancellation`` pins
+#: ``active → cancelling → cancelled``; ``cancelling`` re-enters idempotently).
+_CANCELLABLE_STATES = frozenset({"active", "cancelling"})
+
+
+# --------------------------------------------------------------------------
+# Closed command payloads (contract › additionalProperties: false — TM-ORCH-08)
+# --------------------------------------------------------------------------
+
+
+class PlanBuildingTriggerPayload(BaseModel):
+    """``POST /planBuildingTrigger`` body (closed)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    serviceOrderId: str = Field(min_length=1, max_length=128)
+
+
+class AmendmentPayload(BaseModel):
+    """``POST /processFlow/{id}/amendment`` body (closed)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    revisionRef: str = Field(min_length=1, max_length=128)
+
+
+class CancellationPayload(BaseModel):
+    """``POST /processFlow/{id}/cancellation`` body (closed)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cancellationRef: str = Field(min_length=1, max_length=128)
+
+
+class FalloutActionPayload(BaseModel):
+    """``POST /falloutTask/{id}/actions`` body (closed)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["retry", "skip", "compensate", "cancel"]
+    comment: str | None = Field(default=None, max_length=500)
+
+
+def _validate_body(request: TmfRequest, model: type[BaseModel]) -> BaseModel:
+    if request.json is None:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="A JSON request body is required",
+        )
+    try:
+        return model.model_validate(request.json)
+    except ValidationError as exc:
+        errors = exc.errors()
+        if errors:
+            first = errors[0]
+            loc = ".".join(str(part) for part in first.get("loc", ())) or "body"
+            error_type = str(first.get("type", ""))
+            if error_type == "extra_forbidden":
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InvalidInput",
+                    message=f"Unknown field '{loc}' is not allowed",
+                ) from exc
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"Invalid value for '{loc}': {first.get('msg', 'invalid value')}",
+            ) from exc
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput") from exc
+
+
+def _authorize_command(resource: str, resource_id: str | None = None) -> None:
+    """One fail-closed Cedar decision per command (D14): ``orchestrationCommand``
+    — customerProjectManager holds neither action; VP unavailable → 503, never
+    access."""
+    authorize(
+        action=_COMMAND_ACTION,
+        resource=resource,
+        resource_id=resource_id,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
+def _correlation_id() -> str:
+    correlation = get_correlation()
+    return correlation.correlation_id if correlation else new_correlation_id()
+
+
+def _publish_outbox_rows(rows: list[OutboxRow]) -> None:
+    """Post-commit publication with absorbed failure (the outbox sweeper
+    republishes anything unpublished — D12). A rejected command never reaches
+    here: its transaction wrote no outbox row."""
+    for row in rows:
+        try:
+            deps.get_publisher().publish(row.envelope)
+        except Exception as exc:  # noqa: BLE001 — publication is at-least-once
+            logger.warning(
+                "post-commit publish failed; the outbox sweeper republishes",
+                extra={"failure": type(exc).__name__},
+            )
+
+
+# --------------------------------------------------------------------------
+# Control callbacks and re-invoke (design › D7 / TM-ORCH-02)
+# --------------------------------------------------------------------------
+
+
+def _send_control_callback(item_id: str, command: str) -> bool:
+    """Send a ``{kind: "control", command}`` callback on the item's active
+    ``callback_id`` via ``lambda:SendDurableExecutionCallbackSuccess``.
+
+    The **pre-send state check is an optimization, not the guarantee**
+    (TM-ORCH-02): between this send and the callback landing, the item can
+    complete and cross PONR — the execution re-validates every control
+    command against its own phase and PONR position on receipt (the 3.2 rule
+    table) and rejects with a no-op + audit. Returns ``False`` when the item
+    carries no active callback id (the execution ended) or the delivery
+    failed (absorbed — logged; the sweeper/coordinator reconciles).
+    """
+    item = db.transaction(
+        lambda conn: repository.load_item(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    if item is None:
+        return False
+    callback_id = item.get("callback_id")
+    if not callback_id:
+        logger.warning(
+            "control callback skipped: the item carries no active callback id",
+            extra={"itemId": item_id, "command": command},
+        )
+        return False
+    payload = json.dumps({"kind": "control", "command": command}).encode("utf-8")
+    try:
+        deps.get_lambda_client().send_durable_execution_callback_success(
+            CallbackId=str(callback_id), Result=payload
+        )
+    except Exception as exc:  # noqa: BLE001 — a delivery failure is absorbed
+        # (CallbackTimeoutException: the callback expired/closed — the
+        # execution ended; the sweeper/coordinator reconciles). The error
+        # names only the exception type.
+        logger.warning(
+            "control callback delivery failed; absorbed",
+            extra={"command": command, "failure": type(exc).__name__},
+        )
+        return False
+    return True
+
+
+def _reinvoke_item(item: dict[str, Any], attempt: int) -> None:
+    """Coordinator re-invoke with the new attempt (the execution ended — a
+    fresh execution name ``<planItemId>-g<gen>-a<attempt>``; the stable-tuple
+    payload keeps the named-execution idempotency, design › Workflows)."""
+    arn = deps.plan_item_function_arn()
+    generation = int(item["execution_generation"])
+    execution_name = f"{item['id']}-g{generation}-a{attempt}"
+    payload = json.dumps(
+        {
+            "planItemId": item["id"],
+            "executionGeneration": generation,
+            "attempt": attempt,
+        }
+    ).encode("utf-8")
+    try:
+        deps.get_lambda_client().invoke(
+            FunctionName=arn,
+            InvocationType="Event",
+            DurableExecutionName=execution_name,
+            Payload=payload,
+        )
+    except Exception as exc:  # noqa: BLE001 — DurableExecutionAlreadyStarted
+        # Exception is a benign no-op (the state guard is the primary
+        # defense, design D3); any other failure is absorbed — the sweeper
+        # re-invokes unconfirmed starts.
+        logger.warning(
+            "item re-invoke failed; absorbed (the sweeper reconciles)",
+            extra={"itemId": item["id"], "failure": type(exc).__name__},
+        )
+
+
+# --------------------------------------------------------------------------
+# Plan building (the sync entry — a thin wrapper over the shared module)
+# --------------------------------------------------------------------------
+
+
+def trigger_plan_building(
+    service_order_id: str, *, correlation_id: str | None = None
+) -> dict[str, Any]:
+    """Build (or return the original of) the plan for a service order — the
+    one idempotent result (D1). The ``IdempotencyGateway`` wrapping lives in
+    the handler below; this function is the shared domain service the
+    coordinator's async branch also calls."""
+    result = plan_builder.build_plan_for_service_order(
+        service_order_id,
+        correlation_id=correlation_id or _correlation_id(),
+    )
+    return reads.plan_to_resource(result.plan)
+
+
+# --------------------------------------------------------------------------
+# Amendment (design › D8 / Flow 4 — shared with the coordinator's branch)
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AmendmentOutcome:
+    """The one amendment result: ``applied`` (the diff was committed),
+    ``already-applied`` (the revision ref was already applied — a duplicate
+    notification or a sync entry after the async branch; the plan is not
+    diffed twice) or ``rejected`` (post-PONR with no follow-on realization —
+    the TMF-shaped report names the item; **nothing is published**)."""
+
+    plan: dict[str, Any]
+    status: Literal["applied", "already-applied", "rejected"]
+    rejection: dict[str, Any] | None = None
+
+
+def _item_views_with_fingerprints(
+    items: list[dict[str, Any]],
+) -> list[domain.ItemView]:
+    """The plan items as the diff engine sees them, each carrying the
+    build-time input fingerprint the plan builder persisted (the item
+    table's only opaque slot readable at diff time)."""
+    views: list[domain.ItemView] = []
+    for item in items:
+        view = domain.ItemView.from_row(item)
+        resume = item.get("resume_state")
+        fingerprint = (
+            resume.get("inputFingerprint") if isinstance(resume, dict) else None
+        )
+        if isinstance(fingerprint, str):
+            view = replace(view, input_fingerprint=fingerprint)
+        views.append(view)
+    return views
+
+
+def _service_order_item_views(
+    order: dict[str, Any],
+) -> list[domain.ServiceOrderItemView]:
+    views: list[domain.ServiceOrderItemView] = []
+    for soi in order.get("serviceOrderItem") or []:
+        if not isinstance(soi, dict):
+            continue
+        views.append(
+            domain.ServiceOrderItemView(
+                id=str(soi["id"]),
+                fingerprint=plan_builder.input_fingerprint(soi),
+                site_id=plan_builder.site_of(soi),
+            )
+        )
+    return views
+
+
+def apply_amendment(
+    plan_id: str, revision_ref: str, *, correlation_id: str | None = None
+) -> AmendmentOutcome:
+    """Run the 3.3 diff against the running plan and apply or reject it —
+    the shared domain service (the router's sync command and the
+    coordinator's revision branch both call it; the
+    ``last_applied_revision_ref`` compare-and-set makes a duplicate
+    notification change nothing)."""
+    correlation_id = correlation_id or _correlation_id()
+
+    def load(conn: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        plan = repository.load_plan(conn, plan_id)
+        if plan is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND, message=f"No processFlow with id {plan_id}."
+            )
+        return plan, repository.load_items_for_plan(conn, plan_id)
+
+    plan, items = db.transaction(load, provider=deps.get_provider())
+    plan_view = domain.PlanView.from_row(plan)
+
+    if domain.revision_already_applied(plan=plan_view, revision_ref=revision_ref):
+        # A duplicate revision notification / a sync entry after the async
+        # branch: the original result, the plan is not diffed twice.
+        return AmendmentOutcome(plan=plan, status="already-applied")
+
+    if plan["state"] not in _AMENDABLE_STATES:
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=(f"A plan in state '{plan['state']}' cannot accept an amendment"),
+        )
+
+    # The current (post-revision) service order — the event is a trigger,
+    # not a data source (ADR-0015).
+    order = deps.get_upstream_client().get_service_order(plan["service_order_id"])
+    diff = domain.diff_revision(
+        service_order_items=_service_order_item_views(order),
+        plan_items=_item_views_with_fingerprints(items),
+    )
+
+    rejected_entries = [
+        entry
+        for entry in (*diff.changed, *diff.removed)
+        if entry.action == domain.DIFF_ACTION_FOLLOW_ON_OR_REJECT
+    ]
+    if rejected_entries:
+        # Post-PONR (or terminal) with no follow-on realization: the
+        # amendment is rejected with the TMF-shaped report naming the item.
+        # The auditable diff + report is stored (an audit write); **nothing
+        # is published**.
+        report = domain.build_amendment_rejection_report(
+            revision_ref=revision_ref, entries=rejected_entries
+        )
+
+        def store_rejection(conn: Any) -> None:
+            try:
+                repository.insert_revision(
+                    conn,
+                    plan_id=plan_id,
+                    generation=plan["generation"],
+                    revision_ref=revision_ref,
+                    diff=diff.to_dict(),
+                    outcome="rejected",
+                    rejection_report=report,
+                )
+            except psycopg.errors.UniqueViolation:
+                # The (plan_id, revision_ref) backstop: the rejection was
+                # already recorded — the rejection is idempotent.
+                pass
+
+        db.transaction(store_rejection, provider=deps.get_provider())
+        return AmendmentOutcome(plan=plan, status="rejected", rejection=report)
+
+    # Resolve + expand the added items BEFORE the transaction (network I/O).
+    additions: list[tuple[dict[str, Any], list[Any], dict[str, str | None], Any]] = []
+    soi_by_id = {
+        str(soi["id"]): soi
+        for soi in order.get("serviceOrderItem") or []
+        if isinstance(soi, dict)
+    }
+    for entry in diff.added:
+        soi = soi_by_id.get(entry.service_order_item_id)
+        if soi is None:
+            continue
+        service = soi.get("service") or {}
+        specification = service.get("serviceSpecification") or {}
+        spec_id = specification.get("id")
+        if not spec_id:
+            continue
+        resolved = deps.get_catalog_client().resolve_published_pattern(str(spec_id))
+        sites = plan_builder.sites_of(soi)
+        try:
+            preview = expand(resolved.document, Sample.of(sites))
+        except InvalidSampleError as exc:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION, reason="InvalidSample", message=str(exc)
+            ) from exc
+        step_names: dict[str, str | None] = {}
+        for step in resolved.document.get("steps") or []:
+            if isinstance(step, dict) and step.get("id"):
+                name = step.get("name")
+                step_names[str(step["id"])] = str(name) if name else None
+        additions.append((soi, list(preview.items), step_names, resolved))
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]] | None:
+        applied = repository.compare_and_set_revision_ref(
+            conn, plan_id, revision_ref=revision_ref
+        )
+        if not applied:
+            # A concurrent winner applied the ref first — the loser reloads
+            # and returns the original result (the plan is not diffed twice).
+            return None
+        generation = domain.next_revision_generation(plan=plan_view)
+        if not repository.increment_plan_generation(
+            conn, plan_id, generation=generation
+        ):
+            # A concurrent amendment changed the generation: raise a
+            # retryable serialization conflict so the whole transaction
+            # retries (galaxy-dsql OCC rule).
+            raise psycopg.errors.SerializationFailure(
+                "concurrent plan generation change"
+            )
+        repository.insert_revision(
+            conn,
+            plan_id=plan_id,
+            generation=generation,
+            revision_ref=revision_ref,
+            diff=diff.to_dict(),
+            outcome="applied",
+            rejection_report=None,
+        )
+        for soi, preview_items, step_names, resolved in additions:
+            fingerprint = plan_builder.input_fingerprint(soi)
+            id_map: dict[str, str] = {}
+            for plan_item in preview_items:
+                row_id = repository.insert_item(
+                    conn,
+                    plan_id=plan_id,
+                    service_order_id=plan["service_order_id"],
+                    product_order_id=plan["product_order_id"],
+                    service_order_item_id=str(soi["id"]),
+                    pattern_id=resolved.pattern_id,
+                    pattern_version=resolved.version,
+                    step_id=plan_item.step_id,
+                    step_name=step_names.get(plan_item.step_id),
+                    site_id=plan_item.site_id,
+                    depends_on=[id_map[dep] for dep in plan_item.depends_on],
+                    ponr=plan_item.ponr,
+                    due_date=None,
+                    resume_state={"inputFingerprint": fingerprint},
+                )
+                id_map[plan_item.item_id] = row_id
+        updated = repository.load_plan(conn, plan_id)
+        assert updated is not None
+        outbox_row = events.write_outbox(
+            conn,
+            events.plan_state_change_spec(updated, previous_state=plan["state"]),
+            correlation_id=correlation_id,
+        )
+        return updated, [outbox_row]
+
+    result = db.transaction(work, provider=deps.get_provider())
+    if result is None:
+        winner = db.transaction(
+            lambda conn: repository.load_plan(conn, plan_id),
+            provider=deps.get_provider(),
+        )
+        assert winner is not None
+        return AmendmentOutcome(plan=winner, status="already-applied")
+    updated, outbox_rows = result
+    _publish_outbox_rows(outbox_rows)
+
+    # Post-commit: pre-PONR changed items receive the amend control callback
+    # (the pre-send check is an optimization — the execution re-validates on
+    # receipt, TM-ORCH-02).
+    for entry in diff.changed:
+        if entry.action == domain.DIFF_ACTION_AMEND and entry.item_id:
+            _send_control_callback(entry.item_id, "amend")
+    return AmendmentOutcome(plan=updated, status="applied")
+
+
+# --------------------------------------------------------------------------
+# Cancellation (design › D8 / Flow 3 — shared with the coordinator's branch)
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CancellationOutcome:
+    """The one cancellation result: ``accepted`` (the plan is ``cancelling``
+    — or ``cancelled`` when every item was already terminal — with pending
+    items cancelled in-transaction and pre-PONR running items sent the cancel
+    control callback) or ``already-cancelled`` (the same cancellation ref
+    re-enters idempotently; nothing changes, nothing is published)."""
+
+    plan: dict[str, Any]
+    status: Literal["accepted", "already-cancelled"]
+    cancel_callbacks: tuple[str, ...] = ()
+
+
+def apply_cancellation(
+    plan_id: str, cancellation_ref: str, *, correlation_id: str | None = None
+) -> CancellationOutcome:
+    """Stop the plan (design › D8 / Flow 3) — the shared domain service."""
+    correlation_id = correlation_id or _correlation_id()
+
+    def load(conn: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        plan = repository.load_plan(conn, plan_id)
+        if plan is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND, message=f"No processFlow with id {plan_id}."
+            )
+        return plan, repository.load_items_for_plan(conn, plan_id)
+
+    plan, items = db.transaction(load, provider=deps.get_provider())
+
+    if plan["state"] == "cancelled" and plan["cancellation_ref"] == cancellation_ref:
+        # A duplicate cancellation: deduped, nothing changes, nothing is
+        # published.
+        return CancellationOutcome(plan=plan, status="already-cancelled")
+
+    cancellation = domain.plan_cancellation(
+        plan=domain.PlanView.from_row(plan),
+        items=[domain.ItemView.from_row(item) for item in items],
+        cancellation_ref=cancellation_ref,
+    )
+    if not cancellation.applicable:
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=f"Cancellation not applicable: {cancellation.reason}",
+        )
+
+    # The plan ends ``cancelled`` once every item is terminal — counting the
+    # pending items this transaction cancels (the load-time
+    # ``cancellation.all_terminal`` predates those cancels).
+    cancel_pending_set = set(cancellation.cancel_pending)
+    finalizable = all(
+        item["state"] in domain.ITEM_TERMINAL_STATES or item["id"] in cancel_pending_set
+        for item in items
+    )
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]] | None:
+        outbox_rows: list[OutboxRow] = []
+        current_state = plan["state"]
+        if current_state == "active":
+            # The pinned machine: active → cancelling → cancelled. The plan
+            # moves to ``cancelling`` and records the traceable cancellation
+            # request; it ends ``cancelled`` only once every item is terminal
+            # (the finalize below — for the active entry only; a re-entered
+            # ``cancelling`` plan is finalized by the coordinator's roll-up
+            # from the committed item rows, never re-published here).
+            repository.update_plan_state(
+                conn, plan_id, state="cancelling", jeopardy=plan["jeopardy"]
+            )
+            repository.set_plan_cancellation_ref(
+                conn, plan_id, cancellation_ref=cancellation_ref
+            )
+            outbox_rows.append(
+                events.write_outbox(
+                    conn,
+                    events.plan_state_change_spec(
+                        {**plan, "state": "cancelling"}, previous_state=current_state
+                    ),
+                    correlation_id=correlation_id,
+                )
+            )
+        # Pending items are cancelled in-transaction (no execution exists
+        # yet); the conditional guard keeps an item that started since the
+        # plan was loaded on the control-callback path.
+        for item_id in cancellation.cancel_pending:
+            if repository.cancel_pending_item(conn, item_id):
+                item = repository.load_item(conn, item_id)
+                if item is not None:
+                    outbox_rows.append(
+                        events.write_outbox(
+                            conn,
+                            events.item_state_change_spec(
+                                item, previous_state="pending"
+                            ),
+                            correlation_id=correlation_id,
+                        )
+                    )
+        if current_state == "active" and finalizable:
+            # Every item was already terminal (or is cancelled above): the
+            # plan ends ``cancelled`` now, traceable to the cancellation ref.
+            repository.update_plan_state(
+                conn, plan_id, state="cancelled", jeopardy=plan["jeopardy"]
+            )
+            outbox_rows.append(
+                events.write_outbox(
+                    conn,
+                    events.plan_state_change_spec(
+                        {**plan, "state": "cancelled"}, previous_state="cancelling"
+                    ),
+                    correlation_id=correlation_id,
+                )
+            )
+        if not outbox_rows:
+            # A re-entry with nothing left to do: effect-free (a duplicate
+            # cancellation changes nothing and publishes nothing).
+            return None
+        updated = repository.load_plan(conn, plan_id)
+        assert updated is not None
+        return updated, outbox_rows
+
+    result = db.transaction(work, provider=deps.get_provider())
+    if result is None:
+        return CancellationOutcome(plan=plan, status="already-cancelled")
+    updated, outbox_rows = result
+    _publish_outbox_rows(outbox_rows)
+
+    # Post-commit: running pre-PONR items receive the cancel control callback
+    # and run their compensations (the execution re-validates on receipt —
+    # TM-ORCH-02). Post-PONR items are reported upstream by the coordinator
+    # (workMustStop + per-item PONR facts), never silently cancelled.
+    sent: list[str] = []
+    for item_id in cancellation.cancel_callbacks:
+        if _send_control_callback(item_id, "cancel"):
+            sent.append(item_id)
+    return CancellationOutcome(
+        plan=updated, status="accepted", cancel_callbacks=tuple(sent)
+    )
+
+
+# --------------------------------------------------------------------------
+# Hold / unhold (a hold freezes progress — the ready-item rule)
+# --------------------------------------------------------------------------
+
+
+def apply_hold(plan_id: str, *, correlation_id: str | None = None) -> dict[str, Any]:
+    """Move the plan ``active → hold``. A held plan is **frozen**: the
+    ready-item computation returns nothing while the plan is not ``active``
+    (an item completing during the hold does not start its dependents — the
+    coordinator's advance branch enforces it from the committed row)."""
+    correlation_id = correlation_id or _correlation_id()
+
+    def load(conn: Any) -> dict[str, Any]:
+        plan = repository.load_plan(conn, plan_id)
+        if plan is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND, message=f"No processFlow with id {plan_id}."
+            )
+        return plan
+
+    plan = db.transaction(load, provider=deps.get_provider())
+    if not domain.can_transition_plan(plan["state"], "hold"):
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=f"A plan in state '{plan['state']}' cannot be held",
+        )
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]]:
+        repository.set_plan_hold(conn, plan_id, state="hold", hold_reason=None)
+        updated = repository.load_plan(conn, plan_id)
+        assert updated is not None
+        outbox_row = events.write_outbox(
+            conn,
+            events.plan_state_change_spec(updated, previous_state=plan["state"]),
+            correlation_id=correlation_id,
+        )
+        return updated, [outbox_row]
+
+    updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    _publish_outbox_rows(outbox_rows)
+    return updated
+
+
+def apply_unhold(plan_id: str, *, correlation_id: str | None = None) -> dict[str, Any]:
+    """Move the plan ``hold → active``; the coordinator starts newly eligible
+    items (the ready-item rule unfreezes)."""
+    correlation_id = correlation_id or _correlation_id()
+
+    def load(conn: Any) -> dict[str, Any]:
+        plan = repository.load_plan(conn, plan_id)
+        if plan is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND, message=f"No processFlow with id {plan_id}."
+            )
+        return plan
+
+    plan = db.transaction(load, provider=deps.get_provider())
+    if not domain.can_transition_plan(plan["state"], "active"):
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=f"A plan in state '{plan['state']}' cannot be unheld",
+        )
+
+    def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]]:
+        repository.set_plan_hold(conn, plan_id, state="active", hold_reason=None)
+        updated = repository.load_plan(conn, plan_id)
+        assert updated is not None
+        outbox_row = events.write_outbox(
+            conn,
+            events.plan_state_change_spec(updated, previous_state=plan["state"]),
+            correlation_id=correlation_id,
+        )
+        return updated, [outbox_row]
+
+    updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
+    _publish_outbox_rows(outbox_rows)
+    return updated
+
+
+# --------------------------------------------------------------------------
+# Fallout actions (design › D7)
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FalloutActionOutcome:
+    """The applied action: the resolved fallout task and, for a retry whose
+    execution had ended, whether the coordinator re-invoke was issued."""
+
+    task: dict[str, Any]
+    action: str
+    reinvoke: bool = False
+
+
+def apply_fallout_action(
+    task_id: str, action: str, comment: str | None, *, correlation_id: str | None = None
+) -> FalloutActionOutcome:
+    """Apply one operator action to an open fallout task (design › D7).
+
+    ``retry`` increments the attempt and re-runs the item from its failed
+    step — via a ``retry`` control callback when the execution is still
+    waiting, or a coordinator re-invoke with the new attempt (fresh execution
+    name) when it has ended; ``skip`` marks the item skipped (the coordinator
+    makes dependents eligible from the committed row); ``compensate``/
+    ``cancel`` run the saga via a control callback — **pre-PONR only**.
+    """
+    correlation_id = correlation_id or _correlation_id()
+
+    def load(conn: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        task = repository.load_fallout_task(conn, task_id)
+        if task is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"No fallout task with id {task_id}.",
+            )
+        item = repository.load_item(conn, task["item_id"])
+        if item is None:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"No plan item with id {task['item_id']}.",
+            )
+        return task, item
+
+    task, item = db.transaction(load, provider=deps.get_provider())
+
+    if task["state"] != "open":
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=f"The fallout task is already {task['state']}",
+        )
+    if item["state"] != "fallout":
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=(
+                f"The item is no longer in fallout (state '{item['state']}'); "
+                "the action does not apply"
+            ),
+        )
+
+    if action in ("compensate", "cancel"):
+        # Pre-PONR only (the task text; the saga runs before the point of no
+        # return — past it the item is reported, never changed in place).
+        all_items = db.transaction(
+            lambda conn: repository.load_items_for_plan(conn, task["plan_id"]),
+            provider=deps.get_provider(),
+        )
+        position = domain.compute_ponr_position(
+            item=domain.ItemView.from_row(item),
+            items=[domain.ItemView.from_row(other) for other in all_items],
+        )
+        if position != "pre":
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message=(
+                    f"Item {item['id']} is {position} its point of no return; "
+                    f"'{action}' is accepted only before PONR"
+                ),
+            )
+        if not item.get("callback_id"):
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message=(
+                    "The item's execution has ended; the saga requires a "
+                    "waiting execution"
+                ),
+            )
+
+    if action == "retry":
+        new_attempt = int(item["attempt"]) + 1
+
+        def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]]:
+            if not repository.retry_item(conn, item["id"], attempt=new_attempt):
+                raise TmfApiError(
+                    TmfErrorKind.STATE_CONFLICT,
+                    reason="StateConflict",
+                    message="The item is no longer in fallout",
+                )
+            repository.resolve_fallout_task(
+                conn,
+                task_id,
+                state="resolved",
+                last_action="retry",
+                action_comment=comment,
+            )
+            updated = repository.load_item(conn, item["id"])
+            assert updated is not None
+            outbox_row = events.write_outbox(
+                conn,
+                events.item_state_change_spec(updated, previous_state="fallout"),
+                correlation_id=correlation_id,
+            )
+            return updated, [outbox_row]
+
+        updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
+        _publish_outbox_rows(outbox_rows)
+        # The execution is still waiting (wait-for-operator) → the retry
+        # control callback; it ended → the coordinator re-invoke with the
+        # new attempt (fresh execution name).
+        reinvoke = not updated.get("callback_id")
+        if reinvoke:
+            _reinvoke_item(updated, new_attempt)
+        else:
+            _send_control_callback(item["id"], "retry")
+        resolved_task = db.transaction(
+            lambda conn: repository.load_fallout_task(conn, task_id),
+            provider=deps.get_provider(),
+        )
+        assert resolved_task is not None
+        return FalloutActionOutcome(
+            task=resolved_task, action="retry", reinvoke=reinvoke
+        )
+
+    if action == "skip":
+
+        def work_skip(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]]:
+            if not repository.skip_item(conn, item["id"]):
+                raise TmfApiError(
+                    TmfErrorKind.STATE_CONFLICT,
+                    reason="StateConflict",
+                    message="The item is no longer in fallout",
+                )
+            repository.resolve_fallout_task(
+                conn,
+                task_id,
+                state="resolved",
+                last_action="skip",
+                action_comment=comment,
+            )
+            updated = repository.load_item(conn, item["id"])
+            assert updated is not None
+            outbox_row = events.write_outbox(
+                conn,
+                events.item_state_change_spec(updated, previous_state="fallout"),
+                correlation_id=correlation_id,
+            )
+            return updated, [outbox_row]
+
+        _skipped, skip_rows = db.transaction(work_skip, provider=deps.get_provider())
+        _publish_outbox_rows(skip_rows)
+    else:  # compensate | cancel — the saga runs in the execution
+
+        def work_saga(conn: Any) -> None:
+            repository.resolve_fallout_task(
+                conn,
+                task_id,
+                state="resolved",
+                last_action=action,
+                action_comment=comment,
+            )
+
+        db.transaction(work_saga, provider=deps.get_provider())
+        _send_control_callback(item["id"], action)
+
+    resolved_task = db.transaction(
+        lambda conn: repository.load_fallout_task(conn, task_id),
+        provider=deps.get_provider(),
+    )
+    assert resolved_task is not None
+    return FalloutActionOutcome(task=resolved_task, action=action)
+
+
+# --------------------------------------------------------------------------
+# Handler bodies (thin: authorize → validate → core → map)
+# --------------------------------------------------------------------------
+
+
+def trigger_plan_building_request(request: TmfRequest) -> TmfResponse:
+    _authorize_command("ProcessFlow")
+    body = _validate_body(request, PlanBuildingTriggerPayload)
+    assert isinstance(body, PlanBuildingTriggerPayload)
+    return TmfResponse(200, trigger_plan_building(body.serviceOrderId))
+
+
+def submit_amendment_request(plan_id: str, request: TmfRequest) -> TmfResponse:
+    _authorize_command("ProcessFlow", resource_id=plan_id)
+    body = _validate_body(request, AmendmentPayload)
+    assert isinstance(body, AmendmentPayload)
+    outcome = apply_amendment(plan_id, body.revisionRef)
+    if outcome.status == "rejected":
+        rejection = outcome.rejection or {}
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            code="409",
+            reason="AmendmentRejectedPastPONR",
+            message=str(rejection.get("message", "The amendment was rejected.")),
+        )
+    return TmfResponse(200, reads.plan_to_resource(outcome.plan))
+
+
+def submit_cancellation_request(plan_id: str, request: TmfRequest) -> TmfResponse:
+    _authorize_command("ProcessFlow", resource_id=plan_id)
+    body = _validate_body(request, CancellationPayload)
+    assert isinstance(body, CancellationPayload)
+    outcome = apply_cancellation(plan_id, body.cancellationRef)
+    return TmfResponse(200, reads.plan_to_resource(outcome.plan))
+
+
+def hold_request(plan_id: str, request: TmfRequest) -> TmfResponse:
+    _authorize_command("ProcessFlow", resource_id=plan_id)
+    return TmfResponse(200, reads.plan_to_resource(apply_hold(plan_id)))
+
+
+def unhold_request(plan_id: str, request: TmfRequest) -> TmfResponse:
+    _authorize_command("ProcessFlow", resource_id=plan_id)
+    return TmfResponse(200, reads.plan_to_resource(apply_unhold(plan_id)))
+
+
+def act_on_fallout_task_request(task_id: str, request: TmfRequest) -> TmfResponse:
+    _authorize_command("FalloutTask", resource_id=task_id)
+    body = _validate_body(request, FalloutActionPayload)
+    assert isinstance(body, FalloutActionPayload)
+    outcome = apply_fallout_action(task_id, body.action, body.comment)
+    return TmfResponse(200, reads.fallout_to_resource(outcome.task))
+
+
+# --------------------------------------------------------------------------
+# tmf_handler wiring (auth required-by-default; Idempotency-Key required on
+# every command — the gateway replays the original status+body)
+# --------------------------------------------------------------------------
+
+trigger_plan_building_handler = tmf_handler(
+    trigger_plan_building_request,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="planBuildingTrigger.create",
+    auth=config.auth_config(),
+)
+
+
+def _amendment_core(request: TmfRequest) -> TmfResponse:
+    plan_id = reads.path_id(request, "processFlow")
+    if plan_id is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return submit_amendment_request(plan_id, request)
+
+
+def _cancellation_core(request: TmfRequest) -> TmfResponse:
+    plan_id = reads.path_id(request, "processFlow")
+    if plan_id is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return submit_cancellation_request(plan_id, request)
+
+
+def _hold_core(request: TmfRequest) -> TmfResponse:
+    plan_id = reads.path_id(request, "processFlow")
+    if plan_id is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return hold_request(plan_id, request)
+
+
+def _unhold_core(request: TmfRequest) -> TmfResponse:
+    plan_id = reads.path_id(request, "processFlow")
+    if plan_id is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return unhold_request(plan_id, request)
+
+
+def _fallout_action_core(request: TmfRequest) -> TmfResponse:
+    task_id = reads.path_id(request, "falloutTask")
+    if task_id is None:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return act_on_fallout_task_request(task_id, request)
+
+
+submit_amendment_handler = tmf_handler(
+    _amendment_core,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="processFlow.amendment",
+    auth=config.auth_config(),
+)
+
+submit_cancellation_handler = tmf_handler(
+    _cancellation_core,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="processFlow.cancellation",
+    auth=config.auth_config(),
+)
+
+hold_process_flow_handler = tmf_handler(
+    _hold_core,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="processFlow.hold",
+    auth=config.auth_config(),
+)
+
+unhold_process_flow_handler = tmf_handler(
+    _unhold_core,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="processFlow.unhold",
+    auth=config.auth_config(),
+)
+
+act_on_fallout_task_handler = tmf_handler(
+    _fallout_action_core,
+    idempotency=IdempotencySpec(required=True),
+    handler_name="falloutTask.action",
+    auth=config.auth_config(),
+)
