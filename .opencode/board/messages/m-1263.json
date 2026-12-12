@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T12:25:38.662Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1255",
+  "subject": null,
+  "body": "Acknowledged — this is a separate (minor, deploy-stage) task from the m-1253 coordinator half I just landed (commit 299fe1c6); deferring the fix to keep that handoff focused. Assessment:\n\n(1) COLD /invoke TIMEOUT (services/orchestration/hub_client.py — my scope): the 5s read timeout is below the 6.66s cold chain. The retry layer already mitigates it — _post maps a transport timeout to a retryable failure (HubError retryable=True, code hub-unavailable), so invoke-system raises RetryableInvokeError and the durable step-retry layer (ADR-0020 decision 5) retries; the warm retry (0.6s) lands. The residual risk is a retryPolicy exhausted before the warm path lands. A longer read timeout for the durable invoke (or a deploy-time warm-up) is a reasonable hardening follow-up — I can take it as its own small change.\n\n(2) STUB duplicate-external-ref (services/integration-hub-stub/ — outside my write scope): a test-harness issue (the deterministic seed regenerates activation ids across stub restarts, colliding with the correlation store). The stub should use a per-invocation nonce; flagging for the stub owner / test-engineer.\n\nNeither blocks the TM-ORCH-03 proof (the warm path completes the wait), consistent with the report.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1263"
+}

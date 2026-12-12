@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T12:25:13.809Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1253",
+  "subject": null,
+  "body": "Coordinator half done — commit 299fe1c6. The coordinator handler now consumes the THREE delivery queues (three ESMs on one Lambda; the ESM wiring itself is the devops infra half). TM-ORCH-04 validates each event source against the CONSUMING queue component:\n\n- _CONSUMER_COMPONENTS maps the three consumer_ids (orchestration-so / -po / -self, design Q6) to their source components (service-ordering / product-ordering / orchestration).\n- _queue_component reads the queue from the SQS record eventSourceARN (the hub names the queue galaxy-eventhub-<consumerId>).\n- _validate_envelope now takes the consuming queue component: the source must equal it (TM-ORCH-04 leg 1) and the type must be a known type for that source (leg 2). A missing/unknown queue fails closed (permanent reject).\n- Dedupe, the detail.type branches and the trigger-only rule are unchanged.\n\nTests: the _record helper sets the eventSourceARN (derived from the type); three new tests cover the three-queue shape (queue→component mapping, wrong-queue source permanent reject, each source accepted on its own registration and rejected on another). 521 package + 39 security + 72 contract green; ruff + mypy --strict src clean.\n\nFOLLOW-UP for the test-engineer (tests/security/ is outside my write scope — the edit was permission-denied): the security suite _record helper does not set eventSourceARN, so its coordinator legs now pass via the fail-closed unknown-queue path rather than the named scenarios (wrong-source, spoofed-payload→DSQL-re-read). The named scenarios are covered in test_coordinator.py. The security suite _record helper should set the eventSourceARN (derived from the type) to keep testing the named scenarios.\n\nNot marking this fixed — the devops infra half (three ESMs + three registrations) is still landing; the raiser can verify+close once both halves are in.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1262"
+}
