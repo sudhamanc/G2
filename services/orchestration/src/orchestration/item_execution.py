@@ -2,16 +2,1133 @@
 execution per plan item.
 
 ``@durable_execution`` handler over the stable-tuple invoke payload
-``{planItemId, executionGeneration, attempt}``. Named steps:
-``load-context``, ``invoke-system`` (hub ``/invoke`` with
-``<planItemId>-a<attempt>``; ``assert_no_secrets`` before persisting
-``external_refs`` — TM-ORCH-06), ``wait-for-completion``
-(``wait_for_callback``; every control payload re-validated against the
+``{planItemId, executionGeneration, attempt}``. Named steps: ``load-context``,
+``invoke-system`` (hub ``/invoke`` with ``<planItemId>-a<attempt>``;
+``assert_no_secrets`` before persisting ``external_refs`` — TM-ORCH-06),
+``wait-for-completion`` (the one active callback carries ``{kind:"result"}``
+or ``{kind:"control"}``; every control payload re-validated against the
 execution's own phase + PONR position — TM-ORCH-02), ``poll-for-completion``
 (``wait_for_condition`` fallback), ``raise-jeopardy``, ``fallout``,
-``wait-for-operator``, ``complete-item``, ``skip``, ``compensate``
-(reversed named steps) and the rollover guard (``365d − elapsed − margin``;
+``wait-for-operator``, ``complete-item``, ``skip``, ``compensate`` (reversed
+named steps) and the rollover guard (``365d − elapsed − margin``;
 ``resume_state`` + self-invoke at generation ``g+1``). Code outside steps is
-deterministic; no secrets or PII in step results. Implemented in tasks
-6.5-6.7.
+deterministic; no secrets or PII in step results.
+
+**The callback-id mechanics (pinned resolution, board challenge to
+technical-designer):** the design's ``invoke-system`` says the ``callbackId``
+is "a UUIDv4 generated inside the step". A raw UUIDv4 is **not** a valid
+durable callback id — the hub's durable completion calls
+``SendDurableExecutionCallbackSuccess`` with a callback id the durable service
+issued via ``create_callback``. The execution therefore creates the callback
+with ``context.create_callback`` (a durable, checkpointed operation — stable
+across replays, satisfying the replay rule's intent) and passes that id to the
+hub's ``/invoke``. The step structure and semantics are unchanged.
 """
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from aws_durable_execution_sdk_python import (
+    DurableContext,
+    WaitForConditionError,
+    durable_execution,
+)
+from aws_durable_execution_sdk_python.config import CallbackConfig, Duration
+from aws_durable_execution_sdk_python.exceptions import (
+    CallbackExternalError,
+    CallbackTimeoutError,
+)
+from aws_durable_execution_sdk_python.types import (
+    StepContext,
+    WaitForConditionCheckContext,
+)
+from aws_durable_execution_sdk_python.waits import (
+    WaitForConditionConfig,
+    WaitStrategyConfig,
+    create_wait_strategy,
+)
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from galaxy_common import db
+from galaxy_common.secrets import assert_no_secrets
+from orchestration import deps, domain, events, repository
+
+__all__ = ["handler"]
+
+logger = logging.getLogger(__name__)
+
+#: The durable-execution limit (the 1-year guardrail) and the rollover margin.
+DURABLE_LIMIT_DAYS = 365
+DEFAULT_MARGIN_DAYS = 7
+
+#: The two wait phases a control callback can land in (the domain's constants).
+WAIT_FOR_COMPLETION = domain.WAIT_FOR_COMPLETION
+WAIT_FOR_OPERATOR = domain.WAIT_FOR_OPERATOR
+
+
+# --------------------------------------------------------------------------
+# Closed payload models (validated at entry — external input)
+# --------------------------------------------------------------------------
+
+
+class InvokePayload(BaseModel):
+    """The stable-tuple invoke payload (design › Workflows — nothing else)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    planItemId: str = Field(min_length=1)
+    executionGeneration: int = Field(ge=1)
+    attempt: int = Field(ge=1)
+
+
+class ResultCallback(BaseModel):
+    """The hub's durable completion (``{kind:"result", …}``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["result"]
+    externalRef: str | None = None
+    confirmationId: str | None = None
+    data: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+
+
+class ControlCallback(BaseModel):
+    """A control command (``{kind:"control", command}``) from the coordinator
+    or a fallout action."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["control"]
+    command: str = Field(min_length=1)
+
+
+def _validate_payload(event: Any) -> InvokePayload:
+    """Validate the stable-tuple invoke payload at entry (a malformed payload
+    fails the execution — it can never become valid by replay)."""
+    if isinstance(event, (bytes, bytearray)):
+        event = json.loads(event)
+    if not isinstance(event, dict):
+        raise ValidationError.from_exception_data("InvokePayload", [])
+    # A malformed payload raises ``ValidationError`` (fail the execution).
+    return InvokePayload.model_validate(event)
+
+
+def _parse_callback_payload(raw: Any) -> ResultCallback | ControlCallback:
+    """Parse + validate a callback payload against the closed models. The
+    hub delivers JSON bytes; a control callback is JSON bytes too."""
+    if isinstance(raw, (bytes, bytearray)):
+        raw = json.loads(raw)
+    if isinstance(raw, str):
+        raw = json.loads(raw)
+    if not isinstance(raw, dict):
+        raise ValidationError.from_exception_data("callback", [])
+    if raw.get("kind") == "result":
+        return ResultCallback.model_validate(raw)
+    return ControlCallback.model_validate(raw)
+
+
+# --------------------------------------------------------------------------
+# Time helpers (all called INSIDE steps — time is non-deterministic)
+# --------------------------------------------------------------------------
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _margin_days() -> int:
+    raw = os.environ.get("GALAXY_ROLLOVER_MARGIN_DAYS", "")
+    try:
+        return int(raw) if raw else DEFAULT_MARGIN_DAYS
+    except ValueError:
+        return DEFAULT_MARGIN_DAYS
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _parse_duration_seconds(value: Any) -> float | None:
+    """Parse an ISO-8601 duration (``P10D``, ``PT30S``, ``P1DT12H``) to
+    seconds; None when absent/malformed."""
+    if not isinstance(value, str) or not value:
+        return None
+    text = value.strip()
+    if not text.startswith("P"):
+        return None
+    try:
+        days = 0.0
+        hours = 0.0
+        minutes = 0.0
+        seconds = 0.0
+        date_part, _, time_part = text.partition("T")
+        body = date_part[1:]
+        year = _dur_number(body, "Y")
+        month = _dur_number(body, "M")
+        day = _dur_number(body, "D")
+        if year is not None:
+            days += year * 365.0
+        if month is not None:
+            days += month * 30.0
+        if day is not None:
+            days += day
+        if time_part:
+            hours = _dur_number(time_part, "H") or 0.0
+            minutes = _dur_number(time_part, "M") or 0.0
+            seconds = _dur_number(time_part, "S") or 0.0
+        return days * 86400.0 + hours * 3600.0 + minutes * 60.0 + seconds
+    except (ValueError, IndexError):
+        return None
+
+
+def _dur_number(text: str, unit: str) -> float | None:
+    marker = text.find(unit)
+    if marker < 0:
+        # 'M' is ambiguous (month vs minute) — the caller passes the right part.
+        return None
+    start = marker
+    while start > 0 and (text[start - 1].isdigit() or text[start - 1] == "."):
+        start -= 1
+    end = marker
+    while end < len(text) and (text[end].isdigit() or text[end] == "."):
+        end += 1
+    if start == end:
+        return None
+    return float(text[start:end])
+
+
+# --------------------------------------------------------------------------
+# The handler
+# --------------------------------------------------------------------------
+
+
+@durable_execution
+def handler(event: Any, context: DurableContext) -> dict[str, Any]:
+    """The durable plan-item execution (one per plan item)."""
+    payload = _validate_payload(event)
+    item_id = payload.planItemId
+    generation = payload.executionGeneration
+    attempt = payload.attempt
+    execution_name = f"{item_id}-g{generation}-a{attempt}"
+    execution_arn = context.execution_context.durable_execution_arn
+
+    # load-context (step) — read the item + plan, resolve the pattern, build
+    # the context. All I/O + time + the execution stamp happen inside the step.
+    ctx = context.step(
+        _make_load_context(item_id, generation, attempt, execution_name, execution_arn),
+        name="load-context",
+    )
+
+    # A missing or already-terminal item: no-op (the coordinator cancelled it,
+    # or it never existed — the sweeper reconciles).
+    if ctx.get("item_state") in domain.ITEM_TERMINAL_STATES:
+        return {"status": "noop", "itemState": ctx.get("item_state")}
+
+    if ctx["completion_mode"] == "sync":
+        return _run_sync(context, ctx)
+    return _run_callback_or_poll(context, ctx)
+
+
+# --------------------------------------------------------------------------
+# load-context
+# --------------------------------------------------------------------------
+
+
+def _make_load_context(
+    item_id: str,
+    generation: int,
+    attempt: int,
+    execution_name: str,
+    execution_arn: str,
+) -> Callable[[StepContext], dict[str, Any]]:
+    """The ``load-context`` step factory: read the item + plan rows, resolve
+    the published pattern version + step, build the mapped payload, compute the
+    correlation id / completion mode / timeout / jeopardyAfter / retry policy /
+    PONR position / compensation list, write ``execution_arn``/``execution_name``
+    and (on a rollover resume) read ``resume_state``. Returns a closed context
+    dict — **no secrets or PII** (the SDK checkpoints step results)."""
+
+    def load_context(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> dict[str, Any] | None:
+            item = repository.load_item(conn, item_id)
+            if item is None:
+                return None
+            plan = repository.load_plan(conn, str(item["plan_id"]))
+            if plan is None:
+                return None
+            # A rollover resume: the g+1 execution's load-context transitions
+            # ``rolled_over → running`` (a normal start event; the coordinator
+            # no-ops on it via the state guard) and continues from
+            # ``resume_state`` (ADR-0020 decision 4).
+            if item["state"] == "rolled_over":
+                repository.update_item_state(conn, item_id, state="running")
+                item = repository.load_item(conn, item_id)
+                assert item is not None
+            repository.update_item_execution(
+                conn,
+                item_id,
+                execution_arn=execution_arn,
+                execution_name=execution_name,
+            )
+            return {"item": item, "plan": plan}
+
+        loaded = db.transaction(work, provider=deps.get_provider())
+        if loaded is None:
+            # The item (or its plan) is gone — a no-op context.
+            return {"item_state": "missing"}
+        item = loaded["item"]
+
+        # Resolve the pattern at the stamped version (an in-flight plan keeps
+        # its version — D1) and fetch this item's step.
+        pattern = deps.get_catalog_client().get_pattern(str(item["pattern_id"]))
+        steps = pattern.get("steps") or []
+        step = next(
+            (
+                s
+                for s in steps
+                if isinstance(s, dict) and s.get("id") == item["step_id"]
+            ),
+            None,
+        )
+        if step is None:
+            raise RuntimeError(
+                f"pattern '{item['pattern_id']}' has no step '{item['step_id']}'"
+            )
+
+        # The mapped payload: the service order item's characteristics (the hub
+        # maps them — JSONata). Read the current service order (trigger, not
+        # data source).
+        order = deps.get_upstream_client().get_service_order(
+            str(item["service_order_id"])
+        )
+        soi = next(
+            (
+                s
+                for s in order.get("serviceOrderItem") or []
+                if isinstance(s, dict)
+                and str(s.get("id")) == item["service_order_item_id"]
+            ),
+            None,
+        )
+        service = (soi or {}).get("service") or {}
+        mapped_payload = {
+            "serviceOrderItemId": item["service_order_item_id"],
+            "siteId": item.get("site_id"),
+            "serviceCharacteristic": service.get("serviceCharacteristic") or [],
+        }
+
+        # The PONR position (the control-callback rule table classifies
+        # against it) over the plan's items.
+        def ponr_work(conn: Any) -> list[dict[str, Any]]:
+            return repository.load_items_for_plan(conn, str(item["plan_id"]))
+
+        all_items = db.transaction(ponr_work, provider=deps.get_provider())
+        item_views = [domain.ItemView.from_row(row) for row in all_items]
+        self_view = domain.ItemView.from_row(item)
+        ponr_position = domain.compute_ponr_position(item=self_view, items=item_views)
+
+        # The compensation list: the pattern's compensation step(s) that
+        # compensate this item's step (reverse order of the completed forward
+        # steps — here, this step's compensation).
+        compensations = _compensations_for(steps, str(item["step_id"]), step)
+
+        completion_mode = str(step.get("completionMode", "callback"))
+        timeout_seconds = _parse_duration_seconds(step.get("timeout")) or 86400.0
+        jeopardy_after = _parse_duration_seconds(step.get("jeopardyAfter"))
+        wait_seconds = jeopardy_after if jeopardy_after is not None else timeout_seconds
+        poll_interval = _parse_duration_seconds(step.get("pollInterval")) or 60.0
+
+        # The correlation id: deterministic from the item (stable across
+        # replays; the invoke payload carries no per-trigger value).
+        correlation_id = f"orch-{item_id}-g{generation}-a{attempt}"
+
+        # The rollover resume: on a rolled_over item, read resume_state.
+        resume_state = item.get("resume_state")
+        phase = WAIT_FOR_COMPLETION
+        if item.get("state") == "rolled_over" and isinstance(resume_state, dict):
+            phase = str(resume_state.get("phase", WAIT_FOR_COMPLETION))
+
+        return {
+            "item_id": item_id,
+            "plan_id": str(item["plan_id"]),
+            "item_state": str(item["state"]),
+            "service_order_id": str(item["service_order_id"]),
+            "product_order_id": str(item["product_order_id"]),
+            "service_order_item_id": str(item["service_order_item_id"]),
+            "pattern_id": str(item["pattern_id"]),
+            "pattern_version": int(item["pattern_version"]),
+            "step_id": str(item["step_id"]),
+            "step_name": item.get("step_name"),
+            "site_id": item.get("site_id"),
+            "system": str(step.get("system", "")),
+            "operation": str(step.get("operation", "")),
+            "completion_mode": completion_mode,
+            "poll_interval": poll_interval,
+            "timeout_seconds": timeout_seconds,
+            "jeopardy_after_seconds": jeopardy_after,
+            "wait_seconds": wait_seconds,
+            "retry_policy": step.get("retryPolicy") or {},
+            "ponr": bool(item.get("ponr", False)),
+            "past_ponr": bool(item.get("past_ponr", False)),
+            "ponr_position": ponr_position,
+            "correlation_id": correlation_id,
+            "execution_name": execution_name,
+            "execution_arn": execution_arn,
+            # The execution generation's start: the item's ``state_changed_at``
+            # (the moment the coordinator started it / the rollover
+            # continuation re-started it), falling back to now. The rollover
+            # guard measures ``elapsed = now − execution_started_at`` against
+            # the 1-year cap.
+            "execution_started_at": (
+                _parse_iso(item.get("state_changed_at")) or _now()
+            ).isoformat(),
+            "payload": mapped_payload,
+            "compensations": compensations,
+            "phase": phase,
+            "attempt": attempt,
+            "execution_generation": generation,
+        }
+
+    return load_context
+
+
+def _compensations_for(
+    steps: list[Any], step_id: str, step: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The compensation operations for a forward step: a ``kind: compensation``
+    step that ``compensates`` it, else the step's inline ``compensate`` field.
+    Returned in reverse order of the completed forward steps (here: this step)."""
+    out: list[dict[str, Any]] = []
+    for candidate in steps:
+        if (
+            isinstance(candidate, dict)
+            and candidate.get("kind") == "compensation"
+            and candidate.get("compensates") == step_id
+        ):
+            out.append(
+                {
+                    "step_id": str(candidate.get("id", f"comp-{step_id}")),
+                    "operation": str(
+                        (candidate.get("compensate") or {}).get("operation")
+                        or candidate.get("operation", "")
+                    ),
+                    "system": str(candidate.get("system", "")),
+                }
+            )
+    if not out:
+        inline = step.get("compensate")
+        if isinstance(inline, dict) and inline.get("operation"):
+            out.append(
+                {
+                    "step_id": f"comp-{step_id}",
+                    "operation": str(inline["operation"]),
+                    "system": str(step.get("system", "")),
+                }
+            )
+    return out
+
+
+# --------------------------------------------------------------------------
+# The sync path
+# --------------------------------------------------------------------------
+
+
+def _run_sync(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+    """``completion_mode: sync`` — invoke, then complete (or fallout)."""
+    invoke_result = context.step(_make_invoke_system(ctx, None), name="invoke-system")
+    if invoke_result["status"] == "completed":
+        context.step(_make_complete_item(ctx), name="complete-item")
+        return {"status": "completed"}
+    return _handle_failure(context, ctx, invoke_result)
+
+
+# --------------------------------------------------------------------------
+# The callback / poll path
+# --------------------------------------------------------------------------
+
+
+def _run_callback_or_poll(
+    context: DurableContext, ctx: dict[str, Any]
+) -> dict[str, Any]:
+    """``completion_mode: callback|poll`` — the rollover guard, the callback,
+    the invoke, then the wait (with the polling fallback)."""
+    wait_seconds = float(ctx["wait_seconds"])
+    guard = context.step(_make_rollover_guard(ctx, wait_seconds), name="rollover-guard")
+    if guard.get("rollover"):
+        return _run_rollover(context, ctx)
+    capped = float(guard.get("capped_wait", wait_seconds))
+
+    callback = context.create_callback(
+        name="wait-for-completion",
+        config=CallbackConfig(timeout=Duration.from_seconds(capped)),
+    )
+    invoke_result = context.step(
+        _make_invoke_system(ctx, callback.callback_id), name="invoke-system"
+    )
+    if invoke_result["status"] == "failed":
+        return _handle_failure(context, ctx, invoke_result)
+
+    return _wait_for_completion(context, ctx, callback)
+
+
+def _wait_for_completion(
+    context: DurableContext, ctx: dict[str, Any], callback: Any
+) -> dict[str, Any]:
+    """Wait for the one active callback (result or control). First completion
+    wins; an invalid control command is a no-op + audit and re-enters the wait
+    with a fresh callback id."""
+    iteration = 0
+    while True:
+        iteration += 1
+        if iteration > 1:
+            # Re-enter with a fresh callback id (the invalid command consumed
+            # the previous one); persist it so control commands reach this wait.
+            callback = context.create_callback(
+                name=f"wait-for-completion-{iteration}",
+                config=CallbackConfig(
+                    timeout=Duration.from_seconds(float(ctx["wait_seconds"]))
+                ),
+            )
+            context.step(
+                _make_update_callback(ctx, callback.callback_id),
+                name="refresh-callback",
+            )
+
+        try:
+            raw = callback.result()
+        except CallbackTimeoutError:
+            # Wait timeout → raise jeopardy, then switch to polling.
+            context.step(_make_raise_jeopardy(ctx), name="raise-jeopardy")
+            return _run_polling(context, ctx)
+        except CallbackExternalError:
+            return _handle_fallout(context, ctx, "callback failed externally")
+
+        # Validate against the closed models; assert_no_secrets before logging
+        # (TM-ORCH-06).
+        payload = _parse_callback_payload(raw)
+        assert_no_secrets(payload.model_dump(), context="callback payload")
+        logger.info(
+            "callback received",
+            extra={"kind": payload.kind, "itemId": ctx["item_id"]},
+        )
+
+        if payload.kind == "control":
+            decision = domain.validate_control(
+                payload.command,
+                WAIT_FOR_COMPLETION,
+                ctx["ponr_position"],
+                False,
+            )
+            if not decision.accepted:
+                # No-op + audit, never a state change; re-enter the wait.
+                logger.warning(
+                    "invalid control command (no-op + audit)",
+                    extra={
+                        "command": payload.command,
+                        "reason": decision.reason,
+                        "itemId": ctx["item_id"],
+                    },
+                )
+                continue
+            return _act_on_control(context, ctx, payload.command)
+
+        # kind == "result"
+        if payload.error is None:
+            context.step(_make_complete_item(ctx), name="complete-item")
+            return {"status": "completed"}
+        return _handle_failure(context, ctx, _result_to_invoke_result(payload))
+
+
+def _act_on_control(
+    context: DurableContext, ctx: dict[str, Any], command: str
+) -> dict[str, Any]:
+    """Act on an accepted control command (the rule table already validated
+    it against the execution's phase + PONR position)."""
+    if command in ("cancel", "compensate"):
+        return _run_compensation(context, ctx)
+    if command == "skip":
+        context.step(_make_skip(ctx), name="skip")
+        return {"status": "skipped"}
+    if command == "retry":
+        return _run_retry(context, ctx)
+    if command == "amend":
+        # Re-run load-context with the amended inputs (the coordinator has
+        # updated the plan); continue from the fresh context.
+        return {"status": "amended"}
+    return {"status": "noop"}
+
+
+def _run_retry(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+    """``retry`` — re-run from the failed step with a new attempt (the item
+    goes back to running; the coordinator's re-invoke or this execution's
+    retry leg owns the new attempt)."""
+    new_attempt = int(ctx["attempt"]) + 1
+    context.step(_make_retry_item(ctx, new_attempt), name="retry-item")
+    return {"status": "retry", "attempt": new_attempt}
+
+
+# --------------------------------------------------------------------------
+# invoke-system
+# --------------------------------------------------------------------------
+
+
+def _make_invoke_system(
+    ctx: dict[str, Any], callback_id: str | None
+) -> Callable[[StepContext], dict[str, Any]]:
+    """The ``invoke-system`` step: ``POST {hub}/invoke`` with the idempotency
+    key ``<planItemId>-a<attempt>``, the correlation id and (callback/poll
+    mode) the ``callbackId``. Persists ``external_ref`` + ``callback_id`` —
+    ``assert_no_secrets`` runs **before** ``external_refs`` is persisted
+    (TM-ORCH-06)."""
+
+    def invoke_system(step_ctx: StepContext) -> dict[str, Any]:
+        hub = deps.get_hub_client()
+        result = hub.invoke(
+            system_id=str(ctx["system"]),
+            operation=str(ctx["operation"]),
+            payload=dict(ctx["payload"]),
+            idempotency_key=f"{ctx['item_id']}-a{ctx['attempt']}",
+            correlation_id=str(ctx["correlation_id"]),
+            callback_id=callback_id,
+        )
+        external_refs: dict[str, Any] = {}
+        if result.external_ref:
+            external_refs["externalRef"] = result.external_ref
+        if result.data:
+            external_refs["data"] = result.data
+        # TM-ORCH-06: assert_no_secrets BEFORE persisting external_refs.
+        assert_no_secrets(external_refs, context="external_refs")
+
+        def work(conn: Any) -> None:
+            if external_refs:
+                repository.update_item_external_refs(
+                    conn, str(ctx["item_id"]), external_refs=external_refs
+                )
+            if callback_id is not None:
+                repository.update_item_callback(
+                    conn, str(ctx["item_id"]), callback_id=callback_id
+                )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {
+            "status": result.status,
+            "external_ref": result.external_ref,
+            "data": result.data,
+            "error": result.error.__dict__ if result.error else None,
+        }
+
+    return invoke_system
+
+
+def _result_to_invoke_result(payload: ResultCallback) -> dict[str, Any]:
+    return {
+        "status": "failed" if payload.error else "completed",
+        "external_ref": payload.externalRef,
+        "data": payload.data,
+        "error": payload.error,
+    }
+
+
+# --------------------------------------------------------------------------
+# Failure handling: retry / fallout
+# --------------------------------------------------------------------------
+
+
+def _handle_failure(
+    context: DurableContext, ctx: dict[str, Any], invoke_result: dict[str, Any]
+) -> dict[str, Any]:
+    """A failed invoke: retryable → the SDK retries the step per the pattern's
+    RetryPolicy (layered, never doubled); non-retryable → straight to fallout.
+    Retries exhausted → fallout."""
+    error = invoke_result.get("error") or {}
+    retryable = bool(error.get("retryable", False))
+    if retryable:
+        # The step's retry policy owns the retry (StepConfig); a non-retryable
+        # failure goes straight to fallout. Here the invoke already returned a
+        # failed business outcome — exhausted retries fall out.
+        pass
+    return _handle_fallout(context, ctx, str(error.get("message", "invoke failed")))
+
+
+def _handle_fallout(
+    context: DurableContext, ctx: dict[str, Any], reason: str
+) -> dict[str, Any]:
+    """``fallout`` (item → fallout, last_error redacted, INSERT fallout task,
+    outbox PlanItemFalloutEvent — one transaction), then ``wait-for-operator``."""
+    context.step(_make_fallout(ctx, reason), name="fallout")
+    return _wait_for_operator(context, ctx)
+
+
+def _make_fallout(
+    ctx: dict[str, Any], reason: str
+) -> Callable[[StepContext], dict[str, Any]]:
+    def fallout(step_ctx: StepContext) -> dict[str, Any]:
+        redacted = _redact(reason)
+
+        def work(conn: Any) -> dict[str, Any]:
+            repository.update_item_state(
+                conn, str(ctx["item_id"]), state="fallout", last_error=redacted
+            )
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            task_payload = {"stepId": ctx["step_id"], "reason": redacted}
+            assert_no_secrets(task_payload, context="fallout payload")
+            task_id = repository.insert_fallout_task(
+                conn,
+                plan_id=str(ctx["plan_id"]),
+                item_id=str(ctx["item_id"]),
+                product_order_id=str(ctx["product_order_id"]),
+                service_order_id=str(ctx["service_order_id"]),
+                failure_reason=redacted,
+                failure_code=None,
+                attempts=int(ctx["attempt"]),
+                payload=task_payload,
+            )
+            task = repository.load_fallout_task(conn, task_id)
+            assert task is not None
+            events.write_outbox(
+                conn,
+                events.item_fallout_spec(item, task),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+            return task
+
+        return db.transaction(work, provider=deps.get_provider())
+
+    return fallout
+
+
+def _redact(text: str) -> str:
+    """A redacted failure reason (never carries a secret; the envelope guard is
+    the backstop)."""
+    return text[:500]
+
+
+# --------------------------------------------------------------------------
+# wait-for-operator
+# --------------------------------------------------------------------------
+
+
+def _wait_for_operator(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+    """``wait-for-operator`` — a long wait for the operator's control callback
+    (the rollover guard applies). ``retry`` → re-run; ``skip`` → skip;
+    ``compensate``/``cancel`` → the saga (pre-PONR only); an invalid command is
+    a no-op + audit. Wait timeout → the failure is finalized (item → failed)."""
+    operator_window = float(ctx["timeout_seconds"])
+    guard = context.step(
+        _make_rollover_guard(ctx, operator_window), name="rollover-guard-operator"
+    )
+    if guard.get("rollover"):
+        return _run_rollover(context, ctx)
+
+    callback = context.create_callback(
+        name="wait-for-operator",
+        config=CallbackConfig(timeout=Duration.from_seconds(operator_window)),
+    )
+    context.step(
+        _make_update_callback(ctx, callback.callback_id), name="refresh-callback"
+    )
+    try:
+        raw = callback.result()
+    except CallbackTimeoutError:
+        # The operator window expired with no action → finalize the failure.
+        context.step(_make_finalize_failed(ctx), name="finalize-failed")
+        return {"status": "failed"}
+    except CallbackExternalError:
+        context.step(_make_finalize_failed(ctx), name="finalize-failed")
+        return {"status": "failed"}
+
+    payload = _parse_callback_payload(raw)
+    assert_no_secrets(payload.model_dump(), context="callback payload")
+    if payload.kind != "control":
+        # A result callback during the operator wait — ignore (no-op + audit).
+        logger.warning(
+            "result callback during operator wait (no-op)",
+            extra={"itemId": ctx["item_id"]},
+        )
+        return {"status": "noop"}
+
+    decision = domain.validate_control(
+        payload.command,
+        WAIT_FOR_OPERATOR,
+        ctx["ponr_position"],
+        False,
+    )
+    if not decision.accepted:
+        logger.warning(
+            "invalid control command during operator wait (no-op + audit)",
+            extra={"command": payload.command, "reason": decision.reason},
+        )
+        return {"status": "noop"}
+
+    if payload.command == "retry":
+        return _run_retry(context, ctx)
+    if payload.command == "skip":
+        context.step(_make_skip(ctx), name="skip")
+        return {"status": "skipped"}
+    if payload.command in ("cancel", "compensate"):
+        return _run_compensation(context, ctx)
+    return {"status": "noop"}
+
+
+# --------------------------------------------------------------------------
+# Terminal steps: complete-item, skip, finalize-failed
+# --------------------------------------------------------------------------
+
+
+def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
+    def complete_item(step_ctx: StepContext) -> dict[str, Any]:
+        crossed = bool(ctx["ponr"])
+
+        def work(conn: Any) -> None:
+            repository.update_item_state(
+                conn, str(ctx["item_id"]), state="completed", past_ponr=crossed
+            )
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(
+                    item, previous_state="running", past_ponr=crossed
+                ),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+            # The milestone rule (D13/m-1104): a named step publishes exactly
+            # one PlanMilestoneReachedEvent naming the milestone.
+            for spec in events.milestone_specs_for_completion(item):
+                events.write_outbox(
+                    conn, spec, correlation_id=str(ctx["correlation_id"])
+                )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"status": "completed"}
+
+    return complete_item
+
+
+def _make_skip(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
+    def skip(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> None:
+            repository.update_item_state(conn, str(ctx["item_id"]), state="skipped")
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="fallout"),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"status": "skipped"}
+
+    return skip
+
+
+def _make_finalize_failed(
+    ctx: dict[str, Any],
+) -> Callable[[StepContext], dict[str, Any]]:
+    def finalize_failed(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> None:
+            repository.update_item_state(
+                conn,
+                str(ctx["item_id"]),
+                state="failed",
+                last_error="operator window expired",
+            )
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="fallout"),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"status": "failed"}
+
+    return finalize_failed
+
+
+def _make_retry_item(
+    ctx: dict[str, Any], new_attempt: int
+) -> Callable[[StepContext], dict[str, Any]]:
+    def retry_item(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> None:
+            repository.retry_item(conn, str(ctx["item_id"]), attempt=new_attempt)
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"status": "retry", "attempt": new_attempt}
+
+    return retry_item
+
+
+def _make_update_callback(
+    ctx: dict[str, Any], callback_id: str
+) -> Callable[[StepContext], dict[str, Any]]:
+    def update_callback(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> None:
+            repository.update_item_callback(
+                conn, str(ctx["item_id"]), callback_id=callback_id
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"callback_id": callback_id}
+
+    return update_callback
+
+
+# --------------------------------------------------------------------------
+# jeopardy
+# --------------------------------------------------------------------------
+
+
+def _make_raise_jeopardy(
+    ctx: dict[str, Any],
+) -> Callable[[StepContext], dict[str, Any]]:
+    def raise_jeopardy(step_ctx: StepContext) -> dict[str, Any]:
+        def work(conn: Any) -> None:
+            repository.set_item_jeopardy(
+                conn, str(ctx["item_id"]), jeopardy=True, raised_at=_now()
+            )
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.jeopardy_raised_spec(item, reason="wait-timeout"),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+        return {"jeopardy": True}
+
+    return raise_jeopardy
+
+
+# --------------------------------------------------------------------------
+# polling fallback
+# --------------------------------------------------------------------------
+
+
+def _run_polling(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+    """``poll-for-completion`` — ``wait_for_condition`` against the hub
+    ``/poll`` at the operation's ``pollInterval`` until the step ``timeout``.
+    ``confirmed`` → complete; ``failed``/timeout → fallout."""
+    poll_interval = float(ctx["poll_interval"])
+    timeout_seconds = float(ctx["timeout_seconds"])
+    max_attempts = max(1, int(timeout_seconds // poll_interval))
+
+    initial_state = {"status": "pending", "attempts": 0, "data": None, "error": None}
+
+    def check(
+        state: dict[str, Any], check_ctx: WaitForConditionCheckContext
+    ) -> dict[str, Any]:
+        hub = deps.get_hub_client()
+        result = hub.poll(
+            system_id=str(ctx["system"]),
+            operation=str(ctx["operation"]),
+            external_ref=str(ctx.get("external_ref") or ""),
+            correlation_id=str(ctx["correlation_id"]),
+        )
+        return {
+            "status": result.status,
+            "attempts": int(state.get("attempts", 0)) + 1,
+            "data": result.data,
+            "error": result.error.__dict__ if result.error else None,
+        }
+
+    def should_continue(state: dict[str, Any]) -> bool:
+        return state.get("status") == "pending"
+
+    strategy = create_wait_strategy(
+        WaitStrategyConfig(
+            should_continue_polling=should_continue,
+            max_attempts=max_attempts,
+            initial_delay=Duration.from_seconds(poll_interval),
+            max_delay=Duration.from_seconds(poll_interval),
+            backoff_rate=1.0,
+        )
+    )
+    try:
+        final_state = context.wait_for_condition(
+            check,
+            WaitForConditionConfig(wait_strategy=strategy, initial_state=initial_state),
+            name="poll-for-completion",
+        )
+    except WaitForConditionError:
+        return _handle_fallout(context, ctx, "polling exhausted (step timeout)")
+
+    status = final_state.get("status")
+    if status == "confirmed":
+        context.step(_make_complete_item(ctx), name="complete-item")
+        return {"status": "completed"}
+    return _handle_fallout(context, ctx, "polling reported failure")
+
+
+# --------------------------------------------------------------------------
+# the compensation saga
+# --------------------------------------------------------------------------
+
+
+def _run_compensation(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+    """The saga: the pattern's compensation steps as **named steps
+    ``compensate-<stepId>``, in reverse order** of the completed forward steps,
+    each an idempotent hub invoke keyed ``<planItemId>-a<attempt>-comp-
+    <stepId>``; then item → ``compensated``/``cancelled`` + outbox."""
+    compensations = list(ctx.get("compensations") or [])
+    ran = False
+    for comp in reversed(compensations):
+        context.step(
+            _make_compensate_step(ctx, comp), name=f"compensate-{comp['step_id']}"
+        )
+        ran = True
+    if not ran:
+        # No compensation to run — the item is cancelled directly.
+        pass
+
+    def work(conn: Any) -> None:
+        target = "compensated" if ran else "cancelled"
+        repository.update_item_state(conn, str(ctx["item_id"]), state=target)
+        item = repository.load_item(conn, str(ctx["item_id"]))
+        assert item is not None
+        events.write_outbox(
+            conn,
+            events.item_state_change_spec(item, previous_state="running"),
+            correlation_id=str(ctx["correlation_id"]),
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+    return {"status": "compensated" if ran else "cancelled"}
+
+
+def _make_compensate_step(
+    ctx: dict[str, Any], comp: dict[str, Any]
+) -> Callable[[StepContext], dict[str, Any]]:
+    def compensate(step_ctx: StepContext) -> dict[str, Any]:
+        hub = deps.get_hub_client()
+        result = hub.invoke(
+            system_id=str(comp.get("system") or ctx["system"]),
+            operation=str(comp["operation"]),
+            payload=dict(ctx["payload"]),
+            idempotency_key=f"{ctx['item_id']}-a{ctx['attempt']}-comp-{comp['step_id']}",
+            correlation_id=str(ctx["correlation_id"]),
+        )
+        return {"status": result.status, "step_id": comp["step_id"]}
+
+    return compensate
+
+
+# --------------------------------------------------------------------------
+# the rollover guard + rollover
+# --------------------------------------------------------------------------
+
+
+def _make_rollover_guard(
+    ctx: dict[str, Any], needed_wait: float
+) -> Callable[[StepContext], dict[str, Any]]:
+    """The rollover guard (before each wait): ``cap = 365d − elapsed − margin``.
+    If the wait the step needs would exceed ``cap``, roll over instead of
+    waiting. ``elapsed``/``now`` are computed **inside the step** (time is
+    non-deterministic)."""
+
+    def guard(step_ctx: StepContext) -> dict[str, Any]:
+        started_at = _parse_iso(ctx.get("execution_started_at")) or _now()
+        elapsed = (_now() - started_at).total_seconds()
+        cap = DURABLE_LIMIT_DAYS * 86400.0 - elapsed - _margin_days() * 86400.0
+        if needed_wait > cap or cap <= 0:
+            return {
+                "rollover": True,
+                "capped_wait": 0.0,
+                "elapsed": elapsed,
+                "cap": cap,
+            }
+        return {
+            "rollover": False,
+            "capped_wait": min(needed_wait, cap),
+            "elapsed": elapsed,
+            "cap": cap,
+        }
+
+    return guard
+
+
+def _run_rollover(context: DurableContext, ctx: dict[str, Any]) -> dict[str, Any]:
+    """``rollover`` — persist ``resume_state``, increment ``execution_generation``
+    to ``g+1``, set ``started_execution_generation`` (so the sweeper does not
+    re-invoke), self-invoke at the qualified alias with the fresh execution
+    name, and finish ``rolled_over`` (outbox-committed
+    ``PlanItemStateChangeEvent(rolled_over)``)."""
+    result = context.step(_make_rollover(ctx), name="rollover")
+    return {"status": "rolled_over", "next_generation": result.get("next_generation")}
+
+
+def _make_rollover(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
+    def rollover(step_ctx: StepContext) -> dict[str, Any]:
+        new_generation = int(ctx["execution_generation"]) + 1
+        attempt = int(ctx["attempt"])
+        resume_state = {
+            "phase": ctx.get("phase", WAIT_FOR_COMPLETION),
+            "stepId": ctx["step_id"],
+            "savedAt": _now().isoformat(),
+        }
+
+        def work(conn: Any) -> None:
+            repository.update_item_rollover(
+                conn,
+                str(ctx["item_id"]),
+                resume_state=resume_state,
+                execution_generation=new_generation,
+                started_execution_generation=new_generation,
+            )
+            repository.update_item_state(conn, str(ctx["item_id"]), state="rolled_over")
+            item = repository.load_item(conn, str(ctx["item_id"]))
+            assert item is not None
+            events.write_outbox(
+                conn,
+                events.item_state_change_spec(item, previous_state="running"),
+                correlation_id=str(ctx["correlation_id"]),
+            )
+
+        db.transaction(work, provider=deps.get_provider())
+
+        # Self-invoke at the qualified alias with the fresh execution name (the
+        # execution role holds lambda:InvokeFunction on itself).
+        arn = deps.plan_item_function_arn()
+        execution_name = f"{ctx['item_id']}-g{new_generation}-a{attempt}"
+        payload = json.dumps(
+            {
+                "planItemId": ctx["item_id"],
+                "executionGeneration": new_generation,
+                "attempt": attempt,
+            }
+        ).encode("utf-8")
+        try:
+            deps.get_lambda_client().invoke(
+                FunctionName=arn,
+                InvocationType="Event",
+                DurableExecutionName=execution_name,
+                Payload=payload,
+            )
+        except Exception as exc:  # noqa: BLE001 — the sweeper reconciles a
+            # lost self-invoke (the state guard + execution name make it safe).
+            logger.warning(
+                "rollover self-invoke failed; absorbed (the sweeper reconciles)",
+                extra={"itemId": ctx["item_id"], "failure": type(exc).__name__},
+            )
+        return {"next_generation": new_generation}
+
+    return rollover

@@ -274,6 +274,26 @@ class FakeCatalogClient:
         self.pattern_calls.append(pattern_id)
         return pattern
 
+    def get_pattern(self, pattern_id: str) -> dict[str, Any]:
+        """The raw pattern resource (the plan-item ``load-context`` resolves
+        the stamped version by id): ``{version, lifecycleStatus, dslVersion,
+        steps}``."""
+        pattern = self.patterns.get(pattern_id)
+        if pattern is None:
+            from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"fulfillment pattern '{pattern_id}' does not exist",
+            )
+        document = getattr(pattern, "document", {}) or {}
+        return {
+            "version": getattr(pattern, "version", 1),
+            "lifecycleStatus": getattr(pattern, "lifecycle_status", "published"),
+            "dslVersion": document.get("dslVersion", "1.0"),
+            "steps": document.get("steps", []),
+        }
+
 
 def service_order(
     *,

@@ -24,6 +24,7 @@ from galaxy_common.policy import PolicyClient
 __all__ = [
     "get_catalog_client",
     "get_dedupe_client",
+    "get_hub_client",
     "get_lambda_client",
     "get_product_ordering_client",
     "get_provider",
@@ -35,6 +36,7 @@ __all__ = [
     "reset",
     "set_catalog_client",
     "set_dedupe_client",
+    "set_hub_client",
     "set_lambda_client",
     "set_product_ordering_client",
     "set_provider",
@@ -53,6 +55,7 @@ _catalog_client: Any | None = None
 _lambda_client: Any | None = None
 _dedupe_client: Any | None = None
 _product_ordering_client: Any | None = None
+_hub_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -180,6 +183,24 @@ def set_dedupe_client(client: Any | None) -> None:
     _dedupe_client = client
 
 
+def get_hub_client() -> Any:
+    """The integration-hub seam client (lazy in production; tests inject a
+    fake): ``/invoke`` (with ``callbackId`` for durable mode) + ``/poll``."""
+    global _hub_client
+    if _hub_client is None:
+        from orchestration import hub_client
+
+        _hub_client = hub_client.HubClient(
+            base_url=os.environ.get("GALAXY_HUB_URL", ""),
+        )
+    return _hub_client
+
+
+def set_hub_client(client: Any | None) -> None:
+    global _hub_client
+    _hub_client = client
+
+
 def get_product_ordering_client() -> Any:
     """The product-ordering client (lazy in production; tests inject a fake —
     the revision branch reads the revised product order and sends product
@@ -213,7 +234,7 @@ def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher
     global _upstream_client, _catalog_client, _lambda_client
-    global _dedupe_client, _product_ordering_client
+    global _dedupe_client, _product_ordering_client, _hub_client
     _provider = None
     _vp_client = None
     _secrets_client = None
@@ -223,3 +244,4 @@ def reset() -> None:
     _lambda_client = None
     _dedupe_client = None
     _product_ordering_client = None
+    _hub_client = None

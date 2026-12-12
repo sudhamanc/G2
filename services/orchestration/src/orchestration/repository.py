@@ -48,11 +48,16 @@ __all__ = [
     "mark_outbox_published",
     "resolve_fallout_task",
     "retry_item",
+    "set_item_jeopardy",
     "set_item_past_ponr",
     "set_plan_cancellation_ref",
     "set_plan_hold",
     "skip_item",
     "start_item",
+    "update_item_callback",
+    "update_item_execution",
+    "update_item_external_refs",
+    "update_item_rollover",
     "update_item_state",
     "update_plan_state",
     "upsert_order_status",
@@ -156,6 +161,36 @@ _SET_ITEM_PAST_PONR = (
     "UPDATE orchestration_plan_item "
     "SET past_ponr = past_ponr OR %s, state_changed_at = now(), "
     "updated_at = now() "
+    "WHERE id = %s"
+)
+
+#: The execution-tracking writes (the plan-item durable execution): the
+#: execution stamps its own ARN + name (``load-context``), the active control-
+#: callback id (``invoke-system`` / a wait re-entry), the external refs
+#: (``invoke-system`` — ``assert_no_secrets`` ran before the write, TM-ORCH-06)
+#: and the rollover persistence (``resume_state`` + the generation bump).
+_UPDATE_ITEM_EXECUTION = (
+    "UPDATE orchestration_plan_item "
+    "SET execution_arn = %s, execution_name = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_UPDATE_ITEM_CALLBACK = (
+    "UPDATE orchestration_plan_item SET callback_id = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_UPDATE_ITEM_EXTERNAL_REFS = (
+    "UPDATE orchestration_plan_item SET external_refs = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_UPDATE_ITEM_ROLLOVER = (
+    "UPDATE orchestration_plan_item "
+    "SET resume_state = %s, execution_generation = %s, "
+    "started_execution_generation = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_SET_ITEM_JEOPARDY = (
+    "UPDATE orchestration_plan_item "
+    "SET jeopardy = %s, jeopardy_raised_at = %s, updated_at = now() "
     "WHERE id = %s"
 )
 
@@ -812,6 +847,65 @@ def set_item_past_ponr(conn: Executor, item_id: str) -> None:
     (own PONR-flagged step completed, or a transitive ancestor's) — design ›
     Upstream reporting (Q5)."""
     conn.execute(_SET_ITEM_PAST_PONR, (True, item_id))
+
+
+def update_item_execution(
+    conn: Executor, item_id: str, *, execution_arn: str, execution_name: str
+) -> None:
+    """Stamp the execution's own ARN + name on the item (``load-context`` —
+    the coordinator's control callbacks and the sweeper reconcile against
+    these)."""
+    conn.execute(_UPDATE_ITEM_EXECUTION, (execution_arn, execution_name, item_id))
+
+
+def update_item_callback(conn: Executor, item_id: str, *, callback_id: str) -> None:
+    """Record the item's active control-callback id (``invoke-system`` carries
+    it to the hub; a wait re-entry refreshes it so control commands reach the
+    fresh wait)."""
+    conn.execute(_UPDATE_ITEM_CALLBACK, (callback_id, item_id))
+
+
+def update_item_external_refs(
+    conn: Executor, item_id: str, *, external_refs: dict[str, Any]
+) -> None:
+    """Persist the opaque external refs returned by the hub. **The caller runs
+    ``assert_no_secrets`` before this write** (TM-ORCH-06 — external-origin
+    data)."""
+    conn.execute(_UPDATE_ITEM_EXTERNAL_REFS, (json.dumps(external_refs), item_id))
+
+
+def update_item_rollover(
+    conn: Executor,
+    item_id: str,
+    *,
+    resume_state: dict[str, Any],
+    execution_generation: int,
+    started_execution_generation: int,
+) -> None:
+    """The rollover persistence: ``resume_state`` (the phase the ``g+1``
+    execution resumes from), the generation bump and ``started_execution_
+    generation`` (so the sweeper does not re-invoke)."""
+    conn.execute(
+        _UPDATE_ITEM_ROLLOVER,
+        (
+            json.dumps(resume_state),
+            execution_generation,
+            started_execution_generation,
+            item_id,
+        ),
+    )
+
+
+def set_item_jeopardy(
+    conn: Executor,
+    item_id: str,
+    *,
+    jeopardy: bool,
+    raised_at: datetime | None,
+) -> None:
+    """Raise or clear the item's jeopardy flag (without a state change);
+    ``raised_at`` is set on a raise and cleared (None) on a clear."""
+    conn.execute(_SET_ITEM_JEOPARDY, (jeopardy, raised_at, item_id))
 
 
 # --------------------------------------------------------------------------
