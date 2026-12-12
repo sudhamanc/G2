@@ -77,6 +77,7 @@ function synthProductOrdering(): Template {
     // project-management M2M client id joins the audience — the PM event-fed
     // consumer reads product orders with its own dedicated M2M token.
     projectManagementM2mClientId: 'project-management-m2m-id-5678',
+    orchestrationM2mClientId: 'orchestration-m2m-id-9999',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;

@@ -249,6 +249,11 @@ export class OrchestrationStack extends cdk.Stack {
         // spec's published pattern version — immutable, cached per execution
         // environment).
         GALAXY_SERVICE_CATALOG_API_URL: `${props.serviceCatalogApiUrl}${SERVICE_CATALOG_API_BASE}`,
+        // The upstream service-ordering read (load-context re-reads the
+        // service order — the event is a trigger, not a data source, ADR-0015;
+        // add-orchestration deploy dry-run: this env was missing, so the
+        // plan-item load-context failed on an empty base URL — board m-1254).
+        GALAXY_SERVICE_ORDERING_API_URL: `${props.serviceOrderingApiUrl}${SERVICE_ORDERING_API_BASE}`,
         // The dedicated M2M client (ADR-0003/0004 — consumed from
         // ComponentIdentities). The client SECRET stays in Secrets Manager
         // (read at run time by m2m.py, never an env var).
@@ -332,6 +337,13 @@ export class OrchestrationStack extends cdk.Stack {
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        // The upstream reads the sync plan-building trigger + commands make
+        // (plan_builder re-reads the service order; commands resolve the
+        // published pattern — the event is a trigger, not a data source;
+        // add-orchestration deploy dry-run: these envs were missing — board
+        // m-1254).
+        GALAXY_SERVICE_ORDERING_API_URL: `${props.serviceOrderingApiUrl}${SERVICE_ORDERING_API_BASE}`,
+        GALAXY_SERVICE_CATALOG_API_URL: `${props.serviceCatalogApiUrl}${SERVICE_CATALOG_API_BASE}`,
         // The dedicated M2M client (ADR-0004 — consumed from
         // ComponentIdentities).
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,

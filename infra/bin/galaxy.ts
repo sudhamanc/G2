@@ -171,6 +171,8 @@ const serviceCatalog = new ServiceCatalogStack(app, 'Galaxy-dev-ServiceCatalog',
   webClientClientId: identity.webClientClientId,
   hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
   m2mClientId: componentIdentities.serviceCatalogClientId,
+  // add-orchestration: orchestration reads published patterns / service specs at plan-build time.
+  orchestrationM2mClientId: componentIdentities.orchestrationClientId,
   productCatalogApiEndpoint: productCatalog.apiEndpoint,
   // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
   // client id joins the catalog's GALAXY_AUTH_AUDIENCE — service-ordering
@@ -246,6 +248,8 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
   // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
   // productOrderingPublishBinding interpolation).
   m2mClientId: componentIdentities.productOrderingClientId,
+  // add-orchestration: orchestration reads product orders (revision branch) + reports.
+  orchestrationM2mClientId: componentIdentities.orchestrationClientId,
   // The CPQ simulator's M2M client id (audience + orderIntakeProductOrder pin)
   // and its API-function role (the scoped sqs:SendMessage grant, T-17/AR-1).
   cpqSimulatorClientId: componentIdentities.cpqSimulatorClientId,
@@ -304,6 +308,8 @@ const serviceOrdering = new ServiceOrderingStack(app, 'Galaxy-dev-ServiceOrderin
   // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the three
   // Cedar policy interpolations).
   m2mClientId: componentIdentities.serviceOrderingClientId,
+  // add-orchestration: orchestration reads service orders (plan-build trigger) + reports.
+  orchestrationM2mClientId: componentIdentities.orchestrationClientId,
 });
 
 // 4j. The party simulator stack (add-party-account task 8.2; design › §8, D8,
