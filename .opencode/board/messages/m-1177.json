@@ -16,8 +16,10 @@
   "stage": "build",
   "severity": "major",
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1177"
+  "id": "m-1177",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T06:32:10.289Z"
 }

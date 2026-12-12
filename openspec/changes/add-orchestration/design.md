@@ -129,8 +129,9 @@ callback primitive, the 1-year rollover) is new and is recorded as ADR-0020.
 - **D4 — One durable execution per plan item with a single control/result
   callback per wait point (ADR-0020).** Steps: `load-context` →
   `invoke-system` (hub `/invoke` with idempotency key `<planItemId>-a<attempt>`,
-  correlation id, and a `callbackId` generated in-step) → wait:
-  `wait_for_callback` with timeout `jeopardyAfter` (or the step timeout when no
+  correlation id, and a **service-issued `callbackId`** — the durable SDK's
+  `create_callback` checkpoints it, so it is replay-stable (m-1177)) → wait:
+  awaiting that callback with timeout `jeopardyAfter` (or the step timeout when no
   jeopardy interval is declared); on wait timeout the item raises jeopardy,
   switches to **polling** (`wait-for-condition` against hub `/poll` at the
   operation's `pollInterval`) until the step timeout, then fails into fallout.
@@ -599,7 +600,7 @@ sequenceDiagram
     HUB->>SIM: mapped call (SSRF guard, rate limit)
     SIM-->>HUB: accepted + externalRef
     HUB-->>DUR: 200 {status: accepted, externalRef}
-    DUR->>DUR: wait_for_callback (timeout = jeopardyAfter)
+    DUR->>DUR: durable callback wait (timeout = jeopardyAfter)
     SIM->>HUB: signed callback (externalRef)
     HUB->>DUR: durable completion {kind: result} via callbackId
     DUR->>DB: txn: item A running→completed,<br/>+ outbox(PlanItemStateChangeEvent completed,<br/>+ PlanMilestoneReachedEvent if named step)
@@ -626,7 +627,7 @@ sequenceDiagram
 
     Note over DUR,SIM: retries exhausted (durable step retries, policy from pattern)
     DUR->>DB: txn: item → fallout,<br/>INSERT orchestration_fallout_task (reason, attempts),<br/>+ outbox(PlanItemFalloutEvent)
-    DUR->>DUR: wait_for_callback (operator action; rollover guard applies)
+    DUR->>DUR: durable callback wait (operator action; rollover guard applies)
     BUS->>C: PlanItemFalloutEvent
     C->>DB: roll-up: plan jeopardy/fallout state + outbox
     OPS->>RTR: POST falloutTask/{id}/actions retry (Idempotency-Key, Cedar)
@@ -720,7 +721,7 @@ are the read models served to UIs — fed by events, never by execution queries
 All plan-item system calls go through the integration hub — orchestration never
 calls an external system directly. Transport per step completion mode (the
 pattern's): `sync` → hub `/invoke` returns `completed`; `callback` → `/invoke`
-with `callbackId` (durable mode, ADR-0017) + `wait_for_callback`, falling back
+with `callbackId` (durable mode, ADR-0017) + the durable callback wait, falling back
 to `/poll` when the callback is late; `poll` → `wait-for-condition` against
 `/poll`. Auth: orchestration's M2M client against the hub (`hub_caller` row,
 `mode='durable'`), against service-ordering/product-ordering (report grants)
@@ -1185,8 +1186,12 @@ duplicate).
    PII** (the SDK checkpoints step results).
 2. **`invoke-system`** (step) — `POST {hub}/invoke` with
    `{systemId, operation, payload, idempotencyKey: "<planItemId>-a<attempt>",
-   correlationId, callbackId}` — the `callbackId` (a UUIDv4) is **generated
-   inside the step** (replay rule). The hub (durable mode, ADR-0017) records
+   correlationId, callbackId}` — the `callbackId` is **service-issued by the
+   durable SDK's `create_callback`** (a checkpointed durable operation, run
+   before this step and passed into it — stable across replays, which is what
+   the replay rule intends; **not** a caller-generated UUIDv4, because the
+   hub's `SendDurableExecutionCallbackSuccess` only routes a result back to a
+   callback id the durable service issued). The hub (durable mode, ADR-0017) records
    the correlation **before returning** and completes the wait on the system
    callback. Persists `external_ref` + `callback_id` on the item row —
    **`assert_no_secrets` runs before `external_refs` is persisted**
@@ -1203,10 +1208,12 @@ duplicate).
    `cap = 365d − elapsed − 7d margin` (`elapsed = now − execution_started_at`).
    If the wait the step needs would exceed `cap`, run **`rollover`** instead of
    waiting (below).
-4. **`wait-for-completion`** (`wait_for_callback`, `name` per step) —
-   `WaitForCallbackConfig(timeout = jeopardyAfter)` (or the step `timeout` when
-   no jeopardy interval is declared). The submitter already ran (the hub
-   `invoke` carried the `callbackId`). The one active callback carries
+4. **`wait-for-completion`** — awaits the callback **created by
+   `create_callback`** (the service-issued id handed to the hub by
+   `invoke-system`; `CallbackConfig(timeout = jeopardyAfter)`, or the step
+   `timeout` when no jeopardy interval is declared) via `callback.result()`.
+   The submitter already ran (the hub `invoke` carried the `callbackId`). The
+   one active callback carries
    `{kind:"result", externalRef, confirmationId, data, error}` (the hub's
    durable completion) **or** `{kind:"control", command:"cancel|amend|retry|skip"}`
    (the coordinator / fallout action, via `SendDurableExecutionCallbackSuccess`).
@@ -1245,9 +1252,11 @@ duplicate).
 8. **`fallout`** (step/transaction) — item → `fallout`, `last_error` = the
    redacted reason; `INSERT orchestration_fallout_task`; outbox
    `PlanItemFalloutEvent` — one transaction. Then **`wait-for-operator`**
-   (`wait_for_callback`, long timeout with the rollover guard applying) for the
-   operator's control callback.
-9. **`wait-for-operator`** (`wait_for_callback`) — `{kind:"control"}`, each
+   (`create_callback` + `callback.result()`, long timeout with the rollover
+   guard applying) for the operator's control callback.
+9. **`wait-for-operator`** (`create_callback` + `callback.result()`; the
+   service-issued id is persisted on the item row so the coordinator/fallout
+   action can address it) — `{kind:"control"}`, each
    re-validated against the execution's own state first (Control-callback
    validation below — TM-ORCH-02): `retry` → re-run from the failed step
    (new attempt; **PONR-independent** — a post-PONR fallout item stays
@@ -1497,7 +1506,7 @@ pattern).
 All plan-item system calls go through the integration hub — orchestration never
 calls an external system directly. Transport per the pattern step's
 `completion_mode`: `sync` → hub `/invoke` returns `completed`; `callback` →
-`/invoke` with `callbackId` (durable mode, ADR-0017) + `wait_for_callback`,
+`/invoke` with `callbackId` (durable mode, ADR-0017) + the durable callback wait,
 falling back to `/poll` when the callback is late; `poll` → `wait_for_condition`
 against `/poll`. Auth: orchestration's M2M client against the hub (`hub_caller`
 row, `mode='durable'`), against service-ordering/product-ordering (report
@@ -1598,7 +1607,7 @@ delivered py-common redaction check `assert_no_secrets`:
 1. `orchestration_plan_item.external_refs` (jsonb — opaque refs returned by
    the hub from external-system callbacks): `assert_no_secrets` runs **before
    the item row is updated** (Workflows › `invoke-system`).
-2. The `wait_for_callback` result payload `{kind: "result", data, error}` —
+2. The callback result payload (from `callback.result()`) `{kind: "result", data, error}` —
    the SDK checkpoints it as a step result, and `data` originates from the
    external system via the hub mapping: **`assert_no_secrets` runs before any
    callback/result payload is logged** (Workflows › `wait-for-completion`),
