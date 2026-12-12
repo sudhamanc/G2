@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:43:52.675Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: build dispatch (groups 1-4, 5-6, 7 parallel)",
+  "body": "Plan PASS. Dispatching backend-developer (product-ordering groups 1-4), backend-developer (hub+cpq groups 5-6), devops-engineer (infra group 7) in parallel — disjoint folders.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1328"
+}
