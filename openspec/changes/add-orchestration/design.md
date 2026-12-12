@@ -196,7 +196,10 @@ callback primitive, the 1-year rollover) is new and is recorded as ADR-0020.
   has applied the revision (service order's applied-revision ref matches),
   increments `plan.generation`, and diffs: service order items with no plan
   item → new plan items (expanded, `pending`); plan items whose service order
-  item changed or was removed and are **before PONR** → an `amend`/`cancel`
+  item **changed** — the post-revision item's fingerprint differs from the
+  item's persisted build-time `input_fingerprint` (Data model ›
+  `input_fingerprint`) — **or was removed**, and are **before PONR** → an
+  `amend`/`cancel`
   control callback (the execution continues with amended inputs or compensates);
   items **past PONR** → follow-on items per pattern rules, or the amendment is
   rejected with a TMF-shaped report naming the item. The diff is stored in
@@ -972,6 +975,7 @@ CREATE TABLE IF NOT EXISTS orchestration_plan_item (
   step_id                    text NOT NULL,
   step_name                  text,                 -- non-empty ⇒ milestone (D13/m-1104)
   site_id                    text,                 -- per-site fan-out
+  input_fingerprint          text,                 -- build-time input fingerprint (D8 change detection; plan builder writes it once)
   depends_on                 jsonb NOT NULL DEFAULT '[]',  -- item-id edges (opaque; computed in Python)
   state                      text NOT NULL DEFAULT 'pending'
     CHECK (state IN ('pending','running','waiting','completed','failed','fallout',
@@ -1008,9 +1012,29 @@ ready-item computation loads the plan's items and resolves edges in Python).
 external-origin data** (opaque refs returned by the hub from external-system
 callbacks): `assert_no_secrets` runs **before it is persisted** (TM-ORCH-06;
 the write happens in the `invoke-system` step — Workflows › Plan-item durable
-execution). Everything the API
+execution). **`resume_state` is rollover persistence only** — it stays `null`
+until the rollover guard fires, and the rollover step owns it exclusively (no
+other writer, no merge discipline). Everything the API
 filters or sorts (`state`, `plan_id`, `service_order_id`, `product_order_id`,
 `site_id`, `due_date`, `jeopardy`) is a typed column.
+
+**`input_fingerprint` (typed `text`, D8 change detection).** The amendment
+diff (D8 / Flow 4) detects a *changed* plan item by comparing the
+post-revision service-order-item fingerprint against the fingerprint the item
+was **built** from. That build-time fingerprint is a stable SHA-256 over the
+item's build inputs (service specification id, site id, service
+characteristics — `plan_builder.input_fingerprint`) and is **not derivable
+from committed state**: the plan item does not store the characteristics, and
+by diff time the service order is already post-revision. It is therefore
+persisted as its own typed column, written **once** by the plan builder at
+build time and never overwritten. It is *not* stored in `resume_state`: that
+column is rollover-owned, and orders in this domain routinely stay open past
+the one-year rollover guard **and** are amended mid-flight, so a shared slot
+would force the rollover writer to merge-preserve a build-time key — a
+replace-instead-of-merge would silently drop the fingerprint and make the diff
+see the item as unchanged. A dedicated column removes that footgun entirely.
+The diff engine treats a `null` fingerprint as "not comparable → unchanged"
+(defensive; a builder always writes one).
 
 **`orchestration_fallout_task`:**
 
