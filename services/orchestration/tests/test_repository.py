@@ -183,6 +183,23 @@ def test_start_item_rowcount_guard(conn: FakeDSQL) -> None:
     assert loaded is not None and loaded["started_execution_generation"] == 1
 
 
+def test_insert_item_persists_input_fingerprint_column(conn: FakeDSQL) -> None:
+    """m-1166: the build-time input fingerprint is a dedicated typed column
+    (written once by the builder), read back verbatim — and it is NOT stored
+    in the rollover-owned ``resume_state`` slot (which stays null)."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id, input_fingerprint="fp-build-time")
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    assert loaded["input_fingerprint"] == "fp-build-time"
+    assert loaded["resume_state"] is None
+    # The default (no fingerprint) is the defensive "not comparable" None.
+    other = _insert_item(conn, plan_id)
+    loaded_other = repository.load_item(conn, other)
+    assert loaded_other is not None
+    assert loaded_other["input_fingerprint"] is None
+
+
 def test_update_item_state_past_ponr_is_monotonic_true_only(conn: FakeDSQL) -> None:
     """``past_ponr = past_ponr OR %s`` — once crossed, never cleared; a
     ``False`` update cannot regress the fact."""

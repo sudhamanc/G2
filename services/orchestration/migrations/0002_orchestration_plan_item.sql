@@ -11,6 +11,11 @@
 -- counter; ``started_execution_generation`` / ``started_attempt`` back the
 -- conditional-start state guard and sweeper reconciliation; ``execution_arn``
 -- / ``execution_name`` / ``callback_id`` are written by the execution.
+-- ``input_fingerprint`` is the build-time input fingerprint (D8 change
+-- detection; m-1166): a stable SHA-256 over the item's build inputs written
+-- **once** by the plan builder and never overwritten — a dedicated typed
+-- column, NOT the ``resume_state`` slot (which is rollover-owned; a shared
+-- slot would force the rollover writer to merge-preserve a build-time key).
 CREATE TABLE IF NOT EXISTS orchestration_plan_item (
   id                         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   plan_id                    uuid NOT NULL REFERENCES orchestration_plan (id),
@@ -22,6 +27,7 @@ CREATE TABLE IF NOT EXISTS orchestration_plan_item (
   step_id                    text NOT NULL,
   step_name                  text,
   site_id                    text,
+  input_fingerprint          text,
   depends_on                 jsonb NOT NULL DEFAULT '[]',
   state                      text NOT NULL DEFAULT 'pending'
     CHECK (state IN ('pending','running','waiting','completed','failed','fallout',

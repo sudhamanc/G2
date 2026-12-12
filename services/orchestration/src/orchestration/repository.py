@@ -100,7 +100,8 @@ _UPDATE_PLAN_REVISION_REF = (
 
 _ITEM_COLUMNS = (
     "id, plan_id, service_order_id, product_order_id, service_order_item_id, "
-    "pattern_id, pattern_version, step_id, step_name, site_id, depends_on, "
+    "pattern_id, pattern_version, step_id, step_name, site_id, "
+    "input_fingerprint, depends_on, "
     "state, ponr, past_ponr, attempt, execution_generation, "
     "started_execution_generation, started_attempt, execution_arn, "
     "execution_name, callback_id, external_refs, jeopardy, jeopardy_raised_at, "
@@ -110,8 +111,9 @@ _ITEM_COLUMNS = (
 _INSERT_ITEM = (
     "INSERT INTO orchestration_plan_item "
     "(id, plan_id, service_order_id, product_order_id, service_order_item_id, "
-    "pattern_id, pattern_version, step_id, step_name, site_id, depends_on, "
-    "ponr, due_date, resume_state) "
+    "pattern_id, pattern_version, step_id, step_name, site_id, "
+    "input_fingerprint, depends_on, "
+    "ponr, due_date) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_ITEM_BY_ID = (
@@ -507,26 +509,27 @@ def _item_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "step_id": str(row[7]),
         "step_name": row[8],
         "site_id": row[9],
-        "depends_on": row[10] if isinstance(row[10], list) else [],
-        "state": str(row[11]),
-        "ponr": bool(row[12]),
-        "past_ponr": bool(row[13]),
-        "attempt": row[14],
-        "execution_generation": row[15],
-        "started_execution_generation": row[16],
-        "started_attempt": row[17],
-        "execution_arn": row[18],
-        "execution_name": row[19],
-        "callback_id": row[20],
-        "external_refs": row[21] if isinstance(row[21], dict) else {},
-        "jeopardy": bool(row[22]),
-        "jeopardy_raised_at": _iso(row[23]),
-        "due_date": _iso(row[24]),
-        "resume_state": row[25] if isinstance(row[25], dict) else None,
-        "last_error": row[26],
-        "state_changed_at": _iso(row[27]),
-        "created_at": _iso(row[28]),
-        "updated_at": _iso(row[29]),
+        "input_fingerprint": row[10],
+        "depends_on": row[11] if isinstance(row[11], list) else [],
+        "state": str(row[12]),
+        "ponr": bool(row[13]),
+        "past_ponr": bool(row[14]),
+        "attempt": row[15],
+        "execution_generation": row[16],
+        "started_execution_generation": row[17],
+        "started_attempt": row[18],
+        "execution_arn": row[19],
+        "execution_name": row[20],
+        "callback_id": row[21],
+        "external_refs": row[22] if isinstance(row[22], dict) else {},
+        "jeopardy": bool(row[23]),
+        "jeopardy_raised_at": _iso(row[24]),
+        "due_date": _iso(row[25]),
+        "resume_state": row[26] if isinstance(row[26], dict) else None,
+        "last_error": row[27],
+        "state_changed_at": _iso(row[28]),
+        "created_at": _iso(row[29]),
+        "updated_at": _iso(row[30]),
     }
 
 
@@ -684,17 +687,20 @@ def insert_item(
     depends_on: list[str],
     ponr: bool,
     due_date: datetime | None,
-    resume_state: dict[str, Any] | None = None,
+    input_fingerprint: str | None = None,
 ) -> str:
     """Insert one plan item in state ``pending``; return its row id.
 
     ``depends_on`` is the opaque jsonb edge list (resolved in Python, never
     filtered in SQL); ``pattern_version`` is stamped from the published read
     at build time (an in-flight plan keeps its version — D1).
-    ``resume_state`` carries the build-time input fingerprint
-    (``{"inputFingerprint": …}``) the amendment diff compares against — the
-    item table's only opaque slot readable at diff time (the rollover resume
-    reads its own keys; see the board challenge to technical-designer).
+    ``input_fingerprint`` is the build-time input fingerprint (D8 change
+    detection — m-1166) the amendment diff compares against: a **dedicated
+    typed column**, written once by the builder and never overwritten. It is
+    deliberately **not** stored in ``resume_state`` (that column is
+    rollover-owned; a shared slot would force the rollover writer to
+    merge-preserve a build-time key — the merge-vs-replace footgun the
+    designer flagged). ``None`` is the defensive "not comparable" case.
     """
     item_id = str(uuid.uuid4())
     conn.execute(
@@ -710,10 +716,10 @@ def insert_item(
             step_id,
             step_name,
             site_id,
+            input_fingerprint,
             json.dumps(depends_on),
             ponr,
             due_date,
-            json.dumps(resume_state) if resume_state is not None else None,
         ),
     )
     return item_id

@@ -175,7 +175,9 @@ def test_item_state_check_covers_the_full_11_state_set() -> None:
 def test_item_typed_filter_and_sort_columns() -> None:
     """design › Data model: every filtered/sorted field is a typed column
     (DSQL rule 5 — jsonb is not indexable); ``depends_on``/``external_refs``/
-    ``resume_state`` stay opaque jsonb; the execution-tracking columns exist."""
+    ``resume_state`` stay opaque jsonb; the execution-tracking columns exist;
+    ``input_fingerprint`` is the dedicated build-time fingerprint column
+    (m-1166 — NOT the ``resume_state`` slot)."""
     item = _table_statement("orchestration_plan_item")
     lowered = " ".join(item.lower().split())
     for column in (
@@ -183,6 +185,7 @@ def test_item_typed_filter_and_sort_columns() -> None:
         "service_order_id text not null",
         "product_order_id text not null",
         "site_id text",
+        "input_fingerprint text",
         "due_date timestamptz",
         "jeopardy boolean not null default false",
         "state text not null default 'pending'",

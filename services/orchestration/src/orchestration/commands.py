@@ -296,15 +296,13 @@ def _item_views_with_fingerprints(
     items: list[dict[str, Any]],
 ) -> list[domain.ItemView]:
     """The plan items as the diff engine sees them, each carrying the
-    build-time input fingerprint the plan builder persisted (the item
-    table's only opaque slot readable at diff time)."""
+    build-time input fingerprint the plan builder persisted in the dedicated
+    ``input_fingerprint`` column (m-1166 — NOT the ``resume_state`` slot,
+    which is rollover-owned)."""
     views: list[domain.ItemView] = []
     for item in items:
         view = domain.ItemView.from_row(item)
-        resume = item.get("resume_state")
-        fingerprint = (
-            resume.get("inputFingerprint") if isinstance(resume, dict) else None
-        )
+        fingerprint = item.get("input_fingerprint")
         if isinstance(fingerprint, str):
             view = replace(view, input_fingerprint=fingerprint)
         views.append(view)
@@ -478,7 +476,7 @@ def apply_amendment(
                     depends_on=[id_map[dep] for dep in plan_item.depends_on],
                     ponr=plan_item.ponr,
                     due_date=None,
-                    resume_state={"inputFingerprint": fingerprint},
+                    input_fingerprint=fingerprint,
                 )
                 id_map[plan_item.item_id] = row_id
         updated = repository.load_plan(conn, plan_id)

@@ -142,14 +142,15 @@ def test_plan_is_built_and_persisted(
     assert by_step["activate-security"]["step_name"] == "Service live"
     # The due date comes from the requested completion date.
     assert by_step["design-connectivity"]["due_date"] is not None
-    # The build-time input fingerprint is persisted for the diff engine.
-    fingerprint = (by_step["design-connectivity"]["resume_state"] or {}).get(
-        "inputFingerprint"
-    )
+    # The build-time input fingerprint is persisted for the diff engine
+    # (m-1166 — the dedicated typed column, NOT the resume_state slot).
+    fingerprint = by_step["design-connectivity"]["input_fingerprint"]
     assert fingerprint
     assert fingerprint == plan_builder.input_fingerprint(
         three_step_order["serviceOrderItem"][0]
     )
+    # The fingerprint is NOT stored in the rollover-owned resume_state slot.
+    assert by_step["design-connectivity"]["resume_state"] is None
 
     # Exactly one OrchestrationPlanCreateEvent: committed in the same
     # transaction and published post-commit.

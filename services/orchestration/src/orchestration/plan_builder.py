@@ -229,7 +229,7 @@ def build_plan_for_service_order(
                     depends_on=[id_map[dep] for dep in plan_item.depends_on],
                     ponr=plan_item.ponr,
                     due_date=due_date,
-                    resume_state={"inputFingerprint": fingerprint},
+                    input_fingerprint=fingerprint,
                 )
                 id_map[plan_item.item_id] = row_id
         plan = repository.load_plan(conn, plan_id)

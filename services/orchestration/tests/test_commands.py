@@ -450,9 +450,7 @@ def amendment_setup(dsql: Any, upstream: Any, catalog: Any) -> None:
         dsql,
         state="waiting",
         step_id="design-connectivity",
-        resume_state={
-            "inputFingerprint": plan_fingerprint(service_order_item(spec_id=SPEC_ID))
-        },
+        input_fingerprint=plan_fingerprint(service_order_item(spec_id=SPEC_ID)),
     )
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
@@ -567,7 +565,7 @@ def test_amendment_rejected_past_ponr_publishes_nothing(
         step_id="activate-security",
         ponr=True,
         past_ponr=True,
-        resume_state={"inputFingerprint": "stale-fingerprint"},
+        input_fingerprint="stale-fingerprint",
     )
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
