@@ -29,18 +29,22 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The five ``product_order``-prefixed tables the design's data model defines
-#: (design §2); the sixth (``product_ordering_outbox``) lives in ``outbox/``.
+#: The tables the design's data model defines (design §2 + the intake
+#: routing/agreement additions, tasks 1.1); the sixth (``product_ordering_outbox``)
+#: lives in ``outbox/``.
 EXPECTED_TABLES = {
     "product_order",
     "product_order_item",
     "product_order_item_relationship",
     "product_order_revision",
     "product_order_cancellation",
+    "intake_routing_rule",
+    "contracted_value_validation_rule",
 }
 
-#: The seven async index statements in ``migrations/`` (design §2).
-EXPECTED_ASYNC_INDEXES = 7
+#: The async index statements in ``migrations/`` (design §2 — seven delivered
+#: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1).
+EXPECTED_ASYNC_INDEXES = 9
 
 #: The order states the CHECK enum must cover (design §3.1 — the full 11-state
 #: set; no aging/TTL/expiry exists anywhere, D5).
@@ -207,8 +211,19 @@ def test_every_index_is_async_and_never_touches_jsonb() -> None:
         lowered = " ".join(stmt.lower().split())
         assert lowered.startswith("create index async"), stmt
         assert "jsonb" not in lowered, "jsonb must never be indexed"
-        for jsonb_col in ("order_payload", "item_payload", "ponr_report"):
-            assert jsonb_col not in lowered, f"{jsonb_col} must never be indexed"
+        # Only the indexed column list (inside the parentheses) is checked —
+        # index/table names may legitimately contain a column-name fragment.
+        columns = lowered[lowered.rfind("(") + 1 : lowered.rfind(")")]
+        for jsonb_col in (
+            "order_payload",
+            "item_payload",
+            "ponr_report",
+            "condition",
+            "ordered_value",
+            "contracted_value",
+            "contracted_value_validation",
+        ):
+            assert jsonb_col not in columns, f"{jsonb_col} must never be indexed"
 
 
 def test_dsql_unsupported_syntax_absent() -> None:
@@ -223,6 +238,78 @@ def test_uuid_primary_keys_use_gen_random_uuid() -> None:
     for stmt in _statements():
         if stmt.lower().startswith("create table "):
             assert "uuid primary key default gen_random_uuid()" in stmt.lower(), stmt
+
+
+# --------------------------------------------------------------------------
+# 1b. The intake routing / agreement additions (tasks 1.1)
+# --------------------------------------------------------------------------
+
+
+def _statement_starting_with(prefix: str) -> str:
+    prefix = " ".join(prefix.lower().split())
+    for stmt in _statements():
+        if " ".join(stmt.lower().split()).startswith(prefix):
+            return stmt
+    raise AssertionError(f"no migration statement starts with {prefix!r}")
+
+
+def test_intake_routing_rule_shape() -> None:
+    """design › Data model: text+CHECK enum for target_path, jsonb condition
+    (opaque), typed enabled/priority, condition_version, seeded flag."""
+    stmt = _statement_starting_with("create table intake_routing_rule ")
+    lowered = " ".join(stmt.lower().split())
+    assert "check (target_path in ('transactional', 'agreement'))" in lowered
+    assert "condition jsonb not null" in lowered
+    assert "enabled boolean not null default true" in lowered
+    assert "priority integer not null" in lowered
+    assert "condition_version text not null default '1.0'" in lowered
+    assert "seeded boolean not null default false" in lowered
+
+
+def test_contracted_value_validation_rule_shape() -> None:
+    stmt = _statement_starting_with("create table contracted_value_validation_rule ")
+    lowered = " ".join(stmt.lower().split())
+    assert (
+        "check (comparison in ('lte', 'gte', 'eq', 'between', 'in'))" in lowered
+    )
+    assert "ordered_value jsonb not null" in lowered
+    assert "contracted_value jsonb not null" in lowered
+    assert "enabled boolean not null default true" in lowered
+    assert "priority integer not null" in lowered
+    assert "seeded boolean not null default false" in lowered
+
+
+def test_rule_tables_have_enabled_priority_async_indexes() -> None:
+    indexes = [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("create index")
+    ]
+    routing = [s for s in indexes if "intake_routing_rule" in s]
+    validation = [s for s in indexes if "contracted_value_validation_rule" in s]
+    assert len(routing) == 1 and "(enabled, priority)" in routing[0]
+    assert len(validation) == 1 and "(enabled, priority)" in validation[0]
+
+
+def test_product_order_intake_additions() -> None:
+    """0015 adds the four intake columns (one multi-action ALTER); 0018 adds
+    the intake_path CHECK NOT VALID; 0019 validates it asynchronously."""
+    alter = _statement_starting_with("alter table product_order add column")
+    lowered = " ".join(alter.lower().split())
+    for column in (
+        "agreement_reference_id text",
+        "agreement_reference_href text",
+        "intake_path text",
+        "contracted_value_validation jsonb",
+    ):
+        assert column in lowered, column
+    assert "add constraint ck_product_order_intake_path" in (
+        _statement_starting_with("alter table product_order add constraint").lower()
+    )
+    not_valid = _statement_starting_with("alter table product_order add constraint")
+    assert "not valid" in not_valid.lower()
+    validate = _statement_starting_with("alter table product_order async validate")
+    assert "ck_product_order_intake_path" in validate
 
 
 # --------------------------------------------------------------------------
