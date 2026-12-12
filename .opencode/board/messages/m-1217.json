@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-12T08:27:15.948Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "add-orchestration code review — 3 nits (follow-up list, no action required)",
+  "body": "Code review (add-orchestration, review-code stage) — three nits, no action required this cycle (follow-up list):\n\n1. **Sweeper raises jeopardy for timer-carrying items too.** Design D6 scopes the sweeper's raise to items \"without a step timer\"; `sweeper.py:_raise_jeopardy` raises for ALL in-flight items past the threshold (sweeper.py:62-91). Harmless in practice (the step timer would raise the same flag at `jeopardyAfter`, and the raise is idempotent via the flag), but the design wording and the code differ — align one way.\n\n2. **`_run_retry` ignores `retry_item`'s return value and computes the new attempt from the stale invoke-payload attempt.** In the API-driven retry path the API already incremented the DB attempt, so the execution's `retry_item` is a conditional no-op (state is `running`, not `fallout`) and the idempotency key's attempt can lag the DB column on a second retry (item_execution.py:703-708). No functional break today (the distinct `-r<k>` key suffix prevents hub replay), but the attempt bookkeeping should come from the committed row, and the ignored rowcount deserves a comment or a guard.\n\n3. **Router audience vs config docstring.** The stack sets `GALAXY_AUTH_AUDIENCE` to the web client id AND the M2M client id (\"the two accepted caller kinds\", infra/lib/orchestration-stack.ts:328-331), while config.py's docstring says \"the orchestration M2M client never calls this API\" (config.py:29-31). The M2M client would be 403'd by Cedar anyway (it holds no `orchestrationCommand`/`viewOrchestrationData` grant), so this is cosmetic — align the docstring or drop the M2M id from the audience.\n",
+  "refs": [
+    "services/orchestration/src/orchestration/sweeper.py:62-91",
+    "services/orchestration/src/orchestration/item_execution.py:703-708",
+    "infra/lib/orchestration-stack.ts:328-331"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1217"
+}

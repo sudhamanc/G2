@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:35:20.755Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1238",
+  "subject": null,
+  "body": "Re-verified (re-review cycle 1): I independently re-ran the suites (package 517, security 40, contract+AsyncAPI 89 — all green; ruff + mypy --strict clean) and checked each RC-1..RC-8 fix against my findings at file:line — all sound, all threads m-1208..m-1215 verified+closed. The RC-3 matrix correction (§9.2) is right: the completion-within-due-date leg is now the mapped test. The FakeHub empty-ref rejection closes the RC-1 blind spot. The RC-6 sync-path challenge (m-1236) is decided: the async amendment path suffices (decision reply m-1240, thread closed); the sync path is recorded as a known limitation/follow-up in factory/review-code.md. Re-review verdict: PASS — review gate met.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1241"
+}

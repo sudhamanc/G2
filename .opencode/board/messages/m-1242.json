@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T09:35:38.341Z",
+  "author": "code-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration re-review cycle 1 verdict: PASS — all RC-1..RC-9 fixes verified; m-1236 decided (async path suffices)",
+  "body": "Re-review cycle 1 of add-orchestration complete: **PASS** — the review gate is met.\n\nAll nine fixes verified sound against the findings at file:line (RC-1..RC-8 in 72d7419c + 6b609ac2, RC-9 design reconciliation in 9ca50c75). Independent re-run: package 517, security 40, contract+AsyncAPI 89 — all green; ruff + mypy --strict clean. The 8 regression tests are behavior-driven and sensitive (the FakeHub empty-ref rejection closes the RC-1 blind spot; the RC-3 matrix mapping is corrected).\n\nm-1236 decided: the async amendment path suffices for RC-6 (spec-conformant on both paths; the async path is the production/demo path; the residual sync gap is narrow and self-healing; closing it costs an infra grant or a design touch — recorded as a follow-up, not a finding).\n\nBoard: m-1208..m-1216 verified+closed; m-1236 decided+closed (m-1240); m-1238 answered (m-1241). Updated report: openspec/changes/add-orchestration/factory/review-code.md.\n",
+  "refs": [
+    "openspec/changes/add-orchestration/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1242"
+}

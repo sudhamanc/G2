@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T08:28:06.511Z",
+  "author": "code-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration review-code verdict: CHANGES_REQUESTED (5 majors, 4 minors, 3 nits)",
+  "body": "Code review of add-orchestration complete: **CHANGES_REQUESTED** — 0 blockers, 5 majors, 4 minors, 3 nits.\n\nThe architecture is sound (no order-level execution, coordinator-only transitions, projections-only status, DSQL discipline, security posture, high test quality) and ORCH-DEFECT-1 is genuinely fixed + verified. The majors are concentrated in the durable execution's failure/recovery corners:\n\n- RC-1 (m-1208): the polling fallback sends an empty externalRef to hub /poll — it can never correlate against the real hub.\n- RC-2 (m-1209): an invalid control command during wait-for-operator ENDS the execution — the item dead-ends (stale callback_id + no sweeper reconciliation).\n- RC-3 (m-1210): jeopardy is never cleared on recovery — completing within the due date leaves item+plan+order in jeopardy forever (spec scenario unimplemented; the test report maps it to the overdue branch).\n- RC-4 (m-1211): the durable step-retry layer the ADR pins is missing — the pattern retryPolicy is never applied; retryable failures go straight to fallout.\n- RC-5 (m-1212): the saga's terminal txn+outbox runs outside a durable step (§8.3; duplicate events on replay).\n\nMinors: RC-6 amendment-added items never started (m-1213), RC-7 re-entry wait uncapped (m-1214), RC-8 skip previousState wrong (m-1215), RC-9 design-text reconciliation for input_fingerprint (m-1216, technical-designer). Nits in m-1217.\n\nVerified: package 509 passed, contract+AsyncAPI 89, security 40, ruff + mypy --strict clean, both contracts lint valid. Full report: openspec/changes/add-orchestration/factory/review-code.md.\n",
+  "refs": [
+    "openspec/changes/add-orchestration/factory/review-code.md"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1218"
+}
