@@ -28,6 +28,15 @@ integration) is deploy-gated per tasks.md and is left unticked (see §6).
 | security (task 8.3) | `uv run --with cedarpy pytest tests/security/test_orchestration_security.py -q` | 40 | 0 | 0 | 39 always + 1 real-Cedar-engine (cedarpy); 39 pass + 1 skip without `--with cedarpy` |
 | `npx openspec validate add-orchestration --strict` | — | valid | — | — | passes |
 
+Note (m-1253 follow-up, commit `6946030c`): the security suite's `_record` helper
+now sets the SQS `eventSourceARN` (derived from the event type via the
+coordinator's `_CONSUMER_COMPONENTS`, matching the hub's
+`galaxy-eventhub-<consumerId>` queue naming). Before the three-queue change the
+helper omitted it, so the envelope legs passed via the coordinator's fail-closed
+unknown-queue path; they now genuinely exercise the named scenarios — wrong-source
+permanent reject and spoofed-payload → DSQL re-read — each with a sensitivity
+assertion that fails without the fix. Suite stays green (40).
+
 Pre-existing, out of scope: the full `tests/contract` run shows 4 failures in
 `test_party_account_contract.py` (cross-module caller-injection interference).
 They reproduce with the orchestration modules **ignored** (853 passed, same 4
