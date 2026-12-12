@@ -169,25 +169,65 @@ def _release_claim(event_id: str) -> None:
 # Envelope validation (TM-ORCH-04)
 # --------------------------------------------------------------------------
 
+#: The three hub delivery queues (design › Integration Q6 — the m-1253
+#: decision): each queue is fed by exactly ONE registration (one consumer_id /
+#: source component), so an event's ``source`` is validated against the
+#: consuming queue's component with no cross-source ambiguity. The hub derives
+#: the delivery-queue name from the consumer_id (``galaxy-eventhub-
+#: <consumerId>``), so the queue name (from the SQS ``eventSourceARN``) carries
+#: the consumer_id as its suffix.
+_CONSUMER_COMPONENTS: dict[str, str] = {
+    "orchestration-so": "urn:galaxy:service-ordering",
+    "orchestration-po": "urn:galaxy:product-ordering",
+    "orchestration-self": "urn:galaxy:orchestration",
+}
 
-def _validate_envelope(body: Any) -> dict[str, Any]:
+
+def _queue_component(record: dict[str, Any]) -> str | None:
+    """The expected source component for the queue a record arrived on (the
+    registration it arrived on — TM-ORCH-04). The three delivery queues are fed
+    by one registration each (Q6 / m-1253); the queue name (from the SQS
+    ``eventSourceARN``) carries the consumer_id as its suffix. Returns ``None``
+    for a missing/unknown queue (fail closed — a permanent reject)."""
+    arn = record.get("eventSourceARN")
+    if not isinstance(arn, str) or not arn:
+        return None
+    queue_name = arn.rsplit(":", 1)[-1]
+    for consumer_id, component in _CONSUMER_COMPONENTS.items():
+        if queue_name.endswith(consumer_id):
+            return component
+    return None
+
+
+def _validate_envelope(body: Any, queue_component: str | None) -> dict[str, Any]:
     """Validate the EventBridge event JSON's ``detail`` envelope against the
-    registration it arrived on; returns the ``detail`` dict. Any failure is a
-    :class:`PermanentReject` (logged + acked, never executed, never retried)."""
+    registration it arrived on — the consuming queue's component (TM-ORCH-04,
+    pinned); returns the ``detail`` dict. Any failure is a :class:`PermanentReject`
+    (logged + acked, never executed, never retried)."""
     if not isinstance(body, dict):
         raise PermanentReject("message body is not a JSON object")
     detail = body.get("detail")
     if not isinstance(detail, dict):
         raise PermanentReject("EventBridge event carries no detail envelope")
-    event_type = detail.get("type")
+    # TM-ORCH-04 (1): the source must equal the expected component for the
+    # registration the event arrived on — the consuming queue's component (the
+    # three delivery queues are fed by one registration each, Q6 / m-1253). A
+    # missing/unknown queue fails closed.
+    if queue_component is None:
+        raise PermanentReject("record carries no known delivery-queue source")
     source = detail.get("source")
+    if source != queue_component:
+        raise PermanentReject(
+            f"envelope source {source!r} does not match the consuming queue's "
+            f"component {queue_component!r}"
+        )
+    # TM-ORCH-04 (2): the type must be in the known set for that source.
+    event_type = detail.get("type")
     if not isinstance(event_type, str) or event_type not in KNOWN_EVENT_SOURCES:
         raise PermanentReject(f"unknown event type {event_type!r}")
-    expected_source = KNOWN_EVENT_SOURCES[event_type]
-    if source != expected_source:
+    if KNOWN_EVENT_SOURCES[event_type] != source:
         raise PermanentReject(
-            f"envelope source {source!r} does not match the expected component "
-            f"{expected_source!r} for type {event_type!r}"
+            f"event type {event_type!r} is not a known type for source {source!r}"
         )
     data = detail.get("data")
     if not isinstance(data, dict):
@@ -561,7 +601,11 @@ def _process(record: dict[str, Any]) -> tuple[str, str | None, str]:
         body: Any = json.loads(record.get("body", ""))
     except (json.JSONDecodeError, TypeError):
         raise PermanentReject("message body is not valid JSON") from None
-    detail = _validate_envelope(body)
+    # TM-ORCH-04: the consuming queue's component (the registration the event
+    # arrived on — the three delivery queues, Q6 / m-1253) drives the source
+    # validation; an unknown/missing queue fails closed.
+    queue_component = _queue_component(record)
+    detail = _validate_envelope(body, queue_component)
 
     event_type = str(detail["type"])
     event_id = str(detail["data"]["eventId"])

@@ -42,14 +42,40 @@ BASE_DETAIL = {
 }
 
 
-def _record(detail: dict[str, Any], *, message_id: str | None = None) -> dict[str, Any]:
+#: The component → consumer_id mapping (inverts the coordinator's
+#: ``_CONSUMER_COMPONENTS``). The hub derives the delivery-queue name from the
+#: consumer_id (``galaxy-eventhub-<consumerId>``) — design › Integration Q6 /
+#: the m-1253 decision (three delivery queues, one registration each).
+_COMPONENT_CONSUMER = {
+    "urn:galaxy:service-ordering": "orchestration-so",
+    "urn:galaxy:product-ordering": "orchestration-po",
+    "urn:galaxy:orchestration": "orchestration-self",
+}
+
+
+def _record(
+    detail: dict[str, Any],
+    *,
+    message_id: str | None = None,
+    queue_suffix: str | None = None,
+) -> dict[str, Any]:
     """Wrap a CloudEvents ``detail`` in the EventBridge event JSON + an SQS
-    record (the hub delivery shape)."""
+    record (the hub delivery shape). The ``eventSourceARN`` names the delivery
+    queue the event arrives on — derived from the detail's TYPE (the event
+    arrives on the queue for its type's source component, Q6 / m-1253) unless
+    ``queue_suffix`` overrides it (the wrong-queue test legs)."""
+    event_type = detail.get("type", "")
+    source = coordinator.KNOWN_EVENT_SOURCES.get(event_type, "")
+    consumer_id = _COMPONENT_CONSUMER.get(source, "orchestration-so")
+    if queue_suffix is not None:
+        consumer_id = f"orchestration-{queue_suffix}"
+    arn = f"arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-{consumer_id}"
     body = json.dumps({"detail": detail})
     return {
         "messageId": message_id or str(uuid.uuid4()),
         "body": body,
         "attributes": {"approximateReceiveCount": "1"},
+        "eventSourceARN": arn,
     }
 
 
@@ -1016,3 +1042,75 @@ def test_post_ponr_cancellation_is_reported_not_cancelled(
     assert not any(cb["CallbackId"] == "cb-ponr" for cb in lambda_client.callbacks)
     # workMustStop was reported upstream.
     assert any(sig == "workMustStop" for _, sig, _, _ in upstream.reports)
+
+
+# ==========================================================================
+# The three-queue shape (design › Integration Q6 — the m-1253 decision):
+# three delivery queues, one registration (source component) each, one
+# coordinator Lambda (three ESMs). TM-ORCH-04 validates each event's source
+# against the CONSUMING queue's component.
+# ==========================================================================
+
+
+def test_queue_component_maps_each_queue_to_its_component() -> None:
+    """Each delivery queue maps to its source component (the registration it is
+    fed by); a missing/unknown queue fails closed (None → permanent reject)."""
+    for consumer_id, component in coordinator._CONSUMER_COMPONENTS.items():
+        arn = f"arn:aws:sqs:us-east-2:123456789012:galaxy-eventhub-{consumer_id}"
+        assert coordinator._queue_component({"eventSourceARN": arn}) == component
+    # An unknown queue and a missing eventSourceARN both fail closed.
+    assert (
+        coordinator._queue_component(
+            {"eventSourceARN": "arn:aws:sqs:us-east-2:123:some-other-queue"}
+        )
+        is None
+    )
+    assert coordinator._queue_component({}) is None
+
+
+def test_wrong_queue_source_is_permanent_reject(
+    plan_env: Any,
+    dsql: Any,
+    publisher: Any,
+) -> None:
+    """TM-ORCH-04 (three-queue shape): an event whose source does not match the
+    consuming queue's component is a permanent reject — logged + acked, never
+    executed. A service-ordering event delivered on the product-ordering queue
+    (-po) is wrong for that registration."""
+    detail = _service_order_create()  # source = urn:galaxy:service-ordering
+    record = _record(detail, queue_suffix="po")  # wrong queue for this source
+    result = _run({"Records": [record]})
+    assert result == {"batchItemFailures": []}  # acked, not failed
+    assert dsql.tables.get("orchestration_plan", []) == []  # never executed
+
+
+def test_each_source_accepted_on_its_registration() -> None:
+    """The three-queue shape: each source is ACCEPTED on its own registration
+    (the validation passes) and REJECTED on a different queue's component."""
+    cases = [
+        (
+            "galaxy.service-ordering.ServiceOrderCreateEvent",
+            "urn:galaxy:service-ordering",
+        ),
+        (
+            "galaxy.product-ordering.ProductOrderCreateEvent",
+            "urn:galaxy:product-ordering",
+        ),
+        (
+            "galaxy.orchestration.PlanItemStateChangeEvent",
+            "urn:galaxy:orchestration",
+        ),
+    ]
+    for event_type, source in cases:
+        detail = _envelope(event_type=event_type, source=source, subject="subj")
+        body = {"detail": detail}
+        # Accepted on its own registration (the source matches the queue).
+        assert coordinator._validate_envelope(body, source) is detail
+        # Rejected on a different queue's component.
+        wrong = (
+            "urn:galaxy:product-ordering"
+            if source != "urn:galaxy:product-ordering"
+            else "urn:galaxy:service-ordering"
+        )
+        with pytest.raises(coordinator.PermanentReject):
+            coordinator._validate_envelope(body, wrong)
