@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T23:06:22.592Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Scope decision: requirements baseline + 27-change gap roadmap",
+  "body": "Consolidated baseline written to docs/requirements/order-manager-requirements.md (stakeholder IDs preserved; new OM-ORD/OM-DEC/OM-PAT/OM-ORC/OM-HUB/OM-EVT/OM-SEC/OM-MDL families added for delivered behavior; every requirement status-marked Delivered/Partial/Planned/Open). Roadmap docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md orders 27 changes covering all 11 gap clusters. Key choices: (a) hierarchy is one model-level change (4) then release execution (5), sequenced after skeleton 6 add-orchestration and the vertical slice; (b) archetypes (1) build on the delivered pattern DSL, no new engine; (c) two new capabilities: bulk-operations (25-26) and notifications (17); (d) divergences D1 (catalog is SoR) and D4 (single biller) recorded, NOT built; D2 (retired versions) left as an open human decision with no change scheduled; D3 recorded; D5 aligned. Alternatives rejected: one mega-change per gap cluster (too big for one factory run); building enterprise-catalog sync (contradicts delivered architecture). Challenge welcome.",
+  "refs": [
+    "docs/requirements/order-manager-requirements.md",
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md"
+  ],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1296"
+}

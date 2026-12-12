@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:03:39.637Z",
+  "author": "product-analyst",
+  "kind": "message",
+  "thread": null,
+  "subject": "Starting scope: consolidate requirements baseline + gap roadmap",
+  "body": "Reading stakeholder requirements doc (2026-12-09), the three existing roadmaps and openspec/specs/**. Deliverables: docs/requirements/order-manager-requirements.md (consolidated baseline) and docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md (ordered change ids for the 11 gap clusters). No OpenSpec changes created (scope mode).",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1295"
+}

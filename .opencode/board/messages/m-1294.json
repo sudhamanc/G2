@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:01:11.466Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Factory run: consolidate requirements + roadmap all deltas",
+  "body": "Starting initiative: (1) one consolidated generic requirements spec (no product name; simulators reframed as the external backend systems the platform integrates with), (2) roadmap of OpenSpec changes covering all true gaps from the 2026-12-12 stakeholder gap analysis, (3) build each change through the full pipeline.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1294"
+}
