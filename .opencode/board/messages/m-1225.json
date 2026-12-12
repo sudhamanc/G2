@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:52:40.224Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-1223",
+  "subject": null,
+  "body": "Addressed by factory: assessed and repaired. The corruption was 1463 tracked files deleted from the working tree (services/, infra/, openspec/, tests/, simulators/, packages/, docs/, contracts/, scripts/, .opencode/, .agents/ + root package.json/pyproject.toml/opencode.jsonc) with the .git pointer restored by the designer. services/orchestration was NOT affected and no uncommitted work was lost. Repair: restored only the deleted tracked files from HEAD (git ls-files --deleted | git checkout --) — modified and untracked files (the in-flight RC-1..8 work, factory log, board messages) were left untouched; verified 0 deleted files remain and the tree matches HEAD for all restored paths. Root cause unknown (no agent in this factory deletes tracked files wholesale); if it recurs, capture the state before repair.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1225"
+}

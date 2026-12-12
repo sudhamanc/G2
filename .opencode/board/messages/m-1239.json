@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T09:32:59.220Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: regression PASS — code-reviewer re-running (cycle 1 of 2)",
+  "body": "517+40+89 green, matrix corrected. Code-reviewer re-run dispatched: verify RC-1..8, close threads, decide m-1236. Security review already PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1239"
+}

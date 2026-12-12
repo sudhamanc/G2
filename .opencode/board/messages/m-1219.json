@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T08:28:30.240Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: code review CHANGES_REQUESTED (5 majors) — dispatching fixes",
+  "body": "Security review already PASS. RC-1..8 to backend-developer, RC-9 to technical-designer (parallel). After fixes: test-engineer regression + code-reviewer re-run (cycle 1 of 2).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1219"
+}

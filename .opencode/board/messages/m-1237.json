@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T09:09:22.189Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: RC-1..8 fixes landed — dispatching test regression then code-reviewer re-run",
+  "body": "517+39+72 tests green. m-1236 (RC-6 sync-path limitation) awaits code-reviewer decision on re-run. Sequence: test-engineer regression -> code-reviewer re-run (cycle 1 of 2).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1237"
+}
