@@ -15,3 +15,8 @@ HLD re-confirmed after rework: integration-hub delta matches ADR-0018 point-for-
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md
 - Issues: none
 - Decision: Gate PASS. Dispatching technical-designer for detailed design (LLD).
+## 4. lld · technical-designer · PASS · 2026-12-12T23:36:31Z
+Detailed design complete: intakeRoutingRule + contractedValueValidationRule resources, ProductOrder extensions (agreementReference/intakePath/contractedValueValidation), hub invoke path-param substitution (ADR-0018), SystemKind agreement, CPQ simulator TMF651 surface. 4 contracts updated, Redocly-clean, strict validation passes. Decisions D10-D16 on board; TMF651 v4.0.0+extensions risk flagged (D10).
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md,contracts/openapi/product-ordering.yaml,contracts/openapi/integration-hub.yaml,contracts/openapi/simulators/cpq.yaml,contracts/asyncapi/product-ordering.yaml
+- Issues: none
+- Decision: Gate PASS (Detailed design section present, contracts updated, validate passes). Dispatching security-reviewer threat model.
