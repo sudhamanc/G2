@@ -14,13 +14,11 @@
   "stage": "test",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "closed",
-  "resolved": true,
-  "resolvedBy": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
   "id": "m-1186",
   "fixedBy": "test-engineer",
   "fixedTs": "2026-12-12T08:04:55.787Z",
-  "verifiedBy": "test-engineer",
-  "verifiedTs": "2026-12-12T08:46:14.979Z",
   "closedTs": "2026-12-12T08:46:15.039Z"
 }
