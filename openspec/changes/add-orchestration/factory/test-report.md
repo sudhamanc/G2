@@ -1,15 +1,18 @@
 # Test report: add-orchestration
 
-Verdict: **CHANGES_REQUESTED**
-Run: 2026-12-12T07:08:32Z · git `0a9605cf` (branch `integrate/g2-publish`)
+Verdict: **PASS** (test-stage gate met; ORCH-DEFECT-1 fixed + verified — see §4)
+Run: 2026-12-12T07:08:32Z (initial) · re-test cycle 1 2026-12-12 · git `b9f313e4`
+(branch `integrate/g2-publish`)
 
 The test-stage deliverables (tasks 8.1, 8.2, 8.3, 8.5) are complete: the contract,
 AsyncAPI-envelope and security suites are written and green, the 57-scenario
 traceability matrix below maps every scenario, coverage is 86% (≥ 80%), and the
-dependency audits are run. The verdict is **CHANGES_REQUESTED** because the
-build-2 assessment (task handoff, m-1178) found an open **major** defect: the
-simplified `amend`/`retry` control-command re-run legs do not realize the
-re-run the spec and design require (ORCH-DEFECT-1). Task 8.4 (real-AWS
+dependency audits are run. The initial verdict was **CHANGES_REQUESTED** because
+the build-2 assessment (task handoff, m-1178) found an open **major** defect
+(ORCH-DEFECT-1: the simplified `amend`/`retry` control-command re-run legs did not
+realize the re-run the spec and design require). The owner fixed it in `be0defc9`
++ `b9f313e4`; I independently verified the fix and re-ran the affected suites —
+all green (§4 verification). The verdict is now **PASS**. Task 8.4 (real-AWS
 integration) is deploy-gated per tasks.md and is left unticked (see §6).
 
 ---
@@ -118,7 +121,7 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
 | 23 | Exhausted retries create a fallout task | wf/test_item_execution.py::test_exhausted_retries_create_fallout_task | pass |
-| 24 | Operator retries a fallout item | pkg/test_commands.py::test_operator_retries_a_fallout_item; ctr::test_orchestration__fallout__operator_retries_a_fallout_item (API-level: attempt incremented, task resolved, event published). **The "re-runs from its failed step" control-callback leg is ORCH-DEFECT-1** (§4) | pass (re-run leg = defect) |
+| 24 | Operator retries a fallout item | pkg/test_commands.py::test_operator_retries_a_fallout_item; ctr::test_orchestration__fallout__operator_retries_a_fallout_item (API-level); wf/test_item_execution.py::test_retry_resumes_from_failed_step_with_new_attempt (the "re-runs from its failed step" control-callback re-run leg — ORCH-DEFECT-1 fixed, §4) | pass |
 | 25 | Operator skips a fallout item | pkg/test_commands.py::test_operator_skips_a_fallout_item; wf/test_item_execution.py::test_operator_skips_a_fallout_item; ctr::test_orchestration__fallout__operator_skips_a_fallout_item | pass |
 | 26 | Duplicate fallout action returns the original result | pkg/test_commands.py::test_duplicate_fallout_action_returns_the_original_result; ctr::test_orchestration__fallout__duplicate_action_returns_the_original | pass |
 | 27 | Action on an unknown fallout task is rejected | pkg/test_commands.py::test_action_on_unknown_fallout_task_is_404; ctr::test_orchestration__fallout__unknown_task_is_404 | pass |
@@ -145,7 +148,7 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
 | 35 | Revision adds a site | pkg/test_coordinator.py::test_revision_adds_a_site; pkg/test_domain.py::test_diff_revision_adds_a_site | pass |
-| 36 | Pre-PONR change amends in place | pkg/test_domain.py::test_diff_pre_ponr_change_amends_in_place (diff classification). **The "continues with the amended inputs" re-run leg is ORCH-DEFECT-1** (§4) | pass (re-run leg = defect) |
+| 36 | Pre-PONR change amends in place | pkg/test_domain.py::test_diff_pre_ponr_change_amends_in_place (diff classification); wf/test_item_execution.py::test_amend_reruns_load_context_and_continues_with_amended_inputs (the "continues with the amended inputs" re-run leg — ORCH-DEFECT-1 fixed, §4) | pass |
 | 37 | Post-PONR change is realized or rejected | pkg/test_domain.py::test_diff_post_ponr_change_is_follow_on_or_reject; pkg/test_commands.py::test_amendment_rejected_past_ponr_publishes_nothing | pass |
 | 38 | Duplicate revision notification changes nothing | pkg/test_coordinator.py::test_duplicate_revision_notification_changes_nothing; pkg/test_commands.py::test_amendment_duplicate_revision_changes_nothing; ctr::test_orchestration__amendment__duplicate_revision_changes_nothing | pass |
 | 39 | Sync and async entries share one result | pkg/test_coordinator.py::test_sync_and_async_entries_share_one_result | pass |
@@ -197,14 +200,15 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 Scenario 13 ("Callback for an unknown item changes nothing") is covered
 indirectly by the hub's delivered callback-correlation store (TM-ORCH-03) and
 the orchestration missing-item no-op path, but has **no dedicated orchestration
-unit test** (note N-1, §5). Scenarios 24 and 36 map to passing tests for their
-implemented legs, but their re-run legs are ORCH-DEFECT-1 (§4).
+unit test** (note N-1, §5). Scenarios 24 and 36 now map to passing tests for
+their **full** behavior — the amend/retry re-run legs were ORCH-DEFECT-1 and are
+fixed + verified (§4), each pinned by a durable local-runner test.
 
 ## 4. Defects
 
-| Id | Severity | Scenario | Repro | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| **ORCH-DEFECT-1** | **major** | "Pre-PONR change amends in place" (#36) and "Operator retries a fallout item" (#24) — the control-command **re-run** legs | See the build-2 assessment below | The item **continues with the amended inputs** (amend) / **re-runs from its failed step** (retry), per spec + design Flow 4 / D7-D8 | `amend` returns `{"status":"amended"}` without re-running `load-context`; `retry` (execution-waiting path) marks running + new attempt and ends the execution without re-invoking the failed step. Neither re-run leg has a test | `services/orchestration/src/orchestration/item_execution.py` (`_act_on_control` amend leg L569-572; `_run_retry` L576-582) | backend-developer |
+| Id | Severity | Scenario | Repro | Expected | Observed | Suspected file | Owner | Status |
+|---|---|---|---|---|---|---|---|---|
+| **ORCH-DEFECT-1** | **major** | "Pre-PONR change amends in place" (#36) and "Operator retries a fallout item" (#24) — the control-command **re-run** legs | See the build-2 assessment below | The item **continues with the amended inputs** (amend) / **re-runs from its failed step** (retry), per spec + design Flow 4 / D7-D8 | `amend` returns `{"status":"amended"}` without re-running `load-context`; `retry` (execution-waiting path) marks running + new attempt and ends the execution without re-invoking the failed step. Neither re-run leg has a test | `services/orchestration/src/orchestration/item_execution.py` (`_act_on_control` amend leg L569-572; `_run_retry` L576-582) | backend-developer | **FIXED + VERIFIED** (commits `be0defc9` + `b9f313e4`; board m-1184 verified+closed by the raiser — see the verification below) |
 
 ### Build-2 assessment (m-1178) — the simplified amend/retry control-command re-run legs
 
@@ -246,6 +250,57 @@ control-callback path. **Recommended resolution:** either implement the re-run
 step) **or** have technical-designer/product-analyst amend the spec/design to
 record the simplification — the current state leaves the spec unmet. Owner:
 backend-developer (board thread posted).
+
+### ORCH-DEFECT-1 verification (re-test, cycle 1 — 2026-12-12)
+
+The owner fixed the defect in commits `be0defc9` (realize the re-run legs) +
+`b9f313e4` (keep the invalid-control wait callback name stable) and marked board
+m-1184 fixed. I independently verified the fix and re-ran the affected suites:
+
+1. **The amend leg realizes the re-run.** `_run_amend` (item_execution.py) now
+   re-runs `load-context` against the amended plan as a fresh named step
+   (`load-context-amend-r<k>`), refreshes the item's `input_fingerprint` to the
+   amended build inputs via the new `repository.update_item_input_fingerprint`
+   (D8), then re-invokes the system with the amended payload (a distinct
+   idempotency key `<planItemId>-a<attempt>-r<k>`) and re-waits — "continues with
+   the amended inputs" per spec #36 / design Flow 4. Pinned by
+   `wf/test_item_execution.py::test_amend_reruns_load_context_and_continues_with_amended_inputs`
+   (fingerprint refreshed to the amended value; the amended invoke carries the new
+   characteristics; two invokes with distinct keys).
+2. **The retry leg re-runs the failed step.** `_run_retry` now marks the item
+   running + new attempt (`retry-item`) **and** re-invokes the failed step with a
+   fresh idempotency key (`<planItemId>-a<new_attempt>-r<k>`) and re-waits —
+   "re-runs from its failed step" per spec #24 / design D7. Pinned by
+   `wf/test_item_execution.py::test_retry_resumes_from_failed_step_with_new_attempt`
+   (attempt=2; the failed step re-invoked with a distinct key; completes).
+3. **The reconciliation claim holds.** The re-invoked step runs **inside the same
+   execution** (a fresh named invoke + wait), so the execution self-heals the
+   control-callback path — no sweeper/coordinator reconciliation is needed (pinned
+   in the `_invoke_and_wait` docstring). The "item left running with no execution"
+   consequence I inferred pre-fix is closed.
+4. **Replay safety of the `-r<k>` naming.** I independently confirmed the durable
+   test runner **replays** the handler on each resume (a probe counting handler
+   invocations across an amend re-entry recorded **3** invocations), and the SDK's
+   `validate_checkpoint` (identifier.py) raises `NonDeterministicExecutionError`
+   on any operation-name mismatch at a position. The `-r<k>` re-entry suffix is
+   derived from the checkpointed callback payload, so the name at each operation
+   position is stable across replays. Pinned by
+   `wf/test_item_execution.py::test_amend_then_retry_reentry_names_stay_deterministic`
+   (an amend→fail→retry re-entry chain completes under the runner's replay).
+5. **Suites re-run, all green:** durable local-runner + package
+   `uv run pytest services/orchestration/tests -q` → **509 passed** (506 + the 3
+   new re-run tests); security `uv run --with cedarpy pytest
+   tests/security/test_orchestration_security.py -q` → **40 passed** (the
+   TM-ORCH-02 invalid-control leg `test_c` stays green — `b9f313e4` kept the
+   `wait-for-completion-<iteration>` callback name it waits on); contract +
+   AsyncAPI `uv run --with schemathesis pytest
+   tests/contract/test_orchestration_contract.py
+   tests/contract/test_orchestration_asyncapi.py -q` → **89 passed**. ruff check +
+   format + mypy --strict (src) clean.
+
+**Verdict on ORCH-DEFECT-1: RESOLVED.** The fix is sound; board m-1184 verified +
+closed by the raiser (test-engineer). Scenarios #24 and #36 now map to passing
+tests for their full behavior (the re-run legs are implemented and tested).
 
 ## 5. Notes
 
@@ -307,9 +362,16 @@ are roadmap #10, per the proposal's Out of scope). No eval sets to run.
 ### Verdict rationale
 
 Tasks 8.1/8.2/8.3/8.5 are complete and green (contract 72, AsyncAPI 17,
-security 40, package 506; coverage 86%; audits run; `openspec validate --strict`
-passes). The verdict is **CHANGES_REQUESTED** solely because of the open **major**
-defect ORCH-DEFECT-1 (the amend/retry control-command re-run legs do not realize
-the spec/design re-run and are untested). Once ORCH-DEFECT-1 is resolved (fixed
-or the spec/design amended), a re-test of the affected legs plus the package
-regression should return PASS.
+security 40, package 509 after the ORCH-DEFECT-1 fix; coverage 86%; audits run;
+`openspec validate --strict` passes). The initial **CHANGES_REQUESTED** was solely
+because of the **major** defect ORCH-DEFECT-1 (the amend/retry control-command
+re-run legs did not realize the spec/design re-run and were untested). The owner
+fixed it in `be0defc9` + `b9f313e4`; I independently verified the fix (the amend
+leg re-runs `load-context` + refreshes the fingerprint + re-invokes with the
+amended payload; the retry leg re-runs the failed step; the execution self-heals;
+the `-r<k>` naming is replay-safe — confirmed by a handler-invocation probe and
+the SDK's `validate_checkpoint`) and re-ran the affected suites (package 509,
+security 40, contract+AsyncAPI 89 — all green; ruff + mypy --strict clean).
+ORCH-DEFECT-1 is **resolved** (board m-1184 verified + closed by the raiser). The
+verdict is **PASS** — the test-stage gate is met. Task 8.4 (real-AWS integration)
+remains deploy-gated per tasks.md (runs after task 10.1 in the deploy stage).
