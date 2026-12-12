@@ -462,6 +462,13 @@ def _amendment_branch(product_order_id: str, *, correlation_id: str) -> str:
     outcome = commands.apply_amendment(
         plan["id"], revision_ref, correlation_id=correlation_id
     )
+    if outcome.status == "applied":
+        # RC-6 (m-1213): start the amendment-added items. The advance core
+        # computes the newly eligible items and starts them (design Flow 4:
+        # "new items pending → coordinator starts eligible ones"). Without this
+        # the added items wait for the NEXT item event to advance the plan — and
+        # stall forever if no in-flight item remains to emit one.
+        _advance_plan(plan["id"], correlation_id=correlation_id)
     return f"amendment:{outcome.status}"
 
 

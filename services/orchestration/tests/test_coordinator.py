@@ -711,8 +711,9 @@ def test_revision_adds_a_site(
 ) -> None:
     """Spec scenario "Revision adds a site": the coordinator resolves the plan
     from the supplements reference, waits for the revision, then the shared
-    diff adds the new per-site items as pending with dependencies; existing
-    items are untouched and the generation is incremented."""
+    diff adds the new per-site items; the advance core (RC-6 / m-1213) starts
+    the newly eligible one, existing items are untouched and the generation is
+    incremented."""
     from orchestration import plan_builder
 
     soi_1 = service_order_item(spec_id=SPEC_ID, sites=["site-a"])
@@ -734,9 +735,18 @@ def test_revision_adds_a_site(
     assert plan["generation"] == 2  # incremented
     items_after = dsql.tables["orchestration_plan_item"]
     assert len(items_after) > items_before  # new items added
-    # The new items are pending (not started by the amendment branch).
-    new_items = [item for item in items_after if item["id"] != ITEM_ID]
-    assert all(item["state"] == "pending" for item in new_items)
+
+    # RC-6: the amendment-added items are started by the advance core — the
+    # ready one (design-connectivity for soi-2, no dependencies) is running;
+    # its dependents stay pending until their dependencies complete.
+    soi_2_items = [
+        item for item in items_after if item["service_order_item_id"] == "soi-2"
+    ]
+    by_step = {item["step_id"]: item for item in soi_2_items}
+    assert by_step["design-connectivity"]["state"] == "running"  # ready → started
+    assert by_step["activate-security"]["state"] == "pending"  # depends on design
+    assert by_step["start-billing"]["state"] == "pending"  # depends on activate
+
     # The existing item is untouched.
     existing = next(item for item in items_after if item["id"] == ITEM_ID)
     assert existing["state"] == "waiting"
