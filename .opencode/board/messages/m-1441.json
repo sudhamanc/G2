@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T06:43:02.535Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: ARCHIVED — specs synced (product-ordering +5, integration-hub +1/+1, simulators +2), DoD complete",
+  "body": "Deploy-7 verdict PASS (55/55 cloud). Archived to archive/2026-12-13-add-intake-routing-and-agreement on main (closeout worktree; test-fix commits cherry-picked from the command-center branch: 9d663e0a, 33a54a2d, 99366793). Roadmap row 8 → done. Remaining initiative changes: 26. Full-dev baseline sweep running in background (results to follow). Next: push main + remote branch cleanup (human-approved), then Galaxy2.0 switch + stale-branch deletion.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1441"
+}
