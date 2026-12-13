@@ -51,6 +51,37 @@ from integration_hub import domain, transports
 from integration_hub.correlation import CorrelationStore
 from integration_hub_stub.handler import StubState, make_handler
 
+#: The contract harnesses set fake AWS credentials via ``os.environ.setdefault``
+#: at import (``AWS_ACCESS_KEY_ID``/``AWS_SECRET_ACCESS_KEY`` = "testing", for
+#: their moto-backed flows). **Env credentials take precedence over the
+#: profile** — so in a combined run (this module + the cloud suites in one
+#: process) every later real AWS call would be signed with the fake credentials
+#: and fail ``UnrecognizedClientException`` (board m-1437 final-run triage).
+#: Scope the pollution to this module: clear it right after the import, and
+#: re-apply the fake credentials for this module's tests only (the fixture
+#: below preserves any real env credentials and restores them afterwards).
+_AWS_ENV_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
+for _k in _AWS_ENV_KEYS:
+    if os.environ.get(_k) == "testing":
+        os.environ.pop(_k, None)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _scoped_testing_credentials() -> Any:
+    """This module's moto-backed tests run under the harnesses' fake
+    credentials (the historical process-wide behavior, now module-scoped);
+    real env credentials are preserved and restored afterwards."""
+    saved = {k: os.environ.pop(k, None) for k in _AWS_ENV_KEYS}
+    os.environ["AWS_ACCESS_KEY_ID"] = "testing"
+    os.environ["AWS_SECRET_ACCESS_KEY"] = "testing"
+    yield
+    for k, v in saved.items():
+        if v is not None:
+            os.environ[k] = v
+        else:
+            os.environ.pop(k, None)
+
+
 BASE = "/tmf-api/integrationHubManagement/v5"
 SYSTEMS = f"{BASE}/integrationSystem"
 MAPPINGS = f"{BASE}/mapping"

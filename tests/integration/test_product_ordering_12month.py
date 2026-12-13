@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Make the contract harness (and the service it drives) importable.
 sys.path.insert(0, str(ROOT / "tests" / "contract"))
 
-from product_ordering_wsgi import (  # noqa: E402
+from product_ordering_wsgi import (
     ACTIVE_VERSION_ID,
     IDEMPOTENCY_TABLE,
     call,
@@ -48,6 +48,37 @@ from product_ordering_wsgi import (  # noqa: E402
     idempotency_table_env,
     reset_harness,
 )
+
+#: The contract harness sets fake AWS credentials via ``os.environ.setdefault``
+#: at import (``AWS_ACCESS_KEY_ID``/``AWS_SECRET_ACCESS_KEY`` = "testing", for
+#: its moto-backed flows). **Env credentials take precedence over the
+#: profile** — so in a combined run (this module + the cloud suites in one
+#: process) every later real AWS call would be signed with the fake credentials
+#: and fail ``UnrecognizedClientException`` (board m-1437 final-run triage).
+#: Scope the pollution to this module: clear it right after the import, and
+#: re-apply the fake credentials for this module's tests only (the fixture
+#: below preserves any real env credentials and restores them afterwards).
+_AWS_ENV_KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
+for _k in _AWS_ENV_KEYS:
+    if os.environ.get(_k) == "testing":
+        os.environ.pop(_k, None)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _scoped_testing_credentials() -> Any:
+    """This module's moto-backed tests run under the harness's fake
+    credentials (the historical process-wide behavior, now module-scoped);
+    real env credentials are preserved and restored afterwards."""
+    saved = {k: os.environ.pop(k, None) for k in _AWS_ENV_KEYS}
+    os.environ["AWS_ACCESS_KEY_ID"] = "testing"
+    os.environ["AWS_SECRET_ACCESS_KEY"] = "testing"
+    yield
+    for k, v in saved.items():
+        if v is not None:
+            os.environ[k] = v
+        else:
+            os.environ.pop(k, None)
+
 
 BASE = "/tmf-api/productOrderingManagement/v5"
 COLLECTION = f"{BASE}/productOrder"
@@ -156,7 +187,8 @@ def test_12month__product_order_table_has_no_expiry_column_in_its_ddl() -> None:
     column_lines = [
         line.strip()
         for line in ddl.splitlines()
-        if line.strip() and not line.strip().startswith(("--", "CREATE", "CONSTRAINT", ")"))
+        if line.strip()
+        and not line.strip().startswith(("--", "CREATE", "CONSTRAINT", ")"))
     ]
     for line in column_lines:
         column_name = line.split()[0].lower()

@@ -98,6 +98,18 @@ SYSTEM_ID = "integration-hub-stub"
 API_KEY_SECRET_NAME = "galaxy/dev/integration-hub/registry/integration-hub-stub/api-key"
 API_KEY_SECRET_VALUE = "it84-api-key-value"
 
+#: The agreement-kind fixture entry's registry-namespace secrets (board
+#: m-1437 finding 2a): the hub's save-time SR-02 validation pins
+#: ``auth.secretArn`` / ``callback.secretArn`` to
+#: ``registry/<systemId>/`` — the stub-entry demo secrets are NOT valid for a
+#: different system id. ``_ensure_registry_secrets`` creates the fixture
+#: entry's secrets when absent (the same no-teardown convention as the demo
+#: secret).
+FIXTURE_SECRET_VALUES = {
+    "api-key": "it8-fixture-api-key-value",
+    "callback-hmac": "it8-fixture-callback-hmac-value",
+}
+
 #: The http-mode caller (the CDK-seeded ``hub_caller`` row) — its M2M client
 #: carries the seam invoke; its receiver is the fast-path delivery target.
 CALLER_COMPONENT = "inventory-sync"
@@ -422,6 +434,34 @@ def _ensure_api_key_secret(aws: dict[str, Any], cfg: dict[str, str]) -> None:
         pass
 
 
+def _ensure_registry_secrets(
+    aws: dict[str, Any], cfg: dict[str, str], system_id: str
+) -> tuple[str, str]:
+    """Ensure a fixture registry entry's namespace secrets exist and return
+    ``(api-key ARN, callback HMAC ARN)`` for ``system_id``.
+
+    The hub's save-time validation (SR-02) pins every secret ARN to
+    ``registry/<systemId>/`` — an entry created under ``system_id`` must
+    reference secrets under **that** id's namespace (board m-1437 finding 2a:
+    reusing another entry's secret ARN is correctly rejected 400). The values
+    are dummies: the agreement fixture's operation is sync (no callback is
+    ever delivered) and the save-time legs never invoke the target.
+    """
+    account = str(cfg["callback_secret_arn"]).split(":")[4]
+    sm = aws["secretsmanager"]
+    names = {
+        "api-key": f"galaxy/dev/integration-hub/registry/{system_id}/api-key",
+        "callback-hmac": f"galaxy/dev/integration-hub/registry/{system_id}/callback-hmac",
+    }
+    for suffix, name in names.items():
+        try:
+            sm.create_secret(Name=name, SecretString=FIXTURE_SECRET_VALUES[suffix])
+        except sm.exceptions.ResourceExistsException:
+            pass
+    prefix = f"arn:aws:secretsmanager:us-east-2:{account}:secret:"
+    return prefix + names["api-key"], prefix + names["callback-hmac"]
+
+
 def _ensure_mapping(
     cfg: dict[str, str], token: str, mapping_id: str, direction: str, expression: str
 ) -> None:
@@ -742,17 +782,18 @@ def test_signed_callback_completes_correlation_row_exactly_once(
     + *Unsigned callback is rejected* + *Stale signature outside the replay
     window is rejected* + *Unknown external reference is stored for audit*.
 
-    **Substitution note (defect IH-8.4-1).** The deployed stub's *own* callback
-    delivery is broken: its daemon thread that POSTs the completion is suspended
-    when Lambda freezes the execution environment after the 202 response and
-    never makes progress (verified — **zero** ``/callbacks`` requests reached
-    the receiver over 24 h, and the correlation row stayed ``pending``
-    indefinitely; a direct POST to the stub reproduces it). This leg therefore
-    delivers the real signed callback **signed by the test** (the demo's step 7
-    pattern — the same HMAC scheme, the same registry secret, the same
-    receiver), which exercises the hub's receiver end to end on real AWS. The
-    stub's own delivery is reported separately (owner: backend-developer); when
-    it is fixed this leg should be re-pointed at the stub's callback.
+    **Re-pointed at the stub's own callback delivery (board m-1437 finding
+    2b; IH-8.4-1 fixed in e4e85baa).** The deployed stub now delivers its
+    signed callback **synchronously, before the 202 returns** (the old
+    daemon-thread delivery was suspended when Lambda froze the execution
+    environment). The seam invoke's callback therefore completes the wait by
+    itself — by the time the invoke returns, the correlation row is completed,
+    and that completion IS the "valid callback resolves the waiting work once"
+    proof. The test's own signed POST of the same completion is then a **replay**:
+    the receiver acks ``duplicate`` with no side effects (the exactly-once
+    proof). The first cloud re-run after the stub redeploy failed here with
+    ``{'result': 'duplicate'}`` on the first POST — the symptom that proved the
+    stub's own delivery now works.
     """
     cfg = hub_config
     status, body, _key, _corr = seam_invoke_result
@@ -762,24 +803,31 @@ def test_signed_callback_completes_correlation_row_exactly_once(
     assert body.get("status") == "accepted", f"the invoke is not accepted: {body!r}"
     external_ref = str(body["externalRef"])
 
-    secret = _registry_callback_secret(aws, cfg)
-
-    # A real signed callback completes the wait.
-    cb_status, cb_body = _post_callback(cfg, external_ref, secret=secret)
-    assert cb_status == 200, (
-        f"the signed callback returned HTTP {cb_status}: {cb_body!r}"
+    # The stub's own signed callback (delivered synchronously during the
+    # invoke) completed the wait: the row is completed, caller inventory-sync,
+    # http mode, with a confirmationId — exactly once.
+    row = _wait_for_row(
+        aws,
+        cfg["system_id"],
+        external_ref,
+        lambda r: r.get("state") == "completed",
+        POLL_WAIT_TIMEOUT_S,
     )
-    assert isinstance(cb_body, dict) and cb_body.get("result") == "completed", (
-        f"the receiver did not complete the wait: {cb_body!r}"
-    )
-
-    # The real correlation row: completed, caller inventory-sync, http mode.
-    row = _correlation_row(aws, cfg["system_id"], external_ref)
-    assert row is not None, f"no correlation row for {external_ref}"
-    assert row.get("state") == "completed", f"the row is not completed: {row!r}"
     assert row.get("caller") == CALLER_COMPONENT, f"the row's caller is wrong: {row!r}"
     assert row.get("mode") == "http", f"the row's mode is wrong: {row!r}"
     assert row.get("confirmationId"), "the completed row carries no confirmationId"
+
+    # The test's own signed POST of the same completion is a REPLAY: the
+    # receiver acks ``duplicate`` with no side effects (exactly-once).
+    secret = _registry_callback_secret(aws, cfg)
+    cb_status, cb_body = _post_callback(cfg, external_ref, secret=secret)
+    assert cb_status == 200, (
+        f"the replayed signed callback returned HTTP {cb_status}: {cb_body!r}"
+    )
+    assert isinstance(cb_body, dict) and cb_body.get("result") == "duplicate", (
+        f"the replay was not acked as duplicate (the stub's own callback must "
+        f"have completed the wait first): {cb_body!r}"
+    )
 
     # The caller's reconciliation path: poll reads the completion from the
     # store (no target call).
@@ -804,15 +852,6 @@ def test_signed_callback_completes_correlation_row_exactly_once(
         f"the confirmed data does not carry the external ref: {data!r}"
     )
     assert poll_body.get("confirmedAt"), "the confirmed poll carries no confirmedAt"
-
-    # A replay of the same completion → duplicate, no side effects (exactly-once).
-    replay_status, replay_body = _post_callback(cfg, external_ref, secret=secret)
-    assert replay_status == 200, (
-        f"the replay returned HTTP {replay_status}: {replay_body!r}"
-    )
-    assert isinstance(replay_body, dict) and replay_body.get("result") == "duplicate", (
-        f"the replay was not acked as duplicate: {replay_body!r}"
-    )
 
     # An unsigned callback → 401 InvalidSignature, nothing resolved.
     unsigned_status, unsigned_body = _post_callback(
@@ -847,9 +886,10 @@ def test_delivery_sweeper_retries_undelivered_completion(
     with bounded backoff (``deliveryAttempts`` advances on the correlation
     row). Design › §4.4.
 
-    Same substitution note as leg 2 (defect IH-8.4-1): the completion comes
-    from a test-signed callback because the deployed stub's own callback
-    delivery is broken.
+    Same note as leg 2, now inverted (IH-8.4-1 fixed in e4e85baa): the
+    completion comes from the **deployed stub's own** callback, delivered
+    synchronously during the seam invoke — the row is completed before this leg
+    starts, and its fast-path delivery to the caller 404s the unknown ref.
     """
     cfg = hub_config
     status, body, _key, _corr = seam_invoke_result
@@ -996,10 +1036,16 @@ def _registry_entry_body(
     *,
     kind: str = "agreement",
     operations: list[dict[str, Any]] | None = None,
+    auth_secret_arn: str | None = None,
+    callback_secret_arn: str | None = None,
 ) -> dict[str, Any]:
-    """A valid registry entry body (api-key auth via the suite's demo secret,
-    webhook callback via the suite's callback secret) with the given kind and
-    operations."""
+    """A valid registry entry body with the given kind and operations.
+
+    The secret ARNs must sit under ``registry/<systemId>/`` (the hub's
+    save-time SR-02 pinning): callers creating an entry under a different id
+    pass that id's ARNs (``_ensure_registry_secrets``). The defaults are the
+    suite's stub-entry demo secrets — valid only for the stub's own id.
+    """
     return {
         "id": system_id,
         "name": f"Agreement system ({system_id})",
@@ -1009,12 +1055,12 @@ def _registry_entry_body(
         "auth": {
             "type": "api-key",
             "headerName": "X-Api-Key",
-            "secretArn": cfg["api_key_secret_arn"],
+            "secretArn": auth_secret_arn or cfg["api_key_secret_arn"],
         },
         "callback": {
             "mode": "webhook",
             "verification": "hmac-sha256",
-            "secretArn": cfg["callback_secret_arn"],
+            "secretArn": callback_secret_arn or cfg["callback_secret_arn"],
         },
         "timeouts": {"connectMs": 3000, "readMs": 15000},
         "retry": {
@@ -1032,12 +1078,22 @@ def _registry_entry_body(
 
 
 def test_dev_registry_path_params_save_time_validation(
-    hub_config: dict[str, str], admin_token: str
+    hub_config: dict[str, str], admin_token: str, aws: dict[str, Any]
 ) -> None:
     """Scenario: An invalid path-parameter declaration is rejected at save time
     — a ``{name}`` placeholder with no pathParams entry, a pathParams value that
     is not a non-empty field name, and an orphan pathParams entry are each
-    rejected 400 naming the offending operation; no entry is created."""
+    rejected 400 naming the offending operation; no entry is created.
+
+    The entry bodies carry their own registry-namespace secret ARNs
+    (``_ensure_registry_secrets``) so the 400 is genuinely the pathParams
+    validation — not the SR-02 secret-ARN pinning (board m-1437 finding 2a) —
+    and the rejection message is asserted to name the operation. The system id
+    is fixed across the cases (no entry is ever created, so the id is never
+    reused for a real entry) and matches the secrets' namespace.
+    """
+    system_id = "agreement-it-bad"
+    api_key_arn, callback_arn = _ensure_registry_secrets(aws, hub_config, system_id)
     cases: list[tuple[str, list[dict[str, Any]]]] = [
         (
             "missing-entry",
@@ -1076,13 +1132,18 @@ def test_dev_registry_path_params_save_time_validation(
         ),
     ]
     for label, operations in cases:
-        system_id = f"agreement-it-bad-{label}-{uuid.uuid4().hex[:8]}"
         status, body = _hub_call(
             hub_config,
             "POST",
             f"{MGMT_API_BASE}/integrationSystem",
             token=admin_token,
-            body=_registry_entry_body(system_id, hub_config, operations=operations),
+            body=_registry_entry_body(
+                system_id,
+                hub_config,
+                operations=operations,
+                auth_secret_arn=api_key_arn,
+                callback_secret_arn=callback_arn,
+            ),
             idempotency_key=f"it8-agr-bad-{label}-{uuid.uuid4().hex[:8]}",
             base="mgmt",
         )
@@ -1092,6 +1153,9 @@ def test_dev_registry_path_params_save_time_validation(
         )
         assert isinstance(body, dict) and body.get("code") and body.get("reason"), (
             f"the {label} rejection is not TMF-shaped: {body!r}"
+        )
+        assert "getAgreement" in str(body.get("message", "")), (
+            f"the {label} rejection must name the offending operation: {body!r}"
         )
         # No entry was created.
         check_status, _ = _hub_call(
@@ -1105,14 +1169,21 @@ def test_dev_registry_path_params_save_time_validation(
 
 
 def test_dev_registry_agreement_kind_entry_created_and_filterable(
-    hub_config: dict[str, str], admin_token: str
+    hub_config: dict[str, str], admin_token: str, aws: dict[str, Any]
 ) -> None:
     """Scenario: An agreement-kind entry is created and filterable — an entry
     with kind ``agreement`` is created 201 (or already present) and the
     ``kind=agreement`` filter returns only agreement-kind entries. The entry
     persists (the API's DELETE is a soft delete that blocks recreation — the
-    suite's no-teardown convention); a re-run validates the existing state."""
+    suite's no-teardown convention); a re-run validates the existing state.
+
+    The entry carries its own registry-namespace secret ARNs
+    (``_ensure_registry_secrets`` — board m-1437 finding 2a): the hub's
+    SR-02 save-time validation pins secret ARNs to ``registry/<systemId>/``,
+    so the stub entry's demo secrets are correctly rejected for this id.
+    """
     system_id = "agreement-system-it"
+    api_key_arn, callback_arn = _ensure_registry_secrets(aws, hub_config, system_id)
     status, _entry = _hub_call(
         hub_config,
         "GET",
@@ -1126,7 +1197,12 @@ def test_dev_registry_agreement_kind_entry_created_and_filterable(
             "POST",
             f"{MGMT_API_BASE}/integrationSystem",
             token=admin_token,
-            body=_registry_entry_body(system_id, hub_config),
+            body=_registry_entry_body(
+                system_id,
+                hub_config,
+                auth_secret_arn=api_key_arn,
+                callback_secret_arn=callback_arn,
+            ),
             idempotency_key=f"it8-agr-create-{uuid.uuid4().hex[:8]}",
             base="mgmt",
         )

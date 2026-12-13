@@ -103,6 +103,11 @@ RULE_PROBE_TIMEOUT_S = 900
 RULE_PROBE_WINDOW_S = 20
 EVENT_POLL_TIMEOUT_S = 150
 EVENT_POLL_INTERVAL_S = 5
+#: The create-event leg's window is larger: its event is published by the
+#: module-scoped ``happy_order`` submission (a few seconds before the leg
+#: starts) and this environment's EventBridge delivery has been observed to
+#: lag past the 150 s budget once (board m-1437 finding 3 — full-run flake).
+CREATE_EVENT_POLL_TIMEOUT_S = 300
 
 #: The listener's consumer id prefix (unique per run; queue
 #: ``galaxy-eventhub-<consumerId>``). Matches ^sqs:([a-z][a-z0-9-]{1,39})$.
@@ -112,11 +117,6 @@ LISTENER_CONSUMER_PREFIX = "ordering-it"
 TPL_3SITE = "tpl-ott-dia-3site"
 TPL_INVALID = "tpl-ott-dia-3site-invalid"
 TPL_REVISION = "tpl-ott-dia-revision"
-
-#: How long to let the SQS intake consumer drain before asserting the order
-#: count on an async leg (the consumer ESM polls + processes; the smoke used
-#: 20 s). We poll up to this long for the count to settle.
-ASYNC_SETTLE_S = 30
 
 
 class IntegrationError(AssertionError):
@@ -519,6 +519,39 @@ def _repoint_template(
     )
 
 
+def _snapshot_templates(
+    aws_clients: dict[str, Any], template_ids: tuple[str, ...]
+) -> dict[str, dict[str, Any]]:
+    """Snapshot the raw DynamoDB items of the templates a leg re-points.
+
+    The re-point is a permanent data-level update and ``/reset`` does NOT
+    restore templates (``seed_all`` uses ``put_template_if_absent``) — a leaked
+    re-point breaks the CPQ suite's seed-shape expectations (board m-1437
+    finding 3: the invalid-payload template's item-2 product replacement made
+    the stub accept the submission it must reject). The fixture restores the
+    snapshot on teardown so the shared simulator state is left as found.
+    """
+    ddb = aws_clients["dynamodb"]
+    snapshot: dict[str, dict[str, Any]] = {}
+    for tid in template_ids:
+        resp = ddb.get_item(
+            TableName="cpq-simulator-state",
+            Key={"pk": {"S": f"TEMPLATE#{tid}"}, "sk": {"S": "TEMPLATE"}},
+        )
+        if "Item" in resp:
+            snapshot[tid] = resp["Item"]
+    return snapshot
+
+
+def _restore_templates(
+    aws_clients: dict[str, Any], snapshot: dict[str, dict[str, Any]]
+) -> None:
+    """Restore the snapshotted template items (teardown, best effort)."""
+    ddb = aws_clients["dynamodb"]
+    for item in snapshot.values():
+        ddb.put_item(TableName="cpq-simulator-state", Item=item)
+
+
 def _verify_template_spec(
     aws_clients: dict[str, Any],
     admin_token: str,
@@ -577,6 +610,13 @@ def seeded(
     draft_spec = _seed_spec(
         cfg, admin_token, run_id, name=f"IT draft-only {run_id}", activate=False
     )
+
+    # Snapshot the three templates' current rows BEFORE the re-points: the
+    # re-point is permanent data-level state (and /reset does not restore
+    # templates), so teardown restores them — the shared simulator state is
+    # left as found (board m-1437 finding 3: a leaked re-point breaks the
+    # CPQ suite's seed-shape expectations).
+    template_snapshot = _snapshot_templates(aws, (TPL_3SITE, TPL_REVISION, TPL_INVALID))
 
     # Re-point the three-site happy template + the revision template at the
     # active version (their items carry bandwidthMbps 1000 / 2000, both within
@@ -661,7 +701,13 @@ def seeded(
 
     yield {"active_spec": active_spec, "draft_spec": draft_spec}
 
-    # Teardown: restore the simulator's original run config (best effort).
+    # Teardown: restore the templates' original rows (the re-points are
+    # permanent data-level state; /reset does not restore templates), then the
+    # simulator's original run config (both best effort).
+    try:
+        _restore_templates(aws, template_snapshot)
+    except Exception as exc:  # noqa: BLE001 — teardown must not mask test results
+        print(f"\n[warn] template restore failed: {exc}")
     try:
         restore: dict[str, Any] = {}
         if orig_config.get("targetUrl") is not None:
@@ -900,8 +946,19 @@ def _create_payload(active_spec: str, external_id: str | None = None) -> dict[st
     }
     body: dict[str, Any] = {"productOrderItem": [item]}
     if external_id:
+        # The contract's ExternalIdentifier shape (required: @type + id; the
+        # platform's natural-key extraction reads the entry's ``id`` — board
+        # m-1437 finding 3: the suite sent the value under an ``externalId``
+        # key since the suite's introduction, so every direct-API order here
+        # carried a NULL natural key and the dedupe legs never truly
+        # exercised it).
         body["externalId"] = [
-            {"externalIdentifierType": "ProductOrder", "externalId": external_id}
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": external_id,
+            }
         ]
     return body
 
@@ -931,8 +988,68 @@ def _create_order(
 
 
 def _order_count(cfg: dict[str, str], admin_token: str) -> int:
-    _, _, headers = po_call(cfg, "GET", "/productOrder?limit=1", token=admin_token)
-    return int(headers.get("X-Total-Count", headers.get("x-total-count", "-1")))
+    status, _, headers = po_call(cfg, "GET", "/productOrder?limit=1", token=admin_token)
+    if status != 200:
+        # Fail loudly: the old silent ``-1`` fallback hid transient API
+        # failures as count drift (board m-1437 finding 3 triage).
+        raise IntegrationError(f"the order-count read returned HTTP {status}")
+    # This suite's ``_call`` preserves the gateway's header casing; check both.
+    total = headers.get("X-Total-Count") or headers.get("x-total-count")
+    if total is None:
+        raise IntegrationError(
+            f"the order-count read carried no X-Total-Count header: {headers!r}"
+        )
+    return int(total)
+
+
+def _orders_with_external_id(ext: str) -> int:
+    """The number of orders in the deployed DSQL whose natural key is ``ext``.
+
+    The run-scoped count for the identity-dedupe assertions (board m-1437
+    finding 3): the GLOBAL order count drifts with unrelated live activity in
+    the shared dev environment (smoke runs, demos, other suites' leftovers —
+    the dev cluster has carried hundreds of orders), while this counts exactly
+    the orders the test's own identity can produce. Parameterized SQL only
+    (T-7), via the suite's admin DSQL connection.
+    """
+
+    def work(conn: Any) -> int:
+        cur = conn.execute(
+            "SELECT COUNT(*) FROM product_order WHERE external_id = %s", (ext,)
+        )
+        row = cur.fetchone()
+        return int(row[0]) if row else 0
+
+    return _dsql(work)
+
+
+def _wait_for_scoped_count_stable(
+    ext: str, expected: int, *, stable_s: int = 45, max_s: int = 180
+) -> int:
+    """Poll the run-scoped order count for ``ext`` until it equals ``expected``
+    and **stays** there for ``stable_s`` seconds (or ``max_s`` elapses); return
+    the last observed count.
+
+    The original settle-then-assert raced the async intake consumer: the
+    settle returned as soon as the (already-correct) count matched, so the
+    final assertion ran before the consumer processed the SQS message — a
+    duplicate order materialised AFTER the test, polluting later tests' counts
+    (board m-1437 finding 3's flaky pattern). The stability window gives the
+    consumer its ESM window to (wrongly) create a second order and catches it.
+    """
+    deadline = time.monotonic() + max_s
+    last_change = time.monotonic()
+    last = -1
+    while time.monotonic() < deadline:
+        cur = _orders_with_external_id(ext)
+        now = time.monotonic()
+        if cur != last:
+            last = cur
+            last_change = now
+        if cur == expected and now - last_change >= stable_s:
+            return cur
+        time.sleep(3)
+    return last
 
 
 def _get_order(cfg: dict[str, str], admin_token: str, order_id: str) -> dict[str, Any]:
@@ -998,13 +1115,27 @@ def _submit_simulator(
     external_id: str | None = None,
     idempotency_key: str | None = None,
 ) -> tuple[int, Any]:
-    """Trigger one simulator submission; return (status, submission-record)."""
-    if scenario is not None:
-        status, _, _ = sim_call(
-            cfg, "PUT", "/scenario", token=admin_token, body={"scenario": scenario}
+    """Trigger one simulator submission; return (status, submission-record).
+
+    **Scenario isolation (board m-1437 finding 3):** the simulator's scenario
+    is global run state — a submission always sets one (the caller's or the
+    ``happy`` default), so a test can never inherit a leftover scenario from an
+    earlier test (the agreement-path leg hit exactly that: an inherited
+    ``cancellation`` scenario rejected its submission with "relatedOrderId is
+    required").
+    """
+    effective_scenario = scenario or "happy"
+    status, _, _ = sim_call(
+        cfg,
+        "PUT",
+        "/scenario",
+        token=admin_token,
+        body={"scenario": effective_scenario},
+    )
+    if status != 200:
+        raise IntegrationError(
+            f"PUT /scenario {effective_scenario} returned HTTP {status}"
         )
-        if status != 200:
-            raise IntegrationError(f"PUT /scenario {scenario} returned HTTP {status}")
     body: dict[str, Any] = {}
     if template_id is not None:
         body["templateId"] = template_id
@@ -1098,7 +1229,7 @@ def test_product_ordering_dev__acceptance__publishes_create_event_on_listener(
         listener["queue_url"],
         happy_order["order_id"],
         {"galaxy.product-ordering.ProductOrderCreateEvent"},
-        EVENT_POLL_TIMEOUT_S,
+        CREATE_EVENT_POLL_TIMEOUT_S,
     )
     assert len(events) == 1, (
         f"expected exactly 1 ProductOrderCreateEvent for {happy_order['order_id']}, got {len(events)}"
@@ -1123,7 +1254,6 @@ def test_product_ordering_dev__sync_resubmission__same_key_returns_original_resu
 ) -> None:
     """Spec: *Sync re-submission with the same key returns the original result*
     — the same ``Idempotency-Key`` replays the original order; one order exists."""
-    baseline = _order_count(po_config, admin_token)
     key = f"it-resubmit-{run_id}"
     ext = f"it-ext-resubmit-{run_id}"
     st1, o1, _ = po_call(
@@ -1148,8 +1278,10 @@ def test_product_ordering_dev__sync_resubmission__same_key_returns_original_resu
     assert o1.get("id") == o2.get("id"), (
         "re-submission must return the original order id"
     )
-    assert _order_count(po_config, admin_token) == baseline + 1, (
-        "exactly one order must exist"
+    # Run-scoped (m-1437 finding 3): exactly one order for this run's natural
+    # key — immune to unrelated live activity in the global count.
+    assert _orders_with_external_id(ext) == 1, (
+        "exactly one order must exist for the natural key"
     )
 
 
@@ -1170,35 +1302,30 @@ def test_product_ordering_dev__async_same_natural_key__returns_original_result(
     result* — an order created sync, then re-arriving async with the same
     ``externalId``, creates no second order."""
     ext = f"it-ext-async-{run_id}"
-    baseline = _order_count(po_config, admin_token)
     order_id = _create_order(
         po_config, admin_token, seeded["active_spec"], run_id, external_id=ext
     )
     order_ids.append(order_id)
-    assert _order_count(po_config, admin_token) == baseline + 1
+    # Leg 1's order carries this run's natural key (the payload is
+    # contract-shaped — @type + id, board m-1437 finding 3).
+    assert _orders_with_external_id(ext) == 1, (
+        "the sync leg must create exactly one order for the natural key"
+    )
 
     # The same order arrives over the async channel (SQS → intake consumer).
     status, rec = _submit_simulator(
         po_config, admin_token, scenario="happy", channel="async", external_id=ext
     )
     assert status == 201, f"async submission returned HTTP {status}: {rec!r}"
-    # Let the consumer drain, then confirm no second order was created.
-    _wait_for_count_settle(po_config, admin_token, baseline + 1, ASYNC_SETTLE_S)
-    assert _order_count(po_config, admin_token) == baseline + 1, (
-        "the async duplicate must not create a second order"
+    # Run-scoped stability window (m-1437 finding 3): the consumer processes
+    # the message within its ESM window; the scoped count must stay 1 — the
+    # duplicate replayed the original instead of creating a second one. The
+    # original settle-then-assert raced the consumer (the duplicate order
+    # materialised after the assertion); the global count also drifts with
+    # unrelated live activity in the shared dev environment.
+    assert _wait_for_scoped_count_stable(ext, 1) == 1, (
+        "the async duplicate must not create a second order for the natural key"
     )
-
-
-def _wait_for_count_settle(
-    cfg: dict[str, str], admin_token: str, expected: int, max_s: int
-) -> None:
-    """Poll the order count until it equals ``expected`` (or ``max_s`` elapses)
-    — gives the SQS intake consumer time to process."""
-    deadline = time.monotonic() + max_s
-    while time.monotonic() < deadline:
-        if _order_count(cfg, admin_token) == expected:
-            return
-        time.sleep(3)
 
 
 # ---------------------------------------------------------------------------
@@ -1216,7 +1343,6 @@ def test_product_ordering_dev__concurrent_duplicates__execute_once(
     """Spec: *Concurrent duplicates execute once* — the same ``externalId``
     submitted over both entries concurrently yields exactly one order."""
     ext = f"it-ext-concurrent-{run_id}"
-    baseline = _order_count(po_config, admin_token)
     results: dict[str, Any] = {}
 
     def sync_submit() -> None:
@@ -1248,9 +1374,16 @@ def test_product_ordering_dev__concurrent_duplicates__execute_once(
     if isinstance(o_sync, dict) and o_sync.get("id"):
         order_ids.append(str(o_sync["id"]))
 
-    _wait_for_count_settle(po_config, admin_token, baseline + 1, ASYNC_SETTLE_S)
-    final = _order_count(po_config, admin_token)
-    assert final == baseline + 1, f"exactly one order must exist, count is {final}"
+    # Run-scoped stability window (m-1437 finding 3): exactly one order exists
+    # for this run's natural key — the concurrent sync + async duplicates
+    # executed once (the async leg's natural-key dedupe replayed the sync
+    # order). The original global-count assertion raced the consumer and
+    # drifted with unrelated live activity in the shared dev environment.
+    scoped = _wait_for_scoped_count_stable(ext, 1)
+    assert scoped == 1, (
+        f"exactly one order must exist for {ext}, the duplicate pair must "
+        f"execute once — got {scoped}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1267,7 +1400,6 @@ def test_product_ordering_dev__invalid_payload_draft_version__400_naming_item(
     """Spec: *Order citing a non-active version is rejected* — the simulator
     ``invalid-payload`` scenario (item 2 cites a ``draft`` version) is rejected
     with a TMF 400 naming the item; no order is created."""
-    baseline = _order_count(po_config, admin_token)
     status, rec = _submit_simulator(
         po_config, admin_token, scenario="invalid-payload", channel="sync"
     )
@@ -1276,7 +1408,12 @@ def test_product_ordering_dev__invalid_payload_draft_version__400_naming_item(
     assert rec.get("responseStatus") == 400, f"target should 400: {rec!r}"
     body = json.dumps(rec.get("responseBody") or {})
     assert "productOrderItem" in body, f"400 must name the offending item: {body[:300]}"
-    assert _order_count(po_config, admin_token) == baseline, "no order may be created"
+    # Run-scoped (m-1437 finding 3): no order exists for this run's identity.
+    ext = str(rec.get("externalId") or "")
+    assert ext, f"the submission record carries no externalId: {rec!r}"
+    assert _orders_with_external_id(ext) == 0, (
+        "no order may be created for the rejected submission"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1649,7 +1786,6 @@ def test_product_ordering_dev__catalog_unavailable__503_nothing_stored_retry_one
         time.sleep(20)
 
     # Same-key retry after the catalog is readable again → exactly one order.
-    before = _order_count(po_config, admin_token)
     st, o, _ = po_call(
         po_config,
         "POST",
@@ -1660,8 +1796,10 @@ def test_product_ordering_dev__catalog_unavailable__503_nothing_stored_retry_one
     )
     assert st == 201, f"retry returned HTTP {st}: {tmf_error_detail(o)}"
     order_ids.append(str(o["id"]))
-    assert _order_count(po_config, admin_token) == before + 1, (
-        "the retry must create exactly one order"
+    # Run-scoped (m-1437 finding 3): exactly one order for this run's natural
+    # key — the 503 stored nothing and the retry created one.
+    assert _orders_with_external_id(ext) == 1, (
+        "the retry must create exactly one order for the natural key"
     )
 
 
@@ -2185,26 +2323,50 @@ def test_dev_default_routing_rule_set_readable(
     po_config: dict[str, str], admin_token: str
 ) -> None:
     """Scenario: The shipped default rule set implements complexity-first
-    routing — the deployed collections return the five default routing rules
-    (incl. the site-count rule with threshold 10) and the two contracted-value
-    validation rules."""
+    routing — the five shipped DEFAULT rules are all readable from the deployed
+    collections with the correct shapes (incl. the site-count rule with
+    threshold 10), plus the two contracted-value validation rules.
+
+    The assertion verifies the **default set is present and correct** — not
+    that the dev collection contains exactly five rows forever: product ops may
+    create additional rules and there is no delete endpoint (the first deploy
+    pass's runbook verification left one disabled ops rule behind — board
+    m-1437 finding 1). The seeded rules are selected by ``seeded: true``.
+    """
     status, routing, _headers = po_call(
-        po_config, "GET", f"{ROUTING_RULES}?limit=50", token=admin_token
+        po_config, "GET", f"{ROUTING_RULES}?limit=100", token=admin_token
     )
     assert status == 200, f"routing rule collection returned HTTP {status}"
-    assert isinstance(routing, list) and len(routing) == 5, (
-        f"expected the 5 default routing rules, got {routing!r}"
+    assert isinstance(routing, list)
+    seeded_rules = [r for r in routing if r.get("seeded") is True]
+    assert len(seeded_rules) == 5, (
+        f"expected the 5 shipped default routing rules (seeded), got "
+        f"{len(seeded_rules)}: {seeded_rules!r}"
     )
-    names = {r["name"] for r in routing}
-    assert "More than ten sites requires the agreement path" in names
-    site_rule = next(r for r in routing if "ten sites" in r["name"])
+    names = {r["name"] for r in seeded_rules}
+    assert names == {
+        "Custom product requires the agreement path",
+        "Custom SOW requires the agreement path",
+        "Build-required dedicated connectivity requires the agreement path",
+        "Staggered/customer-driven site dates require the agreement path",
+        "More than ten sites requires the agreement path",
+    }
+    for rule in seeded_rules:
+        assert rule["targetPath"] == "agreement"
+    site_rule = next(r for r in seeded_rules if "ten sites" in r["name"])
     assert site_rule["condition"][0]["field"] == "siteCount"
+    assert site_rule["condition"][0]["op"] == "gt"
     assert site_rule["condition"][0]["value"] == 10
+    assert site_rule["enabled"] is True
     status, validation, _ = po_call(
-        po_config, "GET", f"{VALIDATION_RULES}?limit=50", token=admin_token
+        po_config, "GET", f"{VALIDATION_RULES}?limit=100", token=admin_token
     )
     assert status == 200
-    assert isinstance(validation, list) and len(validation) == 2
+    seeded_validation = [r for r in validation if r.get("seeded") is True]
+    assert len(seeded_validation) == 2, (
+        f"expected the 2 shipped default validation rules (seeded), got "
+        f"{len(seeded_validation)}: {seeded_validation!r}"
+    )
 
 
 def test_dev_misrouted_12site_sync_submission_rejected(
