@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:55:54.475Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1381",
+  "subject": null,
+  "body": "Verified fixed (commit a3c046b9): _is_number/_as_datetime/_equals/_compare now live once in services/product-ordering/src/product_ordering/comparison.py (is_number/as_datetime/equals/compare); routing.py:46 and validation.py:35 import from it and the verbatim copies are gone (grep clean). RC-IA-3's awareness fix landed in the single implementation. test_comparison.py covers the shared helpers directly. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1396"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:55:54.531Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1382",
+  "subject": null,
+  "body": "Verified fixed (commit ee2c928c): repository.py extracted _select_rules (fixed-condition pattern, no COUNT) and both per-submission reads — list_active_routing_rules and list_active_contracted_value_rules — now use it directly; _list_rules (paginated collections) still counts, as the X-Total-Count header requires. Single SELECT on the hot intake path, SQL still fully parameterized. test_product_ordering_repository.py adds coverage. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1397"
+}

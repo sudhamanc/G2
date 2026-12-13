@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:55:27.621Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1378",
+  "subject": null,
+  "body": "Verified fixed (commit c9d73aa2): services/product-ordering/migrations/0019 now reads 'ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT ck_product_order_intake_path;' — the DSQL-supported grammar (ASYNC before the table name, matching hub 0015); the infra mirror is byte-identical (diff clean) and the file comment now documents the grammar. product-ordering-migrations lambda pytest green (12 passed). Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1394"
+}

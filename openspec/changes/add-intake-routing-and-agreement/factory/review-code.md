@@ -1,7 +1,38 @@
 # Code review: add-intake-routing-and-agreement
 
-Verdict: **CHANGES_REQUESTED** (2 blockers, 1 major, 3 minor, 1 nit)
-Reviewer: code-reviewer · Date: 2026-12-13 · Diff: `cded622f..HEAD` (git `24e13805`)
+**Re-review verdict (cycle 1, 2026-12-13): PASS.** All six findings (RC-IA-1..6)
+are verified fixed in the code (details in the Re-review section below); the fix
+diff introduces no new findings. Board threads m-1377..m-1382 verified + closed
+by me as raiser. Original verdict below: **CHANGES_REQUESTED** (2 blockers,
+1 major, 3 minor, 1 nit) — diff `cded622f..HEAD` (git `24e13805`).
+
+---
+
+## Re-review (cycle 1) — fix verification
+
+Fix commits: devops `9f277c23` (RC-IA-1, RC-IA-4), backend `c9d73aa2`
+(RC-IA-2), `a3c046b9` (RC-IA-3, RC-IA-5), `ee2c928c` (RC-IA-6); test-engineer
+regression run `eb2a66e4` (report green, no regressions; contract-test comments
+only — defect ids aligned to the board).
+
+| Finding | Fix | Verified how |
+|---|---|---|
+| RC-IA-1 (blocker) | `9f277c23` | `services/integration-hub/migrations/0013-0015` now byte-identical in `infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/` (`diff -q` clean on all three); `EXPECTED_MIGRATION_COUNT` = 15 (test_migrations.py:46); the lambda's pytest is green (12 passed) including the parity test that failed at review. |
+| RC-IA-2 (blocker) | `c9d73aa2` | `services/product-ordering/migrations/0019:7` now `ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT ck_product_order_intake_path;` — the DSQL-supported grammar, matching hub 0015; the infra mirror is byte-identical (`diff` clean); the file comment documents the grammar. |
+| RC-IA-3 (major) | `a3c046b9` | New `services/product-ordering/src/product_ordering/comparison.py`: `compare` returns `None` and `equals` returns `False` for an awareness-mismatched date-time pair (fail closed). Re-ran my review repro: routing no longer fires the rule (transactional default, no TypeError); validation raises 400 `ContractedValueViolation` instead of 500. Matrix tests for every operator/comparison (`test_comparison.py`, `test_routing.py::test_mixed_awareness_dates_are_incomparable_for_every_operator`, `test_validation.py::test_mixed_awareness_dates_are_violations_for_every_comparison`) + a repro regression test. |
+| RC-IA-4 (minor) | `9f277c23` | Both runners: `_is_async_index_ddl` → `_is_async_ddl`, now matching `alter table async` as well as `create [unique] index async` (comment-aware stripping kept); `_wait_for_index_jobs` → `_wait_for_async_jobs`; the 0019 comment corrected. A failing validate job now fails the migration instead of being recorded as applied. |
+| RC-IA-5 (minor) | `a3c046b9` | `routing.py:46` and `validation.py:35` import `as_datetime/compare/equals/is_number` from `comparison.py`; the verbatim copies are gone (grep clean). |
+| RC-IA-6 (minor) | `ee2c928c` | `repository.py` extracted `_select_rules` (no COUNT); `list_active_routing_rules` and `list_active_contracted_value_rules` use it directly — one SELECT on the hot path; `_list_rules` (paginated collections) still counts for `X-Total-Count`. SQL stays fully parameterized. |
+
+Re-ran everything after the fixes: product-ordering **539** passed (was 481;
++58 new comparison/routing/validation/repository tests), integration-hub **310**,
+cpq-simulator **236**, the three changed security modules **125**, both migration
+lambda suites **12 + 12**, ruff + `mypy --strict` clean on product-ordering src
+(21 files). No new findings in the fix diff. TEST-AIR-1/2 (m-1365/m-1366) remain
+pinned follow-ups as agreed; the build-2 (design data-model note) and build-3
+(sibling runner copies) factory-owned follow-ups are outside this change.
+
+---
 
 ---
 

@@ -85,3 +85,8 @@ Regression post review-fixes green, no regressions: product-ordering 539 @ 90% (
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/test-report.md
 - Issues: none
 - Decision: Dispatching code-reviewer re-verification of RC-IA-1..6 fixes (raiser-closes on m-1377..m-1382).
+## 18. review-code · code-reviewer · PASS · 2026-12-13T01:56:41Z
+Re-review (cycle 1): all six RC-IA findings verified fixed in code with citations (bundle parity, DSQL grammar + mirror, fail-closed comparison.py, async DDL waiting, no-count reads); no new findings; suites re-run green; m-1377..m-1382 verified+closed by raiser. TEST-AIR-1/2 ride as pinned follow-ups.
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/review-code.md
+- Issues: none
+- Decision: REVIEW GATE PASS (code + security both PASS). Dispatching docs (tech-writer, group 9) and deploy (devops, group 10) in parallel — disjoint scopes; demo/command runtime verification folds into the deploy smoke.

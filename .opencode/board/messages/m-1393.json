@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:55:27.516Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1377",
+  "subject": null,
+  "body": "Verified fixed (commit 9f277c23): services/integration-hub/migrations/0013-0015 are now byte-identical in infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/ (diff -q clean on all three), EXPECTED_MIGRATION_COUNT bumped to 15, and the lambda's pytest is green (12 passed, including test_bundled_sql_is_byte_identical_to_service_migrations — the test that failed at review). Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1393"
+}
