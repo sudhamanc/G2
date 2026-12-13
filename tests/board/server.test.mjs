@@ -119,6 +119,41 @@ test('Pause and resume, retry once and reject unsupported actions', async (t) =>
   assert.equal(reopened.request({ ...retry, requestId: randomUUID(), run: 'missing' }).reason, 'Runner unavailable');
   reopened.close();
 });
+test('Untagged descendants inherit only their own factory root; session samples are not additive', async () => {
+  const root = {
+    id: 'root',
+    traceId: 'trace',
+    name: 'factory-stage:demo:test',
+    parentObservationId: 'synthetic',
+    tags: ['source=factory', 'change=demo', 'stage=test'],
+    type: 'SPAN',
+  };
+  const child = { id: 'agent', traceId: 'trace', parentObservationId: 'root', type: 'AGENT', name: 'test-engineer' };
+  const generation = {
+    ...child,
+    id: 'gen',
+    parentObservationId: 'agent',
+    type: 'GENERATION',
+    metadata: { 'usage.tokens.input': '33730', 'usage.tokens.output': 39, 'usage.cost': '0', other: 'sensitive' },
+  };
+  const result = await query(7, 'demo', async (p) =>
+    p.has('traceId')
+      ? {
+          data: [
+            generation,
+            child,
+            { ...child, id: 'foreign', parentObservationId: 'unrelated' },
+            { ...child, id: 'bad', tags: ['source=product-agent'] },
+          ],
+        }
+      : { data: [root] },
+  );
+  assert.equal(result.observations.length, 3);
+  assert.equal(result.observations[1].stage, 'test');
+  assert.deepEqual(result.observations[1].sessionUsage, { input: 33730, output: 39, cost: 0 });
+  assert.equal(usage(result.observations).cost, null);
+  assert.ok(!JSON.stringify(result).includes('sensitive'));
+});
 test('Investigate a run and incomplete telemetry', async () => {
   const o = {
     id: 'one',

@@ -536,6 +536,24 @@ const traceNote = () =>
       : `<p class="note">${trace.partial ? 'Partial coverage · ' : ''}Langfuse · ${trace.observations.length} observations · ${date(trace.asOf)}</p>`;
 const observations = () => trace?.observations || [];
 const traceHref = (o) => `trace/${enc(o.trace)}?window=${days()}&change=${enc(o.change)}`;
+function reportedUsage(items) {
+  const reported = items.filter((o) => o.sessionUsage).sort((a, b) => b.start - a.start);
+  if (!reported.length) return '';
+  return box(
+    'Reported session usage',
+    `<p class="pad">Snapshots can overlap. They are not added to per-call totals. A reported $0 does not establish that the provider charged nothing.</p>` +
+      reported
+        .map((o) =>
+          line(
+            `trace/${enc(o.trace)}/${enc(o.id)}?window=${days()}&change=${enc(o.change)}`,
+            `${count(o.sessionUsage.input)} input · ${count(o.sessionUsage.output)} output`,
+            `${title(o.change)} · ${date(o.start)}`,
+            pill(money(o.sessionUsage.cost)),
+          ),
+        )
+        .join(''),
+  );
+}
 function traceList() {
   const stage = filters.get('stage'),
     groups = Map.groupBy(
@@ -575,7 +593,8 @@ function traceDetail() {
       `<div class="pad"><div class="axis"><span>0s</span><span>${duration(end - start)}</span></div>
     ${items.map((o) => link(`trace/${enc(id)}/${enc(o.id)}?${filters}`, `<span>${'↳ '.repeat(level(o))}${esc(o.name)} · ${o.end ? duration(o.end - o.start) : 'No end'}</span>${rail(o.start - start, Math.max(1, (o.end || o.start) - o.start), Math.max(1, end - start), o === picked ? 'g' : 'b')}`, `gantt ${o === picked ? 'selected' : ''}`)).join('')}</div>`,
     ) +
-    `<section class="box pad"><h2>${esc(picked.name)} · ${esc(picked.type)}</h2><p class="mono">${esc(picked.id)}</p><p>${date(picked.start)} · ${money(picked.cost)} · ${count(picked.input)} input / ${count(picked.output)} output</p></section>`
+    `<section class="box pad"><h2>${esc(picked.name)} · ${esc(picked.type)}</h2><p class="mono">${esc(picked.id)}</p><p>${date(picked.start)} · ${money(picked.cost)} · ${count(picked.input)} input / ${count(picked.output)} output</p></section>` +
+    reportedUsage([picked])
   );
 }
 function insights() {
@@ -599,6 +618,7 @@ function insights() {
     return (
       top +
       traceNote() +
+      reportedUsage(observations()) +
       stats([
         ['Input', count(u.input)],
         ['Output', count(u.output)],
@@ -706,6 +726,19 @@ function agents() {
         .join('') || empty('No attached runner. Last reports do not prove live activity.'),
     ) +
     traceNote() +
+    box(
+      'Observed agent executions',
+      spans
+        .map((o) =>
+          line(
+            traceHref(o),
+            o.name,
+            `${title(o.change)} · ${o.stage} · ${date(o.start)}`,
+            pill(o.end ? duration(o.end - o.start) : 'No end'),
+          ),
+        )
+        .join('') || empty('No agent spans in this period.'),
+    ) +
     box(
       'Recorded workload',
       roleList()

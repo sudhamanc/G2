@@ -13,6 +13,10 @@ Use Node 24.5+ (tested on Node 26) and a trusted local checkout. Start `npm run 
 
 Install the existing [factory tracing plugin dependencies](../../.opencode/plugins/galaxy-factory-tracing/README.md). The server uses the `aws-toolkit` profile and the existing `galaxy/langfuse` secret in `us-east-2` when telemetry is requested. No browser keys. Langfuse US reads are filtered to `source=factory`, capped at eight pages of 500 observations, cached for one minute. Partial windows and missing prices are labeled. Check source tags, time window and local profile access if unavailable.
 
+### Interpreting missing metrics
+
+The reader discovers tagged factory stages first and joins their descendants by parent ID within the same trace. Session usage recorded as metadata appears separately under **Insights → Tokens & cost**. These snapshots can overlap. They are not per-call charges and a reported zero does not establish a provider bill. Only complete structured usage on generation and embedding observations is totaled. Historical executions can be visible even when no current runner is attached.
+
 ## Operator controls
 
 Only new participating factory sessions follow the [dispatch protocol](../../.opencode/agents/factory.md). Runner state lives under the current checkout's private Git directory in `factory-board/controls.sqlite`. Each checkout controls only its own participating runs. A recent heartbeat means the runner is reachable, not that any specific step has stopped.

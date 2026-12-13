@@ -1,5 +1,31 @@
 const safe = (s) => typeof s === 'string' && /^[\w.:/-]{1,120}$/.test(s) && !/(?:pk|sk)-lf-/i.test(s);
 const number = (n) => (Number.isFinite(n) && n >= 0 ? n : null);
+const numeric = (value) => number(typeof value === 'string' && /^\d+(\.\d+)?$/.test(value) ? Number(value) : value);
+
+function observation(o, change, stage) {
+  const meta = o.metadata || {};
+  const input = numeric(meta['usage.tokens.input']);
+  const output = numeric(meta['usage.tokens.output']);
+  const cost = numeric(meta['usage.cost']);
+  return {
+    trace: o.traceId,
+    id: o.id,
+    change,
+    stage,
+    parent: safe(o.parentObservationId) ? o.parentObservationId : null,
+    name: safe(o.name) || /^[a-z][a-z-]+#\d+$/.test(o.name) ? o.name : o.type,
+    type: o.type,
+    start: Date.parse(o.startTime),
+    end: Date.parse(o.endTime),
+    input: number(o.usageDetails?.input),
+    output: number(o.usageDetails?.output),
+    cost: number(o.costDetails?.total ?? o.totalCost),
+    // Session events may be cumulative. Never count them as per-call billing.
+    sessionUsage:
+      o.type === 'GENERATION' && [input, output, cost].some(Number.isFinite) ? { input, output, cost } : undefined,
+  };
+}
+
 export async function query(days, change, read) {
   const tags = ['source=factory'];
   if (change) tags.push('change=' + change);
@@ -9,9 +35,12 @@ export async function query(days, change, read) {
     fromStartTime: new Date(Date.now() - days * 86400000).toISOString(),
     filter: JSON.stringify([{ type: 'arrayOptions', column: 'tags', operator: 'all of', value: tags }]),
   });
-  const records = new Map();
+  const records = new Map(),
+    roots = new Map();
   let cursor;
-  for (let page = 0; page < 8; page++) {
+  let budget = 8;
+  while (budget > 0) {
+    budget--;
     if (cursor) params.set('cursor', cursor);
     let data;
     try {
@@ -26,26 +55,59 @@ export async function query(days, change, read) {
       const stage = tag('stage'),
         id = tag('change');
       if (!safe(stage) || !safe(id) || !safe(o.type)) continue;
-      const tokens = o.usageDetails || {};
-      records.set(o.traceId + ':' + o.id, {
-        trace: o.traceId,
-        id: o.id,
-        change: id,
-        stage,
-        parent: safe(o.parentObservationId) ? o.parentObservationId : null,
-        name: safe(o.name) ? o.name : o.type,
-        type: o.type,
-        start: Date.parse(o.startTime),
-        end: Date.parse(o.endTime),
-        input: number(tokens.input),
-        output: number(tokens.output),
-        cost: number(o.costDetails?.total ?? o.totalCost),
-      });
+      records.set(o.traceId + ':' + o.id, observation(o, id, stage));
+      if (o.type === 'SPAN' && o.name === `factory-stage:${id}:${stage}`) {
+        if (!roots.has(o.traceId)) roots.set(o.traceId, new Map());
+        roots.get(o.traceId).set(o.id, { change: id, stage });
+      }
     }
     cursor = data.meta?.cursor;
     if (!cursor) break;
   }
-  return { observations: [...records.values()], partial: !!cursor, asOf: Date.now() };
+  // Tags belong to stage roots, not their child observations. A deterministic
+  // trace ID can contain multiple roots: verify ancestry, not just the ID.
+  let partial = !!cursor;
+  for (const [traceId, parents] of roots) {
+    const children = new Map();
+    const scoped = new URLSearchParams({
+      traceId,
+      fields: 'core,basic,usage,metadata,trace_context',
+      limit: '500',
+      fromStartTime: params.get('fromStartTime'),
+    });
+    do {
+      if (!budget) {
+        partial = true;
+        break;
+      }
+      budget--;
+      let page;
+      try {
+        page = await read(scoped);
+      } catch {
+        partial = true;
+        break;
+      }
+      for (const o of page.data) {
+        if (o.traceId !== traceId || parents.has(o.id) || !safe(o.id) || !safe(o.type) || !safe(o.parentObservationId))
+          continue;
+        if (o.tags?.some((t) => t.startsWith('source=') && t !== 'source=factory')) continue;
+        children.set(o.id, observation(o, null, null));
+      }
+      cursor = page.meta?.cursor;
+      if (cursor) scoped.set('cursor', cursor);
+    } while (cursor);
+    for (const child of children.values()) {
+      let parent = child.parent;
+      const seen = new Set();
+      while (children.has(parent) && !seen.has(parent)) {
+        seen.add(parent);
+        parent = children.get(parent).parent;
+      }
+      if (parents.has(parent)) records.set(traceId + ':' + child.id, { ...child, ...parents.get(parent) });
+    }
+  }
+  return { observations: [...records.values()], partial, asOf: Date.now() };
 }
 
 export function provider() {
