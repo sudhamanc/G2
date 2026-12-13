@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:02:52.574Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0468",
+  "subject": null,
+  "body": "Fixed in commit 3e8c8db4 (fix(product-ordering): resolve code-review minors CR-PO-01/02/05/07) and verified present in the current tree: accept.py pre-checks duplicate (item_id, related_item_id, relationshipType) triples inside the create payload BEFORE any write (the seen_relationships set) and returns a deterministic 400 InvalidInput naming the duplicated pair — the unique constraint can no longer surface as a 500 for a first submission. Regression test: test_accept.py::test_duplicate_nested_item_relationship_is_400_naming_the_pair. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1339"
+}

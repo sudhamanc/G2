@@ -35,3 +35,8 @@ Group 7 complete (7.1-7.4): ProductOrdering stack (ContentSeed CR, manageIntakeR
 - Artifacts: infra/lib/product-ordering-stack.ts,infra/lib/cpq-simulator-stack.ts,infra/lib/identity-stack.ts,scripts/register-agreement-simulator.py
 - Issues: build-1 (technical-designer, minor: record hub_caller placement deviation in design.md)
 - Decision: Arbitrated m-1333: accepted. Awaiting the two backend build calls before the test stage.
+## 8. build · backend-developer · PASS · 2026-12-13T00:04:32Z
+Groups 1-4 complete: migrations 0013-0019, default-rule seed, pure ADR-0019 routing predicate library, rule APIs (save-time validation, closed payloads, manageIntakeRules Cedar), hub-invoke agreement client (TMF651 boundary validation + D13 mapping), contracted-value validation (D16), routing→catalog→agreement accept integration (D11). ruff + mypy --strict + 481 pytest pass. Flag: D14 reading (m-1344) for test stage.
+- Artifacts: services/product-ordering/src/product_ordering/routing.py,services/product-ordering/src/product_ordering/agreement.py,services/product-ordering/src/product_ordering/validation.py,services/product-ordering/src/product_ordering/intake_rules.py
+- Issues: build-1 (technical-designer, minor: confirm D14 required-path-governs reading, m-1344)
+- Decision: Awaiting hub+cpq build; sending designer the D14 confirmation + hub_caller deviation record.

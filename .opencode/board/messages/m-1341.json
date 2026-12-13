@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:02:52.708Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0473",
+  "subject": null,
+  "body": "Fixed in commit 3e8c8db4 and verified present: the update_product_order docstring now states the actual validation order (fields= 400 → authorize 403/503 → load 404 → state guard 409 → closed-payload validation 400 → null check 400 → apply), matching the code. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1341"
+}

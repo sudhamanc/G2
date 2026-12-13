@@ -24,6 +24,12 @@ from cpq_simulator import router
 from cpq_simulator.target_client import TargetResponse
 
 BASE = "/_sim/cpq"
+#: The TMF651 Agreement read surface's base path (a second base path on the
+#: same Lambda; ``Api.call`` passes it through un-prefixed).
+AGREEMENT_BASE = "/tmf-api/agreementManagement/v5"
+#: The agreement read surface's API key the tests present (the fake secrets
+#: client returns it; the router reads it from ``deps.get_secrets()``).
+AGREEMENT_API_KEY = "SENTINEL-AGREEMENT-API-KEY"
 ISSUER = os.environ["GALAXY_AUTH_ISSUER"]
 JWKS_URL = os.environ["GALAXY_AUTH_JWKS_URL"]
 STATE_TABLE = "cpq-simulator-state-test"
@@ -174,9 +180,18 @@ class Api:
         all_headers: dict[str, str] = dict(headers or {})
         if token is not None:
             all_headers["Authorization"] = f"Bearer {token}"
+        # The control API paths are relative to /_sim/cpq; the TMF651 agreement
+        # read surface paths are absolute (a second base path on the same
+        # Lambda) and pass through un-prefixed.
+        if path.startswith(AGREEMENT_BASE):
+            full_path = path
+        elif path.startswith(BASE):
+            full_path = path
+        else:
+            full_path = f"{BASE}{path}"
         event = make_api_event(
             method=method,
-            path=path if path.startswith(BASE) else f"{BASE}{path}",
+            path=full_path,
             headers=all_headers,
             body=raw_body if raw_body is not None else body,
             query_string=query,
@@ -184,3 +199,24 @@ class Api:
         result = router.handler(event, None)
         payload = json.loads(result["body"]) if result.get("body") else None
         return result["statusCode"], payload, result["headers"]
+
+    def agreement_call(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: str = "",
+        api_key: str | None = AGREEMENT_API_KEY,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, Any, dict[str, str]]:
+        """Drive a TMF651 agreement read surface request (``X-Api-Key`` auth,
+        no JWT). ``path`` is relative to the agreement base path."""
+        all_headers: dict[str, str] = dict(headers or {})
+        if api_key is not None:
+            all_headers["X-Api-Key"] = api_key
+        full_path = (
+            path if path.startswith(AGREEMENT_BASE) else f"{AGREEMENT_BASE}{path}"
+        )
+        return self.call(
+            method, full_path, query=query, headers=all_headers, token=None
+        )

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:02:52.773Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0475",
+  "subject": null,
+  "body": "Fixed in commit 3e8c8db4 and verified present: the cross-module helpers are now public — orders.authorize_command() and orders.validation_error() (both exported in orders.__all__ with 'Public: shared by every command module' docstrings); accept.py and the other command modules call the public names, no private _authorize/_validation_error cross-module use remains. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1342"
+}

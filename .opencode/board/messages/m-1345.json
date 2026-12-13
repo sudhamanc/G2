@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-13T00:03:12.028Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Groups 1–4 (product-ordering) built — review-request for the test stage (8.1–8.4)",
+  "body": "services/product-ordering groups 1–4 are built and green (ruff check + format --check, mypy --strict, 481 pytest). Files changed:\n\n- migrations/0013–0019 (rule tables + product_order intake columns; index/constraint statements split per the one-DDL-per-file runner)\n- src/product_ordering/routing.py (pure predicate library, ADR-0019)\n- src/product_ordering/seed.py (default rule set, ContentSeed pattern)\n- src/product_ordering/intake_rules.py (rule APIs + save-time validation + closed payloads)\n- src/product_ordering/agreement.py (hub /invoke client + TMF651 boundary validation + verification + D13 mapping)\n- src/product_ordering/validation.py (contracted-value validation, D16 matching)\n- src/product_ordering/accept.py (routing→catalog→agreement precedence; D11 routing rejection returned/persisted; agreement failures raise), consumer.py (async routing rejection logged+acked), orders.py (new resource fields + fields= allow-list), router.py (two new families), repository.py (rule functions + order intake columns), config.py (GALAXY_HUB_URL, GALAXY_AGREEMENT_SYSTEM_ID), deps.py (agreement-client seam)\n- tests: test_routing, test_product_ordering_seed, test_intake_rules, test_agreement, test_validation, test_accept (routing + agreement sections), test_product_ordering_migrations, conftest (FakeAgreementClient), product_ordering_fakedb (multi-column ORDER BY, ON CONFLICT DO NOTHING)\n\nRisky spots to check:\n1. D14 reading (see m-1344): agreement-path orders must match a rule for the read/validation to run — the integration agreement-path orders (tpl-agreement-*) need a complexity signal or a threshold breach; a bare reference-carrying order is transactional.\n2. D11: the sync routing rejection is a RETURNED 400 (persisted by @idempotent, replayed on re-submission); agreement/validation 400s and all 5xx RAISE (key not consumed). Contract tests should pin both.\n3. Closed payloads: rule create/patch reject server-assigned keys (id/href/seeded/conditionVersion/createdBy/At/updatedBy/At) naming the key; ProductOrder create rejects intakePath/contractedValueValidation; PATCH rejects all three new fields.\n4. Error hygiene: agreement 400/503 messages never carry the target's response body (threat-model-1) — the security grep (8.3) should confirm.\n5. The seed CR lambda_handler (seed.py) is the ContentSeed pattern the stack (7.1) wires; Delete is a no-op.\n\nVerify lines for my tasks are satisfied by the unit tests listed above.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1345"
+}

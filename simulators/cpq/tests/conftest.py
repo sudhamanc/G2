@@ -34,18 +34,20 @@ os.environ.setdefault("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-test")
 
 import pytest
 from cpq_testkit import (
+    AGREEMENT_API_KEY,
     IDEMPOTENCY_TABLE,
     JWKS_URL,
     STATE_TABLE,
     Api,
     FakeEvents,
     FakeJWKSClient,
+    FakeSecrets,
     FakeSQS,
     FakeTargetClient,
 )
 from galaxy_common import auth as auth_module
 
-from cpq_simulator import deps
+from cpq_simulator import deps, router
 from cpq_simulator.store import CpqSimulatorStore
 
 
@@ -60,8 +62,10 @@ def _install_fake_jwks() -> None:
 @pytest.fixture(autouse=True)
 def _reset_deps() -> Any:
     deps.reset()
+    router.reset_api_key_cache()
     yield
     deps.reset()
+    router.reset_api_key_cache()
 
 
 @pytest.fixture
@@ -106,6 +110,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Any:
         target = FakeTargetClient()
         deps.set_target_client(target)
         deps.set_token_provider(lambda: "SENTINEL-TOKEN")
+        # The agreement read surface's API key (the router reads it from
+        # Secrets Manager via deps.get_secrets(); the fake returns the test key).
+        deps.set_secrets(FakeSecrets(AGREEMENT_API_KEY))
         sqs = FakeSQS()
         deps.set_sqs(sqs)
         events = FakeEvents()

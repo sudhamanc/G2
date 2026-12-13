@@ -79,6 +79,49 @@ def _place(name: str, code: str) -> dict[str, Any]:
     return {"@type": "GeographicSite", "name": name, "code": code, "status": "active"}
 
 
+# -- agreement-path demo data (add-intake-routing-and-agreement, tasks 6.2/6.3) --
+
+#: The demo customer the agreement-path templates and agreements share (design
+#: › Test design hooks: ``agr-3`` names ``cust-1``; the agreement-path order's
+#: customer is a party to ``agr-1``). Recorded on the board as a build decision.
+AGREEMENT_DEMO_CUSTOMER_ID = "cust-1"
+
+#: The product specification the agreement-path templates + agreements reference
+#: (design › Test design hooks: the catalog-validation seed must have ``ps-1``
+#: active).
+AGREEMENT_DEMO_PRODUCT_SPEC_ID = "ps-1"
+
+
+def _agreement_reference(agreement_id: str) -> dict[str, str]:
+    """The TMF651 ``agreementReference`` extension on an agreement-path order
+    (contract › AgreementReference; the platform resolves by ``id`` only — the
+    ``href`` is never fetched, threat-model T-4)."""
+    return {
+        "id": agreement_id,
+        "href": f"/tmf-api/agreementManagement/v5/agreement/{agreement_id}",
+        "@type": "AgreementRef",
+    }
+
+
+def _agreement_period() -> dict[str, str]:
+    return {
+        "startDateTime": "2026-01-01T00:00:00Z",
+        "endDateTime": "2027-06-30T00:00:00Z",
+    }
+
+
+def _engaged_party() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": AGREEMENT_DEMO_CUSTOMER_ID,
+            "name": "Acme Enterprises",
+            "role": "buyer",
+            "@type": "RelatedParty",
+            "@referredType": "Organization",
+        }
+    ]
+
+
 #: The three seeded templates (design §4). ``{{externalId}}`` and
 #: ``{{relatedOrderId}}`` are the builder's placeholders (substituted
 #: structurally at submission time, design §3.4). The ``relatedParty``
@@ -220,6 +263,203 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
             "requestedCompletionDate": "2027-01-15T00:00:00Z",
         },
     },
+    # -- agreement-path templates (add-intake-routing-and-agreement, task 6.3) --
+    # ``tpl-agreement-5site``: agreement-path, carries the agreement reference
+    # for ``agr-1``, quantity within the contracted value (3 ≤ 5) and a
+    # requested completion inside the agreement term → accepted.
+    # ``tpl-misrouted-12site``: 12 sites, NO agreement reference → fires the
+    # site-count routing rule (siteCount 12 > threshold 10) → rejected.
+    # ``tpl-agreement-overqty``: agreement-path, quantity 8 > contracted 5 →
+    # rejected by the contracted-value validation.
+    "tpl-agreement-5site": {
+        "id": "tpl-agreement-5site",
+        "name": "Agreement-path bundle — five sites",
+        "description": "Agreement-path order carrying the agreement reference for agr-1; quantity within the contracted value.",
+        "productOrder": {
+            "@type": "ProductOrder",
+            "category": "enterprise",
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "cpq-simulator",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": "{{externalId}}",
+                }
+            ],
+            "agreementReference": _agreement_reference("agr-1"),
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "add",
+                    "quantity": 3,
+                    "product": _product(
+                        "OTT Security + DIA bundle",
+                        AGREEMENT_DEMO_PRODUCT_SPEC_ID,
+                        1000,
+                    ),
+                }
+            ],
+            "place": [
+                _place(f"Site {chr(65 + i)}", f"site-{chr(97 + i)}") for i in range(5)
+            ],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": AGREEMENT_DEMO_CUSTOMER_ID,
+                        "name": "Acme Enterprises",
+                    },
+                }
+            ],
+            "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+            "requestedStartDate": "2027-05-15T00:00:00Z",
+            "requestedCompletionDate": "2027-06-15T00:00:00Z",
+        },
+    },
+    "tpl-misrouted-12site": {
+        "id": "tpl-misrouted-12site",
+        "name": "Mis-routed bundle — twelve sites, no agreement reference",
+        "description": "Twelve sites with no agreement reference; fires the site-count routing rule at the target (rejected, no retry).",
+        "productOrder": {
+            "@type": "ProductOrder",
+            "category": "enterprise",
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "cpq-simulator",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": "{{externalId}}",
+                }
+            ],
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "add",
+                    "quantity": 12,
+                    "product": _product(
+                        "OTT Security + DIA bundle",
+                        AGREEMENT_DEMO_PRODUCT_SPEC_ID,
+                        1000,
+                    ),
+                }
+            ],
+            "place": [_place(f"Site {i + 1}", f"site-{i + 1:02d}") for i in range(12)],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": AGREEMENT_DEMO_CUSTOMER_ID,
+                        "name": "Acme Enterprises",
+                    },
+                }
+            ],
+            "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+            "requestedStartDate": "2026-12-15T00:00:00Z",
+            "requestedCompletionDate": "2027-01-15T00:00:00Z",
+        },
+    },
+    "tpl-agreement-overqty": {
+        "id": "tpl-agreement-overqty",
+        "name": "Agreement-path bundle — over contracted quantity",
+        "description": "Agreement-path order for agr-1 with quantity 8 > the contracted 5; rejected by the contracted-value validation.",
+        "productOrder": {
+            "@type": "ProductOrder",
+            "category": "enterprise",
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "cpq-simulator",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": "{{externalId}}",
+                }
+            ],
+            "agreementReference": _agreement_reference("agr-1"),
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "add",
+                    "quantity": 8,
+                    "product": _product(
+                        "OTT Security + DIA bundle",
+                        AGREEMENT_DEMO_PRODUCT_SPEC_ID,
+                        1000,
+                    ),
+                }
+            ],
+            "place": [
+                _place(f"Site {chr(65 + i)}", f"site-{chr(97 + i)}") for i in range(5)
+            ],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": AGREEMENT_DEMO_CUSTOMER_ID,
+                        "name": "Acme Enterprises",
+                    },
+                }
+            ],
+            "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+            "requestedStartDate": "2027-05-15T00:00:00Z",
+            "requestedCompletionDate": "2027-06-15T00:00:00Z",
+        },
+    },
+}
+
+
+#: The three demo agreements (design › Test design hooks; task 6.2):
+#: ``agr-1`` active with a contracted quantity of 5 for ``ps-1`` and a period
+#: ending 2027-06-30; ``agr-2`` suspended; ``agr-3`` naming ``cust-1``. The
+#: agreement read surface serves them; the control surface can re-seed and
+#: change state without redeployment.
+SEED_AGREEMENTS: dict[str, dict[str, Any]] = {
+    "agr-1": {
+        "id": "agr-1",
+        "@type": "Agreement",
+        "name": "Acme enterprise agreement",
+        "agreementType": "commercial",
+        "status": "active",
+        "agreementPeriod": _agreement_period(),
+        "engagedParty": _engaged_party(),
+        "agreementItem": [
+            {
+                "id": "ai-1",
+                "name": "OTT Security + DIA",
+                "productSpecification": {
+                    "id": AGREEMENT_DEMO_PRODUCT_SPEC_ID,
+                    "version": "1",
+                    "@type": "ProductSpecificationRef",
+                },
+                "quantity": 5,
+                "productCharacteristic": [
+                    {"name": "bandwidthMbps", "valueType": "integer", "value": 1000}
+                ],
+                "price": {"amount": 1200.0, "currency": "USD"},
+            }
+        ],
+    },
+    "agr-2": {
+        "id": "agr-2",
+        "@type": "Agreement",
+        "name": "Suspended agreement",
+        "agreementType": "commercial",
+        "status": "suspended",
+        "agreementPeriod": _agreement_period(),
+        "engagedParty": _engaged_party(),
+        "agreementItem": [],
+    },
+    "agr-3": {
+        "id": "agr-3",
+        "@type": "Agreement",
+        "name": "Agreement naming cust-1",
+        "agreementType": "commercial",
+        "status": "active",
+        "agreementPeriod": _agreement_period(),
+        "engagedParty": _engaged_party(),
+        "agreementItem": [],
+    },
 }
 
 
@@ -229,6 +469,7 @@ class SeedSummary:
 
     templates_seeded: int
     scenarios_seeded: int
+    agreements_seeded: int
     config_created: bool
 
 
@@ -268,6 +509,16 @@ def seed_all(store: CpqSimulatorStore, *, restore_config: bool = False) -> SeedS
         if store.put_scenario_if_absent(item):
             scenarios_seeded += 1
 
+    agreements_seeded = 0
+    for agreement in SEED_AGREEMENTS.values():
+        item = {
+            **CpqSimulatorStore.agreement_key(agreement["id"]),
+            **agreement,
+            "created_at": _now_ms(),
+        }
+        if store.put_agreement_if_absent(item):
+            agreements_seeded += 1
+
     if restore_config:
         store.restore_config(DEFAULT_CONFIG)
         config_created = True
@@ -277,6 +528,7 @@ def seed_all(store: CpqSimulatorStore, *, restore_config: bool = False) -> SeedS
     return SeedSummary(
         templates_seeded=templates_seeded,
         scenarios_seeded=scenarios_seeded,
+        agreements_seeded=agreements_seeded,
         config_created=config_created,
     )
 
@@ -309,6 +561,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         extra={
             "templatesSeeded": summary.templates_seeded,
             "scenariosSeeded": summary.scenarios_seeded,
+            "agreementsSeeded": summary.agreements_seeded,
             "configCreated": summary.config_created,
         },
     )
@@ -317,6 +570,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         "Data": {
             "templatesSeeded": summary.templates_seeded,
             "scenariosSeeded": summary.scenarios_seeded,
+            "agreementsSeeded": summary.agreements_seeded,
             "configCreated": summary.config_created,
         },
     }

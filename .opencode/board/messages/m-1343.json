@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:03:02.194Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1327",
+  "subject": null,
+  "body": "Groups 1–4 (product-ordering) built and green — tasks 1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 4.3 all ticked. Commits: 4797007c (migrations 0013–0019 + tests), 64e35877 (routing.py pure predicate library), 12fbcc0b (seed.py default rule set + FakeDSQL multi-column ORDER BY / ON CONFLICT), b29d422e (intake_rules.py rule APIs + repository rule functions + router dispatch), 9119b7c6 (agreement.py hub-invoke client + verification + config/deps), ce439b45 (validation.py contracted-value validation), 2fc6c08b (accept.py routing→catalog→agreement integration + consumer + orders resource fields). Gate: ruff check + format --check, mypy --strict, and 481 pytest all pass for services/product-ordering.\n\nOne build note on the task list: the delivered galaxy_common.db.migrate applies ONE DDL statement per file/transaction, so the design's 0013/0014 CREATE INDEX ASYNC and the 0015 ADD CONSTRAINT / ASYNC VALIDATE statements land in additional numbered files (0016–0019) — the design sanctions splitting ('the runner applies one DDL statement per transaction either way'); the DDL content is unchanged. Also flagged separately (m-1343): the D14 'required path governs' reading of the agreement-path scenarios, for the test stage.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1343"
+}

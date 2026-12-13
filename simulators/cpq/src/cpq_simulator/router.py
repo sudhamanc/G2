@@ -33,6 +33,7 @@ deviation). The correlation id is validated by the handler factory
 from __future__ import annotations
 
 import base64
+import hmac
 import json
 import time
 import uuid
@@ -50,7 +51,7 @@ from galaxy_common.observability import (
 )
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from cpq_simulator import config, deps, seed
+from cpq_simulator import agreements, config, deps, seed
 from cpq_simulator.domain import (
     SEVEN_SCENARIOS,
     Identity,
@@ -101,8 +102,26 @@ _CONFIG_MUTABLE_KEYS = frozenset(
         "retryPolicy",
         "targetUrl",
         "channel",
+        "agreementReads",
     }
 )
+
+#: The agreement read surface's failure-injection modes (contract ›
+#: AgreementReadConfig.mode).
+_AGREEMENT_READ_MODES = frozenset({"ok", "fail", "timeout"})
+
+#: The agreement ``status`` enum (contract › Agreement.status — Galaxy's
+#: convention enum; the platform requires ``active`` for an agreement-path
+#: order).
+_AGREEMENT_STATUSES = frozenset(
+    {"draft", "active", "suspended", "terminated", "expired"}
+)
+
+#: The hang duration for ``agreementReads.mode: timeout`` — it must exceed the
+#: hub's read timeout for the agreement system (the registry entry's ``readMs``
+#: is 15000), so the hub classifies the read a retryable ``target-timeout`` and
+#: the platform fails intake cleanly (503). The value is never logged.
+_AGREEMENT_TIMEOUT_HANG_S = 20.0
 
 #: The closed ``ScenarioSelection`` payload keys.
 _SCENARIO_SELECTION_KEYS = frozenset({"scenario"})
@@ -137,6 +156,59 @@ def _require_admin() -> Caller:
             message="The admin role is required for this operation",
         )
     return caller
+
+
+# ---------------------------------------------------------------------------
+# Agreement read surface auth (D15 / threat-model build-verification point 5)
+# ---------------------------------------------------------------------------
+
+#: The API-key cache TTL (seconds) — the secret is read at run time and cached
+#: per warm environment (rotation is picked up within the TTL; the NRM
+#: precedent).
+_API_KEY_CACHE_TTL_S = 300.0
+
+_api_key_cache: tuple[str, float] | None = None
+
+
+def reset_api_key_cache() -> None:
+    """Drop the cached agreement API key (test teardown)."""
+    global _api_key_cache
+    _api_key_cache = None
+
+
+def _api_key() -> str:
+    """The agreement read surface's API key, read from Secrets Manager at run
+    time (cached per warm environment; the value is never logged)."""
+    global _api_key_cache
+    cached = _api_key_cache
+    if cached is not None and cached[1] > time.monotonic():
+        return cached[0]
+    response = deps.get_secrets().get_secret_value(
+        SecretId=config.api_key_secret_name()
+    )
+    value = str(response["SecretString"])
+    _api_key_cache = (value, time.monotonic() + _API_KEY_CACHE_TTL_S)
+    return value
+
+
+def _require_api_key(request: TmfRequest) -> None:
+    """The agreement read surface's auth: the ``X-Api-Key`` header must match
+    the Secrets-Manager value — **constant-time comparison** (TM-IS-05).
+
+    This is the ``agreementApiKey`` scheme (contract › securitySchemes). It is
+    **independent** of the control API's admin JWT (D15 / build-verification
+    point 5): the dispatch routes each base path to its own handler family, so
+    a request to the agreement surface never falls through to the admin-JWT
+    path (and vice versa). A missing or invalid key is a TMF-shaped 401.
+    """
+    supplied = request.headers.get("x-api-key", "")
+    expected = _api_key()
+    if not supplied or not hmac.compare_digest(expected, supplied):
+        raise TmfApiError(
+            TmfErrorKind.AUTHENTICATION,
+            reason="Unauthorized",
+            message="A valid X-Api-Key is required for the agreement read surface",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -391,6 +463,7 @@ _CONFIG_FIELDS = (
     "retryPolicy",
     "targetUrl",
     "channel",
+    "agreementReads",
     "submissionCounter",
     "updatedAt",
 )
@@ -411,6 +484,78 @@ def _get_config(request: TmfRequest) -> TmfResponse:
     _require_admin()
     return TmfResponse(
         status=200, body=_config_resource(_load_config(deps.get_store()))
+    )
+
+
+def _validate_agreement_reads(value: Any) -> dict[str, Any]:
+    """Validate an ``agreementReads`` config payload (contract ›
+    AgreementReadConfig — closed, ``mode`` required). An invalid value is
+    rejected with a TMF 400 and the previous configuration stays in effect."""
+    if not isinstance(value, dict):
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="agreementReads must be an object",
+        )
+    _reject_unknown_keys(value, frozenset({"mode", "latencyMs"}))
+    mode = value.get("mode")
+    if mode not in _AGREEMENT_READ_MODES:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="agreementReads.mode must be one of: fail, ok, timeout",
+        )
+    latency = value.get("latencyMs")
+    if latency is not None and (
+        not isinstance(latency, int)
+        or isinstance(latency, bool)
+        or not (0 <= latency <= 60000)
+    ):
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="agreementReads.latencyMs must be between 0 and 60000 or null",
+        )
+    result: dict[str, Any] = {"mode": mode}
+    if latency is not None:
+        result["latencyMs"] = latency
+    return result
+
+
+def _apply_agreement_read_injection(store: CpqSimulatorStore) -> None:
+    """The ``agreementReads`` failure injection (contract › AgreementReadConfig;
+    task 6.1) applied to every agreement read:
+
+    - ``mode: ok`` — serve the read (``latencyMs`` injects a per-read latency);
+    - ``mode: fail`` — every read returns a TMF 503;
+    - ``mode: timeout`` — every read hangs past the hub's read timeout (the hub
+      then classifies it a retryable ``target-timeout`` and the platform fails
+      intake cleanly with a 503).
+
+    This is how the platform's clean-failure path (intake 503, retry creates one
+    order) is demonstrated — changed without redeployment through ``PUT
+    /config``.
+    """
+    reads = (_load_config(store).get("agreementReads") or {})
+    mode = str(reads.get("mode", "ok"))
+    sleep = deps.get_sleep()
+    if mode == "ok":
+        latency = reads.get("latencyMs")
+        if latency:
+            sleep(int(latency) / 1000.0)
+        return
+    if mode == "fail":
+        raise TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="ServiceUnavailable",
+            message="the agreement system is configured to fail agreement reads",
+        )
+    # mode == "timeout": hang past the hub's read timeout, then fail.
+    sleep(_AGREEMENT_TIMEOUT_HANG_S)
+    raise TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="ServiceUnavailable",
+        message="the agreement system read timed out",
     )
 
 
@@ -495,6 +640,8 @@ def _put_config(request: TmfRequest) -> TmfResponse:
         updates["targetUrl"] = target
     if "channel" in payload:
         updates["channel"] = validate_channel(payload["channel"])
+    if "agreementReads" in payload:
+        updates["agreementReads"] = _validate_agreement_reads(payload["agreementReads"])
 
     # The bounded-injection budget (design §5): the worst-case total of the
     # MERGED config must fit 270 s.
@@ -592,6 +739,166 @@ def _get_template(request: TmfRequest, template_id: str) -> TmfResponse:
             TEMPLATE_REQUIRED_FIELDS,
         ),
     )
+
+
+# ---------------------------------------------------------------------------
+# TMF651 Agreement read surface (task 6.1) — the simulator standing in for the
+# external agreement system. Authenticated with the agreementApiKey scheme
+# (X-Api-Key), INDEPENDENT of the control API's admin JWT (D15 / build-
+# verification point 5): the dispatch routes each base path to its own handler
+# family, so neither surface falls through to the other.
+# ---------------------------------------------------------------------------
+
+
+def _list_agreement(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/agreementManagement/v5/agreement`` — a paginated TMF651
+    collection (TMF630 conventions: ``offset``/``limit`` with ``X-Total-Count``
+    and ``X-Result-Count``, ``fields=`` selection)."""
+    _require_api_key(request)
+    store = deps.get_store()
+    _apply_agreement_read_injection(store)
+    offset, limit = _paging(request)
+    fields = _fields(request)
+    items = [agreements.agreement_resource(item) for item in store.list_agreements()]
+    page = items[offset : offset + limit]
+    return TmfResponse(
+        status=200,
+        body=[
+            _select_fields(
+                item, fields, agreements.AGREEMENT_FIELDS_ALLOWLIST,
+                agreements.AGREEMENT_REQUIRED_FIELDS,
+            )
+            for item in page
+        ],
+        headers={
+            "x-total-count": str(len(items)),
+            "x-result-count": str(len(page)),
+        },
+    )
+
+
+def _get_agreement(request: TmfRequest, agreement_id: str) -> TmfResponse:
+    """``GET /tmf-api/agreementManagement/v5/agreement/{id}`` — one agreement
+    (the read the platform performs at order intake). An unknown id is a TMF
+    404."""
+    _require_api_key(request)
+    store = deps.get_store()
+    _apply_agreement_read_injection(store)
+    item = store.get_agreement(agreement_id)
+    if item is None:
+        raise TmfApiError(
+            TmfErrorKind.NOT_FOUND,
+            reason="NotFound",
+            message=f"no agreement '{agreement_id}'",
+        )
+    return TmfResponse(
+        status=200,
+        body=_select_fields(
+            agreements.agreement_resource(item),
+            _fields(request),
+            agreements.AGREEMENT_FIELDS_ALLOWLIST,
+            agreements.AGREEMENT_REQUIRED_FIELDS,
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Agreement seeding + state control (task 6.2) — admin-JWT protected control
+# endpoints under /_sim/cpq. These change the agreement store the read surface
+# serves; agreements are seedable and state-changeable without redeployment.
+# ---------------------------------------------------------------------------
+
+
+def _validate_agreement_payload(payload: dict[str, Any]) -> None:
+    """Boundary-validate a ``seedAgreement`` payload (contract › Agreement):
+    the required identity fields (``id``, ``@type``, ``name``, ``status``) and
+    the ``status`` enum. The payload is the full TMF651 Agreement document."""
+    agreement_id = payload.get("id")
+    if not isinstance(agreement_id, str) or not agreement_id:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="id is required and must be a non-empty string",
+        )
+    resource_type = payload.get("@type")
+    if resource_type != "Agreement":
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="@type must be 'Agreement'",
+        )
+    name = payload.get("name")
+    if not isinstance(name, str) or not name:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="name is required and must be a non-empty string",
+        )
+    status = payload.get("status")
+    if status not in _AGREEMENT_STATUSES:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="status must be one of: draft, active, suspended, terminated, expired",
+        )
+
+
+def _seed_agreement(request: TmfRequest) -> TmfResponse:
+    """``POST /_sim/cpq/agreements`` (seedAgreement) — seed one agreement into
+    the read surface's store. An id that already exists is a TMF 409 (use the
+    state-control endpoint to change an existing agreement's state)."""
+    _require_admin()
+    store = deps.get_store()
+    payload = _body(request)
+    _validate_agreement_payload(payload)
+    agreement_id = str(payload["id"])
+    if store.get_agreement(agreement_id) is not None:
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message=f"agreement '{agreement_id}' already exists",
+        )
+    item = {
+        **store.agreement_key(agreement_id),
+        **payload,
+        "created_at": int(time.time() * 1000),
+    }
+    store.put_agreement(item)
+    resource = agreements.agreement_resource(item)
+    return TmfResponse(
+        status=201,
+        body=resource,
+        headers={
+            "location": f"{config.AGREEMENT_BASE_PATH}/agreement/{agreement_id}"
+        },
+    )
+
+
+def _set_agreement_state(request: TmfRequest, agreement_id: str) -> TmfResponse:
+    """``PUT /_sim/cpq/agreements/{id}/state`` (setAgreementState) — change an
+    agreement's ``status`` without redeployment. An unknown id is a TMF 404; an
+    invalid state a TMF 400."""
+    _require_admin()
+    store = deps.get_store()
+    payload = _body(request)
+    _reject_unknown_keys(payload, frozenset({"status"}))
+    status = payload.get("status")
+    if status not in _AGREEMENT_STATUSES:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="status must be one of: draft, active, suspended, terminated, expired",
+        )
+    if store.get_agreement(agreement_id) is None:
+        raise TmfApiError(
+            TmfErrorKind.NOT_FOUND,
+            reason="NotFound",
+            message=f"no agreement '{agreement_id}'",
+        )
+    store.update_agreement_status(agreement_id, str(status))
+    item = store.get_agreement(agreement_id)
+    assert item is not None  # just read it; the state write cannot delete it
+    return TmfResponse(status=200, body=agreements.agreement_resource(item))
 
 
 # ---------------------------------------------------------------------------
@@ -1242,6 +1549,7 @@ def _reset(request: TmfRequest) -> TmfResponse:
             "resetAt": _now_iso(),
             "submissionsCleared": cleared,
             "templatesSeeded": summary.templates_seeded,
+            "agreementsSeeded": summary.agreements_seeded,
             "configRestored": True,
         },
     )
@@ -1256,6 +1564,7 @@ def _seed(request: TmfRequest) -> TmfResponse:
         body={
             "seededAt": _now_iso(),
             "templatesSeeded": summary.templates_seeded,
+            "agreementsSeeded": summary.agreements_seeded,
             "configCreated": summary.config_created,
         },
     )
@@ -1325,11 +1634,50 @@ def _get_submission_handler(request: TmfRequest) -> TmfResponse:
     return _get_submission(request, submission_id)
 
 
+def _get_agreement_handler(request: TmfRequest) -> TmfResponse:
+    agreement_id = _current_path_id.get()
+    if not agreement_id:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return _get_agreement(request, agreement_id)
+
+
+def _set_agreement_state_handler(request: TmfRequest) -> TmfResponse:
+    agreement_id = _current_path_id.get()
+    if not agreement_id:
+        raise TmfApiError(TmfErrorKind.NOT_FOUND)
+    return _set_agreement_state(request, agreement_id)
+
+
 get_template_handler = tmf_handler(
     _get_template_handler, auth=_AUTH, handler_name="cpq-get-template"
 )
 get_submission_handler = tmf_handler(
     _get_submission_handler, auth=_AUTH, handler_name="cpq-get-submission"
+)
+
+# The agreement read surface is API-key authenticated inside the core (the
+# factory's auth requirement is satisfied by exempt=True — the X-Api-Key check
+# is the authentication, code-reviewed against §8.6 and kept independent of the
+# control API's admin JWT, D15 / build-verification point 5).
+list_agreement_handler = tmf_handler(
+    _list_agreement, exempt=True, handler_name="cpq-list-agreement"
+)
+get_agreement_handler = tmf_handler(
+    _get_agreement_handler, exempt=True, handler_name="cpq-get-agreement"
+)
+# The agreement control endpoints are admin-JWT protected (the delivered admin
+# gate), with an optional Idempotency-Key (idempotent by domain design).
+seed_agreement_handler = tmf_handler(
+    _seed_agreement,
+    auth=_AUTH,
+    idempotency=IdempotencySpec(required=False),
+    handler_name="cpq-seed-agreement",
+)
+set_agreement_state_handler = tmf_handler(
+    _set_agreement_state_handler,
+    auth=_AUTH,
+    idempotency=IdempotencySpec(required=False),
+    handler_name="cpq-set-agreement-state",
 )
 
 
@@ -1339,7 +1687,9 @@ get_submission_handler = tmf_handler(
 
 type _RouteHandler = Callable[[dict[str, Any], Any], dict[str, Any]]
 
-#: ``segments → {method: handler}`` (the ``*`` segment matches one id).
+#: ``segments → {method: handler}`` for the control API (base path
+#: ``/_sim/cpq``; the ``*`` segment matches one id). The admin-JWT auth is on
+#: each per-route ``tmf_handler``.
 _ROUTES: dict[tuple[str, ...], dict[str, _RouteHandler]] = {
     ("config",): {"GET": get_config_handler, "PUT": put_config_handler},
     ("scenario",): {"PUT": select_scenario_handler},
@@ -1353,6 +1703,19 @@ _ROUTES: dict[tuple[str, ...], dict[str, _RouteHandler]] = {
     ("submissions", "*"): {"GET": get_submission_handler},
     ("reset",): {"POST": reset_handler},
     ("seed",): {"POST": seed_handler},
+    ("agreements",): {"POST": seed_agreement_handler},
+    ("agreements", "*", "state"): {"PUT": set_agreement_state_handler},
+}
+
+#: ``segments → {method: handler}`` for the TMF651 Agreement read surface (base
+#: path ``/tmf-api/agreementManagement/v5``). These are a **separate** route
+#: family from the control API: the dispatch routes each base path to its own
+#: table, so the agreementApiKey surface and the admin-JWT control surface are
+#: independently enforced (D15 / build-verification point 5 — no auth
+#: fall-through in either direction).
+_AGREEMENT_ROUTES: dict[tuple[str, ...], dict[str, _RouteHandler]] = {
+    ("agreement",): {"GET": list_agreement_handler},
+    ("agreement", "*"): {"GET": get_agreement_handler},
 }
 
 
@@ -1387,8 +1750,38 @@ def _proxy_response(
     }
 
 
+def _match_route(
+    routes: dict[tuple[str, ...], dict[str, _RouteHandler]], segments: list[str]
+) -> tuple[dict[str, _RouteHandler] | None, str | None]:
+    """``(route, path_id)`` for ``segments`` against one route table, or
+    ``(None, None)`` when nothing matches. An exact segment tuple wins; then a
+    2-segment ``(family, "*")`` wildcard; then a 3-segment ``(family, "*",
+    suffix)`` wildcard (the ``agreements/{id}/state`` control route)."""
+    if not segments:
+        return None, None
+    route = routes.get(tuple(segments))
+    if route is not None:
+        return route, None
+    if len(segments) == 2 and segments[1]:
+        wildcard = routes.get((segments[0], "*"))
+        if wildcard is not None:
+            return wildcard, segments[1]
+    if len(segments) == 3 and segments[1]:
+        wildcard = routes.get((segments[0], "*", segments[2]))
+        if wildcard is not None:
+            return wildcard, segments[1]
+    return None, None
+
+
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
-    """Lambda entry point: bound the body, select the per-route handler, delegate."""
+    """Lambda entry point: bound the body, select the per-route handler, delegate.
+
+    Two base paths share this Lambda but are **independently authenticated**
+    (D15 / build-verification point 5): the TMF651 Agreement read surface
+    (``/tmf-api/agreementManagement/v5``, ``X-Api-Key``) and the control API
+    (``/_sim/cpq``, admin JWT). The dispatch routes each base path to its own
+    route table, so neither surface falls through to the other's auth.
+    """
     raw_headers = event.get("headers") if isinstance(event, dict) else None
     headers = (
         {str(k).lower(): str(v) for k, v in raw_headers.items()}
@@ -1400,18 +1793,18 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     raw_path = http.get("path")
     path = raw_path if isinstance(raw_path, str) else ""
 
-    if not path.startswith(config.API_BASE_PATH):
+    if path.startswith(config.AGREEMENT_BASE_PATH):
+        base_path = config.AGREEMENT_BASE_PATH
+        routes = _AGREEMENT_ROUTES
+    elif path.startswith(config.API_BASE_PATH):
+        base_path = config.API_BASE_PATH
+        routes = _ROUTES
+    else:
         return _error_response(TmfApiError(TmfErrorKind.NOT_FOUND), headers)
-    rest = path[len(config.API_BASE_PATH) :].strip("/")
-    segments = [segment for segment in rest.split("/") if segment]
 
-    route: dict[str, _RouteHandler] | None = None
-    path_id: str | None = None
-    if segments:
-        route = _ROUTES.get(tuple(segments))
-        if route is None and len(segments) == 2 and segments[1]:
-            route = _ROUTES.get((segments[0], "*"))
-            path_id = segments[1]
+    rest = path[len(base_path) :].strip("/")
+    segments = [segment for segment in rest.split("/") if segment]
+    route, path_id = _match_route(routes, segments)
     if route is None or method not in route:
         return _error_response(TmfApiError(TmfErrorKind.NOT_FOUND), headers)
 

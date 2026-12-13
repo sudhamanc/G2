@@ -44,6 +44,7 @@ CONFIG_MUTABLE_FIELDS = (
     "retryPolicy",
     "targetUrl",
     "channel",
+    "agreementReads",
 )
 
 #: The submission fields the per-attempt update may write.
