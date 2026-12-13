@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:52:48.767Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "regression run after code-review fixes — PASS, no regressions; test-report.md updated",
+  "body": "Re-ran every suite this stage owns at 33ad87d0 (fixes 9f277c23, c9d73aa2, a3c046b9, ee2c928c): product-ordering unit 539 passed @ 90% coverage (new comparison.py 100%), integration-hub 310, CPQ 236, contract 209 (both pinned-defect tests TEST-AIR-1/2 still pinning; scoped exclusions intact), security 140 passed + 2 cloud-skipped, infra migration bundles 12+12 (RC-IA-1/RC-IA-4 verified), RC-IA-3 datetime matrix 42 passed, RC-IA-2 0019-grammar + RC-IA-6 no-COUNT pins verified. ruff/format clean on the files touched; mypy --strict clean (product-ordering src, 21 files). test-report.md gates section updated with the regression run (commit eb2a66e4). Code-reviewer threads m-1377..m-1382 left open for the reviewer's verify/close per dispatch note; TEST-AIR-1/2 (m-1365/m-1366) remain open with their owners.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1392"
+}

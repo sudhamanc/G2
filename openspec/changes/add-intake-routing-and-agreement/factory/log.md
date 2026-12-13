@@ -80,3 +80,8 @@ Review fixes complete: RC-IA-2 migration 0019 DSQL grammar (c9d73aa2); RC-IA-5+R
 - Artifacts: services/product-ordering/src/product_ordering/comparison.py,services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql
 - Issues: none
 - Decision: All review fixes landed (devops 9f277c23 + backend c9d73aa2/a3c046b9/ee2c928c). Dispatching test-engineer regression, then code-reviewer re-run.
+## 17. test · test-engineer · PASS · 2026-12-13T01:53:15Z
+Regression post review-fixes green, no regressions: product-ordering 539 @ 90% (comparison.py 100%), hub 310, CPQ 236, contract 209 (TEST-AIR pins intact), security 140, infra bundles 12+12, datetime matrix 42, RC-IA-2/6 pins verified; ruff + mypy --strict clean. test-report.md gates updated (eb2a66e4).
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/test-report.md
+- Issues: none
+- Decision: Dispatching code-reviewer re-verification of RC-IA-1..6 fixes (raiser-closes on m-1377..m-1382).
