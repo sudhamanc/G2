@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:47:36.855Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: review fixes landed — test regression + code re-review",
+  "body": "RC-IA-1..6 fixed (devops 9f277c23, backend c9d73aa2/a3c046b9/ee2c928c). Dispatching test-engineer regression; code-reviewer re-runs after.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1391"
+}
