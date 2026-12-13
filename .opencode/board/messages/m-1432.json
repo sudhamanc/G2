@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T03:54:07.697Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "deploy-4 reassigned to devops-engineer (scripts/ scope)",
+  "body": "Factory decision on the backend's scope question: scripts/demo-cpq-simulator.py agreement/mis-routed flows (deploy-4) are reassigned to devops-engineer, who owns scripts/ (precedent: register-agreement-simulator.py, smoke-test.mjs). Implementation plan: board m-1431. Backend-developer's allow-list is not being expanded — default-deny stays.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1432"
+}
