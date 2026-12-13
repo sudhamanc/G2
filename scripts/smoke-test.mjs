@@ -51,6 +51,7 @@
  * by a corrupted outputs file or a typo. `--allow-url` overrides the guard
  * for local testing only (e.g. a stub server on 127.0.0.1).
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -432,4 +433,361 @@ if (serviceCatalogUrl) {
     'smoke test: skipping service-catalog 401 probe (no service-catalog URL resolved — pass --service-catalog-url or deploy Galaxy-dev-ServiceCatalog)',
   );
 }
+
+// --- add-intake-routing-and-agreement checks (task 10.1) ---
+// The four deploy-smoke checks the change's design › Migration Plan requires:
+//
+//  1. the `kind=agreement` filter returns the agreement-system registry entry
+//     (the registration script seeded it — scripts/register-agreement-simulator.py);
+//  2. a MIS-ROUTED submission (tpl-misrouted-12site — 12 sites, no agreement
+//     reference) is REJECTED with the TMF 400 IntakeRoutingRejected naming the
+//     fired site-count rule (recorded by the simulator, never retried);
+//  3. an AGREEMENT-PATH submission (tpl-agreement-5site — carries
+//     agreementReference → agr-1, quantity within the contracted value) is
+//     ACCEPTED (the order records intakePath=agreement + the reference);
+//  4. the hub `/invoke` seam performs the path-parameter substitution: a
+//     getAgreement invoke with payload {agreementId} resolves the {id}
+//     placeholder and returns the TMF651 agreement (completion sync).
+//
+// The checks authenticate as the admin user (Cognito USER_PASSWORD_AUTH, the
+// demo-script pattern) and, for the seam invoke, as the product-ordering M2M
+// client (client credentials; the secret is read from Secrets Manager at run
+// time — never hard-coded, TM-06). The simulator's targetUrl is pointed at
+// ProductOrdering for the two submission checks and restored to the
+// OrderIntakeStub afterwards (config-only seam, no deploy). Every URL passes
+// the TM-03 guard. Skipped (with a note) when the required stack outputs are
+// absent — the script stays usable on a partial dev environment.
+
+const CPQ_STACK = 'Galaxy-dev-CpqSimulator';
+const PRODUCT_ORDERING_STACK = 'Galaxy-dev-ProductOrdering';
+const STUB_STACK_AGREEMENT = 'Galaxy-dev-OrderIntakeStub';
+const INTEGRATION_HUB_STACK = 'Galaxy-dev-IntegrationHub';
+const COMPONENT_IDENTITIES_STACK = 'Galaxy-dev-ComponentIdentities';
+const ADMIN_USERNAME = 'galaxy-admin';
+const ADMIN_PASSWORD_SECRET = 'galaxy/dev/identity/admin-user-password';
+const PO_M2M_SECRET = 'galaxy/dev/product-ordering/m2m-client-secret';
+const HUB_MGMT_BASE = '/tmf-api/integrationHubManagement/v5';
+const SIM_CONTROL_BASE = '/_sim/cpq';
+const AGREEMENT_SYSTEM_ID = 'agreement-system';
+
+const AWS_PROFILE = process.env.AWS_PROFILE ?? 'aws-toolkit';
+const AWS_REGION = process.env.AWS_REGION ?? 'us-east-2';
+
+/** Run a read-only aws CLI call (the secrets + Cognito sign-in only). */
+function awsCli(args) {
+  return execFileSync('aws', [...args, '--profile', AWS_PROFILE, '--region', AWS_REGION], {
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  }).trim();
+}
+
+function tmfDetail(body) {
+  if (body && typeof body === 'object') {
+    return `code=${body.code ?? '?'} reason=${body.reason ?? '?'} message=${String(body.message ?? '').slice(0, 160)}`;
+  }
+  return JSON.stringify(body)?.slice(0, 200) ?? '<none>';
+}
+
+async function runAgreementChecks() {
+  const cpqUrl = outputs?.[CPQ_STACK]?.ApiEndpoint;
+  const poUrl = outputs?.[PRODUCT_ORDERING_STACK]?.ApiEndpoint;
+  const hubUrl = outputs?.[INTEGRATION_HUB_STACK]?.ApiUrl;
+  const webClientId = outputs?.['Galaxy-dev-Identity']?.UserPoolClientId;
+  const publisherIdsRaw = outputs?.[COMPONENT_IDENTITIES_STACK]?.PublisherClientIds;
+  const missing = [
+    ['Galaxy-dev-CpqSimulator/ApiEndpoint', cpqUrl],
+    ['Galaxy-dev-ProductOrdering/ApiEndpoint', poUrl],
+    ['Galaxy-dev-IntegrationHub/ApiUrl', hubUrl],
+    ['Galaxy-dev-Identity/UserPoolClientId', webClientId],
+    ['Galaxy-dev-ComponentIdentities/PublisherClientIds', publisherIdsRaw],
+  ].filter(([, value]) => typeof value !== 'string' || value === '');
+  if (missing.length > 0) {
+    console.log(
+      `smoke test: skipping agreement-path checks (missing outputs: ${missing.map(([name]) => name).join(', ')})`,
+    );
+    return;
+  }
+  for (const [name, value] of [
+    ['CpqSimulator', cpqUrl],
+    ['ProductOrdering', poUrl],
+    ['IntegrationHub', hubUrl],
+  ]) {
+    assertAllowedUrl(value);
+  }
+  console.log('smoke test: running the add-intake-routing-and-agreement checks (task 10.1)');
+
+  // --- the admin token (USER_PASSWORD_AUTH — the demo-script pattern) ---
+  const adminPassword = awsCli([
+    'secretsmanager',
+    'get-secret-value',
+    '--secret-id',
+    ADMIN_PASSWORD_SECRET,
+    '--query',
+    'SecretString',
+    '--output',
+    'text',
+  ]);
+  const authOut = JSON.parse(
+    awsCli([
+      'cognito-idp',
+      'initiate-auth',
+      '--auth-flow',
+      'USER_PASSWORD_AUTH',
+      '--client-id',
+      webClientId,
+      '--auth-parameters',
+      `USERNAME=${ADMIN_USERNAME},PASSWORD=${adminPassword}`,
+    ]),
+  );
+  const adminToken = authOut?.AuthenticationResult?.AccessToken;
+  if (typeof adminToken !== 'string' || adminToken === '') {
+    console.error('smoke test: admin sign-in returned no AccessToken');
+    process.exit(1);
+  }
+
+  const cpqBase = cpqUrl.replace(/\/$/, '');
+  const hubBase = hubUrl.replace(/\/$/, '');
+
+  /** One admin-authenticated control-API call → { status, body }. */
+  async function cpqCall(method, apiPath, body, idempotencyKey) {
+    const headers = { Accept: 'application/json', 'X-Correlation-Id': crypto.randomUUID() };
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await fetch(`${cpqBase}${apiPath}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const raw = await response.text();
+    let parsed = null;
+    try {
+      parsed = raw === '' ? null : JSON.parse(raw);
+    } catch {
+      parsed = raw;
+    }
+    return { status: response.status, body: parsed };
+  }
+
+  /** Submit one template through the simulator and await the terminal record. */
+  async function submitTemplate(templateId) {
+    const idem = `smoke-${templateId}-${crypto.randomUUID()}`;
+    const created = await cpqCall(
+      'POST',
+      `${SIM_CONTROL_BASE}/submissions`,
+      { channel: 'sync', templateId },
+      idem,
+    );
+    if (created.status !== 201 || typeof created.body !== 'object') {
+      return { ok: false, detail: `submission create returned HTTP ${created.status}: ${tmfDetail(created.body)}` };
+    }
+    // Sync submissions are processed inline: the 201 record already carries
+    // the terminal state. Poll briefly anyway (an accepted-but-pending record
+    // must not be misread).
+    let record = created.body;
+    const deadline = Date.now() + 60_000;
+    while (
+      typeof record?.status === 'string' &&
+      !['completed', 'failed', 'rejected'].includes(record.status) &&
+      Date.now() < deadline
+    ) {
+      await sleep(2_000);
+      const fetched = await cpqCall('GET', `${SIM_CONTROL_BASE}/submissions/${record.id}`);
+      if (fetched.status === 200 && typeof fetched.body === 'object') record = fetched.body;
+    }
+    return { ok: true, record };
+  }
+
+  let agreementFailures = 0;
+
+  // --- check 1: the kind=agreement filter returns agreement-system ---
+  {
+    const query = new URLSearchParams({ kind: 'agreement', limit: '100' });
+    const response = await fetch(`${hubBase}${HUB_MGMT_BASE}/integrationSystem?${query}`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${adminToken}` },
+    });
+    const body = await response.json().catch(() => null);
+    const entries = Array.isArray(body?.integrationSystem) ? body.integrationSystem : [];
+    const ids = entries.map((entry) => entry?.id);
+    if (response.status === 200 && ids.includes(AGREEMENT_SYSTEM_ID)) {
+      console.log(
+        `smoke test: kind=agreement filter returns '${AGREEMENT_SYSTEM_ID}' (${entries.length} entries) ✓`,
+      );
+    } else {
+      agreementFailures += 1;
+      console.error(
+        `smoke test: kind=agreement filter check failed: HTTP ${response.status}, ids=${JSON.stringify(ids).slice(0, 200)} (run scripts/register-agreement-simulator.py?)`,
+      );
+    }
+  }
+
+  // --- point the simulator at ProductOrdering (config-only seam) ---
+  const repointed = await cpqCall('PUT', `${SIM_CONTROL_BASE}/config`, { targetUrl: poUrl });
+  if (repointed.status !== 200) {
+    agreementFailures += 1;
+    console.error(
+      `smoke test: PUT /config targetUrl returned HTTP ${repointed.status}: ${tmfDetail(repointed.body)}`,
+    );
+  } else {
+    console.log(`smoke test: simulator targetUrl pointed at ProductOrdering ✓`);
+  }
+
+  // --- seed the demo agreements (idempotent; creates agr-1/2/3) ---
+  const seeded = await cpqCall('POST', `${SIM_CONTROL_BASE}/seed`, {}, `smoke-seed-${crypto.randomUUID()}`);
+  if (seeded.status >= 300) {
+    agreementFailures += 1;
+    console.error(`smoke test: POST /seed returned HTTP ${seeded.status}: ${tmfDetail(seeded.body)}`);
+  } else {
+    console.log('smoke test: demo agreements seeded (agr-1 active, agr-2 suspended, agr-3 cust-1) ✓');
+  }
+
+  // --- check 2: mis-routed submission is REJECTED (site-count rule) ---
+  {
+    const result = await submitTemplate('tpl-misrouted-12site');
+    if (!result.ok) {
+      agreementFailures += 1;
+      console.error(`smoke test: mis-routed submission failed: ${result.detail}`);
+    } else {
+      const record = result.record;
+      const body = record.responseBody;
+      const rejected =
+        record.status === 'rejected' &&
+        record.responseStatus === 400 &&
+        body?.reason === 'IntakeRoutingRejected';
+      if (rejected) {
+        console.log(
+          `smoke test: mis-routed 12-site submission → recorded rejected (400 IntakeRoutingRejected: ${String(body?.message ?? '').slice(0, 120)}) ✓`,
+        );
+      } else {
+        agreementFailures += 1;
+        console.error(
+          `smoke test: mis-routed submission expected recorded 400 IntakeRoutingRejected, got status=${record.status} responseStatus=${record.responseStatus} body=${tmfDetail(body)}`,
+        );
+      }
+    }
+  }
+
+  // --- check 3: agreement-path submission is ACCEPTED ---
+  {
+    const result = await submitTemplate('tpl-agreement-5site');
+    if (!result.ok) {
+      agreementFailures += 1;
+      console.error(`smoke test: agreement-path submission failed: ${result.detail}`);
+    } else {
+      const record = result.record;
+      const body = record.responseBody;
+      const accepted =
+        record.status === 'completed' &&
+        typeof record.orderId === 'string' &&
+        record.orderId !== '' &&
+        body?.intakePath === 'agreement' &&
+        body?.agreementReference?.id === 'agr-1';
+      if (accepted) {
+        console.log(
+          `smoke test: agreement-path submission → completed, order ${record.orderId} recorded intakePath=agreement + agreementReference agr-1 ✓`,
+        );
+      } else {
+        agreementFailures += 1;
+        console.error(
+          `smoke test: agreement-path submission expected completed order with intakePath=agreement + agr-1, got status=${record.status} orderId=${record.orderId} responseStatus=${record.responseStatus} body=${tmfDetail(body)}`,
+        );
+      }
+    }
+  }
+
+  // --- restore the simulator target to the stub (leave the env as found) ---
+  const stubUrl = outputs?.[STUB_STACK_AGREEMENT]?.ApiEndpoint;
+  if (typeof stubUrl === 'string' && stubUrl !== '') {
+    const restored = await cpqCall('PUT', `${SIM_CONTROL_BASE}/config`, { targetUrl: stubUrl });
+    if (restored.status === 200) {
+      console.log('smoke test: simulator targetUrl restored to the OrderIntakeStub ✓');
+    } else {
+      console.error(
+        `smoke test: WARNING — restoring the simulator targetUrl failed (HTTP ${restored.status}); the simulator still points at ProductOrdering`,
+      );
+    }
+  }
+
+  // --- check 4: the hub /invoke seam substitutes the path parameter ---
+  // (independent of the simulator target, so it runs even when the restore
+  // failed — but it needs the product-ordering M2M identity.)
+  {
+    try {
+      const publisherIds = JSON.parse(publisherIdsRaw);
+      const poClientId = publisherIds?.['product-ordering'];
+      if (typeof poClientId !== 'string' || poClientId === '') {
+        throw new Error('PublisherClientIds has no product-ordering entry');
+      }
+      const poSecret = awsCli([
+        'secretsmanager',
+        'get-secret-value',
+        '--secret-id',
+        PO_M2M_SECRET,
+        '--query',
+        'SecretString',
+        '--output',
+        'text',
+      ]);
+      const tokenResponse = await fetch(
+        `https://${outputs['Galaxy-dev-Identity'].UserPoolDomain}.auth.${AWS_REGION}.amazoncognito.com/oauth2/token`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Authorization: `Basic ${Buffer.from(`${poClientId}:${poSecret}`).toString('base64')}`,
+          },
+          body: 'grant_type=client_credentials',
+        },
+      );
+      const tokenBody = await tokenResponse.json().catch(() => ({}));
+      if (tokenResponse.status !== 200 || typeof tokenBody.access_token !== 'string') {
+        throw new Error(`M2M token exchange failed: HTTP ${tokenResponse.status}`);
+      }
+      const invokeResponse = await fetch(`${hubBase}/invoke`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${tokenBody.access_token}`,
+          'X-Correlation-Id': crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          systemId: AGREEMENT_SYSTEM_ID,
+          operation: 'getAgreement',
+          payload: { agreementId: 'agr-1' },
+          idempotencyKey: `smoke-invoke-${crypto.randomUUID()}`,
+          correlationId: crypto.randomUUID(),
+        }),
+      });
+      const invokeBody = await invokeResponse.json().catch(() => null);
+      const completed =
+        invokeResponse.status === 200 &&
+        invokeBody?.status === 'completed' &&
+        invokeBody?.data?.id === 'agr-1';
+      if (completed) {
+        console.log(
+          `smoke test: hub /invoke getAgreement(agreementId=agr-1) → completed with the TMF651 agreement (path-parameter substitution) ✓`,
+        );
+      } else {
+        agreementFailures += 1;
+        console.error(
+          `smoke test: hub /invoke check failed: HTTP ${invokeResponse.status} body=${JSON.stringify(invokeBody)?.slice(0, 300)}`,
+        );
+      }
+    } catch (err) {
+      agreementFailures += 1;
+      console.error(`smoke test: hub /invoke check failed: ${describeError(err)}`);
+    }
+  }
+
+  if (agreementFailures > 0) {
+    console.error(
+      `smoke test: ${agreementFailures} agreement-path check(s) failed (task 10.1)`,
+    );
+    process.exit(1);
+  }
+  console.log('smoke test: all add-intake-routing-and-agreement checks passed ✓');
+}
+
+await runAgreementChecks();
 process.exit(0);

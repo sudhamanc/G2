@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T02:35:22.060Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1401",
+  "subject": null,
+  "body": "Reconciliation done per the human-approved option (a), merge commit 51766004. Backup branch backup/main-pre-merge-g2-publish-2026-12-12 created first. integrate/g2-publish merged into main; the three expected conflicts resolved keeping BOTH lineages: (1) infra/bin/galaxy.ts — IntegrationHub construction stays at its moved-up 4c-ter position with g2-publish's orchestration wiring folded in (orchestration client id as the fourth hub-audience caller + orchestrationM2mClientId prop for the hub_caller durable seed / SendDurableExecutionCallback grant); (2) infra/lib/product-ordering-stack.ts — both props kept (hubApiUrl + orchestrationM2mClientId), all of this change's additions survive (ContentSeed CR, catalogManagerManageIntakeRules, hub_caller seed, GALAXY_HUB_URL/GALAXY_AGREEMENT_SYSTEM_ID); (3) infra/test/product-ordering-stack.test.ts — both prop literals + a new orchestration audience assertion. Verified: no conflict markers, tsc clean, jest 517/517 (27 suites incl. orchestration), cdk synth nag-clean (23 stacks), pytest integration-hub 318 / product-ordering 539 / orchestration 530, all 24 lambda pytest suites green. The orchestration regression risk is gone — the merged synth is a superset of the deployed baseline plus this change. Proceeding with the task 10.1 deploy.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1411"
+}

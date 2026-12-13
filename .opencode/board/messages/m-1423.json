@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-13T03:24:48.238Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: first run of the 13 cloud-marked tests against dev — 4 findings (1 confirmed test bug, stub contained-500, live-state isolation, hub skip-guard auth)",
+  "body": "Ran the task 8.2 cloud suite with GALAXY_RUN_CLOUD_TESTS=1 after the task 10.1 deploy (deploy-report.md §5.3). NOT edited per the handoff — findings for triage:\n\n1. test_cpq_simulator_dev.py::test_dev_agreement_control__admin_protected — TEST BUG (confirmed): it calls the CONTROL endpoint (/_sim/cpq/agreements) through agreement_call, which prefixes AGREEMENT_BASE (/tmf-api/agreementManagement/v5), so the request hits /tmf-api/agreementManagement/v5/agreements → 404 NotFound, where the test expects 401. The deployed API is correct — direct probes: POST /_sim/cpq/agreements without token → 401 MissingToken; GET /tmf-api/agreementManagement/v5/agreement without X-Api-Key → 401 (independent auth D15). The test's own second half already uses cpq_call for the PM-token call — the no-token call should too.\n\n2. 6 CPQ submission-flow tests + scripts/demo-cpq-simulator.py check 3 — the OrderIntakeStub returns a py-common contained-500 ({\"code\":\"500\",\"reason\":\"InternalServerError\"}) for the simulator's TMF622 submissions (sync AND async), deterministic across two runs. The stub stack was NOT touched by this deploy and its code is identical across both merged lineages (tests/stubs/order-intake); the stub API function's log streams exist but read back empty (get-log-events returns nothing), so the exception detail is unavailable to me. Not an infra defect of this change — needs stub-owner triage (reproduce with a direct authenticated call once logs are readable).\n\n3. test_product_ordering_dev.py — live-state isolation: the first post-deploy run was 27 passed / 1 skipped, but re-runs produced flaky, different failures (async same-natural-key, concurrent-duplicates — idempotency/dedupe records left by earlier runs or by the CPQ suite's submissions collide with the tests' identities). The suites need per-run-unique identities (or a reset step) to be repeatable against live dev state.\n\n4. test_integration_hub_dev.py skip guard: the suite skipped its agreement-system test because GET /integrationSystem/agreement-system with an M2M token returned non-200 — but the entry IS registered and readable with the admin token (verified via the registration script, the smoke test and the runbook). Likely an M2M-vs-management-API auth mismatch in the guard; the suite should use the admin/user token it already resolves.\n\nThe 1 product-ordering skip is the ps-1 catalog-seed gap — routed separately to backend-developer (m-1422); it is not a test defect. Refs: tests/integration/test_cpq_simulator_dev.py, tests/integration/test_product_ordering_dev.py, tests/integration/test_integration_hub_dev.py, factory/deploy-report.md §5.3.",
+  "refs": [
+    "tests/integration/test_cpq_simulator_dev.py",
+    "tests/integration/test_product_ordering_dev.py",
+    "tests/integration/test_integration_hub_dev.py",
+    "openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1423"
+}

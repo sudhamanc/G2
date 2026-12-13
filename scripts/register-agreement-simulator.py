@@ -214,6 +214,16 @@ def ensure_registry_callback_secret(region: str, dry_run: bool = False) -> str:
     if dry_run:
         print(f"[dry-run] would create {REGISTRY_CALLBACK_SECRET}")
         return "<dry-run:registry-callback-arn>"
+    # Generate the placeholder value client-side (secrets module, letters +
+    # digits only — no JSON-escaping concerns). The value goes straight into
+    # create_secret and is NEVER printed. (boto3's GenerateSecretString form
+    # is not accepted by every botocore version — deploy-run lesson, see the
+    # handoff.)
+    import secrets
+    import string
+
+    alphabet = string.ascii_letters + string.digits
+    value = "".join(secrets.choice(alphabet) for _ in range(64))
     arn = sm.create_secret(
         Name=REGISTRY_CALLBACK_SECRET,
         Description=(
@@ -221,10 +231,7 @@ def ensure_registry_callback_secret(region: str, dry_run: bool = False) -> str:
             "contract-required shape, unused: the agreement read is "
             "synchronous (add-intake-routing-and-agreement)."
         ),
-        GenerateSecretString={
-            "ExcludePunctuation": True,
-            "PasswordLength": 64,
-        },
+        SecretString=value,
     )["ARN"]
     print(f"[create] {REGISTRY_CALLBACK_SECRET} (generated placeholder)")
     return str(arn)

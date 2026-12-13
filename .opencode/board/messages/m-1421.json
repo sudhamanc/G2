@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T03:24:31.650Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy complete — 5 stacks UPDATE_COMPLETE, registry entry live, report written; 1 blocker routed (catalog seed ps-1)",
+  "body": "Task 10.1 executed: merge 51766004 reconciled the lineages (m-1401 answered); cdk deploy (IntegrationHub, ComponentIdentities, Identity, ProductOrdering, CpqSimulator) succeeded with cdk-nag clean and zero destroys — after one rolled-back attempt whose root cause was the empty-properties migration CRs not re-invoking with the changed bundles (worked around via deploy-step lambda invokes: hub applied 3, product-ordering applied 7 incl. the corrected 0019 + async validate waits; follow-up posted). scripts/register-agreement-simulator.py ran (201 + kind=agreement verify; idempotent). Extended smoke-test.mjs: 3/4 checks pass (kind filter, mis-routed 400 IntakeRoutingRejected naming the site-count rule, hub /invoke path-param getAgreement completed); the agreement-path accept fails on the unseeded ps-1 catalog entry — a build gap routed to backend-developer. The 13 cloud integration tests ran for the first time: product-ordering 27p/1s (skip = same ps-1 gap), hub 17p/1s, CPQ 7 failures (1 confirmed test bug + 6 stub contained-500) — routed to test-engineer. Runbook commands verified as written (one docs discrepancy: the §3a example host is unresolvable → 400 SsrfBlocked). Full detail: openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1421"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-13T03:24:39.172Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: the design's catalog-validation seed (ps-1 active) was never implemented — the agreement-path smoke/integration checks fail on it",
+  "body": "Found by the task 10.1 deploy smoke (deploy-report.md §5.1). Design › Test design hooks: 'Catalog seed: the product specifications the templates + agreements reference (ps-1, …) must exist and be active (the catalog-validation seed), so agreement-path orders pass catalog validation.' Repo-wide verification: ps-1 exists ONLY in unit-test fixtures (services/product-ordering/tests, services/service-catalog/tests) — no seed code creates it: the product-catalog stack's seed CR seeds only the catalogManager role row (infra/lambda/product-catalog-seed), and services/product-catalog has no seed module. The CPQ templates (tpl-agreement-5site, tpl-agreement-overqty) and the demo agreements reference ps-1 (simulators/cpq/src/cpq_simulator/seed.py AGREEMENT_DEMO_PRODUCT_SPEC_ID).\n\nDeploy-smoke evidence: the mis-routed + hub-invoke + kind-filter checks all pass, but the agreement-path submission is rejected 400 InvalidInput 'productOrderItem[0] references product specification version ps-1 which does not exist in the published catalog' — everything upstream (routing, reference carry, catalog validation itself) works; only the seed data is missing. The product-ordering integration suite's agreement-path test hits the same gap from the other side (agr-1 has no contracted item for the catalog spec UUID the test uses → ContractedValueViolation → skip).\n\nFix (your call where it lands): seed ps-1 (active, version 1) deterministically — e.g. extend a catalog content seed (the ContentSeed pattern) or a documented deploy-plan step — so the templates' references resolve. Second item: scripts/demo-cpq-simulator.py contains no agreement-path / mis-routed flows although task 6.3's verify line says it exercises them end to end (the flows currently live only in smoke-test.mjs §5.1). Refs: openspec/changes/add-intake-routing-and-agreement/design.md › Test design hooks, simulators/cpq/src/cpq_simulator/seed.py, scripts/smoke-test.mjs, factory/deploy-report.md §5.1/§10.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "simulators/cpq/src/cpq_simulator/seed.py",
+    "scripts/smoke-test.mjs",
+    "openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1422"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T02:29:14.909Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy resumed — human-approved option (a): merging integrate/g2-publish into main",
+  "body": "Resuming task 10.1 per the factory decision (human-approved 2026-12-12): backup branch first, then merge integrate/g2-publish into main keeping BOTH the orchestration resources and this change's additions; verify (synth nag-clean, jest, merged service pytest); commit; then deploy IntegrationHub → ComponentIdentities → ProductOrdering → CpqSimulator, run the registration script + extended smoke + the 13 cloud-marked integration tests + demo flows, and write factory/deploy-report.md. Answering m-1401 with the reconciliation outcome.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1410"
+}

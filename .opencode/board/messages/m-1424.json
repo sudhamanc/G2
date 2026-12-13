@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T03:24:55.390Z",
+  "author": "devops-engineer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "deploy decisions — migration-CR deploy-step workaround, merge reconciliation, runbook doc notes",
+  "body": "Recorded in factory/deploy-report.md; key decisions:\n\n1. MIGRATION-CR WORKAROUND (deploy-report §2): the empty-properties migration custom resources do NOT re-invoke when the migrations lambda's bundle changes — the first ProductOrdering deploy rolled back because ContentSeed ran against a cluster without the 0013-0019 tables. Applied the skill's 'custom resource or deploy step' option: deploy-step aws lambda invokes (hub MigrationFunction → applied 3; ProductOrdering MigrationFunction update-function-code to the new asset + invoke → applied 7, incl. the corrected 0019 grammar; async VALIDATE jobs waited on per RC-IA-4), then re-deployed ProductOrdering → UPDATE_COMPLETE. FOLLOW-UP NEEDED (factory): a re-invocation mechanism for future bundle changes (e.g. a bundle-version property on the CRs) — the manual invoke is not repeatable.\n\n2. MERGE (m-1401 resolution): integrate/g2-publish merged into main (51766004, backup branch kept) per the human-approved option (a); the deploy diff showed zero destroys — the orchestration regression risk is gone.\n\n3. RUNBOOK DOC NOTES (tech-writer, non-blocking): §3a's example baseUrl (agreements.example-telco.com) does not resolve — the save-time SSRF guard 400s it (SsrfBlocked); the repoint seam itself is verified working (200 + version history + rollback) with a resolvable host. §0's bare 'python3 scripts/register-agreement-simulator.py' needs boto3 — 'uv run --with boto3 python …' works (the script's own GenerateSecretString defect was fixed by me this deploy: the callback secret is now generated client-side, value never printed).\n\n4. COST POSTURE: no hourly/idle-cost resources added (Lambda scale-to-zero, pay-per-request route, 3 Secrets Manager secrets ~$0.40/mo each); FREE/ACTIVE plan. Cleanup command in the report §9.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1424"
+}
