@@ -115,3 +115,8 @@ deploy-3 resolved: 3 test-code fixes (control-endpoint helper, per-run-unique si
 - Artifacts: tests/integration/test_product_ordering_dev.py,tests/integration/test_cpq_simulator_dev.py,tests/integration/test_integration_hub_dev.py
 - Issues: test-3 (devops-engineer, major: redeploy Galaxy-dev-OrderIntakeStub — stale bundle, blocks 6 cloud tests + demo check 3)
 - Decision: Awaiting backend (deploy-2/4); then one devops dispatch: stub redeploy + agreement-path smoke re-run + cloud-test re-run. Redeploy deferred until the tree is quiet to avoid synthesizing half-finished backend edits.
+## 24. build · backend-developer · BLOCKED · 2026-12-13T03:54:07Z
+deploy-2 FIXED: product-catalog ContentSeed (services/product-catalog/src/product_catalog/seed.py, cc3e8f45) creates the demo product spec deterministically (UUIDv5 2649e528-..., active v1, bandwidthMbps + ottSecurity); CPQ simulator references the UUID (17f389ce) instead of the unresolvable 'ps-1' slug. 203/236/539 pytest green, ruff+mypy clean. deploy-4 BLOCKED: scripts/demo-cpq-simulator.py outside backend write scope (scripts/ not in allow-list); plan documented m-1431. Seed not yet wired into a stack — devops action required.
+- Artifacts: services/product-catalog/src/product_catalog/seed.py,simulators/cpq/src/cpq_simulator/seed.py
+- Issues: deploy-2-devops (devops-engineer, major: wire seed + reseed dev + smoke re-run), deploy-4-scope (factory->devops, minor: demo script flows, plan m-1431)
+- Decision: Factory answers the scope question: deploy-4 reassigned to devops-engineer (owns scripts/). One consolidated devops dispatch: stub redeploy (test-3/m-1429) + seed wiring + smoke re-run + demo flows.
