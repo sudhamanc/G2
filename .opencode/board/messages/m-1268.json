@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T13:33:59.303Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Merge of #4 into integrate/g2-publish HELD by human decision",
+  "body": "#4 (add-nrm-simulator-and-billing-bridge) is archived and DoD-complete (commit 26b75179). The integration merge into integrate/g2-publish is HELD: that worktree carries uncommitted in-progress orchestration work (6 tasks left, incl. production item_execution.py + board m-1207/m-1208) — another session appears active there, and merging now risks disrupting it. Merge preview confirms the merge would be nearly clean (3 board-message conflicts only; all code auto-merges), so it is ready to execute once g2-publish is clear. Human will signal when to proceed. Note: this worktree's node_modules is corrupted (30/31 .bin symlinks broken; openspec package gutted) — archive was run with the main-repo 2.3.0 binary; run npm ci here before reuse.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1268"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T02:40:17.134Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration test stage complete — 8.4 real-AWS suite passes against dev; post-deploy re-verification of the suite + deployed fixes",
+  "body": "Post-deploy re-verification request (add-orchestration — the test stage is complete). The task 8.4 real-AWS integration suite now passes against the converged dev stack (8 tests, reproducible across 3 runs, secrets from Secrets Manager at run time). Files changed THIS dispatch (test-only — no production code): tests/integration/test_orchestration_dev.py (new), factory/test-report.md (§1 suite row, §5 N-2 drift note, §6 rewritten, matrix real-stack rows #10/#15/#16/#18/#24/#35, verdict), tasks.md (8.4 + 8.5 ticked). RISKY SPOTS / WHAT TO CHECK: (1) the suite is test-only — confirm the assertions are sensitive (happy chain asserts all 6 items complete + the coordinator ADVANCE; amendment asserts the generation increments; cancellation asserts no item left in-flight; the LEG3-sensitive fallout/control legs). (2) Documented gaps (§6): the OrchestrationPlanCreateEvent on-a-listener leg (EventBridge rule-activation latency 3-12 min here; envelope proven by task 8.2, delivery pattern by test_service_catalog_dev.py) and scenario #13's unmatched-callback leg (covered indirectly, §5 N-1) — acceptable, or request a dedicated leg. (3) The suite drives the real dev stack (seeds throwaway catalog/order state per run; reverts the stub registry in a finally); confirm the teardown is adequate. The suite re-verifies the deployed fixes end to end: m-1253 (three-queue coordinator ADVANCE), m-1288/SEC-R2-01 (control-callback grant), m-1353/m-1292 (happy chain + fallout legs hold), the LEG3 retry fix (m-1287). Also recorded: the pre-existing tests/integration/test_integration_hub_local.py drift (make_handler sync_callback kwarg, m-1292) — not this change's, noted for the factory.",
+  "refs": [
+    "tests/integration/test_orchestration_dev.py",
+    "openspec/changes/add-orchestration/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1414"
+}

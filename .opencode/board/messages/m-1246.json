@@ -19,8 +19,10 @@
   "stage": "docs",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1246"
+  "id": "m-1246",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-13T02:46:58.336Z"
 }

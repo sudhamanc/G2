@@ -24,9 +24,45 @@ fixed function name, version/path wildcard only, no `lambda:InvokeFunction`),
 and the deploy smoke's new LEG6 leg proved the version-qualified control-
 callback path delivers end to end (`control_callback_delivered: true`, item
 `cancelled`). No other open findings. Verdict history: initial review PASS
-(pre-deploy) → re-verification 1 CHANGES_REQUESTED (SEC-R2-01/m-1288) → this
-PASS. OBS-2 (non-blocking) and the board-hygiene red-flag (m-1203, factory)
-remain recorded.
+(pre-deploy) → re-verification 1 CHANGES_REQUESTED (SEC-R2-01/m-1288) →
+re-verification 2 PASS (m-1288 resolved) → re-verification 3 PASS
+(post-deploy commits, m-1415 — see below). OBS-2 (non-blocking) and the
+board-hygiene red-flag (m-1203, factory) remain recorded.
+
+**Re-verification 3 (post-deploy, 2026-12-13, board m-1415) — PASS.** The four
+post-verdict commits were re-checked against §8.6; no new finding:
+
+- **a8862b3d (m-1292, stub bounded inline callback retry + 2xx-only
+  completion):** bounded — 3 attempts, 0.5/1.0 s backoff, 10 s total budget
+  (integration-hub-stub `handler.py` `_deliver_callback`), so **no delivery
+  amplification** (≤ 3 posts per callback, inline). Logs carry only
+  `callbackUrl`/`attempts`/`status` — **no secret, no signed header, no
+  payload** (the HMAC signature and the callback secret are never logged).
+  Completion flips only on a 2xx (fail-visible, not fail-silent). The stub's
+  test uses a monkeypatched fake secret (test fixture, not a credential).
+- **d6b42e47 (m-1353, 20 s cold-chain read budget):** read timeout 5 s → 20 s
+  on the catalog/upstream clients only; URLs remain fixed stack configuration
+  (**no SSRF surface**), no retries added, bounded response kept. No security
+  surface — confirmed.
+- **e5f75e79 (deploy-time coordinator warm-up CR):** least-privilege — the
+  warm-up role holds `lambda:InvokeFunction` on the **coordinator ARN only**
+  (no SQS, DSQL, Secrets Manager, VP; orchestration-stack.ts warm-up
+  `policyStatements`); best-effort (invoke failures absorbed, never fail the
+  deploy); invokes an **empty batch** (`{"Records": []}`, the handler's no-op
+  path) and carries **no secrets**; the warm-up provider joins the framework
+  cdk-nag acknowledgment list.
+- **eab0f095 (task 8.4 real-AWS suite, tests/integration/test_orchestration_dev.py):**
+  secrets read from **Secrets Manager at run time** (`_user_token` →
+  `get_secret_value`; only secret *names* hard-coded) — **no hard-coded
+  credential** (grep for password/token/JWT/AKIA/private-key literals clean in
+  the suite and test-report.md; tokens stay in-memory module fixtures, never
+  logged or written). **TM-03 URL guard** refuses any non-https / non-`execute-api.us-east-2`
+  API URL before the call. Auth legs assert the TMF error shape (non-empty
+  `code`+`reason`) — tokenless → 401, customerProjectManager → 403 on reads
+  **and** commands, order-operations → 200 (real Cedar). The control-callback
+  leg is consistent with TM-ORCH-03/SEC-R2-01 (cancel on the version-qualified
+  resource → `cancelled`). Teardown reverts the stub registry in `finally`;
+  each test seeds throwaway state; no production code or shared fixture mutated.
 
 Verification runs performed for this review:
 

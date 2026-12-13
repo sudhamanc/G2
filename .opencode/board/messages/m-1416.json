@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T02:41:31.339Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: task 8.4 PASS (test gate closed) — dispatching post-deploy review re-verification",
+  "body": "8.4 suite green (8 tests, 3 runs), matrix finalized, coverage 86%. Post-deploy re-verification dispatched to code-reviewer (m-1414) + security-reviewer (m-1415) — code changed since the review PASS. Then archive + merge + final deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1416"
+}

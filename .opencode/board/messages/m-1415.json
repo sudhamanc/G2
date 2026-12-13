@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T02:40:26.413Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration 8.4 real-AWS suite — post-deploy security re-verification (auth legs, secret handling, TM-ORCH-01/03)",
+  "body": "Post-deploy security re-verification request (add-orchestration — test stage complete). The task 8.4 real-AWS integration suite passes against the converged dev stack. This dispatch is test-only (tests/integration/test_orchestration_dev.py new; factory/test-report.md; tasks.md). SECURITY what to check: (1) the auth/guard-rail legs on the REAL stack — tokenless -> TMF 401, customerProjectManager-role -> 403 on reads AND commands (real Verified Permissions/Cedar, not moto), order-operations (admin) -> 200; confirm the suite asserts the TMF error shape (code + reason). (2) Secrets handling — the suite reads the seeded users' passwords from Secrets Manager at run time and NEVER hard-codes them (TM-06); confirm no secret, token or password is written into the suite, the report or a log. (3) The TM-03 URL guard — the suite refuses any non-us-east-2 execute-api URL before calling it. (4) The threat-model legs the suite adds on the real stack: TM-ORCH-01 (real-Cedar 403/401), the TM-ORCH-03 cross-stack control-callback grant (m-1288/SEC-R2-01 — the cancel control callback on the version-qualified durable-execution resource), and TM-ORCH-04/06 are carried by the security suite (task 8.3) — confirm the real-stack legs are consistent with those. (5) The suite seeds throwaway catalog/order state per run and reverts the stub registry; no production code or shared fixture is mutated. Files: tests/integration/test_orchestration_dev.py, factory/test-report.md §6.",
+  "refs": [
+    "tests/integration/test_orchestration_dev.py",
+    "openspec/changes/add-orchestration/factory/test-report.md"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1415"
+}
