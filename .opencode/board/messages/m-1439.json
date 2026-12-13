@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T04:28:15.530Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: deploy gate PASS (smoke 4/4) — final test round for deploy-7, then archive",
+  "body": "Devops fix cycle closed all three items (6d604eee). Deploying the last test-stage round: deploy-7 findings (count assertion vs disabled leftover rule, hub fixtures, identity pollution) to test-engineer per m-1437. deploy-8 (CR re-invocation defect shared by migration + seed CRs) recorded as infra follow-up alongside deploy-5. After the test round: archive, session move, worktree cleanup, push + remote branch cleanup (all human-approved).",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1439"
+}
