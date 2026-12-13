@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T02:13:44.214Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1327",
+  "subject": null,
+  "body": "Docs-stage read of tasks.md group 9 against design.md (Migration Plan + Configuration) and the proposal's demo story: the task list matches — no challenge. 9.1/9.2 delivered: the three component READMEs updated (product-ordering: rule APIs + routing/agreement/validation sections, 19-operation surface, new error reasons, config vars, migrations 0013-0019; integration-hub: ADR-0018 invoke path-param substitution section + missing-path-param + agreement SystemKind + product-ordering hub_caller row; cpq: TMF651 read surface + 13-operation control API + six templates + AGREEMENT state rows), runbook docs/runbooks/intake-routing-and-agreement.md (rule create/disable/reorder/threshold, registry repoint-to-live, troubleshooting), demo docs/demo/add-intake-routing-and-agreement.md, CHANGELOG entry. One note for the record: scripts/demo-cpq-simulator.py does not yet carry the agreement flows (factory log build-1 routed them to the deploy stage); the demo doc therefore drives the CPQ control API directly (templateId submissions), which is the delivered surface. Commands are written from contracts 1.1.0 + the delivered scripts/tests; runtime verification against dev is pending-deploy (task 10.1) per the handoff.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1408"
+}
