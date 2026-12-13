@@ -60,7 +60,7 @@
 
 ## 10. Deploy (devops-engineer)
 
-- [ ] 10.1 [devops-engineer] Deploy in the design's order — `IntegrationHub → ComponentIdentities → ProductOrdering → CpqSimulator` (profile `aws-toolkit`, `us-east-2`) — then run `scripts/register-agreement-simulator.py`, run smoke tests (extend `scripts/smoke-test.mjs`: mis-routed rejection, agreement-path accept, hub path-param invoke, `kind=agreement` filter), and write `factory/deploy-report.md`. (req: design.md › Migration Plan) — verify: `cdk deploy` succeeds with `cdk-nag` clean, the smoke tests pass, and the deploy report records endpoints, the registry entry and the cost posture.
+- [x] 10.1 [devops-engineer] Deploy in the design's order — `IntegrationHub → ComponentIdentities → ProductOrdering → CpqSimulator` (profile `aws-toolkit`, `us-east-2`) — then run `scripts/register-agreement-simulator.py`, run smoke tests (extend `scripts/smoke-test.mjs`: mis-routed rejection, agreement-path accept, hub path-param invoke, `kind=agreement` filter), and write `factory/deploy-report.md`. (req: design.md › Migration Plan) — verify: `cdk deploy` succeeds with `cdk-nag` clean, the smoke tests pass, and the deploy report records endpoints, the registry entry and the cost posture.
 
 ## Workflow follow-up
 
