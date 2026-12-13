@@ -10,7 +10,11 @@ pinning guard**, per-system **rate limits**, scheduled **health checks** and
 the **onboarding-wizard backend** (OpenAPI upload, mapping proposals, test
 call). The showcase's headline promise lives here: a live system is onboarded
 through **configuration alone — no code deploy** — and a registry entry flips
-from `simulator` to `live` with one PATCH.
+from `simulator` to `live` with one PATCH. Change
+`add-intake-routing-and-agreement` adds one additive capability (ADR-0018):
+**invoke path-parameter substitution**, so a registered operation can express
+a read-by-id call — the TMF651 `GET /agreement/{id}` the agreement path reads
+at order intake — and the registry's system-kind enum gains `agreement`.
 
 Components never call external systems directly (design D1): orchestration
 plan items (change 6) and inventory-sync reach fulfillment, billing and
@@ -20,13 +24,15 @@ none (design D13 — no AsyncAPI contract, no outbox table).
 
 Contracts:
 [`contracts/openapi/integration-hub.yaml`](../../contracts/openapi/integration-hub.yaml)
-(19 operations, OpenAPI 3.1). Spec delta:
-[`openspec/changes/add-integration-hub/specs/integration-hub/spec.md`](../../openspec/changes/add-integration-hub/specs/integration-hub/spec.md)
-(9 requirements / 43 scenarios). Design:
-[`openspec/changes/add-integration-hub/design.md`](../../openspec/changes/add-integration-hub/design.md).
+1.1.0 (19 operations, OpenAPI 3.1). Spec delta:
+[`openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md)
+(9 requirements / 43 scenarios; delivered behavior now in
+[`openspec/specs/integration-hub/spec.md`](../../openspec/specs/integration-hub/spec.md)). Design:
+[`openspec/changes/archive/2026-12-08-add-integration-hub/design.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/design.md).
 ADRs:
 [0011 — the GALAXY_HUB_SEAM contract](../../docs/adr/0016-galaxy-hub-seam-contract.md),
-[0012 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md).
+[0012 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md),
+[0018 — invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md).
 
 ## The 19-operation API surface
 
@@ -166,6 +172,37 @@ caller's durable step owns retries:
 | SSRF rejection | `ssrf-blocked` | **no** |
 | Referenced mapping has no active version | `mapping-not-active` | **no** |
 | Duplicate external ref at correlation registration | `duplicate-external-ref` | **no** |
+| Invoke path parameter missing/empty in the payload (no request sent) | `missing-path-param` | **no** |
+
+## Invoke path-parameter substitution (ADR-0018)
+
+Additive (`add-intake-routing-and-agreement`): a registered operation can
+express a **read-by-id** call. An operation declares
+`pathParams: {<pathPlaceholder>: <payloadFieldName>}`; at invoke time the hub
+resolves each `{name}` placeholder in `operation.path` from the **request
+payload** (pre-request-mapping), stringifies it, URL-encodes it with
+`urllib.parse.quote(value, safe="")` (a value can never break out of its path
+segment or redirect the call) and substitutes it into the path — **then the
+SSRF guard validates the fully-substituted URL** (the host is always the
+registry entry's registered base endpoint). Missing or empty (`""`/`null`)
+value → `200 {status: "failed", error: {retryable: false,
+code: "missing-path-param", …}}` with **no request sent**.
+
+- **Save-time validation** (`registry.py`): a path `{name}` with no matching
+  `pathParams` entry, a `pathParams` value that is not a non-empty payload
+  field name, or an orphan `pathParams` entry → `400 InvalidInput` naming the
+  offending operation; no entry created or changed.
+- **Backward compatible:** operations without `pathParams` keep the verbatim
+  `baseUrl + path` behavior; the `InvokeRequest` wire shape (ADR-0016) is
+  untouched. The poll status path's `{id}` ← external-ref substitution is a
+  separate, unchanged mechanism.
+- **The target's HTTP status is logged distinctly on failure**, so a
+  credential-misconfig 401/403 from a target is alertable to an operator
+  (the seam still classifies it as the non-retryable `target-4xx`).
+- **First consumer:** the `agreement-system` registry entry's `getAgreement`
+  operation (`GET /tmf-api/agreementManagement/v5/agreement/{id}`,
+  `pathParams: {id: agreementId}`, completion `sync`) — product-ordering's
+  agreement read at order intake.
 
 ## Callbacks, correlation and completion routing (ADR-0017)
 
@@ -260,7 +297,11 @@ registered host and fetched through the same guard (F-04).
 **CDK-seeded deploy-time configuration, never runtime data** (a runtime
 caller registry would be an unauthenticated redirect surface). Delivered seed:
 inventory-sync (http mode — callback URL from its stack output, receiver
-secret `galaxy/dev/inventory-sync/callback-hmac`); orchestration (durable
+secret `galaxy/dev/inventory-sync/callback-hmac`); **product-ordering**
+(`add-intake-routing-and-agreement` — http mode for the **synchronous**
+agreement read: `callback_url` / receiver-secret null, seeded by
+`Galaxy-dev-ProductOrdering`'s `HubCallerSeedFunction` per the m-1338
+arbitration, so no CFN cycle); orchestration (durable
 mode) arrives with change 6. The seam's `403 CallerNotRegistered` is this
 registry's gate.
 
@@ -288,7 +329,7 @@ Five DSQL tables (shared cluster, migrations in `migrations/`, all enums
 
 | Table | Purpose |
 |---|---|
-| `hub_system` | the current registry entry (the version that determines call behavior, D6) |
+| `hub_system` | the current registry entry (the version that determines call behavior, D6); `kind` enum gains `agreement` (`add-intake-routing-and-agreement` — a system that serves TMF651 Agreements; first-class and filterable `?kind=agreement`, not load-bearing for the read itself). The seeded entry `agreement-system` (kind `agreement`, api-key auth, operation `getAgreement`) is registered by `scripts/register-agreement-simulator.py` — the deploy-plan step, repointable to a live URL with no deploy |
 | `hub_system_version` | immutable version rows — the audit trail (actor + changed fields); no update path |
 | `hub_mapping` | versioned JSONata mappings (`proposed`/`active`/`retired`) |
 | `hub_openapi` | upload metadata (the document lives in S3: `galaxy-dev-integration-hub-openapi`, encrypted, public access blocked) |
@@ -389,11 +430,16 @@ Gateway without rework. When that agent lands:
 
 ## Links
 
-- Contract: `contracts/openapi/integration-hub.yaml`
-- Spec delta: `openspec/changes/add-integration-hub/specs/integration-hub/spec.md`
-- Change: `openspec/changes/add-integration-hub/` (proposal, design, tasks,
-  `factory/threat-model.md`, `factory/test-report.md`)
+- Contract: `contracts/openapi/integration-hub.yaml` (1.1.0)
+- Spec deltas: `openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md`,
+  `openspec/changes/add-intake-routing-and-agreement/specs/integration-hub/spec.md`
+- Changes: `openspec/changes/archive/2026-12-08-add-integration-hub/`,
+  `openspec/changes/add-intake-routing-and-agreement/` (proposal, design,
+  tasks, `factory/threat-model.md`, `factory/test-report.md`)
 - ADRs: `docs/adr/0016-galaxy-hub-seam-contract.md`,
-  `docs/adr/0017-hub-callback-completion-routing.md`
+  `docs/adr/0017-hub-callback-completion-routing.md`,
+  `docs/adr/0018-hub-invoke-path-parameter-substitution.md`
+- Runbook (agreement-system registry, repoint-to-live):
+  `docs/runbooks/intake-routing-and-agreement.md`
 - Skill: `.opencode/skills/galaxy-integration-hub` (registry shape, control
   vocabulary, live-onboarding demo path)

@@ -3,6 +3,76 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-intake-routing-and-agreement (2026-12-13)
+
+### Added
+
+- **product-ordering** (modified capability — intake routing + the agreement
+  path, additive to the delivered TMF622 edge; contract 1.1.0):
+  - **Configurable intake routing rules** (`intakeRoutingRule`, TMF630-style,
+    `manageIntakeRules` Cedar action for product ops / catalogManager):
+    conditions over product-spec references, item characteristics, site count
+    and requested dates (restricted typed predicates — ADR-0019, no
+    free-form expressions), `targetPath` `transactional|agreement`,
+    **first-match-wins** over the stored rule order (D9). The shipped default
+    rule set (five rules: custom product, custom SOW, build-required
+    connectivity, staggered site dates, site count `gt 10`) is seeded as DSQL
+    data (idempotent, `seeded: true`, edits never clobbered). Rule changes
+    take effect for subsequent submissions with **no redeployment**.
+  - **Mis-routed rejection**: a transactional order (no `agreementReference`)
+    matching a rule requiring the agreement path is rejected `400
+    IntakeRoutingRejected` naming the fired rule — sync, async and revision
+    entries; the sync rejection is persisted and replayed on the same
+    idempotency key (D11); no order is created.
+  - **Agreement path at intake**: the `agreementReference` declared extension
+    on ProductOrder (TMF622 v5 has no native agreement field) triggers a
+    **TMF651 Agreement read** through the integration-hub `/invoke` seam
+    (D5/ADR-0018) — verification (exists / `active` / customer-is-party;
+    `400 AgreementVerificationFailed`) and **contracted-value validation**
+    (`400 ContractedValueViolation` enumerating every violation; passing
+    checks recorded on the order). Agreement-system faults fail intake cleanly
+    with `503 AgreementSystemUnavailable`, nothing stored, the idempotency key
+    not consumed (a retry creates exactly one order; D13). Accepted orders
+    record `intakePath` + the reference; `ProductOrderCreateEvent` carries
+    them — no new event type (D6).
+  - **Data**: `intake_routing_rule` + `contracted_value_validation_rule`
+    tables and the `product_order` agreement/reference/validation columns
+    (migrations 0013–0019); two new config vars (`GALAXY_HUB_URL`,
+    `GALAXY_AGREEMENT_SYSTEM_ID`); the product-ordering `hub_caller` seed
+    (http mode, synchronous read — m-1338 arbitration).
+- **integration-hub** (modified capability — additive, ADR-0018; contract
+  1.1.0): **invoke path-parameter substitution** — an operation declares
+  `pathParams: {placeholder: payloadField}`; the hub resolves, URL-encodes
+  (`quote(safe="")`) and substitutes **before** the SSRF guard validates the
+  fully-substituted URL; missing/empty value → non-retryable
+  `missing-path-param` with no request sent; save-time validation of the
+  declarations (`400` naming the operation). Backward compatible — no
+  `pathParams` ⇒ verbatim path; the `InvokeRequest` wire shape is unchanged.
+  The registry's `SystemKind` enum gains **`agreement`** (first-class,
+  filterable); the target's HTTP status is logged distinctly on failure.
+- **simulators** (modified capability — the CPQ simulator also stands in for
+  the external agreement system; contract 1.1.0): **TMF651 Agreement read
+  surface** (`GET /tmf-api/agreementManagement/v5/agreement[/{id}]`,
+  `X-Api-Key` auth **independently enforced** from the control API's admin
+  JWT) over seeded agreements (`agr-1` active with contracted values, `agr-2`
+  suspended, `agr-3`), **seedable and state-changeable without redeployment**
+  (`POST /_sim/cpq/agreements`, `PUT /_sim/cpq/agreements/{id}/state`), with
+  `agreementReads` failure injection; three agreement-aware order templates
+  (`tpl-agreement-5site`, `tpl-misrouted-12site`, `tpl-agreement-overqty`)
+  carrying the `agreementReference` extension; non-retryable target 4xx
+  recorded with its TMF error body, never retried.
+- **Infra** (additive): the `Galaxy-dev-ProductOrdering` rule tables +
+  default-rule seed + `manageIntakeRules` Cedar policy + hub config; the
+  `Galaxy-dev-CpqSimulator` agreement route + the scoped
+  `galaxy/dev/cpq-simulator/api-key` secret; `scripts/register-agreement-simulator.py`
+  (idempotent registration of the `agreement-system` registry entry —
+  repointable to a live URL with no deploy). No VPC, no hourly-charged
+  service; idle cost ≈ $0 (+ two Secrets Manager secrets ~$0.80/month).
+- **Docs:** the three component READMEs updated; runbook
+  `docs/runbooks/intake-routing-and-agreement.md` (rule configuration,
+  registry repoint-to-live, troubleshooting); demo
+  `docs/demo/add-intake-routing-and-agreement.md`.
+
 ## add-project-management-core (2026-12-09)
 
 ### Added

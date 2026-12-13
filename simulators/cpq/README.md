@@ -4,7 +4,13 @@ The platform's **first delivered simulator** (ADR-0008, change
 `add-cpq-simulator`): a deployable stand-in for the sales CPQ system. It
 submits multi-site, template-built, idempotent **TMF622 v5 `ProductOrder`**
 resources to a configurable order-intake target over sync REST and an async
-channel, recording every submission.
+channel, recording every submission. Change `add-intake-routing-and-agreement`
+extends it to **also stand in for the external agreement system**: a
+TMF651-conformant Agreement **read surface** (seeded agreements with
+contracted values, state-changeable and registry-repointable without
+redeployment) plus agreement-aware order templates (agreement-path,
+mis-routed, over-quantity) so the intake routing and agreement paths are
+demoable and testable.
 
 Position in the roadmap: change 3 of 9 in `order-walking-skeleton`. The
 simulator is an **external system** — it deploys with its own API endpoint so a
@@ -17,6 +23,8 @@ Key properties:
 - **TMF622 as a client.** The simulator *sends* `ProductOrder` (and
   `CancelProductOrder`) resources; it does not own a TMF622 server API.
   Recorded request bodies validate against the published TMF622 v5 schema.
+  Its **server** surface is the TMF651 Agreement read API (the agreement
+  system stand-in) and the admin control API.
 - **Scripted, deterministic scenarios.** Seven seeded, data-defined scripts;
   a seeded RNG decides failures and latencies, so the same seed replays the
   same outcome pattern.
@@ -32,18 +40,19 @@ Stack `Galaxy-dev-CpqSimulator` (design §6b):
 
 | Construct | Notes |
 |---|---|
-| `galaxy-dev-cpq-simulator` HTTP API | base path `/_sim/cpq`, route `ANY /_sim/cpq/<proxy+>`, **authorizer seam deliberately unset** (handler-side auth) |
+| `galaxy-dev-cpq-simulator` HTTP API | control base path `/_sim/cpq`, route `ANY /_sim/cpq/<proxy+>`; **plus** the agreement read-surface route `/tmf-api/agreementManagement/v5/{proxy+}` → the same Lambda (`add-intake-routing-and-agreement`); **authorizer seam deliberately unset** (handler-side auth) |
 | `CpqSimulatorApiFunction` | Python 3.13 Lambda, handler `cpq_simulator.router.handler`, **timeout 300 s** |
 | `cpq-simulator-state` | DynamoDB on-demand, PK `pk` / SK `sk`, GSI `gsi1`, TTL on `ttl` |
-| `SeedFunction` + `Custom::GalaxyCpqSimulatorSeed` | get-or-create of config + 7 scenarios + 3 templates at deploy time (never overwrites an existing item, so a redeploy cannot wipe operator config) |
+| `galaxy/dev/cpq-simulator/api-key` | Secrets Manager — the agreement read surface's `X-Api-Key` value (the registration script mirrors it into the hub-managed registry namespace; least-privilege `GetSecretValue` scoped to this ARN only) |
+| `SeedFunction` + `Custom::GalaxyCpqSimulatorSeed` | get-or-create of config + 7 scenarios + 6 templates + 3 demo agreements at deploy time (never overwrites an existing item, so a redeploy cannot wipe operator config) |
 
 Deploy order: `Foundation → Identity → ComponentIdentities → CpqSimulator →
 OrderIntakeStub` (`docs/runbooks/deploy-dev.md` §3h).
 
-## Control API — 11 operations
+## Control API — 13 operations
 
 Contract: [`contracts/openapi/simulators/cpq.yaml`](../../contracts/openapi/simulators/cpq.yaml)
-(OpenAPI 3.1, TMF630 style — `id`/`href`/`@type`, `offset`/`limit` with
+1.1.0 (OpenAPI 3.1, TMF630 style — `id`/`href`/`@type`, `offset`/`limit` with
 `X-Total-Count`/`X-Result-Count`, `fields=`, the TMF `Error` schema,
 `Idempotency-Key` on commands, `X-Correlation-Id` everywhere). Kept strictly
 conformant so it doubles as the future AgentCore Gateway MCP tool surface
@@ -52,16 +61,18 @@ without rework.
 | Operation | Method + path | Notes |
 |---|---|---|
 | `getConfig` | `GET /config` | current run configuration |
-| `putConfig` | `PUT /config` | closed payload; invalid → 400, previous config kept |
+| `putConfig` | `PUT /config` | closed payload; invalid → 400, previous config kept; gains `agreementReads` (failure injection for the agreement surface) |
 | `selectScenario` | `PUT /scenario` | `{scenario}`; unknown → 400 |
 | `listScenarios` | `GET /scenarios` | the seven seeded scenario scripts |
 | `listOrderTemplate` | `GET /templates` | paging + `fields=` |
 | `getOrderTemplate` | `GET /templates/{id}` | unknown → 404 |
-| `createSubmission` | `POST /submissions` → `201` + `Location` | the submission trigger; **`Idempotency-Key` required** |
+| `createSubmission` | `POST /submissions` → `201` + `Location` | the submission trigger; **`Idempotency-Key` required**; optional `templateId` override |
 | `listSubmission` | `GET /submissions` | paging + `fields=` + filters |
 | `getSubmission` | `GET /submissions/{id}` | unknown → 404 |
-| `resetSimulator` | `POST /reset` | clear history + restore seeded state |
-| `seedSimulator` | `POST /seed` | idempotent (re)create of seeded data |
+| `resetSimulator` | `POST /reset` | clear history + restore seeded state (incl. the demo agreements; `agreementsSeeded` in the result) |
+| `seedSimulator` | `POST /seed` | idempotent (re)create of seeded data (incl. the demo agreements) |
+| `seedAgreement` | `POST /agreements` → `201` + `Location` | seed one TMF651 Agreement (full document: status, engaged parties, period, items with contracted values); duplicate id → `409` (**Galaxy extension**, admin JWT) |
+| `setAgreementState` | `PUT /agreements/{id}/state` | change an agreement's `status` without redeployment; unknown id → `404` (**Galaxy extension**, admin JWT) |
 
 **Auth (design D7):** handler-side Cognito JWT (RS256, cached JWKS,
 `token_use=access`, audience = the PKCE web client) plus a handler-side
@@ -123,7 +134,7 @@ never wall-clock).
 - **Injected latency:** the attempt sleeps the planned latency, then makes the
   real call.
 
-## Order templates — three seeded rows
+## Order templates — six seeded rows
 
 Seeded at deploy time (CFN Provider onEvent, get-or-create); **data, not
 code** — new order shapes are new template rows (design §4).
@@ -133,13 +144,52 @@ code** — new order shapes are new template rows (design §4).
 | `tpl-ott-dia-3site` | three-site happy order: 3 `place` entries, `productOrderItem[]` with `action: add`, product refs with characteristics, `relatedParty[]`, `billingAccount`, requested dates, `externalId` array |
 | `tpl-ott-dia-3site-invalid` | same, but one `productOrderItem` **omits `product`** — trips the stub's minimal validation → TMF 400 naming the item |
 | `tpl-ott-dia-revision` | `action: modify` items + an `orderRelationship` carrying `{{relatedOrderId}}` — the revision/supplement shape |
+| `tpl-agreement-5site` | **agreement-path** (`add-intake-routing-and-agreement`): carries `agreementReference` → `agr-1`, quantity 3 within the contracted 5, requested completion inside the agreement term → accepted with the reference + validation results recorded |
+| `tpl-misrouted-12site` | 12 sites, **no** agreement reference — fires the site-count routing rule (`siteCount gt 10`) → recorded `rejected` with the target's `400 IntakeRoutingRejected`, never retried |
+| `tpl-agreement-overqty` | agreement-path, quantity 8 > the contracted 5 → recorded `rejected` with the target's `400 ContractedValueViolation` (both values enumerated), never retried |
 
-The builder deep-copies the template, substitutes `{{externalId}}` /
+The agreement-path templates carry the `agreementReference` extension on the
+simulator's TMF622 `ProductOrder` subset, name the demo customer `cust-1` (a
+party to the seeded agreements) and reference product specification `ps-1`
+(the catalog-validation seed must have `ps-1` active). The builder
+deep-copies the template, substitutes `{{externalId}}` /
 `{{relatedOrderId}}`. Server-assigned TMF622 fields (`state`, `creationDate`)
 are never stamped — product-ordering's closed create/cancel payloads reject
 them (board m-0280 / m-0283). Cancellation needs no template —
 `build_cancel_product_order(related_order_id)` builds the fixed
-`CancelProductOrder` shape in code.
+`CancelProductOrder` shape in code. A submission can override the scenario's
+template with an explicit `templateId` on `POST /submissions`.
+
+## TMF651 agreement read surface (the agreement-system stand-in)
+
+`add-intake-routing-and-agreement`: the simulator additionally stands in for
+the **external agreement system** that product-ordering reads at intake.
+
+- **Surface:** `GET /tmf-api/agreementManagement/v5/agreement` (paginated
+  collection, TMF630 totals headers) and `GET /tmf-api/agreementManagement/v5/agreement/{id}`
+  (unknown id → TMF `404`), at the same API endpoint as the control API but
+  on its own route family.
+- **Auth — independently enforced:** the read surface uses the
+  `agreementApiKey` scheme (`X-Api-Key`, value read from
+  `galaxy/dev/cpq-simulator/api-key`); the control surface the admin JWT.
+  Neither falls through to the other (threat-model build-verification point
+  5) — an admin JWT is refused on the read surface and an API key on the
+  control API.
+- **Seeded agreements** (re)created by `/seed` and `/reset`
+  (`agreementsSeeded` in the result): `agr-1` (active, contracted quantity 5
+  for `ps-1`, period ending 2027-06-30), `agr-2` (suspended), `agr-3` (names
+  `cust-1`). Stored in the state table under `pk = AGREEMENT#<id>`,
+  `sk = AGREEMENT`.
+- **State and content changeable without redeployment:** `seedAgreement`
+  (`POST /_sim/cpq/agreements`, duplicate id → `409`) and `setAgreementState`
+  (`PUT /_sim/cpq/agreements/{id}/state`) — so a demo or test can suspend an
+  agreement, seed an ad-hoc one, or re-point the hub registry entry at a live
+  system with no simulator change (design › Migration Plan step 5; the
+  registry entry is the repoint seam).
+- **Failure injection:** config `agreementReads: {mode: ok|fail|timeout,
+  latencyMs?}` drives the platform's clean-failure path (a `fail`/`timeout`
+  read → hub `failed` → intake `503 AgreementSystemUnavailable`, nothing
+  stored).
 
 ## Submission behaviour
 
@@ -248,9 +298,16 @@ Set by the `Galaxy-dev-CpqSimulator` stack (design › Configuration):
 | `GALAXY_CPQ_M2M_CLIENT_ID` | the dedicated target-facing M2M client (ComponentIdentities output — consumed, not provisioned) |
 | `GALAXY_CPQ_M2M_SECRET_NAME` | the M2M secret name (default `galaxy/dev/cpq-simulator/m2m-client-secret`) |
 
-Secrets: `galaxy/dev/cpq-simulator/m2m-client-secret` — Secrets Manager only,
-no SSM parameters. **Runtime configuration** (scenario, seed, latency, failure
-rate, retry policy, read timeout, target, channel) lives in the `CONFIG#current`
+Secrets: `galaxy/dev/cpq-simulator/m2m-client-secret` and
+`galaxy/dev/cpq-simulator/api-key` (the agreement read surface's `X-Api-Key`
+value, verified against with a `GetSecretValue` grant scoped to that exact
+ARN) — Secrets Manager only, no SSM parameters. The registration script
+(`scripts/register-agreement-simulator.py`) mirrors the api-key into the
+hub-managed registry namespace
+`galaxy/dev/integration-hub/registry/agreement-system/api-key` so the hub and
+the simulator agree on the key. **Runtime configuration** (scenario, seed,
+latency, failure rate, retry policy, read timeout, target, channel,
+`agreementReads`) lives in the `CONFIG#current`
 item, changed through the control API — it is **not** environment
 configuration.
 
@@ -264,6 +321,7 @@ Single on-demand table, PK `pk` (S) / SK `sk` (S), TTL on `ttl` (design §2a):
 | `TEMPLATE#<id>` | `TEMPLATE` | a seeded order template | none |
 | `SCENARIO#<name>` | `SCENARIO` | a seeded scenario script | none |
 | `SUBMISSION#<id>` | `SUBMISSION` | a submission record (request payload, response, order id, attempt log) | 30 days |
+| `AGREEMENT#<id>` | `AGREEMENT` | a TMF651 agreement served by the read surface (`add-intake-routing-and-agreement`) | none |
 
 - **GSI `gsi1`** (`entity` + `created_at` epoch millis): time-ordered index for
   the paginated submission collection (newest-first); `X-Total-Count` is a
@@ -300,10 +358,18 @@ workspaces.
 
 ## Links
 
-- Contract: [`contracts/openapi/simulators/cpq.yaml`](../../contracts/openapi/simulators/cpq.yaml)
-- Design: [`openspec/changes/add-cpq-simulator/design.md`](../../openspec/changes/add-cpq-simulator/design.md)
-- Spec delta: `openspec/changes/add-cpq-simulator/specs/simulators/`
+- Contract: [`contracts/openapi/simulators/cpq.yaml`](../../contracts/openapi/simulators/cpq.yaml) (1.1.0)
+- Design: [`openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md`](../../openspec/changes/archive/2026-12-06-add-cpq-simulator/design.md)
+- Spec deltas: `openspec/changes/archive/2026-12-06-add-cpq-simulator/specs/simulators/`
+  (delivered behavior now in `openspec/specs/simulators/`),
+  `openspec/changes/add-intake-routing-and-agreement/specs/simulators/spec.md`
+- Changes: `openspec/changes/archive/2026-12-06-add-cpq-simulator/`,
+  `openspec/changes/add-intake-routing-and-agreement/` (agreement surface,
+  seeding/state control, agreement-aware templates)
 - ADR: [`docs/adr/0008-simulator-deployment-and-run-state.md`](../../docs/adr/0008-simulator-deployment-and-run-state.md)
 - Order-intake stub (the target until change 4): [`tests/stubs/order-intake/README.md`](../../tests/stubs/order-intake/README.md)
-- Demo script: [`docs/demo/add-cpq-simulator.md`](../../docs/demo/add-cpq-simulator.md)
+- Agreement-system registration script: [`scripts/register-agreement-simulator.py`](../../scripts/register-agreement-simulator.py)
+- Runbook (rule configuration, registry repoint-to-live): [`docs/runbooks/intake-routing-and-agreement.md`](../../docs/runbooks/intake-routing-and-agreement.md)
+- Demo scripts: [`docs/demo/add-cpq-simulator.md`](../../docs/demo/add-cpq-simulator.md),
+  [`docs/demo/add-intake-routing-and-agreement.md`](../../docs/demo/add-intake-routing-and-agreement.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3h, §5)

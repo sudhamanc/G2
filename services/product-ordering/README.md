@@ -21,10 +21,11 @@ at intake, with verification and **contracted-value validation**) — see
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
 1.1.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
 (the four event types). Spec deltas:
-[`openspec/changes/add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/add-product-ordering/specs/product-ordering/spec.md)
-(12 requirements / 36 scenarios) and
+[`openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md)
+(12 requirements / 36 scenarios; delivered behavior now in
+[`openspec/specs/product-ordering/spec.md`](../../openspec/specs/product-ordering/spec.md)) and
 [`openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`](../../openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md).
-Design: [`openspec/changes/add-product-ordering/design.md`](../../openspec/changes/add-product-ordering/design.md)
+Design: [`openspec/changes/archive/2026-12-06-add-product-ordering/design.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/design.md)
 and [`openspec/changes/add-intake-routing-and-agreement/design.md`](../../openspec/changes/add-intake-routing-and-agreement/design.md).
 
 ## Resources — the 19-operation API surface
@@ -47,6 +48,14 @@ marked.
 | `listProductOrderItemRelationship` | `GET /productOrder/{id}/productOrderItemRelationship` (filter `productOrderItemId`, matches from either side) | n/a (read) | auth-only |
 | `createCancelProductOrder` | `POST /cancelProductOrder` → `201` + `Location` + `X-ProductOrderState` | **required** | `manageProductOrder` |
 | `getCancelProductOrder` | `GET /cancelProductOrder/{id}` (includes the `pastPonrReport`) | n/a (read) | auth-only |
+| `listIntakeRoutingRule` | `GET /intakeRoutingRule` (`offset`/`limit`, `fields=`, filters `enabled`/`targetPath`; stored evaluation order) | n/a (read) | auth-only |
+| `createIntakeRoutingRule` | `POST /intakeRoutingRule` → `201` + `Location` (**Galaxy extension** — closed payload, save-time condition validation) | **required** | `manageIntakeRules` |
+| `getIntakeRoutingRule` | `GET /intakeRoutingRule/{id}` | n/a (read) | auth-only |
+| `updateIntakeRoutingRule` | `PATCH /intakeRoutingRule/{id}` (`application/merge-patch+json`, closed allowlist — the disable / re-threshold / reorder surface) | optional | `manageIntakeRules` |
+| `listContractedValueValidationRule` | `GET /contractedValueValidationRule` (`offset`/`limit`, `fields=`, filter `enabled`) | n/a (read) | auth-only |
+| `createContractedValueValidationRule` | `POST /contractedValueValidationRule` → `201` + `Location` (**Galaxy extension** — closed payload, selector/pairing validation) | **required** | `manageIntakeRules` |
+| `getContractedValueValidationRule` | `GET /contractedValueValidationRule/{id}` | n/a (read) | auth-only |
+| `updateContractedValueValidationRule` | `PATCH /contractedValueValidationRule/{id}` (merge-patch, closed allowlist) | optional | `manageIntakeRules` |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -59,12 +68,14 @@ declared).
 **Closed payloads** (threat-model T-5/T-6): the create payload is closed
 (`additionalProperties: false`) against `{externalId, description, category,
 priority, requestedStartDate, requestedCompletionDate, productOrderItem,
-place, relatedParty, billingAccount, orderRelationship}` + the optional `@type`
-— `state`, `id`, `href`, `creationDate` or any other key → 400 naming the key.
-The PATCH payload is closed against the patchable allowlist `{description,
+place, relatedParty, billingAccount, orderRelationship, agreementReference}`
++ the optional `@type` — `state`, `id`, `href`, `creationDate`, `intakePath`,
+`contractedValueValidation` or any other key → 400 naming the key. The PATCH
+payload is closed against the patchable allowlist `{description,
 category, priority, requestedStartDate, requestedCompletionDate, place,
-relatedParty, billingAccount}` (`null` → 400). The cancel payload is closed
-against `{productOrder, cancellationReason, requestedCancellationDate}`.
+relatedParty, billingAccount}` (`null` → 400) — `agreementReference`,
+`intakePath` and `contractedValueValidation` are **not** patchable. The cancel
+payload is closed against `{productOrder, cancellationReason, requestedCancellationDate}`.
 
 ## Domain model
 
@@ -78,11 +89,14 @@ against `{productOrder, cancellationReason, requestedCancellationDate}`.
   anywhere** — the order tables carry no TTL and no component computes age, so
   an order open for more than 12 months stays valid by construction (the
   1-year rollover guard is a plan-item concern, change 6).
-- **Acceptance** (design › §3.4): boundary validation → natural-key extraction
-  → revision guard → catalog validation (all items, **before any write**) →
-  one DSQL transaction (order `acknowledged` + items + item relationships +
-  `product_spec_usage` rows + revision row + outbox) → post-commit publish →
-  `201` + `Location`.
+- **Acceptance** (design › §3.4; extended by `add-intake-routing-and-agreement`):
+  boundary validation → natural-key extraction → revision guard → **routing
+  evaluation (pure, first — a mis-routed order is rejected before any read)** →
+  catalog validation (all items, **before any write**) → **iff the order
+  carries an `agreementReference`: agreement read + contracted-value
+  validation** → one DSQL transaction (order `acknowledged` + items + item
+  relationships + `product_spec_usage` rows + revision row + outbox) →
+  post-commit publish → `201` + `Location`.
 - **Catalog validation** (design › D4): every item's referenced product
   specification version must exist and be `active`, the reference's version
   string must match, and characteristics must satisfy the version's typed
@@ -126,6 +140,93 @@ against `{productOrder, cancellationReason, requestedCancellationDate}`.
   marked Galaxy-extension sub-resource. Both items must exist **in the same
   order** (else 400 naming the item); a duplicate pair + type → 409
   `AlreadyProcessed`; the list filter matches from either side.
+
+## Intake routing and the agreement path (add-intake-routing-and-agreement)
+
+Complexity-first routing: the intake path (transactional vs agreement) of a
+submitted order is decided by a **product-ops rule set**, and agreement-path
+orders are read against a TMF651 agreement at intake. Design decisions D9
+(first-match-wins), D11 (idempotency split), D13 (failure mapping), D14
+(reference is the trigger), D16 (item matching); ADRs
+[0018 — hub invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md)
+and [0019 — routing-rule conditions](../../docs/adr/0019-intake-routing-rule-conditions.md).
+
+### Intake routing rules (design › D4/D8/D9, ADR-0019)
+
+- **The shipped default rule set** is seeded as DSQL data (the
+  service-catalog `ContentSeed` pattern — deterministic UUIDv5 ids,
+  `ON CONFLICT DO NOTHING`, `seeded = true`; re-seeding never clobbers a
+  product-ops edit): five routing rules, all `targetPath: agreement` —
+  custom product, custom SOW, build-required dedicated connectivity,
+  staggered/customer-driven site dates (item-characteristic conditions) and
+  **site count** (`siteCount gt 10`, the threshold re-settable via PATCH);
+  two contracted-value validation rules — `itemQuantity` ≤
+  `agreementItemQuantity` and `requestedCompletionDate` ≤
+  `agreementPeriodEnd`.
+- **Condition vocabulary** (v1.0, restricted typed predicates — no
+  free-form expressions, no code): fields `productSpecification.id`,
+  `itemCharacteristic.<name>`, `siteCount`, `requestedStartDate`,
+  `requestedCompletionDate`; operators `eq`, `in`, `between`, `gt`, `gte`,
+  `lt`, `lte`. Unknown field / bad operator / type-mismatched value /
+  `targetPath` outside `{transactional, agreement}` → `400 InvalidInput`
+  naming the field, rule set unchanged (save-time validation on create and
+  PATCH).
+- **Evaluation** (`routing.py` — one shared pure, dependency-free module):
+  enabled rules in stored order (`priority` ASC, `created_at` ASC), implicit
+  AND within a rule, **first-match-wins** — the first matching rule's
+  `targetPath` is the required path; no match → default `transactional`.
+  Pure: no I/O, no catalog read, no clock — so a mis-routed order is
+  rejected before any catalog or agreement read.
+- **Mis-routed rejection:** a transactional order (no `agreementReference`)
+  that matches a rule requiring the agreement path is rejected `400
+  IntakeRoutingRejected` naming the fired rule — over **sync, async and
+  revision** entries; no order is created. The sync entry **returns** the 400
+  so `@idempotent` persists it: a re-submission with the same key replays the
+  **original rejection** (D11). The async entry logs the rejection and acks
+  (permanent). Accepted orders record `intakePath` (server-assigned;
+  `agreement` iff a reference is carried, D12/D14).
+- **Rule changes take effect for subsequent submissions with no redeployment**
+  and never alter accepted orders: disable (`enabled: false`), re-threshold
+  (`condition`), reorder / override (`priority` — first-match-wins changes
+  with it), create. There is no delete — disabling is the removal.
+  Configuration runbook:
+  [`docs/runbooks/intake-routing-and-agreement.md`](../../docs/runbooks/intake-routing-and-agreement.md).
+
+### Agreement path — TMF651 read + contracted-value validation (design › D13/D14/D16)
+
+The agreement reference is a **declared extension** `agreementReference`
+(`{id, href, @type: AgreementRef}`) on the ProductOrder — TMF622 v5 has no
+native agreement field. **Carrying the reference is the trigger** (D14): the
+agreement read + validation run iff the order carries one, regardless of any
+rule match; the rules' job is rejecting mis-routed reference-less orders.
+
+- **The read** (`agreement.py`) goes through the integration-hub `/invoke`
+  seam (D5): `systemId` = `GALAXY_AGREEMENT_SYSTEM_ID` (the `agreement-system`
+  registry entry), operation `getAgreement`, payload `{agreementId}` — the
+  hub substitutes the `{id}` path parameter (ADR-0018) and `GET`s the TMF651
+  Agreement. The platform resolves by `agreementReference.id` **only** — the
+  `href` is never fetched.
+- **Verification** after `completed`: exists, `status == "active"`, and the
+  order's customer `relatedParty` ids an `engagedParty` — each failure a
+  `400 AgreementVerificationFailed` naming the reason, nothing stored.
+- **Contracted-value validation** (`validation.py`): active validation rules
+  in `priority` order; order items matched to agreement items by
+  `productSpecification.id` (D16 — an order item with no matching agreement
+  item is a violation); `orderedValue comparison contractedValue` for
+  `lte`/`gte`/`eq`/`between`/`in`. **All** violations are collected and the
+  order rejected `400 ContractedValueViolation` enumerating each (item,
+  ordered value, contracted value); incomparable/type-mismatched values (incl.
+  mixed datetime awareness) are violations — fail closed, never a silent
+  pass. On success the **passing checks are recorded** on the order
+  (`contractedValueValidation` — `{validatedAt, agreementId, checks[]}`).
+- **Failure mapping** (D13): hub `failed` + retryable (timeout, 5xx, 429,
+  connection error, rate limit) or a malformed agreement payload or a
+  registry/configuration fault → `503 AgreementSystemUnavailable`, **nothing
+  stored and the idempotency key not consumed** (a 503-retry with the same
+  key creates exactly one order). Hub `failed` + non-retryable `target-4xx`
+  (incl. the unknown-agreement 404) → `400 AgreementVerificationFailed`. The
+  agreement system's response body and internal detail never appear in a TMF
+  message.
 
 ## Dual-entry idempotency model (design › D3)
 
@@ -171,7 +272,12 @@ m-0025): `subject` = the **order** id (including both cancellation events),
 `orderid` and `correlationid` extensions required and preserved end to end,
 `source = urn:galaxy:product-ordering`, `data.eventId` == envelope `id`
 (consumers dedupe on it). Exactly one event per successful state change, zero
-for rejected transitions (the 409 path writes nothing).
+for rejected transitions (the 409 path writes nothing). **Rejected orders emit
+no event** (a routing / agreement / contracted-value rejection is observable
+in the TMF-shaped 400 and in the CPQ simulator's submission record); for
+agreement-path orders the `ProductOrderCreateEvent` payload (the ProductOrder
+resource) carries `agreementReference`, `intakePath` and
+`contractedValueValidation` — no new event type (D6).
 
 The outbox row (`product_ordering_outbox`) is written in the **same DSQL
 transaction** as the state change (`OutboxWriter`, `assert_no_secrets` before
@@ -196,10 +302,13 @@ M2M client id (auth is at the handler, not the gateway, so 401s keep the TMF
 `Error` body).
 
 **Authorization — Cedar via Verified Permissions, fail closed.** Every command
-makes one `galaxy_common.policy.authorize` decision (`manageProductOrder`)
+makes one `galaxy_common.policy.authorize` decision (`manageProductOrder`, or
+`manageIntakeRules` for the intake-routing / contracted-value rule commands)
 before any work: deny → TMF `403` + `denied` audit entry; policy service
 unavailable → TMF `503` `PolicyServiceUnavailable` + `failed` audit entry
-(never allow). The CPQ simulator's M2M client is granted the action by the
+(never allow). `manageIntakeRules` is granted to the `catalogManager` role
+(product ops) and admins (`catalogManagerManageIntakeRules` policy); rule
+**reads** are auth-only. The CPQ simulator's M2M client is granted the action by the
 `name/orderIntakeProductOrder` policy pinning its client id (the
 publish-binding pattern — an external-system identity, deliberately not a user
 role); admins are covered by the delivered `adminFullAccess` blanket permit.
@@ -210,20 +319,26 @@ entry.
 
 ## Data model and migrations
 
-Six tables in the shared DSQL cluster (Foundation stack), all owned by
-`product-ordering`, all `product_order`-prefixed (design › §2):
+Eight tables in the shared DSQL cluster (Foundation stack), all owned by
+`product-ordering`:
 
 | Table | Contents |
 |---|---|
-| `product_order` | one row per order; `external_id` **UNIQUE** (the cross-entry natural-key guard, nullable); typed `state` column + CHECK enum; `order_payload` jsonb (never filtered on); **no TTL, no expiry column anywhere** |
+| `product_order` | one row per order; `external_id` **UNIQUE** (the cross-entry natural-key guard, nullable); typed `state` column + CHECK enum; `order_payload` jsonb (never filtered on); **no TTL, no expiry column anywhere**; agreement-path additions: `agreement_reference_id` / `agreement_reference_href` (typed), `intake_path` (text + CHECK enum), `contracted_value_validation` (jsonb results blob — never filtered on) |
 | `product_order_item` | typed spec-ref columns (validation + usage registration); `item_key` unique per order; item payload jsonb |
 | `product_order_item_relationship` | same-order constraint enforced in the domain layer; self-reference CHECK |
 | `product_order_revision` | original↔revision link, retrievable from both orders |
 | `product_order_cancellation` | the cancellation record; `ponr_report` jsonb (the PONR fact storage); one active cancellation per order enforced in the domain layer |
 | `product_ordering_outbox` | py-common `OUTBOX_DDL` renamed per the m-0027 resolution (a parity unit test proves the derivation) |
+| `intake_routing_rule` | the intake routing rules — `condition` jsonb (opaque predicate list, never filtered), `target_path` text+CHECK, `enabled` + `priority` typed (the evaluation read), `condition_version`, `seeded` |
+| `contracted_value_validation_rule` | the contracted-value validation rules — `ordered_value` / `contracted_value` selector jsonb, `comparison` text+CHECK, `enabled` + `priority`, `seeded` |
 
-`migrations/0001..0007` (six tables + seven async indexes) and `outbox/0001..0002`
-hold one DDL statement per file, applied by the `Galaxy-dev-ProductOrdering`
+`migrations/0001..0019` (the tables + async indexes; `0013..0019` the
+intake-routing/agreement additions — both rule tables, the `product_order`
+columns, the `intake_path` CHECK added `NOT VALID` then validated
+asynchronously, one DDL statement per file) and `outbox/0001..0002`
+hold one DDL statement per file, applied by the
+`Galaxy-dev-ProductOrdering`
 stack's migration custom resource (byte-identical bundled copies, parity
 enforced by a unit test; `schema_migrations` ledger — re-deploys are no-ops).
 No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
@@ -237,10 +352,15 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | VP unavailable on a command | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
 | Unknown order / cancellation id | 404 | `NotFound` |
 | Invalid payload (closed-payload key, missing required field, bad `action`, `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, non-`supplements` `orderRelationship`, async message missing the `externalId` attribute or attribute/body mismatch, catalog-validation violation — each names the offending field/item/characteristic) | 400 | `InvalidInput` |
-| Command without `Idempotency-Key` (create, report, cancel, relationship) | 400 | `MissingIdempotencyKey` |
+| Rule save-time validation (unknown condition field, `op` outside the operator set, value type mismatched to field/operator, `targetPath` outside `{transactional, agreement}`, invalid validation-rule selector/pairing/`comparison`, closed-payload key on a rule) — each names the field; the rule set is unchanged | 400 | `InvalidInput` |
+| Command without `Idempotency-Key` (create, report, cancel, relationship, rule create) | 400 | `MissingIdempotencyKey` |
 | Invalid state transition (final state, disallowed report, any state-changing report while `held`, patch outside `acknowledged`/`inProgress`), cancellation on a final-state order or with an active cancellation, revision of a final-state original, `pastPONR` without an active cancellation | 409 | `StateConflict` — state unchanged, no event |
 | Duplicate item relationship (same pair + type) | 409 | `AlreadyProcessed` |
 | Catalog unreachable / 5xx / timeout / own-token error at acceptance | 503 | `CatalogUnavailable` — **nothing stored**, sender retries with the same key |
+| Mis-routed transactional order (a rule requiring the agreement path fired, no `agreementReference`) — message names the fired rule; sync re-submission with the same key replays the original rejection (D11) | 400 | `IntakeRoutingRejected` |
+| Agreement verification failure (unknown agreement, non-active agreement, customer not a party, order names no customer party, agreement system's definitive `target-4xx` verdict) — message names the agreement + reason, never the target's body | 400 | `AgreementVerificationFailed` |
+| Contracted-value violation — message enumerates each violation (item, ordered value, contracted value) | 400 | `ContractedValueViolation` |
+| Agreement system unavailable (unreachable/timeout/5xx, malformed agreement payload, registry/configuration fault incl. `missing-path-param`) — **nothing stored, idempotency key not consumed** (a retry creates exactly one order) | 503 | `AgreementSystemUnavailable` |
 | OCC retries exhausted | 503 | `ServiceUnavailable` |
 | Concurrent duplicate command still in progress | 503 | `CommandInProgress` |
 | Any unexpected failure | 500 | `InternalServerError` — contained, no internal detail |
@@ -272,6 +392,8 @@ parameters, no secret values in config — design › §10):
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | ✓ | — | JWT verification (audience = PKCE + the CPQ simulator client id) |
 | `IDEMPOTENCY_TABLE_NAME` | ✓ | — | shared idempotency table (DynamoDB) |
 | `GALAXY_HUB_PUBLISH_URL` | ✓ | ✓ | hub-boundary publish endpoint |
+| `GALAXY_HUB_URL` | ✓ | ✓ | IntegrationHub API base — the `/invoke` seam the agreement read goes through (D5; billing-bridge precedent) |
+| `GALAXY_AGREEMENT_SYSTEM_ID` | ✓ | ✓ | the agreement-system registry entry id the agreement client resolves (`agreement-system`) |
 | `GALAXY_CATALOG_API_URL` | ✓ | ✓ | catalog read base URL (fixed — no SSRF surface) |
 | `GALAXY_M2M_CLIENT_ID` | ✓ | ✓ | the dedicated publisher/catalog client (consumed from ComponentIdentities, ADR-0004) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | ✓ | ✓ | client-credentials token exchange |
@@ -300,10 +422,15 @@ Or from the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces). The contract suite (Schemathesis against
 `contracts/openapi/product-ordering.yaml`), the security suite and the
 real-AWS integration suite (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
-task 8.4) land with the test stage; see `tasks.md` group 8.
+`tests/integration/test_product_ordering_dev.py`, incl. the routing /
+agreement-path scenarios) live under `tests/contract/`, `tests/security/` and
+`tests/integration/` at the repo root.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3i, §5).
-Demo notes: `docs/demo/add-product-ordering.md`.
+Rule-configuration / agreement-system runbook:
+`docs/runbooks/intake-routing-and-agreement.md`.
+Demo notes: `docs/demo/add-product-ordering.md`,
+`docs/demo/add-intake-routing-and-agreement.md`.
 
 ## Seams for later changes (not built here)
 
@@ -329,16 +456,25 @@ Demo notes: `docs/demo/add-product-ordering.md`.
 
 ## Links
 
-- Contracts: `contracts/openapi/product-ordering.yaml`,
+- Contracts: `contracts/openapi/product-ordering.yaml` (1.1.0),
   `contracts/asyncapi/product-ordering.yaml`
-- Spec delta: `openspec/changes/add-product-ordering/specs/product-ordering/spec.md`
-- Change: `openspec/changes/add-product-ordering/` (proposal, design, tasks,
+- Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
+  `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`
+- Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
+  `openspec/changes/add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
   (the publish boundary this component calls),
   `docs/adr/0009-product-ordering-catalog-consumption.md` (catalog reads with
-  the component's own M2M identity + the `product_spec_usage` writer seam)
+  the component's own M2M identity + the `product_spec_usage` writer seam),
+  `docs/adr/0018-hub-invoke-path-parameter-substitution.md` (the agreement
+  read's path-parameter substitution),
+  `docs/adr/0019-intake-routing-rule-conditions.md` (the routing condition
+  vocabulary)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
-- Demo notes: `docs/demo/add-product-ordering.md`
+- Rule-configuration / agreement-system runbook:
+  `docs/runbooks/intake-routing-and-agreement.md`
+- Demo notes: `docs/demo/add-product-ordering.md`,
+  `docs/demo/add-intake-routing-and-agreement.md`
