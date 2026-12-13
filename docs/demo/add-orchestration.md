@@ -261,17 +261,20 @@ named steps up by name. It proves, against the real handler:
   (`assert_no_secrets` before `external_refs` is persisted and before any
   callback/result payload is logged — TM-ORCH-06).
 
-The deployed dry-run of these legs (one hub-completed durable wait, a scripted
-failure landing in fallout and an operator retry resuming it, jeopardy raising
-and clearing) happens in **deploy task 10.2** and is recorded in
-`factory/deploy-report.md`. The full **simulator-driven** live matrix —
+The deployed dry-run of these legs ran in **deploy task 10.2**
+(`factory/deploy-report.md` › "Task 10.2 final re-run — GREEN"): the
+hub-completed durable wait, the scripted failure → fallout → operator retry and
+the control-callback leg verified live; the jeopardy live leg is documented
+expected-false pending the change-#8 hooks (see the status note). The full
+**simulator-driven** live matrix —
 configurable callback delay (exercising the polling fallback), scripted
 first-failure scenarios (exercising saga/fallout) and slow timers (exercising
 jeopardy raise/clear) — lands with the fulfillment simulators (change #8),
 whose per-scenario controls the hub forwards; the integration-hub stub's
 scenario headers are not forwarded by the hub, so this change's live demo
-scripts failures through the hub registry instead (re-pointing an entry — the
-live-onboarding promise, config with no deploy).
+scripts failures through the hub registry instead — the 10.2 dry-run's
+deterministic unknown-operation failure (a step on an unregistered operation
+fails deterministically → the item lands in fallout), config with no deploy.
 
 ## Talking points
 
@@ -321,35 +324,30 @@ design): `docs/runbooks/deploy-dev.md` §5 (orchestration teardown).
 
 ---
 
-*Status note (updated at the m-1253 redeploy, task 10.2): the `Galaxy-dev-
+*Status note (updated 12-12 late, task 10.2 final re-run): the `Galaxy-dev-
 Orchestration` stack and its four additive platform entries are deployed to dev,
-and the hub listener-registration defect (m-1253) is **fixed and redeployed** —
-three consumers with distinct consumer_ids (`orchestration-so` / `-po` / `-self`),
-three delivery queues, three ESMs on the coordinator, the legacy single-consumer
-registration retired (verified: three bus rules on the bus, the legacy rule gone,
-three ESMs Enabled; `factory/deploy-report.md` › Redeploy). **Verified live:**
-the guard rails (step 1 — no-token 401, customer-PM 403 on reads AND commands),
-the seed → order → decompose → plan-build chain through the new three-consumer
-layout (steps 2–3 — the `ServiceOrderCreateEvent` arrives on the `-so` queue and
-the coordinator builds the plan + starts the first items), the hub-completed
-durable wait (step 4 — proven in the first dry-run: a plan item's first step ran
-`running → completed` with the target's signed callback resolving the wait,
-exercising the TM-ORCH-03 cross-stack grant), and the fallout → operator-action
-path (a step on an unregistered operation fails deterministically → a fallout
-task → the operator registers the operation via the config-driven registry PATCH
-→ the retry is accepted). **Still blocked (m-1255, backend scope):** the items
-cannot COMPLETE — the stub's deterministic activation ids
-(`sha256(GALAXY_STUB_SEED:counter)`, counter resets per warm environment) collide
-with the hub's 7-day-TTL correlation store (`duplicate-external-ref`,
-non-retryable) on every cold start, and a cold `/invoke` (8.9–14.5 s) exceeds the
-5 s hub_client read timeout — so items fall to fallout instead of completing, and
-the coordinator's advance to the dependent items (the m-1253 end-to-end proof)
-cannot be demonstrated until the stub/hub fix lands (board m-1255; root cause +
-evidence in `factory/deploy-report.md` › Blockers). The jeopardy leg needs the
-change-#8 slow-timer / never-callback simulator hooks (the stub's synchronous
-callback resolves the wait before the `jeopardyAfter` window). The stress-
-mechanics legs (fallout/retry, jeopardy) are exercised by the durable local runner
-today; the simulator-driven live matrix lands with change #8. The three additive
-infra gaps the first dry-run surfaced (known-systems vocabulary, upstream
-audience, plan-item/router env) are fixed and recorded in
-`factory/deploy-report.md` (board m-1251/m-1252/m-1254).*
+and the 10.2 deploy smoke is **GREEN across every leg** (`factory/deploy-report.md`
+› "Task 10.2 final re-run — GREEN"; `factory/smoke-10.2-results.json`). **Verified
+live:** the guard rails (no-token 401, customer-PM 403 on reads AND commands); the
+full **two-site happy chain — all 6 items completed with the coordinator ADVANCE
+observed** (the m-1253 three-consumer end-to-end proof and the TM-ORCH-03
+hub-completed durable wait); **fallout → operator retry RESUMES the item to
+completion** (the LEG3 execution-stamp fix); and the **new control-callback leg** —
+a deterministic unknown-operation failure lands the item in fallout with the
+execution alive in wait-for-operator, the operator `cancel` action sends a `cancel`
+CONTROL CALLBACK on the version-qualified durable-execution resource, and the item
+reaches `cancelled` (`control_callback_delivered: true`), proving the SEC-R2-01 /
+m-1288 grant end to end. The jeopardy raise/clear live leg is **documented
+expected-false**: the stub resolves the wait inline before `jeopardyAfter` and the
+hub does not forward `X-Stub-Scenario`, so raise/clear needs the change-#8
+slow-timer / never-callback simulator hooks — the mechanism is proven by the
+durable local runner (`factory/test-report.md`). Two backend-scoped items remain
+OPEN and did not block this run: **m-1292** (a stub→hub completion-callback race
+for two concurrent secure-site invokes — it did not recur this run, the two-site
+chain completed) and **m-1353** (the coordinator's catalog/upstream 5 s read
+timeout — the first order after idle builds its plan in 10+ min; the smoke side is
+hardened to absorb it). The stress-mechanics legs (fallout/retry, jeopardy) are
+exercised by the durable local runner today; the simulator-driven live matrix lands
+with change #8. The three additive infra gaps the first dry-run surfaced
+(known-systems vocabulary, upstream audience, plan-item/router env) are fixed and
+recorded in `factory/deploy-report.md` (board m-1251/m-1252/m-1254).*
