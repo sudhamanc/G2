@@ -1,20 +1,23 @@
 # Test report: add-orchestration
 
 Verdict: **PASS** (test-stage gate met; ORCH-DEFECT-1 fixed + verified — see §4;
-regression after review fixes RC-1..RC-8 clean — see §9)
+regression after review fixes RC-1..RC-8 clean — see §9; real-AWS integration
+task 8.4 ran against dev and passed — see §6)
 Run: 2026-12-12T07:08:32Z (initial) · re-test cycle 1 2026-12-12 · git `b9f313e4`
-· regression after review fixes 2026-12-12 · git `6b609ac2` (branch `integrate/g2-publish`)
+· regression after review fixes 2026-12-12 · git `6b609ac2` · real-AWS 8.4
+2026-12-12 (branch `integrate/g2-publish`)
 
-The test-stage deliverables (tasks 8.1, 8.2, 8.3, 8.5) are complete: the contract,
-AsyncAPI-envelope and security suites are written and green, the 57-scenario
-traceability matrix below maps every scenario, coverage is 86% (≥ 80%), and the
-dependency audits are run. The initial verdict was **CHANGES_REQUESTED** because
-the build-2 assessment (task handoff, m-1178) found an open **major** defect
-(ORCH-DEFECT-1: the simplified `amend`/`retry` control-command re-run legs did not
-realize the re-run the spec and design require). The owner fixed it in `be0defc9`
-+ `b9f313e4`; I independently verified the fix and re-ran the affected suites —
-all green (§4 verification). The verdict is now **PASS**. Task 8.4 (real-AWS
-integration) is deploy-gated per tasks.md and is left unticked (see §6).
+The test-stage deliverables (tasks 8.1, 8.2, 8.3, 8.4, 8.5) are complete: the
+contract, AsyncAPI-envelope, security and real-AWS integration suites are written
+and green, the 57-scenario traceability matrix below maps every scenario, coverage
+is 86% (≥ 80%), and the dependency audits are run. The initial verdict was
+**CHANGES_REQUESTED** because the build-2 assessment (task handoff, m-1178) found
+an open **major** defect (ORCH-DEFECT-1: the simplified `amend`/`retry`
+control-command re-run legs did not realize the re-run the spec and design
+require). The owner fixed it in `be0defc9` + `b9f313e4`; I independently verified
+the fix and re-ran the affected suites — all green (§4 verification). The verdict
+is now **PASS**. Task 8.4 (real-AWS integration) ran against the converged dev
+stack after the deploy and passed (8 tests, §6); its checkbox is ticked.
 
 ---
 
@@ -26,6 +29,7 @@ integration) is deploy-gated per tasks.md and is left unticked (see §6).
 | contract (Schemathesis, task 8.1) | `uv run --with schemathesis pytest tests/contract/test_orchestration_contract.py -q` | 72 | 0 | 0 | 14 operations × generated cases + 38 explicit shape tests |
 | AsyncAPI envelope + drift (task 8.2) | `uv run --with schemathesis pytest tests/contract/test_orchestration_asyncapi.py -q` | 17 | 0 | 0 | 7 produced events validated + drift guards |
 | security (task 8.3) | `uv run --with cedarpy pytest tests/security/test_orchestration_security.py -q` | 40 | 0 | 0 | 39 always + 1 real-Cedar-engine (cedarpy); 39 pass + 1 skip without `--with cedarpy` |
+| integration / real-AWS (task 8.4) | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_orchestration_dev.py -q` | 8 | 0 | 0 | the deployed dev stack (orchestration + catalog + ordering + hub stub); secrets from Secrets Manager at run time; ~4.5 min |
 | `npx openspec validate add-orchestration --strict` | — | valid | — | — | passes |
 
 Note (m-1253 follow-up, commit `6946030c`): the security suite's `_record` helper
@@ -102,7 +106,7 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
-| 10 | Callback completes the wait | wf/test_item_execution.py::test_callback_completes_the_wait; sec::test_c_invalid_control_command_is_noop_and_item_keeps_waiting | pass |
+| 10 | Callback completes the wait | wf/test_item_execution.py::test_callback_completes_the_wait; sec::test_c_invalid_control_command_is_noop_and_item_keeps_waiting; int::test_happy_chain_proves_tm_orch_03_and_coordinator_advance (real-stack TM-ORCH-03: hub `/invoke` + the stub's signed callback complete the durable wait end to end) | pass |
 | 11 | Late callback falls back to polling | wf/test_item_execution.py::test_late_callback_falls_back_to_polling_and_completes | pass |
 | 12 | Polling exhausted falls out | wf/test_item_execution.py::test_wait_timeout_raises_jeopardy_then_falls_out | pass |
 | 13 | Callback for an unknown item changes nothing | hub callback-correlation store (delivered, threat-model TM-ORCH-03 — an unmatched external-ref callback is stored for audit and never reaches an orchestration wait); orchestration-side no-op for a gone item: wf/test_item_execution.py load-context missing-item path. **No dedicated orchestration unit test** — see §5 note N-1 | covered (indirect) |
@@ -112,10 +116,10 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
-| 15 | Pre-PONR item is cancelled in place | pkg/test_coordinator.py::test_cancellation_mid_flight; wf/test_item_execution.py::test_pre_ponr_cancellation_runs_compensations_in_reverse | pass |
-| 16 | Pre-PONR cancellation runs compensations in reverse order | wf/test_item_execution.py::test_pre_ponr_cancellation_runs_compensations_in_reverse; pkg/test_commands.py::test_compensate_pre_ponr_sends_the_control_callback | pass |
+| 15 | Pre-PONR item is cancelled in place | pkg/test_coordinator.py::test_cancellation_mid_flight; wf/test_item_execution.py::test_pre_ponr_cancellation_runs_compensations_in_reverse; int::test_control_callback_cancel_pre_ponr_item_reaches_cancelled (real-stack pre-PONR control-callback cancel → `cancelled`, the m-1288/SEC-R2-01 grant proof) | pass |
+| 16 | Pre-PONR cancellation runs compensations in reverse order | wf/test_item_execution.py::test_pre_ponr_cancellation_runs_compensations_in_reverse; pkg/test_commands.py::test_compensate_pre_ponr_sends_the_control_callback; int::test_control_callback_cancel_pre_ponr_item_reaches_cancelled (the control callback drives the empty saga to `cancelled`) | pass |
 | 17 | Post-PONR amendment creates follow-on work | pkg/test_domain.py::test_diff_post_ponr_change_is_follow_on_or_reject; pkg/test_commands.py::test_amendment_rejected_past_ponr_publishes_nothing (the delivered realization is the TMF-shaped rejection — m-1167 risky-spot 4; the spec's "realized **or** rejected" allows it) | pass |
-| 18 | Post-PONR cancellation is reported, not silently dropped | pkg/test_coordinator.py::test_post_ponr_cancellation_is_reported_not_cancelled; pkg/test_commands.py::test_cancellation_post_ponr_item_is_reported_not_cancelled; pkg/test_domain.py::test_post_ponr_cancellation_is_reported_not_silently_dropped | pass |
+| 18 | Post-PONR cancellation is reported, not silently dropped | pkg/test_coordinator.py::test_post_ponr_cancellation_is_reported_not_cancelled; pkg/test_commands.py::test_cancellation_post_ponr_item_is_reported_not_cancelled; pkg/test_domain.py::test_post_ponr_cancellation_is_reported_not_silently_dropped; int::test_cancellation_mid_flight_stops_the_plan (real-stack plan-level cancellation command) | pass |
 
 ### Req 5 — Jeopardy is raised on timers and visible
 
@@ -131,7 +135,7 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
 | 23 | Exhausted retries create a fallout task | wf/test_item_execution.py::test_exhausted_retries_create_fallout_task | pass |
-| 24 | Operator retries a fallout item | pkg/test_commands.py::test_operator_retries_a_fallout_item; ctr::test_orchestration__fallout__operator_retries_a_fallout_item (API-level); wf/test_item_execution.py::test_retry_resumes_from_failed_step_with_new_attempt (the "re-runs from its failed step" control-callback re-run leg — ORCH-DEFECT-1 fixed, §4) | pass |
+| 24 | Operator retries a fallout item | pkg/test_commands.py::test_operator_retries_a_fallout_item; ctr::test_orchestration__fallout__operator_retries_a_fallout_item (API-level); wf/test_item_execution.py::test_retry_resumes_from_failed_step_with_new_attempt (the "re-runs from its failed step" control-callback re-run leg — ORCH-DEFECT-1 fixed, §4); int::test_scripted_failure_fallout_operator_retry_resumes (real-stack scripted failure → fallout → operator retry resumes to completion) | pass |
 | 25 | Operator skips a fallout item | pkg/test_commands.py::test_operator_skips_a_fallout_item; wf/test_item_execution.py::test_operator_skips_a_fallout_item; ctr::test_orchestration__fallout__operator_skips_a_fallout_item | pass |
 | 26 | Duplicate fallout action returns the original result | pkg/test_commands.py::test_duplicate_fallout_action_returns_the_original_result; ctr::test_orchestration__fallout__duplicate_action_returns_the_original | pass |
 | 27 | Action on an unknown fallout task is rejected | pkg/test_commands.py::test_action_on_unknown_fallout_task_is_404; ctr::test_orchestration__fallout__unknown_task_is_404 | pass |
@@ -157,7 +161,7 @@ Legend: **pkg** = `services/orchestration/tests/`, **wf** = `…/tests/workflows
 
 | # | Scenario | Test(s) | Result |
 |---|---|---|---|
-| 35 | Revision adds a site | pkg/test_coordinator.py::test_revision_adds_a_site; pkg/test_domain.py::test_diff_revision_adds_a_site | pass |
+| 35 | Revision adds a site | pkg/test_coordinator.py::test_revision_adds_a_site; pkg/test_domain.py::test_diff_revision_adds_a_site; int::test_amendment_adds_a_site_increments_generation (real-stack sync amendment via a product-ordering supplement — the diff/apply command works end to end) | pass |
 | 36 | Pre-PONR change amends in place | pkg/test_domain.py::test_diff_pre_ponr_change_amends_in_place (diff classification); wf/test_item_execution.py::test_amend_reruns_load_context_and_continues_with_amended_inputs (the "continues with the amended inputs" re-run leg — ORCH-DEFECT-1 fixed, §4) | pass |
 | 37 | Post-PONR change is realized or rejected | pkg/test_domain.py::test_diff_post_ponr_change_is_follow_on_or_reject; pkg/test_commands.py::test_amendment_rejected_past_ponr_publishes_nothing | pass |
 | 38 | Duplicate revision notification changes nothing | pkg/test_coordinator.py::test_duplicate_revision_notification_changes_nothing; pkg/test_commands.py::test_amendment_duplicate_revision_changes_nothing; ctr::test_orchestration__amendment__duplicate_revision_changes_nothing | pass |
@@ -330,24 +334,62 @@ tests for their full behavior (the re-run legs are implemented and tested).
   `tests/security/test_orchestration_security.py`.
 - **Pre-existing mypy:** the 23 `mypy --strict` errors in
   `services/orchestration/tests/` are known (src is clean) and were not touched.
+- **N-2 (pre-existing, out of scope):** `tests/integration/test_integration_hub_local.py`
+  has drifted — it calls `integration_hub_stub.handler.make_handler(...,
+  sync_callback=True)` (line 164), a kwarg the stub's current `make_handler`
+  signature no longer accepts, so the module fails standalone (3 failed, 12
+  errors). Flagged by backend-developer in board **m-1292**; it fails identically
+  **without** this change's fixes (add-orchestration touches neither the stub nor
+  this file), so it is a pre-existing test-infrastructure drift, **not** a defect
+  of this change and not test-engineer's to fix here. Recorded for the factory's
+  awareness; owner: backend-developer (integration-hub-stub).
 
-## 6. Deploy-gated (task 8.4 — NOT run, left unticked)
+## 6. Real-AWS integration (task 8.4 — RUN against dev, PASS)
 
-Task 8.4 (`tests/integration/test_orchestration_dev.py`, real-AWS integration)
-is **deploy-gated** per tasks.md — it runs after task 10.1 in the deploy stage
-(moto cannot catch IAM gaps). It is deliberately **not** run here and its
-checkbox is left unticked. Planned legs (from tasks.md 8.4): seed a service
-order → published pattern (3 dependent steps, one PONR, one named milestone) +
-a multi-site order; sync trigger → plan built + `OrchestrationPlanCreateEvent`;
-duplicate trigger → original; item execution against the integration-hub stub
-(hub `/invoke` + stub callback completes the durable wait — proves the TM-ORCH-03
-cross-stack grant); callback delay > `jeopardyAfter` → jeopardy + polling
-fallback; scripted failure → retry exhaustion → fallout → operator retry resumes;
-slow timer → jeopardy raises and clears; amendment adds a site; cancellation
-mid-flight (pre-PONR compensated, post-PONR reported); plan graph + order status
-read back; auth legs (no token → 401, CPM → 403, order-operations → 200);
-teardown. Scenarios whose strongest evidence is the real stack (notably #13's
-hub-correlation leg and the TM-ORCH-03 grant) are marked here for 8.4.
+Task 8.4 (`tests/integration/test_orchestration_dev.py`) ran against the
+converged dev stack after the deploy (tasks 10.1/10.2) — **8 passed**,
+reproducible across three runs (the last: `8 passed in 341.42s`), secrets read
+from Secrets Manager at run time, marked `@pytest.mark.cloud` (skips by default;
+`GALAXY_RUN_CLOUD_TESTS=1` to run). The legs and their real-stack evidence:
+
+| Leg | Test | What it proves on the real stack |
+|---|---|---|
+| Guard rails | `test_guard_rails_no_token_401_and_cpm_403` | tokenless → TMF 401; CPM-role → 403 on reads AND commands (TM-ORCH-01, real Cedar) |
+| Happy chain — **TM-ORCH-03** | `test_happy_chain_proves_tm_orch_03_and_coordinator_advance` | two-site order → 6 items all `completed`; the hub `/invoke` + the stub's signed callback complete the durable wait end to end (the TM-ORCH-03 cross-stack grant) and the coordinator **ADVANCE** starts the dependents (the m-1253 proof); plan graph + order-status projections read back |
+| Sync trigger + duplicate | `test_sync_trigger_builds_plan_and_duplicate_returns_original` | `planBuildingTrigger` builds/returns the plan; a duplicate returns the **original** (no second plan) |
+| Fallout → retry | `test_scripted_failure_fallout_operator_retry_resumes` | unknown-operation failure → fallout task + `PlanItemFalloutEvent` → operator registers the op (config, no deploy) + `retry` resumes to completion |
+| Jeopardy probe | `test_jeopardy_probe_inline_callback_stub_resolves_the_wait` | **documented expected-false** — the stub delivers its callback inline, so the live raise/clear needs the change-#8 slow-timer hook; the mechanism is proven by the durable local runner (§3 Req 5) |
+| Control callback — **pre-PONR cancel** | `test_control_callback_cancel_pre_ponr_item_reaches_cancelled` | the `cancel` control callback on the version-qualified durable-execution resource delivers end to end (the m-1288/SEC-R2-01 grant) → item `cancelled` |
+| Amendment adds a site | `test_amendment_adds_a_site_increments_generation` | a product-ordering supplement → the sync amendment command diffs/applies, generation increments |
+| Cancellation mid-flight | `test_cancellation_mid_flight_stops_the_plan` | the plan-level cancellation command stops the plan (no item left in-flight) |
+
+**Teardown / cleanup:** the fallout leg reverts the stub registry in a `finally`
+(the `failOnce` operation removed); the throwaway catalog/order state is unique
+per run. As in the service-catalog suite, an `active`/`published` spec or pattern
+cannot be deleted (the delete guards) and the DSQL plan rows accumulate in dev by
+design — recorded, not a leak of concern.
+
+**Coverage notes (honest gaps):**
+- The `OrchestrationPlanCreateEvent` **on a `component=orchestration` listener**
+  (tasks.md 8.4's sync-trigger leg) is not given a dedicated real-stack listener
+  leg: a freshly-registered listener's EventBridge bus rule takes 3–12 min to
+  activate in this environment (the service-catalog suite's probe pattern), which
+  is disproportionate for one event. The event's **publication** is exercised by
+  the plan-build path the sync-trigger leg drives, its **envelope** is validated
+  against `contracts/asyncapi/orchestration.yaml` (task 8.2), and the
+  **real-stack delivery-to-a-listener** pattern is proven by
+  `tests/integration/test_service_catalog_dev.py`'s event leg. Flagged for the
+  factory; a dedicated leg can be added if desired.
+- Scenario **#13** ("Callback for an unknown item changes nothing") remains
+  covered indirectly (§5 N-1); the happy chain's hub-completed wait exercises the
+  callback-correlation path on the real stack, but an unmatched-external-ref
+  callback leg is not separately asserted here.
+- The jeopardy **raise/clear** live leg is expected-false (above); scenarios #19/#20
+  are proven by the durable local runner, not the live stack.
+
+This strengthens the matrix's real-stack evidence for #10 (TM-ORCH-03), #15/#16
+(pre-PONR cancel), #18 (cancellation), #24 (fallout retry) and #35 (amendment) —
+the rows now carry the `int::` legs alongside the unit/durable/contract tests.
 
 ## 7. Dependency audits (task 8.5, AGENTS.md §8.6)
 
@@ -450,9 +492,10 @@ present and sensitive. No new defects.
 
 ### Verdict rationale
 
-Tasks 8.1/8.2/8.3/8.5 are complete and green (contract 72, AsyncAPI 17,
-security 40, package 517 after the ORCH-DEFECT-1 fix and the RC-1..RC-8 review
-fixes; coverage 86%; audits run; `openspec validate --strict` passes). The initial
+Tasks 8.1/8.2/8.3/8.4/8.5 are complete and green (contract 72, AsyncAPI 17,
+security 40, real-AWS integration 8, package 517 after the ORCH-DEFECT-1 fix and
+the RC-1..RC-8 review fixes; coverage 86%; audits run; `openspec validate
+--strict` passes). The initial
 **CHANGES_REQUESTED** was solely because of the **major** defect ORCH-DEFECT-1 (the
 amend/retry control-command re-run legs did not realize the spec/design re-run and
 were untested). The owner fixed it in `be0defc9` + `b9f313e4`; I independently
@@ -464,6 +507,7 @@ affected suites (package 509, security 40, contract+AsyncAPI 89 — all green; r
 mypy --strict clean). ORCH-DEFECT-1 is **resolved** (board m-1184 verified + closed
 by the raiser). The code review then raised RC-1..RC-8; the owner fixed them
 (`72d7419c`, `6b609ac2`) and I regression-verified them (§9 — all green, the RC-3
-traceability mapping corrected). The verdict is **PASS** — the test-stage gate is
-met. Task 8.4 (real-AWS integration) remains deploy-gated per tasks.md (runs after
-task 10.1 in the deploy stage).
+traceability mapping corrected). Task 8.4 (real-AWS integration) then ran against
+the converged dev stack after the deploy (tasks 10.1/10.2) and **passed** — 8
+tests, reproducible across three runs, secrets from Secrets Manager at run time
+(§6); its checkbox is ticked. The verdict is **PASS** — the test-stage gate is met.
