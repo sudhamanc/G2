@@ -21,8 +21,11 @@ import type { Construct } from 'constructs';
  * the two additive Cedar policies in the **existing** Verified Permissions
  * store (`manageProductSpecification` + the publish binding, TM-02 resolution:
  * CDK `CfnPolicy` constructs interpolating the **consumed** M2M client id).
- * Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
- * ProductCatalog.
+ * **add-intake-routing-and-agreement deploy-2 (additive):** a demo-content
+ * `ContentSeed` custom resource (`product_catalog.seed.lambda_handler` — the
+ * deterministic demo product specification the CPQ agreement-path templates +
+ * demo agreements reference, design › Test design hooks). Deploy order:
+ * Foundation → Identity → ComponentIdentities → EventHub → ProductCatalog.
  *
  * **ADR-0004 (deploy-fix):** the dedicated M2M publisher client is **consumed,
  * not provisioned** here — its client id comes from the `ComponentIdentities`
@@ -230,6 +233,47 @@ export class ProductCatalogStack extends cdk.Stack {
     });
     seedResource.node.addDependency(migrationResource);
 
+    // ------------------------------------------- demo-content seed CR (deploy-2)
+    // add-intake-routing-and-agreement deploy-2 (design › Test design hooks —
+    // the catalog-validation seed): the service package's idempotent
+    // `product_catalog.seed` module (ContentSeed pattern — deterministic
+    // UUIDv5 id 2649e528-4c24-5fdf-a6b7-995c8d204650, ACTIVE at version 1,
+    // ON CONFLICT DO NOTHING; a re-seed never clobbers an edit) creates the
+    // demo product specification the CPQ agreement-path templates + demo
+    // agreements reference, so agreement-path orders pass product-ordering's
+    // catalog validation (ADR-0009). The handler
+    // `product_catalog.seed.lambda_handler` is a CFN Provider onEvent handler
+    // (commit cc3e8f45). DSQL admin connect only — no secrets, no VP. Ordered
+    // after the migrations resource (the catalog tables must exist first).
+    const contentSeedFunction = new GalaxyPythonFunction(this, 'ContentSeedFunction', {
+      component: 'product-catalog',
+      entry: path.join(__dirname, '..', '..', 'services', 'product-catalog'),
+      handler: 'product_catalog.seed.lambda_handler',
+      description:
+        'Galaxy product-catalog demo-content seed custom resource (add-intake-routing-and-agreement deploy-2)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const contentSeedProvider = new cr.Provider(this, 'ContentSeedProvider', {
+      onEventHandler: contentSeedFunction,
+    });
+    const contentSeedResource = new cdk.CustomResource(this, 'ContentSeed', {
+      serviceToken: contentSeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProductCatalogContentSeed',
+      properties: {},
+    });
+    contentSeedResource.node.addDependency(migrationResource);
+
     // ----------------------------------------------------- catalogManager group
     // The `catalogManager` Cognito group (additive; the identity stack's groups
     // are untouched). Created against the Identity stack's user pool (imported
@@ -407,7 +451,7 @@ export class ProductCatalogStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/product-catalog ' +
       'secret path (design › Security and IAM).';
 
-    for (const fn of [migrationFunction, seedFunction, apiFunction]) {
+    for (const fn of [migrationFunction, seedFunction, apiFunction, contentSeedFunction]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
@@ -430,7 +474,7 @@ export class ProductCatalogStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [migrationProvider, seedProvider]) {
+    for (const provider of [migrationProvider, seedProvider, contentSeedProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });

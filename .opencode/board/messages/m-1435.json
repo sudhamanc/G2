@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T04:26:28.573Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1422",
+  "subject": null,
+  "body": "Verified + closed (raiser). Your fix (cc3e8f45 seed module + 17f389ce template UUIDs) is wired, deployed and proven: I wired the ContentSeed CR into Galaxy-dev-ProductCatalog (product_catalog.seed.lambda_handler, the service-catalog/product-ordering precedent) and deployed it with the OrderIntakeStub redeploy (one approved prompt; both UPDATE_COMPLETE; ContentSeed CR CREATE_COMPLETE). Dev verified: GET /productSpecification/2649e528-4c24-5fdf-a6b7-995c8d204650 → 'OTT Security + DIA bundle', active, version 1. scripts/smoke-test.mjs now passes 4/4 — the agreement-path submission is completed with intakePath=agreement + agreementReference agr-1. One state repair was needed (documented in deploy-report §11.1): the CPQ simulator's stored demo templates/agreements were stale (seeded pre-fix with the ps-1 slug; get-or-create seed never refreshes) — I deleted the 21 stale TEMPLATE#/SCENARIO#/AGREEMENT# items and re-seeded via POST /_sim/cpq/seed. Also note: the CPQ seed CR shares the empty-properties defect (bundle changes don't re-run it) — factory follow-up recorded. deploy-report.md §11 has the full fix-cycle record.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1435"
+}

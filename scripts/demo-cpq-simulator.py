@@ -25,6 +25,15 @@ step 4) and ``docs/runbooks/deploy-dev.md`` §3h require:
 7.  **async channel marker** — an async (SQS) submission records
     ``channel: async`` with the channel's ``AsyncAcceptance`` (accepted +
     messageId).
+7b. **Agreement-path + mis-routed flows** (add-intake-routing-and-agreement
+    deploy-4) — against the REAL product-ordering intake edge (skipped when
+    its stack is absent): the simulator's ``targetUrl`` is repointed at it,
+    the demo agreements are seeded, a mis-routed 12-site submission
+    (``tpl-misrouted-12site``) is recorded **rejected** with the TMF 400
+    ``IntakeRoutingRejected`` naming the fired site-count rule, and an
+    agreement-path submission (``tpl-agreement-5site``, reference → ``agr-1``)
+    is **completed** with ``intakePath: agreement`` + the reference recorded
+    on the order. The ``targetUrl`` is restored to the stub afterwards.
 8.  **Invalid config → 400, previous kept** — ``failureRate: 150`` is rejected
     and the previous configuration remains in effect.
 9.  **Reset → empty collection** — ``POST /reset`` clears history; the
@@ -37,7 +46,9 @@ endpoint — leaving the environment ready for the real-AWS suite (task 7.5).
 Configuration is resolved from CLI flags, then ``infra/cdk-outputs.dev.json``
 (``Galaxy-dev-CpqSimulator``: ``ApiEndpoint``;
 ``Galaxy-dev-OrderIntakeStub``: ``ApiEndpoint``, ``QueueUrl``;
-``Galaxy-dev-Identity``: ``UserPoolDomain``, ``UserPoolClientId``). Demo secrets
+``Galaxy-dev-Identity``: ``UserPoolDomain``, ``UserPoolClientId``;
+``Galaxy-dev-ProductOrdering``: ``ApiEndpoint`` — optional, the agreement-path
+flows skip when absent). Demo secrets
 (the seeded users' passwords) are read from **Secrets Manager at run time** and
 never hard-coded (threat model TM-06).
 
@@ -62,6 +73,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -74,6 +86,10 @@ OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
 CPQ_STACK = "Galaxy-dev-CpqSimulator"
 STUB_STACK = "Galaxy-dev-OrderIntakeStub"
 IDENTITY_STACK = "Galaxy-dev-Identity"
+#: add-intake-routing-and-agreement (deploy-4): the agreement-path flows run
+#: against the REAL product-ordering intake edge (the simulator's targetUrl is
+#: repointed at it for the two submission checks and restored afterwards).
+PRODUCT_ORDERING_STACK = "Galaxy-dev-ProductOrdering"
 
 #: The control-API base path (contract › servers; ADR-0008 decision 1).
 API_BASE = "/_sim/cpq"
@@ -148,7 +164,16 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
     domain = pick("domain", "UserPoolDomain", "Cognito domain", identity)
     if ".amazoncognito.com" not in domain:
         domain = f"{domain}.auth.{args.region}.amazoncognito.com"
-    return {
+    # add-intake-routing-and-agreement (deploy-4): OPTIONAL — the agreement-path
+    # checks skip when the ProductOrdering stack is absent from the outputs
+    # (the script stays usable on a partial dev environment).
+    po = data.get(PRODUCT_ORDERING_STACK) or {}
+    product_ordering_url = args.product_ordering_url or po.get("ApiEndpoint")
+    if product_ordering_url:
+        product_ordering_url = str(product_ordering_url)
+        assert_allowed_url(product_ordering_url, args.allow_url)
+        product_ordering_url = product_ordering_url.rstrip("/")
+    cfg: dict[str, str] = {
         "api_url": api_url.rstrip("/"),
         "stub_url": stub_url.rstrip("/"),
         "queue_url": queue_url,
@@ -156,6 +181,9 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
         "domain": domain,
         "region": args.region,
     }
+    if product_ordering_url:
+        cfg["product_ordering_url"] = product_ordering_url
+    return cfg
 
 
 def assert_allowed_url(url: str, allow_url: bool) -> None:
@@ -519,6 +547,132 @@ def check_async_channel(cfg: dict[str, str], admin_token: str) -> None:
     ok(f"async submission → channel=async, SQS acceptance recorded (messageId={acceptance.get('messageId')})")
 
 
+# ---------------------------------------------------------------------------
+# add-intake-routing-and-agreement (deploy-4): the agreement-path + mis-routed
+# flows (design › Migration Plan step 4; docs/demo/add-intake-routing-and-
+# agreement.md; mirrors scripts/smoke-test.mjs runAgreementChecks)
+# ---------------------------------------------------------------------------
+
+
+def _submit_template(cfg: dict[str, str], admin_token: str, template_id: str) -> dict[str, Any]:
+    """Submit one template through the simulator (sync channel) and return the
+    terminal submission record. Sync submissions are processed inline — the 201
+    record already carries the terminal state; poll briefly for a pending one."""
+    idem_key = f"deploy-verify-{template_id}-{uuid.uuid4().hex[:8]}"
+    status, record, _ = cpq_call(
+        cfg,
+        "POST",
+        "/submissions",
+        token=admin_token,
+        body={"channel": "sync", "templateId": template_id},
+        idempotency_key=idem_key,
+    )
+    if status != 201:
+        fail(f"submission {template_id} returned HTTP {status} — expected 201: {tmf_error_detail(record)}")
+    if not isinstance(record, dict):
+        fail(f"submission {template_id} response is not a record: {str(record)[:200]}")
+    deadline = time.monotonic() + 60
+    while (
+        record.get("status") not in ("completed", "failed", "rejected")
+        and time.monotonic() < deadline
+    ):
+        time.sleep(2)
+        status2, fetched, _ = cpq_call(
+            cfg, "GET", f"/submissions/{record['id']}", token=admin_token
+        )
+        if status2 == 200 and isinstance(fetched, dict):
+            record = fetched
+    return record
+
+
+def check_agreement_path_flows(cfg: dict[str, str], admin_token: str) -> None:
+    """7b. The agreement-path + mis-routed flows against the REAL
+    product-ordering intake edge (add-intake-routing-and-agreement deploy-4).
+
+    Skipped (with a note) when the ProductOrdering stack is absent from the
+    outputs. The simulator's targetUrl is pointed at ProductOrdering for the
+    two submission checks and restored to the stub afterwards (config-only
+    seam, no deploy):
+
+    - the MIS-ROUTED submission (``tpl-misrouted-12site`` — 12 sites, no
+      agreement reference) is REJECTED with the TMF 400 IntakeRoutingRejected
+      naming the fired site-count rule (recorded, never retried);
+    - the AGREEMENT-PATH submission (``tpl-agreement-5site`` — carries
+      agreementReference → agr-1, quantity within the contracted value) is
+      ACCEPTED: the order records intakePath=agreement + the reference.
+    """
+    po_url = cfg.get("product_ordering_url")
+    if not po_url:
+        print(
+            "  - skipping the agreement-path flows (no Galaxy-dev-ProductOrdering "
+            "ApiEndpoint in the outputs — deploy it or pass --product-ordering-url)"
+        )
+        return
+    step("7b. Agreement-path + mis-routed flows against product-ordering (deploy-4)")
+
+    # Point the simulator at the real intake edge (config-only seam).
+    status, config, _ = cpq_call(
+        cfg, "PUT", "/config", token=admin_token, body={"targetUrl": po_url}
+    )
+    if status != 200:
+        fail(f"PUT /config targetUrl (product-ordering) returned HTTP {status}: {tmf_error_detail(config)}")
+
+    # Seed the demo agreements (idempotent — get-or-create; agr-1 active).
+    status, seeded, _ = cpq_call(
+        cfg, "POST", "/seed", token=admin_token, idempotency_key=f"deploy-verify-seed-{uuid.uuid4().hex[:8]}"
+    )
+    if status >= 300:
+        fail(f"POST /seed returned HTTP {status}: {tmf_error_detail(seeded)}")
+    ok(f"demo agreements seeded (agreementsSeeded={seeded.get('agreementsSeeded') if isinstance(seeded, dict) else '?'})")
+
+    # Mis-routed: 12 sites, no agreement reference → the site-count rule fires.
+    record = _submit_template(cfg, admin_token, "tpl-misrouted-12site")
+    body = record.get("responseBody") if isinstance(record.get("responseBody"), dict) else {}
+    if not (
+        record.get("status") == "rejected"
+        and record.get("responseStatus") == 400
+        and body.get("reason") == "IntakeRoutingRejected"
+    ):
+        fail(
+            f"mis-routed submission expected recorded 400 IntakeRoutingRejected, got "
+            f"status={record.get('status')!r} responseStatus={record.get('responseStatus')!r} "
+            f"body={tmf_error_detail(record.get('responseBody'))}"
+        )
+    ok(
+        "mis-routed 12-site submission → recorded rejected (400 IntakeRoutingRejected: "
+        f"{str(body.get('message', ''))[:120]})"
+    )
+
+    # Agreement path: reference → agr-1, quantity within the contracted value.
+    record = _submit_template(cfg, admin_token, "tpl-agreement-5site")
+    body = record.get("responseBody") if isinstance(record.get("responseBody"), dict) else {}
+    reference = body.get("agreementReference") if isinstance(body.get("agreementReference"), dict) else {}
+    if not (
+        record.get("status") == "completed"
+        and isinstance(record.get("orderId"), str)
+        and record.get("orderId") != ""
+        and body.get("intakePath") == "agreement"
+        and reference.get("id") == "agr-1"
+    ):
+        fail(
+            f"agreement-path submission expected completed order with intakePath=agreement + agr-1, got "
+            f"status={record.get('status')!r} orderId={record.get('orderId')!r} "
+            f"responseStatus={record.get('responseStatus')!r} body={tmf_error_detail(record.get('responseBody'))}"
+        )
+    ok(
+        f"agreement-path submission → completed, order {record.get('orderId')} recorded "
+        "intakePath=agreement + agreementReference agr-1"
+    )
+
+    # Restore the environment (leave it pointed at the stub).
+    status, _, _ = cpq_call(
+        cfg, "PUT", "/config", token=admin_token, body={"targetUrl": cfg["stub_url"]}
+    )
+    if status != 200:
+        fail(f"PUT /config targetUrl (restore) returned HTTP {status}: expected 200")
+    ok(f"targetUrl restored to the stub receiver ({cfg['stub_url']})")
+
+
 def check_invalid_config(cfg: dict[str, str], admin_token: str) -> None:
     step("8. Invalid config (failureRate 150) → 400, previous configuration still in effect")
     status, body, _ = cpq_call(cfg, "PUT", "/config", token=admin_token, body={"failureRate": 150})
@@ -565,6 +719,24 @@ def point_target_at_stub(cfg: dict[str, str], admin_token: str) -> None:
     ok(f"targetUrl pointed at the stub receiver ({cfg['stub_url']})")
 
 
+def normalize_config(cfg: dict[str, str], admin_token: str) -> None:
+    """Reset the scenario/failure-rate/channel to the seeded defaults so the
+    script is re-runnable after an interrupted run (an earlier failed run can
+    leave ``scenario: invalid-payload`` behind, which check 2's
+    "scenario unchanged" assertion would misread as a failed 403 check).
+    The targetUrl is handled by ``point_target_at_stub``."""
+    status, config, _ = cpq_call(
+        cfg,
+        "PUT",
+        "/config",
+        token=admin_token,
+        body={"scenario": "happy", "failureRate": None, "channel": {"mode": "sync"}},
+    )
+    if status != 200:
+        fail(f"PUT /config normalization returned HTTP {status} — expected 200: {tmf_error_detail(config)}")
+    ok("scenario/failure-rate/channel normalized to the seeded defaults (happy / null / sync)")
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -573,17 +745,24 @@ def point_target_at_stub(cfg: dict[str, str], admin_token: str) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="demo-cpq-simulator.py",
-        description="Galaxy CPQ-simulator deploy verification (add-cpq-simulator task 9.2): "
+        description="Galaxy CPQ-simulator deploy verification (add-cpq-simulator task 9.2 + "
+        "add-intake-routing-and-agreement deploy-4): "
         "401 / 403 / happy 201 / idempotent re-submit / invalid-payload 400 / downstream-error retries / "
-        "async marker / invalid config 400 / reset / point targetUrl at the stub.",
+        "async marker / agreement-path + mis-routed flows / invalid config 400 / reset / point targetUrl at the stub.",
         epilog="Config: CLI flags, else infra/cdk-outputs.dev.json "
-        "(Galaxy-dev-CpqSimulator + Galaxy-dev-OrderIntakeStub + Galaxy-dev-Identity).",
+        "(Galaxy-dev-CpqSimulator + Galaxy-dev-OrderIntakeStub + Galaxy-dev-Identity; "
+        "Galaxy-dev-ProductOrdering optional — the agreement-path flows skip when absent).",
     )
     parser.add_argument("--api-url", help="CPQ simulator control-API URL (else CpqSimulator ApiEndpoint output)")
     parser.add_argument("--stub-url", help="order-intake stub API URL (else OrderIntakeStub ApiEndpoint output)")
     parser.add_argument("--queue-url", help="order-intake stub SQS queue URL (else OrderIntakeStub QueueUrl output)")
     parser.add_argument("--web-client-id", help="web client id (else UserPoolClientId output)")
     parser.add_argument("--domain", help="Cognito domain (else UserPoolDomain output)")
+    parser.add_argument(
+        "--product-ordering-url",
+        help="product-ordering API URL for the agreement-path flows (else ProductOrdering ApiEndpoint output; "
+        "the flows skip when absent)",
+    )
     parser.add_argument("--region", default="us-east-2", help="AWS region (default: us-east-2)")
     parser.add_argument("--allow-url", action="store_true", help="bypass the TM-03 URL guard (local testing only)")
     return parser.parse_args(argv)
@@ -607,8 +786,11 @@ def main(argv: list[str] | None = None) -> int:
         pm_token = sign_in(cfg, PM_USERNAME, _secret(cfg, PM_PASSWORD_SECRET))
         ok("signed in as galaxy-admin and galaxy-pm (passwords read from Secrets Manager)")
 
-        # Setup: point the simulator at the stub (fail-safe default is null).
+        # Setup: point the simulator at the stub (fail-safe default is null)
+        # and normalize the scenario config (re-runnability after an interrupted
+        # run).
         point_target_at_stub(cfg, admin_token)
+        normalize_config(cfg, admin_token)
 
         check_unauthenticated_401(cfg)
         check_non_admin_403(cfg, pm_token, admin_token)
@@ -617,6 +799,10 @@ def main(argv: list[str] | None = None) -> int:
         check_invalid_payload(cfg, admin_token)
         check_downstream_error(cfg, admin_token)
         check_async_channel(cfg, admin_token)
+        # add-intake-routing-and-agreement (deploy-4): the agreement-path +
+        # mis-routed flows against the real product-ordering edge (skipped
+        # when the ProductOrdering stack is absent from the outputs).
+        check_agreement_path_flows(cfg, admin_token)
         check_invalid_config(cfg, admin_token)
         check_reset(cfg, admin_token)
 
@@ -634,7 +820,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\n══ CPQ-simulator deploy verification complete: 401 / 403 / happy 201 / "
           "idempotent re-submit / invalid-payload 400 / downstream-error retries / "
-          "async marker / invalid config 400 / reset / targetUrl pointed ✓")
+          "async marker / agreement-path + mis-routed flows / invalid config 400 / "
+          "reset / targetUrl pointed ✓")
     return 0
 
 

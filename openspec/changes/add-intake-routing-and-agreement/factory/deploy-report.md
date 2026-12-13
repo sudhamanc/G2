@@ -277,3 +277,112 @@ orchestration resources from the merged baseline are unaffected.)
 4. **tech-writer:** runbook §3a example host is unresolvable (SSRF guard
    400s it); registration-script command needs `uv run --with boto3` (or the
    dependency vendored).
+
+## 11. Fix cycle (2026-12-13, second pass — closes deploy-2 / test-3 / deploy-4)
+
+The factory routed three items back to devops (board m-1422 / m-1429 /
+m-1431 / decision m-1432). All three are closed; the deploy gate's smoke
+criterion now passes 4/4.
+
+### 11.1 deploy-2 — the catalog-validation seed, wired + deployed + verified
+
+- The backend delivered the seed in code (commit `cc3e8f45`:
+  `services/product-catalog/src/product_catalog/seed.py` — deterministic
+  UUIDv5 id `2649e528-4c24-5fdf-a6b7-995c8d204650`, ACTIVE at version 1,
+  `ON CONFLICT DO NOTHING`, CFN `lambda_handler`; the CPQ templates + agr-1
+  reference that UUID, commit `17f389ce`) but it was not wired into a stack.
+- **Wired** per the ContentSeed precedent: `Galaxy-dev-ProductCatalog` gains
+  a `ContentSeed` custom resource (`Custom::GalaxyProductCatalogContentSeed`,
+  `product_catalog.seed.lambda_handler`, DSQL-connect-only role, dependent on
+  the migrations CR) + the jest assertion (commit with this report).
+- **Deployed:** `cdk deploy Galaxy-dev-ProductCatalog Galaxy-dev-OrderIntakeStub`
+  (one human-approved prompt) → both `UPDATE_COMPLETE`; the ContentSeed CR ran
+  (`CREATE_COMPLETE`).
+- **Verified:** `GET /productSpecification/2649e528-…` returns the demo spec
+  ("OTT Security + DIA bundle", `lifecycleStatus: active`, version 1);
+  **`scripts/smoke-test.mjs` passes 4/4** — the agreement-path submission is
+  now `completed` with `intakePath=agreement` + `agreementReference agr-1`.
+- **State repair required (documented):** the CPQ simulator's stored demo
+  templates/agreements were STALE — seeded before the `17f389ce` fix (they
+  referenced the `ps-1` slug) and the get-or-create `seed_all` never refreshes
+  them. Deleted the 21 stale `TEMPLATE#`/`SCENARIO#`/`AGREEMENT#` items from
+  `cpq-simulator-state` (CONFIG + submission history kept) and re-seeded via
+  `POST /_sim/cpq/seed` (6 templates + 3 agreements rebuilt from the current
+  bundle). **Pattern note for the factory:** the CPQ seed CR shares the
+  empty-properties defect (§2) — bundle changes to seed data do not re-run it,
+  and `seed_all` cannot refresh existing items; a force-refresh or a CR
+  property bump is the durable fix.
+
+### 11.2 test-3 — OrderIntakeStub redeployed (m-1429)
+
+- `Galaxy-dev-OrderIntakeStub` redeployed in the same approved deploy; both
+  functions (`StubIntakeApiFunction`, `StubRecorderFunction`) rebuilt from the
+  current bundling (LastModified 2026-12-13T04:04:51Z).
+- **Verified:** demo check 3 (happy submission → stub) passes — a real order
+  is recorded and the stub-orders read proves exactly one order; the 6 CPQ
+  submission-flow cloud tests pass (suite **19/19**).
+- **12-08 batch sweep (m-1429's ask):** the other functions last deployed
+  2026-12-08 are healthy — the aws-cdk framework-internal functions
+  (MigrationProvider/SeedProvider ServiceRoles) are not uv-bundled, and the
+  rest were exercised by their own SUCCESSFUL deploys (their custom resources
+  need boto3/DSQL and would have failed the stack if the bundle were broken).
+  The stub's broken functions are not CR handlers — nothing exercised them at
+  deploy time, which is why the breakage went unnoticed until the cloud tests.
+
+### 11.3 deploy-4 — the CPQ demo script's agreement flows (m-1431 plan, m-1432 reassignment)
+
+- `scripts/demo-cpq-simulator.py` now carries the agreement-path + mis-routed
+  flows (check **7b**, wired after check 7 per the plan): resolves
+  `Galaxy-dev-ProductOrdering.ApiEndpoint` (optional — `--product-ordering-url`
+  flag; the flows skip with a note when absent, TM-03 guard applied), points
+  the simulator's targetUrl at product-ordering, seeds the demo agreements,
+  submits `tpl-misrouted-12site` (expects recorded `rejected`/400/
+  `IntakeRoutingRejected`) and `tpl-agreement-5site` (expects `completed` +
+  `intakePath=agreement` + `agreementReference agr-1`), and restores the
+  targetUrl to the stub.
+- **Re-runnability fix:** a `normalize_config` setup step resets
+  scenario/failure-rate/channel to the seeded defaults — an interrupted run
+  previously left `scenario: invalid-payload` behind and broke the next run's
+  check 2.
+- **Verified:** the script exits 0 end to end (all checks 1–9 + 7b), including
+  the stub-dependent checks 3–7 (post-§11.2) and both new agreement flows.
+
+### 11.4 Cloud-suite re-run status (for the final cloud re-run)
+
+- `test_cpq_simulator_dev.py`: **19/19 pass** (the 6 stub-submission tests +
+  the control-endpoint test fixed in `7c523d21`).
+- `test_integration_hub_dev.py`: 6/8 pass. Two failures, both test-fixture
+  issues (reported to test-engineer, not edited):
+  1. `test_dev_registry_agreement_kind_entry_created_and_filterable` — the
+     fixture creates `agreement-system-it` reusing the suite's shared demo
+     secret ARN, but the hub's save-time validation pins `auth.secretArn` to
+     `registry/<systemId>/` (correctly, per contract) → 400. The fixture needs
+     a secret under `registry/agreement-system-it/` (or an existing entry id).
+  2. `test_signed_callback_completes_correlation_row_exactly_once` — the
+     receiver reports `{'result': 'duplicate'}`: live-state dedupe from earlier
+     runs (the m-1423 isolation finding; the suite's no-teardown convention).
+- `test_product_ordering_dev.py`: ~25/28 pass; the agreement-path test PASSES
+  in isolation (the seed fix works). Remaining failures are state-dependent:
+  1. `test_dev_default_routing_rule_set_readable` — **caused by devops
+     leftover state:** the runbook §2a verification (first pass) created the
+     rule "Priority orders stay transactional" (`6ae26126-…`, since DISABLED —
+     there is no delete endpoint), so the collection has 6 rules and the test's
+     exact-count-5 assertion fails. The test should filter `seeded` (its
+     docstring is about the DEFAULT set) or the factory must accept the
+     disabled leftover. Reported to test-engineer.
+  2. `async_same_natural_key` / `concurrent_duplicates` (+ occasional
+     agreement-path/cancellation flakiness in full-suite runs) — the known
+     live-state identity pollution (m-1423 finding 3); passes in isolation.
+- Final verdict: the deploy gate's own criterion (smoke-test.mjs 4/4) PASSES;
+  the remaining suite failures are test-stage items for the test-engineer's
+  final cloud re-run.
+
+### 11.5 Fix-cycle commits / artifacts
+
+- `infra/lib/product-catalog-stack.ts` (+ test): the ContentSeed CR wiring.
+- `scripts/demo-cpq-simulator.py`: check 7b + normalize_config + doc updates.
+- `openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md`:
+  this section.
+- Runtime state changes (not code): the `cpq-simulator-state` seed-item
+  refresh (§11.1); the `Galaxy-dev-ProductCatalog` + `Galaxy-dev-OrderIntakeStub`
+  deploys.

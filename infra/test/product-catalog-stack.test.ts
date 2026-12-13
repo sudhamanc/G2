@@ -245,6 +245,17 @@ describe('ProductCatalogStack — custom resources and group (6.1)', () => {
     expect(seedId).toBeTruthy();
   });
 
+  test('the demo-content seed CR runs product_catalog.seed (add-intake-routing-and-agreement deploy-2)', () => {
+    // The ContentSeed pattern (service-catalog / product-ordering precedent):
+    // the service package's idempotent seed module creates the deterministic
+    // demo product specification the CPQ agreement-path templates reference.
+    const contentSeed = synthProductCatalog().findResources(
+      'Custom::GalaxyProductCatalogContentSeed',
+    );
+    expect(Object.keys(contentSeed)).toHaveLength(1);
+    expect(functionIdsByHandler(['product_catalog.seed.lambda_handler'])).toHaveLength(1);
+  });
+
   test('the local M2M provisioner/custom resource is REMOVED (ADR-0004 — moved to ComponentIdentities)', () => {
     // The dedicated M2M client is now provisioned by the ComponentIdentities
     // registry stack; this stack consumes its client id. Removing the old

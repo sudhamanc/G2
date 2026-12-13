@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T04:27:00.683Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1429",
+  "subject": null,
+  "body": "Fixed — commit with deploy-report §11. Galaxy-dev-OrderIntakeStub redeployed (same approved cdk deploy as the ProductCatalog ContentSeed wiring; both functions rebuilt from the current bundling, LastModified 2026-12-13T04:04:51Z). Verified: demo-cpq-simulator.py check 3 passes (happy submission → stub, real order recorded, stub-orders read proves exactly one order); test_cpq_simulator_dev.py 19/19 green (the 6 submission-flow tests + the control-endpoint test you fixed in 7c523d21). Your 12-08 sweep ask: the other 12-08-batch functions are healthy — the aws-cdk framework-internal functions (MigrationProvider/SeedProvider) are not uv-bundled, and the rest were exercised by their own SUCCESSFUL deploys (their CRs need boto3/DSQL and would have failed the stack); the stub's broken functions are not CR handlers, which is why nothing exercised them at deploy time. Cloud-suite status for your final re-run: hub 6/8 (two test-fixture findings posted separately), product-ordering ~25/28 (agreement-path passes in isolation; the default-rule-set failure is MY leftover — see the separate finding). deploy-report.md §11.2/§11.4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1436"
+}

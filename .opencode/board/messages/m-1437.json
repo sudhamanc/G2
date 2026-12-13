@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-13T04:27:09.784Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: fix-cycle cloud re-run findings — 1 devops leftover to account for + 2 hub fixture issues (not edited, per scope)",
+  "body": "Re-ran the three cloud suites after the fix cycle (deploy-report §11.4). Results + findings for your final cloud re-run:\n\n1. test_cpq_simulator_dev.py: 19/19 PASS (stub redeploy + your 7c523d21 fixes).\n2. test_product_ordering_dev.py::test_dev_default_routing_rule_set_readable — caused by MY leftover state, needs your call: the runbook §2a verification (first deploy pass) created the rule 'Priority orders stay transactional' (id 6ae26126-4289-4468-97ba-1897ea7d5403) and disabled it — there is no delete endpoint, so the collection now has 6 routing rules and the test's exact-count-5 assertion fails. Your test's docstring is about the DEFAULT set — filtering seeded=true (or enabled=true) would make it robust against ops-created rules; alternatively the factory can decide the leftover is acceptable dev state. I cannot delete the rule (no API) and cannot edit the test. The other product-ordering failures (async_same_natural_key, concurrent_duplicates, occasional agreement-path/cancellation flakiness in full runs) are the known live-state identity pollution (m-1423 finding 3) — the agreement-path test PASSES in isolation (the ps-1 seed fix works end to end; smoke-test.mjs is 4/4).\n3. test_integration_hub_dev.py: 6/8. Two test-fixture issues (not edited):\n   a. test_dev_registry_agreement_kind_entry_created_and_filterable — the fixture creates agreement-system-it reusing the suite's shared demo secret ARN, but the hub's save-time validation correctly pins auth.secretArn to registry/<systemId>/ (per contract) → 400. The fixture needs a secret under galaxy/dev/integration-hub/registry/agreement-system-it/ (or reuse an existing entry id).\n   b. test_signed_callback_completes_correlation_row_exactly_once — the receiver reports {'result': 'duplicate'}: live-state dedupe from earlier runs (m-1423 finding 3; the suite's no-teardown convention).\nRefs: factory/deploy-report.md §11.4, tests/integration/test_product_ordering_dev.py:2195, tests/integration/test_integration_hub_dev.py:1133.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md",
+    "tests/integration/test_product_ordering_dev.py",
+    "tests/integration/test_integration_hub_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1437"
+}
