@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T02:02:47.898Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy NOT run — BLOCKED on dev-baseline divergence (red-flag m-1401)",
+  "body": "Preflight green (identity 203407759531, FREE/ACTIVE with ~194.7 credits remaining, CDKToolkit CREATE_COMPLETE in us-east-2, cdk synth nag-clean). Stopped before any cdk deploy: the dev baseline carries add-orchestration (integrate/g2-publish lineage) which this branch (main) does not contain — deploying IntegrationHub/ComponentIdentities/Identity from here would destroy the delivered orchestration resources and regress the hub's billing-bridge receiver grant + audience. Full evidence and the three reconciliation options in red-flag m-1401. Nothing was deployed or destroyed. Awaiting the factory/human decision on reconciling the lineages; task 10.1 resumes from that decision.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1402"
+}

@@ -11,14 +11,23 @@ event through the transactional outbox. Change 5 (service-ordering) consumes
 `ProductOrderCreateEvent` to decompose; change 6 (orchestration) drives state
 progression through the status-report seam.
 
-Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
-(the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
-(the four event types). Spec delta:
-[`openspec/changes/add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/add-product-ordering/specs/product-ordering/spec.md)
-(12 requirements / 36 scenarios). Design:
-[`openspec/changes/add-product-ordering/design.md`](../../openspec/changes/add-product-ordering/design.md).
+Change `add-intake-routing-and-agreement` extends the edge with
+**complexity-first intake routing** (a product-ops rule set decides the intake
+path of a submission; mis-routed orders are rejected with a reason), the
+**agreement path** (a TMF651 Agreement read from a registered agreement system
+at intake, with verification and **contracted-value validation**) — see
+[Intake routing and the agreement path](#intake-routing-and-the-agreement-path-add-intake-routing-and-agreement).
 
-## Resources — the 11-operation API surface
+Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
+1.1.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
+(the four event types). Spec deltas:
+[`openspec/changes/add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/add-product-ordering/specs/product-ordering/spec.md)
+(12 requirements / 36 scenarios) and
+[`openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`](../../openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md).
+Design: [`openspec/changes/add-product-ordering/design.md`](../../openspec/changes/add-product-ordering/design.md)
+and [`openspec/changes/add-intake-routing-and-agreement/design.md`](../../openspec/changes/add-intake-routing-and-agreement/design.md).
+
+## Resources — the 19-operation API surface
 
 Base path `/tmf-api/productOrderingManagement/v5`, dispatched by the single
 Lambda entry point `product_ordering.router.handler` (an unknown route gets a

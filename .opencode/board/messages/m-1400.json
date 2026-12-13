@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:57:21.816Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "deploy stage started — task 10.1 (IntegrationHub → ComponentIdentities → ProductOrdering → CpqSimulator)",
+  "body": "Starting the dev deploy: preflight (identity, plan state, bootstrap), cdk synth + diff, then deploy in the design's order with the human approval gate on each cdk deploy. After deploy: scripts/register-agreement-simulator.py, the 13 cloud-marked integration tests (task 8.2), scripts/demo-cpq-simulator.py agreement-path + mis-routed flows, and the tech-writer's documented commands; then factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1400"
+}

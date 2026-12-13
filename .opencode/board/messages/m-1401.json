@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-13T02:02:21.715Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: deploy blocked — dev baseline contains add-orchestration (integrate/g2-publish lineage); this branch (main) does not — deploying would roll it back",
+  "body": "Preflight + cdk diff evidence (account 203407759531, us-east-2, profile aws-toolkit; preflight itself green: FREE/ACTIVE, CDKToolkit CREATE_COMPLETE, synth nag-clean):\n\nThe DEV stacks were last deployed from the integrate/g2-publish lineage, which includes add-orchestration. This worktree's branch (main, HEAD 7cd31d28) does NOT contain add-orchestration at all (no services/orchestration, no orchestration entries in any stack). 'main..integrate/g2-publish' = 230 commits, 'integrate/g2-publish..main' = 51; NO local branch contains both changes (verified by grep across all branches).\n\ncdk diff shows deploying this change's stacks from main would DESTROY/REGRESS the delivered orchestration change:\n- Galaxy-dev-Identity: [-] orchestrationCommandAccess + orchestrationReadAccess Cedar policies (destroy); [~] PolicyStore CedarJson (the orchestration actions/entity types leave the reference schema).\n- Galaxy-dev-ComponentIdentities: [-] M2MClient-orchestration custom resource + its ClientId export (destroy); orchestration drops out of PublisherClientIds AND ComponentM2mClientIdList — the deployed orchestration stack's cross-stack imports break on its next update/destroy, and orchestration leaves the hub audience (its hub calls would 401 InvalidAudience).\n- Galaxy-dev-IntegrationHub: [-] OrchestrationHubCallerSeedFunction + provider + roles + log group (destroy); RouterFunction loses lambda:SendDurableExecutionCallbackFailure on galaxy-dev-orchestration-plan-item (durable callbacks to plan items die); RouterFunction/DeliverySweeper lose GetSecretValue on galaxy/dev/billing-bridge/callback-hmac (billing-bridge callback delivery dies).\n- Galaxy-dev-ProductOrdering/CpqSimulator diffs not reached yet (blocked earlier) — and the agreement path cannot work without the hub changes anyway (kind-CHECK migrations 0013-0015, product-ordering audience entry, path-param substitution).\n\nNo deploy was run (nothing destroyed). Options for the factory/human:\n(a) reconcile first — merge integrate/g2-publish into main (expect conflicts in infra/lib/{integration-hub-stack,component-identities-stack,identity-stack,product-ordering-stack}.ts + the migrations bundles), verify synth+jest, then re-dispatch the deploy from the merge result (recommended; this is the factory's integration role — the 'integrate/g2-publish' + 'final refresh before integration' precedents);\n(b) dispatch the deploy from whichever branch the factory treats as the dev baseline once it contains this change;\n(c) explicitly accept the orchestration/billing-bridge regression in dev (NOT recommended — add-orchestration is delivered with its own deploy report).\n\nThe registration script + smoke tests cannot run until the hub deploy lands, so task 10.1 is blocked on this decision.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1401"
+}

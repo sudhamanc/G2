@@ -90,3 +90,8 @@ Re-review (cycle 1): all six RC-IA findings verified fixed in code with citation
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/review-code.md
 - Issues: none
 - Decision: REVIEW GATE PASS (code + security both PASS). Dispatching docs (tech-writer, group 9) and deploy (devops, group 10) in parallel — disjoint scopes; demo/command runtime verification folds into the deploy smoke.
+## 19. deploy · devops-engineer · BLOCKED · 2026-12-13T02:03:26Z
+Task 10.1 stopped before any cdk deploy. Preflight green (credentials, FREE/ACTIVE plan, CDKToolkit, synth nag-clean) but cdk diff shows the dev baseline was deployed from the integrate/g2-publish lineage which contains add-orchestration; branch main lacks orchestration entirely (230 vs 51 divergent commits, no branch has both). Deploying this change from main would destroy orchestration Cedar policies, the orchestration M2M client + hub_caller seed, the hub durable-callback grant and billing-bridge receiver-secret grant, and drop orchestration from the hub audience. Nothing deployed or destroyed. Red-flag m-1401 with evidence + options; status m-1402.
+- Artifacts: none
+- Issues: deploy-1 (factory, blocker: dev-baseline lineage divergence — reconciliation decision needed)
+- Decision: Escalating to human: merge integrate/g2-publish into main and redeploy from the merge (devops recommendation), deploy from the baseline branch once it contains this change, or accept the regression.
