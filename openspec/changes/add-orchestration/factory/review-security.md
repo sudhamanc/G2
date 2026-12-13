@@ -17,21 +17,16 @@ Security and IAM / D14 / control-callback-validation sections.
 
 ## Verdict
 
-**CHANGES_REQUESTED (re-verification, 2026-12-12)** — the TM-ORCH-03 hub
-grant re-verification **passes** (scoped wildcard, all four criteria, see the
-TM-ORCH-03 row), but the re-verification surfaced one **major** adjacent
-finding: the router/coordinator control-callback grants carry the same
-bare-ARN resource-form gap that d560630e just fixed for the hub — board
-red-flag **m-1288** (owner `devops-engineer`). Fail-closed (no security
-exposure), but it breaks the control-callback delivery path the TM-ORCH-04
-mitigation and the amend/cancel/fallout-action flows rely on. The initial
-review (2026-12-12, pre-deploy) was PASS; this re-verification supersedes it
-until m-1288 is fixed and verified in-thread.
-
-Prior PASS basis (initial review): no blocker or major findings; every
-threat-model row verified against the delivered code with file:line evidence
-below. One non-blocking observation (OBS-2) and one out-of-scope red-flag
-(board hygiene, m-1203, posted to factory) are recorded.
+**PASS (re-verification 2, 2026-12-12)** — SEC-R2-01 / m-1288 is **resolved**
+(commit 85158f06): both router and coordinator control-callback grants are now
+scoped to `function:galaxy-dev-orchestration-plan-item:*` (d560630e shape —
+fixed function name, version/path wildcard only, no `lambda:InvokeFunction`),
+and the deploy smoke's new LEG6 leg proved the version-qualified control-
+callback path delivers end to end (`control_callback_delivered: true`, item
+`cancelled`). No other open findings. Verdict history: initial review PASS
+(pre-deploy) → re-verification 1 CHANGES_REQUESTED (SEC-R2-01/m-1288) → this
+PASS. OBS-2 (non-blocking) and the board-hygiene red-flag (m-1203, factory)
+remain recorded.
 
 Verification runs performed for this review:
 
@@ -80,11 +75,12 @@ produced (packages/py-common/src/galaxy_common/policy.py:219-226). Tests:
 
 ### TM-ORCH-02 — command-queue producer trust (major, resolved)
 
-**Verified.** `galaxy-eventhub-orchestration` carries a resource policy with
-`sqs:SendMessage` **only** for `events.amazonaws.com`, conditioned on
-`aws:SourceAccount` == this account **and** `aws:SecureTransport: true`
-(orchestration-stack.ts:435-445), plus an explicit **Deny of all `sqs:*` over
-non-TLS** for any principal (orchestration-stack.ts:449-457). No user-facing or
+**Verified.** Each delivery queue (three, one per hub consumer registration — m-1253/m-1259)
+carries a resource policy with `sqs:SendMessage` **only** for
+`events.amazonaws.com`, conditioned on `aws:SourceAccount` == this account
+**and** `aws:SecureTransport: true` (orchestration-stack.ts:481-491), plus an
+explicit **Deny of all `sqs:*` over non-TLS** for any principal
+(orchestration-stack.ts:495-503). No user-facing or
 cross-service principal can produce. The consumer fails closed: dedupe claim
 before any side effect (coordinator.py:130-151), state guards + OCC in the
 repository, malformed envelope = permanent reject (coordinator.py:173-198).
@@ -98,8 +94,10 @@ HTTP surface is the TMF701 API (orchestration-stack.ts:397-401). System
 callbacks are hub-owned (HMAC, delivered). Control callbacks are internal
 Lambda IAM: `SendDurableExecutionCallbackSuccess/Failure` granted to the
 router and coordinator **on the plan-item function ARN only**
-(orchestration-stack.ts:373-379, 532-538). The plan-item function itself holds
-**no** `SendDurableExecutionCallback*` (orchestration-stack.ts:292-295) — it is
+(orchestration-stack.ts:414-422 router, :584-592 coordinator after 85158f06 —
+scoped to `function:galaxy-dev-orchestration-plan-item:*`, no InvokeFunction).
+The plan-item function itself holds
+**no** `SendDurableExecutionCallback*` (orchestration-stack.ts:321) — it is
 the waiter.
 
 **Re-verification (deploy-stage fix, commit d560630e; board m-1283/m-1284).**
@@ -122,7 +120,7 @@ The delivered grant (integration-hub-stack.ts:410-431) is now
    statement's actions are exactly `SendDurableExecutionCallbackSuccess` +
    `SendDurableExecutionCallbackFailure` (integration-hub-stack.ts:415-419).
 3. **The plan-item function holds no `SendDurableExecutionCallback*`** —
-   unchanged (orchestration-stack.ts:292-295); it is the waiter.
+   unchanged (orchestration-stack.ts:321); it is the waiter.
 4. **The bare ARN for the hub_caller registry row is unchanged** —
    `GALAXY_HUB_CALLER_FUNCTION_ARN: orchestrationPlanItemFunctionArn` (the bare
    ARN, integration-hub-stack.ts:649); the wildcard exists only at the IAM
@@ -149,14 +147,13 @@ require pre-PONR; amend only in wait-for-completion; retry only in
 wait-for-operator; unknown commands rejected, never guessed (domain.py:670-672).
 
 **Re-verification note (2026-12-12, TM-ORCH-03 deploy fix d560630e):** the
-router/coordinator grants that DELIVER these control callbacks
-(orchestration-stack.ts:414, 578) are still on the bare plan-item function
-ARN — the same resource-form gap m-1283 fixed for the hub (the callback
-resource is version-qualified). Delivery fails closed (AccessDenied absorbed,
-commands.py:215-223 — no state change, no saga past PONR), so the security
-posture holds, but the control-callback path is functionally broken until the
-grants are scoped like the hub's. Raised as board red-flag m-1288
-(owner devops-engineer).
+router/coordinator grants that DELIVER these control callbacks were briefly on
+the bare plan-item function ARN — the same resource-form gap m-1283 fixed for
+the hub. Raised as SEC-R2-01 / board red-flag m-1288 (owner devops-engineer);
+**resolved by commit 85158f06** (both grants scoped to
+`function:galaxy-dev-orchestration-plan-item:*`, no InvokeFunction) and proven
+end to end by the smoke's LEG6 control-callback leg (`control_callback_delivered:
+true`). See the Findings section.
 
 **ORCH-DEFECT-1 fix verified** (commit be0defc9 + b9f313e4): the amend leg
 re-runs `load-context` against the amended plan, refreshes the input
@@ -259,7 +256,7 @@ secret, so it is never echoed); contained 500s.
 ### TM-ORCH-14 — command/read flood
 
 **Verified (accepted).** Stage throttle rateLimit 100 / burstLimit 50
-(orchestration-stack.ts:308); Cognito JWT required on every route; commands
+(orchestration-stack.ts:337); Cognito JWT required on every route; commands
 gated by Cedar fail closed.
 
 ### TM-ORCH-15 — poison messages
@@ -290,18 +287,20 @@ The hub's delivered SSRF guard is the outbound control.
 **Verified.** Per-function grants match the design table exactly:
 
 - router: DSQL + VP `IsAuthorized` on the actual store ARN + five idempotency
-  verbs + `SendDurableExecutionCallback*` on the plan-item ARN only + scoped
-  secret read; **no `events:PutEvents`** (orchestration-stack.ts:342-390).
+  verbs + `SendDurableExecutionCallback*` scoped to
+  `function:galaxy-dev-orchestration-plan-item:*` (orchestration-stack.ts:414-422
+  after 85158f06; no InvokeFunction) + scoped secret read; **no
+  `events:PutEvents`**.
 - coordinator: DSQL + five verbs on both tables + alias `grantInvoke` +
-  callback grants on the plan-item ARN only + scoped secret read; no
-  `events:PutEvents` (orchestration-stack.ts:503-554).
+  callback grants scoped the same way (orchestration-stack.ts:584-592 after
+  85158f06; no InvokeFunction) + scoped secret read; no `events:PutEvents`.
 - plan-item: durable role policy + DSQL + `lambda:InvokeFunction` on **its own
-  alias only** (deterministic self-invoke ARN, orchestration-stack.ts:277-282)
+  alias only** (deterministic self-invoke ARN, orchestration-stack.ts:307-309)
   + scoped secret read; **no `SendDurableExecutionCallback*`**
-  (orchestration-stack.ts:292-295).
-- sweeper: DSQL + alias invoke + scoped secret read (orchestration-stack.ts:601-623).
-- migrations: DSQL only (orchestration-stack.ts:652-659).
-- hub-registration: secret read only (orchestration-stack.ts:700-712).
+  (orchestration-stack.ts:321).
+- sweeper: DSQL + alias invoke + scoped secret read (orchestration-stack.ts:681+).
+- migrations: DSQL only (orchestration-stack.ts:744+).
+- hub-registration: secret read only (orchestration-stack.ts:798+).
 
 `cdk synth` exit 0 with cdk-nag active — clean.
 
@@ -354,7 +353,7 @@ served from project-management projections (row-filtered by assignment,
 
 | Check | Result |
 |---|---|
-| Command-queue producer trust | **Yes** — orchestration-stack.ts:435-457 (EventBridge-only SendMessage + SourceAccount + TLS + explicit non-TLS Deny) |
+| Command-queue producer trust | **Yes** — orchestration-stack.ts:481-503 (per-queue: EventBridge-only SendMessage + SourceAccount + TLS + explicit non-TLS Deny) |
 | Callback endpoint authentication | **Yes** — no public callback endpoint; hub-owned HMAC for system callbacks; control callbacks internal Lambda IAM, grant scoped to the plan-item function's version/path (`:<name>:*` — re-verified after d560630e, TM-ORCH-03 row) |
 | Cedar `orchestrationCommand` + `viewOrchestrationData` | **Yes** — all 14 operations gated, fail closed (policy.py:219-226); rejected commands publish nothing (events written only inside committed transactions, events.py:286-292) |
 | Idempotency-key scoping | **Yes** — shared principal-scoped gateway (five verbs granted, orchestration-stack.ts:357-368); natural keys throughout |
@@ -368,32 +367,27 @@ served from project-management projections (row-filtered by assignment,
 
 ## Findings
 
-### SEC-R2-01 (major) — router/coordinator control-callback grants on the bare plan-item ARN (board m-1288, owner devops-engineer)
+### SEC-R2-01 (major) — router/coordinator control-callback grants on the bare plan-item ARN (board m-1288, owner devops-engineer) — **RESOLVED**
 
-`infra/lib/orchestration-stack.ts:414` (router) and `:578` (coordinator) grant
-`lambda:SendDurableExecutionCallbackSuccess/Failure` on
-`planItemFunction.functionArn` — the **bare** function ARN. The control
-callbacks these functions send (`commands.py:212-214`,
-`send_durable_execution_callback_success(CallbackId=...)`) target the
-**version-qualified** durable-execution resource the durable service issued
-(`function:<name>:<version>/durable-execution/<execution>/<callback>` — the
-same form m-1283 documented and d560630e fixed for the hub; the item's
-`callback_id` comes from the same `context.create_callback` issuance,
-item_execution.py:568/635). IAM exact-match will fail identically:
-AccessDeniedException → absorbed (commands.py:215-223, returns False) → the
-control command is silently not delivered. Impact per call site: amend
-(return ignored, commands.py:527 — the item keeps running on pre-amendment
-inputs), cancel (item dropped from `sent`, :667 — compensation never runs),
-fallout retry (task resolved but the retry lost when the execution is still
-waiting, :888-892), skip/compensate (saga never runs, :941). **Fail-closed**
-— no state change, no saga past PONR, the execution re-validates on receipt
-anyway — so there is no security exposure; but the control-callback mechanism
-is functionally broken and no deploy smoke has exercised it (smoke-10.2
-covered only the hub completion leg). **Fix:** scope both grants to the
-version/path wildcard of the plan-item function name
-(`arn:aws:lambda:<region>:<account>:function:galaxy-dev-orchestration-plan-item:*`),
-same shape as d560630e, keeping "no other function, no InvokeFunction"; add a
-deploy-smoke leg exercising one control callback so the grant is proven.
+**Finding (re-verification 1):** `infra/lib/orchestration-stack.ts` router +
+coordinator granted `lambda:SendDurableExecutionCallbackSuccess/Failure` on
+the **bare** plan-item function ARN; control callbacks target the
+version-qualified durable-execution resource, so delivery would AccessDenied →
+absorbed (commands.py:215-223) → amend/cancel/retry/skip silently not
+delivered. Fail-closed, but the control path was functionally broken.
+
+**Resolution (commit 85158f06) — verified:** both grants now carry
+`arn:aws:lambda:<region>:<account>:function:galaxy-dev-orchestration-plan-item:*`
+— the fixed `ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME` (imported from
+integration-hub-stack.ts, orchestration-stack.ts:16) with a version/path
+wildcard only; actions remain exactly the two callback actions, **no**
+`lambda:InvokeFunction` (router: orchestration-stack.ts:414-422; coordinator:
+orchestration-stack.ts:584-592). **Proof:** the deploy smoke's new LEG6 leg
+(deploy-report.md §"Control-callback leg (LEG6)") — a `cancel` control callback
+on a pre-PONR wait-for-operator item delivered on the version-qualified
+resource (`control_callback_delivered: true`), the execution ran the saga and
+finalized the item `cancelled`; the first smoke to exercise the control-
+callback path end to end. Thread m-1288 verified + closed by the raiser.
 
 No other findings. No minor findings requiring a board thread.
 
@@ -425,7 +419,7 @@ All rows of `factory/threat-model.md` §3 (TM-ORCH-01…23) and §4 verified
 against the delivered code as tabulated above — **yes** for every row except
 the two marked N/A (TM-ORCH-12, TM-ORCH-20 — no agents in this change, with
 carry-forwards recorded). TM-ORCH-03 re-verified after d560630e (scoped
-wildcard, four criteria — see its row). TM-ORCH-04's *validation* logic is
-verified sound, but its *delivery* mechanism (the router/coordinator control-
-callback grants) is broken by SEC-R2-01 / m-1288 — fail-closed, tracked to
-PASS once the owner fixes and the raiser verifies in-thread.
+wildcard, four criteria — see its row). TM-ORCH-04 fully verified: the
+validation logic (rule table) and the delivery mechanism (router/coordinator
+grants, scoped by 85158f06 after SEC-R2-01/m-1288, proven by the smoke's LEG6
+leg) both hold.

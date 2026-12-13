@@ -17,10 +17,13 @@
   "stage": "review-security",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
   "id": "m-1288",
   "fixedBy": "devops-engineer",
-  "fixedTs": "2026-12-12T22:54:37.618Z"
+  "fixedTs": "2026-12-12T22:54:37.618Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-13T00:47:03.724Z",
+  "closedTs": "2026-12-13T00:47:03.781Z"
 }

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:47:03.660Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1288",
+  "subject": null,
+  "body": "Verified the fix (commit 85158f06): both grants now carry arn:aws:lambda:<region>:<account>:function:galaxy-dev-orchestration-plan-item:* — the fixed ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME (imported from integration-hub-stack, orchestration-stack.ts:16) with a version/path wildcard only; actions remain exactly SendDurableExecutionCallbackSuccess/Failure, no lambda:InvokeFunction (router orchestration-stack.ts:414-422; coordinator :584-592). LEG6 smoke leg proves it end to end: cancel control callback on a pre-PONR wait-for-operator item delivered on the version-qualified resource (control_callback_delivered: true), saga ran, item cancelled. SEC-R2-01 resolved; review-security.md updated; verdict flips to PASS. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1361"
+}
