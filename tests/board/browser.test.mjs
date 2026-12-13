@@ -23,10 +23,12 @@ async function chromium(t, dir) {
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
   );
   t.after(async () => {
-    if (proc.exitCode === null) {
-      proc.kill();
-      await once(proc, 'exit');
-    }
+    if (proc.exitCode !== null) return;
+    proc.kill();
+    // A wedged browser may ignore SIGTERM; never let cleanup hang the suite.
+    const force = setTimeout(() => proc.kill('SIGKILL'), 2000);
+    await once(proc, 'exit');
+    clearTimeout(force);
   });
   const callbacks = new Map(),
     errors = [];
@@ -49,7 +51,15 @@ async function chromium(t, dir) {
   const call = (method, params = {}) =>
     new Promise((resolve, reject) => {
       const id = ++seq;
-      callbacks.set(id, (m) => (m.error ? reject(Error(m.error.message)) : resolve(m.result)));
+      const timer = setTimeout(() => {
+        callbacks.delete(id);
+        reject(Error(`Chromium did not answer ${method} within 15s`));
+      }, 15000);
+      callbacks.set(id, (m) => {
+        clearTimeout(timer);
+        if (m.error) reject(Error(m.error.message));
+        else resolve(m.result);
+      });
       proc.stdio[3].write(JSON.stringify({ method, params, id, sessionId }) + '\0');
     });
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
@@ -150,7 +160,10 @@ test(
       }),
     );
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    t.after(() => server.close());
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
     const path = `http://127.0.0.1:${server.address().port}/`;
     const waitText = (text) => until(`document.body?.innerText.includes(${JSON.stringify(text)})`);
     const navigate = async (hash, text) => {

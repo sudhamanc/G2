@@ -41,6 +41,8 @@ const BOARD_DIR = path.join(ROOT, '.opencode', 'board');
 const MSG_DIR = path.join(BOARD_DIR, 'messages');
 const execFileP = promisify(execFile);
 
+const USAGE = 'Usage:\n  node scripts/factory-board.mjs post   --author <agent> --kind <kind> --subject <s> [--body <b> | --body-file <f>] [--thread <id>] [--refs <a,b>] [--to <agent[,agent]>] [--change <id>] [--stage <stage>] [--severity <sev>] [--owner <agent>]\n  node scripts/factory-board.mjs reply  --id <root-id> --author <agent> [--kind <kind>] [--body <b> | --body-file <f>] [--to <agent[,agent]>]\n  node scripts/factory-board.mjs list   [--kind <kind>] [--thread <id>] [--open] [--status <s>] [--change <id>] [--limit <n>] [--json]\n  node scripts/factory-board.mjs threads [--open] [--to <agent>] [--json]\n  node scripts/factory-board.mjs show   <id> [--json]\n  node scripts/factory-board.mjs ack    <id> --by <agent>            # open -> acked (addressee acknowledges)\n  node scripts/factory-board.mjs fix    <id> --by <agent>            # -> fixed (owner posts the fix)\n  node scripts/factory-board.mjs verify <id> --by <agent>            # fixed -> verified (RAISER confirms)\n  node scripts/factory-board.mjs close  <id> --by <agent> [--force]  # verified -> closed (RAISER closes; --force = factory arbitration)\n  node scripts/factory-board.mjs reopen <id> --by <agent>            # -> open\n  node scripts/factory-board.mjs resolve <id> [--by <agent>]         # legacy alias for close (permissive)\n\nKinds: message | question | challenge | red-flag | answer | decision | status | review-request\nLifecycle (question, challenge, red-flag, review-request): open -> acked -> fixed -> verified -> closed; the raiser verifies and closes.';
+
 const KINDS = ['message', 'question', 'challenge', 'red-flag', 'answer', 'decision', 'status', 'review-request'];
 const KIND_ICON = {
   message: '💬', question: '❓', challenge: '⚔️', 'red-flag': '🚩',
@@ -219,6 +221,10 @@ function printMessage(m, { full = false } = {}) {
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
+    console.log(USAGE);
+    return;
+  }
   const args = parseArgs(rest);
   const msgs = await loadMessages();
 
@@ -440,7 +446,7 @@ async function main() {
       break;
     }
     default:
-      fail(`unknown command '${cmd ?? ''}' — see the header of scripts/factory-board.mjs for usage`);
+      fail(`unknown command '${cmd ?? ''}'. Run \`node scripts/factory-board.mjs help\``);
   }
 }
 

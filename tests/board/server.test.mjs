@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -118,6 +118,40 @@ test('Pause and resume, retry once and reject unsupported actions', async (t) =>
   assert.deepEqual(actions({ ...failed, stage: 'deploy' }), []);
   assert.equal(reopened.request({ ...retry, requestId: randomUUID(), run: 'missing' }).reason, 'Runner unavailable');
   reopened.close();
+});
+test('Scope runs register as intake; invalid and duplicate starts are told apart', async (t) => {
+  const dir = await temp(t);
+  const g = gate(dir);
+  assert.throws(
+    () => g.signal('scope-1', 'start', { change: '(new)', stage: 'scope', agent: 'product-analyst' }),
+    /invalid/,
+  );
+  assert.equal(
+    g.signal('scope-1', 'start', { change: 'intake', stage: 'scope', agent: 'product-analyst' }).state,
+    'running',
+  );
+  assert.throws(
+    () => g.signal('scope-1', 'start', { change: 'intake', stage: 'scope', agent: 'product-analyst' }),
+    /conflict/,
+  );
+  g.close();
+  const base = await temp(t);
+  execFileSync('git', ['init', '-q'], { cwd: base });
+  const run = (...args) =>
+    spawnSync(process.execPath, [join(import.meta.dirname, '../../scripts/factory-gate.mjs'), ...args], {
+      cwd: base,
+      encoding: 'utf8',
+    });
+  const bad = run('start', 'scope-2', '(new)', 'scope', 'product-analyst');
+  assert.equal(bad.status, 1);
+  assert.match(JSON.parse(bad.stdout).message, /intake/);
+  const board = (...args) =>
+    spawnSync(process.execPath, [join(import.meta.dirname, '../../scripts/factory-board.mjs'), ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, GALAXY_BOARD_WORKTREE: base },
+    });
+  assert.match(board('--help').stdout, /Usage:[\s\S]*threads/);
+  assert.match(board('nope').stderr, /board\.mjs help/);
 });
 test('Untagged descendants inherit only their own factory root; session samples are not additive', async () => {
   const root = {

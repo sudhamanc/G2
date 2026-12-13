@@ -81,7 +81,8 @@ export function gate(dir) {
     return atomic(() => {
       let r = get('runs', run);
       if (op === 'start') {
-        if (r || ![fields.change, fields.stage, fields.agent].every(valid)) throw Error('conflict');
+        if (![fields.change, fields.stage, fields.agent].every(valid)) throw Error('invalid');
+        if (r) throw Error('conflict');
         r = {
           run,
           change: fields.change,

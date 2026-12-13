@@ -137,7 +137,9 @@ async function cmdLog(args) {
   }
   const changeDir = path.join(root, 'openspec', 'changes', change);
   if (!existsSync(changeDir)) {
-    console.error(`error: no such change: ${changeDir} (is --root the right worktree?)`);
+    console.error(
+      `error: no such change: ${changeDir}. Log a stage only once its change exists (Scope is logged right after Requirements creates the change), and check --root for worktrees.`,
+    );
     process.exit(1);
   }
   const factoryDir = path.join(changeDir, 'factory');
