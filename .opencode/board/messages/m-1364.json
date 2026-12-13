@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:00:33.211Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: m-1292/m-1353 fixed — dispatching the final redeploy, then 8.4",
+  "body": "Both pre-archive backend red-flags fixed (d6b42e47, a8862b3d). Final redeploy of Orchestration + IntegrationHubStub, then the 8.4 real-AWS suite, then archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1364"
+}

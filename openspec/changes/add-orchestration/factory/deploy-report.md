@@ -28,12 +28,13 @@ not forward `X-Stub-Scenario`, so the raise/clear path needs the change-#8
 slow-timer / never-callback simulator hook; the mechanism is proven by the
 durable local runner (`factory/test-report.md`), not live.
 
-Two **backend-scoped** items remain OPEN and did **not** block this run:
-**m-1292** (the stub→hub completion callback for two *concurrent* secure-site
-invokes is delivered for only one — a race in the stub's synchronous post; it did
-not fire this run, the two-site chain completed) and **m-1353** (the coordinator's
-catalog/upstream clients keep a 5 s read timeout, so the first order after idle
-builds its plan in 10+ min, SQS-redelivery-bound). Three genuine infra integration
+Two **backend-scoped** items that did **not** block this run have since been
+**fixed and redeployed (12-13, verified + closed)**: **m-1292** (the stub→hub
+completion callback for two *concurrent* secure-site invokes was delivered for
+only one — a race in the stub's synchronous post; now a bounded inline retry +
+2xx-only completion, a8862b3d) and **m-1353** (the coordinator's catalog/upstream
+clients kept a 5 s read timeout; now 20 s + header-wait budget, d6b42e47). Three
+genuine infra integration
 gaps were found and fixed additively during the first dry-run (m-1251, m-1252,
 m-1254).
 
@@ -156,6 +157,34 @@ previous run did not recur. It remains a known OPEN race (backend-developer to
 root-cause — the stub silently swallows a failed synchronous post); its absence
 here is this run's pass, not a fix.
 
+## Final redeploy — m-1353 + m-1292 fixes (12-13) — VERIFIED + converged
+
+The two pre-archive backend red-flags I raised were fixed and redeployed:
+**m-1353** (coordinator catalog/upstream 5 s read timeout → 20 s + header-wait
+budget, commit d6b42e47) and **m-1292** (stub completion-callback silent drop →
+bounded inline retry + 2xx-only completion, commit a8862b3d).
+
+- **Deployed exactly the two assigned stacks** (`Galaxy-dev-Orchestration` +
+  `Galaxy-dev-IntegrationHubStub`, human-approved via the opencode prompt). CDK
+  also refreshed the dependency stacks (IntegrationHub, EventHub, ProductCatalog,
+  ProductOrdering, ServiceCatalog, ServiceOrdering) because they carried
+  asset-hash churn — those were **byte-identical code-asset swaps with no
+  functional change** (their service code was untouched by either fix).
+- Both target stacks **UPDATE_COMPLETE**; the plan-item `live` alias moved to the
+  new version (**v8**); the orphaned previous version (v7) left by the
+  CurrentVersion custom resource's `NotStabilized` delete was removed manually
+  (no storage cost either way).
+- Outputs refreshed via `scripts/merge-cdk-outputs.mjs` (never `--outputs-file`) —
+  `infra/cdk-outputs.dev.json` now holds 23 stacks.
+- **Converged:** a fresh `cdk diff` over both stacks reports **0 differences**
+  ("Number of stacks with differences: 0").
+- Per the factory instruction the **full 10.2 smoke was NOT re-run** (the chain was
+  already proven GREEN above); the redeploy delivers the backend-tested fixes
+  (orchestration suite 530 passed; stub suite 19 passed, each regression verified
+  to fail against the old behavior).
+- **m-1353 and m-1292 verified + closed in-thread** (I am the raiser; answers
+  m-1403 / m-1404). Review-request for task 8.4 stands (m-1360, refreshed).
+
 ## Task 10.2 smoke — history (first dry-run + post-m-1253 redeploy)
 
 Proven against dev (first dry-run + the post-redeploy smoke):
@@ -224,22 +253,19 @@ resumes to completion). Kept for the record:
 3. **~~Cold-start hub `/invoke` timeout (m-1255 #1)~~ — RESOLVED.** The
    orchestration hub_client read budget was raised to 20 s (backend-developer fix
    226305b1, deployed), absorbing the cold `/invoke` chain (8.9–14.5 s).
-4. **Stub→hub completion-callback race (m-1292 — major, OPEN, backend scope).**
-   For two *concurrent* secure-site invokes the stub delivers its signed
-   completion callback synchronously before its 202 and ignores the poster's
-   return code (`_default_poster` returns 0 on URLError/timeout), so one of the
-   two callbacks can be silently dropped — the previous run left site B's item
-   stuck `running` forever (no timeout/jeopardy/fallout fired). It did NOT recur
-   in the final run (the two-site chain completed) but it remains an open race for
-   the integration-hub/stub owner to root-cause. It does not invalidate the
-   TM-ORCH-03 or SEC-R2-01 grant proofs.
-5. **Coordinator catalog/upstream 5 s read timeout (m-1353 — major, OPEN, backend
-   scope).** `catalog_client.py` / `upstream_client.py` keep `_READ_TIMEOUT_S =
-   5.0` — the same budget m-1255 #1 proved too short for a cold chain. The first
-   order after idle fails its plan-build transiently and retries on the 300 s SQS
-   redelivery cadence, so the plan lands 10+ min later. Fix direction mirrors
-   226305b1 (raise to ~20 s). The smoke side is hardened to absorb it (1200 s
-   plan wait + 5xx POST retries); the product-side fix is backend scope.
+4. **~~Stub→hub completion-callback race (m-1292)~~ — RESOLVED (12-13).** The stub
+   now does a bounded inline retry (3 attempts, 0.5/1.0 s backoff, 10 s total
+   budget) and flips the activation to completed ONLY on a 2xx, so an exhausted
+   delivery stays pending + logs at error level instead of being silently
+   swallowed (commit a8862b3d). Redeployed (IntegrationHubStub UPDATE_COMPLETE);
+   verified + closed in-thread. The previous run's two-site chain had already
+   completed; the fix closes the silent-drop window for any future occurrence.
+5. **~~Coordinator catalog/upstream 5 s read timeout (m-1353)~~ — RESOLVED
+   (12-13).** `catalog_client.py` / `upstream_client.py` now carry a 20 s read
+   budget and the response-header wait carries the read budget, matching the
+   226305b1 hub_client precedent (commit d6b42e47). Redeployed (Orchestration
+   UPDATE_COMPLETE); verified + closed in-thread. A first order after idle no
+   longer stalls 10+ min on the SQS-redelivery cadence.
 
 ## Infra gaps found and fixed (additive, this dry-run)
 

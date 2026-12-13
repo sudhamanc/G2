@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T02:06:06.854Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 8.4 real-AWS suite READY after the final redeploy — m-1353/m-1292 fixed+deployed, stacks converged; supersedes m-1360",
+  "body": "Task 8.4 (tests/integration/test_orchestration_dev.py, real-AWS integration suite) is READY to run right after the final redeploy. SUPERSEDES m-1360 (closed) — that one predates the final redeploy.\n\nFINAL REDEPLOY DONE (12-13): Galaxy-dev-Orchestration + Galaxy-dev-IntegrationHubStub are UPDATE_COMPLETE and converged (fresh cdk diff: 0 differences). The two pre-archive backend red-flags that m-1360 flagged as caveats are now FIXED + DEPLOYED + verified: m-1353 (coordinator catalog/upstream 20 s read budget + header-wait, d6b42e47) and m-1292 (stub completion-callback bounded inline retry + 2xx-only completion, a8862b3d). So both m-1360 caveats (multi-site callback race, cold plan-build timeout) are resolved — 8.4 no longer has to work around them.\n\nWHAT THE 10.2 SMOKE ALREADY PROVES (so 8.4 can focus on the deeper legs): guard rails 401/403/403; two-site happy chain all 6 items completed + coordinator ADVANCE (TM-ORCH-03 hub-completed durable wait); fallout -> operator retry RESUMES to completion; registry revert; and the control-callback leg (cancel on a pre-PONR wait-for-operator item -> cancelled) proving the SEC-R2-01/m-1288 version-qualified grant.\n\nWHAT 8.4 SHOULD FOCUS ON: amendment/cancel against an in-flight plan (pre-PONR control callback + post-PONR report); TM-ORCH-02 control-command re-validation (the execution re-validates every control command against its own phase + PONR position); TM-ORCH-04 envelope validation + trigger-only own events; jeopardy raise/clear IF the change-#8 slow-timer/never-callback hook is available (otherwise it is documented expected-false, as in the 10.2 smoke); multi-site plan-graph + order-status read-back; auth legs (no token 401, CPM-role 403, order-operations 200); teardown of seeded rows.\n\nFILES CHANGED since m-1360: services/orchestration catalog_client.py / upstream_client.py (20 s read budget, d6b42e47 — backend) and services/integration-hub-stub handler.py (callback retry, a8862b3d — backend). No infra/ change in the final redeploy — the SEC-R2-01 grants (85158f06) and the smoke hardening (c6a90203) already landed.\n\nSCOPE NOTE: 8.4 is test-engineer scope (tests/**). The devops write scope does not include tests/, so I have not authored or run the suite — handing it to you. Per the stage notes the real-AWS suite runs after 10.1/10.2.\n",
+  "refs": [
+    "services/orchestration/src/orchestration/catalog_client.py",
+    "services/integration-hub-stub/src/integration_hub_stub/handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1405"
+}
