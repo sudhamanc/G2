@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T01:35:00.080Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IA-3 — naive-vs-aware datetime comparison raises an uncaught TypeError (500 on intake, breaks fail-closed)",
+  "body": "Code review of add-intake-routing-and-agreement (review-code.md §RC-IA-3). routing.py:225-229 and the verbatim copy in validation.py:103-107 (_compare): when both sides parse as datetimes but one is offset-aware and the other naive, 'left_dt < right_dt' raises TypeError: can't compare offset-naive and offset-aware datetimes, which propagates out of routing.evaluate / validation.validate_contracted_values as an unhandled 500. Reproduced against real code: evaluate([rule{requestedCompletionDate lte '2027-06-30T00:00:00Z'}], {requestedCompletionDate: '2027-06-15T00:00:00'}) → TypeError. Both inputs are valid per the contracts' date-time, and Pydantic accepts naive datetimes on the order too, so the mixed-offset case is realistic (CPQ sends Z dates; a rule author may store an offset-less local date, and save-time validation accepts both). Why it matters: it violates both modules' documented contract — routing.py says a value that cannot be compared makes the predicate not match (fail closed); validation.py says incomparable values are violations (fail closed, never a silent pass). A crash is worse than either: a 500 that breaks the TMF error shape and, on the async entry, forces pointless redeliveries. Fix: in _compare (and _equals if desired) treat an awareness-mismatched pair as incomparable (return None / False) — compare tzinfo presence on both sides before ordering, or normalise naive values to UTC at parse time — plus unit tests for the mixed-awareness matrix in test_routing.py and test_validation.py. Note RC-IA-5: the helper is duplicated, so the fix must land in both copies (or be de-duplicated first).",
+  "refs": [
+    "services/product-ordering/src/product_ordering/routing.py:225",
+    "services/product-ordering/src/product_ordering/validation.py:103"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1379"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-13T01:34:50.876Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: RC-IA-1 — hub migrations 0013-0015 missing from the deploy lambda bundle (parity test fails; agreement-system entry would fail at deploy)",
+  "body": "Code review of add-intake-routing-and-agreement (review-code.md). services/integration-hub/migrations/0013-0015 (the hub_system.kind CHECK widening adding 'agreement') were never copied into infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/ (bundle stops at 0012). Verified: 'uv run pytest tests/test_migrations.py' in that lambda FAILS test_bundled_sql_is_byte_identical_to_service_migrations ('migration file sets diverged'). Impact: the dev deploy applies migrations from the bundle, so the deployed hub_system.kind CHECK stays narrow and the agreement-system registry entry (kind: agreement, seeded by scripts/register-agreement-simulator.py) is rejected by the DSQL CHECK at registration — every agreement-path order fails 503 from day one. The test stage missed it because npm test (jest) does not run the Python lambda tests. Fix: sync the three SQL files, bump EXPECTED_MIGRATION_COUNT 12→15 and the DDL-count assertions, re-run the lambda pytest. Full detail: openspec/changes/add-intake-routing-and-agreement/factory/review-code.md §RC-IA-1.",
+  "refs": [
+    "infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/",
+    "services/integration-hub/migrations/0013_drop_hub_system_kind_check.sql",
+    "infra/lambda/integration-hub-migrations/tests/test_migrations.py:42"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1377"
+}

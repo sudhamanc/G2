@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T01:35:04.430Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: RC-IA-4 — migration runner does not wait for VALIDATE CONSTRAINT jobs (0019's comment claims it does)",
+  "body": "Code review of add-intake-routing-and-agreement (review-code.md §RC-IA-4). Migration 0019's comment says 'the validate job is waited on by the migration runner's async-index detection' — it is not. The runner's _is_async_index_ddl (infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/migrate.py:145-149) matches only 'create index async' / 'create unique index async', so the job_id returned by ALTER TABLE ASYNC … VALIDATE CONSTRAINT (per the DSQL docs) is never waited on and the version is recorded as applied immediately. Benign today (existing intake_path rows are NULL and pass the CHECK), but the claim is wrong and a future validate job that fails would leave the constraint NOT VALID with the migration marked applied and no signal. Design › Data model repeats the same wrong claim. Fix: either extend the runner's async detection to 'alter table async … validate constraint' and wait via sys.wait_for_job, or correct the comment (and the design note) to state the job is not waited on. Rides with RC-IA-2's fix since both touch the same migration.",
+  "refs": [
+    "infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/migrate.py:145",
+    "services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql:3"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1380"
+}

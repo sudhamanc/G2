@@ -65,3 +65,8 @@ Security code review PASS: all 7 threat-model build-verification points + threat
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/review-security.md
 - Issues: none
 - Decision: Awaiting code review; if both PASS, proceed to docs (group 9).
+## 14. review-code · code-reviewer · CHANGES_REQUESTED · 2026-12-13T01:35:35Z
+Implementation faithful to specs/design/contracts with strong tests, but 3 defects block: RC-IA-1 (blocker, devops) hub kind-CHECK migrations 0013-0015 not synced into deploy lambda bundle — parity test fails, agreement-system entry would be rejected at deploy; RC-IA-2 (blocker, backend) product-ordering migration 0019 uses invalid DSQL ALTER TABLE ASYNC placement — deploy-time syntax error; RC-IA-3 (major, backend) naive-vs-aware datetime comparison in routing.py/validation.py raises uncaught TypeError → 500 on fail-closed paths. Plus 3 minors: RC-IA-4 (devops) async-VALIDATE detection in migration runner; RC-IA-5 (backend) duplicated comparison helpers; RC-IA-6 (backend) discarded COUNT(*) per submission. TEST-AIR-1/2 ride as follow-ups.
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/review-code.md
+- Issues: review-code-1 (devops-engineer, blocker), review-code-2 (backend-developer, blocker), review-code-3 (backend-developer, major), review-code-4 (devops-engineer, minor), review-code-5 (backend-developer, minor), review-code-6 (backend-developer, minor)
+- Decision: Dispatch fixes to devops-engineer (RC-IA-1, RC-IA-4 + mirror syncs) and backend-developer (RC-IA-2 service file, RC-IA-3, RC-IA-5, RC-IA-6) in parallel; then test-engineer regression + code-reviewer re-run. Cycle 1 of 2.

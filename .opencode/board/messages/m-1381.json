@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T01:35:07.808Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IA-5 — comparison helpers duplicated verbatim between routing.py and validation.py",
+  "body": "Code review of add-intake-routing-and-agreement (review-code.md §RC-IA-5). _is_number, _as_datetime, _equals and _compare are character-identical in routing.py:188-230 and validation.py:67-108. The design positions routing.py as 'one shared pure, dependency-free module … so the same library can be reused … without drift' — yet validation re-implements it, and RC-IA-3's defect now exists twice (a fix must remember both copies). Why it matters: drift risk in the exact code path that decides accept vs reject. Fix: have validation.py import the helpers from routing.py (or a shared comparison.py inside the same package — no new dependency, stays pure). Suggested to land together with RC-IA-3's fix so the corrected comparison exists in one place.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/routing.py:188",
+    "services/product-ordering/src/product_ordering/validation.py:67"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1381"
+}

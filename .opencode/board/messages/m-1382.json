@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T01:35:11.113Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IA-6 — per-submission rule reads execute a discarded COUNT(*)",
+  "body": "Code review of add-intake-routing-and-agreement (review-code.md §RC-IA-6). repository.py list_active_routing_rules (:864-878) and list_active_contracted_value_rules (:980-994) both go through _list_rules, which always runs the count query first; the intake path discards the total. That is one extra DSQL round-trip per submission (two on the agreement path) on the hot path. Small but free to remove; the design's performance note ('the rule read is a plain SELECT') implies a single query. Fix: give _list_rules (or the two active-rule functions) a no-count path, or select directly with the fixed literals.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/repository.py:864",
+    "services/product-ordering/src/product_ordering/repository.py:980"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1382"
+}

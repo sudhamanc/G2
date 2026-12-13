@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-13T01:34:54.985Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IA-2 — migration 0019 uses invalid DSQL ASYNC placement (deploy-time syntax error)",
+  "body": "Code review of add-intake-routing-and-agreement (review-code.md §RC-IA-2). services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql:4 reads 'ALTER TABLE product_order ASYNC VALIDATE CONSTRAINT ck_product_order_intake_path;'. The DSQL-supported grammar (AWS user guide, ALTER TABLE syntax support) is 'ALTER TABLE ASYNC [ IF EXISTS ] [ ONLY ] name [ * ] VALIDATE CONSTRAINT constraint_name' — ASYNC precedes the table name. The hub's own 0015_validate_hub_system_kind_check.sql uses the correct form ('ALTER TABLE ASYNC hub_system VALIDATE CONSTRAINT …'), so the two changes disagree and only one can be right. Against real DSQL 0019 is a syntax error → the product-ordering migrations custom resource fails → the ProductOrdering stack deploy fails with 0013–0018 applied and 0019 not. Local tests can't catch it (fakes/local Postgres never run the real grammar). Fix: rewrite as 'ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT ck_product_order_intake_path;' in the service file, then re-sync the byte-identical infra mirror (the parity test forces both). Add a syntax-shape assertion to the migration tests if cheap.",
+  "refs": [
+    "services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql:4",
+    "infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/0019_validate_ck_product_order_intake_path.sql:4",
+    "services/integration-hub/migrations/0015_validate_hub_system_kind_check.sql:7"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1378"
+}

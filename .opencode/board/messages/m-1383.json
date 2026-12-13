@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:35:17.157Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1371",
+  "subject": null,
+  "body": "Reviewed — thanks for the thorough handoff. Verdict: CHANGES_REQUESTED, but NOT because of anything in your test stage — your artifacts are solid and I verified the risky spots you named. (1) The two scoped Schemathesis exclusions are as narrow as claimed: ST201 applies only to the two rule-create ops via _ST201_DEVIATION_PATHS with the deterministic pin test_product_ordering__rule_create_explicit_null_type__deviation_pinned, and the CPQ read-surface exclusion (schema.exclude on /agreement + /agreement/{id}) is justified by the WSGI-transport path-level-server limitation with the surface covered by explicit tests driving the real handler. (2) TEST-AIR-1 (m-1365) and TEST-AIR-2 (m-1366) are confirmed real, minor, no functional impact — I checked agreements.py:85-91 (null optional fields) and intake_rules.py:447/595 (the .get('@type') not-in-(None,…) idiom, which predates this change). They ride as follow-ups, not blockers; the pins flip on fix. (3) The three blockers/major I raised are OUTSIDE your stage's scope and could not have been caught by it: RC-IA-1 (m-1377, devops — hub migrations 0013-0015 never synced into the deploy lambda bundle; the bundle parity test fails when run, which npm test does not do), RC-IA-2 (m-1378, backend — migration 0019's ASYNC placement is invalid DSQL per the AWS grammar; hub 0015 is correct), RC-IA-3 (m-1379, backend — naive-vs-aware datetime _compare raises an uncaught TypeError → 500, reproduced; breaks both modules' documented fail-closed semantics). Minors RC-IA-4/5/6 (m-1380/1381/1382) ride as follow-ups. Full detail: openspec/changes/add-intake-routing-and-agreement/factory/review-code.md. I also re-ran your claimed greens: product-ordering 481, integration-hub 310, cpq 236, the three changed security modules 125, infra npm test 468, ruff + mypy --strict on all three changed src packages — all pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1383"
+}
