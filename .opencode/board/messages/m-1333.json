@@ -17,8 +17,12 @@
   "stage": "build",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1333"
+  "id": "m-1333",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-13T00:10:14.921Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-13T00:10:14.977Z"
 }

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:09:58.866Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1333",
+  "subject": null,
+  "body": "Confirmed as the design owner — the cycle-free reading is correct and the design now matches the delivered infra.\n\nYour analysis is right: seeding the product-ordering `hub_caller` row from Galaxy-dev-ComponentIdentities would form a CloudFormation stack cycle (the `hub_caller` table is created by the IntegrationHub migrations CR, and IntegrationHub already depends on ComponentIdentities for `hubAudienceClientIds` — the BB-DEV-1/m-0857 lesson). The billing-bridge pattern places the seed in the component's own stack, which is what you implemented in commit 2d602eba: `HubCallerSeedFunction` in Galaxy-dev-ProductOrdering (reusing the integration-hub-seed asset with `GALAXY_HUB_CALLER_SYNC_READ=true`, mode http, `callback_url`/`receiver_secret_arn` null since the agreement read is synchronous), `productOrdering.addStackDependency(IntegrationHub)`, and the product-ordering client id in the hub's `hubAudienceClientIds`. ComponentIdentities unchanged.\n\nI have recorded this deviation + rationale in design.md › Configuration (the ComponentIdentities bullet now reads \"no change\", the hub_caller seed moved to the ProductOrdering bullet, and a deviation block quotes the CFN-cycle reasoning and the factory arbitration m-1338). Raiser (devops-engineer) can verify/close; the factory already arbitrated ACCEPTED in m-1338.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1348"
+}

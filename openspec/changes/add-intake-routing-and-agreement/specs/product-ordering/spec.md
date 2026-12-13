@@ -111,7 +111,7 @@ The platform SHALL evaluate enabled routing rules in their stored order and MUST
 
 ### Requirement: Agreement-path orders reference a TMF651 agreement that the platform reads at intake
 
-An agreement-path order MUST carry a TMF651 Agreement reference — agreement id and href — as a declared extension on the ProductOrder. At intake the platform MUST read the agreement from the registered agreement system over TMF651 and verify that the agreement exists, is in an active state, and names the order's customer as a party. Each failed verification MUST reject the order with a TMF-shaped 400 naming the reason.
+An order carrying a TMF651 Agreement reference — agreement id and href — as a declared extension on the ProductOrder is an agreement-path order. At intake the platform MUST read the agreement from the registered agreement system over TMF651 and verify that the agreement exists, is in an active state, and names the order's customer as a party. Each failed verification MUST reject the order with a TMF-shaped 400 naming the reason.
 
 #### Scenario: Agreement-path order is accepted with the agreement reference recorded
 
@@ -143,6 +143,12 @@ An agreement-path order MUST carry a TMF651 Agreement reference — agreement id
 - **THEN** the response has status 503 with a TMF-shaped error body and no order is stored
 - **AND WHEN** the same submission is retried with `Idempotency-Key` `key-1` after the agreement system becomes readable again
 - **THEN** exactly one order is created and returned
+
+#### Scenario: The agreement read is triggered by the reference, not by a rule match
+
+- **GIVEN** the shipped default routing rule set is active
+- **WHEN** CPQ submits an order that matches no routing rule (a standard order with no complexity signal and within the site-count threshold) but carries an agreement reference for an active agreement naming the order's customer as a party
+- **THEN** the platform still reads and verifies that agreement — carrying the reference is what places the order on the agreement path — and the order is accepted with the agreement reference recorded
 
 ### Requirement: Ordered values are validated against the agreement's contracted values
 

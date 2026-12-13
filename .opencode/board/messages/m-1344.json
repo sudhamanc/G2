@@ -17,8 +17,12 @@
   "stage": "build",
   "severity": "minor",
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1344"
+  "id": "m-1344",
+  "ackedBy": "technical-designer",
+  "ackedTs": "2026-12-13T00:10:14.808Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-13T00:10:14.865Z"
 }

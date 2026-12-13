@@ -662,8 +662,9 @@ message so downstream agents can challenge it.
 - **D12 — `intake_path` is stored on the order and exposed** as the `intakePath`
   extension field. The spec treats "the order's path" as a property of the
   accepted order ("the accepted order's path and state are unchanged"); storing
-  it makes that directly observable and unambiguous even for a transactional-path
-  order that happens to carry an `agreementReference` (D14). Server-assigned at
+  it makes that directly observable. Under D14 the path is `agreement` **iff**
+  the order carries an `agreementReference`, else `transactional` — so the stored
+  path and the presence of the reference always agree. Server-assigned at
   acceptance; never patched.
 - **D13 — Agreement-read failure mapping.** `completed` → verify + validate.
   `failed` + `retryable` (target-timeout, target-5xx, target-429,
@@ -677,13 +678,23 @@ message so downstream agents can challenge it.
   for the security reviewer):* a 401/403 from the agreement system (credential
   misconfiguration) surfaces as the `target-4xx` 400; the message names the
   agreement system's rejection, so the operator resolves it via the registry.
-- **D14 — The required path governs; a transactional-path order carrying an
-  `agreementReference` is accepted without an agreement read.** The fired rule's
-  `targetPath` (or the default `transactional` when no rule fires) determines
-  the intake path. An agreement read + contracted-value validation happen **iff**
-  the required path is `agreement`. A transactional-path order that carries a
-  reference stores it as-is (retrievable) but the platform does not consult the
-  agreement system — that is what a product-ops transactional override rule means.
+- **D14 — Carrying an `agreementReference` places the order on the agreement
+  path (the reference is the trigger).** An order that carries an
+  `agreementReference` undergoes the agreement read + contracted-value
+  validation, **regardless of the fired rule's `targetPath`**. The routing
+  rules' role is to reject mis-routed **reference-less** orders (the first
+  matching rule requires agreement + no reference → `400 IntakeRoutingRejected`
+  naming that rule); they do **not** suppress the agreement read for an order
+  that carries a reference. A reference-less order that matches no agreement rule
+  (or a transactional rule) is on the transactional path. *Corrected at the LLD
+  follow-up (board m-1344): the original D14 read "the required path governs" —
+  an order carrying a reference but matching no agreement rule was treated as
+  transactional (no read). The agreement-path spec scenarios are triggered by
+  carrying the reference (they state no rule match), and the proposal's demo
+  story describes agreement-path orders as reference-carrying, so the reference
+  is the trigger. The spec's agreement-path requirement was clarified to match;
+  the accept module's agreement-read condition is `agreementReference is not
+  None`, and `intake_path` is `agreement` iff a reference is carried.*
 - **D15 — The agreement read surface is authenticated with an API key
   (`X-Api-Key`), following the NRM/inventory simulator precedent** — not the
   control API's admin JWT. The registry entry declares `api-key` auth with a
@@ -956,9 +967,12 @@ rules in stored order (`priority` ASC, `created_at` ASC). A rule **matches** whe
 every one of its predicates matches (implicit AND). **First-match-wins** (D9):
 the first matching rule's `target_path` is the required path; if no rule matches,
 the default path is `transactional`. The decision carries the fired rule (id +
-name) for the rejection message. Pure — no I/O, no clock/randomness, no catalog
-dependency — so a mis-routed order is rejected before any catalog or agreement
-read (fast, and a catalog outage cannot affect routing).
+name) for the rejection message. The decision's `required_path` drives the
+**mis-routed rejection** (a rule requiring agreement + no reference → `400`); it
+does **not** gate the agreement read — carrying an `agreementReference` does
+(D14). Pure — no I/O, no clock/randomness, no catalog dependency — so a
+mis-routed order is rejected before any catalog or agreement read (fast, and a
+catalog outage cannot affect routing).
 
 **Save-time validation** (rule create/PATCH — a vocabulary check, not a catalog
 check): unknown condition field → `400` naming the field; `op` outside the
@@ -972,11 +986,13 @@ or a mismatched/missing `characteristicName` → `400`; `comparison` outside
 `400`.
 
 **Intake precedence** (the shared accept module): **routing → catalog →
-agreement**. Routing is pure and runs first (a mis-routed order is rejected
-without a catalog read); catalog validation is the delivered stage; the
-agreement read + contracted-value validation run only on the agreement path.
-Both routing and catalog failures are TMF `400`; a mis-routed **and**
-catalog-invalid order reports the routing error (it fires first).
+agreement**. Routing is pure and runs first (a mis-routed order — a rule
+requiring agreement + **no** reference — is rejected without a catalog read);
+catalog validation is the delivered stage; the agreement read + contracted-value
+validation run **iff the order carries an `agreementReference`** (D14 — the
+reference is the trigger, not a rule match). Both routing and catalog failures
+are TMF `400`; a mis-routed **and** catalog-invalid order reports the routing
+error (it fires first).
 
 ### Domain model — agreement client + contracted-value validation
 
@@ -1019,8 +1035,9 @@ AgreementVerificationFailed` naming the reason, nothing stored:
    An order with no customer `relatedParty` → `400` ("order names no customer
    party"). A mismatch → `400` naming the reason.
 
-**Contracted-value validation** (`validation.py`), after verification, only on
-the agreement path. The active validation rules (enabled, `priority` order) are
+**Contracted-value validation** (`validation.py`), after verification, **iff the
+order carries an `agreementReference`** (D14). The active validation rules
+(enabled, `priority` order) are
 loaded; for each rule, the ordered value is resolved from the submitted order and
 the contracted value from the agreement (order items matched to agreement items
 by `productSpecification.id`, D16). `orderedValue comparison contractedValue`
@@ -1076,9 +1093,10 @@ jeopardy timers or rollover guards here (those belong to orchestration, change 6
 delivered function, additive logic). Trigger: API Gateway HTTP API proxy. The
 shared idempotent accept module (`accept.py`) gains, in order: routing
 evaluation (D11 — a mis-routed order **returns** a `400` response so
-`@idempotent` persists it), then the delivered catalog validation, then — on the
-agreement path — the agreement client + contracted-value validation (D13 —
-failures **raise**, key not consumed). New domain services: `routing.py` (pure
+`@idempotent` persists it), then the delivered catalog validation, then — **iff
+the order carries an `agreementReference`** (D14) — the agreement client +
+contracted-value validation (D13 — failures **raise**, key not consumed). New
+domain services: `routing.py` (pure
 evaluation), `agreement.py` (hub invoke + verification), `validation.py`
 (contracted-value checks), `intake_rules.py` (rule CRUD + save-time validation +
 seed). The rule-management endpoints (`intake_rules.py`) authorize with the new
@@ -1234,17 +1252,40 @@ ProductOrdering`, plus the CPQ simulator):**
   save-time validation; `SystemKind` `agreement` (the `hub_system.kind` CHECK
   constraint gains `agreement` via `DROP CONSTRAINT` + `ADD CONSTRAINT … NOT
   VALID` + `ALTER TABLE ASYNC VALIDATE CONSTRAINT` — DSQL requires `NOT VALID`).
-- `Galaxy-dev-ComponentIdentities` [additive]: a product-ordering `hub_caller`
-  row (`component: product-ordering`, `client_id` = product-ordering's M2M
-  client, `mode: http`, `callback_url` null — the agreement read is synchronous,
-  no callback; `enabled: true`), the billing-bridge seed pattern.
+- `Galaxy-dev-ComponentIdentities`: **no change** — the product-ordering M2M
+  client already exists in `PUBLISHER_REGISTRY`.
 - `Galaxy-dev-ProductOrdering` [additive]: the rule tables + migrations +
   default-rule seed CR, the `manageIntakeRules` Cedar policy, `GALAXY_HUB_URL` +
-  `GALAXY_AGREEMENT_SYSTEM_ID`.
+  `GALAXY_AGREEMENT_SYSTEM_ID`, **and the product-ordering `hub_caller` seed**
+  (`component: product-ordering`, `client_id` = product-ordering's M2M client,
+  `mode: http`, `callback_url` / `receiver_secret_arn` null — the agreement read
+  is synchronous, no callback; `enabled: true`), the billing-bridge seed pattern.
 - `Galaxy-dev-CpqSimulator` [additive]: the agreement read surface (a second API
   route `/tmf-api/agreementManagement/v5/{proxy+}` → the same Lambda), the
   `api-key` secret, agreement seeding/control, the new templates.
 - Registry entry `agreement-system` (seeded by the registration script, not CDK).
+
+> **Deviation recorded (board m-1333 → factory arbitration m-1338, ACCEPTED;
+> delivered in commit `2d602eba`).** The original plan (tasks.md 7.2 and this
+> section's first draft) placed the product-ordering `hub_caller` seed in
+> `Galaxy-dev-ComponentIdentities`. That forms a **CloudFormation stack cycle**:
+> the `hub_caller` **table** is created by the IntegrationHub stack's migrations
+> custom resource, and IntegrationHub already depends on ComponentIdentities
+> (its `hubAudienceClientIds` folds in ComponentIdentities client-id tokens —
+> the BB-DEV-1 / m-0857 lesson). Seeding from ComponentIdentities would require
+> ComponentIdentities → IntegrationHub (the table must exist) on top of
+> IntegrationHub → ComponentIdentities (the audience) — a cycle that fails the
+> deploy. The **billing-bridge pattern** the task cites actually places the seed
+> in the *component's own* stack, so the seed was implemented in
+> `Galaxy-dev-ProductOrdering`: `HubCallerSeedFunction` reuses the
+> integration-hub-seed asset with a new `GALAXY_HUB_CALLER_SYNC_READ=true` flag
+> (the handler's http-mode validation requires a callback URL otherwise; the
+> agreement read is synchronous, so `callback_url` / `receiver_secret_arn` are
+> null), `productOrdering.addStackDependency(IntegrationHub)` orders the seed
+> after the `hub_caller` table, and the product-ordering client id joins the
+> hub's `hubAudienceClientIds` (bin/galaxy.ts — required for `/invoke` to accept
+> its bearer). ComponentIdentities itself is unchanged. The design now matches
+> the delivered infra.
 
 ### Error model
 
@@ -1252,7 +1293,7 @@ TMF `Error` schema (`code` + `reason` required, non-empty). New reasons:
 
 | Reason | Status | When |
 |---|---|---|
-| `IntakeRoutingRejected` | 400 | a transactional order matches an agreement-path rule (message names the fired rule + reason) |
+| `IntakeRoutingRejected` | 400 | an order **without** an `agreementReference` matches a rule requiring the agreement path (message names the fired rule + reason) |
 | `AgreementVerificationFailed` | 400 | unknown / non-active agreement, customer not a party, no customer party, agreement system rejected the read (`target-4xx`) |
 | `ContractedValueViolation` | 400 | an ordered value violates an active validation rule (message enumerates each: item, ordered, contracted) |
 | `AgreementSystemUnavailable` | 503 | agreement system unreachable/timeout/5xx, malformed agreement payload, or a registry/configuration fault (unknown-system, ssrf-blocked, mapping-*) |
@@ -1282,7 +1323,11 @@ lacks). Catalog failures keep the delivered `CatalogUnavailable` (503) /
   `tpl-agreement-overqty` (agreement-path, quantity 8 > contracted 5).
   Submitted via `POST /_sim/cpq/submissions` with a `templateId` override over
   both sync and async channels (the delivered identity resolution keeps one
-  `externalId` / `Idempotency-Key` per template across channels).
+  `externalId` / `Idempotency-Key` per template across channels). **Per D14 an
+  agreement-path integration order need only carry an `agreementReference` — it
+  does not also have to match a complexity rule** (the reference is the trigger);
+  the mis-routed template is the one that relies on a rule firing (12 sites >
+  threshold, no reference).
 - **Catalog seed:** the product specifications the templates + agreements
   reference (`ps-1`, …) must exist and be `active` (the catalog-validation
   seed), so agreement-path orders pass catalog validation.
