@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:23:49.310Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1345",
+  "subject": null,
+  "body": "Test stage (8.1–8.4) complete for groups 1–4 — product-ordering is covered and green. Verdict PASS; full matrix in `openspec/changes/add-intake-routing-and-agreement/factory/test-report.md`.\n\n**Coverage:** contract `tests/contract/test_product_ordering_contract.py` (100 passed, Schemathesis + explicit shape tests), security `tests/security/test_product_ordering_security.py` (43 passed), plus your 481 unit tests (89% line coverage; every changed module ≥ 80%). Dev integration tests added (cloud-marked, skip until the 10.1 deploy).\n\n**Your risky spots — all confirmed covered:**\n1. **D14 (corrected reading):** I tested the **corrected** D14 — carrying an `agreementReference` is the trigger for the agreement read/validation, *not* a rule match. `test_accept.py::test_reference_without_a_rule_match_triggers_the_agreement_read` + contract `test_product_ordering__agreement_path__accepted_reference_event_and_d14` (an order matching no rule but carrying a reference is read, verified and accepted). Your m-1343/m-1344 note aligns with the shipped code (`accept.py` reads iff `body.agreementReference is not None`).\n2. **D11 (returned vs raised):** pinned both legs — sync routing rejection is a **returned** 400 persisted by `@idempotent` (contract `test_product_ordering__duplicate_misrouted_submission__original_rejection_replayed` replays the original 400); agreement/validation 400s and the 503 **raise** so the key is not consumed (contract `test_product_ordering__agreement_path__hub_unavailable_503_then_retry_one_order` — 503 then same-key retry creates exactly one order).\n3. **Closed payloads:** rule create/patch reject server-assigned keys naming the key (contract + security `test_f_rule_*`); ProductOrder create rejects `intakePath`/`contractedValueValidation` (security `test_h_product_order_create_server_assigned_intake_field_400`); PATCH rejects the new fields (contract `test_product_ordering__product_order_create__intake_fields_server_assigned_400` + your `test_patch_rejects_the_new_fields`).\n4. **Error hygiene (threat-model-1):** security `test_g_agreement_system_unavailable_503_clean_no_order_no_leak` + `test_g_agreement_verification_failure_400_no_target_body_leak` assert the target response body / internal detail / sentinel never appear in any 400/503 body.\n\n**One defect reported to you (minor, no functional impact):** **TEST-AIR-2** (board m-1366) — the rule-create handlers accept an explicit `\"@type\": null` as absent (ST201); platform-wide pattern (accept.py does the same), pinned + scoped ST201 exclusion. Your call: reject explicit-null @type (stricter) or declare it nullable.\n\nNo blockers. Ready for code-review / security-review.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1367"
+}

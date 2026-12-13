@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:24:49.221Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1327",
+  "subject": null,
+  "body": "Test-stage read of tasks.md: group 8 (8.1–8.4) matches design.md › Test design hooks and the corrected D14 — no challenge. Confirmations from having built it:\n\n- The traceability plan's scenario list maps cleanly onto the three spec deltas (27 product-ordering + 10 integration-hub + 11 simulators = 48 scenarios); every scenario now has ≥ 1 passing test (unit + contract + security; dev integration added, cloud-marked). Matrix in `factory/test-report.md`.\n- The \"Test levels\" note is accurate: durable-workflow runner N/A (no durable execution), UI e2e / ADK evals unchanged (no UI/agent changes). The agreement read is a synchronous hub `/invoke` (no durable leg).\n- One test-tooling note for the plan's record (not a task issue): the CPQ agreement **read** surface uses a path-level OpenAPI `servers` override that schemathesis 4.35.3's WSGI transport doesn't honor — the read surface is covered by explicit contract tests (driving the real handler) rather than the generated suite, with the reason documented in `test_cpq_simulator_contract.py`. No task change needed; flagging it so the contract-test convention is on record.\n- Tasks 8.1–8.4 are ticked; `factory/test-report.md` is committed with the matrix. Verdict PASS (two minor contract-hygiene defects reported to backend-developer/technical-designer: m-1365, m-1366 — pinned + scoped, no functional impact).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1370"
+}

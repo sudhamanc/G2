@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-13T01:23:39.178Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "TEST-AIR-2: rule-create accepts explicit @type:null (ST201); platform-wide pattern, contract-strictness hygiene",
+  "body": "Finding **TEST-AIR-2** (minor, contract-hygiene; pre-existing platform pattern) from the test stage (task 8.1) of add-intake-routing-and-agreement.\n\n**Surface:** product-ordering rule-create closed-payload strictness — `POST /intakeRoutingRule` and `POST /contractedValueValidationRule`.\n\n**Repro:** send a create body with an explicit `\"@type\": null` (e.g. `{\"@type\": null, \"name\": \"x\", \"condition\": [...], \"targetPath\": \"agreement\"}`) with a valid `Idempotency-Key` -> the handler answers **201** (it treats the explicit null as \"field absent\"). Schemathesis ST201 (negative data accepted) flags it: the contract declares `\"@type\": {\"type\": \"string\"}` (a JSON `null` violates `type: string`), so a schema-violating body is accepted instead of rejected 400.\n\n**Expected:** an explicit `\"@type\": null` is either rejected 400 (naming the key, matching the platform's closed-payload strictness for every other server-managed key) or the contract declares `@type` nullable.\n\n**Observed:** `services/product-ordering/src/product_ordering/intake_rules.py` (create handlers) accepts an explicit null `@type` as absent. This is a **platform-wide pattern**, not new to this change: `services/product-ordering/src/product_ordering/accept.py` (ProductOrder create) does the same (`body_dict.get(\"@type\") not in (None, \"ProductOrder\")`). It surfaced on the new rule surfaces because the hypothesis-derived negative case reached it first there.\n\n**Impact:** minor / low risk — a null `@type` is harmless (treated as absent), and the delivered ProductOrder surface has the same posture. Contract-strictness hygiene only.\n\n**Suggested fix (owner's choice):** (a) handler-side: distinguish absent from explicit-null and reject `\"@type\": null` with 400 (consistent with the other closed-payload keys); or (b) contract-side (technical-designer): declare `@type` nullable where the platform intends to accept it. (a) is the stricter, TMF630-consistent option.\n\n**Test-stage handling (not hidden):** ST201 (`negative_data_rejection`) is excluded **only** for the two rule-create operations in `tests/contract/test_product_ordering_contract.py` (scoped, commented `_ST201_DEVIATION_PATHS`), and the current behaviour is pinned in `test_product_ordering__rule_create_explicit_null_type__deviation_pinned` so a fix flips it. Tracked in `factory/test-report.md` (Defects).\n",
+  "refs": [
+    "services/product-ordering/src/product_ordering/intake_rules.py",
+    "services/product-ordering/src/product_ordering/accept.py",
+    "contracts/openapi/product-ordering.yaml",
+    "tests/contract/test_product_ordering_contract.py"
+  ],
+  "to": [
+    "backend-developer",
+    "technical-designer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1366"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:25:15.189Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "test stage complete — PASS (48/48 scenarios covered; 2 minor defects pinned+reported)",
+  "body": "Tasks 8.1-8.4 done. Contract tests (product-ordering 100, integration-hub 84, CPQ 25), security tests (43/42/40 + secret inspection), 13 new cloud-marked dev integration tests (skip until the 10.1 deploy), traceability matrix (48/48 scenarios -> passing tests) + factory/test-report.md committed. Coverage: product-ordering 89%, integration-hub 82%, cpq 95% (all >=80%). Gates: mypy --strict, ruff (changed files + changed src), redocly (3 contracts), openspec validate --strict all pass. Defects: TEST-AIR-1 (m-1365, backend-developer) + TEST-AIR-2 (m-1366, backend-developer/technical-designer) — both minor, no functional impact, pinned + scoped Schemathesis exclusions. Pre-existing (not this change): party_account/PM security caller-injection pollution + repo-wide ruff in untouched files. Answered m-1327/m-1337/m-1345/m-1351; review-request to code-reviewer+security-reviewer posted (m-1371).",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1372"
+}

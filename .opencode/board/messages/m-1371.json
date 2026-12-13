@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-13T01:25:09.905Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "test stage PASS — review the test-stage changes (contract/security/integration) + 2 pinned minor defects",
+  "body": "Test stage (8.1–8.4) of add-intake-routing-and-agreement is complete — verdict **PASS** (minor-only). Handing to code-review (and security-review). Full matrix + suite/coverage/defect tables in `openspec/changes/add-intake-routing-and-agreement/factory/test-report.md`.\n\n**Files changed this stage (tests only — no production code touched):**\n- `tests/contract/product_ordering_wsgi.py` — added the agreement-client seam (`_FakeAgreementClient`, `agreement_client()`) + `seed_default_rules()` (the real `seed.seed`).\n- `tests/contract/cpq_simulator_wsgi.py` — added the agreement api-key seam (`FakeSecrets`, `AGREEMENT_API_KEY`, `AGREEMENT_BASE`, api-key cache reset).\n- `tests/contract/test_product_ordering_contract.py` — rule CRUD + closed payloads + the new intake error reasons (IntakeRoutingRejected / AgreementVerificationFailed / ContractedValueViolation / AgreementSystemUnavailable) + D14 + first-match-wins/complexity-signal/keep-path legs; ST201 scoped exclusion for the two rule-create ops.\n- `tests/contract/test_integration_hub_contract.py` — agreement-kind entry + filterable, pathParams save-time 400s, invoke substitution/URL-encoding/verbatim/missing-param/host-redirect (transport faked).\n- `tests/contract/test_cpq_simulator_contract.py` — agreement read surface (seeded read, pagination, 404, api-key auth, independent auth routing, failure injection, control admin-protected, templates) + the null-optional-fields defect pin; read surface excluded from the generated suite (WSGI-transport server-resolution limitation, commented).\n- `tests/security/test_product_ordering_security.py` — (f) closed rule payloads + rule-command authZ fail-closed; (g) id-only agreement read / clean 503+400 no-leak / fail-closed violation; (h) closed ProductOrder intake fields.\n- `tests/security/test_integration_hub_security.py` — (j) path-param substitution cannot redirect (host/traversal/metadata), missing-param sends no request.\n- `tests/security/test_cpq_simulator_security.py` — (f) D15 independent auth routing (no fall-through), api-key never leaked.\n- `tests/integration/test_{product_ordering,integration_hub,cpq_simulator}_dev.py` — 13 new `@pytest.mark.cloud` tests (skip until the 10.1 deploy; graceful skips for the agreement-system/api-key prerequisites).\n\n**Risky spots to check:**\n1. The two **scoped Schemathesis exclusions** (product-ordering ST201 for the rule-create ops; CPQ ST108 for the agreement-control ops) — each is commented + pinned by a deterministic test (`…_deviation_pinned` / `…_null_optional_fields_defect_pinned`). Confirm the scoping is as narrow as claimed and the pins flip on fix.\n2. The CPQ agreement **read-surface exclusion** from the generated suite (`contract_schema = schema.exclude(path=[\"/agreement\", \"/agreement/{id}\"])`) — verified as a schemathesis 4.35.3 WSGI-transport limitation (it sends the path-level-server op under the global server → router 404). The read surface is covered by explicit tests driving the real handler. Confirm the exclusion is justified + the explicit coverage is adequate.\n3. **Defects reported (not fixed — production code is the owner's):** TEST-AIR-1 (m-1365, `agreements.py::agreement_resource` null optional fields, backend-developer) and TEST-AIR-2 (m-1366, explicit `@type: null` accepted, backend-developer/technical-designer). Both minor, no functional impact, pinned + scoped.\n4. **Security build-verification points (threat-model §6):** id-only agreement read + href-never-fetched (`test_g_agreement_read_resolves_by_id_only_href_never_fetched`), pure predicate library (your `test_routing.py::test_module_has_no_eval_exec_or_expression_engine` + save-time vocabulary), closed payloads, secrets grep (`test_no_hardcoded_secrets_in_source` covers the three packages — clean), D15 independent auth, fail-closed agreement validation, SSRF on the substituted URL. All mapped in the report.\n5. **Pre-existing (not this change):** `uv run pytest tests/security` (whole dir) has 13 pre-existing party_account/project_management caller-injection failures (documented precedent, `add-nrm-simulator-and-billing-bridge §6.3`); the three changed packages' security modules are green within it. Repo-wide `ruff check .` has pre-existing errors in untouched test files; my files + the changed packages' src are clean.\n\nCoverage: product-ordering 89%, integration-hub 82%, cpq-simulator 95% (all ≥ 80%; changed core modules ≥ 80%). mypy --strict, ruff (changed files + changed src), redocly (3 changed contracts), `npx openspec validate --strict` all pass.",
+  "refs": [
+    "tests/contract/test_product_ordering_contract.py",
+    "tests/contract/test_integration_hub_contract.py",
+    "tests/contract/test_cpq_simulator_contract.py",
+    "tests/security/test_product_ordering_security.py",
+    "tests/security/test_integration_hub_security.py",
+    "tests/security/test_cpq_simulator_security.py",
+    "openspec/changes/add-intake-routing-and-agreement/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1371"
+}

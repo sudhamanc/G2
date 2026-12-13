@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-13T01:23:30.751Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "TEST-AIR-1: CPQ agreement_resource emits null for absent optional fields (ST108 contract violation)",
+  "body": "Defect **TEST-AIR-1** (minor, contract-conformance) found in the test stage (task 8.1) of add-intake-routing-and-agreement.\n\n**Surface:** simulators › \"The CPQ simulator stands in for the agreement system with a TMF651 agreement surface\" — scenario \"The agreement surface matches its published description\".\n\n**Repro (deterministic):** read a seeded agreement that carries no `description` (all three demo agreements agr-1/agr-2/agr-3 carry none): `GET /tmf-api/agreementManagement/v5/agreement/agr-1` with a valid `X-Api-Key` -> 200 with `\"description\": null`. Schemathesis ST108 (response violates schema) fires on `POST /_sim/cpq/agreements` for a generated case that seeds an agreement without a description.\n\n**Expected:** the `Agreement` response **omits** absent optional fields (TMF630 convention). The contract `contracts/openapi/simulators/cpq.yaml` 1.1.0 declares `Agreement.description` (and `agreementType`, ...) as non-nullable `type: string`.\n\n**Observed:** `simulators/cpq/src/cpq_simulator/agreements.py::agreement_resource` serializes every field with `item.get(...)`, so an absent `description`/`agreementType`/`agreementPeriod`/`engagedParty`/`agreementItem` is emitted as `null`, violating the published schema.\n\n**Impact:** minor — contract hygiene, no functional impact. The platform's own agreement client (`services/product-ordering/src/product_ordering/agreement.py::Agreement`) parses `description: str | None`, so intake is unaffected. But the simulator's published contract is violated on its own seeded data.\n\n**Suggested fix:** omit `None` values from the `agreement_resource` projection (TMF630: absent optional fields are omitted, not nulled).\n\n**Test-stage handling (not hidden):** the ST108 check is excluded **only** for the two agreement-control operations (`POST /agreements`, `PUT /agreements/{id}/state`) in `tests/contract/test_cpq_simulator_contract.py` (scoped, commented), and the current behaviour is pinned deterministically in `test_cpq_simulator__agreement_surface__null_optional_fields_defect_pinned` so the fix flips it. Reported per the raise-don't-work-around rule. Tracked in `factory/test-report.md` (Defects).\n",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/agreements.py",
+    "contracts/openapi/simulators/cpq.yaml",
+    "tests/contract/test_cpq_simulator_contract.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1365"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T00:26:13.860Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "test stage started — groups 8.1-8.4",
+  "body": "Starting contract tests (8.1), dev integration tests (8.2), security tests (8.3) and the traceability matrix + test-report (8.4) for add-intake-routing-and-agreement. Dev integration tests follow the @pytest.mark.cloud convention (skip unless GALAXY_RUN_CLOUD_TESTS=1) since the deploy is task 10.1. Will answer m-1327, m-1337, m-1345, m-1351 in-thread.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1354"
+}
