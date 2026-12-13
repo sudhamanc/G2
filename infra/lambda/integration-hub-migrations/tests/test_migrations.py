@@ -5,7 +5,9 @@ Proves, with an in-memory fake connection (no AWS, no cluster):
 - every bundled migration is applied in version order, one statement per
   transaction (DSQL rule 9), and recorded in ``schema_migrations``;
 - re-running applies nothing (idempotent — the deploy re-run gate holds);
-- ``CREATE INDEX ASYNC`` jobs are waited on via ``sys.wait_for_job``;
+- async DDL jobs (``CREATE INDEX ASYNC`` and the 0015
+  ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) are waited on via
+  ``sys.wait_for_job`` (RC-IA-4);
 - the bundled ``sql/`` directory is byte-identical to
   ``services/integration-hub/migrations/`` (the single source of truth — the
   copies can never drift silently);
@@ -23,7 +25,7 @@ import pytest
 from galaxy_integration_hub_migrations.handler import lambda_handler
 from galaxy_integration_hub_migrations.migrate import (
     SCHEMA_MIGRATIONS_DDL,
-    _is_async_index_ddl,
+    _is_async_ddl,
     _strip_sql_comments,
     run_migrations,
 )
@@ -38,9 +40,15 @@ SERVICE_MIGRATIONS_DIR = (
     Path(__file__).resolve().parents[4] / "services" / "integration-hub" / "migrations"
 )
 
-#: Five ``hub_*`` tables + seven async indexes.
-EXPECTED_MIGRATION_COUNT = 12
+#: Five ``hub_*`` tables + seven async indexes + the three kind-CHECK-widening
+#: migrations (0013 drop / 0014 add NOT VALID / 0015 async validate —
+#: add-intake-routing-and-agreement task 5.2; RC-IA-1).
+EXPECTED_MIGRATION_COUNT = 15
+#: The CREATE TABLE / CREATE INDEX statements (0013–0015 are ALTER TABLE).
+EXPECTED_DDL_COUNT = 12
 EXPECTED_ASYNC_INDEX_COUNT = 7
+#: The 0015 async validate-constraint job (RC-IA-4 — waited on like an index).
+EXPECTED_VALIDATE_JOB_COUNT = 1
 
 
 class FakeResult:
@@ -57,8 +65,9 @@ class FakeConn:
     """In-memory DSQL connection fake recording every statement.
 
     ``schema_migrations`` is a set of applied versions; DDL statements are
-    recorded in order. ``CREATE INDEX ASYNC`` statements return a job id so
-    the wait path is exercised.
+    recorded in order. Async DDL (``CREATE INDEX ASYNC`` and
+    ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) statements return a job id
+    so the wait path is exercised.
     """
 
     def __init__(self, applied: set[str] | None = None) -> None:
@@ -91,7 +100,7 @@ class FakeConn:
             assert params is not None
             self.applied.add(str(params[0]))
             return FakeResult([])
-        if _is_async_index_ddl(sql):
+        if _is_async_ddl(sql):
             self.job_seq += 1
             return FakeResult([(f"job-{self.job_seq}",)])
         return FakeResult([])
@@ -119,7 +128,9 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == EXPECTED_MIGRATION_COUNT
+    # 0013–0015 are ALTER TABLE statements (not CREATE), so the DDL count is
+    # below the migration count (RC-IA-1).
+    assert len(ddl_statements) == EXPECTED_DDL_COUNT
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -163,8 +174,10 @@ def test_async_index_jobs_are_waited_on() -> None:
         if sql.startswith("CALL sys.wait_for_job")
     ]
     # The seven async-index migrations (0006–0012) each return a job id that is
-    # waited on before the version is recorded.
-    assert len(waits) == EXPECTED_ASYNC_INDEX_COUNT
+    # waited on before the version is recorded — plus the 0015 async
+    # validate-constraint job (RC-IA-4: the kind-CHECK validation is waited on
+    # too, so a failing validation fails the migration).
+    assert len(waits) == EXPECTED_ASYNC_INDEX_COUNT + EXPECTED_VALIDATE_JOB_COUNT
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -174,7 +187,7 @@ def test_wait_falls_back_to_polling_when_no_job_id(
     class NoJobConn(FakeConn):
         def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])  # no job id (e.g. a fake)
             return result
 
@@ -202,7 +215,7 @@ def test_wait_gives_up_on_a_stuck_job() -> None:
             if sql.startswith("SELECT job_id FROM sys.jobs"):
                 return FakeResult([("job-stuck",)])
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])
             return result
 

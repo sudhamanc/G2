@@ -5,7 +5,9 @@ Proves, with an in-memory fake connection (no AWS, no cluster):
 - every bundled migration is applied in version order, one statement per
   transaction (DSQL rule 9), and recorded in ``schema_migrations``;
 - re-running applies nothing (idempotent — the deploy re-run gate holds);
-- ``CREATE INDEX ASYNC`` jobs are waited on via ``sys.wait_for_job``;
+- async DDL jobs (``CREATE INDEX ASYNC`` and the 0019
+  ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) are waited on via
+  ``sys.wait_for_job`` (RC-IA-4);
 - the bundled ``sql/`` directory is byte-identical to
   ``services/product-ordering/migrations/`` + ``services/product-ordering/outbox/``
   (the single source of truth — the copies can never drift silently);
@@ -23,7 +25,7 @@ import pytest
 from galaxy_product_ordering_migrations.handler import lambda_handler
 from galaxy_product_ordering_migrations.migrate import (
     SCHEMA_MIGRATIONS_DDL,
-    _is_async_index_ddl,
+    _is_async_ddl,
     _strip_sql_comments,
     run_migrations,
 )
@@ -56,7 +58,7 @@ class FakeConn:
     """In-memory DSQL connection fake recording every statement.
 
     ``schema_migrations`` is a set of applied versions; DDL statements are
-    recorded in order. ``CREATE INDEX ASYNC`` statements return a job id so
+    recorded in order. Async DDL statements return a job id so
     the wait path is exercised.
     """
 
@@ -90,7 +92,7 @@ class FakeConn:
             assert params is not None
             self.applied.add(str(params[0]))
             return FakeResult([])
-        if _is_async_index_ddl(sql):
+        if _is_async_ddl(sql):
             self.job_seq += 1
             return FakeResult([(f"job-{self.job_seq}",)])
         return FakeResult([])
@@ -170,8 +172,10 @@ def test_async_index_jobs_are_waited_on() -> None:
     ]
     # The ten async-index migrations (0006–0012 + the outbox published_at
     # index + 0016/0017 from add-intake-routing-and-agreement) each return a
-    # job id that is waited on before the version is recorded.
-    assert len(waits) == 10
+    # job id that is waited on before the version is recorded — plus the 0019
+    # async validate-constraint job (RC-IA-4: the intake_path CHECK validation
+    # is waited on too, so a failing validation fails the migration).
+    assert len(waits) == 11
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -181,7 +185,7 @@ def test_wait_falls_back_to_polling_when_no_job_id(
     class NoJobConn(FakeConn):
         def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])  # no job id (e.g. a fake)
             return result
 
@@ -209,7 +213,7 @@ def test_wait_gives_up_on_a_stuck_job() -> None:
             if sql.startswith("SELECT job_id FROM sys.jobs"):
                 return FakeResult([("job-stuck",)])
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])
             return result
 
