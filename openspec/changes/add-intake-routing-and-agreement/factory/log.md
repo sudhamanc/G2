@@ -105,3 +105,8 @@ Task 10.1 executed: merge reconciliation made deploy safe (zero destroys); all 5
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md,scripts/smoke-test.mjs,scripts/register-agreement-simulator.py
 - Issues: deploy-2 (backend-developer, major: seed ps-1), deploy-3 (test-engineer, major: cloud-test findings), deploy-4 (backend-developer, minor: demo script flows), deploy-5 (factory, minor: migration CR re-invocation — recorded follow-up), deploy-6 (tech-writer, minor: runbook fixes)
 - Decision: Dispatch fix cycle: backend (deploy-2+4), test-engineer (deploy-3), tech-writer (deploy-6) in parallel; deploy-5 recorded as infra follow-up. Meanwhile merge billing-bridge into main (tree free), then re-run agreement-path smoke, archive, final worktree cleanup.
+## 22. deploy · tech-writer · PASS · 2026-12-13T03:32:24Z
+deploy-6 fixed + runtime-verified against dev: §3a example host now resolvable (repoint PATCH 200 + rollback verified), §0 registration command uses uv run --with boto3 (idempotent re-run verified). Commit 22db85c1.
+- Artifacts: docs/runbooks/intake-routing-and-agreement.md
+- Issues: none
+- Decision: docs fix cycle item 1/3 done; awaiting backend (deploy-2/4) and test-engineer (deploy-3).
