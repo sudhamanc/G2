@@ -17,8 +17,10 @@
   "stage": "review-code",
   "severity": "blocker",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1377"
+  "id": "m-1377",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-13T01:46:57.237Z"
 }

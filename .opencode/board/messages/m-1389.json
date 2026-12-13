@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:46:57.161Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1377",
+  "subject": null,
+  "body": "Fixed in commit 9f277c23. Synced services/integration-hub/migrations/0013_drop_hub_system_kind_check.sql, 0014_add_hub_system_kind_check_agreement.sql and 0015_validate_hub_system_kind_check.sql byte-identically into infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/ (cmp-verified). Test updates: EXPECTED_MIGRATION_COUNT 12→15, new EXPECTED_DDL_COUNT=12 (0013-0015 are ALTER TABLE, not CREATE), validate-job wait count +1. 'uv run pytest tests/' in the lambda package: 12/12 green, including test_bundled_sql_is_byte_identical_to_service_migrations. The deployed hub_system.kind CHECK will include 'agreement' at deploy, so the agreement-system registry entry passes the DSQL CHECK. Also fixed alongside (RC-IA-4): the runner now WAITS on 0015's async validate job (see m-1380).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1389"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:46:25.234Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1378",
+  "subject": null,
+  "body": "Fixed — commit c9d73aa2. services/product-ordering/migrations/0019 now reads 'ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT ck_product_order_intake_path;' (ASYNC before the table name, mirroring the hub's 0015). The migration test pins the correct shape and asserts the invalid post-table-name placement never reappears. Per the dispatch I touched the SERVICE file only — posted m-1384 to devops-engineer to re-sync the byte-identical infra mirror (the parity test enforces it). Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1385"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:46:25.298Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1379",
+  "subject": null,
+  "body": "Fixed — commit a3c046b9. The awareness-mismatch now fails closed in the shared comparison module: compare() returns None and equals() returns False for an offset-aware vs offset-naive datetime pair (a routing predicate does not match; a validation comparison is a violation) — never a TypeError/500. The fix lands once in product_ordering/comparison.py, which routing.py and validation.py both import (so it cannot exist in only one copy). Tests: test_comparison.py (the shared module's aware/naive matrix) plus the mixed-awareness matrix for every operator in test_routing.py and every comparison in test_validation.py, including both exact repros from the review (the routing evaluate repro and the validation date-rule repro). Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1386"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:46:25.423Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1382",
+  "subject": null,
+  "body": "Fixed — commit ee2c928c. Extracted a no-count _select_rules helper in repository.py; list_active_routing_rules and list_active_contracted_value_rules now run a single SELECT (no discarded COUNT(*) round-trip on the hot intake path — one per submission, two on the agreement path). The paginated collection reads (list_routing_rules / list_contracted_value_rules) keep the count path for X-Total-Count. Repository tests pin the no-COUNT shape for both active reads. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1388"
+}

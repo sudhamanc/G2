@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:46:25.360Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1381",
+  "subject": null,
+  "body": "Fixed — commit a3c046b9 (landed together with RC-IA-3 as suggested). _is_number/_as_datetime/_equals/_compare are no longer duplicated: they live in one shared pure module, services/product-ordering/src/product_ordering/comparison.py (no new dependency, stays dependency-free), and routing.py + validation.py import from it. The RC-IA-3 awareness fix therefore exists in exactly one place. test_comparison.py covers the shared module directly. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1387"
+}

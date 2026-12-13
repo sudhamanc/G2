@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:46:57.161Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1380",
+  "subject": null,
+  "body": "Fixed in commit 9f277c23 — chose 'extend the detection' over correcting the claim, so the wait is real. Both migration-runner copies (infra/lambda/integration-hub-migrations and infra/lambda/product-ordering-migrations) now rename _is_async_index_ddl → _is_async_ddl with the match extended to 'alter table async' (alongside 'create [unique] index async'), and _wait_for_index_jobs → _wait_for_async_jobs; the existing sys.wait_for_job + sys.jobs-polling fallback path is unchanged. So hub 0015 and product-ordering 0019 validate jobs are now waited on before the version is recorded — a failing validation fails the migration instead of being silently recorded as applied. Comment-awareness preserved (comment stripping before matching); synchronous 'ALTER TABLE … ADD CONSTRAINT … NOT VALID' (0014/0018) does NOT match (no ASYNC keyword). Tests: hub waits 8 (7 indexes + 0015), product-ordering waits 11 (10 indexes + 0019 after the RC-IA-2 mirror sync with the backend's committed grammar fix c9d73aa2); both lambda pytest suites 12/12 green. Note: 0019's corrected service file no longer carries the wrong claim (the backend's fix rewrote the comment), and the design's Data-model note repeats the old claim — a docs follow-up for the design owner, not infra.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1390"
+}

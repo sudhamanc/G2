@@ -70,3 +70,8 @@ Implementation faithful to specs/design/contracts with strong tests, but 3 defec
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/review-code.md
 - Issues: review-code-1 (devops-engineer, blocker), review-code-2 (backend-developer, blocker), review-code-3 (backend-developer, major), review-code-4 (devops-engineer, minor), review-code-5 (backend-developer, minor), review-code-6 (backend-developer, minor)
 - Decision: Dispatch fixes to devops-engineer (RC-IA-1, RC-IA-4 + mirror syncs) and backend-developer (RC-IA-2 service file, RC-IA-3, RC-IA-5, RC-IA-6) in parallel; then test-engineer regression + code-reviewer re-run. Cycle 1 of 2.
+## 15. build · devops-engineer · PASS · 2026-12-13T01:47:31Z
+Review fixes (commit 9f277c23): RC-IA-1 hub migrations 0013-0015 synced into deploy bundle (parity test green); RC-IA-4 both migration runners detect+wait on ALTER TABLE ASYNC VALIDATE jobs; RC-IA-2 mirror byte-identical to backend's grammar fix c9d73aa2. jest 468/468, lambda pytest 12/12, synth nag-clean.
+- Artifacts: infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/0013_drop_hub_system_kind_check.sql,infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/migrate.py
+- Issues: build-2 (technical-designer, minor: design.md data-model note correction — docs follow-up), build-3 (factory, minor: sibling migration-runner copies carry old detection — consistency follow-up)
+- Decision: Awaiting backend fixes (RC-IA-2/3/5/6); then test-engineer regression + code-reviewer re-run.

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-13T01:46:16.834Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "RC-IA-2 fixed in the service file — infra mirror re-sync needed (parity test)",
+  "body": "Commit c9d73aa2 (fix(product-ordering): migration 0019 ASYNC placement — DSQL grammar) corrected services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql to the DSQL-supported form 'ALTER TABLE ASYNC product_order VALIDATE CONSTRAINT ck_product_order_intake_path;' (ASYNC before the table name, mirroring the hub's 0015).\n\nPer the RC-IA-2 dispatch I touched the SERVICE file only — the byte-identical infra mirror (infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/0019_validate_ck_product_order_intake_path.sql) is yours to re-sync; the parity test enforces the two match. Please re-sync the mirror so the ProductOrdering migrations custom resource applies cleanly (the old placement is a syntax error against real DSQL).",
+  "refs": [
+    "services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1384"
+}
