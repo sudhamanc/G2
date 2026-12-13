@@ -2,8 +2,8 @@
 
 ## 1. Contracts and baseline
 
-- [ ] 1.1 [devops-engineer] Consistent operational state: define and lint the local board contract and capture a sanitized intake routing fixture; verify: contract lint and fixture reproduces deploy PASS with pending testing.
-- [ ] 1.2 [devops-engineer] Acknowledged operator controls: threat-model loopback sessions, worktree trust, receipts and capability negotiation; verify: security review covers origin, replay and credential isolation.
+- [x] 1.1 [devops-engineer] Consistent operational state: define and lint the local board contract and capture a sanitized intake routing fixture; verify: contract lint and fixture reproduces deploy PASS with pending testing.
+- [x] 1.2 [devops-engineer] Acknowledged operator controls: threat-model loopback sessions, worktree trust, receipts and capability negotiation; verify: security review covers origin, replay and credential isolation.
 
 ## 2. One connected change
 

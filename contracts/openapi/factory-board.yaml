@@ -1,0 +1,114 @@
+openapi: 3.1.0
+info:
+  title: Galaxy local factory board
+  version: 1.0.0
+  description: Private loopback workspace. Mutations require the page session and matching origin.
+  license: {name: Proprietary}
+servers: [{url: 'http://localhost:4711'}]
+security: [{session: []}]
+paths:
+  /api/snapshot:
+    get:
+      operationId: snapshot
+      summary: Read one revision of changes, threads, sources and runner receipts
+      responses:
+        '200': {$ref: '#/components/responses/Data'}
+        '304': {description: Unchanged ETag}
+        '401': {$ref: '#/components/responses/Error'}
+  /api/board:
+    get:
+      operationId: board
+      summary: Read board messages
+      responses: {'200': {$ref: '#/components/responses/Data'}, '401': {$ref: '#/components/responses/Error'}}
+  /api/kanban:
+    get:
+      operationId: kanban
+      summary: Read cards
+      responses: {'200': {$ref: '#/components/responses/Data'}, '401': {$ref: '#/components/responses/Error'}}
+  /api/plan:
+    get:
+      operationId: plan
+      summary: Read tracks and edges
+      responses: {'200': {$ref: '#/components/responses/Data'}, '401': {$ref: '#/components/responses/Error'}}
+  /api/thread:
+    get:
+      operationId: thread
+      summary: Inspect one conversation
+      parameters: [{in: query, name: key, required: true, schema: {type: string}}]
+      responses: {'200': {$ref: '#/components/responses/Data'}, '404': {$ref: '#/components/responses/Error'}}
+  /api/traces:
+    get:
+      operationId: traces
+      summary: Read bounded factory telemetry
+      parameters:
+        - {in: query, name: days, schema: {type: integer, enum: [1,7,30]}}
+        - {in: query, name: change, schema: {type: string}}
+      responses: {'200': {$ref: '#/components/responses/Data'}, '503': {$ref: '#/components/responses/Error'}}
+  /api/post:
+    post:
+      operationId: postMessage
+      summary: Post as local human
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses: {'200': {$ref: '#/components/responses/Data'}, '400': {$ref: '#/components/responses/Error'}}
+  /api/reply:
+    post:
+      operationId: reply
+      summary: Reply to a source-qualified thread
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses: {'200': {$ref: '#/components/responses/Data'}, '409': {$ref: '#/components/responses/Error'}}
+  /api/lifecycle:
+    post:
+      operationId: transition
+      summary: Update a human-owned lifecycle
+      requestBody: {$ref: '#/components/requestBodies/Message'}
+      responses: {'200': {$ref: '#/components/responses/Data'}, '403': {$ref: '#/components/responses/Error'}}
+  /api/controls:
+    post:
+      operationId: requestControl
+      summary: Confirm a command against an exact runner revision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [run, change, stage, attempt, revision, action, requestId]
+              properties:
+                run: {type: string}
+                change: {type: string}
+                stage: {type: string}
+                attempt: {type: integer}
+                revision: {type: integer}
+                action: {enum: [pause, resume, retry]}
+                requestId: {type: string, format: uuid}
+      responses:
+        '202': {$ref: '#/components/responses/Data'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: header, name: X-Board-Session}
+  requestBodies:
+    Message:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [source]
+            properties:
+              source: {type: string}
+              key: {type: string}
+              id: {type: string}
+              body: {type: string}
+              subject: {type: string}
+              kind: {type: string}
+              change: {type: string}
+              action: {enum: [ack, fix, verify, close, reopen]}
+  responses:
+    Data:
+      description: Local projection or request receipt
+      content: {application/json: {schema: {type: object}}}
+    Error:
+      description: Safe operator error
+      content: {application/json: {schema: {type: object, properties: {error: {type: string}}}}}
