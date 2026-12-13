@@ -29,7 +29,11 @@ from cpq_testkit import (
 )
 
 from cpq_simulator import deps
-from cpq_simulator.seed import SEED_AGREEMENTS, SEED_TEMPLATES
+from cpq_simulator.seed import (
+    AGREEMENT_DEMO_PRODUCT_SPEC_ID,
+    SEED_AGREEMENTS,
+    SEED_TEMPLATES,
+)
 
 AGREEMENT_SURFACE = f"{AGREEMENT_BASE}/agreement"
 
@@ -56,7 +60,7 @@ def test_read_seeded_agreement_with_contracted_values(api: Any) -> None:
     assert agreement["agreementPeriod"]["endDateTime"] == "2027-06-30T00:00:00Z"
     # agreement items with contracted values
     item = agreement["agreementItem"][0]
-    assert item["productSpecification"]["id"] == "ps-1"
+    assert item["productSpecification"]["id"] == AGREEMENT_DEMO_PRODUCT_SPEC_ID
     assert item["quantity"] == 5
     assert item["price"]["amount"] == 1200.0
 
@@ -309,7 +313,7 @@ def test_seed_agreement_creates_and_is_readable(api: Any) -> None:
             {
                 "id": "ai-1",
                 "productSpecification": {
-                    "id": "ps-1",
+                    "id": AGREEMENT_DEMO_PRODUCT_SPEC_ID,
                     "version": "1",
                     "@type": "ProductSpecificationRef",
                 },

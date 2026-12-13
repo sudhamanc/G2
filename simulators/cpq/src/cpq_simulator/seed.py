@@ -87,9 +87,16 @@ def _place(name: str, code: str) -> dict[str, Any]:
 AGREEMENT_DEMO_CUSTOMER_ID = "cust-1"
 
 #: The product specification the agreement-path templates + agreements reference
-#: (design › Test design hooks: the catalog-validation seed must have ``ps-1``
-#: active).
-AGREEMENT_DEMO_PRODUCT_SPEC_ID = "ps-1"
+#: (design › Test design hooks: the catalog-validation seed). This is the
+#: deterministic UUIDv5 id of the catalog-validation seed —
+#: ``product_catalog.seed.DEMO_PRODUCT_SPEC_ID`` (``uuid5`` of the seed
+#: namespace + ``"product-spec:agreement-demo-bundle"``) — which the
+#: product-catalog ContentSeed creates **active** at version 1 with the
+#: ``bandwidthMbps`` / ``ottSecurity`` characteristics the templates submit.
+#: The platform's catalog client resolves spec ids as UUIDs, so the templates
+#: must reference the seeded UUID, not a slug (deploy-2). Keep in sync with
+#: ``services/product-catalog/src/product_catalog/seed.py``.
+AGREEMENT_DEMO_PRODUCT_SPEC_ID = "2649e528-4c24-5fdf-a6b7-995c8d204650"
 
 
 def _agreement_reference(agreement_id: str) -> dict[str, str]:
@@ -410,7 +417,8 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
 
 
 #: The three demo agreements (design › Test design hooks; task 6.2):
-#: ``agr-1`` active with a contracted quantity of 5 for ``ps-1`` and a period
+#: ``agr-1`` active with a contracted quantity of 5 for the demo product spec
+#: (``AGREEMENT_DEMO_PRODUCT_SPEC_ID``) and a period
 #: ending 2027-06-30; ``agr-2`` suspended; ``agr-3`` naming ``cust-1``. The
 #: agreement read surface serves them; the control surface can re-seed and
 #: change state without redeployment.
