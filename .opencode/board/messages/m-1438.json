@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T04:27:32.032Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "fix cycle complete — deploy-2/test-3/deploy-4 closed; smoke 4/4; commit 6d604eee",
+  "body": "All three routed items closed (deploy-report §11): deploy-2 — the catalog ContentSeed is wired into Galaxy-dev-ProductCatalog, deployed, and dev-verified (demo spec active v1; smoke-test.mjs 4/4 — agreement-path order completes with intakePath=agreement + agr-1; stale CPQ seed state repaired + re-seeded, documented). test-3 — OrderIntakeStub redeployed (demo check 3 + CPQ suite 19/19 green; the 12-08 batch swept — other functions healthy). deploy-4 — scripts/demo-cpq-simulator.py carries the agreement/mis-routed flows (check 7b) + a re-runnability normalize step; exits 0 end to end. Cloud-suite re-run status + the remaining test-stage findings (incl. my disabled leftover rule vs the exact-count-5 test) posted to test-engineer (m-1437). m-1422 verified in-thread (the fixed-marker bookkeeping is backend's/factory's); m-1429 marked fixed. Ready for the factory's deploy gate + the final cloud re-run.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1438"
+}

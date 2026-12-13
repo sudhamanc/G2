@@ -120,3 +120,8 @@ deploy-2 FIXED: product-catalog ContentSeed (services/product-catalog/src/produc
 - Artifacts: services/product-catalog/src/product_catalog/seed.py,simulators/cpq/src/cpq_simulator/seed.py
 - Issues: deploy-2-devops (devops-engineer, major: wire seed + reseed dev + smoke re-run), deploy-4-scope (factory->devops, minor: demo script flows, plan m-1431)
 - Decision: Factory answers the scope question: deploy-4 reassigned to devops-engineer (owns scripts/). One consolidated devops dispatch: stub redeploy (test-3/m-1429) + seed wiring + smoke re-run + demo flows.
+## 25. deploy · devops-engineer · PASS · 2026-12-13T04:28:15Z
+Fix cycle complete (6d604eee): deploy-2 — catalog ContentSeed wired into ProductCatalog stack, deployed + dev-verified, smoke-test.mjs 4/4 with agreement-path order completing (intakePath=agreement + agr-1); stale CPQ simulator seed state repaired. test-3 — OrderIntakeStub redeployed, demo check 3 + CPQ cloud suite 19/19 pass. deploy-4 — demo script carries agreement + mis-routed flows, exits 0 end to end. deploy-report.md §11 records the cycle. Remaining: deploy-7 (test-stage findings, routed to test-engineer m-1437), deploy-8 (factory follow-up: seed CR re-invocation defect, same as deploy-5).
+- Artifacts: infra/lib/product-catalog-stack.ts,scripts/demo-cpq-simulator.py,openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md
+- Issues: deploy-7 (test-engineer, major: cloud-suite test hygiene), deploy-8 (factory, minor: seed/migration CR re-invocation follow-up)
+- Decision: DEPLOY GATE PASS (smoke 4/4). Dispatching final test-engineer round for deploy-7 before archive; deploy-8 recorded as infra follow-up.
