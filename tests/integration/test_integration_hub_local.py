@@ -157,11 +157,14 @@ class Env:
         self.poster = _RecordingPoster()
         self.scenario = _Scenario(scenario)
         self.stub_state = StubState()
+        # The stub delivers its signed callback **synchronously, before the 202
+        # returns** (e4e85baa / IH-8.4-1 — Lambda freezes the environment after
+        # the response, so the old daemon-thread delivery never completed);
+        # make_handler no longer takes a sync_callback flag.
         self.stub_handler = make_handler(
             state=self.stub_state,
             poster=self.poster,
             sleep=lambda _s: None,
-            sync_callback=True,
         )
         self.transport = _StubTransport(
             handler=self.stub_handler, scenario=self.scenario

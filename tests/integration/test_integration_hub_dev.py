@@ -1156,7 +1156,7 @@ def test_dev_registry_agreement_kind_entry_created_and_filterable(
 
 
 def test_dev_invoke_path_param_substitution_against_agreement_system(
-    hub_config: dict[str, str], m2m_token: str
+    hub_config: dict[str, str], m2m_token: str, admin_token: str
 ) -> None:
     """Scenario: A read-by-id operation is invoked with the payload value
     substituted into the path — the hub sends
@@ -1164,18 +1164,23 @@ def test_dev_invoke_path_param_substitution_against_agreement_system(
     the agreement with status ``completed``. Skips until the
     ``agreement-system`` registry entry is seeded (task 10.1) and the CPQ
     simulator's agreement surface serves ``agr-1``."""
-    # Is the agreement system registered?
+    # Is the agreement system registered? The guard reads the MANAGEMENT API,
+    # which is Cedar-gated for user callers — the M2M seam caller is not a
+    # management principal (board m-1423 finding 4: the first cloud run's guard
+    # got a non-200 with the M2M token even though the entry was registered).
+    # The invoke leg below keeps the M2M token (the seam's principal).
     status, _entry = _hub_call(
         hub_config,
         "GET",
         f"{MGMT_API_BASE}/integrationSystem/agreement-system",
-        token=m2m_token,
+        token=admin_token,
         base="mgmt",
     )
     if status != 200:
         pytest.skip(
-            "no 'agreement-system' registry entry — run "
-            "scripts/register-agreement-simulator.py after the deploy (task 10.1)"
+            f"no 'agreement-system' registry entry readable with the management "
+            f"credential (HTTP {status}) — run scripts/register-agreement-simulator.py "
+            "after the deploy (task 10.1)"
         )
     status, body = _hub_call(
         hub_config,

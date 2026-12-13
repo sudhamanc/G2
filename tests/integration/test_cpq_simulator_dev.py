@@ -1190,8 +1190,12 @@ def test_dev_agreement_control__admin_protected(
         "status": "active",
         "engagedParty": [{"id": "cust-1"}],
     }
-    # No token → 401.
-    status, resp, _ = agreement_call(
+    # No token → 401. The control endpoint lives under the CONTROL base path
+    # (/_sim/cpq) — call it through cpq_call, not agreement_call (which prefixes
+    # the TMF agreement base path; board m-1423 finding 1 — the first cloud run
+    # hit /tmf-api/agreementManagement/v5/agreements → 404 instead of the
+    # control API's 401).
+    status, resp, _ = cpq_call(
         cpq_config,
         "POST",
         "/agreements",

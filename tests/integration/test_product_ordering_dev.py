@@ -973,14 +973,30 @@ def _report(
     return status, parsed
 
 
+#: Per-run identity prefix for the simulator submissions (board m-1423
+#: finding 3 — live-state isolation). The simulator's deterministic target
+#: identity (``cpq-<templateId>-<counter>`` / ``cpq-key-<templateId>-<counter>``)
+#: is stable across runs, so the product-ordering idempotency gateway /
+#: natural-key constraint replayed records left by earlier runs (or by other
+#: suites' submissions of the same template) — the cause of the flaky re-runs
+#: against live dev state. Every submission now carries a per-process-unique
+#: externalId + Idempotency-Key unless the caller passes one explicitly (the
+#: identity-collision legs — async-same-natural-key, concurrent-duplicates —
+#: pass their shared ``external_id`` on purpose; the idempotency key stays
+#: unique so no stale record is ever replayed).
+_SIM_RUN_ID = uuid.uuid4().hex[:8]
+
+
 def _submit_simulator(
     cfg: dict[str, str],
     admin_token: str,
     *,
+    template_id: str | None = None,
     scenario: str | None = None,
     channel: str | None = None,
     related_order_id: str | None = None,
     external_id: str | None = None,
+    idempotency_key: str | None = None,
 ) -> tuple[int, Any]:
     """Trigger one simulator submission; return (status, submission-record)."""
     if scenario is not None:
@@ -990,12 +1006,16 @@ def _submit_simulator(
         if status != 200:
             raise IntegrationError(f"PUT /scenario {scenario} returned HTTP {status}")
     body: dict[str, Any] = {}
+    if template_id is not None:
+        body["templateId"] = template_id
     if channel is not None:
         body["channel"] = channel
     if related_order_id is not None:
         body["relatedOrderId"] = related_order_id
-    if external_id is not None:
-        body["externalId"] = external_id
+    body["externalId"] = external_id or f"it-ext-{_SIM_RUN_ID}-{uuid.uuid4().hex[:8]}"
+    body["idempotencyKey"] = (
+        idempotency_key or f"it-key-{_SIM_RUN_ID}-{uuid.uuid4().hex[:8]}"
+    )
     status, rec, _ = sim_call(
         cfg,
         "POST",
@@ -2285,45 +2305,54 @@ def test_dev_agreement_path_order_accepted_when_agreement_system_registered(
     order_ids: list[str],
 ) -> None:
     """Scenario: Agreement-path order is accepted with the agreement reference
-    recorded — an order carrying an agreement reference for an active agreement
-    naming the customer is accepted 201 with the reference + validation results
-    recorded. Skips (gracefully) until the agreement system is registered and
-    seeded — the deploy stage's ``scripts/register-agreement-simulator.py``
-    (task 7.4/10.1) points the ``agreement-system`` registry entry at the CPQ
-    simulator's agreement surface, whose seed carries ``agr-1`` (active, names
-    ``cust-1``)."""
-    # The order carries an agreement reference for the seeded demo agreement
-    # agr-1 (active, names cust-1). The customer must be cust-1.
-    body = _create_payload(
-        seeded["active_spec"], external_id=f"it-agr-{uuid.uuid4().hex[:8]}"
-    )
-    body["place"] = _sites(3)
-    body["relatedParty"] = [{"role": "customer", "partyOrPartyRole": {"id": "cust-1"}}]
-    body["requestedCompletionDate"] = "2027-03-01T00:00:00Z"
-    body["agreementReference"] = {
-        "id": "agr-1",
-        "href": "/tmf-api/agreementManagement/v5/agreement/agr-1",
-        "@type": "AgreementRef",
-    }
-    body["productOrderItem"][0]["quantity"] = 3
+    recorded — the simulator's agreement-path template (``tpl-agreement-5site``:
+    carries ``agreementReference`` → ``agr-1``, references ``ps-1``, customer
+    ``cust-1``, quantity 3 within the contracted 5) is submitted over sync REST;
+    the target accepts 201 and the order records the reference + validation
+    results.
+
+    Skips (gracefully, with the specific reason) until the prerequisites land:
+
+    - the **ps-1 catalog seed** (deploy-2, board m-1422): the order's item must
+      reference a product specification that exists and is active in the
+      catalog, AND ``agr-1``'s contracted item must reference the same
+      ``ps-1`` (D16 matching) — until the seed lands, the target rejects with
+      a catalog/validation 400;
+    - the **agreement system registration** (task 10.1,
+      ``scripts/register-agreement-simulator.py``): without it the agreement
+      read fails and intake answers 503 AgreementSystemUnavailable."""
     try:
-        status, order, _ = po_call(
+        status, rec = _submit_simulator(
             po_config,
-            "POST",
-            "/productOrder",
-            token=admin_token,
-            idempotency_key=str(uuid.uuid4()),
-            body=body,
+            admin_token,
+            template_id="tpl-agreement-5site",
+            channel="sync",
         )
     except IntegrationError as exc:
-        pytest.skip(f"product-ordering unreachable: {exc}")
-    if status != 201:
-        pytest.skip(
-            f"agreement-path order not accepted (HTTP {status}: {tmf_error_detail(order)}) "
-            "— the agreement system/seed data may not be provisioned yet "
-            "(run scripts/register-agreement-simulator.py after the deploy, task 10.1)"
+        pytest.skip(f"CPQ simulator unreachable: {exc}")
+    assert status == 201, f"simulator submission returned HTTP {status}: {rec!r}"
+    response_status = rec.get("responseStatus")
+    response_body = rec.get("responseBody") or {}
+    if response_status == 201:
+        order_id = rec.get("orderId")
+        assert order_id, f"the accepted submission carries no orderId: {rec!r}"
+        order_ids.append(str(order_id))
+        order = _get_order(po_config, admin_token, str(order_id))
+        assert order.get("intakePath") == "agreement"
+        assert order["agreementReference"]["id"] == "agr-1"
+        assert order.get("contractedValueValidation"), (
+            "the validation results are recorded on the order"
         )
-    order_ids.append(str(order["id"]))
-    assert order.get("intakePath") == "agreement"
-    assert order["agreementReference"]["id"] == "agr-1"
-    assert order.get("contractedValueValidation"), "validation results are recorded"
+        return
+    detail = tmf_error_detail(response_body)
+    lowered = detail.lower()
+    if "ps-1" in detail or "product specification" in lowered or "version" in lowered:
+        pytest.skip(
+            f"ps-1 catalog-seed gap (deploy-2, board m-1422): the target "
+            f"rejected the agreement-path order — {detail}"
+        )
+    pytest.skip(
+        f"agreement-path prerequisites not provisioned yet (agreement system "
+        f"registration / agr-1 seed — task 10.1): target answered "
+        f"HTTP {response_status}: {detail}"
+    )
