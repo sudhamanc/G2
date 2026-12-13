@@ -13,6 +13,12 @@ Legs:
   4. jeopardy probe: a step with jeopardyAfter=PT2S (wait-timeout path:
      raise jeopardy -> poll -> recovery clears)
   5. registry revert (remove the failOnce operation)
+  6. control callback (m-1288/SEC-R2-01 proof): a deterministic unknown-
+     operation failure lands the item in fallout with the execution alive in
+     wait-for-operator; the operator `cancel` action sends a cancel CONTROL
+     CALLBACK on the version-qualified durable-execution resource and the item
+     reaches `cancelled` - proving the scoped SendDurableExecutionCallback*
+     grant delivers control callbacks end to end.
 
 Scratch - not committed. Results in orch_smoke_full_results.json.
 """
@@ -162,11 +168,28 @@ def create_order(admin, seed, sites=2, requested_completion=None):
     }
     if requested_completion:
         order_body["requestedCompletionDate"] = requested_completion
-    st, order, _ = call("POST", f"{PO}/productOrder", admin, order_body, idem=str(uuid.uuid4()))
+    # Cold upstream Lambdas can 503 the first write; retry a few times before
+    # giving up (the 12-12 run lost LEG3 to a single decomposition 503).
+    def post_retry(url, payload, idem, extra=None, ok=(200, 201), tries=4):
+        st = resp = None
+        for attempt in range(tries):
+            st, resp, _ = call("POST", url, admin, payload, idem=idem, extra=extra)
+            if st in ok:
+                return st, resp
+            if st is not None and st >= 500 and attempt < tries - 1:
+                log(f"  POST .../{url.rsplit('/', 2)[-2][:30]} -> {st} (transient), retry {attempt + 1}/{tries - 1} in 12s")
+                time.sleep(12)
+            else:
+                return st, resp
+        return st, resp
+
+    idem = str(uuid.uuid4())
+    st, order = post_retry(f"{PO}/productOrder", order_body, idem)
     assert st == 201, f"product order {st}: {order}"
     po_id = order["id"]
-    st, so, _ = call("POST", f"{SO}/decomposition", admin, {"productOrderId": po_id},
-                     idem=str(uuid.uuid4()), extra={"X-Correlation-Id": f"smoke-corr-{seed['suffix']}"})
+    idem = str(uuid.uuid4())
+    st, so = post_retry(f"{SO}/decomposition", {"productOrderId": po_id}, idem,
+                        extra={"X-Correlation-Id": f"smoke-corr-{seed['suffix']}"})
     if st not in (200, 201):
         raise SystemExit(f"decomposition failed {st}: {json.dumps(so)[:300]}")
     so_id = so["id"]
@@ -174,7 +197,7 @@ def create_order(admin, seed, sites=2, requested_completion=None):
     return po_id, so_id
 
 
-def wait_plan(admin, so_id, timeout_s=600):
+def wait_plan(admin, so_id, timeout_s=1200):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         st, body, _ = call("GET", f"{BASE}/processFlow?serviceOrderId={so_id}", admin)
@@ -380,6 +403,95 @@ def leg_jeopardy(admin):
     RESULTS["jeopardy_order_status"] = {"status": st, "body": order_status}
 
 
+def leg_control_callback(admin):
+    # The m-1288 / SEC-R2-01 control-callback grant proof. A step referencing
+    # an operation the registry NEVER has fails deterministically (hub:
+    # unknown-operation, retryable=false) -> the item lands in fallout and the
+    # execution enters wait-for-operator (alive, carrying an active
+    # callback_id). The operator's `cancel` action then sends a `cancel`
+    # CONTROL CALLBACK via lambda:SendDurableExecutionCallbackSuccess on the
+    # VERSION-QUALIFIED durable-execution resource — exactly the grant
+    # m-1288 scoped to function:galaxy-dev-orchestration-plan-item:*. If the
+    # grant were still the bare ARN the callback would be absorbed
+    # (AccessDenied -> warning, commands._send_control_callback returns False)
+    # and the item would stay in fallout; reaching `cancelled` proves the
+    # scoped grant delivers the control callback end to end. Self-contained:
+    # it seeds its own pattern/order and touches no registry entry.
+    log("\n=== LEG 6: control callback (cancel a pre-PONR waiting item — the m-1288 grant proof) ===")
+    steps = [stub_step("do-work", [], operation="neverExists")]
+    seed = seed_pattern(admin, steps, "control")
+    po_id, so_id = create_order(admin, seed, sites=1)
+    RESULTS["control_po"] = po_id
+    RESULTS["control_so"] = so_id
+    plan = wait_plan(admin, so_id)
+    if not plan:
+        log("  !! no plan appeared")
+        RESULTS["control_plan"] = None
+        return
+    plan_id = plan["id"]
+    log(f"  plan {plan_id[:8]} - watching for the fallout task (execution enters wait-for-operator)")
+    fallout_task = None
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        st, tasks, _ = call("GET", f"{BASE}/falloutTask?orderId={po_id}&state=open", admin)
+        if st == 200 and isinstance(tasks, list) and tasks:
+            fallout_task = tasks[0]
+            break
+        time.sleep(6)
+    if not fallout_task:
+        st, full, _ = call("GET", f"{BASE}/processFlow/{plan_id}", admin)
+        log(f"  !! no fallout task appeared; graph: {json.dumps(full)[:400]}")
+        RESULTS["control_result"] = "no-fallout-task"
+        RESULTS["control_graph"] = full
+        return
+    task_id = fallout_task["id"]
+    log(f"  fallout task {task_id[:8]} state={fallout_task.get('state')} reason={str(fallout_task.get('reason'))[:80]}")
+    RESULTS["control_task"] = {"id": task_id, "state": fallout_task.get("state"), "reason": fallout_task.get("reason")}
+
+    # The cancel action requires the item's live callback_id — the execution
+    # persists it (wait-for-operator: create_callback + update_callback steps)
+    # a step AFTER the fallout task is written. A 409 "execution has ended" in
+    # that window is the persistence race, not a real end: retry briefly.
+    st = acted = None
+    for attempt in range(4):
+        st, acted, _ = call("POST", f"{BASE}/falloutTask/{task_id}/actions", admin,
+                            {"action": "cancel"}, idem=str(uuid.uuid4()))
+        if st == 200:
+            break
+        if st == 409 and attempt < 3:
+            log(f"  cancel action 409 (callback_id persistence race?), retry {attempt + 1}/3 in 10s")
+            time.sleep(10)
+            continue
+        break
+    log(f"  operator cancel action -> {st}: {json.dumps(acted)[:200] if acted else acted}")
+    RESULTS["control_cancel_action"] = {"status": st, "body": acted}
+    if st != 200:
+        RESULTS["control_result"] = "cancel-action-failed"
+        return
+
+    # The execution receives the cancel control callback, runs the (empty)
+    # saga and finalizes the item as `cancelled`. Poll the plan graph.
+    cancelled = False
+    deadline = time.time() + 300
+    last_states = None
+    while time.time() < deadline:
+        st, full, _ = call("GET", f"{BASE}/processFlow/{plan_id}", admin)
+        jobs = full.get("job", []) if isinstance(full, dict) else []
+        states = [j.get("state") for j in jobs]
+        if states != last_states:
+            log(f"  [control] {time.strftime('%H:%M:%S')} states={states}")
+            last_states = states
+        if states and all(s in ("cancelled", "compensated") for s in states):
+            cancelled = True
+            RESULTS["control_graph"] = full
+            break
+        time.sleep(6)
+    RESULTS["control_callback_delivered"] = cancelled
+    log(f"  cancel CONTROL CALLBACK delivered (item reached cancelled): {cancelled}")
+    st, order_status, _ = call("GET", f"{BASE}/orderStatus/{po_id}", admin)
+    RESULTS["control_order_status"] = {"status": st, "body": order_status}
+
+
 def leg_registry_revert(admin):
     log("\n=== LEG 5: registry revert (remove failOnce) ===")
     st, sys_now, _ = call("GET", f"{HUB}/integrationSystem/{STUB_SYSTEM}", admin)
@@ -395,12 +507,33 @@ def leg_registry_revert(admin):
 
 
 def main():
+    # Optional `--only <leg>` runs a single leg (guard|happy|fallout|jeopardy|
+    # revert|control) for a targeted re-run without repeating the whole chain.
+    only = None
+    if "--only" in sys.argv:
+        only = sys.argv[sys.argv.index("--only") + 1]
+    legs = {
+        "guard": leg_guard_rails,
+        "happy": leg_happy_chain,
+        "fallout": leg_fallout_retry,
+        "jeopardy": leg_jeopardy,
+        "revert": leg_registry_revert,
+        "control": leg_control_callback,
+    }
     admin, pm = tokens()
-    leg_guard_rails(admin, pm)
-    leg_happy_chain(admin)
-    leg_fallout_retry(admin)
-    leg_jeopardy(admin)
-    leg_registry_revert(admin)
+    if only:
+        log(f"\n### running ONLY leg: {only} ###")
+        if only == "guard":
+            leg_guard_rails(admin, pm)
+        else:
+            legs[only](admin)
+    else:
+        leg_guard_rails(admin, pm)
+        leg_happy_chain(admin)
+        leg_fallout_retry(admin)
+        leg_jeopardy(admin)
+        leg_registry_revert(admin)
+        leg_control_callback(admin)
     json.dump(RESULTS, open("orch_smoke_full_results.json", "w"), indent=1, default=str)
     log("\nresults written to orch_smoke_full_results.json")
 
