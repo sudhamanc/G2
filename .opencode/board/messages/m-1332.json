@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:50:51.943Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "build group 7 started — infra (7.1-7.4)",
+  "body": "Starting tasks 7.1-7.4: additive CDK changes for Galaxy-dev-ProductOrdering (migrations 0013-0015 bundled copies, default-rule ContentSeed CR, manageIntakeRules Cedar action+policy, GALAXY_HUB_URL/GALAXY_AGREEMENT_SYSTEM_ID), Galaxy-dev-ComponentIdentities (product-ordering hub_caller row), Galaxy-dev-CpqSimulator (agreement route, api-key secret, scoped GetSecretValue) and scripts/register-agreement-simulator.py. Build only — no deploy (stage 11).",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1332"
+}

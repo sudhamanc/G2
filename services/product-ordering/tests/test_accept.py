@@ -21,7 +21,7 @@ from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from product_ordering_principals import CPQ_M2M, PM
 
-from product_ordering import router
+from product_ordering import accept, router, seed
 
 BASE = "/tmf-api/productOrderingManagement/v5"
 COLLECTION = f"{BASE}/productOrder"
@@ -572,3 +572,417 @@ def test_spec_usage_rows_written_one_per_distinct_version(
     assert usage[0]["consumer_component"] == "product-ordering"
     assert usage[0]["external_ref"] == _body(result)["id"]
     assert str(usage[0]["specification_id"]) == ACTIVE_VERSION_ID
+
+
+# ==========================================================================
+# Intake routing — mis-routed orders are rejected (task 4.2)
+# ==========================================================================
+
+
+def _sites(count: int) -> list[dict[str, Any]]:
+    return [{"code": f"site-{i}"} for i in range(count)]
+
+
+def test_misrouted_12_site_sync_submission_is_400_naming_the_rule(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """The spec scenario: the default site-count rule (threshold 10) fires on
+    a 12-site order without an agreement reference — 400 naming the rule, no
+    order created, no catalog read."""
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    catalog.calls.clear()
+    body = _create_body(place=_sites(12))
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "IntakeRoutingRejected"
+    assert "More than ten sites requires the agreement path" in error["message"]
+    assert "siteCount 12 > 10" in error["message"]
+    assert "agreementReference" in error["message"]
+    # No order created and NO catalog read (routing runs first).
+    assert dsql.tables.get("product_order", []) == []
+    assert catalog.calls == []
+    assert publisher.published == []
+
+
+def test_valid_3_site_order_is_accepted_on_the_transactional_path(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body(place=_sites(3))
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    resource = _body(result)
+    assert resource["intakePath"] == "transactional"
+    assert "agreementReference" not in resource
+    assert "contractedValueValidation" not in resource
+
+
+def test_async_misrouted_submission_is_rejected_the_same_way(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, moto_table: Any
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body(external_id="ext-async-1", place=_sites(12))
+    result = accept.accept_async(
+        body, external_id_attribute="ext-async-1", correlation_id="corr-1"
+    )
+    assert result.outcome == "routing-rejected"
+    assert result.response.status == 400
+    assert _body(result.response)["reason"] == "IntakeRoutingRejected"
+    assert dsql.tables.get("product_order", []) == []
+
+
+def test_idempotent_resubmission_returns_the_original_rejection(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """D11: the routing rejection is persisted in the idempotency layer — a
+    re-submission with the same key replays the original 400."""
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body(place=_sites(12))
+    first = router.handler(_create(body, key="key-1"), None)
+    assert first["statusCode"] == 400
+    second = router.handler(_create(body, key="key-1"), None)
+    assert second["statusCode"] == 400
+    assert _body(second) == _body(first)
+    assert dsql.tables.get("product_order", []) == []
+
+
+def test_custom_product_order_without_a_reference_is_rejected(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body(place=_sites(3))
+    body["productOrderItem"][0]["product"]["productCharacteristic"].append(
+        {"name": "customProduct", "value": True}
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "IntakeRoutingRejected"
+    assert "Custom product requires the agreement path" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+
+
+def test_revision_crossing_the_threshold_is_rejected_original_unchanged(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    original = _seed_order(dsql, state="inProgress")
+    body = _create_body(
+        external_id="ext-rev-1",
+        place=_sites(12),
+        orderRelationship=[{"id": original, "relationshipType": "supplements"}],
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "IntakeRoutingRejected"
+    # The original order is unchanged (no revision row, state untouched).
+    assert dsql.tables.get("product_order", []) == [
+        row for row in dsql.tables.get("product_order", [])
+    ]
+    stored = next(row for row in dsql.tables["product_order"] if row["id"] == original)
+    assert stored["state"] == "inProgress"
+    assert dsql.tables.get("product_order_revision", []) == []
+
+
+# ==========================================================================
+# Agreement path — accept with reference (task 4.3)
+# ==========================================================================
+
+
+def _agreement_payload(**overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": "agr-1",
+        "status": "active",
+        "agreementPeriod": {
+            "startDateTime": "2026-01-01T00:00:00Z",
+            "endDateTime": "2027-06-30T00:00:00Z",
+        },
+        "engagedParty": [{"id": "cust-1"}],
+        "agreementItem": [
+            {"id": "ai-1", "productSpecification": {"id": ACTIVE_VERSION_ID}, "quantity": 5}
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _agreement_path_body(**overrides: Any) -> dict[str, Any]:
+    body = _create_body(
+        place=_sites(3),
+        relatedParty=[{"role": "customer", "partyOrPartyRole": {"id": "cust-1"}}],
+        requestedCompletionDate="2027-03-01T00:00:00Z",
+        agreementReference={
+            "id": "agr-1",
+            "href": "/tmf-api/agreementManagement/v5/agreement/agr-1",
+            "@type": "AgreementRef",
+        },
+    )
+    body.update(overrides)
+    return body
+
+
+def test_agreement_path_accept_records_reference_and_results(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    agreement_client.agreements["agr-1"] = _agreement_payload()
+    result = router.handler(_create(_agreement_path_body()), None)
+    assert result["statusCode"] == 201
+    resource = _body(result)
+    assert resource["intakePath"] == "agreement"
+    assert resource["agreementReference"]["id"] == "agr-1"
+    assert resource["agreementReference"]["href"] == (
+        "/tmf-api/agreementManagement/v5/agreement/agr-1"
+    )
+    validation_results = resource["contractedValueValidation"]
+    assert validation_results["agreementId"] == "agr-1"
+    assert len(validation_results["checks"]) == 2  # quantity + completion date
+    assert all(check["outcome"] == "pass" for check in validation_results["checks"])
+    # The reference + results are retrievable from the order.
+    get = router.handler(
+        make_api_event(method="GET", path=f"{COLLECTION}/{resource['id']}"), None
+    )
+    assert get["statusCode"] == 200
+    assert _body(get)["agreementReference"]["id"] == "agr-1"
+    assert _body(get)["intakePath"] == "agreement"
+    assert len(_body(get)["contractedValueValidation"]["checks"]) == 2
+    # The create event carries the reference + results (D6).
+    assert len(publisher.published) == 1
+    event_order = publisher.published[0]["data"]["event"]["productOrder"]
+    assert event_order["agreementReference"]["id"] == "agr-1"
+    assert event_order["intakePath"] == "agreement"
+    assert event_order["contractedValueValidation"]["agreementId"] == "agr-1"
+    # The hub read used the derived, deterministic idempotency key.
+    assert agreement_client.calls[0]["idempotency_key"] == "agreement-read:key-1"
+
+
+def test_unknown_agreement_is_400_and_nothing_stored(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    # No agreement seeded — the fake raises the target-4xx verdict.
+    result = router.handler(_create(_agreement_path_body()), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "AgreementVerificationFailed"
+    assert "agr-1" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+    assert publisher.published == []
+
+
+def test_non_active_agreement_is_400_naming_the_state(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    agreement_client.agreements["agr-1"] = _agreement_payload(status="suspended")
+    result = router.handler(_create(_agreement_path_body()), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "AgreementVerificationFailed"
+    assert "suspended" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+
+
+def test_customer_that_is_not_a_party_is_400(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    agreement_client.agreements["agr-1"] = _agreement_payload(
+        engagedParty=[{"id": "cust-9"}]
+    )
+    result = router.handler(_create(_agreement_path_body()), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "AgreementVerificationFailed"
+    assert "cust-1" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+
+
+def test_over_quantity_is_400_enumerating_both_values(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    agreement_client.agreements["agr-1"] = _agreement_payload()
+    body = _agreement_path_body()
+    body["productOrderItem"][0]["quantity"] = 8
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "ContractedValueViolation"
+    assert "8" in error["message"]
+    assert "5" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+
+
+def test_agreement_503_retry_creates_exactly_one_order(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    """D13: the agreement read failure raises — the idempotency key is not
+    consumed; a retry after the system recovers creates exactly one order."""
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    agreement_client.raises = TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="AgreementSystemUnavailable"
+    )
+    first = router.handler(_create(_agreement_path_body(), key="key-1"), None)
+    assert first["statusCode"] == 503
+    assert _body(first)["reason"] == "AgreementSystemUnavailable"
+    assert dsql.tables.get("product_order", []) == []
+    # The agreement system recovers; the same key retries.
+    agreement_client.raises = None
+    agreement_client.agreements["agr-1"] = _agreement_payload()
+    second = router.handler(_create(_agreement_path_body(), key="key-1"), None)
+    assert second["statusCode"] == 201
+    assert len(dsql.tables.get("product_order", [])) == 1
+
+
+def test_transactional_order_with_a_reference_stores_it_without_a_read(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    agreement_client: Any,
+    moto_table: Any,
+) -> None:
+    """D14: the required path governs — no rule fires, so the reference is
+    stored as-is and the agreement system is never consulted."""
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body(
+        place=_sites(3),
+        agreementReference={"id": "agr-1"},
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    resource = _body(result)
+    assert resource["intakePath"] == "transactional"
+    assert resource["agreementReference"]["id"] == "agr-1"
+    assert "contractedValueValidation" not in resource
+    assert agreement_client.calls == []
+
+
+# ==========================================================================
+# Closed payloads for the new fields (T-7)
+# ==========================================================================
+
+
+@pytest.mark.parametrize("key", ["intakePath", "contractedValueValidation"])
+def test_create_rejects_server_assigned_intake_fields(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    moto_table: Any,
+    key: str,
+) -> None:
+    as_caller(CPQ_M2M)
+    seed.seed(dsql)
+    body = _create_body()
+    body[key] = "agreement"
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    assert key in _body(result)["message"]
+    assert dsql.tables.get("product_order", []) == []
+
+
+@pytest.mark.parametrize(
+    "key", ["agreementReference", "intakePath", "contractedValueValidation"]
+)
+def test_patch_rejects_the_new_fields(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    moto_table: Any,
+    key: str,
+) -> None:
+    """The ProductOrderUpdate allowlist is unchanged — the three new fields
+    are not patchable (T-7)."""
+    as_caller(CPQ_M2M)
+    order_id = _seed_order(dsql, state="acknowledged")
+    result = router.handler(
+        make_api_event(
+            method="PATCH",
+            path=f"{COLLECTION}/{order_id}",
+            headers={"Content-Type": "application/merge-patch+json"},
+            body={key: "x"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 400
+    assert key in _body(result)["message"]

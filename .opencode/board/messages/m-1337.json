@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-13T00:00:16.267Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the group-7 infra changes (commit 2d602eba) — stacks, seed handler, registration script",
+  "body": "Files changed (commit 2d602eba):\n- infra/lib/product-ordering-stack.ts — ContentSeed CR (product_ordering.seed.lambda_handler), catalogManagerManageIntakeRules Cedar policy, GALAXY_HUB_URL/GALAXY_AGREEMENT_SYSTEM_ID on API+consumer, HubCallerSeedFunction CR (sync-read flag)\n- infra/lib/cpq-simulator-stack.ts — agreement route /tmf-api/agreementManagement/v5/{proxy+}, api-key secret, exact-ARN GetSecretValue grant\n- infra/lib/identity-stack.ts — manageIntakeRules action + IntakeRoutingRule/ContractedValueValidationRule entity types (reference schema)\n- infra/bin/galaxy.ts — IntegrationHub construction moved up; product-ordering client id in hubAudienceClientIds; hubApiUrl prop + addStackDependency\n- infra/lambda/integration-hub-seed/ — GALAXY_HUB_CALLER_SYNC_READ flag (handler + tests)\n- infra/lambda/product-ordering-migrations/ — bundled sql re-synced with 0013-0019 + count assertions\n- scripts/register-agreement-simulator.py — the agreement-system registry entry\n\nRisky spots to check:\n1. The hub_caller seed row: mode http with NULL callback_url/receiver_secret_arn — the hub's /invoke seam must accept it (the gate reads the row by client_id, enabled=true; completion is sync so no delivery). Confirm in the 10.1 smoke that product-ordering's bearer is accepted (audience + gate).\n2. The CPQ api-key grant is an exact-ARN Ref token (no wildcard) — confirm GetSecretValue succeeds at runtime (the ARN resolves with the random suffix) and that the agreement surface 401s on a wrong/missing X-Api-Key and 200s with the seeded key (independent auth enforcement, threat-model point 5).\n3. The registration script: run it against dev at stage 10/11 — entry created (201), kind=agreement filter returns it, no secret value echoed; repoint-to-live is a baseUrl+mode PATCH with no deploy.\n4. Cedar: catalogManagerManageIntakeRules permits catalogManager and denies customer-project-manager (403 fail closed) — deploy-smoke verification (moto cannot prove Cedar, the m-0015 lesson).\n5. The ContentSeed CR runs product_ordering.seed.lambda_handler (backend-developer's module) — first deploy applies the five routing + two validation default rules; re-seed must not clobber a product-ops edit.\n\nAlready green: npx jest infra 468/468, tsc --noEmit, eslint, cdk synth nag-clean, integration-hub-seed pytest 15/15, product-ordering-migrations pytest 12/12.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1337"
+}

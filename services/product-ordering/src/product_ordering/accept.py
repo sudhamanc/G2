@@ -1,4 +1,6 @@
-"""The shared idempotent accept handler (design §3.4, D1/D3 — task 4.3).
+"""The shared idempotent accept handler (design §3.4, D1/D3 — task 4.3;
+intake routing + agreement path — add-intake-routing-and-agreement tasks
+4.2/4.3).
 
 **One** accept path feeds both entries:
 
@@ -12,14 +14,23 @@
   on the queue path, and the ``externalId`` message attribute is **required**
   there (TM-PO-02), so every accepted async order carries a natural key.
 
-The acceptance algorithm (design §3.4): closed-payload validation → natural
-key extraction → revision guard → catalog validation (**all items, before any
-write** — all-or-nothing) → one ``db.transaction`` (order ``acknowledged`` +
-items + nested item relationships + ``product_spec_usage`` rows + revision row
-+ ``OutboxWriter(ProductOrderCreateEvent)``) → post-commit hub publish
-(failure absorbed) → 201 + ``Location`` + the resource. A ``UniqueViolation``
-on ``external_id`` rolls back, loads the original and returns the original
-201-shaped result — no second order, no second event.
+The acceptance algorithm (design §3.4 + the intake precedence
+**routing → catalog → agreement**): closed-payload validation → natural key
+extraction → **routing evaluation** (pure, ADR-0019 — a mis-routed order is
+rejected with no catalog/agreement read; D11: the sync entry **returns** the
+400 so ``@idempotent`` persists it, a re-submission with the same key replays
+the original rejection) → revision guard → catalog validation (**all items,
+before any write** — all-or-nothing) → **on the agreement path** the
+agreement read + verification + contracted-value validation (failures
+**raise** — the key is not consumed, a 503-retry creates exactly one order) →
+one ``db.transaction`` (order ``acknowledged`` + items + nested item
+relationships + ``product_spec_usage`` rows + revision row +
+``OutboxWriter(ProductOrderCreateEvent)``; the agreement reference, the
+intake path and the validation results are stored on the order and ride the
+event payload — D6/D12) → post-commit hub publish (failure absorbed) → 201 +
+``Location`` + the resource. A ``UniqueViolation`` on ``external_id`` rolls
+back, loads the original and returns the original 201-shaped result — no
+second order, no second event.
 """
 
 from __future__ import annotations
@@ -33,6 +44,7 @@ import psycopg
 from galaxy_common import (
     IdempotencySpec,
     TmfApiError,
+    TmfError,
     TmfErrorKind,
     TmfRequest,
     TmfResponse,
@@ -43,7 +55,16 @@ from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from product_ordering import deps, domain, events, orders, repository
+from product_ordering import (
+    agreement,
+    deps,
+    domain,
+    events,
+    orders,
+    repository,
+    routing,
+    validation,
+)
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -123,13 +144,27 @@ class OrderRelationshipCreate(BaseModel):
     relationshipType: Literal["supplements"]
 
 
+class AgreementReferenceCreate(BaseModel):
+    """The TMF651 Agreement reference on a create payload (contract ›
+    AgreementReference — the Galaxy extension; TMF622 v5 has no native
+    agreement field). Closed: ``{id, href, @type}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    href: str | None = None
+    type: str | None = Field(default=None, alias="@type")
+
+
 class ProductOrderCreate(BaseModel):
     """The closed create payload (contract › ProductOrderCreate).
 
     ``extra="forbid"`` mirrors the contract's ``additionalProperties: false``:
-    any key outside the allowlist — including ``state``, ``id``, ``href`` and
-    ``creationDate`` — is rejected with a TMF 400 naming the key (T-6). An
-    accepted order always starts in state ``acknowledged``.
+    any key outside the allowlist — including ``state``, ``id``, ``href``,
+    ``creationDate``, ``intakePath`` and ``contractedValueValidation`` (the
+    server-assigned fields — T-7) — is rejected with a TMF 400 naming the key
+    (T-6). An accepted order always starts in state ``acknowledged``.
+    ``agreementReference`` is accepted (create-only; not patchable).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -146,6 +181,7 @@ class ProductOrderCreate(BaseModel):
     relatedParty: list[dict[str, Any]] | None = None
     billingAccount: dict[str, Any] | None = None
     orderRelationship: list[OrderRelationshipCreate] | None = None
+    agreementReference: AgreementReferenceCreate | None = None
 
 
 # --------------------------------------------------------------------------
@@ -173,8 +209,10 @@ def _accept(
     *,
     external_id_attribute: str | None,
     correlation_id: str,
+    submission_key: str | None = None,
 ) -> AcceptResult:
-    """Steps 1–7 of the acceptance algorithm (design §3.4)."""
+    """Steps 1–9 of the acceptance algorithm (design §3.4 + the intake
+    precedence routing → catalog → agreement)."""
     # 1. Boundary validation (closed models; T-6).
     if body_dict.get("@type") not in (None, "ProductOrder"):
         raise TmfApiError(
@@ -194,7 +232,48 @@ def _accept(
             external_id_attribute, external_id
         )
 
-    # 3. Revision guard (supplements only; unknown → 404, final → 409).
+    # 3. Routing evaluation (pure, ADR-0019 — routing runs FIRST: a
+    #    mis-routed order is rejected with no catalog/agreement read).
+    #    D11: a mis-routed SYNC submission RETURNS the 400 so Powertools
+    #    @idempotent persists it (a re-submission with the same key replays
+    #    the original rejection); the async entry logs + acks (permanent).
+    rule_rows = db.transaction(
+        lambda conn: repository.list_active_routing_rules(conn),
+        provider=deps.get_provider(),
+    )
+    decision = routing.evaluate(
+        [
+            routing.RoutingRule(
+                id=row["id"],
+                name=row["name"],
+                condition=tuple(row["condition"]),
+                target_path=row["target_path"],
+            )
+            for row in rule_rows
+        ],
+        body_dict,
+    )
+    if decision.required_path == "agreement" and body.agreementReference is None:
+        fired = decision.fired_rule
+        assert fired is not None  # an agreement-path decision always fired a rule
+        message = (
+            "Order requires the agreement path: routing rule "
+            f"'{fired.name}' fired ({routing.describe_match(fired, body_dict)}) "
+            "but the order carries no agreementReference"
+        )
+        error_body = TmfError(
+            code="400",
+            reason="IntakeRoutingRejected",
+            message=message,
+            status="400",
+        ).to_tmf_dict()
+        return AcceptResult(
+            response=TmfResponse(400, error_body),
+            outcome="routing-rejected",
+            order_id="",
+        )
+
+    # 4. Revision guard (supplements only; unknown → 404, final → 409).
     original_order_id: str | None = None
     for relationship in body.orderRelationship or []:
         try:
@@ -211,7 +290,7 @@ def _accept(
         domain.validate_revision_target(str(original["state"]))
         original_order_id = resolved_original
 
-    # 4. Catalog validation — all items, BEFORE any write (all-or-nothing).
+    # 5. Catalog validation — all items, BEFORE any write (all-or-nothing).
     catalog = deps.get_catalog_client()
     raw_items = body_dict.get("productOrderItem") or []
     for index, item in enumerate(body.productOrderItem):
@@ -280,7 +359,39 @@ def _accept(
                 )
             seen_relationships.add(triple)
 
-    # 5. The acceptance transaction.
+    # 6. Agreement path (D13/D14): the agreement read + verification +
+    #    contracted-value validation run **iff** the required path is
+    #    agreement. Failures **raise** — the idempotency key is not consumed,
+    #    so a 503-retry creates exactly one order (D11). A transactional-path
+    #    order carrying an ``agreementReference`` stores it as-is without an
+    #    agreement read (D14 — a product-ops transactional override rule).
+    intake_path = decision.required_path
+    validation_results: dict[str, Any] | None = None
+    if intake_path == "agreement":
+        agreement_ref = body.agreementReference
+        assert agreement_ref is not None  # the routing step rejected a missing one
+        # The derived, deterministic hub key (design › Agreement client): a
+        # retry of the same order re-invokes (a failed result does not
+        # consume the hub's key); a completed result is replayed within the
+        # hub's idempotency window.
+        hub_key = f"agreement-read:{submission_key or external_id or correlation_id}"
+        agreement_model = deps.get_agreement_client().read(
+            agreement_id=agreement_ref.id,
+            idempotency_key=hub_key,
+            correlation_id=correlation_id,
+        )
+        agreement.verify_agreement(agreement=agreement_model, order=body_dict)
+        validation_rule_rows = db.transaction(
+            lambda conn: repository.list_active_contracted_value_rules(conn),
+            provider=deps.get_provider(),
+        )
+        validation_results = validation.validate_contracted_values(
+            order=body_dict,
+            agreement=agreement_model,
+            rules=validation_rule_rows,
+        )
+
+    # 7. The acceptance transaction.
     created_at = datetime.now(UTC)
 
     def work(conn: Any) -> tuple[str, OutboxRow, dict[str, Any]]:
@@ -293,6 +404,14 @@ def _accept(
             priority=body.priority,
             requested_start_date=body.requestedStartDate,
             requested_completion_date=body.requestedCompletionDate,
+            agreement_reference_id=(
+                body.agreementReference.id if body.agreementReference else None
+            ),
+            agreement_reference_href=(
+                body.agreementReference.href if body.agreementReference else None
+            ),
+            intake_path=intake_path,
+            contracted_value_validation=validation_results,
         )
         # Items (per-order item_key uniqueness — a duplicate → 400 naming it).
         item_ids: dict[str, str] = {}
@@ -365,11 +484,15 @@ def _accept(
                 conn, original_order_id=original_order_id, revision_order_id=order_id
             )
         # The create event — same transaction (exactly one per acceptance).
+        # The agreement reference, the intake path and the validation results
+        # ride the ProductOrder resource that is the event payload (D6).
         resource = _build_resource(
             order_id=order_id,
             body=body,
             body_dict=body_dict,
             created_at=created_at,
+            intake_path=intake_path,
+            validation_results=validation_results,
         )
         row = events.write_create_event(
             conn, order_id=order_id, resource=resource, correlation_id=correlation_id
@@ -401,10 +524,10 @@ def _accept(
             order_id=str(original["id"]),
         )
 
-    # 6. After commit: publish (failure absorbed — the sweeper recovers).
+    # 8. After commit: publish (failure absorbed — the sweeper recovers).
     events.publish_rows([outbox_row], provider=deps.get_provider())
 
-    # 7. 201 + Location + the order resource.
+    # 9. 201 + Location + the order resource.
     return AcceptResult(
         response=TmfResponse(201, resource, headers={"Location": resource["href"]}),
         outcome="accepted",
@@ -418,9 +541,14 @@ def _build_resource(
     body: ProductOrderCreate,
     body_dict: dict[str, Any],
     created_at: datetime,
+    intake_path: str,
+    validation_results: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """The accepted ``ProductOrder`` resource as returned (and as carried by
-    ``ProductOrderCreateEvent`` — the full resource, AR-6)."""
+    ``ProductOrderCreateEvent`` — the full resource, AR-6). The intake
+    additions (D12): ``intakePath`` (server-assigned at acceptance), the
+    ``agreementReference`` extension (when carried) and the
+    ``contractedValueValidation`` results (agreement path only)."""
     href = f"{API_BASE_PATH}/productOrder/{order_id}"
     resource: dict[str, Any] = {
         "id": order_id,
@@ -445,6 +573,16 @@ def _build_resource(
         resource["requestedStartDate"] = body.requestedStartDate.isoformat()
     if body.requestedCompletionDate is not None:
         resource["requestedCompletionDate"] = body.requestedCompletionDate.isoformat()
+    if body.agreementReference is not None:
+        reference: dict[str, Any] = {"id": body.agreementReference.id}
+        if body.agreementReference.href is not None:
+            reference["href"] = body.agreementReference.href
+        if body.agreementReference.type is not None:
+            reference["@type"] = body.agreementReference.type
+        resource["agreementReference"] = reference
+    resource["intakePath"] = intake_path
+    if validation_results is not None:
+        resource["contractedValueValidation"] = validation_results
     raw_items = body_dict.get("productOrderItem") or []
     items_resource: list[dict[str, Any]] = []
     for index, item in enumerate(body.productOrderItem):
@@ -483,7 +621,13 @@ def create_product_order(request: TmfRequest) -> TmfResponse:
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
     result = _accept(
-        request.json, external_id_attribute=None, correlation_id=correlation_id
+        request.json,
+        external_id_attribute=None,
+        correlation_id=correlation_id,
+        # The caller-supplied idempotency key (the gateway resolves header
+        # first, then the natural key) — the agreement read's derived hub key
+        # is deterministic per submission.
+        submission_key=request.headers.get("idempotency-key"),
     )
     return result.response
 

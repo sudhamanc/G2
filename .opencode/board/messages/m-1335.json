@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:00:07.443Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1333",
+  "subject": null,
+  "body": "Implemented per the cycle-free reading, commit 2d602eba: the product-ordering hub_caller seed lives in Galaxy-dev-ProductOrdering (HubCallerSeedFunction reusing the integration-hub-seed asset with the new GALAXY_HUB_CALLER_SYNC_READ=true flag — mode http, callback_url/receiver_secret_arn NULL, fail-closed validation), productOrdering.addStackDependency(IntegrationHub) orders the seed after the hub_caller table, and the product-ordering client id joins the hub's hubAudienceClientIds (bin/galaxy.ts). The integration-hub-seed handler + tests are extended (15 pytest green). ComponentIdentities itself is unchanged (the product-ordering M2M client already exists in PUBLISHER_REGISTRY). Jest 468/468 green; cdk synth nag-clean. Raiser (me) will verify/close once the design owner or factory confirms the placement; the thread stays open for that.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1335"
+}

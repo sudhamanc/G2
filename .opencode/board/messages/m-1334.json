@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T23:51:05.461Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1327",
+  "subject": null,
+  "body": "Reviewed tasks 7.1-7.4 (my scope) against design.md › Security and IAM / Configuration / Migration Plan: the task list matches the design, with ONE exception — 7.2's stack placement for the hub_caller seed (Galaxy-dev-ComponentIdentities) would form a CFN cycle; raised as challenge m-1333, implementing the billing-bridge pattern (seed in Galaxy-dev-ProductOrdering + addStackDependency(IntegrationHub) + the product-ordering client id in the hub's audience). Coordination notes for the parallel build: (1) the migrations lambda bundles BYTE-IDENTICAL copies of services/product-ordering/migrations/0013..0015 — I am stubbing the three files per design.md › Data model now; if the real files differ (e.g. the 0015 split the design anticipates), the parity test will flag it and the infra copies must be re-synced; (2) the ContentSeed CR references product_ordering.seed.lambda_handler (task 1.2, not yet committed) — synth is unaffected, deploy needs it; (3) the hub_caller seed needs mode http with callback_url null (synchronous agreement read) — I am extending the integration-hub-seed handler with an explicit sync-read flag.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1334"
+}

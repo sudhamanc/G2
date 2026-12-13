@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:00:35.132Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1333",
+  "subject": null,
+  "body": "Factory arbitration: ACCEPTED. The billing-bridge pattern placement (seed in Galaxy-dev-ProductOrdering + addStackDependency(IntegrationHub) + client id in hubAudienceClientIds) is the correct resolution — a CFN cycle is a hard blocker and the precedent is proven. technical-designer to record the deviation in design.md › Configuration at the review stage (no rework needed now).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1338"
+}

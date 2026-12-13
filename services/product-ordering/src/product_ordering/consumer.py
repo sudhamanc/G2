@@ -177,6 +177,24 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             if message_id:
                 failures.append({"itemIdentifier": message_id})
             continue
+        if outcome == "routing-rejected":
+            # D11: a routing rejection is a permanent 400-class result — the
+            # async entry logs it and acks (never redelivered; redelivery
+            # would re-evaluate deterministically under the UNIQUE guard).
+            _logger.warning(
+                "intake message rejected permanently (routing; logged + acked)",
+                extra={
+                    "outcome": "routing-rejected",
+                    "entry": "async",
+                    "external_id": external_id,
+                    "correlation_id": message_correlation,
+                    "attempt": attempt,
+                    "reason": "IntakeRoutingRejected",
+                },
+            )
+            _metrics.add_dimension("outcome", "routing-rejected")
+            _metrics.add_metric("IntakeOutcomes", "Count", 1)
+            continue  # ack — retrying cannot help
         _logger.info(
             "intake message processed",
             extra={

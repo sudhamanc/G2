@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T23:46:22.332Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "build start — groups 5-6 (integration-hub invoke path-params + registry validation; CPQ simulator agreement surface)",
+  "body": "Starting tasks 5.1, 5.2, 6.1, 6.2, 6.3 of add-intake-routing-and-agreement per the FACTORY HANDOFF. Scope: services/integration-hub/** and simulators/cpq/** only. Inputs read: tasks.md, design.md (Hub path-parameter substitution, Handlers, Integration, Security and IAM), specs deltas, contracts integration-hub.yaml 1.1.0 + simulators/cpq.yaml 1.1.0, threat-model.md (build-verification points 1, 5, 7; threat-model-2 conditions), ADR-0018. Board check done: IH-01/02/03-05 threads already fixed+verified by prior dispatches (m-0353/0354/0355 answers, commits 490b7a4, 0f4c301, 9c20c32); m-0437/m-0445/m-0468-0475 are outside my write scope (service-ordering, event-hub, product-ordering).",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1329"
+}

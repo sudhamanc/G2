@@ -9,6 +9,7 @@ Single on-demand table, PK ``pk`` (S) / SK ``sk`` (S), GSI ``gsi1``
 | ``TEMPLATE#<id>`` | ``TEMPLATE``  | ``TEMPLATE``  | a seeded order template           | —   |
 | ``SCENARIO#<n>``  | ``SCENARIO``  | ``SCENARIO``  | a seeded scenario script          | —   |
 | ``SUBMISSION#<id>``| ``SUBMISSION``| ``SUBMISSION``| a submission record               | 30 d|
+| ``AGREEMENT#<id>``| ``AGREEMENT`` | ``AGREEMENT`` | a TMF651 agreement (read surface) | —   |
 
 **Atomic partial updates, no OCC:** ``PUT /config`` issues an ``UpdateExpression``
 setting only the config fields (never touching ``submissionCounter``); the
@@ -189,6 +190,12 @@ class CpqSimulatorStore:
     def submission_key(submission_id: str) -> dict[str, str]:
         return {"pk": f"SUBMISSION#{submission_id}", "sk": "SUBMISSION"}
 
+    @staticmethod
+    def agreement_key(agreement_id: str) -> dict[str, str]:
+        """The TMF651 agreement key (design › Handlers: ``pk = AGREEMENT#<id>``,
+        ``sk = AGREEMENT``)."""
+        return {"pk": f"AGREEMENT#{agreement_id}", "sk": "AGREEMENT"}
+
     # -- config ---------------------------------------------------------------
 
     def get_config(self) -> dict[str, Any] | None:
@@ -317,6 +324,46 @@ class CpqSimulatorStore:
 
     def list_scenarios(self) -> list[dict[str, Any]]:
         return self._query_entity("SCENARIO")
+
+    # -- agreements (TMF651 read surface; design › Handlers) -------------------
+
+    def get_agreement(self, agreement_id: str) -> dict[str, Any] | None:
+        response: dict[str, Any] = self._table.get_item(
+            Key=self.agreement_key(agreement_id)
+        )
+        item = response.get("Item")
+        return _decode(item) if isinstance(item, dict) else None
+
+    def put_agreement(self, item: dict[str, Any]) -> None:
+        """PutItem an agreement (the control surface's seedAgreement). The
+        caller pre-checks for a duplicate id (→ 409); this write is unconditional
+        so a state change can also reuse it."""
+        self._table.put_item(Item=_clean({**item, "entity": "AGREEMENT"}))
+
+    def put_agreement_if_absent(self, item: dict[str, Any]) -> bool:
+        """Get-or-create an agreement (the deploy/``/seed`` path): never
+        overwrites an existing row. False when one already exists."""
+        try:
+            self._table.put_item(
+                Item=_clean({**item, "entity": "AGREEMENT"}),
+                ConditionExpression="attribute_not_exists(pk)",
+            )
+        except self._table.meta.client.exceptions.ConditionalCheckFailedException:
+            return False
+        return True
+
+    def list_agreements(self) -> list[dict[str, Any]]:
+        return self._query_entity("AGREEMENT")
+
+    def update_agreement_status(self, agreement_id: str, status: str) -> None:
+        """The state-control write: set an agreement's ``status`` (the
+        ``setAgreementState`` control endpoint). Stamps ``updatedAt``."""
+        self._table.update_item(
+            Key=self.agreement_key(agreement_id),
+            UpdateExpression="SET #status = :status, #updatedAt = :updatedAt",
+            ExpressionAttributeNames={"#status": "status", "#updatedAt": "updatedAt"},
+            ExpressionAttributeValues={":status": status, ":updatedAt": _now_iso()},
+        )
 
     def _query_entity(
         self, entity: str, *, newest_first: bool = False

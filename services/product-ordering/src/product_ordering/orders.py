@@ -107,6 +107,10 @@ _ALLOWED_FIELDS = frozenset(
         # nested relatedParty / partyRef members
         "role",
         "partyOrPartyRole",
+        # intake routing / agreement path additions (Galaxy extensions)
+        "agreementReference",
+        "intakePath",
+        "contractedValueValidation",
     }
 )
 
@@ -334,6 +338,18 @@ def order_to_resource(
     created_at = _iso(order.get("created_at"))
     if created_at is not None:
         body["creationDate"] = created_at
+    # The intake additions (D12/D14): the agreement reference (typed columns;
+    # retrievable with the order), the server-assigned intake path and the
+    # contracted-value validation results (agreement path only).
+    if order.get("agreement_reference_id") is not None:
+        reference: dict[str, Any] = {"id": order["agreement_reference_id"]}
+        if order.get("agreement_reference_href") is not None:
+            reference["href"] = order["agreement_reference_href"]
+        body["agreementReference"] = reference
+    if order.get("intake_path") is not None:
+        body["intakePath"] = order["intake_path"]
+    if order.get("contracted_value_validation") is not None:
+        body["contractedValueValidation"] = order["contracted_value_validation"]
     if include_children:
         relationships = order.get("relationships") or []
         item_key_by_uuid = {

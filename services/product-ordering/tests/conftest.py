@@ -103,6 +103,45 @@ class FakePublisher:
         self.published.append(envelope)
 
 
+class FakeAgreementClient:
+    """Scripted agreement reads: id → TMF651 payload, or the scripted
+    exception. An unknown id raises the hub's ``target-4xx`` verdict (the D13
+    400 path) — the accept tests drive every verification outcome."""
+
+    def __init__(self) -> None:
+        self.agreements: dict[str, dict[str, Any]] = {}
+        self.raises: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    def read(
+        self, *, agreement_id: str, idempotency_key: str, correlation_id: str
+    ) -> Any:
+        self.calls.append(
+            {
+                "agreement_id": agreement_id,
+                "idempotency_key": idempotency_key,
+                "correlation_id": correlation_id,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        payload = self.agreements.get(agreement_id)
+        if payload is None:
+            from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="AgreementVerificationFailed",
+                message=(
+                    f"Agreement '{agreement_id}' referenced by the order was "
+                    "rejected by the agreement system"
+                ),
+            )
+        from product_ordering.agreement import Agreement
+
+        return Agreement.model_validate(payload)
+
+
 class FakeCatalogClient:
     """Scripted catalog reads: version id → view, or the scripted exception."""
 
@@ -186,6 +225,13 @@ def publisher() -> FakePublisher:
 def catalog() -> FakeCatalogClient:
     client = FakeCatalogClient()
     deps.set_catalog_client(client)
+    return client
+
+
+@pytest.fixture
+def agreement_client() -> FakeAgreementClient:
+    client = FakeAgreementClient()
+    deps.set_agreement_client(client)
     return client
 
 

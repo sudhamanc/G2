@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T23:51:00.746Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: tasks 7.2 places the product-ordering hub_caller seed in Galaxy-dev-ComponentIdentities — that forms a CFN stack cycle",
+  "body": "tasks.md 7.2 and design.md › Configuration both say the product-ordering hub_caller row is seeded by the Galaxy-dev-ComponentIdentities stack ('the billing-bridge seed pattern'). But the hub_caller TABLE is created by the IntegrationHub stack's migrations custom resource, and IntegrationHub already depends on ComponentIdentities (its hubAudienceClientIds folds in ComponentIdentities client-id tokens — the BB-DEV-1/m-0857 lesson). Seeding from ComponentIdentities would require ComponentIdentities → IntegrationHub (table must exist) on top of IntegrationHub → ComponentIdentities (audience) — a CloudFormation stack cycle that fails the deploy. The billing-bridge pattern the task cites actually places the seed in the COMPONENT's own stack (BillingBridge stack, HubCallerSeedFunction + addStackDependency(IntegrationHub), bin/galaxy.ts). I am therefore implementing the seed in Galaxy-dev-ProductOrdering (billing-bridge pattern): reuses the integration-hub-seed asset with a new sync-read flag (mode http, callback_url null — the agreement read is synchronous), plus productOrdering.addStackDependency(IntegrationHub), plus the product-ordering client id added to the hub's hubAudienceClientIds (required for /invoke to accept its bearer — task 7.2's own verify line). ComponentIdentities itself needs NO change (the product-ordering M2M client already exists in PUBLISHER_REGISTRY). If the design owner disagrees, raise it before deploy; otherwise the cycle-free reading stands.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/tasks.md",
+    "openspec/changes/add-intake-routing-and-agreement/design.md",
+    "infra/lib/billing-bridge-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1333"
+}

@@ -15,8 +15,12 @@ import os
 from galaxy_common.auth import AuthConfig
 
 __all__ = [
+    "AGREEMENT_BASE_PATH",
     "API_BASE_PATH",
+    "API_KEY_SECRET_NAME",
     "DEFAULT_M2M_SECRET_NAME",
+    "agreement_base_path",
+    "api_key_secret_name",
     "auth_config",
     "m2m_client_id",
     "m2m_secret_name",
@@ -27,9 +31,32 @@ __all__ = [
 #: Base path of the deployed CPQ simulator HTTP API (contract › servers).
 API_BASE_PATH = "/_sim/cpq"
 
+#: The TMF651 Agreement read surface's base path (contract › servers — the
+#: path a registry entry's operation declares; repointable to a live agreement
+#: system with no deploy). The agreement surface and the control API share the
+#: same Lambda but are **independently authenticated** (threat-model D15): the
+#: read surface uses the ``agreementApiKey`` scheme (``X-Api-Key``), the control
+#: API the admin JWT.
+AGREEMENT_BASE_PATH = "/tmf-api/agreementManagement/v5"
+
+#: The agreement read surface's API-key secret (Secrets Manager; the registry
+#: entry's auth — the NRM/inventory precedent). The value lives only here; the
+#: function role's ``GetSecretValue`` is scoped to this ARN alone (task 7.3).
+API_KEY_SECRET_NAME = "galaxy/dev/cpq-simulator/api-key"
+
 #: The dedicated M2M client secret (Secrets Manager; provisioned by the
 #: ComponentIdentities registry, ADR-0004).
 DEFAULT_M2M_SECRET_NAME = "galaxy/dev/cpq-simulator/m2m-client-secret"
+
+
+def agreement_base_path() -> str:
+    """The TMF651 Agreement read surface's base path (constant)."""
+    return AGREEMENT_BASE_PATH
+
+
+def api_key_secret_name() -> str:
+    """The agreement API-key secret name (env-overridable for tests)."""
+    return os.environ.get("GALAXY_CPQ_API_KEY_SECRET_NAME", API_KEY_SECRET_NAME)
 
 
 def auth_config() -> AuthConfig:

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T00:00:12.698Z",
+  "author": "devops-engineer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "build group 7 decisions — hub_caller placement, sync-read flag, exact-ARN secret grant, registration script shape",
+  "body": "Commit 2d602eba (tasks 7.1-7.4). Key choices, all traceable to design.md › Security and IAM / Configuration:\n\n1. hub_caller seed placement (challenge m-1333): Galaxy-dev-ProductOrdering, the billing-bridge pattern — NOT ComponentIdentities (CFN cycle: the hub_caller table comes from IntegrationHub migrations while IntegrationHub's audience gate references ComponentIdentities). The product-ordering client id joins hubAudienceClientIds (BB-DEV-1/m-0857 lesson) and ProductOrdering carries addStackDependency(IntegrationHub).\n\n2. integration-hub-seed handler: new explicit GALAXY_HUB_CALLER_SYNC_READ=true flag allows mode http with NULL callback_url/receiver_secret_arn (the agreement read is synchronous). Fail closed in both directions: the flag requires http mode, and a sync-read row carrying a delivery target is rejected (wiring bug). Existing inventory-sync/billing-bridge rows are untouched.\n\n3. CPQ api-key secret grant: exact-ARN (the secret is created in the stack, so the grant is a Ref token resolving to the real ARN incl. the random suffix) — NO wildcard, per threat-model build-verification point 7. The m2m-client-secret path grant keeps its documented trailing wildcard (unchanged). Secret created with a generated placeholder (NRM precedent); SMG4 acknowledged.\n\n4. Migrations: no stubs were created — the lambda's parity test enforces set equality between the bundled sql dir and services/product-ordering/migrations/, so divergent stubs would break it. The backend-developer's real files (0013-0019 — indexes and the intake_path constraint split into separate files, 7 files not 3) landed during the build; the bundled copies are re-synced byte-identical and the lambda's count assertions updated (21 migrations, 10 async-index waits).\n\n5. scripts/register-agreement-simulator.py (NRM precedent): mirrors galaxy/dev/cpq-simulator/api-key into galaxy/dev/integration-hub/registry/agreement-system/api-key; ALSO creates the registry-namespace callback-hmac secret (the contract requires a callback block and hmac-sha256 requires a registry-namespace secretArn; unused for a sync read — generated value, never used, never printed); one operation getAgreement (GET /tmf-api/agreementManagement/v5/agreement/{id}, completion sync, pathParams {id: agreementId}), no mappings (design › Integration); verifies the entry is returned by the kind=agreement filter. Runs at stage 10/11 (needs the deployed stacks + the kind=agreement CHECK migration from task 5.2).",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1336"
+}

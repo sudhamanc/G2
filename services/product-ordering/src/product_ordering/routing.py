@@ -50,6 +50,7 @@ __all__ = [
     "OPERATORS",
     "RoutingDecision",
     "RoutingRule",
+    "describe_match",
     "evaluate",
     "is_known_field",
     "validate_condition",
@@ -296,6 +297,35 @@ def evaluate(rules: Sequence[RoutingRule], order: Mapping[str, Any]) -> RoutingD
         if all(_predicate_matches(p, order) for p in rule.condition):
             return RoutingDecision(required_path=rule.target_path, fired_rule=rule)
     return RoutingDecision(required_path=DEFAULT_PATH, fired_rule=None)
+
+
+# --------------------------------------------------------------------------
+# Match description (the rejection message names the fired rule — D9)
+# --------------------------------------------------------------------------
+
+_OP_SYMBOLS = {
+    "eq": "==",
+    "in": "in",
+    "between": "between",
+    "gt": ">",
+    "gte": ">=",
+    "lt": "<",
+    "lte": "<=",
+}
+
+
+def describe_match(rule: RoutingRule, order: Mapping[str, Any]) -> str:
+    """A human-readable description of why ``rule`` matched ``order`` (the
+    contract's rejection example: ``siteCount 12 > 10``)."""
+    parts: list[str] = []
+    for predicate in rule.condition:
+        field = str(predicate.get("field", ""))
+        op = str(predicate.get("op", ""))
+        expected = predicate.get("value")
+        values = _order_values(order, field)
+        observed: Any = values[0] if len(values) == 1 else values
+        parts.append(f"{field} {observed} {_OP_SYMBOLS.get(op, op)} {expected}")
+    return ", ".join(parts)
 
 
 # --------------------------------------------------------------------------

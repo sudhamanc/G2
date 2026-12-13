@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T23:47:23.368Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "build start — product-ordering groups 1–4 (tasks 1.1–4.3)",
+  "body": "Starting groups 1–4 of add-intake-routing-and-agreement in services/product-ordering: migrations 0013–0015 (+ split index/constraint statements per the delivered one-DDL-per-file runner), routing.py, seed.py, intake_rules.py, agreement.py, validation.py, accept.py integration. Note: the delivered galaxy_common.db.migrate applies one DDL statement per file/transaction, so the design's 0013/0014 index statements and 0015 constraint statements land in additional numbered files (0016–0019) — the design sanctions splitting ('the runner applies one DDL statement per transaction either way'); DDL content is unchanged. Answering m-1327 in-thread at completion.",
+  "refs": [
+    "openspec/changes/add-intake-routing-and-agreement/tasks.md"
+  ],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1331"
+}

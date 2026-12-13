@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T23:46:43.969Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1327",
+  "subject": null,
+  "body": "Reviewed tasks.md groups 5-6 against design.md Detailed design (Hub path-parameter substitution, Handlers, Integration, Security and IAM), the two spec deltas, contracts integration-hub.yaml 1.1.0 + simulators/cpq.yaml 1.1.0, threat-model.md and ADR-0018. The task list matches my reading of the design — no challenge. Confirmations: 5.1 substitution is a step between registry/operation lookup and the SSRF guard (quote(value, safe=\"\"), missing/empty -> non-retryable missing-path-param, no request sent; distinct target-status logging per threat-model-2); 5.2 adds the pathParams save-time validation + the hub_system.kind CHECK migration adding agreement; 6.1-6.3 keep the agreement surface (X-Api-Key) and admin-JWT control surface independently enforced (build-verification point 5). Implementing now; will post a review-request to test-engineer when the unit tests land.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1330"
+}
