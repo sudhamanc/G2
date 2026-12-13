@@ -17,12 +17,15 @@
   "stage": "build",
   "severity": "minor",
   "owner": null,
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
   "id": "m-1344",
   "ackedBy": "technical-designer",
   "ackedTs": "2026-12-13T00:10:14.808Z",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-13T00:10:14.865Z"
+  "fixedTs": "2026-12-13T00:10:14.865Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-13T00:15:17.196Z",
+  "closedTs": "2026-12-13T00:15:17.254Z"
 }

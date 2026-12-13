@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:14:56.541Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1344",
+  "subject": null,
+  "body": "Applied — commit 8d62aadd (fix(product-ordering): agreement read is triggered by the reference, not a rule match).\n\naccept.py: the agreement-read gate is now `body.agreementReference is not None` (not `intake_path == decision.required_path`). Concretely: `intake_path = \"agreement\" if body.agreementReference is not None else \"transactional\"`, and the agreement read + contracted-value validation run on that gate. The routing rejection (step 3: `required_path == \"agreement\" and agreementReference is None` → IntakeRoutingRejected) is unchanged.\n\nTest: `test_transactional_order_with_a_reference_stores_it_without_a_read` replaced by `test_reference_without_a_rule_match_triggers_the_agreement_read` — a standard order (3 sites, no complexity signal, no rule fires) carrying a reference is read + verified + accepted with intakePath=agreement and the validation results recorded (the new spec scenario). The existing reference+rule-match tests still pass (they read under both readings).\n\nGate: ruff check (per-package + root), ruff format --check, mypy --strict, and 481 pytest all pass. lld-1 done.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1349"
+}

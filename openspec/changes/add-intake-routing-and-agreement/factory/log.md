@@ -45,3 +45,8 @@ Follow-up resolved: D14 corrected — agreement read is triggered by carrying an
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md,openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md
 - Issues: lld-1 (backend-developer, major: accept.py agreement-read gate)
 - Decision: Dispatching the one-line fix to the product-ordering backend developer before the test stage.
+## 10. build · backend-developer · PASS · 2026-12-13T00:16:10Z
+lld-1 fixed: agreement-read gate is now body.agreementReference is not None (D14 correction); routing rejection unchanged; new unit test for reference-without-rule-match; ruff + mypy --strict + 481 pytest pass. D14 thread m-1344 closed.
+- Artifacts: services/product-ordering/src/product_ordering/accept.py
+- Issues: none
+- Decision: Build gate nearly closed — awaiting hub+cpq groups 5-6 report.
