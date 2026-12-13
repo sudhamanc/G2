@@ -130,3 +130,9 @@ deploy-7 verdict PASS: three-file cloud run 55/55 green vs dev (product-ordering
 - Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/test-report.md,tests/integration/test_product_ordering_dev.py,tests/integration/test_integration_hub_dev.py
 - Issues: test-4 (devops-engineer, minor: billing-bridge DeliveryActivationTimeout event-leg — out-of-scope sweep finding, fix pattern known)
 - Decision: TEST GATE PASS. All stages PASS: requirements, HLD, LLD, threat-model, plan, build, test, review-code, review-security, docs, deploy. Proceeding to archive (stage 12).
+
+## 27. archive · factory · PASS · 2026-12-13T06:43Z
+Archived to archive/2026-12-13-add-intake-routing-and-agreement. Specs synced to main before the move: product-ordering +5 ADDED, integration-hub +1 ADDED +1 MODIFIED (registry entry), simulators +2 ADDED; openspec validate --specs 21/21 passed. DoD verified: 48/48 scenario matrix + 55/55 deploy-7 cloud verdict, coverage 89/82/95%, code review PASS (6 findings fixed + re-verified), security review PASS (all 7 build-verification points), docs+runbook+demo PASS, deploy PASS (smoke 4/4, registry verified, demo exits 0). Test-fix commits cherry-picked onto main from the shared worktree: 9d663e0a, 33a54a2d, 99366793.
+- Artifacts: openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/, openspec/specs/{product-ordering,integration-hub,simulators}/spec.md
+- Issues: test-4 (devops-engineer, minor: billing-bridge DeliveryActivationTimeout event-leg — follow-up, out of this change's scope)
+- Decision: Roadmap row 8 → done. Push main + remote branch cleanup next (human-approved).
