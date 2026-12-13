@@ -2,7 +2,7 @@
 /**
  * Galaxy factory collaboration board — live UI (aggregated across worktrees).
  *
- * One UI, two views, served at http://localhost:4711 (override with --port):
+ * One UI, three views, served at http://localhost:4711 (override with --port):
  *
  *   Threads — Slack-style threadable board of .opencode/board/ messages.
  *   Kanban  — pipeline view of every OpenSpec change: Done / Ready to
@@ -10,6 +10,10 @@
  *             worktrees' factory logs, roadmaps and board messages. Cards are
  *             tagged with the agent that last acted and the worktree; click a
  *             card to expand its full stage history (which agent did what).
+ *   Plan    — visual project plan: the roadmap tracks as timelines (done /
+ *             active / ready / blocked / planned) plus a clickable dependency
+ *             graph with upstream-chain highlighting, built from
+ *             docs/roadmap/*.md merged with live factory state.
  *
  * The board lives in .opencode/board/messages/ per git branch, so each
  * worktree carries its own copy. Both views aggregate ALL worktrees of the
@@ -234,6 +238,150 @@ async function loadKanban() {
   return { cards: [...changes.values()] };
 }
 
+// ---------------------------------------------------------------- plan data
+
+const TRACK_ORDER = [
+  'platform-foundations.md',
+  'order-walking-skeleton.md',
+  'full-platform.md',
+  'consolidate-requirements-and-close-stakeholder-gaps.md',
+];
+const TRACK_ALIAS = {
+  'full-platform': 'full-platform.md',
+  skeleton: 'order-walking-skeleton.md',
+  'walking-skeleton': 'order-walking-skeleton.md',
+  foundations: 'platform-foundations.md',
+};
+
+async function parseRoadmapFull(file) {
+  // | n | change-id | title | capabilities | depends on | demo value | status |
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const rows = [];
+    for (const line of text.split('\n')) {
+      if (!/^\s*\|/.test(line)) continue;
+      const cells = line.split('|').map(c => c.trim())
+        .filter((c, i, a) => !(i === 0 && c === '') && !(i === a.length - 1 && c === ''));
+      if (cells.length >= 7 && /^\d+$/.test(cells[0]) && /^[a-z][a-z0-9-]+$/.test(cells[1])) {
+        rows.push({
+          n: Number(cells[0]), id: cells[1], title: cells[2], capabilities: cells[3],
+          depends: cells[4], demo: cells[5], status: cells[cells.length - 1],
+        });
+      }
+    }
+    return rows;
+  } catch { return []; }
+}
+
+// Resolve a "Depends on" cell (e.g. "skeleton (1-5), skeleton 6 (`add-orchestration`)",
+// "1, full-platform 4 (in-progress)", "delivered catalog/ordering work (independent)")
+// into change ids using each roadmap file's row-number map.
+function resolveDeps(depends, selfFile, rowId) {
+  const ids = new Set();
+  const re = /(full-platform|skeleton|foundations)?\s*\(?(\d+(?:\s*[-,]\s*\d+)*)\)?/g;
+  let m;
+  while ((m = re.exec(String(depends || '')))) {
+    const tf = m[1] ? (TRACK_ALIAS[m[1]] || selfFile) : selfFile;
+    const map = rowId.get(tf);
+    if (!map) continue;
+    for (const item of m[2].split(',')) {
+      const rm = item.trim().match(/^(\d+)\s*-\s*(\d+)$/);
+      const ns = rm
+        ? Array.from({ length: rm[2] - rm[1] + 1 }, (_, i) => rm[1] + i)
+        : [Number(item.trim())];
+      for (const n of ns) { const id = map.get(n); if (id) ids.add(id); }
+    }
+  }
+  return [...ids];
+}
+
+async function loadPlan() {
+  const roots = await discoverRoots();
+  const kanban = await loadKanban();
+  const live = new Map(kanban.cards.map(c => [c.id, c]));
+
+  // Prefer ROOT's copy of each roadmap file; fall back to any worktree that has it.
+  const byFile = new Map();
+  const tracks = [];
+  for (const f of TRACK_ORDER) {
+    let rows = null, source = '';
+    for (const [root, label] of roots) {
+      const r = await parseRoadmapFull(path.join(root, 'docs', 'roadmap', f));
+      if (r.length && !rows) { rows = r; source = label || 'main'; }
+    }
+    if (rows && rows.length) {
+      byFile.set(f, rows);
+      tracks.push({ name: f.replace(/\.md$/, ''), file: f, source, changes: rows });
+    }
+  }
+
+  const rowId = new Map();
+  for (const [f, rows] of byFile) rowId.set(f, new Map(rows.map(r => [r.n, r.id])));
+
+  const liveStatus = (id, roadmapStatus) => {
+    const c = live.get(id);
+    if (c) {
+      if (c.archived) return 'done';
+      if (c.column === 'blocked') return 'blocked';
+      if (c.column === 'in-progress') return 'active';
+      if (c.column === 'ready') return 'ready';
+    }
+    const s = (roadmapStatus || '').toLowerCase();
+    if (s === 'done') return 'done';
+    if (s.startsWith('in-progress')) return 'active';
+    return 'planned';
+  };
+
+  const edges = [];
+  const layer = new Map();
+  const computing = new Set();
+  const layerOf = (id, trackOf) => {
+    if (layer.has(id)) return layer.get(id);
+    if (computing.has(id)) return 0; // cycle guard
+    computing.add(id);
+    let l = 0;
+    for (const dep of (trackOf.get(id)?.deps || [])) {
+      if (trackOf.has(dep)) l = Math.max(l, layerOf(dep, trackOf) + 1);
+    }
+    computing.delete(id);
+    layer.set(id, l);
+    return l;
+  };
+
+  const trackOf = new Map();
+  for (const t of tracks) {
+    for (const c of t.changes) {
+      const deps = resolveDeps(c.depends, t.file, rowId);
+      const rec = {
+        n: c.n, id: c.id, title: c.title, capabilities: c.capabilities,
+        dependsRaw: c.depends, demo: c.demo, deps,
+        status: liveStatus(c.id, c.status), track: t.name, layer: 0,
+      };
+      trackOf.set(c.id, rec);
+    }
+  }
+  for (const rec of trackOf.values()) {
+    edges.push(...rec.deps.filter(d => trackOf.has(d)).map(d => [d, rec.id]));
+  }
+  for (const rec of trackOf.values()) rec.layer = layerOf(rec.id, trackOf);
+  for (const t of tracks) {
+    t.changes = t.changes.map(c => {
+      const rec = trackOf.get(c.id);
+      return { ...c, status: rec.status, deps: rec.deps, layer: rec.layer };
+    });
+  }
+
+  const all = [...trackOf.values()];
+  const focus = {
+    active: all.filter(c => c.status === 'active' || c.status === 'ready').map(c => ({ id: c.id, track: c.track })),
+    blocked: all.filter(c => c.status === 'blocked').map(c => ({ id: c.id, track: c.track })),
+    ready: all.filter(c => c.status === 'planned' && c.deps.every(d => !trackOf.has(d) || trackOf.get(d).status === 'done'))
+      .map(c => ({ id: c.id, track: c.track })),
+  };
+
+  return { tracks, edges, focus, generatedAt: new Date().toISOString() };
+}
+
 // ---------------------------------------------------------------- page
 
 const PAGE = `<!doctype html>
@@ -350,6 +498,42 @@ const PAGE = `<!doctype html>
   .hist .hstage { color:var(--text); font-weight:600; }
   .hist .hagent { color:var(--blue); }
   .hist .hts { color:var(--muted); }
+
+  /* ---- plan view ---- */
+  #planview { flex:1; overflow-y:auto; padding:14px 18px; min-height:0; }
+  #planview.hidden { display:none; }
+  .plan-focus { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+  .pf-card { background:var(--panel); border:1px solid var(--border); border-radius:8px;
+    padding:10px 12px; min-width:230px; flex:1; }
+  .pf-card h3 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .pf-item { font-size:12px; padding:3px 0; border-bottom:1px dashed var(--border); }
+  .pf-item:last-child { border-bottom:0; }
+  .pf-item .wt { margin-left:6px; }
+  .section-title { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:18px 0 8px; }
+  .lane { display:flex; gap:10px; margin-bottom:10px; }
+  .lane-label { width:170px; min-width:170px; font-size:12px; font-weight:600; color:var(--text); padding-top:8px; }
+  .lane-label .sub { font-weight:400; font-size:10px; color:var(--muted); }
+  .lane-track { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; flex:1; }
+  .blk { min-width:150px; max-width:170px; background:var(--panel2); border:1px solid var(--border);
+    border-left:4px solid var(--muted); border-radius:6px; padding:6px 8px; font-size:11px; }
+  .blk .bid { font-weight:700; font-size:11px; word-break:break-all; }
+  .blk.done { border-left-color:var(--green); opacity:.8; }
+  .blk.active { border-left-color:var(--accent); }
+  .blk.blocked { border-left-color:var(--red); }
+  .blk.ready { border-left-color:var(--amber); }
+  .legend { display:flex; gap:14px; font-size:11px; color:var(--muted); margin:6px 0 10px; flex-wrap:wrap; align-items:center; }
+  .legend i { width:10px; height:10px; border-radius:3px; display:inline-block; margin-right:4px; vertical-align:-1px; }
+  .graphwrap { overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:8px; }
+  .node rect { fill:var(--panel2); stroke:var(--border); }
+  .node.done rect { stroke:var(--green); }
+  .node.active rect { stroke:var(--accent); stroke-width:2; }
+  .node.blocked rect { stroke:var(--red); }
+  .node.ready rect { stroke:var(--amber); }
+  .node text { fill:var(--text); font-size:10px; }
+  .node .nsub { fill:var(--muted); }
+  .edge { fill:none; stroke:var(--border); stroke-width:1.2; }
+  .edge.hl { stroke:var(--accent); stroke-width:2; }
+  .node.hl rect { stroke:var(--accent); stroke-width:2.5; }
 </style>
 </head>
 <body>
@@ -358,6 +542,7 @@ const PAGE = `<!doctype html>
   <div class="tabs">
     <button id="tab-threads" class="on" onclick="setView('threads')">Threads</button>
     <button id="tab-kanban" onclick="setView('kanban')">Kanban</button>
+    <button id="tab-plan" onclick="setView('plan')">Plan</button>
   </div>
   <span class="live"><span class="dot"></span>live · all worktrees · <span id="count"></span></span>
   <select id="agentfilter" onchange="render()" style="display:none"><option value="all">all agents</option></select>
@@ -394,25 +579,32 @@ const PAGE = `<!doctype html>
 </main>
 
 <div id="kanban" class="hidden"></div>
+<div id="planview" class="hidden"></div>
 
 <script>
 const KINDS = ['message','question','challenge','red-flag','answer','decision','status'];
 const KCOLS = [['done','Done / archived'],['ready','Ready to archive'],['in-progress','In progress'],['blocked','Blocked'],['queued','Queued (planned)']];
 let messages = [], roots = [], selected = null, filter = 'all', wtFilter = 'all';
 let cards = [], view = 'threads', expanded = new Set();
+let plan = null, planTrack = 'all', planSel = null;
 
 const $ = (id) => document.getElementById(id);
 
 async function load() {
   try {
-    const [br, kr] = await Promise.all([fetch('/api/board'), fetch('/api/kanban')]);
+    const [br, kr, pr] = await Promise.all([fetch('/api/board'), fetch('/api/kanban'), view === 'plan' ? fetch('/api/plan') : Promise.resolve(null)]);
     const bdata = await br.json();
     const kdata = await kr.json();
-    const changed = JSON.stringify(bdata) !== JSON.stringify({ messages, roots }) ||
-                    JSON.stringify(kdata.cards) !== JSON.stringify(cards);
+    let changed = JSON.stringify(bdata) !== JSON.stringify({ messages, roots }) ||
+                  JSON.stringify(kdata.cards) !== JSON.stringify(cards);
     messages = bdata.messages || [];
     roots = bdata.roots || [];
     cards = kdata.cards || [];
+    if (pr) {
+      const pdata = await pr.json();
+      if (JSON.stringify(pdata) !== JSON.stringify(plan)) changed = true;
+      plan = pdata;
+    }
     if (changed) render();
   } catch (e) { /* server restarting */ }
 }
@@ -421,9 +613,12 @@ function setView(v) {
   view = v;
   $('tab-threads').classList.toggle('on', v === 'threads');
   $('tab-kanban').classList.toggle('on', v === 'kanban');
+  $('tab-plan').classList.toggle('on', v === 'plan');
   $('view-threads').classList.toggle('hidden', v !== 'threads');
   $('kanban').classList.toggle('hidden', v !== 'kanban');
+  $('planview').classList.toggle('hidden', v !== 'plan');
   $('agentfilter').style.display = v === 'kanban' ? '' : 'none';
+  if (v === 'plan' && !plan) load();
   render();
 }
 
@@ -580,11 +775,123 @@ function toggleCard(id) {
   renderKanban();
 }
 
+// ---- plan view ----
+const PLAN_STATUS = { done: 'done', active: 'active', blocked: 'blocked', ready: 'ready', planned: 'planned' };
+
+function planFocusCard(title, items) {
+  return \`<div class="pf-card"><h3>\${esc(title)} <span class="count">\${items.length}</span></h3>\${
+    items.length ? items.map(c => \`<div class="pf-item">\${esc(c.id)}<span class="wt">\${esc(c.track)}</span></div>\`).join('')
+    : '<div class="pf-item" style="color:var(--muted)">none</div>'}</div>\`;
+}
+
+function renderPlan() {
+  if (!plan) { $('planview').innerHTML = '<div id="empty">Loading plan…</div>'; return; }
+  const allChanges = plan.tracks.flatMap(t => t.changes);
+  const done = allChanges.filter(c => c.status === 'done').length;
+  const tracksSel = ['all', ...plan.tracks.map(t => t.name)];
+  $('planview').innerHTML = \`
+    <div class="plan-focus">
+      \${planFocusCard('In progress now', plan.focus.active)}
+      \${planFocusCard('Blocked', plan.focus.blocked)}
+      \${planFocusCard('Ready to start (deps done)', plan.focus.ready)}
+      <div class="pf-card"><h3>Progress</h3>
+        <div class="pf-item"><b>\${done} / \${allChanges.length}</b> changes done across \${plan.tracks.length} roadmaps</div>
+        <div class="pf-item" style="color:var(--muted);font-size:11px">Sources: docs/roadmap/*.md + live factory state (all worktrees). Hover a block or node for details; click a node to highlight its dependency chain.</div>
+      </div>
+    </div>
+    <div class="section-title">Roadmap tracks (in order)</div>
+    \${plan.tracks.map(t => {
+      const d = t.changes.filter(c => c.status === 'done').length;
+      return \`<div class="lane">
+        <div class="lane-label">\${esc(t.name.replace(/-/g,' '))}<div class="sub">\${d}/\${t.changes.length} done · \${esc(t.source || '')}</div></div>
+        <div class="lane-track">\${t.changes.map(c => \`
+          <div class="blk \${PLAN_STATUS[c.status] || 'planned'}" title="\${esc(c.title)}\n\nDepends on: \${esc(c.dependsRaw || '—')}\nCapabilities: \${esc(c.capabilities || '—')}\nStatus: \${esc(c.status)}">
+            <div class="bid">\${esc(c.id)}</div>
+          </div>\`).join('')}</div>
+      </div>\`;
+    }).join('')}
+    <div class="section-title">Dependency graph
+      <select id="plantrack" onchange="planTrack=this.value;renderPlan()" style="margin-left:10px;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-size:11px">
+        \${tracksSel.map(t => \`<option value="\${esc(t)}" \${t===planTrack?'selected':''}>\${t === 'all' ? 'all tracks' : esc(t)}</option>\`).join('')}
+      </select>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--green)"></i>done</span>
+      <span><i style="background:var(--accent)"></i>active</span>
+      <span><i style="background:var(--amber)"></i>ready</span>
+      <span><i style="background:var(--red)"></i>blocked</span>
+      <span><i style="background:var(--muted)"></i>planned</span>
+      <span style="margin-left:8px">\${planSel ? '<button onclick="planSel=null;renderPlan()" style="font-size:11px;cursor:pointer">clear highlight</button>' : ''}</span>
+    </div>
+    <div class="graphwrap" id="graphwrap"></div>\`;
+  renderPlanGraph();
+}
+
+function renderPlanGraph() {
+  if (!plan) return;
+  const nodes = [];
+  for (const t of plan.tracks) {
+    if (planTrack !== 'all' && t.name !== planTrack) continue;
+    for (const c of t.changes) nodes.push({ ...c, trackName: t.name });
+  }
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const edges = plan.edges.filter(([a, b]) => byId.has(a) && byId.has(b));
+  if (!nodes.length) { $('graphwrap').innerHTML = '<div style="color:var(--muted);padding:20px">No changes in this track.</div>'; return; }
+  const maxLayer = Math.max(...nodes.map(n => n.layer), 0);
+  const cols = Array.from({ length: maxLayer + 1 }, () => []);
+  for (const n of nodes) cols[n.layer].push(n);
+  const NW = 190, NH = 44, GX = 250, GY = 58, PAD = 16;
+  const height = PAD * 2 + Math.max(...cols.map(c => c.length)) * GY;
+  const width = PAD * 2 + (maxLayer + 1) * GX;
+  const pos = new Map();
+  cols.forEach((col, li) => col.forEach((n, i) => pos.set(n.id, { x: PAD + li * GX, y: PAD + i * GY })));
+  const related = planSel ? new Set([planSel]) : null;
+  if (related) {
+    for (const [a, b] of edges) {
+      if (b === planSel) related.add(a);
+      if (a === planSel) related.add(b);
+    }
+    // full chain: walk up transitively
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const [a, b] of edges) {
+        if (related.has(b) && !related.has(a)) { related.add(a); grew = true; }
+      }
+    }
+  }
+  const edgeSvg = edges.map(([a, b]) => {
+    const pa = pos.get(a), pb = pos.get(b);
+    if (!pa || !pb) return '';
+    const x1 = pa.x + NW, y1 = pa.y + NH / 2, x2 = pb.x, y2 = pb.y + NH / 2;
+    const mx = (x1 + x2) / 2;
+    const hl = related && related.has(a) && related.has(b);
+    return \`<path class="edge\${hl ? ' hl' : ''}" d="M\${x1},\${y1} C\${mx},\${y1} \${mx},\${y2} \${x2},\${y2}"/>\`;
+  }).join('');
+  const nodeSvg = nodes.map(n => {
+    const p = pos.get(n.id);
+    const hl = related && related.has(n.id);
+    const sel = planSel === n.id;
+    const label = n.id.length > 26 ? n.id.slice(0, 25) + '…' : n.id;
+    return \`<g class="node \${PLAN_STATUS[n.status] || 'planned'}\${hl ? ' hl' : ''}" style="cursor:pointer" onclick="planSel=planSel==='\${esc(n.id)}'?null:'\${esc(n.id)}';renderPlan()" >
+      <rect x="\${p.x}" y="\${p.y}" width="\${NW}" height="\${NH}" rx="7" \${sel ? 'stroke-width="3"' : ''}/>
+      <text x="\${p.x + 10}" y="\${p.y + 18}">\${esc(label)}</text>
+      <text class="nsub" x="\${p.x + 10}" y="\${p.y + 34}">\${esc(n.status)} · deps \${n.deps.length}</text>
+      <title>\${esc(n.title)}\n\nTrack: \${esc(n.trackName)} (#\${n.n})\nDepends on: \${esc(n.dependsRaw || '—')}\nCapabilities: \${esc(n.capabilities || '—')}\n\nDemo: \${esc((n.demo || '').slice(0, 220))}</title>
+    </g>\`;
+  }).join('');
+  $('graphwrap').innerHTML = \`<svg width="\${width}" height="\${height}" style="min-width:\${width}px" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">\${edgeSvg}\${nodeSvg}</svg>\`;
+}
+
 function render() {
   $('count').textContent = view === 'kanban'
     ? cards.length + ' changes · ' + roots.length + ' worktrees'
-    : messages.length + ' messages · ' + roots.length + ' worktrees';
-  if (view === 'kanban') renderKanban(); else renderThreads();
+    : view === 'plan'
+      ? (plan ? plan.tracks.flatMap(t => t.changes).length + ' planned changes' : 'loading plan…') + ' · ' + roots.length + ' worktrees'
+      : messages.length + ' messages · ' + roots.length + ' worktrees';
+  if (view === 'kanban') renderKanban();
+  else if (view === 'plan') renderPlan();
+  else renderThreads();
 }
 
 load();
@@ -618,6 +925,12 @@ const server = createServer(async (req, res) => {
       const kanban = await loadKanban();
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(kanban));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/plan') {
+      const plan = await loadPlan();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(plan));
       return;
     }
     if (req.method === 'POST' && req.url === '/api/post') {
