@@ -287,7 +287,7 @@ function resolveDeps(depends, selfFile, rowId) {
     for (const item of m[2].split(',')) {
       const rm = item.trim().match(/^(\d+)\s*-\s*(\d+)$/);
       const ns = rm
-        ? Array.from({ length: rm[2] - rm[1] + 1 }, (_, i) => rm[1] + i)
+        ? Array.from({ length: Number(rm[2]) - Number(rm[1]) + 1 }, (_, i) => Number(rm[1]) + i)
         : [Number(item.trim())];
       for (const n of ns) { const id = map.get(n); if (id) ids.add(id); }
     }
@@ -367,7 +367,7 @@ async function loadPlan() {
   for (const t of tracks) {
     t.changes = t.changes.map(c => {
       const rec = trackOf.get(c.id);
-      return { ...c, status: rec.status, deps: rec.deps, layer: rec.layer };
+      return { ...c, dependsRaw: c.depends, status: rec.status, deps: rec.deps, layer: rec.layer };
     });
   }
 
